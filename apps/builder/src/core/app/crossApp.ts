@@ -141,6 +141,16 @@ const CATALOG_OUTRO = [
 /** Only a planner writes a brief. */
 const CATALOG_BRIEF = "In the brief's MINI line write each call (mini.watch or mini.use) with its id, the input sent and the fields read from the answer.";
 
+/** A long note on a field ("local time, YYYY-MM-DDTHH:mm") is written out once in a line; the next fields say "same". */
+function sayOnce(returns: string): string {
+  let last = "";
+  return returns.replace(/ \(([^()]{16,})\)/g, (all, note: string) => {
+    if (note === last) return " (same)";
+    last = note;
+    return all;
+  });
+}
+
 function catalogLine(a: CatalogAction): string {
   const about = a.about && a.about.toLowerCase() !== a.title.toLowerCase() ? ` ${a.about}.` : "";
   const input = a.fields.length ? ` Input: ${a.fields.join(", ")}.` : "";
@@ -351,6 +361,7 @@ const DETAILS: readonly Detail[] = [
   { outer: 6, inner: 10, hints: "forms" },
   { outer: 5, inner: 8, hints: "forms" },
   { outer: 4, inner: 6, hints: "forms" },
+  { outer: 3, inner: 5, hints: "forms" },
   { outer: 3, inner: 5, hints: "none" },
 ];
 
@@ -358,7 +369,7 @@ const DETAILS: readonly Detail[] = [
 function returnsOf(schema: unknown): string {
   let text = "";
   for (const detail of DETAILS) {
-    text = shape(schema, 0, detail);
+    text = sayOnce(shape(schema, 0, detail));
     if (text.length <= RETURNS_MAX) return text === "{}" ? "" : text;
   }
   return "";

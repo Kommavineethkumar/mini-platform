@@ -8,6 +8,9 @@ const booked = (v: unknown): unknown[] => { const how = (v as { booked?: unknown
 const doing = (v: unknown): unknown[] => { const how = (v as { doing?: unknown } | null)?.doing; return Array.isArray(how) ? how : []; };
 const parsed = (was: string | null): Record<string, unknown> | null => (was === null ? null : (JSON.parse(was) as Record<string, unknown>));
 
+/** What bringing back something that was deleted is called, by the kind of its entry. */
+export const backWords = (row: string): string => ({ "p.": "brought something back to the plan", "b.": "brought back a booking", "d.": "brought back suggested dates", "j.": "brought back something to do" }[row.slice(0, 2)] ?? "brought back something to bring");
+
 export function didWords(changes: readonly Change[], undo?: boolean): string | null {
   const first = changes[0];
   if (!first) return null;
@@ -16,6 +19,8 @@ export function didWords(changes: readonly Change[], undo?: boolean): string | n
   const head = changes.find((c) => c.id === "t"), dated = (v: Record<string, unknown> | null): boolean => Array.isArray(v?.dates) && v.dates.length > 0;
   if (head) return dated(head.value) && !dated(parsed(head.was)) ? "set the dates" : "changed the trip’s details";
   const kind = first.id.slice(0, 2), n = changes.length;
+  // Who drops out leaves all that they do to the others at once.
+  if (changes.some((c) => c.id.slice(0, 2) !== kind) && changes.every((c) => c.claims)) return "changed who does what";
   if (kind === "p.") return first.was === null ? some(n, "added to the plan", "added # things to the plan") : first.value ? "changed the plan" : some(n, "took something off the plan", "took # things off the plan");
   if (kind === "b.") {
     const was = booked(parsed(first.was)), now = booked(first.value), open = (first.value ? now : was)[0] === "open";

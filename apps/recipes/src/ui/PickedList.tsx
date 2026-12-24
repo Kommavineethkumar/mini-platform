@@ -1,6 +1,7 @@
 // The things another app handed over to run a recipe on (../forThings.ts), each by its name with a tick: what is unticked is not
 // run on. Drawn in a recipe's sheet, for a recipe that takes them all in one run and for one that runs once for each.
 import { Checkbox, LinkButton } from "@mini/kit";
+import { SEVERAL_MAX } from "@mini/sdk/run-on-several";
 import { useState } from "preact/hooks";
 import type { ForThing } from "../forThing";
 import { type Picked, leftLine, thingKey, thingsWords } from "../forThings";
@@ -38,7 +39,7 @@ export function PickedList({ ticks, left, disabled, says, onChange }: {
           <li key={thingKey(t)}><Checkbox checked={ticks.has(t)} disabled={disabled} onChange={(on) => { const next = ticks.set(t, on); onChange?.(next); }} label={t.title} sub={says?.(t) ?? placeOf(t)} /></li>
         ))}
       </ul>
-      {left.length > 0 && <div class="rc-sub">{leftLine(left)}</div>}
+      {left.length > 0 && <div class="rc-sub">{leftLine(left, Math.max(SEVERAL_MAX, things.length))}</div>}
     </fieldset>
   );
 }

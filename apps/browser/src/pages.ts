@@ -5,6 +5,8 @@
 // host (`mini serve`, a plain browser, headless Chrome) gets the iframe fallback.
 import { computed, effect, signal, untracked } from "@preact/signals";
 import { forgetPageSharing, handleSharing, sharing } from "./pageSharing";
+import { aheadTabs, putAway } from "./aheadTabs";
+import { noteSnoozeLoaded } from "./snoozeSpot";
 import { audible, forgetPageAudio, handleAudible, handleMuteState, mutePage, muteStatus, pollPageAudio, syncPageAudio, type AudioPollView, type MuteStatus } from "./pageAudio";
 export { audible, muteStatus } from "./pageAudio";
 export { sharing } from "./pageSharing";
@@ -57,6 +59,7 @@ import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, declin
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
 import { forgetLinkTab, forgetWarned, stopTab, warnedTabs } from "./linkWarn";
 import { darkPending, darkStart } from "./darkPagesLab";
+import { holdStart } from "./hidePartsLab";
 import { noteFrameLoad, readFrameDocument } from "./frameRefused";
 import { waitFor } from "./sitesWait";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
@@ -1268,7 +1271,7 @@ async function adoptPage(tabId: string, txn?: Transition) {
 export function ensurePage(tab: Tab): Promise<void> {
   const close = closing.get(tab.id);
   if (close) return close.then(() => { const fresh = tabs.value.tabs.find((t) => t.id === tab.id); return fresh ? ensurePage(fresh) : undefined; });
-  if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || tab.snoozedUntil) return Promise.resolve();
+  if (isInternal(tab.url) || !isWebUrl(tab.url) || tab.sleeping || putAway(tab)) return Promise.resolve();
   // The organization's policy decides before any page is opened (a new tab, a restored one, a pop-up): a blocked tab gets a card, not a page.
   if (stopTab(tab, orgPolicy.value, { before: !(pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) })) { if (pages.value[tab.id]?.wvId || iframeSrc.value[tab.id]) void closePage(tab.id); return Promise.resolve(); }
   // A tab whose project profile is gone (deleted, or never made on this computer) waits: it must not open with another profile.
@@ -1330,9 +1333,9 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
   pendingCreates++;
   try {
     wv.onEvent(onEvent);
-    const made = await wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy(), ...darkStart(tab) });
+    const made = await wv.create({ url: tab.url, bounds: b, ...(startVisible ? { visible: true } : {}), private: tab.private, agent: tab.agent, ...projectArg(tab), engine: target.id, scale: off ? dpr() : undefined, thirdPartyCookies: cookiePolicy(), ...darkStart(tab), ...holdStart(tab) });
     const { id } = made;
-    if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !t.snoozedUntil)) {
+    if ((pageEpoch.get(tab.id) ?? 0) !== epoch || !tabs.value.tabs.some((t) => t.id === tab.id && !t.sleeping && !putAway(t))) {
       await wv.close(id).catch(() => {}); return "failed";
     }
     const owner = (await readOwners())[tab.id];
@@ -1792,10 +1795,13 @@ export function hidePageNow(tabId: string) {
 /** The still drawn in place of the active native page while a pop-up of the Browser is open. */
 export const pageStill = signal<{ tabId: string; src: string } | null>(null);
 let ownHidden = false, occSeq = 0;
+/** The view's own pop-up is up and its page was put away for it: a live piece is put away too (ui/PieceSpot.tsx). */
+export const ownPagesAway = signal(false);
 const nextFrame = () => new Promise<void>((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => requestAnimationFrame(() => r())) : setTimeout(r, 32)));
 
 async function occludeOwnPage(on: boolean): Promise<void> {
   const seq = ++occSeq;
+  ownPagesAway.value = on;
   if (!on) {
     ownHidden = false;
     scheduleSync();
@@ -2138,7 +2144,7 @@ export function startPageEffects() {
       for (let i = 0; i < list.length; i++) {
         const t = list[i]!;
         open.add(t.id);
-        if (!t.snoozedUntil) live.add(t.id);
+        if (!putAway(t, aheadTabs.value)) live.add(t.id);
       }
       // Peek page/frame maps so 5% load progress ticks do not rerun O(T) tab cleanup.
       for (const id of Object.keys(pages.peek())) if (!live.has(id)) void closePage(id);
@@ -2818,6 +2824,8 @@ function afterLoad(tabId: string) {
   noteLoaded(tabId, (s) => evalIn(tabId, s), undefined, () => docCacheIn(tabId));
   // Pins as places: "Back to …" waits for the place's page to bring it back to the kept spot.
   notePlaceLoaded(tabId, (s) => evalIn(tabId, s));
+  // A page that was snoozed further down opens there again.
+  void noteSnoozeLoaded(tabId, (s) => evalIn(tabId, s)).catch(() => {});
 }
 
 // ---------------------------------------------------------------- events

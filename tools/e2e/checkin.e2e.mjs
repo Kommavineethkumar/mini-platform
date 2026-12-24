@@ -56,18 +56,18 @@ try {
   });
 
   await check("Release gates: local milestone, sign-offs add/tick/persist", async () => {
-    await frame.getByRole("tab", { name: "Release gates" }).click();
+    await frame.getByRole("tab", { name: "Milestones" }).click();
     await snap(page, "checkin-gates");
     await frame.getByRole("textbox", { name: "Local milestone" }).fill("Beta");
     await frame.getByRole("button", { name: "Add milestone" }).click();
     await frame.getByRole("heading", { name: "Sign-offs" }).waitFor({ timeout: 10000 });
     const add = frame.getByRole("button", { name: "Add sign-off" });
     assert.equal(await add.isDisabled(), true, "nothing to add yet");
-    await frame.getByPlaceholder("QA smoke pass").fill("QA smoke pass");
+    await frame.getByPlaceholder("Checked on a phone").fill("Checked on a phone");
     await add.click();
-    await frame.getByText("QA smoke pass").first().waitFor({ timeout: 10000 });
-    assert.equal(await frame.getByPlaceholder("QA smoke pass").inputValue(), "");
-    await frame.getByRole("checkbox", { name: /QA smoke pass/ }).click();
+    await frame.getByText("Checked on a phone").first().waitFor({ timeout: 10000 });
+    assert.equal(await frame.getByPlaceholder("Checked on a phone").inputValue(), "");
+    await frame.getByRole("checkbox", { name: /Checked on a phone/ }).click();
     await frame.getByText(/Reviewed by/).first().waitFor({ timeout: 10000 });
     // Without the Board nobody can say whether its tasks are done, so the signed-off milestone is not called ready or not ready.
     await frame.getByText("Readiness not confirmed").waitFor({ timeout: 10000 });
@@ -76,16 +76,14 @@ try {
   await check("milestone and sign-off survive a reload", async () => {
     await page.reload();
     frame = await (await page.waitForSelector("#frame", { timeout: 30000 })).contentFrame();
-    await frame.getByRole("tab", { name: "Release gates" }).click();
+    await frame.getByRole("tab", { name: "Milestones" }).click();
     await frame.getByLabel("Milestone").first().waitFor({ timeout: 15000 });
-    await frame.getByText("QA smoke pass").first().waitFor({ timeout: 15000 });
-    assert.equal(await frame.getByRole("checkbox", { name: /QA smoke pass/ }).isChecked(), true);
+    await frame.getByText("Checked on a phone").first().waitFor({ timeout: 15000 });
+    assert.equal(await frame.getByRole("checkbox", { name: /Checked on a phone/ }).isChecked(), true);
   });
 
-  await check("Weekly check in a personal workspace explains that it needs a project in an organisation", async () => {
-    await frame.getByRole("tab", { name: "Weekly check" }).click();
-    await frame.getByText(/needs a project in a team workspace/).waitFor({ timeout: 10000 });
-    await snap(page, "checkin-weekly");
+  await check("a personal workspace has no Weekly check, which needs a project in an organisation", async () => {
+    assert.equal(await frame.getByRole("tab", { name: "Weekly check" }).count(), 0);
   });
 
   // An organisation workspace with a project: a real portal, Alice signed in on the host, the project's own check-in feed,
@@ -110,15 +108,15 @@ try {
     await check("Release gates list the project's milestones, and a sign-off on the shared checklist survives a reload", async () => {
       await org.A("POST", `/projects/${org.project}/milestones`, { title: "Beta", dueDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10) });
       await reopen();
-      await of.getByRole("tab", { name: "Release gates" }).click();
+      await of.getByRole("tab", { name: "Milestones" }).click();
       await of.getByText("Beta").first().waitFor({ timeout: 20000 });
-      await of.getByPlaceholder("QA smoke pass").fill("QA smoke pass");
+      await of.getByPlaceholder("Checked on a phone").fill("Checked on a phone");
       await of.getByRole("button", { name: "Add to the checklist" }).click();
-      await of.getByRole("button", { name: "Sign off “QA smoke pass”" }).click({ timeout: 15000 });
+      await of.getByRole("button", { name: "Sign off “Checked on a phone”" }).click({ timeout: 15000 });
       await of.getByText(/^You signed, /).first().waitFor({ timeout: 15000 });
       await reopen();
       await of.getByRole("tab", { name: "Release gates" }).click();
-      await of.getByRole("button", { name: "Take back your word on “QA smoke pass”" }).waitFor({ timeout: 20000 });
+      await of.getByRole("button", { name: "Take back your word on “Checked on a phone”" }).waitFor({ timeout: 20000 });
     });
     await check("Weekly check previews, schedules, runs and publishes only on approval", async () => {
       await of.getByRole("tab", { name: "Weekly check" }).click();

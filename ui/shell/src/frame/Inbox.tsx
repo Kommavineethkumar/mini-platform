@@ -20,15 +20,14 @@ import { noteWords } from "../state/itemDiscussions";
 import { contexts, reviewRequestId } from "../state/store";
 import { openAnswer } from "../state/inboxAnswer";
 import { focusOrigin, returnFocus } from "./focusReturn";
+import { InboxAccess } from "./InboxAccess";
 import { InboxAnswer, InboxPicks, InboxSaid, answerState, answerable, saysWhoSees } from "./InboxAnswer";
 import { MoreButton, MoreChoices, closeMore, toggleMore } from "./InboxMore";
 import { MutedGroup } from "./InboxMuted";
 import { GivenGroup } from "./InboxGiven";
 import { SnoozedGroup } from "./InboxSnoozed";
 import { BAND_ICON } from "./PaneCount";
-import { FramePeopleHere, PresenceStack } from "./PresenceStack";
-import { wireJoinMe } from "../state/joinMe";
-import { wirePeopleHere } from "../state/peopleHere";
+import { FramePeopleHere, PresenceStack, wireTeamHere } from "./PresenceStack";
 import "./inbox.css";
 import "./toastRow.css";
 
@@ -205,8 +204,13 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const focused = useRef(false);
   useEffect(() => {
     if (focused.current) return;
-    const el = rowEls()[0] ?? list.current?.querySelector<HTMLElement>("button");
-    if (el) { focused.current = true; el.focus({ preventScroll: true }); }
+    // Opened from the launcher to write a reply: the box has the keyboard already.
+    if (document.activeElement?.closest(".inbox form")) { focused.current = true; return; }
+    const row = rowEls()[0], tab = list.current?.querySelector<HTMLElement>("button"), at = document.activeElement;
+    // Until the rows are read the first tab holds the keyboard; whoever went on from there meanwhile is left where they are.
+    if (row && list.current?.contains(at) && at !== tab) { focused.current = true; return; }
+    if (row) focused.current = true;
+    (row ?? tab)?.focus({ preventScroll: true });
   }, [rows.length, team?.org]);
 
   const waiting = needsCount(agents);
@@ -271,6 +275,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                         <div class="inbox-title" title={v.title}>{listed(v.title)}</div>
                         <InboxSaid it={v.item} said={v.said} fresh={v.unread} />
                         <InboxPicks it={v.item} who={v.who} fresh={v.unread} says={says.has(v.item.key)} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
+                        <InboxAccess it={v.item} fresh={v.unread} />
                         <div class="inbox-foot">
                           <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.due && <><span class={v.due.late ? "inbox-late" : undefined}>{v.due.words}</span> · </>}{v.where} · {inboxBack.value.has(v.id) ? "back from snooze" : v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
                           <InboxAnswer it={v.item} who={v.who} fresh={v.unread} follow={() => follow(v.item.key)} back={() => rowOf(v.item.key)?.focus()} />
@@ -317,6 +322,6 @@ function LoneInbox() {
 
 /** The one mount point in the top bar. */
 export function TopbarInbox() {
-  useEffect(() => { wireInbox(); wireCatchUp(); wireAgentAttention(); wirePeopleHere(); wireJoinMe(); }, []);
+  useEffect(() => { wireInbox(); wireCatchUp(); wireAgentAttention(); wireTeamHere(); }, []);
   return <span class="tb-inbox-wrap nodrag" data-rest-scope=""><PresenceStack /><InboxButton quiet /></span>;
 }

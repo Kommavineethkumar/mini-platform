@@ -421,6 +421,8 @@ mark.found { background: color-mix(in srgb, var(--accent) 18%, transparent); col
 /* A line under New folder: small, and lined up with the words in the rows above it. */
 .bm-new > p { margin: var(--sp-15) 0 0; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 .hist-found { color: var(--muted); font-size: var(--fs-sm); }
+/* The workspace a page was opened in, when that is another one: said at the row's end, as quietly as its address. */
+.hist-where { flex: 0 1 auto; max-width: 14rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 /* A day in History: a quiet heading with air above it, that stays in sight while its own pages scroll past. */
 .start-sec { position: sticky; top: 0; z-index: 1; /* style-ok: over the rows of its own list only */ padding: var(--sp-3) var(--sp-2) var(--sp-15); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 h2.start-sec { margin: 0; letter-spacing: inherit; }
@@ -433,7 +435,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .hist-row .lnk.hist-group .ho { white-space: pre; font-variant-numeric: tabular-nums; }
 /* Empty pages: two even lines rather than one long line and a last word alone. */
 .int .mini-empty .es { text-wrap: balance; }
-/* Clear browsing data: one card, with its groups further apart than the choices in them. */
+/* Clear cookies and site data: one card, with its groups further apart than the choices in them. */
 /* A page's own buttons beside its heading: in a narrow pane they drop under it together, never one alone. */
 .head-acts { display: flex; align-items: center; gap: var(--sp-15); }
 .clear-data { display: flex; flex-direction: column; gap: var(--sp-3); padding: calc(var(--sp-4) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); box-shadow: var(--card-shadow); }

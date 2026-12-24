@@ -6,17 +6,18 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, findScreen, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
 import { guessCurrency, isCurrency } from "./currencies";
-import { dayInWords, dayOf, isDay } from "./days";
+import { dayCount, dayInWords, dayOf, isDay, monthOf } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
 import { costDates } from "./forSchedule";
 import { plainMoney, readAmount, toDecimal } from "./money";
+import { mineIn, type MineOut, whyNot } from "./mine";
 import { comingUp, nextOf } from "./monthly";
 import { owed, type OwedOut } from "./owed";
 import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
 import { change, create, type Draft, keepMyName, listGroups, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
 import { settle } from "./split";
-import { countWord, wentOver } from "./words";
+import { countWord, NO_BUDGET, wentOver } from "./words";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -29,6 +30,7 @@ export type Actions = FileActions & {
   "sharedcosts.groups.list.v1": { input: { archived?: boolean }; output: { groups: GroupRow[]; archived: number; currency: string; myName: string | null } };
   "sharedcosts.balances.v1": { input: InGroup; output: GroupOut };
   "sharedcosts.owed.v1": { input: Record<string, never>; output: OwedOut };
+  "sharedcosts.mine.v1": { input: { from: string; to: string }; output: MineOut };
   "sharedcosts.costs.list.v1": { input: InGroup & { limit?: number }; output: GroupFull };
   "sharedcosts.explain.v1": { input: InGroup & { person?: string }; output: ExplainOut };
   "sharedcosts.summary.v1": { input: InGroup & { costs?: boolean; myName?: string }; output: { text: string } };
@@ -44,7 +46,7 @@ export type Actions = FileActions & {
   "sharedcosts.entry.delete.v1": { input: { id: string }; output: Saved };
   "sharedcosts.entry.restore.v1": { input: { id: string; /** False: its share was not in Spending when it was deleted. */ share?: boolean }; output: Saved };
   "sharedcosts.group.add.v1": { input: { name: string; people: string[]; currency?: string; trip?: string }; output: GroupSaved };
-  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; trip?: string; settleBy?: string; budget?: string | number }; output: GroupSaved };
+  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; spendFrom?: string; trip?: string; settleBy?: string; budget?: string | number }; output: GroupSaved };
   "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
   "sharedcosts.group.restore.v1": { input: { id: string }; output: GroupSaved };
   "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string }; output: GroupSaved };
@@ -61,6 +63,8 @@ export type Actions = FileActions & {
 
 const APP = "dev.mini.sharedcosts";
 const LIST_USUAL = 50;
+/** The most days of one\'s own costs asked for at once. */
+const MINE_DAYS = 400;
 const SCREEN_GROUPS = 20;
 
 const today = (): string => dayOf(new Date());
@@ -180,6 +184,20 @@ export default defineWorker<Actions>({
     const groups: GroupOut[] = [];
     for (const g of inOrder((await listGroups(ctx)).filter((g) => !g.archived && g.sums.payments > 0))) { const d = await open(ctx, g.id); groups.push(groupOut(d.group, d.entries)); }
     return owed(groups);
+  },
+
+  async "sharedcosts.mine.v1"(input, ctx) {
+    const { from, to } = input ?? {};
+    if (!isDay(from) || !isDay(to)) throw refuse("from and to are days written like 2026-12-03.");
+    if (from > to || dayCount(to) - dayCount(from) > MINE_DAYS) throw refuse(from > to ? "from is after to." : `Ask for at most ${MINE_DAYS} days at once.`);
+    const all: { group: Group; entries: readonly Entry[] }[] = [], leftOut: MineOut["leftOut"] = [];
+    // An archived group's costs were paid all the same.
+    for (const g of await listGroups(ctx)) {
+      const why = whyNot(g);
+      if (why) { if (!g.archived) leftOut.push({ group: g.name, why }); }
+      else if (g.months.some((m) => m >= monthOf(from) && m <= monthOf(to))) { const d = await open(ctx, g.id); all.push({ group: d.group, entries: d.entries }); }
+    }
+    return mineIn(all, leftOut, from, to);
   },
 
   async "sharedcosts.costs.list.v1"(input, ctx) {
@@ -368,7 +386,7 @@ export default defineWorker<Actions>({
     const { id } = await whichGroup(ctx, input?.group ?? "");
     return change(ctx, id, (d) => {
       const was = d.group, before: Record<string, unknown> = { group: id };
-      let said = "Saved";
+      let said = "Saved", also = "";
       if (input.name !== undefined) { before.name = was.name; d.group = { ...d.group, name: groupName(input.name) }; }
       if (input.currency !== undefined) {
         const code = currencyFrom(input.currency);
@@ -378,7 +396,7 @@ export default defineWorker<Actions>({
         before.currency = was.currency;
         d.group = { ...d.group, currency: code };
         // 50,000 rupees are not 50,000 dollars.
-        if (code !== was.currency && was.budget && input.budget === undefined) { const { budget, ...rest } = d.group; before.budget = budget && toDecimal(budget, was.currency); d.group = rest; }
+        if (code !== was.currency && was.budget && input.budget === undefined) { const { budget, ...rest } = d.group; before.budget = budget && toDecimal(budget, was.currency); d.group = rest; also = ` ${NO_BUDGET}`; }
       }
       if (input.archived !== undefined) {
         const { archived, ...rest } = d.group;
@@ -407,11 +425,14 @@ export default defineWorker<Actions>({
       }
       if (input.intoSpending !== undefined) {
         const { spend, ...rest } = d.group;
+        // An undo starts on the day that it had, and not today: what came in between is not left out.
+        const from = spend ?? (isDay(input.spendFrom) && input.spendFrom < today() ? input.spendFrom : today());
         before.intoSpending = spend !== undefined;
-        d.group = input.intoSpending ? { ...rest, spend: spend ?? today() } : rest;
-        said = input.intoSpending ? "From today, your shares go into Spending:" : "Your shares no longer go into Spending by themselves:";
+        if (spend) before.spendFrom = spend;
+        d.group = input.intoSpending ? { ...rest, spend: from } : rest;
+        said = input.intoSpending ? `From ${dayInWords(from, today())}, your shares go into Spending:` : "Your shares no longer go into Spending by themselves:";
       }
-      return groupSaved(d, `${said} ${d.group.name}.`, { action: "sharedcosts.group.update.v1", input: before, title: `Put ${was.name} back as it was` });
+      return groupSaved(d, `${said} ${d.group.name}.${also}`, { action: "sharedcosts.group.update.v1", input: before, title: `Put ${was.name} back as it was` });
     });
   },
 

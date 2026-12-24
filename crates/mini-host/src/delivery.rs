@@ -21,6 +21,7 @@
 //! | toast | `notify/toast` with `deliver: true` | normal |
 //! | activity | `notify/activity` start or update at `high` or `urgent` (not `recording` or `media`: the person started those) and `notify/island` state `needs` | as declared |
 //! | task finished | an activity or `@island` that ran 30 s or more ends | normal |
+//! | backups failing | automatic backups failed twice in a row, once until one works | normal |
 //!
 //! What stops one, in this order: notifications off; the app muted (a third-party app is muted until the person allows it;
 //! approvals and first-party apps are on); any Mini window focused, or focused in the last 4 s; Do Not Disturb (Mini's own,
@@ -111,6 +112,8 @@ pub enum Source {
     Test,
     /// A newer Mini was found (`app_update.rs`).
     Update,
+    /// Automatic backups keep failing (`autobackup.rs`).
+    Backup,
 }
 
 impl Source {
@@ -122,6 +125,7 @@ impl Source {
             Source::TaskDone => "done",
             Source::Test => "test",
             Source::Update => "update",
+            Source::Backup => "backup",
         }
     }
 }
@@ -379,6 +383,7 @@ pub fn render(level: Level, c: &Candidate, count: usize) -> (String, String) {
         }
         Source::Test => "This is a test notification".into(),
         Source::Update => "A new version of Mini is available".into(),
+        Source::Backup => "Automatic backups are not working".into(),
     };
     if level >= Level::Redacted {
         if let Some(d) = c.detail.as_deref().map(|d| clean(d, DETAIL_MAX)).filter(|d| !d.is_empty()) {
@@ -761,6 +766,21 @@ impl Tracker {
         })
     }
 
+    /// A `backup.auto.failed` event: sent once until a backup works again. Opens the row in Settings that says what to do.
+    pub fn backup_failed(&self, ev: &Event) -> Option<Candidate> {
+        let message = ev.payload.get("message").and_then(Value::as_str)?;
+        Some(Candidate {
+            source: Source::Backup,
+            app_id: None,
+            app_name: Some("Mini".into()),
+            priority: Priority::Normal,
+            key: format!("backup:{}", ev.at),
+            detail: Some(format!("Automatic backups are not working. {message}")),
+            absolute_count: None,
+            route: Route::App { app_id: "core".into(), view_id: Some("settings".into()), params: Some(json!({ "section": "privacy", "row": "backup-auto" })) },
+        })
+    }
+
     /// A `request.created` event for a pending request. `stain_hint`: Labs Stain's "Carries a value from {site}" for this
     /// request (`card::request_stain_hint`, only with the lab on), kept whole at the end of the detail, so a notification that
     /// may show details says it before the card is opened. Never a value; only where details are shown at all.
@@ -883,6 +903,13 @@ fn prefs_with(state: &HostState, org_details: bool) -> Prefs {
         apps: Prefs::apps_from_json(setting(state, APPS_SETTING).as_ref()),
         not_first_party: state.store.app_list().unwrap_or_default().into_iter().filter(|a| crate::apps::claims_first_party_namespace(&a.manifest) && !crate::apps::is_first_party(a)).map(|a| a.id).collect(),
     }
+}
+
+/// Whether an app's notices show outside Mini's window: notifications are on for this computer and for the app. None without a
+/// desktop (`mini serve`), where nothing is drawn. What the operating system allows is not in it.
+pub fn shows_outside(state: &HostState, app: &str) -> Option<bool> {
+    let p = prefs(state);
+    (state.role == "desktop").then(|| p.enabled && p.app_enabled(Some(app), Source::Toast))
 }
 
 /// Mini's own Do Not Disturb (lane P3b), read from its settings: on, or on until a time still ahead.
@@ -1073,6 +1100,11 @@ impl Delivery {
             }
             "app.update.available" => {
                 if let Some(c) = inner.tracker.app_update(ev) {
+                    inner.waiting.push((now + SETTLE_MS, c));
+                }
+            }
+            crate::autobackup::FAILED_EVENT => {
+                if let Some(c) = inner.tracker.backup_failed(ev) {
                     inner.waiting.push((now + SETTLE_MS, c));
                 }
             }

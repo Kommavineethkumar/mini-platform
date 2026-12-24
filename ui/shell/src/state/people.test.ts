@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contactsOf, keptHas, keptPeople, nameMatch, openTasks, readPerson, sharedEvents, teamPeople, threadWith, whoIsMeant, withContacts } from "./people";
+import { contactsOf, keptHas, keptPeople, nameMatch, openTasks, readPerson, sharedEvents, teamPeople, threadWith, whoIsMeant, withContacts, withKept } from "./people";
 
 const board = { people: [{ id: "sam", name: "Sam Lee", email: "sam@acme.test" }, { id: "samira", name: "Samira Noor" }, { id: "me", name: "Vee" }, { id: "agent/x y", name: "A bot" }] };
 const team = teamPeople(board, [{ id: "sam", name: "Sam Lee", place: "In Canvas" }, { id: "priya", name: "Priya", place: "Online" }], "me");
@@ -31,6 +31,15 @@ describe("the person's own contacts", () => {
   it("keep nothing but a name and which details exist", () => {
     expect(contactsOf(answer)[3]).toEqual({ id: "c4", name: "Asha Rao", phone: false, email: true });
     expect(JSON.stringify(withContacts([], contactsOf(answer)))).not.toMatch(/money|"1"/);
+  });
+});
+
+describe("a teammate who is in Keep in touch too", () => {
+  const both = (is?: string, name = "sam lee") => withKept(team, keptPeople({ people: [{ id: "k7", name, ...(is ? { is } : {}) }] })).map((p) => [p.key, p.kept]).filter(([key, k]) => k || key === "kept:k7");
+  it("is one person when the name and the address are the same", () => expect(both("Sam@acme.test")).toEqual([["team:sam", "k7"]]));
+  it("stays somebody else when only one of the two is", () => {
+    expect(both()).toEqual([["kept:k7", undefined]]);
+    expect(both("sam@acme.test", "Sam Ortiz")).toEqual([["kept:k7", undefined]]);
   });
 });
 

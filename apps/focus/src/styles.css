@@ -93,6 +93,8 @@ body {
   aspect-ratio: 1;
   container-type: inline-size;
 }
+/* The box round the dial takes the card's width: the dial asks it how wide to be, so without one the ring stood over the fields, with no time in it. */
+.dial-place { display: flex; justify-content: center; width: 100%; }
 .dial svg {
   display: block;
   width: 100%;
@@ -155,6 +157,7 @@ body {
 
 /* What is next on the schedule, under Start or under a running timer (NextEventView.tsx), and the task of a finished block (TaskAfterBlock.tsx). */
 .event-line, .task-after { display: grid; justify-items: center; gap: var(--sp-15); width: 100%; max-width: 320px; }
+.event-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
 .event-line p, .task-after p, .handed { margin: 0; max-width: 320px; font-size: var(--fs-sm); color: var(--muted); text-align: center; text-wrap: balance; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .event-line .sec-btn { min-height: var(--hit-sm); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .task-after p[role="alert"] { color: var(--danger-ink); }
@@ -502,6 +505,8 @@ body {
 .propose-row label { display: grid; flex: 1 1 132px; gap: var(--sp-05); min-width: 0; } /* Two in a row in every pane: three cut "Every weekday". */
 .propose-row .inp { min-width: 0; }
 .propose-fit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); font-variant-numeric: tabular-nums; }
+.propose-kept { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.propose-kept .note-line { flex: 1 1 160px; min-width: 0; }
 .propose-clash:empty { margin-top: calc(-1 * var(--sp-15)); } /* Stays there for a screen reader, and takes no room. */
 
 /* One line for the note a block came from. */

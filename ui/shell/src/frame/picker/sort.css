@@ -1,0 +1,19 @@
+/* "Sort into your apps" (picker/SortPlace.tsx): one row for each part, with where it went under it and its two presses beside it. */
+.lsort { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.lsort-wait { display: inline-flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
+/* Over a pane the launcher is as small as its rows; the Actions menu needs some room even beside one. */
+.lsort > .lp-body { min-height: calc(var(--hit) * 8); }
+.lsort-list { flex: 1; min-width: 0; margin: 0; padding: var(--sp-2); list-style: none; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-05); }
+.lsort-row { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); outline: none; }
+.lsort-row[aria-current] { background: var(--hover); }
+.lsort-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.lsort-icon { flex: none; color: var(--muted); }
+.lsort-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.lsort-title { font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
+.lsort-where, .lsort-why, .lsort-note { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
+.lsort-row[data-state="back"] .lsort-title { color: var(--muted); text-decoration: line-through; }
+.lsort-row[data-state="failed"] .lsort-where { color: var(--danger-ink); }
+.lsort-acts { flex: none; display: flex; align-items: center; gap: var(--sp-15); }
+.palette .lsort-note { flex: none; margin: 0; padding: var(--sp-2) var(--sp-4); }
+/* Beside a narrow launcher the presses go under the words. */
+@media (max-width: 560px) { .lsort-row { flex-wrap: wrap; } .lsort-acts { width: 100%; padding-inline-start: var(--sp-6); flex-wrap: wrap; } }

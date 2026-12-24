@@ -28,6 +28,7 @@ pub mod bundled;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`
 pub use bundled::{register_bundled_assets, BundledAssets, ShellFileRef};
 pub mod auth;
+mod autobackup; // backups Mini makes by itself, into a folder the person chose
 pub mod background;
 pub mod biometric; // Touch ID or the system's password prompt as an extra confirmation; the desktop installs the gate
 pub mod bgwork; // AK11: services and background tasks
@@ -80,6 +81,7 @@ pub mod local_portal;
 pub mod orgdata;
 pub mod personscope;
 pub mod policy;
+mod power;
 pub mod portal;
 mod people_here;
 pub mod portal_reads; // a short, opt-in memory of `portal.api` GET answers (CHANGE_REQUESTS portal-kept-PK1)
@@ -115,6 +117,7 @@ pub mod stain_stats; // Trust: Labs "Stain" health check, counts and vouch speed
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
+pub mod together; // one yes for a list of changes in several apps (CONTRACT § 4.3)
 pub mod ask_every; // `asks: "every-time"`: an action the person allows run by run (CONTRACT § 4.2)
 pub mod desktop_gate; // Labs "Hands on the desk": `host.desktop`, what is decided before the provider is called
 pub mod updates;
@@ -416,6 +419,7 @@ impl HostBuilder {
             reviews: Mutex::new(HashMap::new()),
             ended_tasks: Mutex::new(Default::default()),
             moving: Default::default(),
+            together: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             net_asks: Default::default(),
             task_owners: Mutex::new(Default::default()),
@@ -612,6 +616,7 @@ impl Host {
         let own_apps = own_apps::OwnApps::detect();
         own_apps::spawn_refresh(state.clone(), own_apps.clone());
         let (stop_tx, mut stop_rx) = watch::channel(false);
+        let auto_backup = autobackup::AutoBackup::new(state.clone());
         let app = app
             .merge(background::router(state.clone(), background.clone()))
             .merge(links::router(state.clone(), background.clone()))
@@ -628,6 +633,7 @@ impl Host {
             .merge(dataapi::router(state.clone()))
             .merge(logs_api::router(state.clone()))
             .merge(backup::router(state.clone()))
+            .merge(autobackup::router(auto_backup.clone()))
             .merge(restore::router(state.clone()))
             .merge(widgetrt::router(state.clone()))
             .merge(proactive::router(state.clone()))
@@ -677,6 +683,8 @@ impl Host {
                 }
             });
         }
+        // Automatic backups (autobackup.rs): off until the person turns them on; looks once an hour at most.
+        auto_backup.spawn(stop_rx.clone());
         // Routines: one task, woken at most once a minute (schedule.rs).
         let scheduler = schedule::Scheduler::new(state.clone());
         scheduler.spawn(stop_rx.clone());

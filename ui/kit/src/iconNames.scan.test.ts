@@ -1,4 +1,4 @@
-// An icon name the kit does not have draws the plain box, and neither the types nor a build says so: Terminal asked for `share`,
+// An icon name the kit does not have draws the plain box. The types refuse one in the common components (IconOf); this also reads the rest: Terminal asked for `share`,
 // Cookbook for `undo` and Focus for `calendar`, and all three showed a box. Every name written out in the shell, the kit and the apps
 // must be one of icons.ts (tools/icons/names.json is where a name is added).
 import { readdirSync, readFileSync, statSync } from "node:fs";

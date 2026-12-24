@@ -60,6 +60,15 @@ export function sampleRows(rows: number, near = 120, far = 60): number[] {
 
 export interface Pen { cell(text: string): number; head(text: string): number }
 
+/** What figures are written with. Where digits all have one width, a font may give these signs that width too, and a canvas never does. */
+export const FIGURE_SIGNS = [..."0-\u2212\u2013+.,:/ ()"];
+/** The width a canvas measured for `text`, as the page draws it: `wider` says how much more room a digit (as 0) and each sign take there. */
+export function drawnWidth(text: string, measured: number, wider: ReadonlyMap<string, number>): number {
+  let w = measured;
+  for (const ch of text) w += wider.get(ch >= "0" && ch <= "9" ? "0" : ch) ?? 0;
+  return w;
+}
+
 /** How wide a column wants to be to show what it holds, before any limit. Digits are measured as 0, which is how they are drawn. */
 export function wantWidth(sheet: Sheet, col: number, pen: Pen, rows: readonly number[] = sampleRows(sheet.rows)): number {
   let long: string[] = [];
@@ -70,7 +79,7 @@ export function wantWidth(sheet: Sheet, col: number, pen: Pen, rows: readonly nu
     if (long.length > 60) cut(6);
   }
   cut(6);
-  const cell = long.reduce((w, t) => Math.max(w, pen.cell(t.replace(/\d/g, "0"))), 0);
+  const cell = long.reduce((w, t) => Math.max(w, pen.cell(t.replace(/[-\d]/g, "0"))), 0); // Among figures of one width a hyphen is as wide as a figure too: without it a date and its time lost their end.
   // Beside its name a heading keeps room for the arrow and the menu button, so that neither ever covers the name.
   return Math.ceil(Math.max(cell + 26, Math.min(pen.head(sheet.columns[col]?.name ?? ""), 200) + 52));
 }

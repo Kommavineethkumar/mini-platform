@@ -10,7 +10,7 @@ import { useAction, useLoad, useWatch } from "../common/hooks";
 import { plural } from "../common/format";
 import { Code, ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { DEMO_COMMAND, accountStatus, roleWord, canChangeSessions, signOutElsewhereError, signedOutElsewhereText, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, PASSWORD_MIN, passwordChangedText, validateConnect, validatePasswordChange, type ConnectForm } from "./accountsLogic";
+import { DEMO_COMMAND, accountStatus, roleWord, canChangeSessions, signOutElsewhereError, signedOutElsewhereText, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, PASSWORD_MIN, passwordChangedText, validateConnect, validatePasswordChange, joinFrom, type ConnectForm } from "./accountsLogic";
 import { MemberSharing } from "./MemberSharing";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoorGate, useLobby } from "./Door";
@@ -24,6 +24,14 @@ export function Accounts(props: PageProps) {
   const tree = useContexts();
   const [connect, setConnect] = useState<Partial<ConnectForm> | false>(false);
   const [leaving, setLeaving] = useState<AccountNode | undefined>();
+  // "Join with a link" in the Portal opens the form itself: params {join: "invite", n: <time>}. Each such opening is taken once.
+  const join = joinFrom(props.params);
+  const joinTaken = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!join || joinTaken.current === join.key) return;
+    joinTaken.current = join.key;
+    setConnect({ mode: join.mode });
+  }, [join?.key]);
   const act = useAction();
   const rules = useLoad(() => api.rules(), []);
   useWatch(() => rulesTick.value, () => { void rules.reload(); });
@@ -38,7 +46,7 @@ export function Accounts(props: PageProps) {
           <div data-setting="connect-portal" style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this computer" sub="In an organisation you get its shared workspaces and apps, and it can manage settings like agent rules."
             action={<Button kind="primary" onClick={() => setConnect({})}>Join an organisation</Button>} /></div>
         </SettingGroup>
-      ) : t.accounts.map((a, i) => <AccountCard first={i === 0} acct={a} tree={t} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onOpen={(ws) => void switchContext(ws)} onToast={props.toast} />)}
+      ) : t.accounts.map((a, i) => <AccountCard first={i === 0} acct={a} tree={t} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onSignIn={() => setConnect({ mode: "signin", portal: a.portalUrl, email: a.user.email })} onOpen={(ws) => void switchContext(ws)} onToast={props.toast} />)}
       {t && t.accounts.length > 0 && (
         <SettingGroup id="connect-portal-group">
           <Setting id="connect-portal" title="Join another organisation" sub="Sign in with an invite or your work account."
@@ -49,7 +57,7 @@ export function Accounts(props: PageProps) {
 
       {t && <DemoOrg connected={connectedToDemo(t.accounts)} onConnect={() => setConnect(demoConnectInitial())} />}
 
-      {connect && <ConnectDialog initial={connect} onClose={() => setConnect(false)} onDone={(label) => { setConnect(false); props.toast(label); void refreshContexts(); void refreshApps(); void rules.reload(); }} />}
+      {connect && <ConnectDialog initial={connect} again={!!t?.accounts.some((a) => a.status === "signed_out" && a.portalUrl === connect.portal && a.user.email === connect.email)} onClose={() => setConnect(false)} onDone={(label) => { setConnect(false); props.toast(label); void refreshContexts(); void refreshApps(); void rules.reload(); }} />}
       {leaving && (
         <ConfirmDialog title={`Leave ${leaving.portalUrl.replace(/^https?:\/\//, "")}?`} confirm="Sign out and leave" danger busy={act.busy} error={act.error} onClose={() => setLeaving(undefined)}
           onConfirm={async () => { const ok = await act.run(async () => { await api.removeAccount(leaving.id); await Promise.all([refreshContexts(), refreshApps()]); }); if (ok !== undefined) { setLeaving(undefined); props.toast("Signed out. Organisation data was removed from this computer."); } }}>
@@ -76,16 +84,18 @@ export function DemoOrg({ connected, onConnect }: { connected: boolean; onConnec
   );
 }
 
-function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: { first: boolean; acct: AccountNode; tree: ContextsTree; orgRules: { source: string }[]; onLeave: () => void; onOpen: (c: { account: string; org: string; workspace: string }) => void; onToast: (text: string) => void }) {
+function AccountCard({ first, acct, tree, orgRules, onLeave, onSignIn, onOpen, onToast }: { first: boolean; acct: AccountNode; tree: ContextsTree; orgRules: { source: string }[]; onLeave: () => void; onSignIn: () => void; onOpen: (c: { account: string; org: string; workspace: string }) => void; onToast: (text: string) => void }) {
   const status = acct.status ?? "connected";
   const shown = accountStatus(status);
+  // Signed out, there is one thing to do: what needs a sign-in (the password, switching to a workspace) waits until it is done.
+  const out = status === "signed_out";
   const [changing, setChanging] = useState(false);
   return (
     <SettingGroup id={first ? "account" : `account-${acct.id}`} title={acct.user.name || acct.user.email} sub={acct.portalUrl.replace(/^https?:\/\//, "")}>
-      <Setting id={first ? "account-status" : `account-status-${acct.id}`} title={status === "signed_out" ? "Signed out" : "Signed in"} what={acct.user.email} sub={shown.hint ?? (acct.orgs.length === 0 ? "This account is not in an organisation yet." : undefined)}
-        control={<Pill kind={shown.kind} dot>{shown.label}</Pill>} />
-      <Setting id={first ? "account-password" : `account-password-${acct.id}`} title="Password" sub="Changing it signs out your other devices. This computer stays signed in."
-        control={<Button onClick={() => setChanging(true)}>Change…</Button>} />
+      <Setting id={first ? "account-status" : `account-status-${acct.id}`} title={out ? "Signed out" : "Signed in"} what={acct.user.email} sub={shown.hint ?? (acct.orgs.length === 0 ? "This account is not in an organisation yet." : undefined)}
+        control={out ? <Button kind="primary" onClick={onSignIn}>Sign in again</Button> : <Pill kind={shown.kind} dot>{shown.label}</Pill>} />
+      {!out && <Setting id={first ? "account-password" : `account-password-${acct.id}`} title="Password" sub="Changing it signs out your other devices. This computer stays signed in."
+        control={<Button onClick={() => setChanging(true)}>Change…</Button>} />}
       {changing && <ChangePasswordDialog accountId={acct.id} onClose={() => setChanging(false)} onDone={(text) => { setChanging(false); onToast(text); }} />}
       {acct.orgs.map((o) => (
         <div class="acct-org">
@@ -96,7 +106,7 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: 
             <div class="acct-ws">
               <Icon name="layers" size={13} />
               <span style={{ flex: 1 }}>{w.name}{w.projects.length > 0 && <span class="muted"> · {w.projects.map((p) => p.name).join(", ")}</span>}</span>
-              {tree.active.workspace === w.id ? <Pill kind="ok">Open</Pill> : <Button size="sm" onClick={() => onOpen({ account: acct.id, org: o.id, workspace: w.id })}>Switch</Button>}
+              {tree.active.workspace === w.id ? <Pill kind="ok">Open</Pill> : !out && <Button size="sm" onClick={() => onOpen({ account: acct.id, org: o.id, workspace: w.id })}>Switch</Button>}
             </div>
           ))}
         </div>
@@ -109,7 +119,7 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: 
         <Setting id={first ? "org-decides" : `org-decides-${acct.id}`} title={<><Icon name="lock" size={12} /> {acct.orgs.length > 1 ? "Your organisations decide these" : "Your organisation decides these"}</>}
           sub={`${orgRules.length ? `Agent rules (${orgRules.length} now)` : "Agent rules"} and required apps, which vary by workspace. Activity in team workspaces goes to its audit log.`} />
       )}
-      <AccountMore acct={acct} first={first} toast={onToast} attention={shown.kind !== "ok"} onLeave={onLeave} />
+      <AccountMore acct={acct} first={first} toast={onToast} attention={shown.kind !== "ok" && !out} onLeave={onLeave} />
     </SettingGroup>
   );
 }
@@ -117,7 +127,7 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen, onToast }: 
 /**
  * What a person rarely needs for an account they are signed in to: sign out everywhere else, without changing the password
  * (the Password row above changes it, which signs the other devices out too), and leaving. Behind "More" (docs/dev/SIMPLE_FIRST.md);
- * Settings search opens it (`ROW_IDS.accounts`, search.ts), and so does an account that needs `attention`. Signing out elsewhere is
+ * Settings search opens it (`ROW_IDS.accounts`, search.ts), and so does an account that needs `attention` (one that is only signed out has Sign in again). Signing out elsewhere is
  * not shown for the account Mini manages itself, or while this computer is signed out or waiting for approval.
  */
 export function AccountMore({ acct, first, toast, attention, onLeave }: { acct: AccountNode; first: boolean; toast: (text: string) => void; attention?: boolean; onLeave?: () => void }) {
@@ -225,7 +235,7 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
   useEffect(() => abandon, []);
   /** Wraps the fields, so focus can be moved to the first field, an invalid one, or the one an error names. */
   const root = useRef<HTMLDivElement>(null);
-  const [focusReq, setFocusReq] = useState<{ n: number; field?: ConnectFailure["field"] | "invalid" | "first" }>({ n: 1, field: "first" });
+  const [focusReq, setFocusReq] = useState<{ n: number; field?: ConnectFailure["field"] | "invalid" | "first" }>({ n: 1, field: initial?.portal && initial.email ? "password" : "first" });
   const askFocus = (field: NonNullable<typeof focusReq.field>) => setFocusReq((x) => ({ n: x.n + 1, field }));
   // A stale network error goes when the connection comes back; the person's input is never touched.
   useEffect(() => {
@@ -340,7 +350,7 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
       {(f.mode === "create" || f.mode === "invite") && <Field label="Your name" name="name" onEnter={go} value={f.name} onInput={(v) => set({ name: v })} error={errs.name} />}
       <Field label="Email" name="email" invalid={c.atFault.includes("email")} describedBy={CONNECT_ERROR_ID} type="email" onEnter={go} value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
       <Field label={f.mode === "signin" ? "Password" : "Choose a password"} name="password" invalid={c.atFault.includes("password")} describedBy={CONNECT_ERROR_ID} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
-        hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Your portal token is kept in the vault.</span>} />
+        hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Mini keeps you signed in. Your sign-in is sealed on this computer.</span>} />
       {f.mode === "signin" && <div class="hint" data-testid="forgot-password">Forgot your local portal password? Ask the server operator to verify your identity and issue a one-time recovery code, then choose Recover account. For single sign-on, contact your identity provider.</div>}
       {f.mode === "recover" && <Field label="One-time recovery code" name="recoveryCode" type="password" value={f.recoveryCode ?? ""} onInput={(v) => set({ recoveryCode: v })} onEnter={go} error={errs.recoveryCode} hint="The operator gives this to you privately. It expires in 15 minutes. If sign-in fails after a reset, sign in with your new password instead of retrying the code." />}
       {f.mode === "create" && <Field label="Setup code (optional)" name="setupCode" type="password" value={f.setupCode ?? ""} onInput={(v) => set({ setupCode: v })} onEnter={go}
@@ -373,7 +383,7 @@ export function InviteCardView({ invite, portal }: { invite: ReturnType<typeof p
   );
 }
 
-export function ConnectDialog({ onClose, onDone, initial }: { onClose: () => void; onDone: (message: string, res?: unknown) => void; initial?: Partial<ConnectForm> }) {
+export function ConnectDialog({ onClose, onDone, initial, again }: { /** An account that is here already and was signed out. */ again?: boolean; onClose: () => void; onDone: (message: string, res?: unknown) => void; initial?: Partial<ConnectForm> }) {
   // The door (Labs, `labs.door`): a join that went through the door ends in its lobby; Done there, or closing, finishes as before.
   const gateRef = useRef<ReturnType<typeof useDoorGate> | undefined>();
   const [lobby, setLobby] = useState<{ message: string; res: unknown } | undefined>();
@@ -398,7 +408,7 @@ export function ConnectDialog({ onClose, onDone, initial }: { onClose: () => voi
     );
   }
   return (
-    <Dialog title="Join an organisation" sub="You get its shared workspaces and apps, and it can manage settings like agent rules." width={500} onClose={onClose}
+    <Dialog title={again ? "Sign in again" : "Join an organisation"} sub={again ? "Your workspaces are here when you are back in." : "You get its shared workspaces and apps, and it can manage settings like agent rules."} width={500} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={c.busy}>Cancel</Button><Button kind="primary" onClick={doorApplies(c.f) ? () => void gate.ask() : c.go} disabled={c.busy}>{doorApplies(c.f) && !c.busy ? DOOR_CONTINUE : connectLabel(c.f.mode, c.busy)}</Button></>}>
       <ConnectFields c={c} onSubmit={doorApplies(c.f) ? () => void gate.ask() : undefined} />
     </Dialog>

@@ -286,10 +286,13 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-tok-back mark[data-off] { background: var(--warn-wash); text-decoration: underline dashed var(--warn-ink); }
 .rc-checks { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 220px; overflow: auto; }
 .rc-sub { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.rc-checks-app { display: flex; flex-direction: column; gap: var(--sp-1); }
+.rc-checks-app > .rc-sub { display: flex; gap: var(--sp-15); align-items: center; }
 /* The run mode under a recipe's steps: clear of the last step, its shield set off from the words. */
 .rc-mode { margin-top: var(--sp-2); }
 .rc-mode svg { vertical-align: -1px; margin-right: var(--sp-1); }
 .rc-err { color: var(--danger-ink); font-size: var(--fs-sm); }
+.rc-wrong { color: var(--danger-ink); }
 .rc-ask { margin: 0; border: 0; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); box-shadow: var(--c-group-sh, inset 0 0 0 var(--bw) var(--hair)); }
 .rc-ask legend { padding: 0; }
 @media (forced-colors: active) { .rc-ask { border: 1px solid CanvasText; } }
@@ -504,6 +507,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 /* Recipes that suit a schedule, where there is no routine yet (ui/RoutineOffers.tsx). */
 .rc-offers { width: 380px; max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); margin-top: var(--sp-2); }
 .rc-offers > .pk { width: 100%; }
+/* Ready-made routines a search found, under the recipes it found. */
+.rc-gal + .st-found { margin-top: var(--sp-5); }
+.st-found > .mini-linkbtn { align-self: flex-start; }
 
 /* An input that holds a note or a folder (ui/ThingField.tsx): the field, and the list it opens. */
 .tf { display: flex; align-items: center; gap: var(--sp-1); }
@@ -643,7 +649,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rlist-what { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .rlist-why { color: var(--muted); }
 .rlist-word { flex: none; color: var(--ink2); }
-.rlist-last { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); }
+.rlist-last { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .rlist-rows > li:is([data-state="waiting"], [data-state="left"]) .rlist-value { color: var(--muted); }
 .rlist-rows > [data-state="done"] :is(.rlist-mark, .rlist-word) { color: var(--ok-ink); }
 .rlist-rows > [data-state="partly"] :is(.rlist-mark, .rlist-word) { color: var(--warn-ink); }
@@ -668,6 +674,20 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-fold { min-width: 0; }
 .rdid-fold > .rc-more { padding-bottom: var(--sp-1); }
 .rc-hist > .rdid-fold:not(:first-child) > .h { border-top: 1px solid var(--hair-0); }
+/* What a run wrote in a note (ui/WroteText.tsx), and the offer to keep only the newest of two (ui/KeepOne.tsx). */
+.rdid-list > .rdid-wrote { display: block; padding: 0 0 var(--sp-1) calc(12px + var(--sp-15)); /* style-ok: under the words of its line, past the check */ }
+.wrote { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); min-width: 0; line-height: var(--lh-loose); overflow-wrap: anywhere; }
+.wrote > div { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
+.wrote > [data-line="head"] { font-weight: var(--fw-semibold); }
+.wrote > :not([data-line="head"], :first-child) + [data-line="head"] { margin-top: var(--sp-15); }
+.wrote > [data-line="item"]::before { content: "•"; color: var(--muted); }
+.wrote > [data-line="done"] { color: var(--muted); }
+.wrote > [data-deep="1"] { padding-left: var(--sp-4); }
+.wrote > [data-deep="2"] { padding-left: var(--sp-6); }
+.wrote > [data-deep="3"] { padding-left: calc(var(--sp-6) + var(--sp-2)); }
+.wrote-box { flex: none; align-self: center; width: 1em; height: 1em; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-xs); box-shadow: inset 0 0 0 var(--bw) var(--muted); }
+.keep1 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); padding-top: var(--sp-15); outline: none; }
+.keep1 > .rc-sub { flex: 1 1 220px; /* style-ok: the words keep a readable line, else the button goes below */ min-width: 0; }
 
 /* More choices in a routine's schedule (ui/CalendarFields.tsx) */
 .rc-cal-more { margin-top: var(--sp-2); }
@@ -779,6 +799,14 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 
 /* In a recipe's sheet: a need with a second line, and what a run leaves behind. */
 .rc-before .grow > .rc-sub { display: block; }
+/* A switch to turn on in another app (ui/AskToRead.tsx): its name is long, so on a narrow sheet the button stands under it. */
+.rc-switch { flex-wrap: wrap; }
+.rc-switch .grow { min-width: 200px; }
+/* What it may do (ui/MayDo.tsx). */
+.rc-may { margin: 0; display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
+.rc-may dt { color: var(--muted); }
+.rc-may dd { margin: 0; overflow-wrap: anywhere; }
+.rc-may-risk { color: var(--muted); font-weight: var(--fw-regular); }
 .rc-leaves { margin-top: var(--sp-25); font-size: var(--fs-sm); color: var(--ink2); }
 /* What a run made, shared with the team (ui/Results.tsx). */
 .rs-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
@@ -799,6 +827,14 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rc-result-h > .rc-sub { flex: none; }
 /* In a narrow window the words have a line to themselves, under the state and the time. */
 @media (max-width: 480px) { .rc-result-h { flex-wrap: wrap; } .rc-result-h > .rc-sub { margin-left: auto; } .rc-result-h > .sum { order: 1; flex-basis: 100%; } }
+/* All routines are paused, on top of the tab (ui/PauseAll.tsx): one calm line, not a warning. */
+.rc-paused { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-35); border-radius: var(--r-lg); background: var(--fill); }
+.rc-paused-icon { flex: none; display: inline-flex; color: var(--ink2); }
+.rc-paused-say { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.rc-paused-line { font-weight: var(--fw-medium); }
+.rc-paused-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+@media (forced-colors: active) { .rc-paused { border: 1px solid CanvasText; } }
+
 /* What ran by itself since the person last looked, on top of Routines (ui/Away.tsx). */
 .rc-away { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); background: var(--c-card-c, var(--raised)); }
 .wk-switch + .rc-away { margin-bottom: var(--sp-3); }

@@ -99,6 +99,57 @@ describe("a published app that is worked on", () => {
     await until(() => shared.length === 1, "the package");
   });
 
+  it("asks what is new before people get the next version, and sends it with the app", async () => {
+    await mount(await change(await published("shared"), { ...V1, value: "number" }, "Add a value"));
+    await press("Share");
+    const text = () => document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
+    expect(text()?.value).toBe("New for each lead: value.");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Add a value");
+    await press("Cancel");
+    expect(shared).toEqual([]);
+    await press("Share");
+    await act(async () => { const t = text(); if (t) { t.value = "Say what a lead is worth."; t.dispatchEvent(new Event("input", { bubbles: true })); } });
+    const go = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Share");
+    await act(async () => { go?.click(); });
+    await until(() => shared.length === 1, "the package");
+    expect(atob(shared[0]?.base64 ?? "")).toContain("Say what a lead is worth.");
+    // The same version goes to someone else: its words are there to be read, and the package stays the same.
+    await settle(); await press("Share");
+    expect(text()?.value).toBe("Say what a lead is worth.");
+  });
+
+  it("a version that waits for an admin keeps its package, and the next one is asked about and is a new one", async () => {
+    const first = await published("asked");
+    const { store } = await mount(first);
+    expect(head()).not.toContain("is published");
+    await press("Share");
+    await until(() => shared.length === 1, "the package");
+    expect(shared[0]?.version).toBe(first.version);
+    await act(async () => { render(null, root); });
+    await store.save(await change(await store.project("p1"), { company: "text!" }, "Drop the phone"));
+    await act(async () => { render(h(App, { initial: await store.project("p1"), host: host(store) }), root); });
+    await settle(); await press("Share");
+    expect(document.body.textContent).toContain("People would stop seeing");
+    await press("Share anyway");
+    await until(() => shared.length === 2, "the next package");
+    expect(shared[1]?.version).not.toBe(first.version);
+  });
+
+  it("keeps what the person wrote about a version until it goes out", async () => {
+    const bad = (): SmokeResult => ({ run: { fixture: "Smoke run", passed: false, steps: [] }, problems: [], sample: {} });
+    await mount(await change(await published("shared"), { ...V1, value: "number" }, "Add a value"), { smoke: async () => bad() });
+    const text = () => document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
+    const go = () => act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Share")?.click(); });
+    await press("Share");
+    await act(async () => { const t = text(); if (t) { t.value = "Say what a lead is worth."; t.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await press("Cancel"); await press("Share");
+    expect(text()?.value).toBe("Say what a lead is worth.");
+    await go(); await until(() => document.body.textContent?.includes("Fix a problem before you share it.") ?? false, "the problem");
+    expect(shared).toEqual([]);
+    await press("Share");
+    expect(text()?.value).toBe("Say what a lead is worth.");
+  });
+
   it("puts an earlier version back on screen and publishes nothing by itself", async () => {
     const { store } = await mount(await change(await published(), { ...V1, value: "number" }, "Add a value"));
     await press("Publish"); await press("Earlier versions");

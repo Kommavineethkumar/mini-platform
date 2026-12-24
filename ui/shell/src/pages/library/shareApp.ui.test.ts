@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
 import { apps, layout } from "../../state/store";
+import * as builder from "../../state/builderHook";
 import { ShareApp } from "./ShareApp";
 
 const ID = "com.asha.lunch";
@@ -84,7 +85,10 @@ it("a person who is not an admin asks where the Portal wants that, and hears tha
   status = "pending";
   await open(tree("member"));
   expect(text()).toContain("An admin of Sales says yes before anyone gets it.");
+  const told = vi.spyOn(builder, "tellBuilderSent");
   await press("Ask to share"); await says("Waiting for an admin");
+  // Builder makes another version from now on: this one can no longer change.
+  expect(told).toHaveBeenCalledExactlyOnceWith(ID, "1.0.2", "asked");
   expect(text()).not.toContain("Shared with");
 });
 

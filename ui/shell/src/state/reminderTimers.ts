@@ -8,6 +8,7 @@ import { screenShared } from "./glanceSafeStore";
 import { activityState, receiveActivity, shellActivities } from "./islandActivities";
 import { ADD_MS, ADD_TIME, CANCEL, LATE_MS, NEAR_MS, REMINDERS_APP, REMINDER_FIRE, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, TIMER_OWNER, nearTimers, nextLook, readTimers, remindersChanged, timerActivity, timerName, type Timer } from "./reminderTimersModel";
 import { dropHabits } from "./reminderWent";
+import { startStopwatch } from "./stopwatch";
 import { appById, eventTaps, navigate, toast } from "./store";
 
 const known = signal<Timer[]>([]);
@@ -55,7 +56,7 @@ const end = (id: string, final?: Record<string, unknown>) => receiveActivity({ v
 let wired = false;
 /** Whether a timer can be started from the island now: the app that keeps them is there and nobody else may be looking. */
 export const canStartTimers = computed(() => !!appById.value.get(REMINDERS_APP)?.enabled && !lockedNow.value);
-async function start(minutes: number): Promise<void> {
+export async function startTimer(minutes: number): Promise<void> {
   if (!canStartTimers.peek() || !(ISLAND_TIMER.minutes as readonly number[]).includes(minutes)) return;
   const input = { text: `${minutes}-minute timer is up`, at: new Date(Date.now() + minutes * 60_000).toISOString() };
   try { if ((await api.invoke({ action: REMINDER_SET, input })).status !== "ok") toast("Mini could not start the timer.", { icon: "warn" }); } catch (e) { failed(e); }
@@ -68,7 +69,7 @@ export function wireReminderTimers(): void {
   shellActivities.set(TIMER_OWNER, (op, action, id) => {
     const t = known.peek().find((x) => x.id === id);
     if (op === "open") { navigate("reminders"); return; }
-    if (id === "@new") { void start(Number(action)); return; }
+    if (id === "@new") { if (action === ISLAND_TIMER.stopwatch) startStopwatch(); else void startTimer(Number(action)); return; }
     if (!t) return;
     if (op === "dismiss") hidden.value = new Map([...hidden.peek(), [t.id, t.at]]);
     else if (action === ADD_TIME) void addTime(t);

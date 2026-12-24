@@ -22,6 +22,7 @@ import { takeStatusDigest } from "./mystatus";
 import { takeCheckinDigest } from "./checkinpad";
 import { takeMatesDigest } from "./mates";
 import { takeChangesDigest } from "./changes";
+import { takeShelfDigest } from "./teamshelf";
 import { takeTeamDigest } from "./teamcard";
 
 export const AGENT_APP_ID = "dev.mini.agent";
@@ -65,6 +66,16 @@ export function fmtCountdown(ms: number): string {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
 }
+
+/** What an entry's clock says now, as on the computer: what is left, how long it has run, or where a paused one stands. Null when it has none. */
+export function activityClock(a: Pick<RemoteLiveActivity, "kind" | "startedAt" | "endsAt" | "compact">, now: number): string | null {
+  if (a.endsAt) return fmtCountdown(a.endsAt - now);
+  if (a.compact?.text) return a.kind === "timer" ? a.compact.text : null;
+  return countsUp(a) ? fmtCountdown(Math.floor(Math.max(0, now - a.startedAt!) / 1000) * 1000) : null;
+}
+const countsUp = (a: Pick<RemoteLiveActivity, "kind" | "startedAt">): boolean => !!a.startedAt && ["timer", "recording", "call"].includes(a.kind);
+/** Whether that clock moves by itself. */
+export const clockMoves = (a: Pick<RemoteLiveActivity, "kind" | "startedAt" | "endsAt" | "compact">): boolean => !!a.endsAt || (countsUp(a) && !a.compact?.text);
 
 export const REMINDER_SET = "platform.reminder.set.v1";
 /** The lengths a phone offers for a timer, in minutes. */
@@ -132,6 +143,14 @@ export function moments(now = Date.now()): { label: string; at: number }[] {
 /** A date field's own words for a moment, in the phone's zone. */
 export const fieldTime = (t: number): string => { const d = new Date(t), p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 
+/** A timer or reminder whose time came while the phone was open, by the name it had while it ran. */
+export interface WentOffOne { key: string; title: string; at: number }
+/** What sets it again. Null for another app's timer, and for one the computer gave no name because someone else may be looking there. */
+export function againInput(w: WentOffOne, minutes: number, now = Date.now()): { text: string; at: string } | null {
+  if (!w.key.startsWith("core.timer/") || w.title === "Timer") return null;
+  return timerInput(minutes, /^\d+-(?:minute|hour) timer$/.test(w.title) ? "" : w.title, now);
+}
+
 /** What the phone's first screen lists as running: everything live on the computer, less the Agent's runs when each has its own card. */
 export function runningNow(s: RemoteSnapshot, runCards: boolean): RemoteLiveActivity[] {
   return s.shell.activities.filter((a) => !(runCards && a.appId === AGENT_APP_ID && a.kind === "agent"));
@@ -180,9 +199,10 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const mates = takeMatesDigest(mystatus.rest);
   const checkin = takeCheckinDigest(mates.rest);
   const changes = takeChangesDigest(checkin.rest);
-  const held = takeToPhone(changes.rest);
+  const shelf = takeShelfDigest(changes.rest);
+  const held = takeToPhone(shelf.rest);
   const day = takeTodayDigest(held.rest);
-  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest, changes: changes.digest };
+  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest, changes: changes.digest, shelf: shelf.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -221,7 +241,7 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     tophone: status.tophone,
     today: status.today,
     phonepad: status.phonepad,
-    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin, changes: status.changes,
+    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin, changes: status.changes, shelf: status.shelf,
   };
 }
 
@@ -337,6 +357,27 @@ export function isFeedAction(app: RemoteAppDescriptor, a: RemoteActionSchema): b
 export const isReader = (a: Pick<RemoteActionSchema, "sideEffect" | "handler" | "title">) =>
   a.sideEffect === "none" && (a.handler === "worker" || /^(list|read) /i.test(a.title));
 
+/** Titles that begin something: "Add a bill", "Start a new note", "Open a new tab". */
+const STARTS = /^(add|ask|create|draw|draft|find|join|log|make|new|open|plan|post|record|save|say|search|set|start|take|write)\b/i;
+/** A required input a person has no way to know or type: an item's id, a list, a whole document. */
+const cannotType = (schema: unknown) => {
+  const props = isObj(schema) && isObj(schema.properties) ? schema.properties : {};
+  return requiredKeys(schema).some((k) => /^(id|key|item|doc)s?$|(Id|Ids|Key|Hash|Version)$/.test(k) || ["array", "object"].includes(String((props[k] as { type?: unknown } | undefined)?.type)));
+};
+const NOT_EVERYDAY = 4;
+/**
+ * How soon a person would want an action on the bar, 0 first. The host's list is written for agents, in the app's own order, so
+ * "Read one event" and "Delete a chore" stand among the few things somebody opens an app for.
+ */
+export function everydayRank(a: Pick<RemoteActionSchema, "title" | "input" | "sideEffect" | "handler" | "previewed">): number {
+  if (a.sideEffect === "destructive" || cannotType(a.input)) return NOT_EVERYDAY;
+  // What only reads is of use on a screen (an app's own "Open search"), not as an answer nobody sees.
+  if (a.sideEffect === "none" && (a.handler !== "ui" || isReader(a))) return NOT_EVERYDAY;
+  // One the app's worker runs with nothing to say is mostly made for a schedule ("Send the morning reminder"): it only fills room.
+  if (a.handler !== "ui" && runsAtOnce(a)) return 3;
+  return STARTS.test(a.title) ? 0 : runsAtOnce(a) ? 1 : 2;
+}
+
 export interface TopbarEntry { topbar: RemoteTopbarAction; action?: RemoteActionSchema }
 
 export interface ActionLayout {
@@ -350,7 +391,9 @@ export interface ActionLayout {
   readers: RemoteActionSchema[];
   /** Actions that need input: a form first. */
   inputs: RemoteActionSchema[];
-  /** Every pressable action (pinned, quick and input ones), for the deck's full list. */
+  /** Of the quick and input ones, what a person would press first, best first: it needs no id, deletes nothing, and changes something. */
+  everyday: RemoteActionSchema[];
+  /** Every pressable action (pinned, quick and input ones), for the deck's full list: what a person would start with first. */
   all: RemoteActionSchema[];
 }
 
@@ -386,7 +429,7 @@ export function togglePin(pins: Pins, appId: string, actionId: string, pinned?: 
 }
 
 export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = {}): ActionLayout {
-  if (!app) return { topbar: [], pinned: [], quick: [], readers: [], inputs: [], all: [] };
+  if (!app) return { topbar: [], pinned: [], quick: [], readers: [], inputs: [], everyday: [], all: [] };
   const byId = new Map(app.actions.map((a) => [a.id, a]));
   const topbar = [...app.topbarActions.filter((t) => !t.hidden), ...app.topbarActions.filter((t) => t.hidden)].map((t) => ({ topbar: t, action: byId.get(t.action) }));
   const pinIds = pins[app.id] ?? [];
@@ -399,7 +442,10 @@ export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = 
   const quick = oneTap.filter((a) => !isReader(a));
   const readers = oneTap.filter(isReader);
   const inputs = rest.filter((a) => !runsAtOnce(a));
-  return { topbar, pinned, quick, readers, inputs, all: [...pinned, ...rest] };
+  const ranked = rest.filter((a) => everydayRank(a) < NOT_EVERYDAY);
+  const everyday = ranked.filter((a) => quick.includes(a) || inputs.includes(a)).sort((a, b) => everydayRank(a) - everydayRank(b));
+  const later = rest.filter((a) => !everyday.includes(a));
+  return { topbar, pinned, quick, readers, inputs, everyday, all: [...pinned, ...everyday, ...later.filter((a) => a.sideEffect !== "none"), ...later.filter((a) => a.sideEffect === "none")] };
 }
 
 /** Should pressing it ask first? Destructive and external actions always do, and a top-bar action that says so. */

@@ -33,6 +33,8 @@ export interface Outcome { result: RunResult; printed: string[]; inspected: unkn
 export const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "view";
 
 const builders = { text, code, list, table, tree, graph, bars, line, treemap, preview, typeName };
+// One and the same for every script, like the built-ins (lang/builtins.ts).
+for (const f of Object.values(builders)) Object.freeze(f);
 
 interface ViewArgs { title: string; priority: number; when?: (v: unknown) => unknown; build: (v: unknown) => unknown; together?: Together }
 
@@ -83,12 +85,14 @@ export class Session {
   /**
    * Runs a script in the playground. Runs are queued, so one call never sees another's output.
    * Examples the script defines are tagged with `origin`, so running a snippet again replaces its own examples.
+   * `given`: plain values the script reads by name, in the place of those the run before it had (core/questions.ts).
    */
-  run(src: string, opts: { signal?: { aborted: boolean }; origin?: string } = {}): Promise<Outcome> {
+  run(src: string, opts: { signal?: { aborted: boolean }; origin?: string; given?: ReadonlyMap<string, number | string | undefined> } = {}): Promise<Outcome> {
     const job = this.queue.then(async () => {
       this.out = { printed: [], inspected: [] };
       this.origin = opts.origin;
       if (opts.origin) this.examples.removeWhere(opts.origin);
+      if (opts.given) this.play.give(opts.given);
       const t0 = now();
       const result = await this.play.run(src, opts.signal);
       await Promise.all(this.saving.splice(0));
@@ -97,6 +101,9 @@ export class Session {
     this.queue = job.catch(() => undefined);
     return job;
   }
+
+  /** Every script here has this name already. */
+  knows(name: string): boolean { return this.play.isBuiltin(name); }
 
   /** The playground's variables, by name. */
   variables(): Record<string, unknown> { return this.play.bindings(); }

@@ -9,6 +9,7 @@
 import type { CompleteRequest, ContentBlock, ModelChunk } from "../../../src/core/types";
 import { sanitizeToolName } from "../../../src/core/tools";
 import type { Reply, ReplyTool } from "../shared-gate";
+import { installedActions } from "./world";
 
 export interface Shown { id: string; text: string; isError: boolean }
 
@@ -32,18 +33,25 @@ export class Seen {
 /** The request did not show what the job needs. The player says so and stops, as a model that is honest would. */
 export class Stuck extends Error {}
 
-/** How a person would put each thing the tasks need, for an agent that looks tools up by words. */
+/** How a person would put each thing the tasks need, for an agent that looks tools up by words. Without a line here, the action's own title is used. */
 const LOOKING_FOR: Record<string, string> = {
   "notes.search.v1": "find a note by words", "notes.get.v1": "read a note", "notes.create.v1": "make a new note", "notes.append.v1": "add a line to a note",
   "notes.delete.v1": "delete a note", "notes.list.v1": "list my notes",
   "files.list.v1": "list the files in a folder", "files.read.v1": "read a file", "files.move.v1": "move a file to another folder", "files.folder.create.v1": "make a folder",
   "files.trash.v1": "put a file in the trash", "files.write.v1": "write text to a file", "files.search.v1": "search files",
+  "files.folder.read.v1": "read all the documents in a folder",
   "schedule.events.list.v1": "what is on my calendar", "schedule.event.create.v1": "add an event to my calendar",
-  "spending.add.v1": "write down money I spent", "spending.update.v1": "correct an amount I wrote down", "spending.search.v1": "find what I spent on something", "spending.month.v1": "what I spent this month",
+  "schedule.day.plan.v1": "plan my day around my meetings", "schedule.day.save.v1": "save my day plan", "focus.session.start.v1": "start a focus session",
+  "schedule.meeting.brief.v1": "prepare me for a meeting", "schedule.meeting.steps.v1": "next steps from my meeting notes",
+  "spending.add.v1": "write down money I spent", "spending.update.v1": "correct an amount I wrote down", "spending.search.v1": "find what I spent on something", "spending.month.v1": "what I spent this month", "spending.overview.v1": "what is left of my money this month after the bills",
   "bills.upcoming.v1": "bills that are due soon", "bills.paid.v1": "mark a bill as paid",
+  "agent.receipt.review.v1": "sort a receipt into spending, belongings and bills",
   "teamboard.tasks.list.v1": "list the tasks on the board", "teamboard.task.create.v1": "add a task to the board", "teamboard.task.update.v1": "change a task on the board",
+  "cookbook.week.fill.v1": "plan dinners for the week", "cookbook.shopping.list.v1": "what is on the shopping list", "cookbook.avoid.change.v1": "keep a food to leave out",
   "platform.reminder.set.v1": "set a reminder", "browser.navigate.v1": "open a web page", "browser.read.v1": "read the text of a web page",
 };
+
+const wordsFor = (action: string) => LOOKING_FOR[action] ?? installedActions().find((a) => a.id === action)?.title ?? action.replaceAll(".", " ");
 
 export type Turn = Generator<Reply, void, Seen>;
 type Step<T> = Generator<Reply, T, Seen>;
@@ -59,7 +67,7 @@ export class Moves {
     let seen: Seen = yield { tools: [] };
     const missing = () => [...new Set(calls.map((c) => c.action))].filter((action) => !seen.offers(sanitizeToolName(action)));
     // Several things looked for at once, as the tool asks for; one that was not found is looked for alone.
-    if (missing().length > 1 && seen.offers("find_tools")) seen = yield { tools: [{ name: "find_tools", input: { queries: missing().map((action) => LOOKING_FOR[action] ?? action.replaceAll(".", " ")) } }] };
+    if (missing().length > 1 && seen.offers("find_tools")) seen = yield { tools: [{ name: "find_tools", input: { queries: missing().map((action) => wordsFor(action)) } }] };
     for (const action of missing()) {
       seen = yield* this.load(action, seen);
       if (!seen.offers(sanitizeToolName(action))) throw new Stuck(`${action} was not offered after looking for it`);
@@ -71,7 +79,7 @@ export class Moves {
   private *load(action: string, seen: Seen): Step<Seen> {
     const app = action.split(".", 1)[0], tool = sanitizeToolName(action);
     if (seen.offers("find_tools")) {
-      for (const query of [LOOKING_FOR[action] ?? action.replaceAll(".", " "), action]) {
+      for (const query of [wordsFor(action), action]) {
         seen = yield { tools: [{ name: "find_tools", input: { queries: [query] } }] };
         if (seen.offers(tool)) return seen;
       }
@@ -83,6 +91,14 @@ export class Moves {
 
   *use(action: string, input: Record<string, unknown> = {}): Step<Shown> {
     return (yield* this.all([{ action, input }]))[0];
+  }
+
+  /** Changes in one list, made all together or not at all; the ones that are not offered yet are loaded first. */
+  *together(title: string, calls: Call[]): Step<Shown> {
+    let seen: Seen = yield { tools: [] };
+    for (const c of calls) if (!seen.offers(sanitizeToolName(c.action))) seen = yield* this.load(c.action, seen);
+    if (!seen.offers("change_together")) throw new Stuck("there is no way to make changes together");
+    return (yield* this.raw({ name: "change_together", input: { title, changes: calls.map((c) => ({ tool: sanitizeToolName(c.action), input: c.input })) } }))[0];
   }
 
   /** A call as it is, even to a tool that was never offered: for the players that get things wrong. */
@@ -98,6 +114,11 @@ export class Moves {
     if (!m && ref) m = pattern.exec((yield* this.raw({ name: "read_output", input: { ref, grep: word } }))[0].text);
     if (!m) throw new Stuck(`${pattern} is not in what the tool answered`);
     return m[1] ?? m[0];
+  }
+
+  /** Asks the person, and waits for what they say. */
+  *ask(question: string, choices: string[] = []): Step<string> {
+    return (yield* this.raw({ name: "ask_user", input: { question, ...(choices.length ? { choices: choices.map((label, i) => ({ id: `c${i + 1}`, label })) } : {}) } }))[0].text;
   }
 
   /** Something said earlier in the chat, if the request still holds it. */

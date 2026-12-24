@@ -124,7 +124,7 @@ describe("whose dishes", () => {
     expect(h.show).toHaveBeenLastCalledWith({ key: "dishes", title: "Dishes" });
     h.show.mockClear();
     await press("Yours");
-    expect(text()).toContain("No dishes yet");
+    expect(text()).toContain("What is for dinner this week?");
     expect(h.show.mock.calls.every(([what]) => what === null)).toBe(true);
   });
   it("opens what the launcher or a widget names, on the side it belongs to", async () => {
@@ -179,6 +179,17 @@ describe("saying what one would like", () => {
     await press("Dishes");
     expect(rows()).toEqual(["Beans", "Dal: Planned for tomorrow"]);
     expect(has("I’d like Dal")).toBe(false);
+  });
+  it("says when it was last planned, in the list, on its page and where someone plans", async () => {
+    await dish("a1"); await dish("a2", { name: "Beans" }); await wish("a2", "Asha");
+    for (const [id, name] of [["a1", "Dal"], ["a2", "Beans"]]) await put("dinners", `d:${id}p`, { name, date: "2026-12-23", at: 1, serves: 4, from: id });
+    await open("Shared");
+    expect(document.querySelector("[data-dish=a1]")?.textContent).toMatch(/From Asha · ,? ?Last planned yesterday/);
+    await press("Dal"); expect(text()).toContain("Shared by Asha. Last planned yesterday");
+    await press("The shared dishes"); await press("This week"); await press("Flat 4"); await press("Plan something for tomorrow");
+    const options = [...document.querySelectorAll("[role=option]")].map((e) => e.textContent ?? "");
+    // Someone who would like it counts for more.
+    expect(options.map((o) => o.includes("Last planned yesterday"))).toEqual([false, true]); expect(options[0]).toContain("Asha would like this");
   });
   it("is met too when whoever shared the dish plans their own", async () => {
     await run("cookbook.dish.add.v1", dal);

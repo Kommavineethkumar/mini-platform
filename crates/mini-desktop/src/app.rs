@@ -1250,6 +1250,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Window(WindowOp::Title(t)) => native.set_window_title(&win, &t),
                         ShellIpc::Window(WindowOp::Unsaved(on)) => unsaved.set(&win, on),
                         ShellIpc::Window(WindowOp::Float(on)) => native.set_pop_float(&win, on),
+                        ShellIpc::Window(WindowOp::Fit(h)) => native.fit_piece(target, &win, h),
                         ShellIpc::Window(WindowOp::FullScreen(on)) => native.set_full_screen(&win, on),
                         ShellIpc::Window(WindowOp::PageKeyboard(instance)) => native.focus_page_of(&win, &instance),
                         ShellIpc::Windows => {
@@ -1300,8 +1301,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::PaletteClose => native.hide_palette(),
                         ShellIpc::PaletteReady => native.push_palette_state(),
                         ShellIpc::PaletteDispatch { payload } => {
-                            native.hide_palette();
-                            bgrt.open(&native, target);
+                            // Something the main window does unseen: the person stays in the program they are in, and the
+                            // palette says how it went and closes itself. Anything else brings Mini forward.
+                            if !palette_pick_stays(&payload, native.has_window(MAIN_WINDOW)) {
+                                native.hide_palette();
+                                bgrt.open(&native, target);
+                            }
                             native.run_in_shell(&scripts::palette_dispatch_script(&payload));
                         }
                         // The glance relay: only the main window publishes and answers, only a presenter asks (crate::glance).
@@ -1344,7 +1349,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         }
                         ShellIpc::MenubarUnfolding if win == MENUBAR_WINDOW => native.unveil_menubar(),
                         ShellIpc::MenubarUnfolded if win == MENUBAR_WINDOW => native.menubar_unfolded(),
-                        ShellIpc::MenubarDrag | ShellIpc::MenubarKeep | ShellIpc::MenubarHold { .. } | ShellIpc::MenubarAsking { .. } | ShellIpc::MenubarMicSettings | ShellIpc::MenubarUnfolding | ShellIpc::MenubarUnfolded => tracing::debug!(%win, "a menu bar message from a window that is not the menu bar's"),
+                        ShellIpc::MenubarFolding if win == MENUBAR_WINDOW => native.menubar_folding(),
+                        ShellIpc::MenubarFolded if win == MENUBAR_WINDOW => native.menubar_folded(),
+                        ShellIpc::MenubarDrag | ShellIpc::MenubarKeep | ShellIpc::MenubarHold { .. } | ShellIpc::MenubarAsking { .. } | ShellIpc::MenubarMicSettings | ShellIpc::MenubarUnfolding | ShellIpc::MenubarUnfolded | ShellIpc::MenubarFolding | ShellIpc::MenubarFolded => tracing::debug!(%win, "a menu bar message from a window that is not the menu bar's"),
                         ShellIpc::MenubarToggle => {
                             if native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())) {
                                 bgrt.icon_opened();
@@ -1443,6 +1450,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                 dirty = true;
                             }
                         }
+                        ShellIpc::SystemAppIcons => native.send_system_app_icons(&win),
                         ShellIpc::LaunchSystemApp { path } => {
                             native.hide_palette();
                             // The person picked this app by its name, so the failure names it the same way; with
@@ -1860,6 +1868,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 if let Some(id) = native.window_id_of(window_id).map(str::to_string) {
                     native.glass_key(&id, true);
                     native.push_window_key(&id, true);
+                    native.window_fronted(&id);
                     if id == MENUBAR_WINDOW {
                         native.menubar_focused();
                     }
@@ -2177,6 +2186,12 @@ impl WakeCount {
     }
 }
 
+/// Whether a pick of the floating palette leaves every window where it is: the shell marked it `quiet` (it adds, changes or takes
+/// back something and shows nothing), and there is a main window to do it. Without one, Mini opens as for any other pick.
+pub(crate) fn palette_pick_stays(payload: &serde_json::Value, main_window: bool) -> bool {
+    main_window && payload.get("quiet").and_then(|q| q.as_bool()) == Some(true)
+}
+
 /// Where the global palette shortcut (⇧⌘K, Ctrl+Shift+K elsewhere) goes. The OS hands it to Mini before any window sees
 /// the key, so while one of Mini's own windows has the keyboard it goes to that window's shell as its in-window ⇧⌘K
 /// (the bar for the whole window, `ui/shell/src/frame/palette/barPanes.ts`). From any other app it toggles the floating
@@ -2196,6 +2211,16 @@ pub(crate) fn palette_key_route(palette_shown: bool, key_app_window: Option<Stri
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_quiet_pick_of_the_floating_palette_brings_nothing_forward() {
+        use super::palette_pick_stays;
+        let quiet = serde_json::json!({"kind": "action", "quiet": true});
+        assert!(palette_pick_stays(&quiet, true));
+        assert!(!palette_pick_stays(&quiet, false), "with no main window to do it, Mini opens");
+        assert!(!palette_pick_stays(&serde_json::json!({"kind": "view"}), true), "opening something shows Mini");
+        assert!(!palette_pick_stays(&serde_json::json!({"kind": "action", "quiet": "yes"}), true));
+    }
+
     #[test]
     fn the_palette_key_opens_the_window_bar_inside_mini() {
         use super::{palette_key_route, PaletteKey};

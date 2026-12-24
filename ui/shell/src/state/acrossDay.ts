@@ -6,6 +6,7 @@
 // is not the person's is left out, as in "What is on my day?" (dayGlance.ts), so it is never called a clash.
 import type { Context, ContextsTree } from "@mini/types";
 import { plainName } from "@mini/types/projectNames";
+import type { Got } from "./askApp";
 import { dateWords } from "./dateWords";
 import { addDays, atMinute, startOfDay } from "./quickAdd";
 import { orderedWorkspaces } from "./workspaceStepModel";
@@ -38,8 +39,6 @@ export function placesOf(tree: ContextsTree | null | undefined, active: Context 
 
 export interface DayEvent { /** Empty for a private event: only its time is known. */ id: string; title: string; start: number; end: number; allDay: boolean; /** The day it starts on, as Schedule names it. */ day: string }
 export interface DayEvents { events: DayEvent[]; /** Schedule says it could not give them all. */ partial: boolean }
-/** One app's answer. `none`: the workspace does not have the app. `failed`: it did not answer, or not in a way that reads. */
-export type Got<T> = T | "none" | "failed";
 export interface Reading { events: Got<DayEvents>; tasks: Got<number> }
 
 type Row = Record<string, unknown>;

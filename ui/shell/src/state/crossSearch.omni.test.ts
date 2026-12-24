@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BOT_PICTURE_ACTION, type ActionInfo, type InvokeRequest, type InvokeResponse } from "@mini/types";
 import { botPictures, clearBotPictures, loadBotPictures } from "./botPictures";
-import { EDITOR_APP, botTriggerInput, crossSearch, hitTarget, hitsFromBookmarks, hitsFromBots, hitsFromFiles, hitsFromNotes, hitsFromFoundRecipes, hitsFromRecipes, hitsFromTasks, type CrossHit } from "./crossSearch";
+import { EDITOR_APP, botTriggerInput, crossSearch, hitTarget, hitsFromBookmarks, hitsFromBots, hitsFromFiles, hitsFromNotes, hitsFromFoundRecipes, hitsFromRecipes, hitsFromTasks, unmarked, type CrossHit } from "./crossSearch";
 
 const act = (id: string, appId: string, sideEffect = "none", input: unknown = {}): ActionInfo => ({ id, appId, appName: appId, title: id, sideEffect, input } as unknown as ActionInfo);
 const ok = (output: unknown): InvokeResponse => ({ status: "ok", output, invocation: "i" });
@@ -209,4 +209,17 @@ describe("crossSearch over every installed source", () => {
     const invoke = vi.fn(async () => ok({ notes: Array.from({ length: 8 }, (_, i) => ({ id: `n${i}`, title: `Roadmap ${i}` })) }));
     expect(await crossSearch("roadmap", [act("notes.search.v1", "dev.mini.notes")], invoke)).toHaveLength(5);
   });
+});
+
+it("says a note's words on one line without the signs they are written with", () => {
+  expect(unmarked("## What we need\n- [x] Venue\n- [ ] Flyers\n\nThe **total** is 4").replace(/\s+/g, " ")).toBe("What we need Venue Flyers The total is 4");
+  expect(unmarked("Plan ## What we need - [x] Venue - [ ] Flyers")).toBe("Plan What we need Venue Flyers");
+  expect(unmarked("London - Paris, 2 * 3 and # 4 > 1")).toBe("London - Paris, 2 * 3 and # 4 > 1");
+});
+
+it("lists a bot once, though the Agent's search of its chats finds its chat by the same name", async () => {
+  const actions = [act("agent.bots.list.v1", "dev.mini.agent"), act("agent.conversations.search.v1", "dev.mini.agent")];
+  const out: Record<string, unknown> = { "agent.bots.list.v1": { bots: [{ id: "b1", title: "Roadmap bot" }] }, "agent.conversations.search.v1": { conversations: [{ id: "b1", title: "Roadmap bot", bot: true }, { id: "c1", title: "Roadmap talk" }, { id: "b2", title: "Digest", bot: true, preview: "the roadmap bot said" }] } };
+  const hits = await crossSearch("roadmap", actions, async (r) => ({ status: "ok", output: out[r.action], invocation: "i" }));
+  expect(hits.map((h) => `${h.kind} ${h.ref}`)).toEqual(["chat c1", "chat b2", "bot b1"]);
 });

@@ -10,7 +10,7 @@ const shape = (md: string, id: string | undefined = "n_1") => noteBoard(md, "Har
 describe("noteBoard", () => {
   it("takes the note apart under its headings and leaves the title to name the board", () => {
     expect(noteBoard("# Harbours\n\nWhat the papers say.\n\n## To do\n\n- [ ] Ask **Ada**\n  - on Monday\n- [x] Read", "Harbours", "n_1")).toEqual({
-      from: "notes", title: "Harbours", groups: [
+      from: "notes", title: "Harbours", thing: { kind: "note", id: "n_1", title: "Harbours" }, groups: [
         { title: "Harbours", items: [{ text: "What the papers say.", from: NOTE }] },
         { title: "To do", items: [{ text: "Ask Ada\n• on Monday", from: NOTE }, { text: "Read", from: NOTE }] },
       ],
@@ -41,11 +41,16 @@ describe("noteBoard", () => {
     expect(["", "# Harbours\n\n", "Harbours\n#tide #work", "Harbours\n\nWords", "- One"].map(hasBody)).toEqual([false, false, false, true, true]);
     expect(shape("- One\n- Two")?.[0]?.[1]).toHaveLength(2);
     const team = noteBoard("Harbours\n\nWords", "Harbours");
+    // The note itself is named for a live card, and a team's never is.
+    expect([noteBoard("Harbours\n\nWords", "Harbours", "n_1")?.thing, team?.thing]).toEqual([{ kind: "note", id: "n_1", title: "Harbours" }, undefined]);
     expect(team?.groups[0]?.items).toEqual([{ text: "Words", from: null }]);
   });
   it("a long note stays inside what Canvas takes and says how many were left out", () => {
     const put = boardHandoff(noteBoard(`Harbours\n\n${Array.from({ length: 200 }, (_, i) => `- Point ${i}`).join("\n")}`, "Harbours", "n_1") as never);
     expect([put?.count, put?.left]).toEqual([150, 50]);
     expect(put?.params.handoff.about).toBe("50 more did not fit on the board.");
+  });
+  it("puts no sticky down for a line that only says where a note came from: a board written up as a note, a chat", () => {
+    expect(shape("Harbours\n\n## Walls\n\n- quay\n\n> said\n\n> — Source: Ideas · via Agent\n\n> — Source: My space · via Canvas")).toEqual([["Walls", [["quay", NOTE], ["“said”", NOTE]]]]);
   });
 });

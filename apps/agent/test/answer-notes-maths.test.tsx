@@ -34,10 +34,52 @@ describe("simple maths", () => {
     expect(show("$$\n\\sqrt{16} \\times 3\n$$").querySelector(".md-math-block")?.textContent).toBe("√16 × 3");
     expect(show("\\[ E = mc^2 \\]").querySelector(".md-math-block")?.textContent).toBe("E = mc2");
   });
-  it.each(["From $5 to $10 a day", "Pay $5, or US$ 6", "Set $HOME and $PATH", "$HOME/bin:$PATH", "Between $5-$10", "$\\begin{matrix}1\\end{matrix}$", "$_GET and $_POST"])("leaves %s as written", (text) => {
+  it.each(["From $5 to $10 a day", "Pay $5, or US$ 6", "Set $HOME and $PATH", "$HOME/bin:$PATH", "Between $5-$10", "$\\unknownthing{x}^2$", "$\\begin{tikzpicture}1\\end{tikzpicture}$", "Set ${HOME} and ${PATH}", "$_GET and $_POST"])("leaves %s as written", (text) => {
     const el = show(text);
     expect(el.querySelector(".md-math")).toBeNull();
     expect(el.textContent).toBe(text);
+  });
+});
+
+describe("maths an answer often holds", () => {
+  const block = (text: string) => show(text).querySelector(".md-math-block");
+  it("draws a formula with a root, a sum and a bar over a letter", () => {
+    const el = block("$$\\sigma = \\sqrt{\\frac{1}{n}\\sum_{i=1}^{n}(x_i-\\bar{x})^2}$$");
+    expect(el?.textContent).toBe("σ = √(1/n\u2009∑i=1n(xi − x\u0304)2)");
+  });
+  it.each([
+    ["$\\hat{y} = \\vec{a} \\cdot \\overline{AB}$", "ŷ = a\u20d7·AB"],
+    ["$\\sqrt[3]{8} = 2$", "3√8 = 2"],
+    ["$x \\in \\mathbb{R}$", "x ∈ ℝ"],
+    ["$f(x) = 1 \\text{ if } x > 0$", "f(x) = 1 if x > 0"],
+    ["$E_{kinetic} = \\frac{1}{2}mv^2$", "Ekinetic = 1/2\u2009mv2"],
+    ["$\\lim_{n \\to \\infty} a_n = \\log x$", "limn→∞an = log x"],
+    ["$\\binom{n}{k}$", "(nk)"],
+    ["$a \\equiv b \\pmod{n}$", "a ≡ b (mod n)"],
+    ["$\\operatorname{softmax}(z)$", "softmax(z)"],
+  ])("shows %s as maths", (text, said) => {
+    const el = show(text);
+    expect(el.querySelector(".md-math")).not.toBeNull();
+    expect(el.textContent).toBe(said);
+  });
+  it("sets a matrix in rows and columns between its brackets", () => {
+    const el = block("$$\nA = \\begin{bmatrix} 1 & 2 \\\\ 3 & 4 \\end{bmatrix}\n$$")!;
+    expect([...el.querySelectorAll(".md-math-cells > span")].map((x) => x.textContent!.trim())).toEqual(["1", "2", "3", "4"]);
+    expect(el.querySelectorAll(".md-math-side svg")).toHaveLength(2);
+    expect(el.textContent!.replace(/\s+/g, " ")).toBe("A = [1 2 3 4]");
+  });
+  it("sets cases beside one brace, and lines up lines at their sign, with or without marks around them", () => {
+    const cases = block("$$|x| = \\begin{cases} x & \\text{if } x \\ge 0 \\\\ -x & \\text{otherwise} \\end{cases}$$")!;
+    expect(cases.querySelectorAll(".md-math-side")).toHaveLength(1);
+    expect(cases.querySelectorAll(".md-math-cells > span")).toHaveLength(4);
+    for (const text of ["\\begin{align*}\nx &= 1 + 2 \\\\\n  &= 3\n\\end{align*}", "$$\\begin{aligned} x &= 1 + 2 \\\\ &= 3 \\end{aligned}$$"]) {
+      expect([...block(text)!.querySelectorAll(".md-math-cells > span")].map((x) => x.textContent!.trim())).toEqual(["x", "= 1 + 2", "", "= 3"]);
+    }
+  });
+  it("shows the source while its end has not come", () => {
+    const el = show("\\begin{align}\nx &= 1");
+    expect(el.querySelector(".md-math-block")).toBeNull();
+    expect(el.textContent).toContain("\\begin{align}");
   });
 });
 

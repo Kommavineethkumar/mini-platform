@@ -6,7 +6,7 @@
 // with catch/release hysteresis (Alt bypasses), a dragged pane can be inserted between columns, swapped, docked or
 // torn off into its own window, and every one of those has a keyboard/menu path through `state/arrange.ts`.
 import { fastUse } from "../state/firstHints";
-import { PaneRim, rimLabel } from "./Rim";
+import { PaneRim, PaneRimMark, rimLabel } from "./Rim";
 import { focusDimActive, focusDimmed, focusLit, focusOnePane, paneDimmed } from "../state/focusDimSignals";
 import "./focusDim.css";
 import "./sayland.css";
@@ -38,8 +38,9 @@ import { SlideControls } from "./TabletRooms";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
 import { surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { tabDrag, setTabDrag } from "../state/tabDrag";
+import { FileDropAreas } from "./FileDrop";
 import { tabDropRequest, type TabDropTarget } from "../state/tabDrop";
-import { handPages, pageTakers, pagesOfDrag, pointInView, TAKE_ICON, TAKE_WORDS } from "../state/pageTakers";
+import { carriedBy, handPages, pageTakers, pagesOfDrag, pointInView, takesCarried, TAKE_ICON, TAKE_WORDS } from "../state/pageTakers";
 import type { PagesInto } from "@mini/types/pageDrop";
 import { skinTarget } from "../state/stageModeModel";
 import { appSlotsOf } from "../state/launcherArrange";
@@ -61,12 +62,13 @@ import { SeamReach } from "./SeamReach";
 import { CablePorts } from "./CablePorts";
 import { paneNameGestures } from "./useShellGestures";
 import { CableLayer } from "./CableLayer";
-import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint, sbDragAll } from "./sidebar/dnd";
+import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint, sbDrag, sbDragAll } from "./sidebar/dnd";
 import { CorePage } from "./CorePage";
 import { isOtherItem } from "../state/otherWorkspaceModel";
 import { OtherWorkspacePane } from "./OtherWorkspacePane";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { DiscussionButton } from "./DiscussionButton";
+import { LinkedButton } from "./LinkedButton";
 import { ItemPeople } from "./ItemPeople";
 import { MENU_W as PANE_MENU_W, PaneMenu, ViewActions } from "./ViewActions";
 import { PaneLeash } from "./PaneLeash";
@@ -183,8 +185,8 @@ const STATE_WORD: Record<string, string> = { working: "Working", needs: "Needs y
 
 /** What an app's subtitle adds to the names already beside it: "Editor · README.md" after "Editor / README.md" adds nothing. A
  *  title's "not saved" dot does not make it another name. */
-export function besideTitle(subtitle: string | undefined, t: { app: string; title: string }): string {
-  const title = t.title.replace(/ •$/, "");
+export function besideTitle(subtitle: string | undefined, t: { app: string; title?: string }): string {
+  const title = t.title?.replace(/ •$/, "");
   return subtitle?.split(" · ").filter((part) => part && part !== t.app && part !== title).join(" · ") ?? "";
 }
 
@@ -212,8 +214,9 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       {sub && <span class="sub" title={longTip(sub)}>{sub}</span>}
       <PaneEnvTag compact={compact} />
       {word && <span class="ph-state" data-kind={state?.kind}>{word}</span>}
+      {!band && !compact && <PaneRimMark id={item.id} />}
       {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={12} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
-      {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><ItemPeople key={item.id} itemId={item.id} compact={compact} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><DiscussionButton itemId={item.id} /><ViewActions item={item} /></>}
+      {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><ItemPeople key={item.id} itemId={item.id} compact={compact} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><LinkedButton itemId={item.id} /><DiscussionButton itemId={item.id} /><ViewActions item={item} /></>}
     </div>
   );
 }
@@ -414,12 +417,12 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
       aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}${rimLabel(item.id)}`}
       onAnimationEnd={absorbing || attaching ? (e) => { if (e.target !== e.currentTarget) return; if (absorbing) lastAbsorbed.value = null; else if ((e as AnimationEvent).animationName === "seam-magnet-flash") lastAttached.value = null; } : undefined}
       onPointerDownCapture={() => focusView(item.id)}>
-      {/* Ambient rim (labs.rim): under the frame layer, so it shows only over the pane's own chrome. */}
-      <PaneRim id={item.id} here={focusedPane && multi} />
       {def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} onPointerDown={onDown} /> : !bare && (merged
         // Merged, the shell still draws the strip, so the column's top bar is the colour of every other pane's; the app's row sits on it.
         ? <div class="phead phead-under" aria-hidden="true" />
         : <PaneHeader item={item} onPointerDown={onDown} />)}
+      {/* Ambient rim (labs.rim): the line under the pane's own head, over nothing of the page. A pane with no head here has none. */}
+      {(def ? !!def.PaneHead : !bare && !merged) && <PaneRim id={item.id} here={focusedPane && multi} mark={!!def} />}
       {/* Merged: View options without a header, for the ⌘A-style shortcut (Frame.tsx clicks it) and the app's More button. */}
       {merged && <button type="button" hidden aria-label="View options" onClick={() => { const r = ref.current?.getBoundingClientRect(); if (r) openPlaneMenu(r.right - 8, r.top + 36); }} />}
       {merged && planeMenu && <PaneMenu item={item} x={planeMenu.x} y={planeMenu.y} onClose={() => setPlaneMenu(null)} />}
@@ -927,9 +930,10 @@ export function Panes() {
   const xh = (key: string) => (externalPaneHover.value === key ? " hot" : "");
   const extInsert = extOn && !sparse && cols.length > 0 && cols.length < Math.min(3, maxPanes.value);
   const extDock = !!extApp && appSlotsOf(extApp).includes("dock");
-  // A tab may go into what a pane shows (state/pageTakers.ts) instead of beside it or in its place. None for a private tab.
-  const carriesPage = !!tabDrag.value && pageTakers.value.size > 0 && pagesOfDrag(tabDrag.value, sbDragAll.value).length > 0;
-  const takes = (it: ViewItem | null | undefined): it is ViewItem => carriesPage && !!it && it.id !== tabDrag.value?.sourceInstance && pageTakers.value.has(it.id);
+  // A tab, or another row of the sidebar, may go into what a pane shows (state/pageTakers.ts) instead of beside it or in its place.
+  // None for a private one, or one the pane's app does not take.
+  const carried = (tabDrag.value || sbDrag.value) && pageTakers.value.size > 0 ? carriedBy(tabDrag.value, sbDragAll.value) : null;
+  const takes = (it: ViewItem | null | undefined): it is ViewItem => !!carried && !!it && it.id !== tabDrag.value?.sourceInstance && takesCarried(it.id, carried);
   const colPos = (i: number) => (vis < 2 ? undefined : i === 0 ? "first" as const : i >= vis - 1 ? "last" as const : "mid" as const);
   // The slot of the Agent panel when it sits clear on the plane (agentPlane.ts); the pane and grip before it are marked here, and
   // styles.css only acts on them while that pane really is clear.
@@ -1017,6 +1021,9 @@ export function Panes() {
       })}
 
       {tabDrag.value && !extOn && takes(dock) && <div class="tab-drop-panel" style={dockStyle}><PageDropZone item={dock} /></div>}
+
+      {/* A file dragged out of Files (labs.filedrag): an area over each pane that takes it. */}
+      <FileDropAreas styleOf={(id) => { const at = slotIndex.get(id); return dock?.id === id ? dockStyle : at === undefined ? undefined : place(at); }} />
 
       <SnapTicks />
 

@@ -234,7 +234,7 @@ export const RunNext = ({ n, disabled, onRun }: { n: number; disabled: boolean; 
 );
 
 /** `actions`: the host's list, for "What this run did" under the result; without it every step is a line. */
-export function RunResult({ run, actions = [], onUndone, share, next }: { /** Go on with the rest of a list (`RunNext`). */ next?: ComponentChildren; run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
+export function RunResult({ run, actions = [], onUndone, share, next, after }: { /** RunDid.tsx */ after?: (run: RunRecord) => ComponentChildren; /** Go on with the rest of a list (`RunNext`). */ next?: ComponentChildren; run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
   const did = actions.length > 0;
   const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" || run.status === "waiting" || (run.stopped && !runFailed(run)) ? "" : "bad";
   return (<>
@@ -256,7 +256,7 @@ export function RunResult({ run, actions = [], onUndone, share, next }: { /** Go
         </div>
       )}
     </div>
-    {did && <RunDid run={run} actions={actions} onUndone={onUndone} />}
+    {did && <RunDid run={run} actions={actions} onUndone={onUndone} after={after} />}
   </>);
 }
 

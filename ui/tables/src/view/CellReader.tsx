@@ -20,15 +20,15 @@ function chosenSums(sheet: Sheet, rows: readonly number[], r: { v1: number; v2: 
   return [...(col.adds ? [{ label: "Added up", shown: showNumber(col, sum) }] : []), { label: "Average", shown: showNumber(col, sum / n, true) }];
 }
 
-export function CellReader({ sheet, rows, at, range, open, formula, onOpen }: {
-  sheet: Sheet; rows: readonly number[]; at: { v: number; c: number } | null; range: { v1: number; v2: number; c1: number; c2: number } | null; open: boolean; formula: string | null; onOpen: (open: boolean) => void;
+export function CellReader({ sheet, rows, total, no, at, range, open, link, formula, onOpen }: {
+  sheet: Sheet; rows: readonly number[]; /** How many rows there are, shown or not. */ total: number; /** The number of the row the person is on, as it is drawn. */ no: number; at: { v: number; c: number } | null; range: { v1: number; v2: number; c1: number; c2: number } | null; open: boolean; link?: { label: string; onOpen: () => void } | undefined; formula: string | null; onOpen: (open: boolean) => void;
 }) {
   const line = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   const row = at ? rows[at.v] ?? 0 : 0, col = at ? sheet.columns[at.c] : undefined, text = at && !range ? sheet.text(row, at.c) : "";
   const sums = useMemo(() => (range ? chosenSums(sheet, rows, range) : []), [sheet, rows, range?.v1, range?.v2, range?.c1, range?.c2]);
   useLayoutEffect(() => { const el = line.current; setCut(!!el && (el.scrollWidth > el.clientWidth + 1 || /[\r\n]/.test(text))); }, [text, open]);
-  if (!at) return <div class="tb-foot"><span class="tb-foot-in"><span class="tb-foot-dim">{rows.length < sheet.rows ? `${rows.length.toLocaleString("en-US")} of ` : ""}{many(sheet.rows, "row")}</span></span></div>;
+  if (!at) return <div class="tb-foot"><span class="tb-foot-in"><span class="tb-foot-dim">{rows.length < total ? `${rows.length.toLocaleString("en-US")} of ` : ""}{many(total, "row")}</span></span></div>;
   if (range) return (
     <div class="tb-foot"><span class="tb-foot-in">
       <span class="tb-foot-dim">{range.c1 === range.c2 ? many(range.v2 - range.v1 + 1, "cell") : `${many(range.v2 - range.v1 + 1, "row")} by ${many(range.c2 - range.c1 + 1, "column")}`}</span>
@@ -41,12 +41,13 @@ export function CellReader({ sheet, rows, at, range, open, formula, onOpen }: {
       <span class="tb-foot-in">
         <span class="tb-foot-dim tb-foot-name">{col?.name}</span>
         {!long && <span ref={line} class="tb-foot-tx">{text ? text.slice(0, 2_000).replace(/\s+/g, " ") : <span class="tb-foot-dim">{formula === null ? "Empty" : "Blank: the file holds no result for this formula"}</span>}</span>}
-        {formula !== null && <span class="tb-foot-dim tb-foot-fx" title={formula}>Worked out by {formula.replace(/^=/, "")}</span>}
+        {formula !== null && <span class="tb-foot-dim tb-foot-fx" title={formula}>{col?.work ? "Worked out:" : "Worked out by"} {formula.replace(/^=/, "")}</span>}
         {(cut || long) && <button type="button" class="tb-foot-more" aria-expanded={long} onClick={() => onOpen(!long)}>{long ? "Close" : "Read all"}<Icon name={long ? "down" : "up"} size={12} /></button>}
+        {link && <button type="button" class="tb-foot-more" onClick={link.onOpen}>{link.label}</button>}
       </span>
       {/* biome-ignore lint/a11y/useSemanticElements: a stretch of text that scrolls, not a set of form fields */}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls has to be reachable, or the keyboard cannot read to its end */}
-      {long && <div class="tb-foot-all" tabIndex={0} role="group" aria-label={`${col?.name ?? "Cell"}, row ${row + 1}`}>{text.slice(0, READ_MAX)}{text.length > READ_MAX ? "…" : ""}</div>}
+      {long && <div class="tb-foot-all" tabIndex={0} role="group" aria-label={`${col?.name ?? "Cell"}, row ${no}`}>{text.slice(0, READ_MAX)}{text.length > READ_MAX ? "…" : ""}</div>}
     </div>
   );
 }

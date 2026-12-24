@@ -94,8 +94,8 @@ const LOOK_BACK = kind("weekly review, week in review, review, recap, progress, 
 
 /** Reads that copy out, bring back or try out, not what someone means by "my notes": last, unless the request says so. */
 const LAST = /\.(?:backup|export|trash|deleted|checkpoint|revisions|preview|test|setup)\./;
-/** The plain way in to what an app keeps. */
-const DOOR = /\.(?:list|upcoming|today|coming|month|search)\.v\d+$/;
+/** The plain way in to what an app keeps: its list, or its day, week or month. */
+const DOOR = /\.(?:list|upcoming|today|coming|month|search|(?:day|week)\.get)\.v\d+$/;
 
 interface Known<T> {
   action: T;
@@ -179,7 +179,10 @@ export function rankFor<T extends Rankable>(catalog: readonly T[], ask: string):
     for (const w of asked) {
       const by = rare.get(w) ?? 1;
       const n = by * (a.name.has(w) ? 4 : a.id.has(w) ? 3 : a.title.has(w) ? 2 : 0);
-      if (n && !(FAINT.has(w) && !a.name.has(w))) named += n;
+      // How an app is set up, and what it copies out, is called up by the app's name or its own word: "a unit converter" is
+      // not about which units Workouts is set to.
+      const byTitle = !a.name.has(w) && !a.id.has(w);
+      if (n && !(FAINT.has(w) && !a.name.has(w)) && !(a.last && byTitle)) named += n;
       else if (n) extra += n * 0.8;
       else if (a.about.has(w) || a.gives.has(w)) {
         extra += by * (a.about.has(w) ? 1 : 0.5);
@@ -221,7 +224,15 @@ export function rankFor<T extends Rankable>(catalog: readonly T[], ask: string):
     out.push(pick.a.action);
   }
   // An app that is offered at all is offered its plain way in too: a narrower read ("the next meeting") seldom does alone.
-  for (const [owner, door] of best) if (taken.has(owner) && !out.includes(door.action)) out.push(door.action);
+  // It is one of the app's first three, not behind everyone's, where the list may be full.
+  for (const [owner, door] of best) {
+    if (!taken.has(owner)) continue;
+    const own = out.filter((a) => a.id.split(".")[0] === owner);
+    const second = own[1] ?? own[0];
+    if (own.indexOf(door.action) >= 0 && own.indexOf(door.action) < 2) continue;
+    if (own.includes(door.action)) out.splice(out.indexOf(door.action), 1);
+    out.splice(second ? out.indexOf(second) + 1 : out.length, 0, door.action);
+  }
   return out;
 }
 

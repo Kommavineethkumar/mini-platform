@@ -1,10 +1,11 @@
 // The person's words as something Mini can check. What can be read off the page is ("when it says Sold out", "when anything changes"):
 // that costs nothing, sends nothing anywhere and gives the same answer twice. Everything else is for a model (core/meaning.ts). Pure.
 //
-// A reader of prices, stock or dates adds its own kind to `Rule`, a pattern to PATTERNS and a case to `judge`.
+// Prices and stock have a file of their own (core/shop.ts). A reader of dates adds its own kind to `Rule`, a pattern to PATTERNS and a case to `judge`.
 import { figureChange, meaningfulChanges, noiseKey, wordCount } from "../../core/lookAgain";
 import { clean, cut } from "./page";
-import type { Reading, Rule } from "./types";
+import { judgeShop, readShopRule, shopNow, shopRuleOf, shopRuleWords } from "./shop";
+import type { PriceNews, Reading, Rule } from "./types";
 
 export const QUOTE_MAX = 200, LINES_TOLD = 6;
 
@@ -14,6 +15,8 @@ const SAYS = "(?:says?|shows?|mentions?|contains?|includes?|reads?|has the words
 const LEAD = /^(?:please\s+)?(?:(?:tell|notify|alert|ping|remind|inform)\s+me|let\s+me\s+know|notify|watch(?:\s+for)?)?\s*(?:when(?:ever)?|if|once|as soon as|that)?\s*/i;
 const PAGE = "(?:it|this|(?:this|the)\\s+(?:web\\s*)?(?:page|site|website)|the text)";
 const CHANGE = new RegExp(`^(?:(?:${PAGE}|anything|something|any\\s*thing(?:\\s+on\\s+${PAGE})?)\\s+(?:changes?|updates?|is\\s+(?:updated|changed)|is\\s+new|gets?\\s+updated)|any\\s+(?:changes?|updates?)|changes?|updates?|something\\s+new)(?:\\s+(?:on|to|here)(?:\\s+${PAGE})?)?$`, "i");
+const DETAIL = "(?:(?:a|an|the|any)\\s+)?(?:times?|dates?\\s+and\\s+times?|gates?|platforms?|status(?:es)?|opening\\s+hours|details?)";
+const DETAILS = new RegExp(`^${DETAIL}(?:(?:\\s*,\\s*(?:or\\s+|and\\s+)?|\\s+(?:or|and)\\s+)${DETAIL})*\\s+changes?$`, "i");
 const PATTERNS: readonly { re: RegExp; not?: true }[] = [
   { re: new RegExp(`^(?:${PAGE}\\s+)?(?:no\\s+longer|doesn['’]?t|does\\s+not|stops?)\\s+(?:say|show|mention|contain|include|read|display)(?:s|ing)?\\s+(.+)$`, "i"), not: true },
   { re: new RegExp(`^(?:${PAGE}\\s+)?${SAYS}\\s+(.+)$`, "i") },
@@ -21,11 +24,17 @@ const PATTERNS: readonly { re: RegExp; not?: true }[] = [
 const GONE = /^(?:(?:is|are)\s+)?(?:gone|removed|no\s+longer\s+there|not\s+there(?:\s+any\s*more)?|disappears?|goes\s+away)$/i;
 const THERE = /^(?:appears?|shows\s+up|is\s+(?:there|on\s+(?:it|the\s+page|this\s+page))|comes\s+up)$/i;
 
+/** Whether it waits for something to happen, again and again, and not for something to be so. */
+export const goesOn = (rule: Rule): rule is Extract<Rule, { kind: "change" | "details" }> => rule.kind === "change" || rule.kind === "details";
+
 /** What the words come to. Without quotes only a short, plain phrase is taken as words to look for; the rest is for a reader. */
 export function ruleOf(ask: string): Rule {
   const said = clean(ask).replace(/[.!?]+$/, "");
   const core = said.replace(LEAD, "").trim();
   if (!core || CHANGE.test(core)) return { kind: "change" };
+  if (DETAILS.test(core)) return { kind: "details" };
+  const shop = shopRuleOf(core);
+  if (shop) return shop;
   const quoted = QUOTED.exec(core);
   if (quoted?.[1]) {
     // "says “Sold out”", "“Sold out” disappears": only the words, and what is to become of them.
@@ -46,15 +55,20 @@ const VAGUE = /\b(?:is|are|was|were|be|been|will|has|have|had|that|which|who|or|
 const plainWords = (s: string): boolean => s.length <= 60 && s.split(/\s+/).length <= 4 && !VAGUE.test(s);
 
 /** What Mini will do, in a sentence, so the person can put it right before the first check. */
-export function ruleWords(rule: Rule, ask = ""): string {
-  if (rule.kind === "change") return "Tells you when something on the page changes. Dates and counters do not count.";
-  if (rule.kind === "says") return rule.not ? `Tells you when the page no longer says “${rule.words}”.` : `Tells you when the page says “${rule.words}”.`;
-  return `Reads the page for “${cut(clean(ask), 120)}”, with your AI service.`;
+export function ruleWords(rule: Rule, ask = "", part = false): string {
+  const page = part ? "the part you picked" : "the page";
+  if (rule.kind === "change") return part ? "Tells you when the part you picked changes. The rest of the page does not count." : "Tells you when something on the page changes. Dates and counters do not count.";
+  if (rule.kind === "details") return `Tells you when a time, a gate or a status ${part ? "in the part you picked" : "on the page"} changes.`;
+  if (rule.kind === "says") return rule.not ? `Tells you when ${page} no longer says “${rule.words}”.` : `Tells you when ${page} says “${rule.words}”.`;
+  if (rule.kind === "price" || rule.kind === "stock") return shopRuleWords(rule);
+  return `Reads ${page} for “${cut(clean(ask), 120)}”, with your AI service.`;
 }
 
 export function readRule(raw: unknown): Rule | null {
   const r = raw as { kind?: unknown; words?: unknown; not?: unknown } | null;
-  if (r?.kind === "change" || r?.kind === "meaning") return { kind: r.kind };
+  if (r?.kind === "change" || r?.kind === "details" || r?.kind === "meaning") return { kind: r.kind };
+  const shop = r && readShopRule(r as Record<string, unknown>);
+  if (shop) return shop;
   const words = r?.kind === "says" && typeof r.words === "string" ? cut(clean(r.words), 120) : "";
   return words ? { kind: "says", words, ...(r?.not === true ? { not: true as const } : {}) } : null;
 }
@@ -138,12 +152,20 @@ export const told = (lines: readonly string[]): string[] => lines.slice(0, LINES
 // ------------------------------------------------------------------ the verdict
 
 /** Whether what was asked for holds now. `fresh`: something new on the page makes it so, even if it held before. */
-export interface Verdict { met: boolean | null; fresh?: boolean; quote?: string }
+export interface Verdict {
+  met: boolean | null;
+  fresh?: boolean;
+  quote?: string;
+  price?: PriceNews;
+  /** So unlikely that a second look decides. */
+  doubt?: true;
+}
 
 /** The rules that need no model. `diff` is absent at the first check. */
 export function judge(rule: Exclude<Rule, { kind: "meaning" }>, now: Reading, diff: Diff | undefined): Verdict {
-  if (rule.kind === "change") return diff?.worth ? { met: true, fresh: true, ...(diff.quote ? { quote: diff.quote } : {}) } : { met: false };
-  const line = lineWith([...now.lines, ...now.extra], rule.words) ?? (now.title && lineWith([now.title], rule.words));
+  if (goesOn(rule)) return diff?.worth ? { met: true, fresh: true, ...(diff.quote ? { quote: diff.quote } : {}) } : { met: false };
+  if (rule.kind !== "says") { const shop = shopNow(now, rule); return shop.problem ? { met: null } : judgeShop(rule, shop); }
+  const line = lineWith([...now.lines, ...now.extra], rule.words) ?? (!now.part && now.title && lineWith([now.title], rule.words));
   if (rule.not) return line ? { met: false } : { met: true };
   return line ? { met: true, quote: line } : { met: false };
 }

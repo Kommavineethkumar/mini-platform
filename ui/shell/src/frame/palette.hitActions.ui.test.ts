@@ -88,7 +88,7 @@ const toastNow = () => must(toasts.value[toasts.value.length - 1], "a toast");
 describe("the Actions menu of a found thing", () => {
   it("lists what can be done with it, with its keys, and what takes it away last", async () => {
     await on("Roadmap site"); await open();
-    expect(menu()).toEqual(["Open↵", `Copy its address${formatChord("Mod+Shift+C", shortcutOs)}`, `Bookmark it${formatChord("Mod+Shift+B", shortcutOs)}`, "Copy as a Markdown link", `Send to…${formatChord("Mod+Shift+S", shortcutOs)}`, "Give it your own word…", "Close it"]);
+    expect(menu()).toEqual(["OpenEnter", `Copy its address${formatChord("Mod+Shift+C", shortcutOs)}`, `Bookmark it${formatChord("Mod+Shift+B", shortcutOs)}`, "Copy as a Markdown link", `Send to…${formatChord("Mod+Shift+S", shortcutOs)}`, "Give it your own word…", "Close it"]);
     expect(root.querySelector(".lp-act.danger")?.textContent).toBe("Close it");
   });
   it("offers nothing that changes anything until it is pressed", async () => {
@@ -114,7 +114,7 @@ describe("a board task", () => {
   });
   it("moves to a column picked from its board's own, by keyboard alone", async () => {
     await on("Write the roadmap"); await open(); await choose("move");
-    expect(menu()).toEqual(["To do↵", "Done"]);
+    expect(menu()).toEqual(["To doEnter", "Done"]);
     expect(active().value).toBe("");
     expect(active().getAttribute("aria-label")).toBe("Find a column");
     await choose("to do");
@@ -188,6 +188,7 @@ describe("the floating palette", () => {
     const p = must(dispatched()[0], "a hand-over");
     expect(p).toMatchObject({ kind: "hit", verb: "done", asked: true, hit: { ref: "T-1", workspace: "w1" } });
     expect(p.hit).not.toHaveProperty("hay");
+    act(() => render(null, root)); // the main window has no floating launcher in it
     handlePaletteDispatch(p);
     await vi.waitFor(() => expect(wrote()).toEqual([{ action: "teamboard.task.update.v1", input: { id: "T-1", column: "done" } }]));
     await vi.waitFor(() => expect(toastNow()).toMatchObject({ text: "Marked “Write the roadmap” as done.", action: "Undo" }));

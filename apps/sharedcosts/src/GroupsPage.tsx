@@ -1,16 +1,16 @@
 // The first screen: the groups in use, each with its state in words, and the archived ones folded away.
-import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, LinkButton, ListRow, listStep, MenuItem, Popover, useListMotion } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, Icon, IconButton, LinkButton, ListRow, listStep, MenuItem, Popover, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
-import { minorOf, type GroupRow, type Lists, sharedBy } from "./shared";
+import { FirstCost } from "./FirstCost";
+import type { FirstCostValues } from "./readFirst";
+import { budgetIn, minorOf, type GroupRow, type Lists, sharedBy } from "./shared";
 import { moneyIn } from "./viewMoney";
 import { capital, checkWords, confirmWords, countWord, settleWords, stateWords } from "./words";
-
-const STARTERS = ["Weekend away", "Shared flat", "Group gift"];
 
 /** "3 payments to settle. You owe ₹250. 1 payment to confirm. Shared by Asha". */
 function rowWords(g: GroupRow, today: string): string {
   const mine = minorOf(g.myBalance, g.currency);
-  return [g.state, mine ? capital(`you ${stateWords(mine, true, g.currency, moneyIn(g.currency))}`) : "", g.archived ? "" : settleWords(g.settleBy, today), !g.archived && g.budget && g.budget.left < 0 ? g.budget.text : "", confirmWords(g.toConfirm), checkWords(g.toCheck), g.shared ? `Shared by ${sharedBy(g.shared)}` : ""].filter(Boolean).join(". ");
+  return [g.state, mine ? capital(`you ${stateWords(mine, true, g.currency, moneyIn(g.currency))}`) : "", g.archived ? "" : settleWords(g.settleBy, today), !g.archived && g.budget && g.budget.left < 0 ? budgetIn(g, moneyIn(g.currency)) : "", confirmWords(g.toConfirm), checkWords(g.toCheck), g.shared ? `Shared by ${sharedBy(g.shared)}` : ""].filter(Boolean).join(". ");
 }
 
 function Rows({ groups, today, onOpen }: { groups: GroupRow[]; today: string; onOpen: (id: string) => void }) {
@@ -33,17 +33,17 @@ function Rows({ groups, today, onOpen }: { groups: GroupRow[]; today: string; on
   );
 }
 
-export function GroupsPage({ lists, today, onOpen, onAdd, onImport }: { lists: Lists; today: string; onOpen: (id: string) => void; onAdd: (name?: string) => void; onImport: () => void }) {
+export function GroupsPage({ lists, today, first, onOpen, onAdd, onImport }: { lists: Lists; today: string; /** For the screen before there is any group. */ first: { usual: () => string; asked: number; onKeep: (v: FirstCostValues) => Promise<void> }; onOpen: (id: string) => void; onAdd: () => void; onImport: () => void }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const used = lists.groups.filter((g) => !g.archived), archived = lists.groups.filter((g) => g.archived);
   const open = used.reduce((n, g) => n + g.payments, 0);
   const old = archived.length > 0 && <Disclosure class="old" title={`Archived groups (${archived.length})`}><Rows groups={archived} today={today} onOpen={onOpen} /></Disclosure>;
+  if (!lists.groups.length) return <FirstCost today={today} usual={first.usual()} asked={first.asked} onKeep={first.onKeep} onGroup={onAdd} onImport={onImport} />;
   if (!used.length) {
     return (
       <>
-        <EmptyPanel fill={!old} level={2} icon="users" title={archived.length ? "No groups in use" : "Who paid, and who owes whom?"} body="Write down what each of you paid. Shared costs works out who pays whom, with the fewest payments."
+        <EmptyPanel level={2} icon="users" title="No groups in use" body="Write down what each of you paid. Shared costs works out who pays whom, with the fewest payments."
           action={{ label: "Add group", onClick: () => onAdd(), haspopup: "dialog" }}>
-          <ChipGroup label="Start with one of these" class="starters">{STARTERS.map((s) => <Chip key={s} icon="plus" haspopup="dialog" onClick={() => onAdd(s)}>{s}</Chip>)}</ChipGroup>
           <p class="muted">{"Do you have a group in Splitwise? "}<LinkButton size="inline" onClick={onImport}>Import it</LinkButton></p>
         </EmptyPanel>
         {old}

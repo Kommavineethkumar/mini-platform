@@ -33,7 +33,7 @@ import { windowChromePlatform } from "../../state/windowOps";
 import { CAPTION_W } from "../../state/windowState";
 import { checkMigration } from "./migration";
 import { escapeTalkMark } from "../../state/talkPointLive";
-import { tailShown } from "../../state/pointerTailStore";
+import { islandTailed } from "../../state/pointerTailStore";
 import { appHold, ccOpen, ccPress } from "../../state/islandControlsStore";
 import { labIslandControls } from "../../state/labSignals";
 import { islandSettled, routeSettled, watchSettledExpiry } from "../../state/tideSettledIsland";
@@ -149,11 +149,11 @@ export function IslandHost() {
       const w = wrapRef.current;
       if (!w || !ctrl || ctrl.busy || ctrl.settled !== "rest" || ctrl.target !== "rest") return;
       if (islandId !== ISLAND_ID) { w.dataset.box = "none"; return; } // the retired Voice Island has no dock
-      // Pointer tail (labs.pointertail): while the tail is the status (focused window, not touch), the docked pill steps aside
+      // Pointer tail (labs.pointertail): while the tail is the status (focused window, not touch), or there is none, the docked pill steps aside
       // like the built-in one; an open card stays. It is laid out unseen, as before it is shown, so it can still measure itself.
       // One island as a controller (labs.islandcc): while its control centre has the island's place, the docked pill steps aside the same way.
       // A press on the pill (the Island app's `island.hold`) keeps it where it is until it is let go or the control centre opens.
-      if (!docked() || (((tailShown.peek() && ccPress.peek() === "idle") || ccOpen.peek()) && dock.value.h <= 48)) {
+      if (!docked() || (((islandTailed.peek() && ccPress.peek() === "idle") || ccOpen.peek()) && dock.value.h <= 48)) {
         // Not shown yet (or nothing to show): the frame still gets laid out in the window, invisible, so it can measure itself and say what size it wants.
         w.dataset.box = "probe";
         w.style.clipPath = "";
@@ -240,7 +240,7 @@ export function IslandHost() {
       if (ctrl.settled === "rest") placeDock();
       else ctrl.relayout();
     });
-    const stopDock = effect(() => { void [dock.value, presenter.value, winW.value, sidebarMode.value, sidebarWidth.value, takeover.value, tailShown.value, ccOpen.value, ccPress.value]; scheduleDock(); });
+    const stopDock = effect(() => { void [dock.value, presenter.value, winW.value, sidebarMode.value, sidebarWidth.value, takeover.value, islandTailed.value, ccOpen.value, ccPress.value]; scheduleDock(); });
 
     // ---- the shortcut, read from Voice's settings (validated: see shortcut.ts), and registered system-wide when the desktop can
     let alive = true;
@@ -369,7 +369,7 @@ export function IslandHost() {
   const micLabel = micHere ? `Microphone in use by ${appById.value.get(mic.appId)?.manifest.name ?? "Voice"}. Stop listening` : "";
   const card = !!app && presenter.value === "app" && takeover.value === "rest" && dock.value.h > 48;
   // The Island app's pill while the Pointer tail stands in for it (labs.pointertail): unseen, so out of the tab order and the reading order too.
-  const tailed = !!app && presenter.value === "app" && takeover.value === "rest" && dock.value.h <= 48 && ((tailShown.value && ccPress.value === "idle") || ccOpen.value);
+  const tailed = !!app && presenter.value === "app" && takeover.value === "rest" && dock.value.h <= 48 && ((islandTailed.value && ccPress.value === "idle") || ccOpen.value);
   return (
     <>
       <VoiceRim />

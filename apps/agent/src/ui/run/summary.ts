@@ -92,7 +92,7 @@ export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeR
         else out.unsure = true;
       }
       if (s.kind === "model") continue;
-      if (s.simulated || s.blocked) continue;
+      if (s.simulated || s.blocked || s.takenBack) continue;
       // A local agent works with its own access; stopped also covers calls that never reported their outcome.
       if (s.kind === "agent") { if (s.risk !== "read" && (s.status === "ok" || s.status === "running" || s.status === "stopped")) out.unsure = true; continue; }
       if (s.virtual || !s.action) continue;
@@ -103,6 +103,8 @@ export function runChanges(run: ChangeRun, runs: Readonly<Record<string, ChangeR
       const opensTab = TAB_OPEN.test(action);
       // The action started, but its effect is not known. Do not add it to any confirmed count.
       if (s.unsettled) { if (writes || opensTab) out.unsure = true; continue; }
+      // Its app says that nothing changed.
+      if (s.check?.state === "nothing") continue;
       if (opensTab) { out.tabs++; continue; }
       if (!writes) continue;
       if (s.risk === "send_publish") { out.messages++; continue; }

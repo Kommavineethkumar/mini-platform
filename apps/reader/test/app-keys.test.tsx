@@ -1087,8 +1087,9 @@ it.each(["page", "reflow"] as const)("keeps a scanned PDF's pages reachable thro
       reader.observe(151);
     });
     expect(view()).toBe(start);
-    const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="Reading view (reflow)"]');
-    expect(toggle?.disabled).toBe(start === "page");
+    const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="Reading view"]');
+    // Not offered from the pages of a scan; from the reading view it is still the way back.
+    expect(!!toggle).toBe(start === "reflow");
     await pressAll("r");
     expect(view()).toBe("page");
     expect(reader.state.page).toBe(151);
@@ -1097,6 +1098,25 @@ it.each(["page", "reflow"] as const)("keeps a scanned PDF's pages reachable thro
       expect(h.saved).toEqual([]);
     }
   } finally { reader.state = before; }
+});
+
+it("leaves what needs words out of More for a scan, and keeps what works on its pages", async () => {
+  const reader = session(), before = reader.state;
+  const rows = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+  const row = (words: string) => rows().find((b) => b.textContent === words);
+  try {
+    // Still reading: they are there and wait, since the words may come.
+    await act(() => { reader.state = { ...before, path: "scan.pdf", model: null, preview: null, textless: false }; reader.observe(151); });
+    await act(() => more().click());
+    expect(row("Save page to Notes")?.disabled).toBe(true);
+    await act(() => { reader.state = { ...reader.state, textless: true, extracted: before.pages }; reader.observe(152); });
+    expect(row("Save page to Notes")).toBeUndefined();
+    expect(row("Ask the Agent about this page")).toBeUndefined();
+    expect(row("Copy citation")?.disabled).toBe(false);
+    await act(() => row("More…")?.click());
+    expect(row("Save PDF to Notes")).toBeDefined();
+    expect(rows().filter((b) => b.disabled)).toEqual([]);
+  } finally { await act(() => { reader.state = before; reader.observe(149); }); }
 });
 
 describe("switching views keeps the page", () => {
@@ -2174,7 +2194,8 @@ describe("the Keyboard shortcuts sheet in the App (APP-READER-12)", () => {
     const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"][aria-label="More"] [role="menuitem"]')];
     // At rest the sheet's row is folded behind More…, which shows it in place and moves focus to the first revealed row.
     expect(rows().some((b) => b.textContent === "Keyboard shortcuts")).toBe(false);
-    expect(rows().length).toBeLessThanOrEqual(8);
+    // Eight, and "Read aloud from the start", which is Voice's (#1585).
+    expect(rows().length).toBeLessThanOrEqual(9);
     expect(rows().at(0)?.textContent).toBe("Open file…");
     expect(rows().at(-1)?.textContent).toBe("Close PDF");
     const fold = rows().find((b) => b.textContent === "More…");

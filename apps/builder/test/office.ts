@@ -10,7 +10,7 @@ export function office(d: Draft) {
   const rooms = new Map<string, { head: number; entries: Record<string, { value?: unknown; tomb?: true; seq: number; at: number; by: string }> }>();
   const people: { send(data: Record<string, unknown>): void }[] = [];
   const portal: string[] = [];
-  function person(id: string, role = "member", o: { team?: boolean; kv?: [string, unknown][] } = {}) {
+  function person(id: string, role = "member", o: { team?: boolean; kv?: [string, unknown][]; version?: string } = {}) {
     const win = new Window({ url: "http://127.0.0.1:7561/apps/x/ui/index.html" });
     const kv = new Map<string, unknown>(o.kv), saved: { text(): Promise<string> }[] = [], toShell: Record<string, unknown>[] = [];
     const shell = { postMessage: (m: Record<string, unknown>) => { toShell.push(m); } };
@@ -56,7 +56,8 @@ export function office(d: Draft) {
     };
     const send = (data: Record<string, unknown>) => win.dispatchEvent(new win.MessageEvent("message", { source: shell as never, data: { mini: 1, ...data } }));
     const files = unzipStored(installPackage(d)), page = files["ui/index.html"] ?? "", scripts = [...page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].filter((s) => !/json/.test(s[1] ?? "")).map((s) => s[2] ?? "");
-    win.document.write(page.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ""));
+    // What the app declares about its tables stays in the page: its script reads it there.
+    win.document.write(page.replace(/<script\b(?![^>]*json)[^>]*>[\s\S]*?<\/script>/g, ""));
     const env = { window: win, globalThis: win, document: win.document, parent: shell, addEventListener: win.addEventListener.bind(win), fetch, MutationObserver: win.MutationObserver, WebSocket: undefined, navigator: win.navigator };
     const more = { Blob: win.Blob, URL: { createObjectURL: (b: { text(): Promise<string> }) => { saved.push(b); return "blob:x"; }, revokeObjectURL: () => {} } };
     // As in a page, what one script puts on the window is there for the next.
@@ -66,7 +67,7 @@ export function office(d: Draft) {
     new Function("window", "document", ...Object.keys(more), files["ui/records.js"] ?? "")(win, win.document, ...Object.values(more));
     const context = o.team === false ? { workspace: "local:w" } : { workspace: "ws_1", account: "acc_1", org: "org_1" };
     const write = role !== "viewer";
-    send({ type: "init", hostUrl: "http://127.0.0.1:7561", token: `token-of-${id}`, app: { id: "acme.deals", version: "0.1.0" }, context, ...(o.team === false ? {} : { collab: { kind: "workspace", key: "w:acc_1/org_1/ws_1", account: "acc_1", orgId: "org_1", workspaceId: "ws_1", label: { workspace: "Sales", org: "Acme" }, role, capabilities: { canRead: true, canWrite: write, canArrange: write, isPersonal: false }, self: { id, name: id } } }) });
+    send({ type: "init", hostUrl: "http://127.0.0.1:7561", token: `token-of-${id}`, app: { id: "acme.deals", version: o.version ?? "0.1.0" }, context, ...(o.team === false ? {} : { collab: { kind: "workspace", key: "w:acc_1/org_1/ws_1", account: "acc_1", orgId: "org_1", workspaceId: "ws_1", label: { workspace: "Sales", org: "Acme" }, role, capabilities: { canRead: true, canWrite: write, canArrange: write, isPersonal: false }, self: { id, name: id } } }) });
     const el = (s: string) => win.document.querySelector(s) as unknown as HTMLElement & { value: string };
     const self = {
       win, kv, saved, toShell, send, el,

@@ -18,7 +18,7 @@ async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"
   if (!action.includes("widget") && !action.includes("launcher")) expect(misfit(out, (schema ?? {}) as Schema), action).toBeNull();
   return out;
 }
-const undo = (u: { action: string; input: Record<string, unknown> }) => host.run(worker, u.action, u.input);
+const undo = (u: { action: string; input: Record<string, unknown> } | null) => host.run(worker, u?.action ?? "", u?.input);
 type Add = Actions["bills.add.v1"]["input"];
 const add = (name: string, amount: number, x: Add = {}) => run("bills.add.v1", { name, amount, howOften: "1 month", next: "2026-12-27", ...x });
 const list = () => run("bills.list.v1", {});
@@ -180,6 +180,24 @@ describe("what is asked", () => {
     expect(checkWidgetData(empty)).toBeNull();
     expect(empty).toMatchObject({ kind: "empty", empty: { text: "No bills yet. Open Bills to add the first one." } });
   });
+  it("marks nothing twice, and Undo takes back its own payment and no other", async () => {
+    host.clock.set(new Date(2026, 10, 1, 10));
+    const { bill } = await add("Garage", 2_500, { next: "2026-11-05", payMyself: true });
+    host.clock.set(new Date(2026, 11, 24, 10));
+    const oldest = async () => (await run("bills.widget.upcoming.v1", {})).items?.find((r) => r.id === bill.id)?.action;
+    const press = async (a: { id: string; input?: unknown } | undefined) => run((a?.id ?? "") as "bills.paid.v1", a?.input as Actions["bills.paid.v1"]["input"]);
+    const at = (a: { input?: unknown } | undefined) => (a?.input as { date?: string } | undefined)?.date;
+    const waits = async () => (await list()).bills.find((b) => b.id === bill.id)?.waiting;
+    expect(await waits()).toBe(2);
+    const nov = await oldest(), first = await press(nov), dec = await oldest(), second = await press(dec);
+    expect([at(nov), at(dec), await waits()]).toEqual(["2026-11-05", "2026-12-05", 0]);
+    // The first card once more: it was marked already, so there is nothing to take back.
+    expect((await press(nov)).undo).toBeNull();
+    await undo(first.undo);
+    expect(await oldest()).toMatchObject({ input: { date: "2026-11-05" } });
+    await undo(second.undo);
+    expect(await waits()).toBe(2);
+  });
   it("marks one payment from the widget, and Undo takes back that one", async () => {
     const press = (a: { id: string; input?: unknown } | undefined) => host.run(worker, a?.id ?? "", a?.input);
     const first = async () => (await run("bills.widget.upcoming.v1", {})).items?.find((i) => i.title === "Water");
@@ -212,4 +230,19 @@ describe("what is asked", () => {
     expect(sections[0]?.items[0]?.actions?.[0]).toMatchObject({ do: "run", action: "bills.paid.v1" });
     expect(checkLauncherScreen(await createTestHost({ manifest }).run(worker, "bills.launcher.upcoming.v1", {}))).toBeNull();
   });
+});
+
+describe("bills.linked.items.v1", () => {
+  const ask = (input: Actions["bills.linked.items.v1"]["input"], actor: { kind: string; appId?: string }) => worker["bills.linked.items.v1"](input, { ...host.ctx, actor, task: undefined } as never);
+  const PERSON = { kind: "app", appId: "dev.mini.platform" };
+  it("names bills by their key or by words, with when and never how much", async () => {
+    const { bill } = await add("Rent", 25000);
+    await add("Music", 119);
+    const row = { key: `mine:${bill.id}`, title: "Rent", kind: "Bill", detail: "Next payment in 3 days, 27 Dec" };
+    expect(await ask({ keys: [`mine:${bill.id}`, bill.id, "mine:gone"] }, PERSON)).toEqual({ items: [row] });
+    expect(await ask({ query: "rent" }, { kind: "agent" })).toEqual({ items: [row] });
+    await run("bills.delete.v1", { id: bill.id });
+    expect(await ask({ keys: [`mine:${bill.id}`] }, PERSON)).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "rent" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });

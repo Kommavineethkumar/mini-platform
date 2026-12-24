@@ -8,24 +8,26 @@
 // changes nothing that is saved. A file from a newer Mini, or one that does not read, is never written over.
 import type { Context, ContextsTree } from "@mini/types";
 import type { ProjectEnv } from "@mini/types/projectEnv";
+import { isPickId } from "@mini/types/projectPick";
 import { ENV_APPS } from "./projectEnv";
-import { batch, computed, effect, signal } from "@preact/signals";
+import { batch, computed, effect, signal, untracked } from "@preact/signals";
 import { announce } from "./announce";
 import { audienceContext } from "./audience";
 import { BUILDER_APP } from "./builderHook";
 import { carryPlaces } from "./carryApp";
 import { sameContext } from "./contextSwitch";
 import { glanceAudience } from "./glanceSafeStore";
-import { labProjects, labsKnown } from "./labSignals";
+import { labProjectEvents, labProjects, labsKnown } from "./labSignals";
 import { openUrl } from "./openUrl";
+import { CANVAS_APP } from "./projectBoard";
 import {
-  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, placeKey, teamId, MAX_PROJECTS, newProjectId, nextColor, noteShare, paired, pairProjects, followMoves,
-  outside, parseProjects, receiveProject, removeItems, restoreItems, serializeProjects, toggleApp, updateProject,
+  addItems, addProject, addRows, briefOf, byId, canHold, cleanName, deleteProject, emptyProjects, FILES_APP, followLive, freeName, holds, itemKey, keysFor, listProjects, looseOf, placeKey, teamId, MAX_PROJECTS, MAX_TITLE, newProjectId, nextColor, noteShare, OPEN_PREFIX, paired, pairProjects, followMoves, followNames,
+  outside, parseProjects, receiveProject, removeItems, restoreItems, serializeProjects, toggleApp, updateProject, withoutEvents,
   type Carried, type Project, type ProjectItem, type ProjectsState, type TeamProject,
 } from "./projects";
 import { appName, entries } from "./sidebar";
 import { keyOf, type SbEntry } from "./sidebarModel";
-import { activeContext, activeWorkspaceId, appById, contextFor, contexts, openView, switchContext, toast } from "./store";
+import { activeContext, activeWorkspaceId, appById, contextFor, contexts, openCore, openView, switchContext, toast } from "./store";
 
 export const PROJECTS_KEY = "mini.projects.v1";
 export const CURRENT_PROJECT_KEY = "mini.projects.cur";
@@ -64,8 +66,12 @@ function teamProjectsAt(t: ContextsTree | null | undefined, at: Context | null |
   const list = t.accounts.find((a) => a.id === at.account)?.orgs.flatMap((o) => o.workspaces).find((w) => w.id === at.workspace)?.projects;
   return Array.isArray(list) ? list.map((p) => ({ id: p.id, name: p.name })) : [];
 }
-/** Every project of the workspace, the one opened last first. Empty with the lab off. */
-export const projects = computed<Project[]>(() => (labProjects.value ? listProjects(projectsState.value, teamProjects.value) : []));
+/** Every project of the workspace, the one opened last first. Empty with the lab off. Events are in it only with their own lab on, and stay saved without it. */
+export const projects = computed<Project[]>(() => {
+  if (!labProjects.value) return [];
+  const list = listProjects(projectsState.value, teamProjects.value);
+  return labProjectEvents.value ? list : list.map(withoutEvents);
+});
 /** The project this window is in, or null. */
 export const currentProject = computed<Project | null>(() => projects.value.find((p) => p.id === currentId.value) ?? null);
 /**
@@ -90,8 +96,9 @@ export const looseRows = computed<SbEntry[]>(() => (labProjects.value && !projec
 export function enterLoose() { if (!labProjects.peek()) return; setCurrent(LOOSE); announce("Showing what is not in a project"); }
 /** Nobody else may be looking: names of things that are not open can be shown, and the names of open ones noted. */
 export const onlyYou = computed(() => { const a = audienceContext.value; return !a.locked && !a.presenting && glanceAudience.value === "you"; });
-/** When this window came into the project, and what was listed then: anything opened after is offered to it. */
-const entered = signal<{ since: number; before: ReadonlySet<string> }>({ since: Date.now(), before: new Set() });
+/** When this window came into the project, and what was listed then: anything opened after is offered to it. A new value each time it
+ *  comes in, and none when it starts again inside one. */
+export const entered = signal<{ since: number; before: ReadonlySet<string> }>({ since: Date.now(), before: new Set() });
 /** Offered things the person said no to, for as long as this window stays in the project. */
 const passed = signal<ReadonlySet<string>>(new Set());
 /** What is in front or was opened since, and is not in the project yet. */
@@ -192,16 +199,47 @@ export function followFileMove(ws: string, from: string, to: string): boolean {
   try { local?.setItem(projectsKey(ws), serializeProjects(next)); return true; } catch { return false; }
 }
 
+/** Change the projects of any workspace: this window's as an edit, another's where they are kept. False when nothing changed. */
+function changeIn(ws: string, change: (s: ProjectsState) => ProjectsState): boolean {
+  if (!labProjects.peek() || !ws) return false;
+  if (ws === loadedWs) return !projectsLocked.peek() && commit(change(projectsState.peek()));
+  const was = read(ws), next = change(was.state);
+  if (was.keep || next === was.state) return false;
+  try { local?.setItem(projectsKey(ws), serializeProjects(next)); return true; } catch { return false; }
+}
+/** The person's own projects of any workspace, the one opened last first. None with the lab off, or while someone else may be looking. */
+export function projectsIn(ws: string): Project[] {
+  if (!labProjects.peek() || !onlyYou.peek() || !ws) return [];
+  const { state, keep } = ws === loadedWs ? { state: projectsState.peek(), keep: projectsLocked.peek() } : read(ws);
+  return keep ? [] : [...state.projects].sort((a, b) => b.openedAt - a.openedAt);
+}
+const filesItem = (path: string, dir: boolean): ProjectItem => ({ appId: FILES_APP, id: `${OPEN_PREFIX}${path}${dir ? "/" : ""}`, kind: "item", title: path.slice(path.lastIndexOf("/") + 1).slice(0, MAX_TITLE), addedAt: Date.now() });
+/** Files copied into `ws` go in one of its projects (frame/placeCopyFrames.ts). False when some could not. */
+export function addFilesIn(ws: string, id: string, files: readonly { path: string; kind: "file" | "dir" }[]): boolean {
+  const good = files.map((f) => filesItem(f.path, f.kind === "dir")).filter((i) => isPickId(i.id));
+  let went = 0;
+  return changeIn(ws, (s) => { const r = addItems(s, id, good); went = r.added.length; return r.state; }) && went === files.length;
+}
+/** An Undo put them in Trash there: their project does not point at them any more. */
+export function takeFilesOut(ws: string, id: string, paths: readonly string[]): boolean {
+  return changeIn(ws, (s) => removeItems(s, id, new Set(paths.flatMap((p) => [itemKey(filesItem(p, false)), itemKey(filesItem(p, true))]))));
+}
+/** What things are called now, by their keys, as their app said it (state/projectEventsStore.ts). Nothing is said of it. */
+export function nameItems(names: ReadonlyMap<string, string>) {
+  if (labProjects.peek() && !projectsLocked.peek()) commit(followNames(projectsState.peek(), names));
+}
+
 // ---------------------------------------------------------------- things made from inside a project
 
-interface Making { project: string; appId: string; before: ReadonlySet<string>; until: number; row?: string; seen?: boolean }
+interface Making { project: string; appId: string; before: ReadonlySet<string>; until: number; row?: string; seen?: boolean; say?: boolean }
 let making: Making[] = [];
 /**
  * The next thing `appId` lists goes in the project: the person pressed New tab or New note inside it. Call it before the app is asked.
- * With `id`, that very thing, once the app answered with it.
+ * With `id`, that very thing, once the app answered with it. `say`: it was made in the app, not from the sidebar, so the person is told
+ * where it went, with an Undo.
  */
-export function expectMade(project: string, appId: string, id?: string) {
-  making = [...making.filter((m) => m.appId !== appId), { project, appId, before: new Set(entries.peek().filter((e) => e.appId === appId).map(keyOf)), until: Date.now() + MADE_MS, ...(id ? { row: keyOf({ appId, id }) } : {}) }];
+export function expectMade(project: string, appId: string, id?: string, say = false) {
+  making = [...making.filter((m) => m.appId !== appId || (say && m.say)), { project, appId, before: new Set(entries.peek().filter((e) => e.appId === appId).map(keyOf)), until: Date.now() + MADE_MS, ...(id ? { row: keyOf({ appId, id }) } : {}), ...(say ? { say } : {}) }];
   if (id) takeMade(entries.peek()); // it may be listed already
 }
 function takeMade(rows: readonly SbEntry[]) {
@@ -215,6 +253,8 @@ function takeMade(rows: readonly SbEntry[]) {
     if (row.private || row.redacted) continue;
     // A new tab has no page yet: wait for the one the person goes to.
     if (!canHold(row)) { left.push({ ...m, row: keyOf(row), seen: true }); continue; }
+    // It may be there already: a board made with the project's own plus is not said twice.
+    if (m.say) { const p = find(m.project); if (p && !holds(p, row)) untracked(() => addToProject(p.id, [row])); continue; }
     // A team's project nothing was put in yet is saved by its first thing.
     const target = ownProject(m.project);
     if (!target) continue;
@@ -399,6 +439,14 @@ export function saveEnvironment(id: string, env: ProjectEnv): boolean {
   announce("Environment saved");
   return true;
 }
+/** Keep which board the project is laid out on, and put that board in it, in place of one that is gone. */
+export function keepBoard(id: string, board: string): boolean {
+  const target = ownProject(id), p = target ? find(target) : undefined;
+  if (!target || !p) return false;
+  let next = updateProject(projectsState.peek(), target, { board });
+  if (p.board && p.board !== board) next = removeItems(next, target, new Set([itemKey({ appId: CANVAS_APP, id: p.board })]));
+  return commit(addItems(next, target, [{ appId: CANVAS_APP, id: board, kind: "item", title: p.name, addedAt: Date.now() }]).state);
+}
 /** The two may ask each other, or not any more. */
 export function pairUp(a: string, b: string, on: boolean): boolean {
   const x = ownProject(a), y = ownProject(b);
@@ -445,6 +493,9 @@ export function deleteProjectWithUndo(id: string) {
   } });
 }
 
+/** The page that lists everything in a project (pages/contents). The sidebar stays where it is. */
+export const openContents = (id: string) => { if (labProjects.peek() && find(id)) openCore("contents", id); };
+
 /** The team's own space for a project (Portal): the whole window goes there, as from the workspace menu. */
 export function openTeamSpace(p: Project) {
   const act = activeContext.peek();
@@ -455,13 +506,16 @@ export function openTeamSpace(p: Project) {
  * Open a thing that is not listed now: a page by its address, anything else by asking its app for it, as pressing its row would.
  * When the app answers that it has no such thing any more, the person is told and can take it out.
  */
-export async function openKept(id: string, i: ProjectItem, activate: (e: SbEntry) => Promise<unknown>): Promise<void> {
+export const openKept = (id: string, i: ProjectItem, activate: (e: SbEntry) => Promise<unknown>): Promise<void> =>
+  openItem(i, activate, { words: "Take it out", run: () => removeFromProject(id, new Set([itemKey(i)])) });
+/** The same for a thing kept anywhere. `gone`: what the person can do when its app has it no more. */
+export async function openItem(i: ProjectItem, activate: (e: SbEntry) => Promise<unknown>, gone: { words: string; run: () => void }): Promise<void> {
   if (!appById.peek().get(i.appId)?.enabled) { toast(`${appName(i.appId)} is not in this workspace now.`, { icon: "warn" }); return; }
   if (i.kind === "tab" && i.url) { openUrl(i.url, i.appId); return; }
   // The Editor opens a file by its path, whether or not it was open today.
   if (i.appId === "dev.mini.editor") { openView({ appId: i.appId, params: { path: i.id } }); return; }
   const answer = await activate({ appId: i.appId, id: i.id, kind: i.kind, title: i.title } as SbEntry) as { opened?: unknown; shown?: unknown; found?: unknown } | null;
   if (answer && typeof answer === "object" && (answer.opened === false || answer.shown === false || answer.found === false)) {
-    toast(`${appName(i.appId)} can't find this any more.`, { icon: "warn", action: "Take it out", onAction: () => removeFromProject(id, new Set([itemKey(i)])) });
+    toast(`${appName(i.appId)} can't find this any more.`, { icon: "warn", action: gone.words, onAction: gone.run });
   }
 }

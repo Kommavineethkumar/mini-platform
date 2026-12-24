@@ -1,8 +1,9 @@
 // "Open now" (openNow.ts) in this window: what is open here and in Mini's other windows, going to it, and what else can be done
 // with it. What an app keeps private is listed by the app's name alone: a private tab, an item in the Vault, a view whose own
 // sidebar row is marked private.
+import { takesBack } from "../../state/launcherUndo";
 import { computed, effect, signal } from "@preact/signals";
-import { activeContext, appById, attachHere, closeViewGlided, closeView, focused, focusedId, focusView, isRuntimeWindow, itemTitle, layout, openView, peerWindows, replaceLayout, tearOff, titles, toast } from "../../state/store";
+import { activeContext, activeWorkspaceId, appById, attachHere, closeViewGlided, closeView, focused, focusedId, focusView, isRuntimeWindow, itemTitle, layout, openView, peerWindows, replaceLayout, tearOff, titles, toast } from "../../state/store";
 import { closeParked, discarding, parked, parkedTitle } from "../../state/frames";
 import { CORE, columnSlots, columns, type ViewItem } from "../../state/layout";
 import { frontLayout } from "../../state/glide";
@@ -139,9 +140,13 @@ function close(v: OpenView): void {
   const it = layout.peek().items.find((i) => i.id === v.id);
   if (!it) { gone(); return; }
   closeViewGlided(v.id);
+  const ws = activeWorkspaceId.peek();
   // The Browser's own params can hand a live tab over: never replayed.
   const params = it.appId === BROWSER_APP ? undefined : it.params;
-  toast(`Closed ${openName(v)}.`, { icon: "check", private: true, action: "Undo", undo: true, onAction: () => { openView({ appId: it.appId, viewId: it.viewId, slot: it.slot, ...(it.slot === "pane" ? { placement: "beside" as const } : {}), ...(params !== undefined ? { params } : {}) }); } });
+  toast(`Closed ${openName(v)}.`, { icon: "check", private: true, action: "Undo", undo: true, onAction: takesBack(`Closed ${openName(v)}.`, () => {
+    if (activeWorkspaceId.peek() !== ws) { toast("That can no longer be undone from here.", { icon: "warn" }); return false; }
+    openView({ appId: it.appId, viewId: it.viewId, slot: it.slot, ...(it.slot === "pane" ? { placement: "beside" as const } : {}), ...(params !== undefined ? { params } : {}) });
+  }) });
 }
 
 /** The others of this window: its panes, the one at the bottom and what runs hidden. The side panel is part of the window. */

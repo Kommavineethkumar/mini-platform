@@ -18,11 +18,12 @@ export type TerminalActions = {
   "terminal.sessions.v1": { input: Record<string, never>; output: { sessions: { id: string; title: string; cwd: string; pid?: number; status: "running" | "ended"; exitCode: number | null; lastExitCode?: number | null; busy?: boolean; agent?: ReturnType<typeof agentSummary> }[] } };
   "terminal.input.v1": { input: { sessionId: string; data: string; appendNewline?: boolean }; output: { ok: boolean; sessionId: string; bytes: number } };
   "terminal.run.v1": { input: { sessionId: string; command: string; waitSeconds?: number }; output: { ok: boolean; sessionId: string; finished: boolean; exitCode: number | null; output: string; truncated: boolean; shellIntegration: boolean; note?: string } };
-  "terminal.task.run.v1": { input: { command: string; cwd?: string; sessionId?: string; onlyThere?: boolean }; output: TaskStart };
+  "terminal.task.run.v1": { input: { command: string; cwd?: string; sessionId?: string; earlier?: string; onlyThere?: boolean }; output: TaskStart };
   "terminal.task.follow.v1": { input: { sessionId: string; mark: string; waitSeconds?: number }; output: TaskLook };
   "terminal.session.open.v1": { input: { sessionId: string }; output: { shown: boolean } };
   "terminal.widget.sessions.v1": { input: Record<string, never>; output: ReturnType<typeof sessionsWidget> };
   "terminal.launcher.sessions.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
+  "terminal.steps.ready.v1": { input: Record<string, never>; output: { on: boolean } };
 };
 
 /** Where a command was started; or, asked to run only in its own session, that it was not: that one is busy or closed. */
@@ -81,6 +82,13 @@ export default defineWorker<TerminalActions>({
     const r = await ctx.cap<PtySession[] | { sessions?: PtySession[] } | null>("host.pty", "list", {});
     const work = await atWork(ctx);
     return sessionsScreen(Array.isArray(r) ? r : r?.sessions ?? [], { agents: detects(ctx), ...(work ? { work } : {}) });
+  },
+
+  /** Labs, Work through a note's commands: Notes offers a note's commands to Terminal only while this is on. */
+  async "terminal.steps.ready.v1"(_input, ctx) {
+    const a = ctx.actor as { kind?: unknown } | null | undefined;
+    if (a?.kind !== "app" && a?.kind !== "user") throw new Error("This is for the Notes app");
+    return { on: ctx.settings?.labsNoteSteps === true };
   },
 
   async "terminal.input.v1"(input, ctx) {
@@ -148,12 +156,14 @@ export default defineWorker<TerminalActions>({
   async "terminal.task.run.v1"(input, ctx) {
     const p = parseTask(input);
     if (!p.ok) throw new Error(p.error);
-    const { command, cwd, sessionId, onlyThere } = p.value, name = taskName(command), wanted = ctx.settings?.shellIntegration !== false;
+    const { command, cwd, sessionId, earlier, onlyThere } = p.value, name = taskName(command), wanted = ctx.settings?.shellIntegration !== false;
     const size = { cols: 120, rows: 30 };
     const before = sessionId ? (await listed(ctx)).find((x) => String(x.id) === sessionId) : undefined;
-    let s = before && reusable(before, name) ? before : undefined;
+    let s = before && reusable(before, earlier ? taskName(earlier) : name) ? before : undefined;
     if (!s && onlyThere) return { started: false, why: !before || toView(before).ended ? "closed" : "busy", sessionId: sessionId ?? "", mark: "", cwd: "", shellIntegration: false, reused: false };
     const reused = s !== undefined;
+    // Its tab says what runs in it now.
+    if (s && earlier && taskName(earlier) !== name) await ctx.cap("host.pty", "rename", { id: String(s.id), name });
     if (!s) {
       const made = await ctx.cap<RunLook>("host.pty", "spawn", { ...size, ...(cwd ? { cwd } : {}), name, shellIntegration: wanted });
       const id = String(made.id);

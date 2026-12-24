@@ -54,8 +54,8 @@ export const SHARED_ASKS: readonly SharedAsk[] = ["discuss", "handOver"];
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
-// Direction overrides and invisible characters, which could make a title read as something it is not.
-const HIDDEN = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+// Direction marks, invisible characters and blank letters, which could make a title read as something it is not, or as nothing.
+const HIDDEN = /[\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\u2800\u3164\ufeff\uffa0]/g;
 
 /** A key, or null when it is not one: 1 to `SHARED_KEY_MAX` characters, no control characters, no white space at its ends. */
 export function parseSharedKey(raw: unknown): string | null {

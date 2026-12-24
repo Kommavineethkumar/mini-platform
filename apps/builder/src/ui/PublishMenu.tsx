@@ -92,6 +92,8 @@ export interface PublishMenuProps {
   installed?: () => Promise<InstalledApp[]>;
   /** Open an installed app's view. */
   open?: (appId: string, view: string) => void;
+  /** Mini's own window for what an added app can do in the person's day: its widget, reminders, search. Absent outside Mini. */
+  settle?: (appId: string) => void;
   /** Ask the model to fix a problem. */
   onFix: (ask: string) => void;
   /** Mini has this version: it went out. */
@@ -132,7 +134,7 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const WHEN = { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" } as const;
 /** Where a version went, in a few words. */
 function wentTo(entry: SentVersion, inMini?: string): string {
-  const to = [entry.version === inMini ? "In your Mini now" : "", entry.out?.includes("shared") ? "Shared" : "", entry.out?.includes("file") ? "Saved as a file" : ""].filter(Boolean);
+  const to = [entry.version === inMini ? "In your Mini now" : "", entry.out?.includes("shared") ? "Shared" : entry.out?.includes("asked") ? "Waiting for an admin" : "", entry.out?.includes("file") ? "Saved as a file" : ""].filter(Boolean);
   const when = entry.at ? new Date(entry.at).toLocaleString(undefined, WHEN) : "";
   return [when, ...to].filter(Boolean).join(" · ");
 }
@@ -393,6 +395,9 @@ export function PublishMenu(p: PublishMenuProps) {
                   </Button>
                   {!mine?.same && canOpen && have && losses.length === 0 && openButton(have)}
                 </div>
+                {have && p.settle && (
+                  <Button kind="ghost" size="sm" class="bd-pub-settle" onClick={() => { close(); p.settle?.(have.id); }}>Make it part of your day</Button>
+                )}
                 {p.onPutBack && earlier.some((e) => !e.onScreen) && (
                   <Button kind="ghost" size="sm" class="bd-pub-older" disabled={p.busy || working} onClick={() => setOlder(true)}>Earlier versions</Button>
                 )}

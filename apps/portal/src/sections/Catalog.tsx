@@ -5,7 +5,7 @@ import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, type PublishResult, uploadPackage } from "../host";
 import { Async, EmptyState, Note, Page, SaidWith, SearchBox, StatusPill, confirmDialog, toast, useResource, PageHead, QuietSelect } from "../kitx";
 import { mayTry } from "../perms";
-import { useNarrow } from "../fitTable";
+import { FitTable, useNarrow } from "../fitTable";
 import { useSession } from "../session";
 import { Fold } from "../fold";
 import { bare, fmtDate, midName, plural } from "../util";
@@ -77,27 +77,28 @@ export function Catalog() {
 function ListingTable({ rows, onOpen, bundle }: { rows: Listing[]; onOpen: (l: Listing) => void; bundle?: BundleStatus }) {
   const s = useSession();
   const nameOf = usePackageNames(rows.filter((r) => !r.name).map((r) => r.packageId));
-  // Under 600 px eight columns scroll sideways and hide who must have the app: the version and the place go under its name,
+  // Under 720 px eight columns scroll sideways and hide who must have the app: the version and the place go under its name,
   // and the rest is one press away in its sheet.
-  const [box, narrow] = useNarrow();
-  const app = (l: Listing) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
+  const [box, narrow, width] = useNarrow(720);
+  const medium = !narrow && width > 0 && width < 940, phone = width > 0 && width < 420;
+  const app = (l: Listing) => <span class="pt-who">
     <Tile icon="box" size={26} svg={l.icon ?? undefined} />
-    <span style={{ minWidth: 0 }}>
-      <b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b>
-      {narrow && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}><span class="num">{l.version}</span> · {scopeLabel(s, l.scopeKind, l.scopeId)}</span>}
+    <span class="pt-who-words">
+      <b class="pt-who-name" title={l.name ?? nameOf(l.packageId)}>{l.name ?? nameOf(l.packageId)}</b>
+      {(narrow || medium) && <span class="muted pt-who-sub"><span class="num">{l.version}</span> · {scopeLabel(s, l.scopeKind, l.scopeId)}</span>}
     </span>
   </span>;
-  const status = { key: "status", title: "Status", width: narrow ? 104 : 120, render: (l: Listing) => <StatusPill status={l.status} /> };
+  const status = { key: "status", title: "Status", width: narrow ? 104 : 120, render: (l: Listing) => phone ? <span class="pt-pills"><StatusPill status={l.status} /><StatusPill status={l.availability} /></span> : <StatusPill status={l.status} /> };
   const members = { key: "av", title: "Members", width: narrow ? 104 : 110, render: (l: Listing) => <StatusPill status={l.availability} /> };
   return (
-    <div ref={box} style={{ minWidth: 0 }}><Table label="Catalog listings" rows={rows} onRowClick={onOpen} columns={narrow ? [{ key: "app", title: "App", render: app }, status, members] : [
+    <div ref={box} class="pt-lead-col" style={{ minWidth: 0 }}><Table label="Catalog listings" rows={rows} onRowClick={onOpen} columns={narrow ? [{ key: "app", title: "App", render: app }, status, ...(phone ? [] : [members])] : [
       { key: "app", title: "App", render: app },
-      { key: "v", title: "Version", width: 80, render: (l) => <span class="num">{l.version}</span> },
+      ...(medium ? [] : [{ key: "v", title: "Version", width: 80, render: (l: Listing) => <span class="num">{l.version}</span> }]),
       ...(bundle && Object.keys(bundle.origins).length > 0 ? [{ key: "origin", title: "Origin", render: (l: Listing) => <span class="muted">{originLine(bundle, l.packageId, l.version) ?? "Published here"}</span> }] : []),
-      { key: "scope", title: "For", render: (l) => scopeLabel(s, l.scopeKind, l.scopeId) },
+      ...(medium ? [] : [{ key: "scope", title: "For", render: (l: Listing) => scopeLabel(s, l.scopeKind, l.scopeId) }]),
       status,
       members,
-      { key: "by", title: "Requested by", width: 150, render: (l) => requesterName(l, s.nameOf) },
+      { key: "by", title: "Requested by", width: 150, render: (l) => <span class="pt-cell-cap" title={requesterName(l, s.nameOf)}>{requesterName(l, s.nameOf)}</span> },
       { key: "at", title: "Asked", width: 90, render: (l) => <span class="muted">{ago(l.requestedAt)}</span> },
     ]} /></div>
   );
@@ -754,7 +755,7 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
           : <Note>This is not the same reviewed template. Reopen this target to edit the current template.</Note>}
       </Section>}
       {items.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
-        <TableRows keys={items.map((i) => i.packageId)}><Table label="Apps in this template" rows={items} columns={[
+        <TableRows keys={items.map((i) => i.packageId)}><FitTable at={560} label="Apps in this template" rows={items} columns={[
           { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}>
             <Tile icon="box" size={24} />
             <span>
@@ -762,8 +763,8 @@ function ScopedTemplateEditor({ target, targetName, existing: incoming, catalog,
               <small class="muted" style={{ display: "block" }}>{templateVersionLabel(i.version)}</small>
             </span>
           </span> },
-          { key: "req", title: "Template setting", width: 210, render: (i) => <Segmented kind="choice" label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
-          { key: "rm", title: <span class="sr-only">Remove</span>, width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
+          { key: "req", title: "Template setting", width: 210, narrow: "bare", render: (i) => <Segmented kind="choice" label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => { if (!editLocked()) setItems(activeItems.current.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x))); }} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
+          { key: "rm", narrow: "keep", title: <span class="sr-only">Remove</span>, width: 90, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} disabled={busy} onClick={() => { if (!editLocked()) setItems(activeItems.current.filter((x) => x.packageId !== i.packageId)); }}>Remove</Button> },
         ]} /></TableRows>
       )}
       {target !== "org" && existing?.scopeKind === "workspace" && bare(existing.scopeId) === target &&

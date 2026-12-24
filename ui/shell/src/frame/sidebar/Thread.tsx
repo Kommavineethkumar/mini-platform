@@ -46,7 +46,7 @@ import { pressTopbarAction, running, strip } from "../../state/topbarActions";
 import { focusStop } from "./listStops";
 import { sidebarCommand } from "./commands";
 import { endDrag, placeExternal, sbDrag } from "./dnd";
-import { AllRow, EarlierFold, EntryIcon, EntryRow, foldKey, Moon, PANE_LABEL, type MenuAt } from "./rows";
+import { AllRow, EarlierFold, EntryIcon, EntryRow, foldKey, laterMeta, Moon, PANE_LABEL, type MenuAt } from "./rows";
 import { KinThread, focusRowOf } from "./Rooms";
 import { KinLooseOffers } from "./kinLoose";
 import { GravitySank, sankNotice } from "./GravitySank";
@@ -92,6 +92,10 @@ const isOpen = (id: string, defaultOpen: boolean) => (defaultOpen ? !folded.valu
 const flip = (id: string, defaultOpen: boolean) => toggleFold(defaultOpen ? id : `open:${id}`);
 /** Below this sidebar width (px) a tab row leaves out its group name so the tab title keeps room: the title needs about 90 px. */
 const GROUP_NAME_MIN_SIDEBAR = 240;
+/** The three views and the way back to the app's own need about 184 px of the sidebar; each quick action beside them needs 28. */
+const LENS_ROOM = 184, ACT_ROOM = 28;
+/** How many quick actions fit beside the views, three at most. The top bar has all of them at every width. */
+export const actsThatFit = (width: number) => Math.max(0, Math.min(3, Math.floor((width - LENS_ROOM) / ACT_ROOM)));
 
 // ---------------------------------------------------------------- header: app, lens, pane map
 
@@ -116,10 +120,10 @@ function LensControl({ appId }: { appId: string | null }) {
         const on = l.id === cur;
         return (
           // biome-ignore lint/a11y/useSemanticElements: a roving-tabindex radiogroup of styled buttons, per the ARIA radio group pattern
-          <button key={l.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={on && auto ? `${l.hint}. The dot means Mini chose this view for this app.` : l.hint} data-rest={on ? undefined : "hover"}
+          <button key={l.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={on && auto ? `${l.hint}. The dot means Mini chose this view for this app.` : l.hint}
             aria-label={on && auto ? `${l.label}, chosen for this app` : undefined} onClick={() => pick(l.id)}>
             <span class="th-lbl">{l.label}</span>
-            {on && auto && <i class="th-auto" aria-hidden="true" />}
+            {on && auto && <i class="th-auto" data-rest="hover" aria-hidden="true" />}
           </button>
         );
       })}
@@ -167,15 +171,15 @@ function PaneMapView({ map }: { map: PaneMap }) {
 }
 
 /**
- * Goes under the search pill: the lens control with, on its right, up to three of the focused app's own quick actions (the top-bar
- * actions it declares, `topbar.actions`; shown on hover or focus, docs/dev/SIMPLE_FIRST.md), and with two or more panes the pane
- * map. The app's name is in the top bar, so it is not repeated here. In the Browser's tab sidebar (`compact`) the tab actions take
+ * Goes under the search pill: the lens control with, on its right, up to three of the focused app's own quick actions, as many as
+ * fit beside the views (the top-bar actions it declares, `topbar.actions`; shown on hover or focus, docs/dev/SIMPLE_FIRST.md), and
+ * with two or more panes the pane map. The app's name is in the top bar, so it is not repeated here. In the Browser's tab sidebar (`compact`) the tab actions take
  * the lens's place.
  */
 export function ThreadHeader({ compact = false, children }: RenderableProps<{ compact?: boolean }>) {
   const v = viewOf();
   const s = strip.value;
-  const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, 3) : [];
+  const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, sidebarSheet.value ? 3 : actsThatFit(sidebarWidth.value)) : [];
   const name = v.appId ? appById.value.get(v.appId)?.manifest.name ?? appName(v.appId) : "";
   const f = sidebarFocused.value;
   const toolbar = compact && f ? toolbarStates.value[f.id] : undefined;
@@ -401,6 +405,9 @@ export function ThreadList({ onMenu, tabScope, search }: {
   // person lead. With the lab off (or locked, or presenting) the entries are the sidebar's own and every row is idle, so
   // each lift below hands its input back. Day is a timeline and keeps its order.
   const list = tabScope ? attendedEntries.value.filter((e) => e.appId === tabScope && e.kind === "tab") : attendedEntries.value;
+  // With one app's tabs alone, what is new in that app stays in sight over them (the Browser's watched pages that changed).
+  const fresh = tabScope ? attendedEntries.value.filter((e) => e.appId === tabScope && e.kind === "item" && e.state?.unread).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
+  const freshTitle = fresh[0]?.group?.title;
   const att = attentionLookup.value;
   // The open stack follows the selected row. A stack the person opened or folded by hand holds only until the selection moves on.
   const selected = list.find((e) => e.selected);
@@ -615,7 +622,7 @@ export function ThreadList({ onMenu, tabScope, search }: {
         <button type="button" class="th-pill" aria-expanded={open} aria-label={`Later, ${said}`} onClick={() => flip("thread:later", false)}>
           <Moon size={13} /><span class="grow">Later</span><span class="sb-meta num">{n}</span>
         </button>
-        {open && items.map((l) => rowOf(l.entry, "later", { dim: true, metaLabel: `Snoozed until ${l.label}`, meta: <span class="sb-meta hx">{l.label}</span> }))}
+        {open && items.map((l) => rowOf(l.entry, "later", { dim: true, ...laterMeta(l) }))}
         {open && sunk.length > 0 && items.length > 0 && <div class="sb-sechead">Not opened lately</div>}
         {open && sunk.map((e) => sunkRow(e, "later"))}
       </div>
@@ -636,7 +643,8 @@ export function ThreadList({ onMenu, tabScope, search }: {
         </div>
         <TidyReview />
         <KinLooseOffers loose={loose} />
-        {open && loose.map((e) => rowOf(e, "thread:loose"))}
+        {/* Folded, a tab with something new stays in sight, as in every other fold. */}
+        {(open ? loose : loose.filter((e) => e.state?.unread)).map((e) => rowOf(e, "thread:loose"))}
       </div>
     );
   };
@@ -946,6 +954,13 @@ export function ThreadList({ onMenu, tabScope, search }: {
   return (
     <div class="th-list" ref={root} data-lens={lens} data-kin={shownKey ? "" : undefined} style={{ "--th-accent": accentVar(v.appId) }}>
       {away && <KinThread entry={away} list={kinThread} more={kinMore} all={kinAll} here={here} />}
+      {!tabQuery.trim() && fresh.length > 0 && (
+        <>
+          {freshTitle && <div class="sb-sechead">{freshTitle}</div>}
+          {fresh.map((e) => rowOf(e, "thread:fresh"))}
+          <div class="sb-sechead">Tabs</div>
+        </>
+      )}
       {body}
     </div>
   );

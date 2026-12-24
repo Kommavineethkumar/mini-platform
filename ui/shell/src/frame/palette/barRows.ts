@@ -13,7 +13,7 @@ import { commandRisky } from "../../state/sayIt";
 // ---------------------------------------------------------------- the selection as an attachment (SRC-16)
 
 /** What was selected when the bar opened, and where. */
-export interface BarSelection { text: string; from: string; /** The app it was selected in; none for a page of Mini's own. */ appId?: string; /** It can be written over where it stands. */ editable?: boolean }
+export interface BarSelection { text: string; from: string; /** The app it was selected in; none for a page of Mini's own. */ appId?: string; /** It can be written over where it stands. */ editable?: boolean; /** Copied, and not selected (palette/copied.ts). */ copied?: true }
 
 /** The longest selection the bar takes along: the same limit the SDK's selection report has (CONTRACT § 5). */
 export const SELECTION_MAX = 4000;
@@ -27,6 +27,9 @@ export function cleanSelection(text: string | null | undefined): string | null {
 }
 
 /** A short, one-line form of the selection for the chip and row titles. */
+/** `text` for a sentence that puts quotes round it itself: without the pair it came in. */
+export const unquoted = (text: string): string => /^\s*(["“”„«'‘])([\s\S]*\S)["“”»'’]\s*$/.exec(text)?.[2]?.trim() || text;
+
 export function shortSelection(text: string, max = 32): string {
   const one = text.replace(/\s+/g, " ").trim();
   return one.length > max ? `${one.slice(0, max)}…` : one;
@@ -36,7 +39,8 @@ export function shortSelection(text: string, max = 32): string {
 export function askWithSelection(question: string, sel: BarSelection): string {
   const q = question.trim();
   const quoted = sel.text.split("\n").map((l) => `> ${l}`).join("\n");
-  return q ? `${q}\n\nSelected in ${sel.from}:\n${quoted}` : `Selected in ${sel.from}:\n${quoted}`;
+  const from = `${sel.copied ? "Copied" : "Selected"} in ${sel.from}:`;
+  return q ? `${q}\n\n${from}\n${quoted}` : `${from}\n${quoted}`;
 }
 
 /**
@@ -50,7 +54,7 @@ export function selectionItems(sel: BarSelection, question: string, actions: rea
   if (hasAgent) {
     out.push({
       id: "sel:ask", kind: "agent", icon: "agent",
-      title: q ? `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}", with the selected text` : "Ask the agent about the selected text",
+      title: q ? `Ask the agent: “${q.length > 40 ? `${q.slice(0, 40)}…` : q}”, with the selected text` : "Ask the agent about the selected text",
       sub: `"${shortSelection(sel.text, 60)}"`, data: { text: askWithSelection(q, sel) },
     });
   }
@@ -115,8 +119,8 @@ export function selectionKey(a: Pick<ActionInfo, "sideEffect" | "input">, length
   return key;
 }
 
-/** Actions the selection already has its own row for (Ask, Save as a note, Add as a task). */
-const HAS_ROW = new Set([NOTE_CREATE, TASK_CREATE, "agent.ask.v1"]);
+/** Actions the selection already has its own row for: Ask, Save as a note, Add as a task, and Add to a note or task (addTo.ts), which asks which note. */
+const HAS_ROW = new Set([NOTE_CREATE, TASK_CREATE, "agent.ask.v1", "notes.append.v1"]);
 
 /**
  * What the selection can become, after `selectionItems`' rows: the focused pane's own actions that take it (`selectionKey`,
@@ -158,7 +162,7 @@ export const webSearchUrl = (q: string): string => `${WEB_SEARCH}${encodeURIComp
 export function webItem(q: string): PaletteItem {
   const t = q.trim();
   const short = t.length > 40 ? `${t.slice(0, 40)}…` : t;
-  return { id: "web:search", kind: "web", icon: "globe", title: `Search the web for "${short}"`, sub: "With DuckDuckGo, in the Browser", data: { url: webSearchUrl(t) } };
+  return { id: "web:search", kind: "web", icon: "globe", title: `Search the web for “${short}”`, sub: "With DuckDuckGo, in the Browser", data: { url: webSearchUrl(t) } };
 }
 
 /** Rows that are offered for any text: they do not count as something in Mini matching. */

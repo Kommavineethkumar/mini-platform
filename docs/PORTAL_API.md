@@ -88,11 +88,13 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `POST /workspaces/{ws}/tasks` · `POST /projects/{p}/tasks` · `PATCH /tasks/{id}` · `POST /tasks/{id}/move` | `{task}` |
 | `POST /tasks/{id}/dependencies` · `DELETE /tasks/{id}/dependencies/{depId}` · `POST /tasks/{id}/request-approval` · `POST /tasks/{id}/approve` · `POST /tasks/{id}/reject` | `{task}` |
 | `GET /tasks/{id}` | `{task, standing: {scope, columnName, done}, comments, reviewedRevision}`; `standing` holds what `GET /orgs/{o}/tasks` adds to a task |
-| `DELETE /tasks/{id}` | `{ok: true}` |
+| `DELETE /tasks/{id}` | `{ok: true, keptUntil}` (§ Deleted tasks) |
+| `GET /workspaces/{ws}/board/deleted` · `GET /projects/{p}/board/deleted` | `{tasks, days}` |
+| `POST /tasks/{id}/restore` · `DELETE /tasks/{id}/deleted` | `{task}` · `{ok: true}` |
 | `GET /tasks/{id}/comments` · `POST /tasks/{id}/comments` | `{comments}` · `{comment}` |
 | `POST /tasks/{id}/comments/read` | `{ok}` |
 | `GET /tasks/{id}/decision` · `POST /tasks/{id}/decision/versions` · `POST /tasks/{id}/decision/versions/{n}/approve\|decline` · `POST /tasks/{id}/decision/reviews` · `GET /tasks/{id}/decisions` · `GET /orgs/{o}/snapshots/{id}/decisions` | `{decision, current, versions, reviewedWork, canSuggest}` · `{version}` · `{version}` · `{review}` · `{decisions}` · `{decisions}` |
-| `GET /orgs/{o}/tasks` · `GET /orgs/{o}/tasks/given` | `{tasks}` · `{tasks, more}` |
+| `GET /orgs/{o}/tasks` · `GET /orgs/{o}/tasks/given` | `{tasks}` · `{tasks, more, looks}` |
 | `GET /orgs/{o}/apps` | `{apps}` (§ App configuration) |
 | `GET/PUT /orgs/{o}/apps/{appId}/config` · `GET/PUT /workspaces/{ws}/apps/{appId}/config` · `GET/PUT /projects/{p}/apps/{appId}/config` | config object (§ App configuration) |
 | `GET/POST /orgs/{o}/board-templates` · `DELETE …/{id}` · `POST …/{id}/apply` | `{templates}` · `{template}` · `{ok}` · apply result (§ Board templates) |
@@ -174,12 +176,13 @@ Auth and me
 Organisations
 * `GET /orgs` (mine), `POST /orgs {name, slug}` (operator or anyone on a self-serve portal; creator = owner; applies default template), `GET/PATCH /orgs/{org}`
 * `GET /orgs/{org}/members?q=&role=`, `PATCH /orgs/{org}/members/{user} {role?, title?, managerUserId?}`, `POST /orgs/{org}/members/{user}/offboard {transferTo, at?}`, `DELETE /orgs/{org}/members/{user}`, `POST /orgs/{org}/members/{user}/restore` (§ Restoring a removed member); `GET /orgs/{org}/people` (§ Company structure)
-* **Member pages and lookup.** Opt in with `limit` (1–200) and pass the preceding page's `nextCursor` as `cursor`, with the same filters. Matches are ordered by user ID so identical names do not collide; `nextCursor` is null on the last page. Pages reflect current membership, not a frozen snapshot. Omit `limit` for the legacy unpaged response without a cursor. `GET /orgs/{org}/members/{user}` returns `{member}` for a current member, with the same visibility as the list; it returns 404 for a missing or removed member.
+* **Member pages and lookup.** Opt in with `limit` (1–200) and pass the preceding page's `nextCursor` as `cursor`, with the same filters. Matches are ordered by user ID so identical names do not collide; `nextCursor` is null on the last page. Pages reflect current membership, not a frozen snapshot. Omit `limit` for the legacy unpaged response without a cursor. `GET /orgs/{org}/members/{user}` returns `{member}` for a current member, with the same visibility as the list; it returns 404 for a missing or removed member. A guest gets names: `email` is empty in every row but their own, and `q` matches names only.
 * `GET/POST /orgs/{org}/invites {email, role, workspaceIds, projectIds?, message?, expiresInDays?, operationId?}`, `DELETE /orgs/{org}/invites/{id}`; `POST /invites/accept {token}` (logged in) → membership + workspace and project memberships + template installs list
 * `GET /invites/{token}/preview` (no auth) → org name, inviter, role, workspaces, projects, expiry (PM1 step 1)
 
 Workspaces and projects
 * `GET/POST /orgs/{org}/workspaces`, `GET/PATCH/DELETE /workspaces/{ws}` (`PATCH {name?, slug?, description?, leadUserId?}`), `GET/PUT/POST /workspaces/{ws}/members`, `DELETE /workspaces/{ws}/members/{user}`
+* **Changing access from a list.** `POST …/members {userId, role, from?}`, `DELETE …/members/{user}?from=` and `PATCH /orgs/{org}/members/{user} {role, from?}` take the role the change was made from (`from: null` in the `POST` for somebody who was not on the list). When that is not their role any more it answers `409` with `detail: {code: "access_changed", role}` and changes nothing. Without `from` the change is made as it is.
 * `GET/POST /workspaces/{ws}/projects`, `GET/PATCH/DELETE /projects/{p}`, `GET/PUT/POST /projects/{p}/members`, `DELETE /projects/{p}/members/{user}`
 
 ## Company structure
@@ -299,7 +302,7 @@ Endpoints (base `/portal/v1`, `Authorization: Bearer`):
 * `POST /tasks/{id}/comments/read` `{upTo}`, for whoever can read the task: the caller read its comments up to the one with that id. Their own unread notifications of mentions in those are marked read, except a hand-over, a request to look at the work or for the task back, and one with a question mark: those wait for an answer. Nobody else is told, and an id that is no comment of this task reads nothing.
 * `GET /tasks/{id}/comments` → `{comments}`; `POST /tasks/{id}/comments` `{body, via?, from?}` (1–4000 characters) → `{comment}`. `from` writes it as one of the caller's own bots (`bot:<caller>/<botId>`; anyone else's, or a remote address, is refused); a comment then carries `from` and `fromName` (the bot's registered name, else its id), and its `author` stays the owner, who answers for it.
 * `GET /orgs/{o}/tasks?assignee=&column=&label=&q=&milestone=` → `{tasks}`: tasks across every board in the org that the caller can read (the "My tasks" view); each task also has `scope:{workspace:{id,name}, project:{id,name}|null}`, `columnName` and `done` (it sits in its board's effective Done column). Use `milestone=none` for tasks without a milestone.
-* `GET /orgs/{o}/tasks/given` → `{tasks, more}`: what the caller gave to another person and is not done, on boards they can read, newest first and at most 100; `more` says that older ones are left out. Each is `{id, title, workspaceId, projectId, due, assignee, holder:{id, name}, given:{at, said}}`: `given.at` is when that person got it, and `said` the task's comments since then. A task the caller gave to a bot is not in it.
+* `GET /orgs/{o}/tasks/given` → `{tasks, more, looks}`: what the caller gave to another person and is not done, on boards they can read, newest first and at most 100; `more` says that older ones are left out. Each is `{id, title, workspaceId, projectId, due, assignee, holder:{id, name}, given:{at, said}}`: `given.at` is when that person got it, and `said` the task's comments since then. A task the caller gave to a bot is not in it. `looks` are the open tasks they asked a member to look at with a comment that starts "Ready for review." and mentions them, each in the same shape, whoever has the task: `holder` is who was asked and `given.at` when they last were. One leaves when that person comments "Looks good." or "Sent back.", or the task is done; newest first, at most 100.
 
 A task is `{id, boardId, orgId, workspaceId, projectId, title (1–200), notes (≤ 10 000), column, order, assignee, assigneeLabel, due, milestoneId, labels, fields, risk, approvalStatus, approvedBy, approvedAt, blockedBy:[{id,title,done}], blocked, createdBy:{id,name}, via, createdAt, updatedAt, commentCount, work, assignedBy, parentId}`; `work` is a bot task's work or `null`, `assignedBy` who gave it its assignee, `parentId` the task a lead bot split it from (§ Bots that take work). Risk is `low|medium|high`; high-risk tasks start pending. Title, notes or risk edits clear an existing approval. `POST /tasks/{id}/request-approval {note?}` sets `pending`; `POST /tasks/{id}/approve {decision?, note?, expectedUpdatedAt?}` defaults to approved and also accepts `decision:"approve"`; `POST /tasks/{id}/reject {note?, expectedUpdatedAt?}` sets rejected. Decisions are limited to org owner/admin/approver, workspace admin or project manager; guests and regular members/developers are denied (`403`). `expectedUpdatedAt` is the task's `updatedAt` the reviewer last saw: if the task changed since, the decision is `409 conflict` ("This request changed after you opened it…") and nothing is decided. Without it a decision is not guarded, as before. `blocked` is true when a dependency is not in its board's effective Done column; `blockedBy` lists blockers visible to the caller. `assignee` is an address on this portal (`user:<id>` or `bot:<ownerId>/<botId>`, docs/design/company-and-federation.md § Foundation) or `null`; `assigneeLabel` is what to call the assignee (a person's name, a bot's name or else its id, or a free-text agent's name when `assignee` is `null`). In requests `assignee` is an address or `null`; `assigneeLabel` is ignored (a bot goes by its registered name). An unregistered bot is `400` with `detail.code: "bot_not_registered"`. For one more release the objects from before addresses are read too: `{kind:"user", id}` as `user:<id>`, and `{kind:"agent", name}` as a free-text agent (no address, the name as its label). An address on another portal is `400` with `detail.code: "federation_disabled"` (tasks do not federate; § Federation covers mail and direct messages). `due` is a real calendar date `YYYY-MM-DD`; `labels` are up to 8 distinct (case-insensitive) strings of 1–24 characters. `via` is the name of an agent that acted for the person (an agent that creates a task or comment through the person's connection says so); it is shown on the task and recorded in the audit detail, and the actor stays the person.
 
@@ -383,6 +386,16 @@ Values are stored per app and level in `app_config`, one row per org, workspace 
 * Audit `appconfig.update` (target kind `app`): `detail {app, level, scopeId, keys, cleared, workspaceId, projectId}`.
 * Deleting a workspace or project deletes its configuration rows.
 * The Team board refuses a `columns` change that would leave tasks in a column the board no longer has (`409`, `detail.reason: "columns_in_use"`); every board that would inherit the value is checked.
+
+### Deleted tasks
+
+A deleted task is kept for 30 days with everything the board's people wrote on it, so that a teammate can bring it back. A board keeps its newest 200; past that the oldest goes. A board whose `can.restore` is `true` has this, and the caller may use it. An older Portal sends no `can.restore`, and there a deletion is final.
+
+* `GET …/board/deleted` answers `{tasks: [{id, title, comments, deletedAt, deletedBy, column, canForget}], days}`, newest first. It takes the right to edit the board: a guest or viewer gets `403`, and somebody who cannot see the board `404`.
+* `POST /tasks/{id}/restore` puts the task back under its old id and in its old place, with its fields, comments, replies, reactions, steps, and links to other tasks. Anyone who can edit the board may do it. What is gone since is left out rather than guessed: a link to a task that no longer exists or that would now close a circle, a parent, a milestone. A task whose column was removed goes to the first column. A bot's unfinished work comes back as stopped, so nothing starts again by itself. A full board answers `409`, and a task that somebody else brought back first `404`.
+* `DELETE /tasks/{id}/deleted` ends it for good, for the task's creator or a workspace admin, who are also the people that may delete a task.
+
+A restore is the audit action `task.restore` and reaches the live feed and webhooks as `task.created`; deleting for good is `task.forget`, in the audit log only. Notifications, reports held for an approval, and an agent's run and review records are not kept. Deleting a workspace or project deletes what was kept for its board too.
 
 ## Board templates
 
@@ -478,7 +491,7 @@ Authorization: Bearer <token>
 
 ### Server-sent events
 
-With `Accept: text/event-stream` the same feed is a stream: one `event: org` frame per entry, `id:` = its `seq`, `data:` = the JSON entry above. `since` may also come from the `Last-Event-ID` header on a reconnect. The stream opens with an `event: ready` frame (`data: {orgId, head, epoch, resync}`). When the portal cannot replay from there it sends one `event: resync` frame (`data: {"head": <head>, "reason": "cursor"|"lagged", "epoch": <epoch>}`) and then continues from the head. `epoch` identifies the portal's current feed. It changes whenever the portal starts (`seq` restarts with it), so a cold restore always changes it. A comment frame (`: keep-alive`) is sent about every 25 seconds. The stream ends when the token is revoked or the member loses the org.
+With `Accept: text/event-stream` the same feed is a stream: one `event: org` frame per entry, `id:` = its `seq`, `data:` = the JSON entry above. `since` may also come from the `Last-Event-ID` header on a reconnect. The stream opens with an `event: ready` frame (`data: {orgId, head, epoch, resync}`). When the portal cannot replay from there it sends one `event: resync` frame (`data: {"head": <head>, "reason": "cursor"|"lagged", "epoch": <epoch>}`) and then continues from the head. `epoch` identifies the portal's current feed. It changes whenever the portal starts (`seq` restarts with it), so a cold restore always changes it. A comment frame (`: keep-alive`) is sent about every 15 seconds. The stream ends when the token is revoked or the member loses the org.
 
 ### Who sees which event (RBAC, per event)
 
@@ -506,9 +519,10 @@ For each new event, the host:
 2. Emits `portal.invalidate` `{account, orgId, scopes, workspaceIds, projectIds, seq}` for each new event. `scopes` is a subset of `tasks`, `snapshots`, `members`, `catalog`, `tree`, `policy`; screens re-fetch what they show for those scopes. `catalog` also emits `catalog.changed`; `tree` (membership, workspaces, projects, org) re-reads `GET /me` first and emits `contexts.changed`.
 3. Stores each handled cursor; a `resync` may move it to the current head.
 4. On `resync` or an epoch change, the host re-reads `/me` and org data before moving the cursor; it then emits `portal.resync` `{account, orgId, seq, restored}` and invalidates every scope. `restored: true` means the portal's epoch differs from the one this host saved, so the portal may have lost writes it had already acknowledged (§ Restore and resend). If that refresh fails, it reconnects with the old cursor and retries.
-5. On `429` it emits `portal.rate_limited` `{account, orgId, retryAfterMs}` and waits. An unreachable portal marks the account `offline` (the cached tree keeps working) and is retried with bounded backoff and jitter. A portal that answers `404` or rejects SSE uses JSON polling and is asked about SSE again after ten minutes.
+5. On `429` it emits `portal.rate_limited` `{account, orgId, retryAfterMs}` and waits. An unreachable portal marks the account `offline` (the cached tree keeps working) and is retried with bounded backoff and jitter, at most about 10 seconds apart while nothing answers at all. A portal that answers `404` or rejects SSE uses JSON polling and is asked about SSE again after ten minutes. When any other call reaches the portal while the host waits, it tries the stream again within about a second. A stream that says nothing for 45 seconds (three keepalives) is dead, as after sleep, and is opened again.
+6. When an open stream ends it emits `portal.feed` `{account, orgId, open: false}`, and `{…, open: true}` once it is open again. A first connection emits neither. `open: false` is not "offline": only the feed may be gone, so a team room asks the portal once, and says it is offline when nothing answers within 5 s (a connection that hangs open). A save that gets no answer within 8 s shows the same; the room keeps waiting for that answer. On `open: true` a room that is offline sends what waits and catches up at once.
 
-`portal.event`, `portal.invalidate`, `portal.resync` and `portal.rate_limited` go to the shell over the host's event stream, and to the installed first-party apps that follow the org (Team Board `dev.mini.teamboard`, Portal `dev.mini.portal`, Dashboard `dev.mini.dashboard`, Check-ins `dev.mini.checkin`) as a copy tagged with that app's id, because an app token only receives events tagged with its own id. The shell, which sees every event, should use the copy that has no `app_id`. They are **not** on the third-party event allowlist (`mini_contract::events_allowlist`), because they say who did what in a team. `portal.resync` carries no team data, so every enabled app gets a tagged copy: any app may hold a shared collab room.
+`portal.event`, `portal.invalidate`, `portal.resync` and `portal.rate_limited` go to the shell over the host's event stream, and to the installed first-party apps that follow the org (Team Board `dev.mini.teamboard`, Portal `dev.mini.portal`, Dashboard `dev.mini.dashboard`, Check-ins `dev.mini.checkin`) as a copy tagged with that app's id, because an app token only receives events tagged with its own id. The shell, which sees every event, should use the copy that has no `app_id`. They are **not** on the third-party event allowlist (`mini_contract::events_allowlist`), because they say who did what in a team. `portal.resync` carries no team data, so every enabled app gets a tagged copy: any app may hold a shared collab room. The same goes for `portal.feed`.
 
 ### Shared room deletion and recreation
 
@@ -1024,6 +1038,12 @@ The event `message.reacted` has `{conversation, message, seq}` for whoever may r
 
 The answer of the `GET` also has `canChange`: whether the caller may correct or take back what they wrote there (below).
 
+## Rename a channel
+
+`PATCH /orgs/{org}/conversations/{id} {title}` gives a channel another name and returns `{conversation}`. Whoever may change who is in it may: the person who started it, while they may still write in its workspace or project, or an org admin (anyone else in it `403 not_allowed`). It tells nobody and leaves nothing unread; the audit log has `conversation.renamed`, without the names. A direct message and mail keep theirs, and so does a channel started with `open`, which people and apps join by asking for its title.
+
+The event `conversation.renamed` has `{conversation}` for everyone in it: it says that the name changed, and the name is read with the `GET`.
+
 ## Pin a message
 
 `POST /orgs/{org}/conversations/{id}/messages/{message}/pin {on}` pins a message to the top of its conversation for everyone in it, or unpins it, and returns `{conversation, pins}` as they are then. Anyone who may write there does either. `on` says which way, so the same request twice changes nothing. It tells nobody, moves no read mark and does not bring the conversation up. Ten at most are pinned; an eleventh is refused, and so is a notice from the portal, a message that was taken back, and any in a conversation with someone on another portal or in another org.
@@ -1031,6 +1051,10 @@ The answer of the `GET` also has `canChange`: whether the caller may correct or 
 `GET /orgs/{org}/conversations/{id}/pins` → `{conversation, canPin, pins: [{message, seq, from, at, text, subject?, cut?, by, pinnedAt}]}`, the one pinned last first, never one from before the caller joined. `text` is the start of the message as it reads now, 300 characters at most, and `cut` is there when it says more. `by` is the id of whoever pinned it.
 
 The event `message.pinned` has `{conversation, message, seq}` for whoever may read that message: it says that the list changed, and the list is read with the `GET`. Taking a message back also unpins it, and says only `message.changed`.
+
+## Read one message
+
+`GET /orgs/{org}/conversations/{id}/messages/{message}` returns `{message}` as it reads now, for whoever may read it there: this is how Messages shows the words of a message that a link names. One that is not in that conversation, or is from before the caller joined it, is `404 not_found`, and a conversation the caller is not in answers as its other routes do. It moves no read mark.
 
 ## Correct or take back a message
 

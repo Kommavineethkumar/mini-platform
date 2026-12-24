@@ -1,7 +1,7 @@
 import { cardWish, openTabOfSite } from "./core/cardWish";
 import { cardEditAsked, siteCardsOn } from "./siteCards";
 import { owners, pages, takePageCommitted } from "./pages";
-import { activate, isClosing, openTab, reopenClosedTab, switchableTabs } from "./tabActions";
+import { activate, isClosing, openTab, openToolTab, reopenClosedTab, switchableTabs } from "./tabActions";
 import { recentTabs } from "./core/recentTabs";
 import { dispatch, refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
@@ -10,6 +10,7 @@ import { ownerOf } from "./core/ownership";
 import { outsideTabOf } from "./core/outsideTab";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { beginTransition, hostKv, storedOwners, type AtomicKv } from "./handoffClaim";
+import { pieceMoving, pieces } from "./pieces/piecesLab";
 import { elementView, validSelector } from "./elementView";
 import { rowOrder, tabIndexOf, tabPinnedOf } from "./core/tabPlace";
 import { openedByOfParams, type OpenedBy } from "./core/kinOpened";
@@ -18,7 +19,9 @@ import { arriveAt } from "./sameTab";
 import { newTabIdentity } from "./profileState";
 import type { Tab } from "./core/types";
 import { APP_ID } from "./widgets";
+import { goToMoment } from "./videoNotesGate";
 import { mayShowPage, passageQuote, tabShowing } from "./core/openQuote";
+import { isUpdateId } from "./core/pageUpdates";
 
 /**
  * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again
@@ -57,6 +60,7 @@ let queue: Promise<void> = Promise.resolve();
 // ---------------------------------------------------------------- applied hand-offs (idempotency)
 
 /** How many applied hand-off ids a view remembers (the shell keeps at most 64 unsettled). */
+const READ_LATER = "mini://readlater";
 const LEDGER_MAX = 128;
 const ledgerKey = () => `browser.handoffs.${typeof viewInstance === "function" ? viewInstance() : "main"}`;
 
@@ -129,6 +133,15 @@ async function applyFresh(url: string, opts: HandoffMeta) {
   if (!pages.value[mine.id]?.wvId) await takePageCommitted(mine.id);
 }
 
+/** `open.url` with `again`: the person's own tab that shows this page already, brought to the front at `quote`. False when none does. */
+export async function tabAgain(url: string, quote?: string): Promise<boolean> {
+  await refreshTabs();
+  const tab = tabShowing(url, tabs.value.tabs, null);
+  if (!tab) return false;
+  await handleViewParams({ tabId: tab.id, ...(quote ? { quote } : {}) });
+  return true;
+}
+
 /** Open a page at a passage: once the tab is up, its page is brought to the words. Not waited on: a page can take a while. */
 async function goToQuote(tabId: string | undefined, quote: string) {
   if (!tabId || !quote) return;
@@ -188,10 +201,34 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   if (typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url) && validSelector(params.popElement)) {
     return applyElementPop(params.url, params.popElement, opts);
   }
+  // Live pieces (Labs): Move… on a piece in the sidebar. Its question needs the room of this view (ui/PieceDialog.tsx).
+  if (typeof params.movePiece === "string") { if (!opts.resume) pieceMoving.value = pieces.peek().find((p) => p.id === params.movePiece) ?? null; return; }
   // The Open tabs widget's last line: open the Browser on the tab that was closed last, as Shift+Cmd+T does.
   if (params.reopen === "last" && params.tabId === undefined && params.url === undefined) {
     if (!opts.resume && !(await reopenClosedTab())) opts.say?.("There is no closed tab to bring back.");
     return;
+  }
+  // The summary of watched pages (watch/updates.ts): all of them, on the page that lists them.
+  if (params.updates === true && params.tabId === undefined && params.url === undefined) {
+    if (opts.resume) return;
+    const open = tabs.value.tabs.find((t) => t.url === "mini://updates" && !t.private && !t.snoozedUntil);
+    await (open ? activate(open.id) : openTab("mini://updates"));
+    return;
+  }
+  // The Team pages widget: the team's side of Read later.
+  if (params.team === "pages" && params.tabId === undefined && params.url === undefined) {
+    if (opts.resume) return;
+    (await import("./teamPages")).laterSide.value = "team";
+    const has = tabs.value.tabs.find((t) => t.url === READ_LATER && !t.private && !t.snoozedUntil);
+    if (has) await activate(has.id); else await openToolTab(READ_LATER);
+    return;
+  }
+  // A page update, from the Dashboard's widget or the sidebar's row: the page it is about, at what changed.
+  if (isUpdateId(params.update) && params.tabId === undefined && params.url === undefined) {
+    if (opts.resume) return;
+    const target = await (await import("./updatesView")).updateTarget(params.update);
+    if (!target) { opts.say?.("That page is no longer being watched."); return; }
+    return applyViewParams(target, opts);
   }
   // Open beside requests an independent start page even when another pane owns the active tab.
   if (params.fresh === true && params.tabId === undefined && params.url === undefined) {
@@ -205,6 +242,8 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   const profile = params.historyProfile;
   if (profile !== undefined && profile !== null
     && !(typeof profile === "string" && profile.startsWith(STORE_PREFIX) && validKey(profile.slice(STORE_PREFIX.length)))) return;
+  // Notes on a video (Labs): a link to a moment goes there in the tab that has the video open already.
+  if (!opts.resume && profile === undefined && params.tabId === undefined && typeof params.url === "string" && await goToMoment(params.url)) return;
   // The words another app wants shown (`quote`, core/openQuote.ts). A later document of this view does not look for them again.
   const quote = opts.resume ? "" : passageQuote(params);
   // Labs, A link goes to the page you already have open. Not for the Browser's own links (`inside`; a visit from its history names its

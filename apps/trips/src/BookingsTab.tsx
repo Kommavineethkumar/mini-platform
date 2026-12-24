@@ -5,10 +5,13 @@ import { BookingForm, PasteBooking } from "./BookingForm";
 import { CopyButton, dots, TypeIcon } from "./parts";
 import type { TripCosts } from "./costs";
 import { ToSchedule } from "./dialogs";
+import { LinkPage, openPage, PageLine, type Pages } from "./PagePart";
+import type { PageOut } from "./pageStore";
 import { bookingEvent, TYPE_NAMES, type TripEvent } from "./plan";
 import { names, type Someone } from "./people";
 import { useSchedule } from "./schedule";
 import { Ways } from "./Ways";
+import { seatsText } from "./seats";
 import { attempt, trips, under, type Desk } from "./shared";
 import { StillToBook } from "./StillToBook";
 import { typeOf } from "./paste";
@@ -16,7 +19,7 @@ import type { BookingOut, TripOut } from "./worker";
 
 const MENU = 190, FACES = 3;
 
-function BookingCard({ b, people = [], desk, onMenu }: { b: BookingOut; /** On a shared trip. */ people?: readonly Someone[]; desk: Desk; /** Left out where the bookings can only be read. */ onMenu?: (e: MouseEvent) => void }) {
+function BookingCard({ b, people = [], desk, page, pages, onEdit, onMenu }: { b: BookingOut; page?: PageOut; pages: Pages; /** Opens its form with what its page says. */ onEdit?: () => void; /** On a shared trip. */ people?: readonly Someone[]; desk: Desk; /** Left out where the bookings can only be read. */ onMenu?: (e: MouseEvent) => void }) {
   const line = (text: string | undefined, what: string) => text && <div class="tr-copy"><span class="tr-pick">{text}</span><CopyButton text={text} what={`the ${what} of ${b.title}`} onFail={desk.fail} /></div>;
   const by = people.find((p) => p.id === b.who), hasCode = !!by && !by.you && b.codeWith === by.name;
   const its = b.for && people.filter((p) => b.for?.includes(p.id));
@@ -27,24 +30,26 @@ function BookingCard({ b, people = [], desk, onMenu }: { b: BookingOut; /** On a
         <div class="tr-grow"><h2 class="tr-title">{b.title}</h2><p class="muted num">{dots(TYPE_NAMES[b.type], b.when)}</p></div>
         {onMenu && <IconButton icon="more" label={`More for ${b.title}`} haspopup="menu" onClick={onMenu} />}
       </header>
+      {page && <PageLine b={b} page={page} shared={people.length > 0} desk={desk} pages={pages} onEdit={onEdit} />}
       {b.code && <div class="tr-copy"><span class="tr-code tr-pick">{b.code}</span><CopyButton text={b.code} what={`the code of ${b.title}`} onFail={desk.fail} /></div>}
       {line(b.place, "address")}{line(b.phone, "phone number")}
       {by && <p class="tr-who"><Avatar name={by.name} size={20} /><span>{`${by.you ? "You" : by.name} booked it${hasCode ? " and has the code" : ""}`}</span></p>}
-      {!!its?.length && <p class="tr-who"><span class="tr-faces" aria-hidden="true">{its.slice(0, FACES).map((p) => <span key={p.id}><Avatar name={p.name} size={20} /></span>)}</span><span>{`For ${names(its.map((p) => (p.you ? "you" : p.name)))}`}</span></p>}
+      {!!its?.length && <p class="tr-who"><span class="tr-faces" aria-hidden="true">{its.slice(0, FACES).map((p) => <span key={p.id}><Avatar name={p.name} size={20} /></span>)}</span><span>{dots(`For ${names(its.map((p) => (p.you ? "you" : p.name)))}`, b.freeSeats !== undefined && seatsText(b.freeSeats))}</span></p>}
       {(b.onlyYou || (b.codeWith && !hasCode)) && <p class="muted tr-small tr-shared"><Icon name="lock" size={13} /><span>{b.onlyYou ? `Only you see the ${b.onlyYours === "code" ? "code" : b.onlyYours === "phone" ? "phone number" : "code and phone number"}` : `${b.codeWith} has the code`}</span></p>}
       {b.note && <p class="tr-note">{b.note}</p>}
     </li>
   );
 }
 
-export function BookingsTab({ data, desk, costs, show: asked, onShown }: { data: TripOut; desk: Desk; /** Where its costs are kept, while Shared costs is here. */ costs?: TripCosts | null; /** The booking to bring into sight. */ show: string | null; onShown: () => void }) {
+export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: { data: TripOut; desk: Desk; pages: Pages; /** Where its costs are kept, while Shared costs is here. */ costs?: TripCosts | null; /** The booking to bring into sight. */ show: string | null; onShown: () => void }) {
   const { trip, people = [] } = data, { fixed } = desk;
   const me = people.find((p) => p.you)?.id ?? "", isMine = (b: BookingOut) => !b.for || b.for.includes(me);
   // On a shared trip some are for others alone, and the person can leave those out.
   const some = data.bookings.some((b) => !isMine(b)), [only, setOnly] = useState(false), bookings = some && only ? data.bookings.filter(isMine) : data.bookings;
-  const [open, setOpen] = useState<{ kind: "paste" } | { kind: "add"; mine?: boolean } | { kind: "edit"; booking: BookingOut; claim?: boolean } | null>(null);
+  const [open, setOpen] = useState<{ kind: "paste" } | { kind: "add"; mine?: boolean } | { kind: "edit"; booking: BookingOut; claim?: boolean; news?: PageOut["news"] } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [picked, setPicked] = useState<string | null>(null), show = asked ?? picked;
+  const [linking, setLinking] = useState<BookingOut | null>(null);
   const plans = useSchedule(), [event, setEvent] = useState<TripEvent | null>(null);
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
@@ -68,8 +73,10 @@ export function BookingsTab({ data, desk, costs, show: asked, onShown }: { data:
   }, [show, only]);
 
   const edit = (booking: BookingOut, claim = false) => setOpen({ kind: "edit", booking, claim });
-  const save = (was?: BookingOut) => async (v: Parameters<Parameters<typeof BookingForm>[0]["onSave"]>[0]) => {
+  const save = (was?: BookingOut, news?: PageOut["news"]) => async (v: Parameters<Parameters<typeof BookingForm>[0]["onSave"]>[0]) => {
     const r = await (was ? trips.call("trips.booking.update.v1", { trip: trip.id, item: was.id, ...v }, trips.reading(`b.${was.id}`, was)) : trips.call("trips.booking.add.v1", { trip: trip.id, ...v }));
+    // What its page said is in the booking now, or the person left it out.
+    if (was && news) await pages.seen(was.id).catch(() => {});
     setOpen(null);
     await desk.reload();
     // Its row is gone from what is still to book: the keyboard goes along to its card.
@@ -88,6 +95,12 @@ export function BookingsTab({ data, desk, costs, show: asked, onShown }: { data:
     await desk.reload();
     desk.tell(`Deleted: ${b.title}`, r.undo);
   });
+  const ride = (id: string, driver?: string) => attempt(desk, async () => {
+    try {
+      const r = await trips.call("trips.booking.update.v1", { trip: trip.id, item: id, forMe: true });
+      desk.tell(`You ride ${driver ? `with ${driver}` : "along"}: ${r.booking.title}`, r.undo);
+    } finally { await desk.reload(); }
+  });
   const forMe = (b: BookingOut, on: boolean) => attempt(desk, async () => {
     try {
       const r = await trips.call("trips.booking.update.v1", { trip: trip.id, item: b.id, forMe: on });
@@ -95,10 +108,10 @@ export function BookingsTab({ data, desk, costs, show: asked, onShown }: { data:
     } finally { await desk.reload(); }
   });
   // As it is now: a teammate may have changed it since the menu opened.
-  const at = menu ? data.bookings.find((b) => b.id === menu.id) : undefined, timed = plans && at && !at.over ? bookingEvent(at) : null;
+  const at = menu ? data.bookings.find((b) => b.id === menu.id) : undefined, page = at && pages.of(at.id), timed = plans && at && !at.over ? bookingEvent(at) : null;
   const menuFor = (e: MouseEvent, b: BookingOut) => setMenu({ ...under(e, MENU), id: b.id });
   // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-  const cards = (some: readonly BookingOut[]) => <ul role="list" class="tr-bookings">{some.map((b) => <BookingCard key={b.id} b={b} people={data.people} desk={desk} onMenu={fixed ? undefined : (e) => menuFor(e, b)} />)}</ul>;
+  const cards = (some: readonly BookingOut[]) => <ul role="list" class="tr-bookings">{some.map((b) => <BookingCard key={b.id} b={b} people={data.people} desk={desk} page={pages.of(b.id)} pages={pages} onEdit={fixed ? undefined : () => setOpen({ kind: "edit", booking: b, news: pages.of(b.id)?.news })} onMenu={fixed ? undefined : (e) => menuFor(e, b)} />)}</ul>;
   const section = (still.length > 0 || (!fixed && trip.status !== "past")) && <StillToBook items={still} people={data.people} {...(fixed ? {} : { onAdd: toBook, onTake: (b) => void take(b, me), onBooked: (b) => edit(b, true), onMenu: menuFor })} />;
   // The menu and the forms stand outside the box: it settles as a whole, and a form that is fading out must not go with it.
   return <>
@@ -114,7 +127,7 @@ export function BookingsTab({ data, desk, costs, show: asked, onShown }: { data:
           <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({ kind: "add" })}>Add booking</Button></>}
         </div>
         {section}
-        {data.coming && <Ways coming={data.coming} people={people} onPick={setPicked} onAdd={fixed ? undefined : () => setOpen({ kind: "add", mine: true })} />}
+        {data.coming && <Ways coming={data.coming} people={people} onPick={setPicked} {...(fixed ? {} : { onAdd: () => setOpen({ kind: "add", mine: true }), onRide: (b: string, driver?: string) => void ride(b, driver) })} />}
         {over.length > 0 && <Disclosure title={`Already past (${over.length})`} open={past} onToggle={setPast}>{cards(over)}</Disclosure>}
         {rest.length > 0 ? cards(rest) : bookings.length === 0 && <p class="tr-tip">None of the bookings is for you.</p>}
       </>}
@@ -126,13 +139,19 @@ export function BookingsTab({ data, desk, costs, show: asked, onShown }: { data:
         <MenuItem icon="check" onClick={() => { setMenu(null); edit(at, true); }}>I booked it…</MenuItem>
       </>)}
       {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}
+      {page ? <>
+        <MenuItem icon="globe" onClick={() => { setMenu(null); openPage(page.url); }}>Open its page</MenuItem>
+        {pages.can && page.state !== "ended" && at.from && !at.over && <MenuItem icon="edit" onClick={() => { setMenu(null); setLinking(at); }}>How it is watched…</MenuItem>}
+        {page.state !== "ended" && !at.over && <MenuItem icon="eyeoff" onClick={() => { setMenu(null); pages.stop(at); }}>Stop watching its page</MenuItem>}
+      </> : pages.can && at.from && !at.over && !at.open && <MenuItem icon="eye" onClick={() => { setMenu(null); setLinking(at); }}>Watch its page…</MenuItem>}
       {costs && !at.open && <MenuItem icon="plus" onClick={() => { setMenu(null); costs.add(at); }}>Add its cost…</MenuItem>}
-      {(!isMine(at) || (at.for ? at.for.length > 1 : !!trip.shared?.going.length)) && <MenuItem icon={isMine(at) ? "x" : "check"} onClick={() => { setMenu(null); void forMe(at, !isMine(at)); }}>{isMine(at) ? "It is not for me" : "It is for me too"}</MenuItem>}
+      {(!isMine(at) ? at.freeSeats !== 0 : (at.for ? at.for.length > 1 : !!trip.shared?.going.length)) && <MenuItem icon={isMine(at) ? "x" : "check"} onClick={() => { setMenu(null); void forMe(at, !isMine(at)); }}>{isMine(at) ? "It is not for me" : at.freeSeats ? "Take a free seat" : "It is for me too"}</MenuItem>}
       <MenuItem icon="trash" danger onClick={() => { setMenu(null); void remove(at); }}>Delete</MenuItem>
     </Popover>}
     {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
+    {linking && <LinkPage b={linking} page={pages.of(linking.id)} shared={!!trip.shared} pages={pages} onClose={() => setLinking(null)} />}
     {open?.kind === "add" && <BookingForm trip={trip} people={data.people} mine={open.mine} onSave={save()} onClose={() => setOpen(null)} />}
     {open?.kind === "paste" && <PasteBooking trip={trip} people={data.people} onSave={save()} onClose={() => setOpen(null)} />}
-    {open?.kind === "edit" && <BookingForm trip={trip} people={data.people} booking={open.booking} claim={open.claim} onSave={save(open.booking)} onClose={() => setOpen(null)} />}
+    {open?.kind === "edit" && <BookingForm trip={trip} people={data.people} booking={open.booking} claim={open.claim} news={open.news} onSave={save(open.booking, open.news)} onClose={() => setOpen(null)} />}
   </>;
 }
