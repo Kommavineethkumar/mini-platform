@@ -8,7 +8,7 @@ import { HostError, explain } from "../api/client";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { eventIn } from "./itemDiscussions";
 import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
-import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, goneOps, lookQuestion, openQuestionWords, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
+import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, endedOf, goneOps, isEndedAsk, lookQuestion, openQuestionWords, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
 import { lastLook, lookOf, type Look } from "./itemLook";
 import { lookUp, newClientId, sendWords, type Said, type Thread } from "./itemThread";
 import { wireBody, withLinks, type PickedLink } from "./itemThreadLogic";
@@ -88,15 +88,28 @@ export function waitingFor(t: Thread, now: number): { m: Message; q: Question }[
   if (r?.status !== "ready" || !t.canWrite || r.scope.key !== t.item.scope.key) return [];
   return waiting(foundMessages(t), r.entries.values(), t.item.scope.self?.id, now);
 }
+/** This person's own questions here that closed by themselves and that they have not been to see, newest first. */
+export function endedFor(t: Thread, now: number): ReturnType<typeof endedOf> {
+  const r = picks.value;
+  return r?.status === "ready" && t.canWrite && r.scope.key === t.item.scope.key ? endedOf(foundMessages(t), r.entries.values(), t.item.scope.self?.id, now) : [];
+}
+/** When the next question of this discussion closes by itself. */
+export const nextEnd = (t: Thread, now: number): number | undefined =>
+  [...(picks.value?.entries.values() ?? [])].flatMap((s) => (s.kind === "ask" && s.conversation === t.conversation && !s.closed && s.until && s.until > now ? [s.until] : [])).sort((a, b) => a - b)[0];
+/** They have been to see it: it counts as closed by hand, and is not brought up again. If that does not get in, it is, for a week. */
+export function sawEnd(t: Thread, m: Message, q: Question): void {
+  const s = picks.peek()?.entries.get(askId(m.id));
+  if (s && isEndedAsk(s, t.item.scope.self?.id, Date.now())) void closeQuestion(t, m, q);
+}
 /** Open questions further back than the messages on screen that nobody has looked for yet. */
 export function toLookFor(t: Thread, now: number): { id: string; seq: number }[] {
   const r = picks.value;
-  return r?.status === "ready" && t.conversation && r.scope.key === t.item.scope.key ? askedElsewhere(t.conversation, r.entries.values(), (id) => Object.hasOwn(t.looked, id) || t.messages.some((m) => m.id === id), now) : [];
+  return r?.status === "ready" && t.conversation && r.scope.key === t.item.scope.key ? askedElsewhere(t.conversation, r.entries.values(), (id) => Object.hasOwn(t.looked, id) || t.messages.some((m) => m.id === id), now, t.item.scope.self?.id) : [];
 }
 /** What the list says of the open questions of each discussion. Nothing until they are known. */
 export const questionsIn = (scope: CollabScope, now: number): ReadonlyMap<string, string> => {
   const r = picks.value;
-  return r?.status === "ready" && r.scope.key === scope.key ? openQuestionWords(r.entries.values(), now) : new Map();
+  return r?.status === "ready" && r.scope.key === scope.key ? openQuestionWords(r.entries.values(), now, scope.self?.id) : new Map();
 };
 /** Find them. What belongs to a question the discussion does not have goes, by someone who may write. */
 export async function findAsked(t: Thread, list: readonly { id: string; seq: number }[]): Promise<void> {
