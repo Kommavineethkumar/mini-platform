@@ -813,16 +813,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .rest-to { color: var(--ink); font-weight: var(--fw-semibold); }
 .schedule-app .rest-was { margin-inline-start: var(--sp-1); }
 .schedule-app .rest-warn { display: flex; align-items: center; gap: var(--sp-1); color: var(--warn-ink); }
-.schedule-app .rest-warn svg { flex: none; }
+.schedule-app .rest-warn > * { flex: none; }
 .schedule-app .rest-short { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); overflow-wrap: anywhere; }
 .schedule-app .rest-short p { margin: 0; color: var(--ink); font-size: var(--fs-sm); }
 /* The rest of the day as two lanes, above as it was planned and below as it would be; what stays goes through both. */
 .schedule-app .rest-track { position: relative; height: 52px; border-block: 1px solid var(--hair); overflow: hidden; }
-.schedule-app .rest-track > span { position: absolute; box-sizing: border-box; min-width: 3px; }
-.schedule-app .rest-track > span:not(.at) { border-inline: 1px solid var(--side); }
+.schedule-app .rest-track > * { position: absolute; box-sizing: border-box; min-width: 3px; }
+.schedule-app .rest-track > :not(.at) { border-inline: 1px solid var(--side); }
 .schedule-app .rest-track .stay { inset-block: 4px; border-radius: var(--r-sm); background: var(--fill2); }
-.schedule-app .rest-track .before { top: 7px; height: 14px; border-radius: 4px; background: repeating-linear-gradient(135deg, var(--muted) 0 1px, transparent 1px 5px); box-shadow: inset 0 0 0 1px var(--muted); opacity: .6; }
-.schedule-app .rest-track .after { bottom: 7px; height: 18px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 45%, var(--ground)); }
+.schedule-app .rest-track .before { top: 7px; height: 14px; border-radius: var(--r-xs); background: repeating-linear-gradient(135deg, var(--muted) 0 1px, transparent 1px 5px); box-shadow: inset 0 0 0 1px var(--muted); opacity: .6; }
+.schedule-app .rest-track .after { bottom: 7px; height: 18px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--accent) 45%, var(--ground)); }
 .schedule-app .rest-track .after.goes { background: var(--accent); }
 .schedule-app .rest-track .at { inset-block: 0; width: 1px; min-width: 1px; background: var(--danger); }
 .schedule-app .rest-ends { display: flex; justify-content: space-between; margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

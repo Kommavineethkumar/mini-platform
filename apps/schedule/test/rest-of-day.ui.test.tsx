@@ -389,5 +389,5 @@ it("in a personal schedule, goes by who is on an event", async () => {
   expect(document.querySelector('[data-rest="lunch"]')).toBeNull();
   expect(box("gym").checked).toBe(false);
   await press("Move 1 block");
-  expect((lab.shared.get("spec")?.value as ScheduleEvent).end).toBe(on(7, 11, 30));
+  expect((need(lab.shared.get("spec"), "the block").value as ScheduleEvent).end).toBe(on(7, 11, 30));
 });
