@@ -304,7 +304,7 @@ describe("Library · grid", () => {
         const readCount = catalogue.mock.calls.length;
 
         await act(async () => activate([orgB]));
-        expect(env.root.textContent).toContain("Selected organization is unavailable");
+        expect(env.root.textContent).toContain("Selected organisation is unavailable");
         expect(control().getAttribute("aria-label")).toBe("Library scope");
         expect(control().value).toBe(`org:${orgA.id}`);
         expect(control().selectedOptions[0]?.textContent).toBe("Organization unavailable");
@@ -316,7 +316,7 @@ describe("Library · grid", () => {
         await choose(orgB.id);
         expect(control().selectedOptions[0]?.textContent).toBe("Scope: Beta");
         expect([...control().options].some(o => o.value === `org:${orgA.id}`)).toBe(false);
-        expect(env.root.textContent).not.toContain("Selected organization is unavailable");
+        expect(env.root.textContent).not.toContain("Selected organisation is unavailable");
         expect(shown(second)).toBe(true);
         expect(shown(filteredOut)).toBe(false);
         expect(query.value).toBe("plan");
