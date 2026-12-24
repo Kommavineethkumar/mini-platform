@@ -10,6 +10,8 @@ import { CLOCK_KEY, cityOf, readCities, withCity, withoutCity, worldClock, type 
 import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKnows";
 import { teamPeople, type TeamPeople } from "./teamPeople";
 import { answerQuestion, askQuestion, closeQuestion, teamQuestions, type TeamQuestions } from "./teamQuestion";
+import { sendMessage, teamMessages, type TeamMessages } from "./teamMessages";
+import { askAbout, teamWaiting, type Waiting } from "./teamWaiting";
 import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
 import type { LauncherAnswer } from "@mini/types/launcher";
@@ -76,6 +78,10 @@ export type Actions = {
   "platform.team.questions.v1": { input: { show?: string; limit?: number }; output: TeamQuestions };
   "platform.team.question.ask.v1": { input: ItemInput & { text: string; answers: string[]; several?: boolean }; output: { asked: true; seq: number; note?: string } };
   "platform.team.question.answer.v1": { input: ItemInput & { seq: number; text: string; pick: string[] }; output: { changed: boolean; question: TeamQuestion; note?: string } };
+  "platform.team.messages.v1": { input: { with?: string; conversation?: string; limit?: number; before?: number }; output: TeamMessages };
+  "platform.team.message.send.v1": { input: { to: string; conversation?: string; text: string; mention?: string[] }; output: { sent: true; to: string; conversation: string; seq: number } };
+  "platform.team.waiting.v1": { input: { person?: string; limit?: number }; output: Waiting };
+  "platform.team.task.ask.v1": { input: { task: string; title: string; to: string; text: string }; output: { asked: true; to: string } };
   "platform.team.question.close.v1": { input: ItemInput & { seq: number; text: string }; output: { changed: boolean; question: TeamQuestion; note?: string } };
   "platform.team.item.handover.v1": { input: ItemInput & { to: string; note?: string }; output: { to: string; told: boolean; note?: string } };
   "platform.team.item.done.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
@@ -347,6 +353,10 @@ export default defineWorker<Actions>({
   "platform.team.questions.v1": (input, ctx) => teamQuestions(ctx, input),
   "platform.team.question.ask.v1": (input, ctx) => askQuestion(ctx, input),
   "platform.team.question.answer.v1": (input, ctx) => answerQuestion(ctx, input),
+  "platform.team.messages.v1": (input, ctx) => teamMessages(ctx, input),
+  "platform.team.message.send.v1": (input, ctx) => sendMessage(ctx, input),
+  "platform.team.waiting.v1": (input, ctx) => teamWaiting(ctx, input),
+  "platform.team.task.ask.v1": (input, ctx) => askAbout(ctx, input),
   "platform.team.question.close.v1": (input, ctx) => closeQuestion(ctx, input),
   "platform.team.item.handover.v1": (input, ctx) => handOver(ctx, input),
   "platform.team.item.done.v1": (input, ctx) => finish(ctx, "done", input),

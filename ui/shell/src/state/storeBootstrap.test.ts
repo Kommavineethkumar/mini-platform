@@ -118,7 +118,7 @@ describe("first load", () => {
     expect(loaded(r)).toEqual(LOADED);
     expect(reads("bootstrap")).toBe(1);
     for (const part of PARTS) expect(`${part}: ${reads(part)}`).toBe(`${part}: 0`);
-  });
+  }, 30_000); // The first import reads the whole shell from disk, several seconds on a busy computer.
 
   const tab = { appId: "dev.mini.browser", kind: "tab" as const, id: "t1", title: "Docs", openedAt: 10 };
 

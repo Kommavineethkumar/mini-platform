@@ -184,6 +184,11 @@ in one list (`frame/TeamWordsDialog.tsx`).
 
 * **Looking one up.** By typing it in the command bar: the row says what it means, so nothing has to be opened. The whole list is under
   "Words we use…" there and on the welcome card. The words are the workspace's, also from a project in it, and viewers can read them.
+* **Where it is used.** In a discussion, and in what teammates write to you on Home, a word of the list has a dotted line under it.
+  Resting on it, with the pointer or the keyboard, shows what it means and who wrote that; pressing it opens the list there. Each word is
+  marked once in a text. "NPI" and "IT" are found as they are written, "Ship room" in any case, and never inside another word, a link or a
+  file's name. Only words of the same workspace are marked, because another one may mean something else. Whoever knows them all switches
+  the marks off in the list, on that computer. Apps can do the same with `markWords` of the kit (`ui/kit/src/teamWords.tsx`).
 * **Asking.** A word that is not there is asked with one press. Teammates who may change the workspace hear of it once, with "Explain it",
   and it waits at the top of the list until somebody has. Whoever asked is told once when it is explained.
 * **Writing.** Anybody who may change the workspace may add, change and take out words. If a teammate has changed one meanwhile, the form
@@ -197,7 +202,7 @@ in one list (`frame/TeamWordsDialog.tsx`).
 * **What is kept.** One entry `word:<id>` for each in the workspace's `words` room: the word, what it means, who asked, who wrote it and through which agent. At
   most 500, a word of 60 characters and a meaning of 400. An entry without a meaning is a question. Nothing is kept about who looks what up.
 
-The rules are in `sdk/types/teamWords.ts` (pure), what is read and written in `state/teamWordsStore.ts`. The list is read when a team's place
+The rules are in `sdk/types/teamWords.ts` and, for finding words in a text, `sdk/types/wordMarks.ts` (both pure), what is read and written in `state/teamWordsStore.ts`. The list is read when a team's place
 comes up and kept live after that, because the command bar finds words by typing them.
 
 ## Hand over your work

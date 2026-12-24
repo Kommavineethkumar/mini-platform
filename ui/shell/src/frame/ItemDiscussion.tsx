@@ -3,9 +3,9 @@
 // comment (a decision, a task) is ItemOutcomes.tsx, a question with answers is ItemQuestion.tsx. Loaded when
 // first opened. It is no modal: the app beside it stays in view and in use, and Escape closes it. Message text is drawn as
 // text, with mentions, links to items and web addresses picked out of it; nothing in a message is ever markup.
-import type { ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Avatar, Button, Empty, ErrorNote, Icon, IconButton, ListRow, Radio, Segmented, StatePanel, ago, useExit, useFocusScope, useOverlayHold, useScrollEdges } from "@mini/kit";
+import { AppIcon, Avatar, Button, Empty, ErrorNote, Icon, IconButton, ListRow, Radio, Segmented, StatePanel, ago, markWords, useExit, useFocusScope, useOverlayHold, useScrollEdges } from "@mini/kit";
 import { mentionPeople, mentionQuery, segments, suggest, type Person } from "@mini/sdk/conversations";
 import { parseAddress, type Message } from "@mini/types";
 import { api } from "../api/client";
@@ -29,6 +29,7 @@ import { AskForm, QuestionCard, WaitingQuestion } from "./ItemQuestion";
 import { StatusHint } from "./StatusHint";
 import { TellMe } from "./TellMe";
 import { coverFor } from "../state/teamStatus";
+import { openWord, wordsIn } from "../state/teamWordsStore";
 import "./itemDiscussion.css";
 
 /** What takes the keyboard first: the message box, the search for a person, the list's first row. */
@@ -254,6 +255,7 @@ function Comment({ m, run, t, now, decided, lit, stop, onStop, onLeft, onTask }:
 }
 
 function Words({ body, t }: { body: string; t: Thread }) {
+  const words = wordsIn(t.item.scope), seen = new Set<string>();
   return (
     <>
       {segments(body).map((s, i) => ("mention" in s
@@ -262,7 +264,7 @@ function Words({ body, t }: { body: string; t: Thread }) {
           ? <ItemLinkChip key={`${i}.${k}`} link={l.link} raw={l.raw} />
           : linkParts(l.text).map((p, j) => ("url" in p
             ? <a key={`${i}.${k}.${j}`} href={p.url} rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openUrl(p.url); }}>{p.url}</a>
-            : p.text))))))}
+            : <Fragment key={`${i}.${k}.${j}`}>{markWords(p.text, words, openWord, seen)}</Fragment>))))))}
     </>
   );
 }

@@ -1,9 +1,10 @@
 // What came of a meeting: what was decided, and who does what next, in the room of its agenda (talk.ts). Pure: OutcomeRows.tsx and
-// TalkView.tsx draw it. Three more kinds of entry, each for one time of an event, as a point is:
+// TalkView.tsx draw it. Four more kinds of entry, each for one time of an event, as a point is:
 //
 //   o~<start>~<key>~<author>   the outcome of the point p~<key>~<author>, or, where there is no such point, a decision of its own
 //   s~<key>~<author>           a next step: what, who does it and by when
 //   k~<key>~<author>           that step on the Board: being made, or made and which task it is
+//   d~<key>~<author>           that step is done (nextSteps.ts, Labs): anyone who may write says so, and takes it back
 //
 // An outcome is the meeting's own record: anyone who may write puts it right, and `by` says who did last. `start` is in its id, so
 // a point that is brought to the next time can come to something there too, and the first time keeps its own. It holds the
@@ -23,10 +24,11 @@ export const MAKING_MS = 3 * 60_000;
 export interface Outcome extends Place { text: string; at: number; name: string; /** The words of the point it is about. */ about?: string }
 export interface Step extends Place { text: string; at: number; name: string; who: Person; /** `YYYY-MM-DD`. */ due?: string }
 export type StepTask = { state: "making"; name: string } | { state: "made"; name: string; task: string };
-export type LeftValue = Outcome | Step | StepTask;
+export interface StepDone { done: true; at: number; name: string }
+export type LeftValue = Outcome | Step | StepTask | StepDone;
 export type LeftOp = { op: "set"; id: string; value: LeftValue; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
 
-const LEFT_ID = /^[osk]~/;
+const LEFT_ID = /^[oskd]~/;
 export const isLeftId = (id: string): boolean => LEFT_ID.test(id);
 const isLine = (x: unknown, max: number): x is string => typeof x === "string" && x.length <= max && !!oneLine(x);
 const isName = (x: unknown): x is string => typeof x === "string" && x.length <= NAME_MAX;
@@ -36,6 +38,7 @@ export function leftProblem(id: string, value: unknown): string | null {
   if (id.startsWith("k~")) {
     return value.state === "making" || (value.state === "made" && typeof value.task === "string" && value.task.length > 0 && value.task.length <= 200) ? null : "This task is not valid.";
   }
+  if (id.startsWith("d~")) return value.done === true && Number.isFinite(value.at) ? null : "This tick is not valid.";
   if (!isLine(value.text, LINE_MAX) || !isPlace(value) || !Number.isFinite(value.at)) return "This line is not valid.";
   if (id.startsWith("o~")) return OUTCOME_ID.test(id) && (value.about === undefined || isLine(value.about, POINT_MAX)) ? null : "This outcome is not valid.";
   const { who, due } = value;
@@ -51,12 +54,15 @@ export const outcomeId = (point: string, start: number): string => `o~${Math.abs
 export const pointOf = (outcome: string): string => `p~${outcome.replace(OUTCOME_ID, "")}`;
 export const stepId = (key: string, author: string): string => `s~${key}~${author}`;
 export const taskId = (step: string): string => `k${step.slice(1)}`;
+export const doneId = (step: string): string => `d${step.slice(1)}`;
 
 export interface Decided { id: string; /** The point it is about; nobody's when there is none. */ point: string; text: string; about: string | null; by: string; name: string; at: number; seq: number; pending: boolean }
 export interface NextStep {
   id: string; text: string; who: Person; due: string | null; by: string; name: string; at: number; seq: number; pending: boolean;
   /** `making`: somebody is on it right now. */
   task: { state: "making"; name: string } | { state: "made"; id: string } | null;
+  /** Who said that it is done, and when. */
+  done: { by: string; name: string; at: number } | null;
 }
 export interface Left { outcomes: readonly Decided[]; steps: readonly NextStep[] }
 export const NOTHING: Left = { outcomes: [], steps: [] };
@@ -67,8 +73,8 @@ export const abandoned = (e: Pick<TalkEntry, "value" | "at">, now: number): bool
 
 const inOrder = <T extends { at: number; id: string }>(a: T, b: T): number => a.at - b.at || (a.id < b.id ? -1 : 1);
 
-/** What one time of an event left behind; `from`: whether that day of a series or a later one left anything. */
-export interface LeftReader { (event: string, day: string): Left; from: (event: string, day: string) => boolean }
+/** What one time of an event left behind; `all`: every time that left something; `from`: whether that day of a series or a later one left anything. */
+export interface LeftReader { (event: string, day: string): Left; from: (event: string, day: string) => boolean; all: () => { event: string; day: string; left: Left }[] }
 /** What each time of each event left behind. Anything malformed, or a step written under another person's id, is left out. */
 export function readLeft(entries: readonly TalkEntry[], homes: (place: Place) => Home | null, names: ReadonlyMap<string, string>, now: number): LeftReader {
   const meetings = new Map<string, { outcomes: Map<string, Decided>; steps: NextStep[] }>();
@@ -81,6 +87,7 @@ export function readLeft(entries: readonly TalkEntry[], homes: (place: Place) =>
   };
   const good = entries.filter((e) => isLeftId(e.id) && leftProblem(e.id, e.value) === null);
   const tasks = new Map(good.filter((e) => e.id.startsWith("k~")).map((e) => [e.id, e]));
+  const ticks = new Map(good.filter((e) => e.id.startsWith("d~")).map((e) => [e.id, e]));
   const nameOf = (id: string, kept: string) => names.get(id) || cut(kept, NAME_MAX) || "Someone";
   for (const e of good) {
     const said = { id: e.id, by: e.by, seq: e.seq, pending: !!e.pending };
@@ -90,24 +97,27 @@ export function readLeft(entries: readonly TalkEntry[], homes: (place: Place) =>
       if (here && (!had || had.seq < e.seq)) here.outcomes.set(point, { ...said, point, text: oneLine(v.text), about: v.about ? oneLine(v.about) : null, name: nameOf(e.by, v.name), at: v.at });
     } else if (e.id.startsWith("s~") && isStepOf(e.id, e.by)) {
       const v = e.value as Step, task = tasks.get(taskId(e.id)), t = task?.value as StepTask | undefined;
+      const tick = ticks.get(doneId(e.id)), d = tick?.value as StepDone | undefined;
       at(v)?.steps.push({
         ...said, text: oneLine(v.text), who: { id: v.who.id, name: nameOf(v.who.id, v.who.name) }, due: v.due ?? null, name: nameOf(e.by, v.name), at: v.at,
         task: !task || !t || abandoned(task, now) ? null : t.state === "made" ? { state: "made", id: t.task } : { state: "making", name: nameOf(task.by, t.name) },
+        done: tick && d ? { by: tick.by, name: nameOf(tick.by, d.name), at: d.at } : null,
       });
     }
   }
   const read = new Map([...meetings].map(([key, m]) => [key, { outcomes: [...m.outcomes.values()].sort(inOrder), steps: m.steps.sort(inOrder) }]));
   return Object.assign((event: string, day: string) => read.get(`${event}@${day}`) ?? NOTHING, {
+    all: () => [...read].map(([key, left]) => { const at = key.lastIndexOf("@"); return { event: key.slice(0, at), day: key.slice(at + 1), left }; }),
     from: (event: string, day: string) => [...read.keys()].some((k) => k.startsWith(`${event}@`) && k.slice(event.length + 1) >= day),
   });
 }
 
-/** This person's entries that nobody needs any more: a long time after their day, of an event that is gone, or a task of no step. */
+/** This person's entries that nobody needs any more: a long time after their day, of an event that is gone, or a task or tick of no step. */
 export function staleLeft(entries: readonly TalkEntry[], me: string, now: number, homes: (place: Place) => Home | null, exists: (event: string) => boolean): string[] {
   const ids = new Set(entries.map((e) => e.id));
   return entries.filter((e) => {
     if (e.by !== me || e.pending || !isLeftId(e.id) || leftProblem(e.id, e.value) !== null) return false;
-    if (e.id.startsWith("k~")) return !ids.has(`s${e.id.slice(1)}`);
+    if (/^[kd]~/.test(e.id)) return !ids.has(`s${e.id.slice(1)}`);
     const place = e.value as Outcome | Step, home = homes(place);
     return (!home && !exists(place.event)) || (home?.start ?? place.start) + KEEP_LEFT_DAYS * DAY < now;
   }).map((e) => e.id).slice(0, BATCH_MAX);
@@ -139,7 +149,7 @@ export function summaryText(o: { title: string; when: string; points: readonly T
       ...o.points.flatMap((p) => { const d = of.get(p.id); return d ? [decided(p.text, d)] : []; }),
       ...looseOf(outcomes, o.points).map((d) => decided(d.about, d)),
     ]),
-    ...part("Next steps", steps.map((s) => `- ${s.text} (${s.who.name}${s.due ? `, by ${dueSaid(s.due)}` : ""})`)),
+    ...part("Next steps", steps.map((s) => `- ${s.text} (${s.who.name}${s.done ? ", done" : s.due ? `, by ${dueSaid(s.due)}` : ""})`)),
     ...part("Still open", open.map((p) => `- ${p.text}`)),
   ].join("\n\n");
 }

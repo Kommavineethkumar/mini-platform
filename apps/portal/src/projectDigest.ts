@@ -51,7 +51,7 @@ export function inLine(text: unknown, max = TITLE_MAX): string {
 }
 
 /** "24 Dec", with the year when it is another one. */
-function dayWords(day: string, today: string): string {
+export function dayWords(day: string, today: string): string {
   return new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }) });
 }
 
@@ -124,9 +124,9 @@ function listed(input: DigestInput, me: string): { text: string; raw: string[] }
 }
 
 /** Looked for in the words as they were written too: `inLine` may take the mark that gives a password away. */
-const mayGo = (d: { text: string; raw: string[] }, name: string) => ![name, d.text, ...d.raw].some(holdsSecret);
+export const mayGo = (d: { text: string; raw: string[] }, name = "") => ![name, d.text, ...d.raw].some(holdsSecret);
 
-type Given<K extends keyof IntentDataMap> = { intent: K; data: IntentDataMap[K] };
+export type Given<K extends keyof IntentDataMap> = { intent: K; data: IntentDataMap[K] };
 /** Ids only: the note, or the question, can lead back to the project. */
 function backTo(project: DigestInput["project"]) {
   const id = bare(project.projectId);
