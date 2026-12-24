@@ -49,6 +49,7 @@ import { NoteEditor } from "./ui/NoteEditor";
 import { TaskTitleCopy, type TaskTitleSource } from "./ui/TaskTitleCopy";
 import { SinceRead } from "./since/SinceRead";
 import { useSinceRead } from "./since/useSinceRead";
+import { useReads } from "./reads/useReads";
 import { SharedNoteChanges, type NoteReadingPair } from "./ui/SharedNoteChanges";
 import { useKeepFocus } from "./keepFocus";
 import { NoteListFoot, NoteListHead, NoteListItems, NoteListNotices, TrashListHead, type NoteListProps } from "./ui/NoteList";
@@ -1465,6 +1466,7 @@ export function App() {
   const since = useSinceRead({ room: sharedRoom, entries: rs.entries, peers: rs.peers, status: rs.status, selId, draft,
     onScreen: showEditor && !keptEntry && !briefOpen && !todos.shown, told: !!shownChanges && shownChanges.before.text !== shownChanges.after.text, announce });
   sinceTyped.current = since.typed;
+  const reads = useReads({ notes: team && !personalCopy && room === teamRoom.current ? room : null, noteId: selId, text: previewDraft, announce, jump, onJumped });
   const closeSince = (hadFocus: boolean) => {
     if (hadFocus) (taRef.current ?? previewRef.current)?.focus({ preventScroll: true });
     since.close();
@@ -1490,7 +1492,7 @@ export function App() {
     moreNotes,
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind, quick, setQuick, quickCount,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew, importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, pickRow, railOn, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list,
+    sortBy, toggleSort, startNew, importNotes: files.pick, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, changedSince: since.changed, askedToRead: reads?.marks, pickRow, railOn, lastRow, todayRow: today.row ?? teamToday.row, ask: ask.search, pick: pick.list,
   };
 
   // The control with the keyboard went away with the view it was in: on to what took its place. While the same note stays
@@ -1567,7 +1569,7 @@ export function App() {
           toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={clickInWrite} openCited={openCited}
           backlinks={backlinks} openNote={openNote} refresh={() => void load()} failCard={failCard} announce={announce} save={save} saveErr={saveErr} checkSavedNote={save === "error" && store.current === api && uncheckedSave.current ? checkSavedNote : undefined} wordsCount={wordsCount}
           found={ask.mark && sel.kind === "note" && sel.id === ask.mark.id ? ask.mark : openedFrom && sel.kind === "note" && sel.id === openedFrom.id && query.trim() === openedFrom.query ? openedFrom : undefined} onFoundOver={() => { foundOver(); ask.unmark(); }}
-          jump={jump} onJumped={onJumped}
+          jump={jump} onJumped={onJumped} reads={reads}
           rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} />
       )}
 

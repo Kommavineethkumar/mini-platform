@@ -28,6 +28,8 @@ import { CommentCount, CommentsPanel } from "../comments/CommentsPanel";
 import { useTextComments } from "../comments/useTextComments";
 import { FormatBar } from "../format/FormatBar";
 import { MissedNotice } from "../notices/MissedNotice";
+import { AskSheet, AskedLine, ReadCount, WhoRead } from "../reads/ReadsView";
+import type { Reads } from "../reads/useReads";
 import { ListKeys } from "../insert/ListKeys";
 import { QuickInsert } from "../insert/QuickInsert";
 import { RichPaste } from "../insert/RichPaste";
@@ -58,7 +60,7 @@ import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
 import { HistoryPanel } from "./NoteHistory";
 import { useModeSettle } from "./motion";
-import { EditorMore, StartFromMenu } from "./EditorMenus";
+import { EditorMore, StartFromMenu, focusMore } from "./EditorMenus";
 import type { NoteFiles } from "./NoteFiles";
 import { FirstNote } from "./FirstNote";
 import { KindMenu } from "./KindMenu";
@@ -115,6 +117,8 @@ export interface NoteEditorProps {
   found?: { query: string; times: number; /** From an answer (labs): that one line is marked instead. */ line?: { raw: string; shown: string; from: number } }; onFoundOver: () => void;
   /** The place in a note a teammate's link leads to, until it is shown. */
   jump: NoteJump | null; onJumped: () => void;
+  /** Ask people to read this (labs): absent for the person's own notes and while the switch is off. */
+  reads: Reads | null;
   /** Replay (Agent labs): a take-back drawn over the open note (rewindLook.ts), and how to put it away. */
   rewindLook?: RewindLook; onHideRewind: () => void;
   /** Stain (labs): the Agent's values from web pages in this note, as a line above the text and as marks in the preview. */
@@ -155,7 +159,7 @@ export function NoteEditor({
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
   whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, files,
   surface, baton, history, actionItems, handOff, changeTicked, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
-  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, jump, onJumped, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, refresh, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
+  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, refresh, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer } = refs;
   const { historyOpen, previewing, toggleHistory } = history;
@@ -212,6 +216,9 @@ export function NoteEditor({
   // The note's id while some of its to-dos are ticked and it can be changed here.
   const ticked = writable && !locked && !readOnly && !conflict && !previewing && sel.kind === "note" && tickedCount(draft) > 0 ? sel.id : null;
   const comments = useTextComments({ notes: team && !personalCopy ? room : null, noteId: sel.kind === "note" ? sel.id : null, draft, text: previewDraft, mode, blocked: !!previewing || !!conflict, taRef, previewRef, announce, jump, onJumped });
+  // Asking to read, and who has: about the note they were opened on.
+  const [readsOpen, setReadsOpen] = useState<"ask" | "who" | null>(null);
+  useEffect(() => { setReadsOpen(null); }, [key]);
   const boardSend = useBoardSend({ sel, draft, count: actionItems.length, readOnly, workspace, flush, tick: tickTodo });
   const pictures = useNotePictures({ on: useLabSwitch("labsPictures"), editor, taRef, previewRef, composition, draft, text: previewDraft, visit: shown.current.visit, mode, fixed: !writable || !!previewing || locked || readOnly || !!conflict, shared: team, onInput, announce });
   const noteParts = useLabSwitch("labsNoteParts") && writable && !previewing;
@@ -283,7 +290,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined} onArrange={parts.start} selected={selected} sendTo={(words) => void sendTo(words)} />
+                surface={surface} copy={copy} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined} onArrange={parts.start} selected={selected} sendTo={(words) => void sendTo(words)} />
               {followUp.sheet}
               {boardSend.sheet}
               {cited.sheet}
@@ -305,6 +312,8 @@ export function NoteEditor({
           {taskTitleCopy}
           {sharedChanges}
           <MissedNotice missed={comments?.missed ?? null} />
+          <MissedNotice missed={reads?.missed ?? null} />
+          {reads && sel.kind === "note" && <AskedLine reads={reads} announce={announce} toText={() => (taRef.current ?? previewRef.current)?.focus({ preventScroll: true })} />}
           <HistoryPanel history={history} workspace={workspace} />
           {!previewing && current && runKind && (
             <RunBlock key={`${workspace.current}:${current.id}`} kind={runKind} noteId={current.id} text={draft} shared={team} />
@@ -396,11 +405,14 @@ export function NoteEditor({
             <span style={{ flex: 1 }} />
             {folds.count > 0 && <button type="button" class="btn sm ghost" onClick={() => { folds.openAll(); previewRef.current?.focus({ preventScroll: true }); }}>{folds.count === 1 ? "1 folded part" : `${folds.count} folded parts`}: unfold all</button>}
             {agentsOnlyRead(current) && <span class="agents-read" title="Agents can only read. Only you can change this note. Change this under More."><Icon name="lock" size={11} /><span class="agents-words">Agents can only read</span></span>}
+            {reads && !previewing && <ReadCount reads={reads} onOpen={() => setReadsOpen("who")} />}
             {comments && !previewing && <CommentCount comments={comments} />}
             <span class="count" title="Reading time at about 220 words a minute">{wordsLine(previewing?.words ?? wordsCount)}</span>
           </div>
         </>
       )}
+      {reads && readsOpen === "who" && <WhoRead reads={reads} announce={announce} onAsk={() => setReadsOpen("ask")} onClose={() => setReadsOpen(null)} />}
+      {reads && readsOpen === "ask" && <AskSheet reads={reads} title={draftTitle || "Untitled"} announce={announce} onClose={() => { setReadsOpen(null); setTimeout(focusMore, 0); }} />}
       {templates.sheets}
       {pictures.large}
     </section>

@@ -10,6 +10,7 @@ import { scopeName } from "../collab";
 import { titleOf } from "../core";
 import { useLabSwitch } from "../labSwitch";
 import { bodyOf, channelFor, linkTo, wordsNaming } from "../notices/notice";
+import { askBoard } from "../notices/people";
 import { useNotices, type Missed } from "../notices/useNotices";
 import { collabApi } from "../ui/collabApi";
 import type { Announce, Mode, NoteJump, Ref } from "../ui/types";
@@ -82,18 +83,6 @@ function explain(e: unknown): string {
   if (code === "collab_forbidden") return "You can read comments here, but not write them.";
   if (code === "collab_closed") return "You left the workspace this was meant for, so it was not sent.";
   return "That did not work. Your words are still here, so you can try again.";
-}
-
-const PEOPLE = "teamboard.project.people.v1";
-/** The team as Board lists it, when Board is there to ask. Without it only the people Notes has met are suggested. */
-async function askBoard(): Promise<m.Author[]> {
-  try {
-    const got = await mini.cap<{ actions?: { id?: unknown }[] }>("actions.invoke", "list", {});
-    if (!Array.isArray(got?.actions) || !got.actions.some((a) => a?.id === PEOPLE)) return [];
-    const r = await mini.invoke(PEOPLE, {});
-    const list = r.status === "ok" ? (r.output as { people?: unknown } | null)?.people : null;
-    return Array.isArray(list) ? list.flatMap((p: { id?: unknown; name?: unknown } | null) => (typeof p?.id === "string" && typeof p.name === "string" && p.name.trim() ? [{ id: p.id, name: p.name }] : [])) : [];
-  } catch { return []; }
 }
 
 export function useTextComments({ notes, noteId, draft, text, mode, blocked, taRef, previewRef, announce, jump, onJumped }: {
@@ -181,7 +170,7 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
   useEffect(() => {
     if (!asking || board?.key === asking) return;
     let gone = false;
-    void askBoard().then((people) => { if (!gone) setBoard({ key: asking, people }); });
+    void askBoard().then((people) => { if (!gone) setBoard({ key: asking, people: people ?? [] }); });
     return () => { gone = true; };
   }, [asking]);
   const people = useMemo((): Person[] => {

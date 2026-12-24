@@ -371,6 +371,7 @@ export type LabId =
   | "printnote"
   | "teamnote"
   | "notecomments"
+  | "notereads"
   | "foldercheckpoint";
 
 export type LabSwitch =
@@ -2045,6 +2046,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Choose words in a team's shared note and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they reply, name each other with @, and resolve. A teammate you name is told in their inbox. A comment stays with its words as the text changes, and is kept when they are removed.",
     where: "Open note of a team: choose words and press \"Comment\", or More, \"Comments on the text\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsNoteComments" },
+  },
+  {
+    id: "notereads",
+    name: "Ask people to read this",
+    sentence: "Ask teammates to read a team's shared note, by a day if you like. They get one message in their inbox, a small mark in the Notes list and one quiet line over the note, where they press \"I've read it\". Everyone on the note sees who has read it. If the text really changes afterwards, they show as having read an earlier version, and nobody is reminded.",
+    where: "Open note of a team: More, \"Ask people to read this…\"; then \"3 of 5 have read it\" under the note",
+    switch: { kind: "app", app: NOTES_APP, key: "labsNoteReads" },
   },
   {
     id: "filepreviews",

@@ -351,6 +351,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   noteparts: "Put a long note in order by its headings, or make one part its own note.",
   noteformat: "Make words bold, a link, a list or a heading without typing marks.",
   notecomments: "Comment on words in a shared note, and see what your team said about them.",
+  notereads: "Ask teammates to read a shared note, and see who has.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",

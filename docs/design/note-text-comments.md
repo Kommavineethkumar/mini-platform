@@ -30,7 +30,7 @@ A text box cannot mark its own words. The marks lie on a copy of the text behind
 
 ## Telling the person who is named
 
-Naming a teammate also reaches them when Notes is closed (`apps/notes/src/notices/`, shared with everything in Notes that tells a teammate something):
+Naming a teammate also reaches them when Notes is closed (`apps/notes/src/notices/`, shared with [Ask people to read this](note-reads.md)):
 
 * Once the team's room has the comment, its writer's Mini posts one short message: the words it is about, the start of the comment with a true mention, and a link. A comment written offline tells nobody until it is sent, and one the room refuses tells nobody.
 * It goes to an open channel for that note, titled `comments on the note “Launch plan”`. The inbox shows a channel's title as it is, so the row reads "Asha mentioned you in comments on the note “Launch plan”". It is not the note's own discussion (`comments:dev.mini.notes:<note id>`): there the start of a comment would stand among the talk about the whole note, and count as unread in it.
