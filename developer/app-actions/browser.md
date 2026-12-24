@@ -54,7 +54,7 @@ Tabs in Mini's sidebar, snooze, groups, private browsing, reader mode and find. 
 | [Undo a bookmark import](#undo-a-bookmark-import) | Removes the bookmarks one import added, and the folders it created once they are empty. | Deletes |
 | [Stop watching a page](#stop-watching-a-page) | Stops checking a page and forgets what was kept of it. | Deletes |
 
-**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `open.url` (Open in Browser).
+**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `open.url` (Open in Browser) and `open.links` (Open links together).
 
 **It answers `kept.items`**: what it keeps about a page, a chat or a document ([how](../kept-items.md)).
 

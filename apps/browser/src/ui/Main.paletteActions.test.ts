@@ -18,9 +18,11 @@ import { visible } from "../pages";
 import { siteMutes } from "../siteMute";
 import { readLater } from "../readLater";
 import { AGENT_ACTION_NAMES } from "../agent";
+import { offersTab } from "../offersOpen";
 import { PALETTE_ACTION_IDS } from "../paletteActions";
 import { closedTabsOn } from "../closedTabsLab";
 import { isApplePlatform } from "@mini/kit";
+import { openLinksLab } from "@mini/kit/src/openLinksLab";
 import { KV } from "../core/types";
 import type { TabAction } from "../core/tabs";
 import manifest from "../../manifest.json";
@@ -29,7 +31,7 @@ const IDS = {
   close: "browser.tabs.closeUnpinned.v1", tidy: "browser.tabs.tidy.v1", mute: "browser.site.mute.v1", agentsRead: "browser.page.agentsRead.v1",
   markdown: "browser.page.copyMarkdownLink.v1", reopen: "browser.tabs.reopenAll.v1",
   recent: "browser.tabs.recent.v1", bookmarkAll: "browser.tabs.bookmarkAll.v1", bookmarkGroup: "browser.tabs.bookmarkGroup.v1",
-  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1", readLater: "browser.page.readLater.v1", readGroupLater: "browser.tabs.readGroupLater.v1", translate: "browser.page.translate.v1", compare: "browser.tabs.compare.v1", pageSet: "browser.tabs.pageSet.v1", readAloud: "browser.page.readAloud.v1", takeNotes: "browser.page.takeNotes.v1", videoNotes: "browser.video.notes.v1",
+  backToPin: "browser.tabs.backToPin.v1", newInGroup: "browser.tabs.newInGroup.v1", media: "browser.media.control.v1", readLater: "browser.page.readLater.v1", readGroupLater: "browser.tabs.readGroupLater.v1", translate: "browser.page.translate.v1", compare: "browser.tabs.compare.v1", groupBack: "browser.tabs.groupBack.v1", pageSet: "browser.tabs.pageSet.v1", readAloud: "browser.page.readAloud.v1", offers: "browser.page.use.v1", takeNotes: "browser.page.takeNotes.v1", videoNotes: "browser.video.notes.v1",
   pointOut: "browser.page.pointOut.v1", watch: "browser.page.watch.v1", watched: "browser.watched.open.v1",
 } as const;
 const DAY = 86_400_000;
@@ -633,5 +635,50 @@ describe("Compare pages (Labs)", () => {
     expect(await run(IDS.compare, ctxOf(user))).toEqual({ ok: true });
     await settle();
     expect(comparing()).toBe(1);
+  });
+});
+
+describe("Back to where this group came from (Labs)", () => {
+  const from = { appId: "dev.mini.notes", view: "main", params: { noteId: "n_1" }, title: "Trip plan" };
+  const grouped = async () => { await fresh(() => dispatch({ type: "createGroup", id: "g1", name: "Trip plan", from }), () => open("a", { group: "g1" }), () => open("b")); await front("a"); };
+  afterEach(() => act(async () => { openLinksLab.set(false); }));
+
+  it("is refused while the switch is off, for anyone but the person, and outside such a group", async () => {
+    await grouped();
+    expect((await refusal(IDS.groupBack, ctxOf(user))).message).toBe("Turn on Open links together in Settings > Labs first.");
+    await act(async () => { openLinksLab.set(true); });
+    await refusal(IDS.groupBack, ctxOf({ kind: "agent", id: "x" }));
+    await refusal(IDS.groupBack, ctxOf({ kind: "app", app: "dev.mini.notes" }));
+    await front("b");
+    expect((await refusal(IDS.groupBack, ctxOf(user))).message).toBe("This tab is not in a group that was opened from another app.");
+  });
+  it("opens the note, and answers with nothing about it", async () => {
+    const openView = vi.fn(), ui = mini.ui;
+    Object.defineProperty(mini, "ui", { value: new Proxy(ui, { get: (target, field) => (field === "openView" ? openView : Reflect.get(target, field)) }) });
+    await act(async () => { openLinksLab.set(true); });
+    await grouped();
+    expect(await run(IDS.groupBack, ctxOf(user))).toEqual({ ok: true });
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n_1" } });
+  });
+});
+
+describe("Add from this page (Labs)", () => {
+  const lab = (on: boolean) => act(async () => { settings.value = { ...settings.value, labsPageOffers: on }; });
+  afterEach(async () => { offersTab.value = null; await lab(false); });
+
+  it("is refused while the switch is off, for anyone but the person, in an agent's tab and on Mini's own pages", async () => {
+    await fresh(() => open("a"));
+    expect((await refusal(IDS.offers, ctxOf(user))).message).toBe("Turn on Add from a page in Labs first.");
+    await lab(true);
+    await refusal(IDS.offers, ctxOf({ kind: "agent", id: "x" }));
+    await fresh(() => open("g", { agent: true }));
+    expect((await refusal(IDS.offers, ctxOf(user))).message).toContain("This tab is the assistant's.");
+    expect(offersTab.value).toBeNull();
+  });
+  it("opens the panel for the tab in front, and answers with nothing about the page", async () => {
+    await lab(true);
+    await fresh(() => open("a"));
+    expect(await run(IDS.offers, ctxOf(user))).toEqual({ ok: true });
+    expect(offersTab.value).toBe(tabs.peek().activeId);
   });
 });

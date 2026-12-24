@@ -197,7 +197,7 @@ export function AskDialog(p: AskProps) {
     if (why === null) p.onClose(); else setProblem(why);
   };
   return (
-    <Dialog title="Ask someone to look" sub={p.about === null ? "At this whole session" : `At “${p.about}”`} class="creative-ask-look" width={440} onClose={p.onClose} footer={
+    <Dialog title="Ask someone to look" sub={p.about === null ? "At this whole session" : `At “${p.about}”`} class="creative-ask-look" width={440} typed={[busy ? "" : note.trim()]} onClose={p.onClose} footer={
       <><Button onClick={p.onClose}>{busy ? "Close" : "Cancel"}</Button><Button kind="primary" busy={busy} disabled={stop} onClick={() => void send()}>{busy ? "Asking…" : who ? `Ask ${who.name}` : "Ask"}</Button></>
     }>
       <form class="creative-ask-form" onSubmit={(e) => { e.preventDefault(); void send(); }}>

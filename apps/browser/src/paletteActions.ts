@@ -1,14 +1,17 @@
 // Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Let agents only read this page, Copy page
-// link as Markdown, Point out selected words to the team, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Read this group later, Watch this page, Watched pages, Pause or resume playing tabs, Translate page, Compare pages, Open pages at a set time, Notes on this video. They are
+// link as Markdown, Point out selected words to the team, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Read this group later, Watch this page, Watched pages, Pause or resume playing tabs, Translate page, Compare pages, Back to where this group came from, Open pages at a set time, Notes on this video. They are
 // manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
 import { BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, READ_GROUP_LATER_ACTION, REOPEN_ALL_ACTION, TIDY_ACTION } from "./core/sidebar";
+import { mayUsePage, offersOn, offersTab } from "./offersOpen";
 import { canCompare, compareOn, openCompare } from "./compareOpen";
+import { goBackFrom, openLinksOn } from "./groupBack";
 import { closedTabsOn } from "./closedTabsLab";
 import { canCloseUnpinned, closeUnpinnedWithUndo } from "./closeUndo";
 import { toggleAllMedia } from "./media";
 import { handleSidebarCommand } from "./sidebar";
+import { engineInfoOfTab, pages } from "./pages";
 import { siteMutedFor, siteMutes } from "./siteMute";
 import { loadReadPages, readOnlyFor, readPages, setReadPage } from "./agentReadPages";
 import { quietToast } from "./live";
@@ -31,7 +34,7 @@ import { mayNote, openVideoNotes, videoHere, videoNotesOn } from "./videoNotesGa
 export const PALETTE_ACTION_IDS = [
   "browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1",
   "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1",
-  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.pageSet.v1", "browser.page.readAloud.v1", "browser.page.takeNotes.v1", "browser.page.pointOut.v1",
+  "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.tabs.pageSet.v1", "browser.page.readAloud.v1", "browser.page.use.v1", "browser.page.takeNotes.v1", "browser.page.pointOut.v1",
   "browser.page.watch.v1", "browser.watched.open.v1",
   "browser.video.notes.v1",
 ] as const;
@@ -132,6 +135,13 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       if (!tab.group) throw refuse("Put this tab in a group first.");
       await handleSidebarCommand("sidebar.action", { id: tab.id, action: BOOKMARK_TABS_GROUP });
       return { ok: true };
+    case "browser.page.use.v1":
+      if (!offersOn.peek()) throw refuse("Turn on Add from a page in Labs first.");
+      if (!tab || !isWebUrl(tab.url)) throw refuse("Open a web page first.");
+      if (tab.agent) throw refuse("This tab is the assistant's. Open the page in a tab of your own to add from it.");
+      if (!mayUsePage(tab, pages.peek()[tab.id], engineInfoOfTab(tab.id))) throw refuse("Mini can't read this page here.");
+      offersTab.value = tab.id;
+      return { ok: true };
     case "browser.page.takeNotes.v1":
       if (tab?.private) throw refuse("Private pages are not shared with other apps.");
       if (!tab || !readingOfTab(tab)) throw refuse("Open a web page first.");
@@ -153,6 +163,10 @@ export async function runPaletteAction(id: PaletteActionId, ctx?: UiHandlerCtx):
       if (!compareOn.peek()) throw refuse("Turn on Compare pages in Settings > Labs first.");
       if (!canCompare()) throw refuse("Open at least two web pages first. Private tabs and the agent's tabs are never compared.");
       await openCompare();
+      return { ok: true };
+    case "browser.tabs.groupBack.v1":
+      if (!openLinksOn.peek()) throw refuse("Turn on Open links together in Settings > Labs first.");
+      await goBackFrom(tab?.id);
       return { ok: true };
     case "browser.tabs.pageSet.v1":
       askPageSet();
