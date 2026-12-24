@@ -47,7 +47,7 @@ export const WG_TOKENS = [
 
 export const WG_SIZE_LABEL: Record<WgSize, string> = { s: "Small", m: "Medium", l: "Large", xl: "Extra large" };
 const SIZE_ROWS: Record<WgSize, number> = { s: 1, m: 3, l: 7, xl: 7 };
-export const WG_TINT_VAR: Record<string, string> = { accent: "var(--wg-accent)", agent: "var(--agent)", ok: "var(--ok-ink, var(--ok))", warn: "var(--warn-ink)", danger: "var(--danger-ink, var(--danger))" };
+export const WG_TINT_VAR: Record<string, string> = { accent: "var(--wg-accent-ink, var(--accent-text))", agent: "var(--agent-ink)", ok: "var(--ok-ink, var(--ok))", warn: "var(--warn-ink)", danger: "var(--danger-ink, var(--danger))" };
 const tintVar = (t?: string) => (t && WG_TINT_VAR[t]) || undefined;
 const knownIcon = (s?: string) => (s && s in ICONS ? s : undefined);
 

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { WG_TINT_VAR } from "./widgets";
 import { contrastRatio, parseColor, type Rgb } from "./contrast";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -31,8 +32,15 @@ describe("a widget's accent words", () => {
   const share = Number(/color-mix\(in oklab, var\(--wg-accent\) (\d+)%, #000\)/.exec(widgets)![1]) / 100;
   it("read at 4.5:1 on the widget and on its grey chip", () => {
     const ink = towardsBlack(light, share);
+    expect(widgets).toContain("--wgd-accent-ink, color-mix(in oklab, var(--wg-accent) 80%, #fff)"); // lighter than the fill, so at least the figures below
     for (const g of ["#ffffff", "#fafafb", "#ececee"]) expect(contrastRatio(ink, g), g).toBeGreaterThanOrEqual(4.5);
     for (const g of ["#18181b", "#1c1c20", "#28282c"]) expect(contrastRatio(dark, g), g).toBeGreaterThanOrEqual(4.5);
+  });
+  it("a badge takes its words' colour from the inks too", () => {
+    expect(WG_TINT_VAR).toMatchObject({ accent: expect.stringContaining("--wg-accent-ink"), agent: "var(--agent-ink)", warn: "var(--warn-ink)" });
+  });
+  it("a chart's caption keeps its height at large text, where the chart above it gives way", () => {
+    expect(widgets).toMatch(/\.wv-chart:not\(\.wv\) > \.wv-cap \{ flex: none; \}/);
   });
   it("use the ink, never the fill, and the dark count badge has dark figures", () => {
     for (const m of widgets.matchAll(/([^{}]*)\{([^{}]*)\}/g)) if (/(?:^|[;\s])color: var\(--wg-accent[,)]/.test(m[2]!)) throw new Error(m[1]!.trim());

@@ -18,7 +18,7 @@
   --wg-fill: var(--wgd-fill, var(--mat-thin)); --wg-fill-solid: var(--wgd-fill-solid, var(--raised)); --wg-filter: var(--wgd-filter, var(--mat-thin-filter));
   --wg-rim: var(--wgd-rim, inset 0 1px 0 rgba(255,255,255,.09), inset 0 0 0 1px var(--hair)); --wg-shadow: var(--wgd-shadow, var(--card-shadow));
   --wg-specular: var(--wgd-specular, none); --wg-ink: var(--wgd-ink, var(--ink)); --wg-ink-2: var(--wgd-ink-2, var(--ink2)); --wg-ink-3: var(--wgd-ink-3, var(--muted));
-  --wg-accent: var(--wgd-accent, #ff6a33); --wg-accent-ink: var(--wgd-accent-ink, var(--wg-accent)); --wg-on-accent: var(--wgd-on-accent, #111216); --wg-hair: var(--wgd-hair, var(--hair)); --wg-chip: var(--wgd-chip, var(--fill2));
+  --wg-accent: var(--wgd-accent, #ff6a33); --wg-accent-ink: var(--wgd-accent-ink, color-mix(in oklab, var(--wg-accent) 80%, #fff)); --wg-on-accent: var(--wgd-on-accent, #111216); --wg-hair: var(--wgd-hair, var(--hair)); --wg-chip: var(--wgd-chip, var(--fill2));
   --wg-pane: var(--wgd-pane, var(--fill)); --wg-pane-rim: var(--wgd-pane-rim, inset 0 0 0 1px var(--hair)); --wg-solid-pane: var(--wgd-solid-pane, #0b0b0d);
   --wg-solid-ink: var(--wgd-solid-ink, var(--ink)); --wg-solid-ink-2: var(--wgd-solid-ink-2, var(--muted)); --wg-solid-hair: var(--wgd-solid-hair, var(--hair));
   --wg-radius: var(--wgd-radius, 24px); --wg-radius-s: var(--wgd-radius-s, 20px); --wg-radius-pane: var(--wgd-radius-pane, 15px);
@@ -119,6 +119,7 @@ button.wv-row:active:not(:disabled) { background-color: var(--press); }
 
 /* :not(.wv): a chart widget's wrapper is also "wv-chart", and these must not size its footer chevron or its layout. */
 .wv-chart:not(.wv) { flex: 1; min-height: 34px; display: flex; flex-direction: column; gap: var(--sp-1); justify-content: flex-end; }
+.wv-chart:not(.wv) > .wv-cap { flex: none; }
 .wv-chart:not(.wv) > svg { width: 100%; height: 34px; display: block; overflow: visible; }
 .wv-chart.tall:not(.wv) > svg { flex: 1; height: auto; min-height: 40px; }
 .wv-line { stroke: var(--wg-accent, var(--accent)); }
