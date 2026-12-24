@@ -91,8 +91,8 @@ const openMore = async () => {
 };
 
 /** The recap's "What next" menu, open. */
-const whatNext = async () => {
-  await act(async () => { [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find((b) => b.textContent?.trim() === "What next")?.click(); });
+const whatNext = async (name = "What next") => {
+  await act(async () => { [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find((b) => b.textContent?.trim() === name)?.click(); });
 };
 
 describe("from a session", () => {
@@ -806,10 +806,10 @@ describe("one card", () => {
 });
 
 describe("What next, at the foot of the recap", () => {
-  const foot = async (hidden = false) => {
+  const foot = async (hidden = false, menu?: string) => {
     await openSession(hidden);
     await act(async () => { root.querySelector<HTMLElement>(".recap-toggle")?.click(); });
-    await whatNext();
+    await whatNext(menu);
   };
   const press = async (label: string) => { await act(async () => { item(label)?.click(); }); await flush(); };
   const last = () => fx.send.mock.calls.at(-1)?.[0] as { intent: string; choose?: boolean; data: Record<string, unknown> };
@@ -817,23 +817,27 @@ describe("What next, at the foot of the recap", () => {
 
   it("keeps one primary button and the jobs in one menu", async () => {
     await foot();
-    expect([...root.querySelectorAll(".recap-foot button")].map((b) => b.textContent?.trim())).toEqual(["Copy summary", "What next"]);
-    expect(items().map((i) => i.textContent?.trim())).toEqual(["Make tasks…", "Plan a follow-up", "Make a note", "Put on a board", "Make an app from this", "Add to a task…", "Send to…", "Save as file"]);
+    expect([...root.querySelectorAll(".recap-foot button")].map((b) => b.textContent?.trim())).toEqual(["Copy summary", "Send or save", "What next"]);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Make tasks…", "Plan a follow-up", "Put on a board", "Make an app from this", "Add to a task…"]);
+    // The words themselves, out of here: beside Copy summary, and not in What next as well.
+    await whatNext();
+    await whatNext("Send or save");
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Send to…", "Make a note", "Save as file"]);
   });
 
   it("sends the recap as Markdown, with a way back that is the session's id alone", async () => {
-    await foot();
+    await foot(false, "Send or save");
     await press("Send to…");
     expect(last()).toMatchObject({ intent: "share.text", choose: true, data: { title: "Offsite ideas", back } });
-    expect(last().data.text).toMatch(/^Brainstorm · .* · 3 cards · 2 votes\n\n## Ideas\n\n- Customer day \(2 votes\)\n- Idea: Hack week\n\n## Decided\n\n- \[ \] Book the venue\n$/);
+    expect(last().data.text).toMatch(/^Brainstorm · .* · 3 cards · 2 votes\n\n## Actions\n\n- \[ \] Book the venue \(Decided\)\n\n## Ideas\n\n- Customer day \(2 votes\)\n- Idea: Hack week\n$/);
     expect(JSON.stringify(last())).not.toMatch(/Rico|Amy|"me"|amy/);
   });
 
   it("sends no count and no order made from votes while they are hidden", async () => {
-    await foot(true);
+    await foot(true, "Send or save");
     await press("Send to…");
     expect(last().data.text).toMatch(/- Idea: Hack week\n- Customer day\n/);
-    expect(JSON.stringify(last())).not.toMatch(/\bvotes?\b|\(2|Rico|Amy/);
+    expect(JSON.stringify(last())).not.toMatch(/\d votes?\b|\(2|Rico|Amy/);
   });
 
   it("makes tasks of the picked cards only, and keeps the sheet when nothing was chosen", async () => {
@@ -887,7 +891,7 @@ describe("What next, at the foot of the recap", () => {
     expect(sheet?.textContent).toContain("Pick at least one card.");
     expect([...(sheet?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Send to…")?.disabled).toBe(true);
     await act(async () => { [...(sheet?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Cancel")?.click(); });
-    await whatNext();
+    await whatNext("Send or save");
     fx.send.mockRejectedValueOnce(new Error("The shell did not answer."));
     await press("Send to…");
     expect(root.querySelector(".creative-notice")?.textContent).toContain("It could not be sent: The shell did not answer.");

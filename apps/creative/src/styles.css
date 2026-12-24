@@ -518,16 +518,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Clipped, so nothing in the opening recap (its padding, a heading) shows below the card before its rows are there. */
 .creative-app .recap-body { display: grid; grid-template-rows: 1fr; overflow: hidden; animation: creative-recap var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .recap-inner { min-height: 0; max-height: 40vh; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-25); }
-/* The top cards first, then the lanes side by side under them (one under another in a narrow window). */
+/* What was agreed, the open questions, then the lanes, side by side (one under another in a narrow window). */
 .creative-app .recap-cols { display: flex; flex-direction: column; gap: var(--sp-3); }
 .creative-app .recap h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
-.creative-app .recap-lanes, .creative-app .recap-top { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05, 3px); }
-/* The most-voted rows keep a gap so their stripes do not run together. */
-.creative-app .recap-top { gap: var(--sp-15); }
-.creative-app .recap-lanes li { display: flex; justify-content: space-between; gap: var(--sp-2); }
-.creative-app .recap-top li { display: flex; flex-direction: column; gap: 1px; padding-inline-start: var(--sp-2); border-inline-start: 2px solid var(--k); }
 .creative-app .recap-text { overflow-wrap: anywhere; }
-.creative-app .recap-top .muted, .creative-app .recap-lanes .muted, .creative-app .recap-foot .muted, .creative-app .recap-cols p { font-size: var(--fs-sm); }
+.creative-app .recap-lanes .muted, .creative-app .recap-foot .muted, .creative-app .recap-cols p { font-size: var(--fs-sm); }
 /* The buttons stay in sight at the foot of a long recap, which scrolls under them. */
 .creative-app .recap-foot { position: sticky; bottom: 0; z-index: 1; /* style-ok: local stacking, the buttons over the recap that scrolls past */ display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 calc(-1 * var(--sp-25)) calc(-1 * var(--sp-25)); padding: var(--sp-2) var(--sp-25); border-top: 1px solid var(--hair); border-bottom-left-radius: var(--c-card-r, var(--r-md)); border-bottom-right-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); }
 .creative-app .recap-said { font-size: var(--fs-sm); color: var(--ok-ink); }
@@ -538,7 +533,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    the count is drawn over it by `::after` (alt text "", so it is never read) and lets it through when done. Under
    reduced motion all of it is simply there. */
 @property --recap-n { syntax: "<integer>"; inherits: false; initial-value: 0; }
-.creative-app .recap-lanes li, .creative-app .recap-top li { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
+.creative-app .recap-lanes li { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
 /* The headings, the "No votes yet" line and the foot come in with the first row: hidden from the first frame (both), so
    the opening body never shows a sliver of words before its rows. */
 .creative-app .recap-cols h3, .creative-app .recap-cols p, .creative-app .recap-foot { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
@@ -552,8 +547,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @keyframes creative-count-under { from, 99% { opacity: 0; } to { opacity: 1; } }
 /* Copy as text reads "Copied" for a moment, at the same width, so nothing beside it moves. */
 .creative-app .recap-copy .btn { justify-content: center; }
-@media (prefers-reduced-motion: reduce) { .creative-app .recap-lanes li, .creative-app .recap-top li, .creative-app .recap-n > span { transition: none; animation: none; } .creative-app .recap-n::after { display: none; transition: none; animation: none; } }
-:root[data-motion="reduced"] .creative-app .recap-lanes li, :root[data-motion="reduced"] .creative-app .recap-top li, :root[data-motion="reduced"] .creative-app .recap-n > span { transition: none; animation: none; }
+@media (prefers-reduced-motion: reduce) { .creative-app .recap-lanes li, .creative-app .recap-n > span { transition: none; animation: none; } .creative-app .recap-n::after { display: none; transition: none; animation: none; } }
+:root[data-motion="reduced"] .creative-app .recap-lanes li, :root[data-motion="reduced"] .creative-app .recap-n > span { transition: none; animation: none; }
 :root[data-motion="reduced"] .creative-app .recap-n::after { display: none; transition: none; animation: none; }
 
 /* A pane or a narrow window: lanes stack and the page scrolls as one, people last. */
@@ -806,12 +801,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .keys-row dd { margin: 0; }
 @media (max-width: 480px) { .creative-app .keys-row { grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); } }
 
-/* The recap, by lane: each lane's cards, most votes first, with their labels and counts. */
-.creative-app .recap-picks .recap-top { max-width: 60ch; }
+/* The recap, part by part: each one's cards, most votes first, with their labels and counts. */
 .creative-app .recap-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .creative-app .recap-lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: start; gap: var(--sp-25) var(--sp-35); }
 .creative-app .recap-group-head { display: flex; align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-1); padding-bottom: var(--sp-05); border-bottom: 1px solid var(--hair); }
-.creative-app .recap-group-head > h4 { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.creative-app .recap-group-head > h3 { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 /* The copy button sits in the heading's line without making it taller, so headings of lanes with and without one line up. */
 .creative-app .recap-group-head > .ib { flex: none; margin-block: calc(-1 * var(--sp-1)); }
 .creative-app .recap-group-n { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
@@ -972,7 +966,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (forced-colors: active) { .creative-app .card-gone { display: none; } }
 
 /* Card reactions (Labs) in the recap: each reaction's favourite as a small award under the votes (reactions.ts). */
-.creative-app .recap-awards-head { margin-top: var(--sp-25); }
 .creative-app .recap-awards { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-15); max-width: 60ch; }
 .creative-app .recap-award { display: flex; align-items: flex-start; gap: var(--sp-2); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
 .creative-app .recap-award-mark { flex: none; font-size: var(--fs-lg); line-height: var(--lh-tight); }

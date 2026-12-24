@@ -2,9 +2,9 @@
 // itself (taskRun.ts).
 import { describe, expect, it, vi } from "vitest";
 import type { Standing } from "../src/cardTasks";
-import { boardOf, laneText, recapText, veil, type Item } from "../src/model";
+import { boardOf, veil, type Item } from "../src/model";
 import { pickedTaskCards, recapShare } from "../src/nextJobs";
-import { recapNote } from "../src/recapNote";
+import { outlineText, partText, recapParts, recapText, type Says } from "../src/recapOrder";
 import { marksOf, outcomeLine, outcomesOf } from "../src/taskOutcome";
 import { endWords, makeLabel, progressWords, runTasks, type RowState } from "../src/taskRun";
 
@@ -17,6 +17,8 @@ const board = boardOf([
 const known = (column: string, done = false, holder?: string): { standing: Standing } => ({ standing: { is: "known", state: { id: "t", title: "T", column, done, ...(holder ? { holder } : {}) } } });
 const came = outcomesOf(new Map([["a", known("Done", true, "Ben")], ["b", known("Doing", false, "Ben")], ["d", known("To do")], ["e", known("To do", false, "Cy")], ["c", { standing: { is: "unknown" } }]]));
 
+const part = (id: string, says: Says) => recapParts("meeting", board, says).filter((p) => p.id === id).map((p) => partText(p, says)).join("");
+
 describe("what came of the cards", () => {
   it("counts the tasks the Board told of, and says nothing without one", () => {
     expect(outcomeLine(came)).toBe("On the Board: 1 of 4 tasks done");
@@ -26,23 +28,23 @@ describe("what came of the cards", () => {
   });
 
   it("ticks what is done and says who has the rest, in the summary, a lane and a note", () => {
-    const tasks = marksOf(came), actions = "- [ ] Ask Lisbon (1 vote) (Ben, Doing)\n- [x] Book the boat\n- [ ] Send the invite\n";
-    expect(laneText(board, "actions", undefined, tasks)).toBe(`## Actions\n\n${actions}`);
-    expect(recapText("Offsite", "meeting", board, "today", undefined, tasks)).toContain(`${actions}`);
+    const tasks = marksOf(came), actions = "- [ ] Ask Lisbon (1 vote) (Ben, Doing)\n- [x] Book the boat\n- [ ] Send the invite\n- [ ] Print badges (Notes)\n";
+    expect(part("actions", { tasks })).toBe(`## Actions\n\n${actions}`);
+    expect(recapText("Offsite", "meeting", board, "today", { tasks })).toContain(`${actions}`);
     // A card that is a task is written as one in any lane.
-    expect(laneText(board, "notes", undefined, tasks)).toBe("## Notes\n\n- [ ] Print badges\n- [ ] Check the weather (Cy, To do)\n");
-    const note = recapNote("meeting", board, false, "today", "", undefined, tasks);
+    expect(part("notes", { tasks })).toBe("## Notes\n\n- [ ] Check the weather (Cy, To do)\n");
+    const note = outlineText("meeting", board, false, "today", { tasks });
     expect(note).toContain("- [ ] Ask Lisbon (1 vote) (Ben, Doing)\n- [x] Book the boat\n");
     expect(note).toContain("- [ ] Check the weather (Cy, To do)");
-    expect(recapNote("meeting", veil(board), true, "today", "", undefined, tasks)).not.toMatch(/1 vote/);
+    expect(outlineText("meeting", veil(board), true, "today", { tasks })).not.toMatch(/1 vote/);
   });
 
   it("changes nothing where no card has a task, and sends nobody's name to an app the person picks", () => {
     const none = marksOf(new Map());
-    expect(recapText("Offsite", "meeting", board, "today", undefined, none)).toBe(recapText("Offsite", "meeting", board, "today"));
-    expect(recapNote("meeting", board, false, "today", "", undefined, none)).toBe(recapNote("meeting", board, false, "today"));
-    expect(laneText(board, "actions", undefined, none)).toBe("## Actions\n\n- [ ] Ask Lisbon (1 vote)\n- [ ] Book the boat\n- [ ] Send the invite\n");
-    expect(JSON.stringify(recapShare({ session: "s", title: "Offsite", kind: "meeting" }, board, false, "today"))).not.toContain("Ben");
+    expect(recapText("Offsite", "meeting", board, "today", { tasks: none })).toBe(recapText("Offsite", "meeting", board, "today"));
+    expect(outlineText("meeting", board, false, "today", { tasks: none })).toBe(outlineText("meeting", board, false, "today"));
+    expect(part("actions", { tasks: none })).toBe("## Actions\n\n- [ ] Ask Lisbon (1 vote)\n- [ ] Book the boat\n- [ ] Send the invite\n- [ ] Print badges (Notes)\n");
+    expect(JSON.stringify(recapShare({ session: "s", title: "Offsite", kind: "meeting" }, board, false, "today", { tasks: marksOf(came) }))).not.toContain("Ben");
   });
 });
 
