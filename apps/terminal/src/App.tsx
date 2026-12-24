@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preac
 import { type PtySession, mini } from "@mini/sdk";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion } from "@mini/kit";
+import { tookOf } from "./cmdLog";
 import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
@@ -498,7 +499,7 @@ export function App() {
       repeat.current?.ended(id, exitCode);
       const run = cmdRunsRef.current[id], now = Date.now();
       if (run && run.took === undefined) {
-        cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: now - run.since, exit: exitCode } };
+        cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: tookOf(live.current.get(id)?.last.entry) ?? now - run.since, exit: exitCode } };
         setCmdRuns(cmdRunsRef.current);
         // A long command that finished while you were elsewhere (another session, or away from Terminal). Agents alert on their own.
         const s = sessionsRef.current.find((x) => x.id === id);
