@@ -18,6 +18,7 @@ import { glanceAudience } from "../state/glanceSafeStore";
 import { entryDoing, type EntryRowKind, entryTitle, greetingLine, NOW_SHOWN, nextStop, nowRows, recentRows, type NowRow, type RecentRow } from "../state/home";
 import { showHomeRequests } from "../state/homeShown";
 import { columns, CORE } from "../state/layout";
+import { openList } from "../state/openApps";
 import { pageIcon, resolvePage } from "../state/pages";
 import { waitText } from "../state/requestSnooze";
 import type { SbEntry } from "../state/sidebarModel";
@@ -176,7 +177,7 @@ function RecentItem({ row, column, onMenu }: { row: RecentRow; column: number; o
         </span>
         <span class="home-row-text">
           <span class="home-row-title">{row.title}</span>
-          <span class="home-row-sub">{row.kind === "entry" ? [row.where, row.at ? ago(row.at, now.value) : ""].filter(Boolean).join(" · ") : "Closed lately"}</span>
+          <span class="home-row-sub">{row.kind === "entry" ? [row.where, row.at ? ago(row.at, now.value) : ""].filter(Boolean).join(" · ") : openList.value.some((o) => o.appId === row.view.appId) ? "Still open" : "Closed lately"}</span>
         </span>
       </button>
     </li>

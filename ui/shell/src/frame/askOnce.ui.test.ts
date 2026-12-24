@@ -6,7 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { layoutMode } from "../state/layoutModeModel";
-import { apps, layout, winW } from "../state/store";
+import { apps, closeView, layout, recents, winW } from "../state/store";
 import { viewParamsCommand } from "../state/viewParams";
 import { registerFrame } from "./bridge";
 import { askAgent } from "./Palette";
@@ -50,4 +50,12 @@ it("from the home page beside it, which leaves the Agent where it is", async () 
   await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
   expect(commands()).toEqual(ONCE);
   expect(layout.value.items.map((i) => i.id)).toEqual(["a1"]);
+});
+
+it("the words are not kept with the view, so nothing that starts it again sends them again", () => {
+  askAgent("Plan my week");
+  expect(layout.value.items[0]?.params).toBeUndefined();
+  closeView("a1");
+  expect(recents.value[0]).toMatchObject({ appId: AGENT, viewId: "main" });
+  expect(recents.value[0]?.params).toBeUndefined();
 });

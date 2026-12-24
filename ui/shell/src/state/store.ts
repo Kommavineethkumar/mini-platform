@@ -36,6 +36,7 @@ import { setBandDock } from "./bandDock";
 import { dropRuntimeLayout, loadRuntimeLayout, saveRuntimeLayout, sweepRuntimes } from "./runtimeStore";
 import { runtimeBus, selfWindowId, type AbsorbMsg, type RuntimePeer, type SendResult } from "./runtimeBus";
 import { magneticAttach, setPeerTitles } from "./magnet";
+import { keptParams, sendsOnce } from "./spentParams";
 import { viewParamsCommand } from "./viewParams";
 import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type FrameHandoff } from "./popHandoff";
 import { appMotion, createMotionSync } from "./motion";
@@ -810,7 +811,7 @@ const recentsKey = () => `mini.recents.${activeWorkspaceId.value}`;
 function pushRecents(closed: ViewItem[]) {
   const fresh = closed.filter((c) => !(c.appId === CORE && c.viewId === "onboarding"));
   if (!fresh.length) return;
-  const next = [...fresh.map((c) => ({ appId: c.appId, viewId: c.viewId, params: c.params })), ...recents.value]
+  const next = [...fresh.map((c) => ({ appId: c.appId, viewId: c.viewId, params: keptParams(c.params) })), ...recents.value]
     .filter((r, i, a) => a.findIndex((x) => x.appId === r.appId && x.viewId === r.viewId) === i)
     .slice(0, 8);
   recents.value = next;
@@ -1062,7 +1063,17 @@ export function finishTabDrag(end?: { x: number; y: number; unhandled: boolean }
  */
 export function deliverParams(itemId: string, params: unknown) {
   const ctx = frameById(itemId);
-  if (ctx?.ready) post(ctx, viewParamsCommand(params));
+  if (!ctx?.ready) return;
+  post(ctx, viewParamsCommand(params));
+  if (sendsOnce(params)) spendParams(itemId);
+}
+
+/** The view has its params: words it sent for the person leave the layout, so no later start sends them again (state/spentParams.ts). */
+export function spendParams(itemId: string): void {
+  const l = layout.peek();
+  if (!sendsOnce(findItem(l, itemId)?.params)) return;
+  layout.value = { ...l, items: l.items.map((i) => { if (i.id !== itemId) return i; const { params, ...rest } = i; const kept = keptParams(params); return kept === undefined ? rest : { ...rest, params: kept }; }) };
+  scheduleSave();
 }
 
 export const popParamsOverride = signal<{ seq: number; params: unknown } | null>(null);
@@ -1298,6 +1309,19 @@ export function restoreDefaultArrangement(): { changed: boolean; kept: number } 
   recordLayout();
   commit(next, [], columns(next)[0]?.id);
   return { changed: true, kept: hiddenAfterRestore(next) };
+}
+/**
+ * Show the home page (docs/design/home.md): the panes and the dock go out of sight, as when another app opens over them, so every
+ * app stays open and its row brings it back as it was left. Undoable. False when the page is already all there is.
+ */
+export function goHome(): boolean {
+  const l = layout.value;
+  const stays = (i: ViewItem) => i.slot === "sidebar-panel";
+  const away = l.items.filter((i) => !stays(i));
+  if (isRuntimeWindow || !away.length) return false;
+  recordLayout();
+  commit({ ...l, mode: 1, items: l.items.filter(stays) }, away, null);
+  return true;
 }
 /** True when "Restore default layout" would change nothing: the arrangement is already the default. */
 export const layoutIsDefault = (): boolean => sameLayout(restoreDefaultLayout(layout.value, focusedId.value), layout.value);
