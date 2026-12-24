@@ -169,9 +169,9 @@
 :root[data-frame="poster"] :is(.po-me, .po-pick, .po-work, .po-lbtn, .po-ib, .po-x):active > *,
 :root[data-frame="poster"] :is(.po-key, .po-inbox):active { transform: translateY(1px); }
 /* Every control state has its own mark, in the pair's own ink and field colour (so it holds in light and dark): hover is the mock's underline plus a
-   rule of ink (4px on a row's left edge, 3px under a key, 6px under a tile); pressed swaps the pair; a selected icon key is the swap with a rule inside.
+   rule of ink (2px on a row's left edge, clear of its number, 3px under a key, 6px under a tile); pressed swaps the pair; a selected icon key is the swap with a rule inside.
    The mock stops at the underline; that left hover too faint to find on a field-coloured block. */
-:root[data-frame="poster"] .po-field .po-pick:hover:not([aria-current="true"]) { box-shadow: inset 4px 0 0 var(--k); /* style-ok: a flat rule of ink, the mock's heavy-rule language, not a shadow */ }
+:root[data-frame="poster"] .po-field .po-pick:hover:not([aria-current="true"]) { box-shadow: inset 2px 0 0 var(--k); /* style-ok: a flat rule of ink, the mock's heavy-rule language, not a shadow */ }
 :root[data-frame="poster"] .po-field :is(.po-me, .po-key, .po-inbox, .po-work):hover { box-shadow: inset 0 -3px 0 var(--k); /* style-ok: a flat rule of ink under the key */ }
 :root[data-frame="poster"] .po-field .po-blk::before { content: ""; position: absolute; inset: auto 0 0 0; height: 0; background: var(--k); pointer-events: none; }
 :root[data-frame="poster"] .po-field .po-blk:hover:not([aria-current="true"])::before { height: 6px; }
