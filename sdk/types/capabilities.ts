@@ -169,7 +169,8 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "shell.launcher": return { id, title: "Launcher", sentence: "Arrange your launcher and add commands to it. You are asked before one first runs", sensitive: false };
     case "storage.person": return { id, title: "Your own data, across workspaces", sentence: "Keep its own data for you, the same in every workspace. Other apps cannot open it", sensitive: true };
     case "shell.sidebar": return { id, title: "Sidebar", sentence: "Add entries to Mini's sidebar", sensitive: false };
-    case "host.service": return { id, title: "Helper program", sentence: cmds.length ? `Keep a helper program running on this computer while you use it: ${join(cmds)}` : "Keep a helper program running on this computer while you use it", sensitive: true };
+    case "host.service": if (k.confined === true) return { id, title: "Its own program", sentence: `Run its own program on this computer${cmds.length ? ` with ${join(cmds)}` : ""}, kept to this app's own files and data, with no internet`, sensitive: true };
+      return { id, title: "Helper program", sentence: cmds.length ? `Keep a helper program running on this computer while you use it: ${join(cmds)}` : "Keep a helper program running on this computer while you use it", sensitive: true };
     // A name this version of Mini does not know (a newer app): say so and light it, so it is never shown as ordinary.
     default: return { id, title: id, sentence: `Not recognised by this version of Mini, so it cannot say what this reaches${reason ? `. The app says: ${reason}` : ""}`, sensitive: true };
   }

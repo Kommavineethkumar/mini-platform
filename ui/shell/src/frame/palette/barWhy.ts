@@ -18,6 +18,7 @@ import { PINNED_GROUP_KEY } from "./pins";
 import { MAKE_GROUP_KEY } from "./make";
 import { OPEN_NOW_GROUP_KEY } from "./openNow";
 import { QUICK_GROUP_KEY } from "./quickAdd";
+import { NEXT_GROUP_KEY, REMINDERS_GROUP_KEY } from "./reminders";
 import { SETTING_GROUP_KEY } from "./settingWords";
 import { TEXT_GROUP_KEY, textRowOf } from "./textToolRows";
 import { ALIAS_GROUP_KEY } from "../picker/rows";
@@ -117,7 +118,7 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
   const add = (...s: (string | null | undefined | false)[]) => { for (const x of s) if (x && out.length < WHY_MAX) out.push(x); };
 
   switch (ctx.groupKey) {
-    case PASTED_GROUP_KEY: case GLANCE_GROUP_KEY: case BYTIME_GROUP_KEY:
+    case PASTED_GROUP_KEY: case GLANCE_GROUP_KEY: case BYTIME_GROUP_KEY: case NEXT_GROUP_KEY: case REMINDERS_GROUP_KEY:
       return [];
     case WORDS_GROUP_KEY:
       add(...wordsReasons(item, query, app));

@@ -211,6 +211,8 @@ export interface InstallReview {
   update?: UpdateInfo;
   /** Set when the package works in the background (AK11): what that means in plain words, and whether the person must turn it on. */
   background?: { lines: string[]; needsEnable: boolean };
+  /** What Mini fetches once for this app to run, each as "Python, 23 MB, from …" (docs/design/advanced-apps.md). */
+  downloads?: string[];
 }
 /** What the host says an update changes. `added` lists the permissions this version asks for that the installed one did not. */
 export interface UpdateInfo { from: string; to?: string; via?: string; added: AddedPermission[] }
@@ -240,6 +242,7 @@ export function normalizeReview(raw: any): InstallReview {
     ...(typeof raw?.warning === "string" && raw.warning ? { warning: raw.warning } : {}),
     ...(raw?.update && typeof raw.update === "object" ? { update: normalizeUpdate(raw.update) } : {}),
     ...(Array.isArray(raw?.background?.lines) && raw.background.lines.length ? { background: { lines: raw.background.lines.map(String), needsEnable: raw.background.needsEnable === true } } : {}),
+    ...(Array.isArray(raw?.downloads) && raw.downloads.length ? { downloads: raw.downloads.map(String) } : {}),
   };
 }
 export type UpdatePolicyValue = "click" | "auto-safe" | "off";
@@ -965,6 +968,8 @@ export const api = {
   policy: () => req<OrgPolicyInfo>("GET", "/api/v1/policy?context=current"),
   /** The host's copy of the policy in force in one workspace (the same `GET /api/v1/policy`, for a context other than the current one). */
   policyIn: (c: { account?: string; org?: string; workspace: string }) => req<OrgPolicyInfo>("GET", `/api/v1/policy${q({ account: c.account, org: c.org, workspace: c.workspace })}`),
+  /** The live entries that are up now (CONTRACT § 3.11 "What is up now"). Parsed by `parseKept` (state/islandKept.ts). */
+  liveActivities: () => req<unknown>("GET", "/api/v1/island/activities"),
   /** Top-bar alerts (AK18): each app's proactive activities, the person's switches and what was held back. Parsed by `overviewOf`. */
   proactive: () => req<unknown>("GET", "/api/v1/proactive"),
   refreshPolicy: () => req<OrgPolicyInfo>("POST", "/api/v1/policy/refresh"),

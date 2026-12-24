@@ -17,7 +17,9 @@ export * from "./languagePack";
 export * from "./extensionPoints"; // where an app lets add-ons in, and what they add (D25)
 import type { AddOnMenuItem, ExtensionPoint } from "./extensionPoints";
 import type { CatalogWidget, WidgetExt } from "./widgets";
+import type { WidgetChosen } from "./widgetOptions";
 export * from "./widgets";
+export * from "./widgetOptions"; // what a person may choose about a placed widget
 // Surfaces and `system.read` (AK7, AK7b): the `surfaces` block, per-surface needs, StatusData. Rules in ./surfaces.
 import type { SurfaceDef } from "./surfaces";
 export * from "./surfaces";
@@ -25,7 +27,7 @@ export * from "./surfaces";
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
-import type { PlacesAnswer } from "./places";
+import type { PlacesAnswer, TakeAnswer, TakeAsk } from "./places";
 export * from "./topbar";
 // Commands and screens in the launcher: ./launcher.
 import type { LauncherBlock } from "./launcher";
@@ -133,7 +135,7 @@ export interface Manifest {
   /** Layered icon: 1 to 12 `.svg` files inside the package, back to front, for example `["icon/1-back.svg", "icon/2-body.svg"]`. */
   iconLayers?: string[];
   category?: string; audience?: "any" | "person";
-  entry: { ui?: string; worker?: string };
+  entry: { ui?: string; worker?: string; widgetWorker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
   roles?: string[];
   /**
@@ -250,6 +252,8 @@ export interface WidgetInfo extends Required<Pick<WidgetDef, "id" | "title" | "s
   sourceKind?: "worker" | "action" | "kv" | "net";
   /** `public`, `private` or `secret` (AK9), as the app declared it. */
   privacy?: string;
+  /** What a person may choose about it where they put it. */
+  options?: WidgetExt["options"];
 }
 export type WidgetTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WidgetOpen { app: string; view?: string; params?: unknown }
@@ -259,6 +263,8 @@ export interface WidgetAction {
   icon?: string;
   /** Said once it worked ("Marked done"), at most 80 characters. With `undo`, the notice also offers Undo. */
   done?: string;
+  /** Only in a row's `more`: a few quiet words after the label, at most 24 characters, such as the day "next week" is ("Mon 28 Dec"). */
+  hint?: string;
   /** What takes the press back: another action of the same app. */
   undo?: { id: string; input?: unknown };
 }
@@ -304,7 +310,7 @@ export interface WidgetData {
    * write them as of now ("12 min left", "8 min to go"): an older Mini shows them as they are. Leave it out while paused.
    */
   endsAt?: number;
-  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"); with a `unit`, and on a timeline, a figure of its own instead ("12", "days to go" as the subtitle). */
+  /** metric. On a chart, `value` is the figure above it, like a week's total; without one it is the newest point. On a list, the whole count when `items` holds only the first rows ("+14 more"); with a `unit`, and on a timeline, a figure of its own instead ("12", "days to go" as the subtitle). An empty text ("") shows no figure, for rows that nobody counts (settings): the subtitle stands in its place. */
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
   /** list, timeline */
   items?: WidgetItem[];
@@ -321,6 +327,8 @@ export interface WidgetData {
   actions?: WidgetAction[];
   /** A box to type one line into, any kind. */
   add?: WidgetAdd;
+  /** For a widget with `options`: what was chosen, in words for its title, or which chosen thing is not there any more. Only ever shown where the widget shows in full. */
+  chosen?: WidgetChosen;
   /** `true`: the title, value, rows, series and text of the widget are redacted as a whole. `false`: they may show (AK9). */
   private?: boolean;
   /** What the island, the top bar and a locked or shared screen show: an icon, a tint and at most 24 characters. Required in practice for `secret` widgets (AK9). */
@@ -961,6 +969,9 @@ export type BridgeMessage =
   | { mini: 1; type: "places.count.result"; re: string; count: number }
   | { mini: 1; type: "places.read"; id: string; room: string }
   | { mini: 1; type: "places.read.result"; re: string; answer: PlacesAnswer }
+  // `places.take` has the person choose one of those places in the shell's own dialog and opens the app's `view` there.
+  | ({ mini: 1; type: "places.take"; id: string } & TakeAsk)
+  | { mini: 1; type: "places.take.result"; re: string; answer: TakeAnswer }
   // `doc`: this document's token (the same in every repeat); `handoff: 1`: the app has a completion consumer, so pop-out
   // handoffs are completed explicitly (sent only then; a consumer that subscribes later is announced with `handoff.mode`).
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }

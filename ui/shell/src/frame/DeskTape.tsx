@@ -138,8 +138,8 @@ function RewindDesk() {
           </div>
         )}
         <div class="sl-ft dt-ft">
-          <button type="button" class="sl-btn" onClick={() => forgetTapeSpan("hour")}>Forget this hour</button>
-          <button type="button" class="sl-btn" onClick={() => forgetTapeSpan("today")}>Forget today</button>
+          <button type="button" class="sl-btn" onClick={() => forgetTapeSpan("hour")}>Delete the last hour</button>
+          <button type="button" class="sl-btn" onClick={() => forgetTapeSpan("today")}>Delete today</button>
           <button type="button" class="sl-btn" onClick={() => { close(); openTape(); }}>Show the desk history</button>
           <span class="grow" />
           <button type="button" class="sl-btn primary" onClick={close}>Done</button>

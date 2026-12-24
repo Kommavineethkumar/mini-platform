@@ -760,7 +760,7 @@ function UndrawnLedger(props: { appId: string; appName: string; areas: readonly 
   return <>
     <p class="muted">{said}</p>
     {restorable.length > 0 && <Button size="sm" disabled={busy} onClick={() => { void restore(); }}>{busy ? "Restoring…" : UNDRAWN_RESTORE_BUTTON}</Button>}
-    <Button size="sm" kind={restorable.length ? "ghost" : undefined} onClick={() => props.open({ app: props.appId, areas: [...props.areas], at: Date.now() })}>Open the Trust ledger</Button>
+    <Button size="sm" kind={restorable.length ? "ghost" : undefined} onClick={() => props.open({ app: props.appId, areas: [...props.areas], at: Date.now() })}>See what you've allowed</Button>
     {stopped && <div class="app-areas-stopped"><ErrorNote error={stopped.text} /></div>}
   </>;
 }

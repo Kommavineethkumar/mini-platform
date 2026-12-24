@@ -9,7 +9,7 @@ import { eventTaps, runningTick, scheduleTick } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import type { PageProps } from "../common/shell";
-import { ErrorState } from "../common/ui";
+import { ErrorState, Loading } from "../common/ui";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { agoText, offNote, pauseBanner, pillText, resultText, rowButtons, rowNext, sortRows, stateKind, summaryLine, usageText } from "./runningModel";
 
@@ -62,10 +62,11 @@ export function Running(props: { toast: PageProps["toast"] }) {
           help="They run while Mini is running, even with no window open when you keep Mini in the background, and stop when you quit Mini." />
         {/* STA-14: a failed read is never drawn as "Loading…" or as an empty list; the page reads again every few seconds too. */}
         {!list && load.error && <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot list what is running" safe="Nothing was paused, stopped or started. Mini was only reading the list." />}
-        {rows.length === 0 && !(!list && load.error) && <EmptyPanel size="compact" icon={null} title={list ? "Nothing here works in the background yet." : "Loading…"} body={list ? "An app that does shows up here after you install it." : undefined} />}
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", padding: "var(--sp-1) 0 var(--sp-35)" }}>
+        {!list && !load.error && <Loading rows={2} />}
+        {list && rows.length === 0 && <EmptyPanel size="compact" icon={null} title="Nothing here works in the background yet." body="An app that does shows up here after you install it." />}
+        {rows.length > 0 && <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", padding: "var(--sp-1) 0 var(--sp-35)" }}>
           {rows.map((r) => <Row key={r.appId} r={r} now={now} paused={paused} busy={act.busy} onPress={(id) => void press(r, id)} />)}
-        </div>
+        </div>}
         <ErrorNote error={act.error} />
       </SettingGroup>
     </>

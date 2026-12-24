@@ -48,12 +48,12 @@ describe("the Trust ledger lines that reach one app", () => {
   });
 
   it("says what the sheet shows in plain words", () => {
-    expect(paneTrustTitle("Notes")).toBe("Trust ledger for Notes");
-    expect(paneTrustSub("Notes")).toBe("Only the yeses and blocks that reach Notes. Strike one and it asks again next time.");
-    expect(appEmptyTitle("Notes")).toBe("No lasting yeses reach Notes");
-    expect(APP_EMPTY_SUB).toBe("Everything it does that can change something outside Mini asks first.");
-    expect(PANE_TRUST_BUTTON).toBe("Open the Trust ledger");
-    expect(WHOLE_LEDGER_BUTTON).toBe("Open the whole ledger");
+    expect(paneTrustTitle("Notes")).toBe("What you've allowed in Notes");
+    expect(paneTrustSub("Notes")).toBe("What you said may happen in Notes without asking. Remove one and Mini asks again next time.");
+    expect(appEmptyTitle("Notes")).toBe("Nothing yet for Notes");
+    expect(APP_EMPTY_SUB).toBe("When you always allow something here, it shows in this list.");
+    expect(PANE_TRUST_BUTTON).toBe("See what you've allowed");
+    expect(WHOLE_LEDGER_BUTTON).toBe("See everything you've allowed");
     expect(WHOLE_LEDGER_PARAMS).toEqual({ section: "agent", row: "trust" });
   });
 });

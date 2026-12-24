@@ -7,6 +7,7 @@ import { clampBotIdentity } from "./bot-limits";
 import { botLastActiveAt, ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { botMemoryKey, botStateKey } from "./bot-state";
 import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
+import { HOOK_LOG_KEY, withoutChat } from "./hook-log";
 import type { IssueBook } from "./run-health-issues";
 import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
@@ -249,6 +250,7 @@ export const K = {
   /** The wake-ups a bot set itself (`core/bot-wakes.ts`, Labs: Wake me later): deleted with the bot, whatever the lab says now. */
   botWakes: (convId: string) => `bot-wakes:${convId}`, // the same key as `botWakesKey` (core/bot-wakes.ts, which imports this module's graph)
   /** What a bot brought its person, and what its looks saw and cost (core/bot-looks.ts): both go with the bot. */
+  botJobs: (convId: string) => `bot-jobs:${convId}`, // the same key as `botJobsKey` (core/bot-jobs.ts)
   botUpdates: (convId: string) => `bot-updates:${convId}`, // the same key as `botUpdatesKey` (core/bot-updates.ts)
   botLook: (convId: string) => `bot-look:${convId}`, // the same key as `lookStateKey` (core/bot-look-run.ts, which imports this module)
   /** A schedule's "check first" command, set in Bot Studio (`core/bot-precheck.ts`), and each check's last result. */
@@ -474,7 +476,7 @@ export const unsupportedAtomic = (e: unknown) => {
 
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
-  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
+  K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botJobs(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
   K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId),
 ];
 
@@ -2343,6 +2345,8 @@ export class AgentStore {
       if (k === K.outbox(id) && isDeletionClaim(await this.kv.get<unknown>(k))) continue;
       await this.deleteKey(k);
     }
+    // What the automatic checks did in this chat goes with it; the rest of their log stays.
+    if (withoutChat(await this.kv.get<unknown>(HOOK_LOG_KEY), id)) await updateKv<unknown>(this.kv, HOOK_LOG_KEY, (log) => withoutChat(log, id));
   }
 
   /** Chat `id` leaves the deletions under way (its deletion is done). */

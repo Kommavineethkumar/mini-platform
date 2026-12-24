@@ -16,6 +16,7 @@ import { bundledApps, loadBundledApps } from "./bundledApps";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
 import { namesFromApps } from "./actionNames";
+import { noteWentOff } from "./reminderWent";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
@@ -2303,9 +2304,10 @@ export function handleEvent(ev: MiniEvent) {
       const from = s(ev.appId);
       const reminded = remindedOf(from, text);
       if (reminded) {
-        toast(text, { icon: "bell", private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
+        const shown = toast(text, { icon: "bell", private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
           api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now()) }).catch((e) => failToast(e));
         } });
+        noteWentOff(reminded, shown, toasts);
         break;
       }
       toast(text, {

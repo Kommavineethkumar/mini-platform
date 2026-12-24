@@ -89,7 +89,7 @@ describe("the Granted table's Revoke with What it can touch on", () => {
     expect(host.calls).toEqual(["strike grant:g1"]);
     expect(host.revokeGrant).not.toHaveBeenCalled();
     expect(toast).toHaveBeenCalledWith(REVOKED_RESTORABLE);
-    expect(REVOKED_RESTORABLE).toContain("Trust ledger");
+    expect(REVOKED_RESTORABLE).toContain("What you've allowed");
     // The row stays and says what is true now, with Allow in place of Revoke.
     const row = must([...root.querySelectorAll("table tr")].find((r) => r.querySelector('[title="host.pty"]')));
     expect(row.textContent).toContain("Not allowed");
