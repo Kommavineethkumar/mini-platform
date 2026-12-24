@@ -34,8 +34,10 @@ export type Mode =
   /**
    * `written` is the part of the offset already sent as a durable write; the rest travels as live presence. `copy` (Alt
    * held): the shapes stay where they were and a copy is in hand; nothing is written until it is let go (leaveCopy.ts).
+   * `straight` (Shift held) keeps the way they go flat or upright. `off` is a selected shape pressed with Shift: let go
+   * without moving, it leaves the selection.
    */
-  | { kind: "dragging"; ids: ShapeId[]; from: Pt; dx: number; dy: number; moved: boolean; written: Pt; writtenAt: number; copy?: boolean }
+  | { kind: "dragging"; ids: ShapeId[]; from: Pt; dx: number; dy: number; moved: boolean; written: Pt; writtenAt: number; copy?: boolean; straight?: boolean; off?: ShapeId }
   /**
    * `start`, `rect` and `written` are the shape's box as drawn on the canvas, each turned by `rot` about its own centre
    * (`Turned`). `keep` (Shift held) keeps the shape's proportions: `rect` is then `free`, the box as dragged, made to
@@ -97,8 +99,8 @@ export interface Ctx {
   within(r: Rect): ShapeId[];
   /** Snapping (snap.ts): each takes the pointer's offset since the gesture began and returns the one to use. */
   snap?: {
-    /** `copy`: a copy is in hand, and the shapes themselves stay as something to line it up with. */
-    move(ids: readonly ShapeId[], dx: number, dy: number, copy?: boolean): { dx: number; dy: number };
+    /** `copy`: a copy is in hand, and the shapes themselves stay as something to line it up with. `along`: only that way may give. */
+    move(ids: readonly ShapeId[], dx: number, dy: number, copy?: boolean, along?: "x" | "y"): { dx: number; dy: number };
     resize(id: ShapeId, handle: Handle, dx: number, dy: number): { dx: number; dy: number };
   };
 }
@@ -248,8 +250,11 @@ function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effect
   const had = c.selection.includes(e.hit);
   const ids = e.shift ? (had ? c.selection.filter((x) => x !== e.hit) : [...c.selection, e.hit]) : had ? [...c.selection] : [e.hit];
   const effects: Effect[] = e.shift || !had ? [{ type: "select", ids }] : [];
-  if (c.readOnly || (e.shift && had)) return { mode: idle, effects };
-  return { mode: { kind: "dragging", ids, from: e.at, dx: 0, dy: 0, moved: false, written: { x: 0, y: 0 }, writtenAt: c.now }, effects };
+  if (c.readOnly) return { mode: idle, effects };
+  const drag = { kind: "dragging" as const, from: e.at, dx: 0, dy: 0, moved: false, written: { x: 0, y: 0 }, writtenAt: c.now, ...(e.shift ? { straight: true } : {}) };
+  // Shift on a shape already selected: a click takes it out of the selection, a drag moves them all in a straight line.
+  if (e.shift && had) return none({ ...drag, ids: [...c.selection], off: e.hit });
+  return { mode: { ...drag, ids }, effects };
 }
 
 export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effect[] } {
@@ -326,7 +331,10 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
         const copy = e.alt ?? !!mode.copy;
         const moved = mode.moved || Math.abs(rawX) > slop || Math.abs(rawY) > slop;
         if (!moved) return none(mode);
-        const { dx, dy } = c.snap?.move(mode.ids, rawX, rawY, copy) ?? { dx: rawX, dy: rawY };
+        const straight = e.shift ?? !!mode.straight;
+        const along = straight ? (Math.abs(rawX) >= Math.abs(rawY) ? "x" as const : "y" as const) : undefined;
+        const goX = along === "y" ? 0 : rawX, goY = along === "x" ? 0 : rawY;
+        const { dx, dy } = c.snap?.move(mode.ids, goX, goY, copy, along) ?? { dx: goX, dy: goY };
         const effects: Effect[] = [];
         if (copy) {
           // Alt pressed part way: the shapes go back to where the drag found them, here and for everyone else.
@@ -334,7 +342,7 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
             if (mode.written.x || mode.written.y) effects.push({ type: "move", ids: mode.ids, dx: 0 - mode.written.x, dy: 0 - mode.written.y, final: false });
             effects.push({ type: "live", live: null });
           }
-          return { mode: { ...mode, dx, dy, moved, copy, written: { x: 0, y: 0 }, writtenAt: c.now }, effects };
+          return { mode: { ...mode, dx, dy, moved, copy, written: { x: 0, y: 0 }, writtenAt: c.now, ...(straight || mode.straight ? { straight } : {}) }, effects };
         }
         let { written, writtenAt } = mode;
         // Each SDK batch can trigger a refetch per peer. Space out large drags, but checkpoint at least
@@ -347,10 +355,10 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
           writtenAt = c.now;
         }
         effects.push({ type: "live", live: { drag: { ids: mode.ids, dx: dx - written.x, dy: dy - written.y } } });
-        return { mode: { ...mode, dx, dy, moved, written, writtenAt, ...(mode.copy ? { copy } : {}) }, effects };
+        return { mode: { ...mode, dx, dy, moved, written, writtenAt, ...(mode.copy ? { copy } : {}), ...(straight || mode.straight ? { straight } : {}) }, effects };
       }
       if (e.type === "up") {
-        if (!mode.moved) return none(idle);
+        if (!mode.moved) return mode.off ? { mode: idle, effects: [{ type: "select", ids: c.selection.filter((x) => x !== mode.off) }] } : none(idle);
         if (mode.copy) return { mode: idle, effects: [{ type: "copy", ids: mode.ids, dx: mode.dx, dy: mode.dy }] };
         return { mode: idle, effects: [{ type: "move", ids: mode.ids, dx: mode.dx - mode.written.x, dy: mode.dy - mode.written.y, final: true }, { type: "live", live: null }] };
       }

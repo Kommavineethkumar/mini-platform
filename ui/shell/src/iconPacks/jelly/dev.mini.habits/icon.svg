@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Habits</title>
+<g>
+<path d="M32 56V30" fill="none" stroke="#00791D" stroke-linecap="round" stroke-width="7"/>
+<rect x="14" y="52" width="36" height="9" rx="4.5" fill="#00791D"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="habits-body-2" gradientUnits="userSpaceOnUse" x1="54" y1="4" x2="34" y2="36">
+    <stop offset="0" stop-color="#A9EBAB"/>
+    <stop offset="1" stop-color="#43C251"/>
+  </linearGradient>
+</defs>
+<path d="M30 36V28C30 13 40 3 55 3H58Q61 3 61 6V9C61 25 51 36 36 36Z" fill="url(#habits-body-2)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="habits-body2-3" gradientUnits="userSpaceOnUse" x1="6" y1="18" x2="30" y2="46">
+    <stop offset="0" stop-color="#43C251"/>
+    <stop offset="1" stop-color="#00791D"/>
+  </linearGradient>
+</defs>
+<path d="M34 46V40C34 27 25 18 11 18H6Q3 18 3 21V23C3 37 13 46 27 46Z" fill="url(#habits-body2-3)"/>
+</g>
+</svg>

@@ -10,6 +10,7 @@ import {
   type NetFilter, type NetLink, type NetLinkState, type NetTier, type NetworkData, type Pt, type Selection,
 } from "../network";
 import { botSeed } from "../bots";
+import { SlashHint, usePageSearch } from "../pageSearch";
 import { plural } from "../util";
 
 export type { NetFilter } from "../network";
@@ -28,6 +29,8 @@ const TABS: { value: NetFilter; label: string }[] = [
 
 /** Text tabs with counts, a search, a team filter, and how many bots are working right now. */
 export function NetworkToolbar({ data, filter, onFilter, query, onQuery }: { data: NetworkData; filter: NetFilter; onFilter(f: NetFilter): void; query: string; onQuery(q: string): void }) {
+  const field = useRef<HTMLInputElement>(null);
+  const slash = usePageSearch(field);
   const counts = useMemo(() => filterCounts(data), [data]);
   const working = useMemo(() => data.bots.filter(isWorking).length, [data]);
   const teams = useMemo(() => {
@@ -51,9 +54,10 @@ export function NetworkToolbar({ data, filter, onFilter, query, onQuery }: { dat
       <div class="net-tools">
         <label class="net-search">
           <Icon name="search" size={13} />
-          <input type="search" value={query} placeholder="Search people and bots" aria-label="Search people and bots" spellcheck={false}
+          <input ref={field} type="search" value={query} placeholder="Search people and bots" aria-label="Search people and bots" spellcheck={false}
             onInput={(e) => onQuery((e.currentTarget as HTMLInputElement).value)}
             onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && query) { e.preventDefault(); e.stopPropagation(); onQuery(""); } }} />
+          {slash && !query && <SlashHint what="search people and bots" />}
         </label>
         <button type="button" class="net-tbtn" aria-haspopup="menu" aria-expanded={!!menu} aria-pressed={!!team}
           onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu(menu ? null : { x: r.left, y: r.bottom + 4 }); }}>
