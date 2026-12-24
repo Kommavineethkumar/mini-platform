@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // What a screen reader is given on Mini's own pages: names, descriptions, headings, and what is said when a list changes.
+import { workspaceEdit } from "../../state/workspaceEdit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
@@ -110,9 +111,19 @@ it("Map's workspace button says what is in the workspace, and the panel has the 
   vi.spyOn(api, "layout").mockImplementation(async (id) => ({ panes: id === "w" ? [{ appId: "dev.t.notes", viewId: "main" }, { appId: "dev.t.notes", viewId: "tags" }] : [] }) as never);
   show(h(MapPage, props()));
   await flush();
-  expect([...root.querySelectorAll('[role="button"]')].map((b) => b.getAttribute("aria-label"))).toEqual(["Show Personal, open now. 2 views: Notes; Notes, Tags", "Open Side work. Empty workspace"]);
+  expect([...root.querySelectorAll(".map-frame")].map((b) => b.getAttribute("aria-label"))).toEqual(["Show Personal, open now. 2 views: Notes; Notes, Tags", "Open Side work. Empty workspace"]);
   expect(headings()).toContain("h2 Personal");
-  expect(headings()).toContain("h3 Layout");
+  expect(headings()).toContain("h3 Views");
+  expect([...root.querySelectorAll(".map-views .name")].map((n) => n.textContent)).toEqual(["Notes", "Notes · Tags"]);
+  expect(root.querySelector(".map-new")?.textContent).toBe("New workspace");
+  // Any personal workspace can be renamed or removed from its card, open or not.
+  must(root.querySelector<HTMLElement>('[aria-label="More for Side work"]')).click();
+  await flush();
+  const row = must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Rename…"));
+  expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent)).toEqual(["Rename…", "Remove…"]);
+  row.click();
+  expect(workspaceEdit.value).toEqual({ id: "x", kind: "rename" });
+  workspaceEdit.value = null;
 });
 
 it("Widget gallery gives each card a heading, says a preview is a sample, and says how many match", async () => {

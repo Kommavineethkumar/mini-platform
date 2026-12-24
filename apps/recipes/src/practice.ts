@@ -15,7 +15,10 @@
 // change something (Focus ends a block that ran out, Team Board makes the first board, Check-in moves its schedules).
 //
 // Pure: the host's list and the calls are handed in.
-import { type OnFail, type Recipe, type RecipeStep, type SideEffect, BOT_TRIGGER, allowed, composePrompt, dateVars, gateReason, mayRun, needsFailed, noResult, render, renderDeep, stepName } from "./core";
+import { type OnFail, type Recipe, type RecipeStep, type SideEffect, BOT_TRIGGER, allowed, composePrompt, fillInput, fillText, gateReason, mayRun, needsFailed, noResult, render, slimOutput, stepName, templateVars } from "./core";
+import { type EachOutput, nameOfItem, namesOfItems } from "./runEach";
+import { EACH_ASKS, MAX_EACH, eachAsks, eachThing, needOf, needsRun, whenWords } from "./stepEach";
+import { gateStep } from "./stepGate";
 import { type Part, Mixed, maskSecrets, secretKey } from "./readable";
 
 /**
@@ -94,14 +97,15 @@ const READS: ReadonlySet<string> = new Set([
   "browser.bookmarks.list.v1", "browser.history.search.v1", "browser.tabs.export.v1", "browser.tabs.list.v1",
   "capital.analytics.weekly.v1", "capital.backlog.list.v1", "capital.hour.list.v1", "capital.task.list.v1",
   "editor.files.recent.v1", "editor.read.v1",
-  "files.bookmark.list.v1", "files.checkpoint.diff.v1", "files.checkpoint.list.v1", "files.list.v1", "files.read.v1", "files.search.v1", "files.trash.list.v1",
+  "files.bookmark.list.v1", "files.checkpoint.diff.v1", "files.checkpoint.list.v1", "files.large.v1", "files.list.v1", "files.read.v1", "files.search.v1", "files.tidy.plan.v1", "files.trash.list.v1",
   "focus.presets.list.v1", "focus.widget.active.v1",
   "moldable.page.read.v1", "moldable.pages.list.v1", "moldable.search.v1",
-  "notes.about.v1", "notes.export.v1", "notes.get.v1", "notes.list.v1", "notes.revisions.list.v1", "notes.search.v1", "notes.trash.list.v1",
+  "notes.about.v1", "notes.backup.v1", "notes.export.v1", "notes.get.v1", "notes.list.v1", "notes.revisions.list.v1", "notes.search.v1", "notes.todos.open.v1", "notes.todos.ticked.v1", "notes.trash.list.v1",
   "platform.activity.recent.v1", "platform.git.diff.v1", "platform.git.log.v1", "platform.git.status.v1", "platform.guide.v1", "platform.reminder.list.v1", "platform.store.get.v1", "platform.store.list.v1",
-  "recipes.activity.v1", "recipes.kept.list.v1", "recipes.list.v1",
+  "recipes.activity.v1", "recipes.kept.list.v1", "recipes.list.v1", "recipes.text.list.v1",
   "schedule.events.list.v1",
-  "sysmon.report.v1", "sysmon.snapshot.v1",
+  "sysmon.check.v1", "sysmon.report.v1", "sysmon.snapshot.v1",
+  "teamboard.report.v1",
   "terminal.sessions.v1",
 ]);
 /** What a practice adds to a reading step's input so that it leaves no trace: Files puts a file it reads in Recent unless told not to. */
@@ -170,6 +174,9 @@ function unknownStep(path: string, unknown: ReadonlySet<number>): number | undef
   return /^\d+$/.test(at) && unknown.has(Number(at)) ? Number(at) : undefined;
 }
 
+/** Among the values, the step (0-based) a list that is not known yet comes from. No template can name it. */
+const ITEM_FROM = "item from";
+
 /** A template filled in as far as it can be: known text, and which step each missing piece comes from. */
 export function renderParts(template: string, vars: Record<string, unknown>, unknown: ReadonlySet<number>): Part[] {
   const out: Part[] = [];
@@ -183,7 +190,8 @@ export function renderParts(template: string, vars: Record<string, unknown>, unk
   for (const m of template.matchAll(TEMPLATE)) {
     add(template.slice(at, m.index));
     at = (m.index ?? 0) + m[0].length;
-    const from = unknownStep(m[1] ?? "", unknown);
+    // A thing from a list that is not known yet comes from the step that finds the list.
+    const from = /^item(?:Number)?(?:\.|$)/.test(m[1] ?? "") && typeof vars[ITEM_FROM] === "number" ? vars[ITEM_FROM] : unknownStep(m[1] ?? "", unknown);
     if (from === undefined) add(render(m[0], vars));
     else out.push({ from: from + 1 });
   }
@@ -191,19 +199,19 @@ export function renderParts(template: string, vars: Record<string, unknown>, unk
   return out;
 }
 
-/** A step's input filled in, with `Mixed` where a string needs a step that did not run; `needs` is the first such step. */
-export function renderInput(v: unknown, vars: Record<string, unknown>, unknown: ReadonlySet<number>): { value: unknown; needs?: number } {
+/** A step's input filled in as a run fills it, with `Mixed` where a string needs a step that did not run; `needs` is the first such step. */
+export function renderInput(v: unknown, vars: Record<string, unknown>, unknown: ReadonlySet<number>, action = ""): { value: unknown; needs?: number } {
   let needs: number | undefined;
-  const walk = (x: unknown): unknown => {
+  const walk = (x: unknown, key = ""): unknown => {
     if (typeof x === "string") {
       const parts = renderParts(x, vars, unknown);
       const from = parts.find((p): p is { from: number } => "from" in p);
-      if (!from) return render(x, vars);
+      if (!from) return fillText(x, vars, action, key);
       needs ??= from.from;
       return new Mixed(parts);
     }
-    if (Array.isArray(x)) return x.map(walk);
-    if (typeof x === "object" && x !== null) return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)]));
+    if (Array.isArray(x)) return x.map((y) => walk(y));
+    if (typeof x === "object" && x !== null) return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y, k)]));
     return x;
   };
   const value = walk(v);
@@ -250,8 +258,9 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
   const actions = listedOf(listed === aborted ? [] : listed);
 
   const results: { output?: unknown; error?: string }[] = [];
-  const vars: Record<string, unknown> = { ...values, inputs: values, ...dateVars(d.now, d.tz), steps: results };
+  const vars: Record<string, unknown> = { ...templateVars(values, d.now, d.tz), steps: results };
   const unknown = new Set<number>();
+  const quiet = new Set<number>(); // nothing to do (stepGate.ts)
   const passed = new Set<number>(); // passed over after they failed, or needing one that was
   const lostNotes: string[] = [];
   const notes: string[] = [];
@@ -278,28 +287,57 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
     if (!known) { ends = true; put(i, { fate: "missing", why: "No installed app provides it, so a real run would stop here." }); continue; }
     const { side } = known;
     if (!mayRun(recipe.mode, side === "unknown" ? undefined : side)) { skip(gateReason(side === "unknown" ? undefined : side)); continue; }
-    const lost = passed.size ? renderInput(step.input ?? {}, vars, passed).needs : undefined;
+    const gate = gateStep(step, vars, { quiet, passed, unknown, unrun: new Set(steps.flatMap((s, k) => (s.fate === "skipped" && !quiet.has(k) && !passed.has(k) && results[k]?.error ? [k] : []))) }, recipe.inputs);
+    if (gate.does === "skip") { skip(needsRun(gate.needs)); continue; }
+    if (gate.does === "nothing") {
+      if (gate.empty) results.push({ output: { count: 0, done: 0, items: [] } satisfies EachOutput });
+      else { quiet.add(i); results.push({ error: "skipped" }); }
+      put(i, { fate: "skipped", why: `There is nothing for it to do now: ${gate.why}.` });
+      continue;
+    }
+    if (eachAsks(step, side)) { skip(EACH_ASKS); continue; }
+    const lost = needOf([step.each, step.when?.value, step.input], passed);
     if (lost !== undefined) { passed.add(i); skip(needsFailed(lost)); lostNotes.push(noResult(step.label ?? step.action, false)); continue; }
-    const { value, needs } = renderInput(step.input ?? {}, vars, unknown);
+    // For a step that goes through a list: how many times it would run and for what, and its input for the first of them.
+    const list = Array.isArray(gate.list) ? gate.list : undefined;
+    if (step.each && !list && gate.waits === undefined) { ends = true; put(i, { fate: "failed", why: "There is no list to go through, so a real run would stop here." }); continue; }
+    const first = list ? { ...vars, item: list[0], itemNumber: 1 } : step.each ? { ...vars, [ITEM_FROM]: (needOf(step.each, unknown) ?? 1) - 1 } : vars;
+    const { value, needs: inputNeeds } = renderInput(step.input ?? {}, first, unknown, step.action);
+    const needs = inputNeeds ?? gate.waits;
+    const extra = [
+      ...(gate.found ? [`It runs because ${gate.found}.`] : gate.waits !== undefined && step.when ? [`It runs ${whenWords(step.when, recipe.inputs)}.`] : []),
+      ...(list ? [`It would do this for ${list.length === 1 ? "1 thing" : `${Math.min(list.length, MAX_EACH)} things`}: ${namesOfItems(list.slice(0, 3).map((x, k) => nameOfItem(x, k + 1)), Math.min(list.length, MAX_EACH))}.${list.length > MAX_EACH ? ` ${list.length - MAX_EACH} more would be left out, as a step does at most ${MAX_EACH} in a run.` : ""}${list.length > 1 ? " Shown for the first." : ""}`]
+        : step.each ? [`It would do this once for each ${eachThing(step.each)}.`] : []),
+    ];
+    const leaveHere: typeof leave = (fate, why, input, mayChange) => leave(fate, [why, ...extra].join(" "), input, mayChange);
     const right = practiceRight(step.action, known);
-    if (step.ask) { leave("asks", "It asks you first each time, so it waits for a real run.", value, right !== "read" && right !== "screen"); continue; }
-    if (right === "held") { leave("held", heldWhy(step.action, side), value); continue; }
-    if (right === "screen") { leave("screen", "It only moves what is on screen, so it was left alone.", value); continue; }
-    if (right === "unchecked") { leave("waits", "Its app says it only reads. Mini hasn't checked that, so it waits for a real run.", value, true); continue; }
-    if (needs !== undefined) { leave("waits", `It only reads, but it needs what step ${needs} gives, so it waits for a real run.`, value); continue; }
+    if (step.ask) { leaveHere("asks", "It asks you first each time, so it waits for a real run.", value, right !== "read" && right !== "screen"); continue; }
+    if (right === "held") { leaveHere("held", heldWhy(step.action, side), value); continue; }
+    if (right === "screen") { leaveHere("screen", "It only moves what is on screen, so it was left alone.", value); continue; }
+    if (right === "unchecked") { leaveHere("waits", "Its app says it only reads. Mini hasn't checked that, so it waits for a real run.", value, true); continue; }
+    if (needs !== undefined) { leaveHere("waits", `It only reads, but it needs what step ${needs} gives, so it waits for a real run.`, value); continue; }
     const after = changed.get(placeOf(step.action));
-    if (after !== undefined) { leave("waits", `It only reads, but step ${after} may change what it finds, so it waits for a real run.`, value); continue; }
+    if (after !== undefined) { leaveHere("waits", `It only reads, but step ${after} may change what it finds, so it waits for a real run.`, value); continue; }
 
-    const input = renderDeep(step.input ?? {}, vars);
-    const shown = without(input, secrets);
-    put(i, { fate: "reading", why: "Reading now.", input: shown });
+    const ask = (at: Record<string, unknown>) => orStop(d.call(step.action, { ...(fillInput(step.action, step.input ?? {}, at) as Record<string, unknown>), ...QUIET[step.action] }, d.signal), d.signal);
+    /** Read for each thing in the list, as a run does, into one answer. */
+    const askEach = async (all: readonly unknown[]) => {
+      const items: unknown[] = [];
+      for (const [k, item] of all.slice(0, MAX_EACH).entries()) {
+        const out = await ask({ ...vars, item, itemNumber: k + 1 });
+        if (out === aborted) return aborted;
+        items.push(slimOutput(out, 600) ?? null);
+      }
+      return { count: all.length, done: items.length, items } satisfies EachOutput;
+    };
+    put(i, { fate: "reading", why: "Reading now.", input: without(value, secrets) });
     try {
-      const output = await orStop(d.call(step.action, { ...(input as Record<string, unknown>), ...QUIET[step.action] }, d.signal), d.signal);
+      const output = await (list ? askEach(list) : ask(vars));
       if (output === aborted) { put(i, { fate: "stopped", why: "You stopped the practice while it was reading." }); continue; }
       results.push({ output });
       const said = typeof output === "string" ? output : JSON.stringify(output);
       notes.push(`- ${step.label ?? step.action}: ${said}`.slice(0, 4000));
-      put(i, { fate: "read", why: changedFirst === undefined ? "It was read. Reading changes nothing." : `It was read as things are now, before step ${changedFirst} has run.`, output: without(output, secrets), ...(changedFirst !== undefined ? { before: changedFirst } : {}) });
+      put(i, { fate: "read", why: [changedFirst === undefined ? "It was read. Reading changes nothing." : `It was read as things are now, before step ${changedFirst} has run.`, ...(list ? [`It read ${list.length === 1 ? "1 thing" : `${Math.min(list.length, MAX_EACH)} things`}, one by one.`] : []), ...(gate.found ? [`It ran because ${gate.found}.`] : [])].join(" "), output: without(output, secrets), ...(changedFirst !== undefined ? { before: changedFirst } : {}) });
     } catch (e) {
       if (d.signal.aborted) { put(i, { fate: "stopped", why: "You stopped the practice while it was reading." }); continue; }
       const said = maskSecrets(String(without(d.explain(e), secrets)));

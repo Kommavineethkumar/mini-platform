@@ -5,7 +5,7 @@ import { CollabConflictError, isCollabPermissionError, mini, type CollabRoom, ty
 import { Button, ErrorNote, Field, Icon, RollingNumber, useCollabRoom, useListMotion } from "@mini/kit";
 import {
   ANSWERS, ANSWER_LABEL, NOTE_MAX, REPLIES_ROOM, dayOfReply, hasOthers, noteOf, readReplies, replyId, staleReplies, turnoutOf, validReply,
-  type Answer, type Attending, type Reply, type Turnout,
+  type Answer, type Attending, type Reply, type Said, type Turnout,
 } from "./replies";
 import type { Occurrence, Person, ScheduleEvent, Stored } from "./model";
 
@@ -32,10 +32,12 @@ export interface Replies {
 
 /**
  * `room`: the shared schedule. `gone`: whether an event is no longer in it, or null while that cannot be told. `owns`: the
- * page is still in the workspace the room belongs to.
+ * page is still in the workspace the room belongs to. `carried`: what people said of an event's time before it was one
+ * (whichTime.ts), which counts until they answer the event itself.
  */
-export function useReplies({ room, stored, known, gone, owns }: {
+export function useReplies({ room, stored, known, gone, owns, carried }: {
   room: CollabRoom<ScheduleEvent, never> | null; stored: Stored[]; known: Person[]; gone: ((id: string) => boolean) | null; owns: () => boolean;
+  carried?: ReadonlyMap<string, readonly Said[]>;
 }): Replies {
   const [replies, setReplies] = useState<{ of: typeof room; room: RepliesRoom } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -83,14 +85,14 @@ export function useReplies({ room, stored, known, gone, owns }: {
       const key = `${o.eventId}@${o.day}@${o.start}`;
       let t = made.get(key);
       if (!t) {
-        t = turnoutOf({ event, day: o.day, start: o.start, said: said.get(o.eventId) ?? [], me: self, names });
+        t = turnoutOf({ event, day: o.day, start: o.start, said: [...(carried?.get(o.eventId) ?? []), ...(said.get(o.eventId) ?? [])], me: self, names });
         // Nobody is asked for what their role cannot give.
         if (rs.readOnly) t = { ...t, asks: false };
         made.set(key, t);
       }
       return t;
     };
-  }, [ready, rs.readOnly, said, events, known, self?.id, self?.name]);
+  }, [ready, rs.readOnly, said, carried, events, known, self?.id, self?.name]);
 
   const answer = async (o: Asked, choice: Answer, note: string) => {
     const event = events.get(o.eventId);

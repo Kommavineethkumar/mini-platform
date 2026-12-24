@@ -80,10 +80,13 @@ export function Inspector({ dock, setDock, services, rev, layout, onHide }: Prop
 
   return (
     <aside ref={ref} class="mo-dock" data-region="dock" data-layout={layout} aria-label="Inspector" onKeyDown={onKeyDown}>
-      <div class="mo-dock-head">
-        {layout === "full" && <Button size="sm" icon="left" onClick={onHide}>Back</Button>}
-        <Breadcrumb panes={panes} onGo={(id) => pane(id)?.focus()} />
-      </div>
+      {/* One pane says its own name; the row above is the way between several, and out of a full-width one. */}
+      {(panes.length > 1 || layout === "full") && (
+        <div class="mo-dock-head">
+          {layout === "full" && <Button size="sm" icon="left" onClick={onHide}>Back</Button>}
+          {panes.length > 1 && <Breadcrumb panes={panes} onGo={(id) => pane(id)?.focus()} />}
+        </div>
+      )}
       <div ref={row} class="mo-panes">
         {panes.map((p, i) => (
           <Pane key={p.id} pane={p} index={i} count={panes.length} services={services} rev={rev}

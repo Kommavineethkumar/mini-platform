@@ -55,7 +55,7 @@ beforeEach(() => {
   room = new FakeRoom(scope);
   H.collab = {
     scope: () => scope, onScope: (f: (s: unknown) => void) => { heard.add(f); return () => { heard.delete(f); }; },
-    room: async () => { opens++; if (failOpen) throw fail("network_error"); const r = opens === 1 ? room : new FakeRoom(scope); r.readOnly = !scope.capabilities.canWrite; rooms.push(r); return r; },
+    room: async (name: string) => { if (name !== "team-today") return new Promise(() => {}); /* notices have their own test */ opens++; if (failOpen) throw fail("network_error"); const r = opens === 1 ? room : new FakeRoom(scope); r.readOnly = !scope.capabilities.canWrite; rooms.push(r); return r; },
   };
 });
 afterEach(() => { vi.restoreAllMocks(); render(null, root); store?.dispose(); store = undefined; H.aud = {}; audience.value = {}; vi.useRealTimers(); });
