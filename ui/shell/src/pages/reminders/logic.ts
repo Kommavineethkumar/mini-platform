@@ -1,0 +1,63 @@
+// Reminders: Mini's own reminders and timers in one list. The rules, without the page: which group a row is in, what it says about
+// when, and what the words typed in the add field make.
+import type { ActionInfo } from "@mini/types";
+import { quickOf, quickRow, type QuickRow } from "../../frame/palette/quickAdd";
+import { parseQuickAdd, type DateOrder } from "../../state/quickAdd";
+import { NEAR_MS, REMINDER_SET } from "../../state/reminderTimersModel";
+
+export interface Reminder { id: string; text: string; /** One-time, or the host's words for how it repeats. */ repeat: string | null; at: number | null; /** How it repeats, as setting it again takes it. Absent on one set before Mini kept it: that one can only be taken off. */ every?: string; daily?: string }
+export type Group = "Now" | "Today" | "Tomorrow" | "Later" | "Repeating";
+
+export const EVERY = /^([1-9]\d{0,3})([mhd])$/;
+const DAILY = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** What setting it again takes, or null when Mini does not know how it was set. The time of a daily one is in the person's own zone. */
+export function setInput(r: Reminder): Record<string, unknown> | null {
+  if (!r.repeat) return r.at === null ? null : { id: r.id, text: r.text, at: new Date(r.at).toISOString() };
+  if (r.every) return { id: r.id, text: r.text, every: r.every };
+  return r.daily ? { id: r.id, text: r.text, daily: r.daily, tzOffsetMinutes: -new Date().getTimezoneOffset() } : null;
+}
+
+/** An answer of `platform.reminder.list.v1`, soonest first. */
+export function readReminders(out: unknown): Reminder[] {
+  const list = (out as { reminders?: unknown } | null | undefined)?.reminders;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((r: Record<string, unknown> | null) => (r && typeof r.id === "string" && r.id && typeof r.text === "string"
+    ? [{ id: r.id, text: r.text, repeat: r.when === "Once" ? null : typeof r.when === "string" && r.when ? r.when : "Repeats", at: typeof r.nextAt === "number" ? r.nextAt : null,
+      ...(typeof r.every === "string" && EVERY.test(r.every) ? { every: r.every } : {}), ...(typeof r.daily === "string" && DAILY.test(r.daily) ? { daily: r.daily } : {}) }] : []))
+    .sort((a, b) => (a.at ?? Number.POSITIVE_INFINITY) - (b.at ?? Number.POSITIVE_INFINITY) || a.text.localeCompare(b.text));
+}
+
+const dayStart = (t: number, days = 0): number => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days).getTime(); };
+export function groupOf(r: Reminder, now: number): Group {
+  if (r.repeat) return "Repeating";
+  if (r.at === null || r.at <= now) return "Now";
+  return r.at < dayStart(now, 1) ? "Today" : r.at < dayStart(now, 2) ? "Tomorrow" : "Later";
+}
+const ORDER: readonly Group[] = ["Now", "Today", "Tomorrow", "Later", "Repeating"];
+/** The groups that hold something, in the order of time. */
+export const grouped = (all: readonly Reminder[], now: number): { name: Group; rows: Reminder[] }[] =>
+  ORDER.map((name) => ({ name, rows: all.filter((r) => groupOf(r, now) === name) })).filter((g) => g.rows.length > 0);
+
+/** True while its last hour runs, so the row shows a clock that moves. */
+export const counting = (r: Reminder, now: number): boolean => !r.repeat && r.at !== null && r.at > now && r.at - now <= NEAR_MS;
+
+const SET: ActionInfo = { id: REMINDER_SET, appName: "Mini", title: "", input: { type: "object", properties: { at: {} } } } as unknown as ActionInfo;
+/**
+ * What the add field makes. Here everything is a reminder, so "call mum at 5pm" needs no "remind me to", and a line that says no time
+ * asks for one. Null with nothing typed or with words that only repeat the page's own ("remind me").
+ */
+export function readTyped(typed: string, now: number, order: DateOrder): QuickRow | null {
+  const line = typed.trim();
+  if (line.length < 2) return null;
+  const said = parseQuickAdd(line, { now, order });
+  const q = said?.kind === "reminder" ? said : parseQuickAdd(`remind me to ${line}`, { now, order });
+  return q?.kind === "reminder" ? quickOf(quickRow(q, (id) => (id === REMINDER_SET ? SET : undefined), now) ?? undefined) : null;
+}
+/** Under the field: what will be made, or what is missing. */
+export function previewOf(row: QuickRow): string {
+  const when = row.parts.find((p) => p.label === "Until" || p.label === "When")?.value ?? "", long = row.parts.find((p) => p.label === "How long")?.value;
+  const what = row.parts.find((p) => p.label === "What")?.value;
+  if (row.ask) return "Say when too, like “at 5pm”, “in 20 minutes” or “every day at 9”.";
+  return [what, long ? `${long}, until ${when.replace(/^Today, /, "")}` : when].filter(Boolean).join(" · ");
+}
+export const EXAMPLES = ["Call mum at 5pm", "Timer 10 min for tea", "Stretch every 2 hours", "Take vitamins every day at 9am"];

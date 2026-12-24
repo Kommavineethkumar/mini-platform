@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew.",
+  "description": "See which subscriptions and bills come out next, what they cost in a year, and when to cancel before they renew. In a team, also what the team pays for, who looks after it and what to keep.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -3044,6 +3044,7 @@
         "kind": "list",
         "title": "Bills",
         "subtitle": "$84.99 still to come in March",
+        "unit": "bills",
         "glance": {
           "text": "2 bills this week",
           "icon": "cal"
@@ -3052,7 +3053,25 @@
           {
             "title": "Electricity",
             "subtitle": "Was due yesterday · about $62",
-            "icon": "bell"
+            "icon": "bell",
+            "action": {
+              "id": "bills.paid.v1",
+              "label": "Mark as paid",
+              "icon": "check",
+              "input": {
+                "id": "electricity",
+                "date": "2026-03-23"
+              },
+              "done": "Marked as paid",
+              "undo": {
+                "id": "bills.paid.v1",
+                "input": {
+                  "id": "electricity",
+                  "date": "2026-03-23",
+                  "paid": false
+                }
+              }
+            }
           },
           {
             "title": "Music",

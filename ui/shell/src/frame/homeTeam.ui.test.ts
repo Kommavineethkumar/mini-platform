@@ -92,7 +92,7 @@ it("a morning after: who is at work, what was said, what was given, each opening
   expect(section()?.querySelector("h3")?.textContent).toBe("With your team");
   expect(said()).toEqual([
     ["Priya", "Roadmap in Notes"],
-    ["Launch plan", "2 new messages, the last from Priya · 5 min ago"],
+    ["Launch plan", "2 new comments, the last from Priya · 5 min ago"],
     ["Sara assigned you Task 1", "teamboard · 10 min ago"],
   ]);
   expect(rows()[0]?.querySelector(".home-state")?.textContent).toBe("Here now");

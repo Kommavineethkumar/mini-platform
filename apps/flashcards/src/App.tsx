@@ -12,7 +12,10 @@ import { useSettled } from "./motion";
 import { ReviewView } from "./ReviewView";
 import { SAMPLE, SAMPLE_NAME } from "./sample";
 import { readSent, type Sent } from "./sent";
-import { SharedDecks } from "./TeamView";
+import { RoundView } from "./RoundView";
+import { newTag } from "./teamRoom";
+import { questions } from "./round";
+import { LiveRounds, SharedDecks } from "./TeamView";
 import { Follow, useTeamDecks } from "./useTeamDecks";
 
 export interface Library { decks: DeckRow[]; latest: string | null; ready: number; next: string | null; changesAt: number }
@@ -25,6 +28,8 @@ type Page =
   /** `deck`: where the cards go; "" makes a new one. `from`: the deck to go back to. `turn`: goes up with every text another app hands over. */
   | { at: "add"; deck: string; how: "one" | "list"; from?: string; turn?: number }
   /** `deck`: only this one. `sitting` tells one review from the next. */
+  /** A live round of the shared deck `id`. */
+  | { at: "round"; id: string; name: string; from?: string }
   | { at: "review"; deck?: string; from?: string; sitting: number };
 
 let ids = 0;
@@ -111,7 +116,7 @@ export function App() {
   }, [changesAt, refresh]);
 
   useEffect(() => {
-    if (page.at === "review" || !library) return;
+    if (page.at === "review" || page.at === "round" || !library) return;
     mini.ui.setTitle("Flashcards", library.ready ? `${counted(library.ready, "card")} to review` : library.decks.length ? "Nothing to review" : "No decks yet");
   }, [page.at, library]);
 
@@ -131,10 +136,23 @@ export function App() {
     if (team.others.some((d) => d.id === wanted)) setToRow(wanted); else tell(`That deck is not shared with ${team.place} any more.`);
   }, [wanted, team?.key, team?.ready]);
   // Only a shared deck has a page others may hear of, by the name they already see.
+  // A round is in one workspace: in another there is nothing of it to show.
+  useEffect(() => { if (page.at === "round") toDecks(); }, [team?.key]);
   const open = page.at === "deck" ? library?.decks.find((d) => d.id === page.id) : undefined;
   const seen = team && open?.team?.place === team.key ? open.team.id : undefined;
   useEffect(() => { mini.shared?.show(seen && open ? { key: seen, title: open.name } : null); }, [seen, seen && open?.name]);
+  const toRound = (id: string, name: string, from?: string) => go({ at: "round", id, name, from });
+  /** A round takes its cards from the person's own copy, which is the workspace's while they are there. */
+  const startRound = async (d: DeckRow) => {
+    if (!team || !d.team) return;
+    const { cards } = await call("flashcards.deck.get.v1", { deck: d.id });
+    const asked = questions(cards, newTag());
+    if (!asked.length) { tell("A live round needs at least four cards with different answers."); return; }
+    await team.startRound(d, asked);
+    toRound(d.team.id, d.name, d.id);
+  };
   const forAll = (d: DeckRow) => (d.team && (d.team.place !== team?.key || team.mayWrite) ? `Shared with ${d.team.where}: everyone there who has this deck gets what you add.` : "");
+  const live = team && <LiveRounds team={team} onJoin={(r) => toRound(r.id, r.name)} />;
   const shared = team && <SharedDecks team={team} focus={toRow} onFocused={() => setToRow("")} onAdd={async (d) => {
     const { id, name } = await team.add(d);
     await refresh();
@@ -144,7 +162,7 @@ export function App() {
 
   // Another screen settles in, and so does the list once the first deck is in it. A sitting settles its cards itself.
   const screen = useRef<HTMLDivElement>(null);
-  useSettled(screen, page.at === "deck" ? page.id : page.at === "review" ? page.sitting : page.at === "decks" && library && !library.decks.length ? "first" : page.at);
+  useSettled(screen, page.at === "deck" ? page.id : page.at === "review" ? page.sitting : page.at === "round" ? `round ${page.id}` : page.at === "decks" && library && !library.decks.length ? "first" : page.at);
 
   async function addSample() {
     try {
@@ -177,11 +195,15 @@ export function App() {
       {page.at === "decks" && (
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
-          onSample={addSample} tell={tell} limit={limit} onLimit={() => setAskingLimit(true)}>{shared}</DecksView>
+          onSample={addSample} tell={tell} limit={limit} onLimit={() => setAskingLimit(true)} live={live}>{shared}</DecksView>
       )}
       {page.at === "deck" && (
         <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
-          onReview={() => review(page.id, page.id)} onAdd={(how) => add(page.id, how, page.id)} />
+          onReview={() => review(page.id, page.id)} onRound={startRound} onJoin={(r) => toRound(r.id, r.name, page.id)} onAdd={(how) => add(page.id, how, page.id)} />
+      )}
+      {page.at === "round" && team && (
+        <RoundView key={`${team.key} ${page.id}`} id={page.id} name={page.name} team={team} again={((d) => (d && team.mayWrite ? () => startRound(d) : undefined))(team.deckOf(page.id))}
+          onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} />
       )}
       {page.at === "add" && (
         <AddView key={page.turn} deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} forAll={forAll} refresh={refresh}

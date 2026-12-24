@@ -187,13 +187,14 @@ async function openInShell(page, url, app, name, view) {
   }
 }
 
-export async function setup({ packageDir } = {}) {
+/** `chrome`: more switches for the browser, such as a microphone that plays a file. */
+export async function setup({ packageDir, chrome = [] } = {}) {
   const binary = argBinary();
   const host = binary ? await startRealHost(binary, packageDir) : await startDevHost({ port: 0 });
   host.workspaceId ??= "local:dev";
   // The borrowed shell page (real host, or `settings`) is fulfilled by a route, which newer Chrome treats as a public page: let it reach 127.0.0.1.
   const dsf = Number(process.env.MINI_DSF ?? 1);
-  const launch = () => chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...(dsf > 1 ? [`--force-device-scale-factor=${dsf}`] : []), "--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] });
+  const launch = () => chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", ...chrome, ...(dsf > 1 ? [`--force-device-scale-factor=${dsf}`] : []), "--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] });
   let browser;
   try {
     browser = await launch();
