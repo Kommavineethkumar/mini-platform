@@ -90,7 +90,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.54.1",
+    "version": "1.55.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -364,7 +364,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.54.0",
+    "version": "1.55.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -567,7 +567,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.60.0",
+    "version": "0.61.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -604,7 +604,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.7.0",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
