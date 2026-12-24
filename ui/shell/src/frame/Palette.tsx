@@ -130,6 +130,9 @@ import { Peek, scrollPeek, usePeekMemory } from "./palette/Peek";
 import { SEND_TO_KEY, sendToAction } from "./palette/sendTo";
 import { placeQuickAdd, quickAddItems, quickForm, quickFromForm, quickOf, quickRow, quickVerb } from "./palette/quickAdd";
 import { QuickAddDetail } from "./palette/QuickAddDetail";
+import { placeSettings, settingOf } from "./palette/settingWords";
+import { SettingDetail } from "./palette/SettingDetail";
+import { settingMenu, uncovered, useSettingRows } from "./palette/settingUse";
 import { clipName, plainWords, readsAsCode, shortAddress, sizeWords } from "./palette/plainWords";
 import "./palette.css";
 import "./palette/bar.css";
@@ -257,7 +260,7 @@ const carriedKey = (c: { name: string; shortcut?: string }): string | undefined 
  * bindings have none.
  */
 export function rowKeyHint(it: PaletteItem, hints: ReadonlyMap<string, string>): string | null {
-  const data = it.kind === "view" && it.id.startsWith("command:") ? (it.data as { command?: string; key?: string } | undefined) : undefined;
+  const data = (it.kind === "view" || it.kind === "setting") && it.id.startsWith("command:") ? (it.data as { command?: string; key?: string } | undefined) : undefined;
   const app = it.kind === "app" ? (it.data as { appId?: string } | undefined)?.appId : undefined;
   const chord = (data?.command ? hints.get(data.command) ?? data.key : app ? hints.get(`open:${app}`) : undefined) ?? hints.get(`row:${it.id}`);
   return chord ? formatChord(chord, shortcutOs) : null;
@@ -807,18 +810,21 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const peersNow = labKin.value ? peerWindows.value : null;
   // First week: built again once the bar has worked out which step to suggest.
   const weekStep = theWeekStep.value;
-  const every = useMemo(() => buildItems(actions), [custom.commands, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
+  const built = useMemo(() => buildItems(actions), [custom.commands, actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone, keptAtOpen, thereAtOpen, peersNow, weekStep]);
+  // Settings that change right here, each with its present value (palette/settingRows.ts).
+  const settingRows = useSettingRows({ query: q, standalone, locked, seq: session.seq });
+  const every = useMemo(() => [...uncovered(built, settingRows.items, [...custom.pins, ...Object.keys(custom.aliases), ...palettePins.value, paletteRow.value]), ...settingRows.items], [built, settingRows.items, custom, palettePins.value, paletteRow.value]);
   const all = useMemo(() => shownRows(every, custom), [every, custom]);
   const usage = useMemo(() => withScreenUse(usageCounts(usageInfo.value), all), [usageInfo.value, all]);
   const leftOut = phone ? leftOutLine(phoneLeftOut()) : "";
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
-  const systemItems = useMemo(() => (isDesktop() || standalone ? buildSystemItems(!locked) : []), [standalone, locked]);
+  const systemItems = useMemo(() => (isDesktop() || standalone ? uncovered(buildSystemItems(!locked), settingRows.items) : []), [standalone, locked, settingRows.items]);
   const agent = locked ? null : agentApp.value;
   const calc = useMemo(() => (scope === "all" && !only ? calculate(q) : null), [q, scope, only]);
   const linkHits = useMemo(() => (scope === "all" && !locked ? matchQuicklinks(links, q) : []), [links, q, scope, locked]);
 
   // A sentence that asks to make something ("lunch with Sam tomorrow 1pm"), read on this device; rows of their own (palette/quickAdd.ts).
-  const quick = useMemo(() => (scope === "all" && !only && !locked && !scopedOn && !reelFocus && !calc && !pasted ? quickAddItems(q, actions, Date.now()) : []), [q, scope, only, locked, scopedOn, reelFocus, calc, pasted, actions]);
+  const quick = useMemo(() => (scope === "all" && !only && !locked && !scopedOn && !reelFocus && !calc && !pasted && !settingRows.typed ? quickAddItems(q, actions, Date.now()) : []), [q, scope, only, locked, scopedOn, reelFocus, calc, pasted, actions, settingRows.typed]);
 
   // Recent answers from the pane (lab on): read only while the lab is on, so a palette with it off renders as before.
   const answerList = barOn && labBarAnswers.value ? barAnswers.value : NO_ANSWERS;
@@ -1057,10 +1063,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const alias = useMemo(() => (scope === "all" && !locked && !scopedOn && !only ? aliasMatch(all, custom.aliases, q) : null), [all, custom, q, scope, locked, scopedOn, only]);
   const askedFor = standalone || locked || only ? null : paletteRow.value;
   const groups = useMemo((): PaletteGroup[] => {
-    if (alias) return placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, "Alias"), quick, q, 1);
+    const set = { keep: alias ? 1 : 0, all: scope === "all" };
+    if (alias) return placeSettings(placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, "Alias"), quick, q, 1), q, set);
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
-    return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeQuickAdd(listed, quick, q);
-  }, [listed, alias, askedFor, every, q, quick]);
+    return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeSettings(placeQuickAdd(listed, quick, q), q, set);
+  }, [listed, alias, askedFor, every, q, quick, scope]);
   useEffect(() => { if (askedFor) follow.current = askedFor; }, [askedFor]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
@@ -1539,13 +1546,18 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     trigger: (id, h, said) => void runHit(id, (a) => (id === BOT_TRIGGER ? botTriggerInput(a, h.ref ?? "") : { id: h.ref }), said),
     copied: (text) => { if (!standalone) toast(text, { icon: "copy" }); },
   });
+  // A setting changed right here (palette/settingRows.ts): the launcher stays open and the row shows the new value.
+  const settings = settingMenu({
+    menu: (m) => { if (!locked) setRowActions(m); }, say: setSaid, refocus: () => input.current?.focus(), live: () => mounted.current,
+    open: (d) => run({ id: `page:${d.route}`, kind: "setting", title: d.entry.title, data: { route: d.route, row: d.row } }),
+  });
   /** "Send to…" (palette/sendTo.ts): gives what the row holds to another app through the chooser, once the launcher has closed. */
   const sendTo = (it: PaletteItem | undefined) => sendToAction(it, { off: locked || standalone, typed: q, selection: seedSel, actions, close });
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {
     const out: RowAction[] = [{ id: "main", title: hits.openTitle(it) ?? mainLabel(), icon: it.icon ?? "zap", run: () => run(it, { fromList: true }) }];
     const found = locked ? [] : hits.rows(it);
-    out.push(...found.filter((a) => !a.danger));
+    out.push(...found.filter((a) => !a.danger), ...(locked ? [] : settings.actions(it)));
     const app = it.kind === "app" && !standalone ? appById.value.get((it.data as { appId: string }).appId) : undefined;
     if (app) out.push({ id: "sidebar", title: isPinned(app.id) ? "Unpin from the sidebar" : "Pin to the sidebar", icon: "pin", run: () => togglePin(app) });
     const again = pickUpOf(it);
@@ -1661,6 +1673,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       else openLink(url);
       return;
     }
+    if (!locked && settings.press(item)) return;
     const command = launchOf(item);
     if (command) { if (!locked) commands.launch(command, alias?.item === item ? alias.rest : ""); return; }
     switch (item.kind) {
@@ -1922,6 +1935,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // A found thing's own keys (⌘⇧C copies, ⌘⇧D is done), as its Actions menu shows them.
     const own = locked ? undefined : hits.byKey(cur, e);
     if (own) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) own.run(); return; }
+    if (!locked && settings.key(cur, e)) { e.preventDefault(); e.stopPropagation(); return; }
     // Reel: ⌥↑ / ⌥↓ roll where to look.
     if (reelOn && e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); roll(e.key === "ArrowUp" ? -1 : 1); return; }
     // ⌘1 to ⌘9 (lab on) pick a row; kept from the window's ⌘1 to ⌘3, which set the number of panes.
@@ -1969,7 +1983,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
 
   const quickCur = quickOf(cur);
-  const footVerb = quickCur ? quickVerb(quickCur) :
+  const settingCur = settingOf(cur);
+  const footVerb = quickCur ? quickVerb(quickCur) : settingCur ? settings.verb(cur) ?? "open" :
     (cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")) && whereTextGoes() ? "put it in"
     : answerOfItem(cur) || cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
       ? "copy"
@@ -2177,6 +2192,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         );
       })()}
       {quickCur && <QuickAddDetail row={quickCur} verb={mainLabel()} asking={ask?.itemId === cur.id} onRun={() => run(cur)} onChange={() => changeQuick(cur)} />}
+      {settingCur && <SettingDetail data={settingCur} verb={mainLabel()} onRun={() => run(cur)} onOpen={() => settings.open(cur)} />}
       {cur.kind === "verb" && !quickCur && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : "Runs as you, with the text you typed."}</div>}
       {(() => {
         const ans = barOn ? answerOfItem(cur) : null;

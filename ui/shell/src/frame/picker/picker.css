@@ -65,6 +65,7 @@
 .lp-actions-list { overflow-y: auto; padding: var(--sp-1); }
 .lp-act { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: max(32px, var(--hit)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; }
 .lp-act .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-act-on { flex: none; display: inline-flex; width: 14px; }
 .lp-act[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .lp-act.danger { color: var(--danger-ink); }
 .lp-act.apart { margin-top: var(--sp-2); }

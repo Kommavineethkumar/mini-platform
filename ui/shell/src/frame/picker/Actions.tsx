@@ -1,16 +1,16 @@
 // The Actions menu of the launcher (⌘K while it is open, or the button in its foot): everything that can be done with the
 // selected row, with a field to find one. The first is what Return does on the row itself.
-import { useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon, Kbd, formatShortcut } from "@mini/kit";
 import { scoreItem } from "../../state/rank";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
 
-export interface RowAction { id: string; title: string; icon?: string; key?: string; danger?: boolean; section?: string; run: () => void }
+export interface RowAction { id: string; title: string; icon?: string; key?: string; danger?: boolean; section?: string; /** One of a list of values: whether it is the one in use now. */ on?: boolean; run: () => void }
 
 /** `find`: the menu is one step of an action (which column to move a task to), so its field and its name say that instead. */
 export function ActionsMenu({ title, find, actions, onClose }: { title: string; find?: string; actions: readonly RowAction[]; onClose: () => void }) {
   const [q, setQ] = useState("");
-  const [sel, setSel] = useState(0);
+  const [sel, setSel] = useState(() => Math.max(0, actions.findIndex((a) => a.on)));
   const list = useRef<HTMLDivElement>(null);
   useLayer(onClose);
   const found = useMemo(() => {
@@ -19,7 +19,9 @@ export function ActionsMenu({ title, find, actions, onClose }: { title: string; 
   }, [actions, q]);
   const cur = found[Math.min(sel, found.length - 1)];
   const pick = (a: RowAction | undefined) => { if (!a) return; onClose(); a.run(); };
-  const go = (i: number) => { setSel(i); list.current?.querySelectorAll('[role="option"]')[i]?.scrollIntoView?.({ block: "nearest" }); };
+  const show = (i: number) => list.current?.querySelectorAll('[role="option"]')[i]?.scrollIntoView?.({ block: "nearest" });
+  const go = (i: number) => { setSel(i); show(i); };
+  useLayoutEffect(() => { if (sel) show(sel); }, []);
   const onKey = (e: KeyboardEvent) => {
     if (composing(e)) return;
     if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); onClose(); return; }
@@ -44,8 +46,8 @@ export function ActionsMenu({ title, find, actions, onClose }: { title: string; 
             <button type="button" key={a.id} id={`lp-act-${a.id}`} role="option" aria-selected={a === cur} tabIndex={-1}
               class={`lp-act${a.danger ? " danger" : ""}${!q && i > 0 && a.section !== found[i - 1]!.section ? " apart" : ""}`}
               onMouseMove={() => { if (i !== sel) setSel(i); }} onClick={() => pick(a)}>
-              <Icon name={a.icon ?? "zap"} size={14} /><span class="t">{a.title}</span>
-              {i === 0 && !q && !a.key ? <Kbd>↵</Kbd> : a.key && <Kbd>{formatShortcut(a.key)}</Kbd>}
+              {a.on === undefined ? <Icon name={a.icon ?? "zap"} size={14} /> : <span class="lp-act-on" aria-hidden="true">{a.on && <Icon name="check" size={14} />}</span>}<span class="t">{a.title}{a.on && <span class="sr-only">, in use now</span>}</span>
+              {i === 0 && !q && !a.key && a.on === undefined ? <Kbd>↵</Kbd> : a.key && <Kbd>{formatShortcut(a.key)}</Kbd>}
             </button>
           ))}
           {!found.length && <div class="lp-actions-none">{find ? "Nothing matches." : "No action matches."}</div>}
