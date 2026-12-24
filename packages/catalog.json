@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.81.0",
-    "sha256": "c2ac1c7bb8d101eaa1922c1594608155cf9b9d9c1bf5754d3e8eff0aef3eca95",
-    "size": 2492159,
+    "version": "1.82.0",
+    "sha256": "32212e2b20fa722d47a087946c8e3b4262c1b238862c1849d3475d05651108f2",
+    "size": 2528681,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.81.0",
+      "version": "1.82.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -5832,7 +5832,7 @@
           "key": "hooks",
           "type": "string",
           "title": "Hooks",
-          "description": "For developers. The easy way is in the Agent: More, then Automatic checks, where ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.",
+          "description": "For developers. The easy way is in the Agent: More, then Your rules, where you write rules in plain words and the ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.",
           "default": ""
         },
         {

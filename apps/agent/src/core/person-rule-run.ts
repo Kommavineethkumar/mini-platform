@@ -2,9 +2,9 @@
 // (gate.ts), and noted when one was used. Helpers get their parent's (`AgentHooks.rules`), so one list holds for the whole job.
 import { HOOK_LOG_KEY, withEntry, type HookLogEntry, type HookOutcome } from "./hook-log";
 import { boundedHook } from "./hooks";
-import { deviceOffsetMinutes } from "./background-spend";
 import { judgeCall, outcomeOf, type RuledCall } from "./person-rule-check";
 import { countUse, loadRules, rulesNamed, type PersonRule, type RuleOutcome } from "./person-rules";
+import { DEVICE_TZ_KEY } from "./run-health-records";
 import { updateKv } from "./store";
 import type { AgentPlatform, Run } from "./types";
 
@@ -21,6 +21,11 @@ export interface RuleGuard {
   followed(answer: string, run: Run): Promise<void>;
 }
 
+async function windowOffset(p: Pick<AgentPlatform, "store">): Promise<number | undefined> {
+  const v = await p.store.get<unknown>(DEVICE_TZ_KEY).catch(() => undefined);
+  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+}
+
 export async function openRules(p: Pick<AgentPlatform, "store" | "personStore" | "now">, o: { tzOffsetMinutes?: number; /** A trial run leaves no trace. */ quiet?: boolean } = {}): Promise<RuleGuard | undefined> {
   const now = () => p.now?.() ?? Date.now();
   let rules: PersonRule[];
@@ -32,7 +37,7 @@ export async function openRules(p: Pick<AgentPlatform, "store" | "personStore" |
   if (!rules.length) return undefined;
   const known = rules.map((r) => r.id);
   // A run nobody watches does not say the person's clock: what their own window last said counts, not the clock of where it runs.
-  const tzOffsetMinutes = o.tzOffsetMinutes ?? (rules.some((r) => r.check?.when) ? await deviceOffsetMinutes(p.store).catch(() => undefined) : undefined);
+  const tzOffsetMinutes = o.tzOffsetMinutes ?? (rules.some((r) => r.check?.when) ? await windowOffset(p) : undefined);
   // One note at a time: two helpers stopped at once must both be counted.
   let writing: Promise<unknown> = Promise.resolve();
   const note = (rule: PersonRule, did: RuleOutcome, run: Run, action?: string) => {
