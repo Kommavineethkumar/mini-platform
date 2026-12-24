@@ -2012,9 +2012,18 @@ impl EventHub {
 
     /// `message.created`: numbered, published by the route after its transaction committed (messages are not audited).
     pub fn publish_message_created(&self, d: MessageDraft) {
+        self.publish_about_message("message.created", d);
+    }
+
+    /// `message.reacted`: a mark on a message changed. It says which message, not which mark or whose words.
+    pub fn publish_message_reacted(&self, d: MessageDraft) {
+        self.publish_about_message("message.reacted", d);
+    }
+
+    fn publish_about_message(&self, kind: &'static str, d: MessageDraft) {
         self.publish(Draft {
             org_id: d.org_id,
-            kind: "message.created",
+            kind,
             audience: Audience::Message(d.conversation_id.clone(), d.seq),
             at: now_ms(),
             actor_id: Some(d.actor_id),

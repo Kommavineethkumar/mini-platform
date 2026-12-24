@@ -280,6 +280,7 @@ describe("a shared chore", () => {
     await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
     await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
     await mount();
+    const region = root.querySelector('.ch-main [role="status"]');
     expect(row("bins1")).toContain("Your turn");
     await press("More"); await press("Say when you are away");
     expect(dialog()).toContain("Everyone in Flat 4 can see the day you return.");
@@ -287,6 +288,7 @@ describe("a shared chore", () => {
     expect(dialog()).toContain("The day you are back comes after the day you leave.");
     await type("Back on", "2027-01-02"); await press("Save");
     expect(text()).toContain("You are away until 2 Jan. Your turns go to the others.");
+    expect(root.querySelector('.ch-away > [role="status"]')).toBe(region); // it was there before the words, so they are spoken
     expect(row("bins1")).toContain("Asha's turn");
     await press("Take out the bins");
     expect(dialog()).toContain("Youaway, back on 2 Jan");
@@ -460,5 +462,14 @@ describe("when it cannot be changed or reached", () => {
     await press("Mark Take out the bins done");
     expect(text()).toContain("Mini cannot reach your team just now. Try again when you are back online.");
     expect(has("Mark Take out the bins done")).toBe(true);
+  });
+  it("says that it went offline in a region that was already there", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    const region = root.querySelector('.ch-main [role="status"]');
+    expect(region?.textContent).toBe("");
+    await act(async () => { team.setStatus("offline"); }); await settle();
+    expect(root.querySelector('.ch-notice > [role="status"]')).toBe(region);
+    expect(region?.textContent).toMatch(/^You are offline/);
   });
 });

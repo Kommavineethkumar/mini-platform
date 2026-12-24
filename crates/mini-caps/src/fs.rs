@@ -14,6 +14,40 @@ pub const MAX_WRITE: usize = 10 * 1024 * 1024;
 pub struct FsCap;
 
 mod watch;
+pub use watch::{folder_files, FolderFile, FolderWatch, Listing, MAX_FOLDER_ENTRIES};
+
+/// A folder an app may watch, as [`folder_to_watch`] resolved it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WatchedFolder {
+    /// The canonical path.
+    pub path: std::path::PathBuf,
+    /// Relative to the workspace's folder when inside it ("" is that folder itself), else absolute. `/` between names.
+    pub shown: String,
+    pub exists: bool,
+}
+
+/// The folder `raw` names, by the rules every `host.fs` call follows: `constraints` are the app's own `host.fs` grant, links
+/// and `..` are resolved by the operating system, and where it lands must be inside a granted folder. A bare name is inside
+/// the workspace's folder. A folder that is not there (yet) is allowed and says so.
+pub fn folder_to_watch(constraints: &Value, env: &dyn HostEnv, ctx: &Context, raw: &str) -> MiniResult<WatchedFolder> {
+    let roots = Roots::from_constraints(constraints, env, ctx, true)?.expect("default roots");
+    let workspace = env.workspace_folder(ctx).and_then(|w| w.canonicalize().ok());
+    let named = roots.user_path(raw, env, ctx)?;
+    let bare = crate::roots::expand(raw, env, ctx).is_some_and(|p| !p.is_absolute());
+    let named = match &workspace {
+        Some(w) if bare => w.join(raw),
+        _ => named,
+    };
+    let (path, exists) = roots.resolve(&named)?;
+    if exists && !path.is_dir() {
+        return Err(MiniError::invalid("that path is not a folder"));
+    }
+    let shown = match workspace.as_deref().and_then(|w| path.strip_prefix(w).ok()) {
+        Some(inside) => inside.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"),
+        None => start_folder(path.clone()).to_string_lossy().into_owned(),
+    };
+    Ok(WatchedFolder { path, shown, exists })
+}
 
 impl Capability for FsCap {
     fn id(&self) -> &'static str {

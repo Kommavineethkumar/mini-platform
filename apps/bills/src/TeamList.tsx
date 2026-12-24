@@ -2,7 +2,7 @@
 import { Button, Disclosure, EmptyPanel, Field, IconButton, ListRow, Skeleton, useKeepFocus, useListMotion } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { moveRows } from "./BillList";
-import { dateText, whenText } from "./days";
+import { dateText, spokenDates, whenText } from "./days";
 import { Figures } from "./motion";
 import { capital } from "./outlook";
 import { Price, sayPrice, sayYear } from "./Price";
@@ -69,17 +69,18 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
     const words = r.where === "over" ? [stateText(r, today), howOften(r.sub)] : [`renews ${whenText(r.next, today)}`, howOften(r.sub), rise(r), keeperText(r.sub, me), usersText(r.users)];
     return (
       <li key={r.key} data-id={r.key} data-flip-key={r.where === "over" ? `over ${r.key}` : r.key}>
-        <ListRow size="lg" wrap selected={r.key === openKey} title={r.sub.name} data-col="open" aria-label={[r.sub.name, spoken(r), ...words].filter(Boolean).join(", ")} onClick={() => onOpen(r.key)} sub={line(words)} actions={price(r)} />
+        <ListRow size="lg" wrap selected={r.key === openKey} title={r.sub.name} data-col="open" aria-label={spokenDates([r.sub.name, spoken(r), ...words].filter(Boolean).join(", "))} onClick={() => onOpen(r.key)} sub={line(words)} actions={price(r)} />
       </li>
     );
   };
   const asks = (r: Row) => {
     const mine = can && looksAfter(r.sub, me), { name } = r.sub;
+    const what = r.where === "cancel" ? (r.by < today ? `Cancel ${name}: the last day was ${dateText(r.by, today)}` : `Cancel ${name} ${byText(r.by, today)}`) : `Keep or cancel ${name} ${byText(r.by, today)}`;
+    const words = [`Renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${rise(r) && `, ${rise(r)}`}`, keeperText(r.sub, me), usersText(r.users)];
     return (
       <li key={r.key} class="bi-decide" data-id={r.key} data-flip-key={r.key}>
         <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={() => onOpen(r.key)}
-          title={r.where === "cancel" ? (r.by < today ? `Cancel ${name}: the last day was ${dateText(r.by, today)}` : `Cancel ${name} ${byText(r.by, today)}`) : `Keep or cancel ${name} ${byText(r.by, today)}`}
-          sub={line([`Renews ${dateText(r.renewal, today)} for ${sayPrice(r.sub.amount, r.sub.currency, r.sub.varies)}${rise(r) && `, ${rise(r)}`}`, keeperText(r.sub, me), usersText(r.users)])} />
+          title={what} aria-label={spokenDates(`${what}. ${words.filter(Boolean).join(", ")}`)} sub={line(words)} />
         {mine && <span class="bi-decide-acts" data-col="act">{r.where === "cancel" ? <Button size="sm" label={`${name} is cancelled`} onClick={() => onCancelled(r)}>It is cancelled</Button> : <>
           <Button size="sm" label={`Keep ${name}`} onClick={() => onKeep(r)}>Keep it</Button>
           <Button size="sm" label={`Plan to cancel ${name}`} onClick={() => onPlan(r)}>Plan to cancel</Button></>}</span>}
@@ -87,7 +88,9 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
     );
   };
   const group = (key: Row["where"], title: string, all: readonly Row[], row: (r: Row) => preact.JSX.Element, now?: boolean) => all.length > 0 && (
-    <section aria-labelledby={`bi-t-${key}`}><h2 id={`bi-t-${key}`} class="bi-group" data-flip-key={key} data-now={now ? "" : undefined}>{title}</h2><ul class="bi-card">{all.map(row)}</ul></section>
+    <section aria-labelledby={`bi-t-${key}`}><h2 id={`bi-t-${key}`} class="bi-group" data-flip-key={key} data-now={now ? "" : undefined}>{title}</h2>
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul class="bi-card" role="list">{all.map(row)}</ul></section>
   );
   return (
     <div class="bi-team">
@@ -99,7 +102,9 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
         {group("decide", "Decide soon", decide, asks, true)}
         {group("cancel", "To be cancelled", cancel, asks, true)}
         {group("running", "Running", running, plain)}
-        {looking ? group("over", "Cancelled", over, plain) : over.length > 0 && <Disclosure class="bi-over" title={`Cancelled (${over.length})`} sub={`${team} no longer pays ${sayYear(yearly(over.map((r) => ({ ...r, where: "running" }))))}`}><ul class="bi-card">{over.map(plain)}</ul></Disclosure>}
+        {looking ? group("over", "Cancelled", over, plain) : over.length > 0 && <Disclosure class="bi-over" title={`Cancelled (${over.length})`} sub={`${team} no longer pays ${sayYear(yearly(over.map((r) => ({ ...r, where: "running" }))))}`}>
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          <ul class="bi-card" role="list">{over.map(plain)}</ul></Disclosure>}
       </div>
     </div>
   );
