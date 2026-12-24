@@ -107,14 +107,64 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "the new note's id"
           },
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "undo": {
             "type": "object",
-            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
                 "type": "string"
@@ -129,7 +179,8 @@
           }
         },
         "required": [
-          "id"
+          "id",
+          "note"
         ]
       },
       "sideEffect": "local",
@@ -181,17 +232,55 @@
             "items": {
               "type": "object",
               "properties": {
-                "id": {"type": "string"},
-                "title": {"type": "string"},
-                "text": {"type": "string"},
-                "kind": {"type": "string"},
-                "pinned": {"type": "boolean"},
-                "createdAt": {"type": "number", "description": "ms time"},
-                "updatedAt": {"type": "number", "description": "ms time"}
-              }
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "its first line"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "all of it, as Markdown"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "note",
+                    "clip",
+                    "bookmark",
+                    "transcript",
+                    "recipe",
+                    "notebook"
+                  ]
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "createdAt": {
+                  "type": "number",
+                  "description": "ms time"
+                },
+                "updatedAt": {
+                  "type": "number",
+                  "description": "ms time"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "text",
+                "kind",
+                "pinned",
+                "createdAt",
+                "updatedAt"
+              ]
             }
           },
-          "total": {"type": "integer", "description": "How many notes there are in all, when asked for"}
+          "total": {
+            "type": "integer",
+            "description": "How many notes there are in all, when asked for"
+          }
         },
         "required": [
           "notes"
@@ -240,15 +329,53 @@
             "items": {
               "type": "object",
               "properties": {
-                "id": {"type": "string"},
-                "title": {"type": "string"},
-                "text": {"type": "string"},
-                "kind": {"type": "string"},
-                "pinned": {"type": "boolean"},
-                "createdAt": {"type": "number", "description": "ms time"},
-                "updatedAt": {"type": "number", "description": "ms time"},
-                "snippet": {"type": "string", "description": "the words around the match"}
-              }
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "its first line"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "all of it, as Markdown"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "note",
+                    "clip",
+                    "bookmark",
+                    "transcript",
+                    "recipe",
+                    "notebook"
+                  ]
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "createdAt": {
+                  "type": "number",
+                  "description": "ms time"
+                },
+                "updatedAt": {
+                  "type": "number",
+                  "description": "ms time"
+                },
+                "snippet": {
+                  "type": "string",
+                  "description": "the words around the match"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "text",
+                "kind",
+                "pinned",
+                "createdAt",
+                "updatedAt"
+              ]
             }
           }
         },
@@ -287,15 +414,55 @@
         "properties": {
           "note": {
             "type": "object",
+            "description": "The note as it is now",
             "properties": {
-              "id": {"type": "string"},
-              "title": {"type": "string"},
-              "text": {"type": "string"},
-              "kind": {"type": "string"},
-              "pinned": {"type": "boolean"},
-              "createdAt": {"type": "number", "description": "ms time"},
-              "updatedAt": {"type": "number", "description": "ms time"}
-            }
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           }
         },
         "required": [
@@ -418,11 +585,60 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "undo": {
             "type": "object",
-            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
                 "type": "string"
@@ -487,11 +703,60 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "undo": {
             "type": "object",
-            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
                 "type": "string"
@@ -542,11 +807,60 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "undo": {
             "type": "object",
-            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
                 "type": "string"
@@ -1029,14 +1343,63 @@
           },
           "created": {
             "type": "boolean",
-            "description": "true when there was no such note and one was made"
+            "description": "true when the note was not there and was made"
           },
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "undo": {
             "type": "object",
-            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. Left out when no earlier version was kept, as after another change to the note in the same minute.",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
                 "type": "string"
@@ -1052,7 +1415,8 @@
         },
         "required": [
           "id",
-          "created"
+          "created",
+          "note"
         ]
       },
       "sideEffect": "local",
@@ -1104,11 +1468,60 @@
             "description": "The new note's id"
           },
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "undo": {
             "type": "object",
-            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
                 "type": "string"
@@ -1123,7 +1536,8 @@
           }
         },
         "required": [
-          "id"
+          "id",
+          "note"
         ]
       },
       "sideEffect": "local",
@@ -1311,11 +1725,60 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "undo": {
             "type": "object",
-            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
                 "type": "string"
@@ -1430,14 +1893,80 @@
         "type": "object",
         "properties": {
           "note": {
-            "type": "object"
+            "type": "object",
+            "description": "The note as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string",
+                "description": "its first line"
+              },
+              "text": {
+                "type": "string",
+                "description": "all of it, as Markdown"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "clip",
+                  "bookmark",
+                  "transcript",
+                  "recipe",
+                  "notebook"
+                ]
+              },
+              "pinned": {
+                "type": "boolean"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "agentAccess": {
+                "type": "string",
+                "description": "read when agents and apps may not change it. Left out otherwise"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "text",
+              "kind",
+              "pinned",
+              "createdAt",
+              "updatedAt"
+            ]
           },
           "restored": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "false when it was not in Trash"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
           }
         },
         "required": [
-          "note"
+          "note",
+          "restored"
         ]
       },
       "sideEffect": "local",
@@ -1479,7 +2008,55 @@
           "notes": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "its first line"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "all of it, as Markdown"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "note",
+                    "clip",
+                    "bookmark",
+                    "transcript",
+                    "recipe",
+                    "notebook"
+                  ]
+                },
+                "pinned": {
+                  "type": "boolean"
+                },
+                "createdAt": {
+                  "type": "number",
+                  "description": "ms time"
+                },
+                "updatedAt": {
+                  "type": "number",
+                  "description": "ms time"
+                },
+                "trashedAt": {
+                  "type": "number",
+                  "description": "ms time"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "text",
+                "kind",
+                "pinned",
+                "createdAt",
+                "updatedAt"
+              ]
             }
           }
         },

@@ -1,0 +1,478 @@
+# Capital: actions
+
+<!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
+
+Plan and review your hours privately. Its id is `dev.mini.capital`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+
+| Action | What it does | |
+| --- | --- | --- |
+| [List hours](#list-hours) | List recorded hours, optionally filtered by date. | Reads |
+| [List opportunities](#list-opportunities) | List opportunities in the backlog. | Reads |
+| [List agent tasks](#list-agent-tasks) | List tasks and their current statuses. | Reads |
+| [Review weekly patterns](#review-weekly-patterns) | Summarize closed hours over seven calendar days. | Reads |
+| [Export a backup](#export-a-backup) | Export Capital records and preserved backup metadata. | Reads |
+| [Plan an hour](#plan-an-hour) | Save an intention, category, work mode, date, and start time for an hour. | Changes |
+| [Close an hour](#close-an-hour) | Record what happened during a planned hour and any follow-up. | Changes |
+| [Tick an hour off](#tick-an-hour-off) | Mark a planned hour as done as planned, without ratings or notes. | Changes |
+| [Take back a ticked-off hour](#take-back-a-ticked-off-hour) | Put an hour that was ticked off back on the plan. | Changes |
+| [Add an opportunity](#add-an-opportunity) | Save an opportunity with its category, energy, and estimated time. | Changes |
+| [Complete an opportunity](#complete-an-opportunity) | Mark a backlog opportunity as completed. | Changes |
+| [Create an agent task](#create-an-agent-task) | Save a task and its instructions in the agent queue. | Changes |
+| [Update an agent task](#update-an-agent-task) | Change a task status and optionally record a completion summary. | Changes |
+| [Import a backup](#import-a-backup) | Import backup records while skipping IDs already present. | Changes |
+| [Delete an hour](#delete-an-hour) | Delete the selected record. | Changes |
+| [Put an hour back](#put-an-hour-back) | Put back an hour as an earlier change or delete left it. | Changes |
+| [Delete an opportunity](#delete-an-opportunity) | Delete the selected record. | Changes |
+| [Put an opportunity back](#put-an-opportunity-back) | Put back a backlog opportunity as an earlier change or delete left it. | Changes |
+| [Update an opportunity](#update-an-opportunity) | Update selected fields on a backlog opportunity. | Changes |
+| [Share to Board](#share-to-board) | Create a Board task using only the explicitly supplied title, notes and assignee. | Changes |
+
+## List hours
+
+`capital.hour.list.v1`
+
+List recorded hours, optionally filtered by date.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("capital.hour.list.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `date` | string | The local calendar date in YYYY-MM-DD format. |
+| `limit` | integer | The limit for this action. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.list.v1`.
+
+## List opportunities
+
+`capital.backlog.list.v1`
+
+List opportunities in the backlog.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("capital.backlog.list.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backlog.list.v1`.
+
+## List agent tasks
+
+`capital.task.list.v1`
+
+List tasks and their current statuses.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("capital.task.list.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.task.list.v1`.
+
+## Review weekly patterns
+
+`capital.analytics.weekly.v1`
+
+Summarize closed hours over seven calendar days.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("capital.analytics.weekly.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `date` | string | The local calendar date in YYYY-MM-DD format. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.analytics.weekly.v1`.
+
+## Export a backup
+
+`capital.backup.export.v1`
+
+Export Capital records and preserved backup metadata.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("capital.backup.export.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backup.export.v1`.
+
+## Plan an hour
+
+`capital.hour.plan.v1`
+
+Save an intention, category, work mode, date, and start time for an hour.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.hour.plan.v1", { intention: "…", category: "…", workMode: "…", date: "2026-12-28", startTime: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `intention` (needed) | string | The intention for this action. |
+| `category` (needed) | string | The category for this action. |
+| `workMode` (needed) | string | The workMode for this action. |
+| `expectedOutput` | string | The expectedOutput for this action. |
+| `date` (needed) | string | The local calendar date in YYYY-MM-DD format. |
+| `startTime` (needed) | string | The local start time in HH:MM format. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.plan.v1`.
+
+## Close an hour
+
+`capital.hour.close.v1`
+
+Record what happened during a planned hour and any follow-up.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.hour.close.v1", { id: "<its id>", actualActivity: "…", score: 1, focus: 1, energy: "…", interruptions: 1 });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The ID of the record. |
+| `actualActivity` (needed) | string | The actualActivity for this action. |
+| `output` | string | The output for this action. |
+| `score` (needed) | integer | The score for this action. |
+| `focus` (needed) | integer | The focus for this action. |
+| `energy` (needed) | string | The energy for this action. |
+| `interruptions` (needed) | integer | The interruptions for this action. |
+| `notes` | string | The notes for this action. |
+| `followUp` | string | The followUp for this action. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.close.v1`.
+
+## Tick an hour off
+
+`capital.hour.done.v1`
+
+Mark a planned hour as done as planned, without ratings or notes. Use capital.hour.close.v1 to record those.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.hour.done.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The ID of the record. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.done.v1`.
+
+## Take back a ticked-off hour
+
+`capital.hour.reopen.v1`
+
+Put an hour that was ticked off back on the plan. Refused for an hour closed out with ratings or notes.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.hour.reopen.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The ID of the record. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.reopen.v1`.
+
+## Add an opportunity
+
+`capital.backlog.add.v1`
+
+Save an opportunity with its category, energy, and estimated time.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.backlog.add.v1", { title: "Call the plumber", category: "…", energy: "…", minutes: 1 });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `title` (needed) | string | The title for this action. |
+| `category` (needed) | string | The category for this action. |
+| `energy` (needed) | string | The energy for this action. |
+| `minutes` (needed) | integer | The minutes for this action. |
+| `expectedOutput` | string | The expectedOutput for this action. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backlog.add.v1`.
+
+## Complete an opportunity
+
+`capital.backlog.complete.v1`
+
+Mark a backlog opportunity as completed.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.backlog.complete.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The ID of the record. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backlog.complete.v1`.
+
+## Create an agent task
+
+`capital.task.queue.v1`
+
+Save a task and its instructions in the agent queue.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.task.queue.v1", { title: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `title` (needed) | string | The title for this action. |
+| `instructions` | string | The instructions for this action. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.task.queue.v1`.
+
+## Update an agent task
+
+`capital.task.update.v1`
+
+Change a task status and optionally record a completion summary.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.task.update.v1", { id: "<its id>", status: "inbox" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The ID of the record. |
+| `status` (needed) | "inbox", "queued", "running", "completed", "cancelled", "needs_input" | The new status. |
+| `statusMessage` | string | A summary or additional status details. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.task.update.v1`.
+
+## Import a backup
+
+`capital.backup.import.v1`
+
+Import backup records while skipping IDs already present.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.backup.import.v1", { backup: {} });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `backup` (needed) | object | The backup for this action. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backup.import.v1`.
+
+## Delete an hour
+
+`capital.hour.delete.v1`
+
+Delete the selected record.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.hour.delete.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The ID of the record. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `expectedUpdatedAt` | string | The updatedAt the record had when this was read; the change is refused if it changed since. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.delete.v1`.
+
+## Put an hour back
+
+`capital.hour.restore.v1`
+
+Put back an hour as an earlier change or delete left it. Refused when the hour changed since.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.hour.restore.v1", { hour: {} });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `hour` (needed) | object | The hour as it was, with its id, from an earlier answer's way back. |
+| `expectedUpdatedAt` | string | When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.hour.restore.v1`.
+
+## Delete an opportunity
+
+`capital.backlog.delete.v1`
+
+Delete the selected record.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.backlog.delete.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The ID of the record. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `expectedUpdatedAt` | string | The updatedAt the record had when this was read; the change is refused if it changed since. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backlog.delete.v1`.
+
+## Put an opportunity back
+
+`capital.backlog.restore.v1`
+
+Put back a backlog opportunity as an earlier change or delete left it. Refused when it changed since.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.backlog.restore.v1", { item: {} });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `item` (needed) | object | The opportunity as it was, with its id, from an earlier answer's way back. |
+| `expectedUpdatedAt` | string | When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backlog.restore.v1`.
+
+## Update an opportunity
+
+`capital.backlog.update.v1`
+
+Update selected fields on a backlog opportunity.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.backlog.update.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The ID of the record. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `title` | string | The updated title. |
+| `category` | string | The updated category. |
+| `energy` | string | The updated energy. |
+| `minutes` | integer | The updated minutes. |
+| `expectedOutput` | string | The updated expectedOutput. |
+| `status` | string | The updated status. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.backlog.update.v1`.
+
+## Share to Board
+
+`capital.promote.teamboard.v1`
+
+Create a Board task using only the explicitly supplied title, notes and assignee.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.promote.teamboard.v1", { title: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `title` (needed) | string | The user-approved task title. |
+| `notes` | string | The user-approved text to share. |
+| `assignee` | string | The optional assignee. |
+| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call capital.promote.teamboard.v1`.

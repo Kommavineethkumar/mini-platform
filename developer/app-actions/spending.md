@@ -1,0 +1,528 @@
+# Spending: actions
+
+<!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
+
+Write down what you spend in a few seconds, and see where the month's money goes. Its id is `dev.mini.spending`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+
+| Action | What it does | |
+| --- | --- | --- |
+| [See a month's spending](#see-a-months-spending) | Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. | Reads |
+| [Search spending](#search-spending) | Finds entries in all months by their words, note, category or amount, newest first, with how many there are and what they add up to. | Reads |
+| [See categories, limits and currency](#see-categories-limits-and-currency) | Returns the currency, the monthly limits, the categories (hidden ones too) and which months have entries. | Reads |
+| [Export spending as CSV](#export-spending-as-csv) | Returns a month, or everything, as the text of a CSV file with date, description, category, amount, currency and note. | Reads |
+| [Check a CSV file before importing](#check-a-csv-file-before-importing) | Says what importing a CSV file would add, which rows are already here and which are left out and why. | Reads |
+| [Add spending](#add-spending) | Writes down something the person spent. | Changes |
+| [Change an entry](#change-an-entry) | Changes the fields given and leaves the others. | Changes |
+| [Delete an entry](#delete-an-entry) | Deletes one entry. | Changes |
+| [Bring back a deleted entry](#bring-back-a-deleted-entry) | Brings back an entry deleted in the last 7 days, as it was. | Changes |
+| [Set a monthly limit](#set-a-monthly-limit) | Sets how much the person wants to spend in a month at most, for everything or for one category. | Changes |
+| [Change the currency](#change-the-currency) | Changes the currency all amounts are in. | Changes |
+| [Add or change a category](#add-or-change-a-category) | Without category, adds a new one called name. | Changes |
+| [Import a CSV file](#import-a-csv-file) | Adds the entries of a CSV file that Spending made, or a bank file with a date, a description and an amount. | Changes |
+| [Take back an import](#take-back-an-import) | Removes the entries one import added. | Changes |
+
+## See a month's spending
+
+`spending.month.v1`
+
+Returns a month's total, the total of each category, how it compares with the month before, what is left of the limit, and its entries, newest first. Use this when the person asks how much they spent.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("spending.month.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `month` | string | Like 2026-12. Without it, this month. |
+| `limit` | integer | Most entries to return (50 without it). 1 to 2500. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `month` | string |  |
+| `currency` | object |  |
+| `currency.code` | string |  |
+| `currency.name` | string |  |
+| `currency.symbol` | string |  |
+| `currency.decimals` | integer |  |
+| `total` | number |  |
+| `count` | integer |  |
+| `limit` | number or null |  |
+| `comparison` | string or null |  |
+| `limitNote` | string or null |  |
+| `compared` | object or null | Both months up to the same day, or whole once the month is over. |
+| `compared.now` | number |  |
+| `compared.before` | number |  |
+| `byCategory` | list of objects |  |
+| `byCategory[].name` | string |  |
+| `byCategory[].total` | number |  |
+| `byCategory[].count` | integer |  |
+| `byCategory[].limit` | number or null |  |
+| `entries` | list of objects |  |
+| `entries[].id` | string |  |
+| `entries[].date` | string | The day, like 2026-12-03. |
+| `entries[].amount` | number | Above 0, in the currency beside it. moneyBack says which way it went. |
+| `entries[].currency` | string | ISO 4217 code. |
+| `entries[].what` | string |  |
+| `entries[].category` | string |  |
+| `entries[].moneyBack` | boolean |  |
+| `entries[].note` | string |  |
+| `entries[].addedBy` | string | The app that wrote it for the person, like Bills. |
+| `more` | integer | Entries left out by limit. |
+| `text` | string | The total, how it compares and each category in words, to keep in a note. No single entries. Empty for a month without any. |
+
+## Search spending
+
+`spending.search.v1`
+
+Finds entries in all months by their words, note, category or amount, newest first, with how many there are and what they add up to. Use this to find an entry's id, or when the person asks what they spent on something.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("spending.search.v1", { query: "invoice" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `query` (needed) | string | At most 200 characters. |
+| `limit` | integer | Most entries to return (50 without it). 1 to 2500. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `entries` | list of objects |  |
+| `entries[].id` | string |  |
+| `entries[].date` | string | The day, like 2026-12-03. |
+| `entries[].amount` | number | Above 0, in the currency beside it. moneyBack says which way it went. |
+| `entries[].currency` | string | ISO 4217 code. |
+| `entries[].what` | string |  |
+| `entries[].category` | string |  |
+| `entries[].moneyBack` | boolean |  |
+| `entries[].note` | string |  |
+| `entries[].addedBy` | string | The app that wrote it for the person, like Bills. |
+| `count` | integer |  |
+| `total` | number |  |
+| `currency` | string |  |
+| `more` | integer |  |
+
+## See categories, limits and currency
+
+`spending.setup.v1`
+
+Returns the currency, the monthly limits, the categories (hidden ones too) and which months have entries. Use this before setting a limit or a category.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("spending.setup.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `currency` | object |  |
+| `currency.code` | string |  |
+| `currency.name` | string |  |
+| `currency.symbol` | string |  |
+| `currency.decimals` | integer |  |
+| `currency.decided` | boolean | False until a currency was kept. |
+| `currency.keptDecimals` | integer |  |
+| `limit` | number or null |  |
+| `categories` | list of objects |  |
+| `categories[].id` | string |  |
+| `categories[].name` | string |  |
+| `categories[].hidden` | boolean |  |
+| `categories[].limit` | number or null |  |
+| `months` | list of strings |  |
+| `learned` | list of list of stringss | Words of recent entries and the id of the category chosen for them. |
+| `lastImport` | object or null |  |
+| `lastImport.id` | string |  |
+| `lastImport.name` | string |  |
+| `lastImport.count` | integer |  |
+| `lastImport.at` | number |  |
+
+## Export spending as CSV
+
+`spending.export.v1`
+
+Returns a month, or everything, as the text of a CSV file with date, description, category, amount, currency and note.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("spending.export.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `month` | string | Like 2026-12. Without it, everything. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `name` | string |  |
+| `csv` | string |  |
+| `rows` | integer |  |
+
+## Check a CSV file before importing
+
+`spending.import.preview.v1`
+
+Says what importing a CSV file would add, which rows are already here and which are left out and why. Changes nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("spending.import.preview.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. At most 1000000 characters. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides. |
+| `spentHasMinus` | boolean | For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `adds` | integer |  |
+| `message` | string |  |
+| `alreadyHere` | integer |  |
+| `leftOut` | integer |  |
+| `leftReasons` | list of strings |  |
+| `leftRows` | list of objects |  |
+| `leftRows[].line` | integer |  |
+| `leftRows[].reason` | string |  |
+| `leftRows[].text` | string |  |
+| `newCategories` | list of strings |  |
+| `sample` | list of objects |  |
+| `sample[].id` | string |  |
+| `sample[].date` | string | The day, like 2026-12-03. |
+| `sample[].amount` | number | Above 0, in the currency beside it. moneyBack says which way it went. |
+| `sample[].currency` | string | ISO 4217 code. |
+| `sample[].what` | string |  |
+| `sample[].category` | string |  |
+| `sample[].moneyBack` | boolean |  |
+| `sample[].note` | string |  |
+| `sample[].addedBy` | string | The app that wrote it for the person, like Bills. |
+| `dayFirst` | boolean |  |
+| `dayExample` | object or null |  |
+| `dayExample.text` | string |  |
+| `dayExample.date` | string |  |
+| `spentHasMinus` | boolean |  |
+| `signsMixed` | boolean |  |
+
+## Add spending
+
+`spending.add.v1`
+
+Writes down something the person spent. Use this when they say what they paid. Give either text the way they would type it (“12.50 lunch”, “₹120 auto yesterday”), or amount with what, category and date. The answer says how it was understood.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("spending.add.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` | string | An amount, what it was for, and perhaps a day at the end: 12.50 lunch yesterday. With the word refund it is money back. At most 400 characters. |
+| `amount` | number | How much, above 0, in the app's currency, like 12.5. At least 0. |
+| `what` | string | What it was for, like lunch. At most 120 characters. |
+| `category` | string | A category by its name, like Food. Without it, one is chosen from the words. |
+| `date` | string | The day it was spent, like 2026-12-03. Without it, today. |
+| `moneyBack` | boolean | True for money that came back, like a refund: it lowers the total. |
+| `note` | string | At most 500 characters. |
+| `currency` | string | ISO 4217 code of the amount, when the caller cannot be sure: refused when Spending keeps another currency. At most 3 characters. |
+| `key` | string | Only for another app that writes entries by itself: its own name for this entry. The same key from the same app is written once; later calls give back the entry that is there. The category is then a suggestion: one the person chose for the same words comes first. At most 120 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `entry` | object |  |
+| `entry.id` | string |  |
+| `entry.date` | string | The day, like 2026-12-03. |
+| `entry.amount` | number | Above 0, in the currency beside it. moneyBack says which way it went. |
+| `entry.currency` | string | ISO 4217 code. |
+| `entry.what` | string |  |
+| `entry.category` | string |  |
+| `entry.moneyBack` | boolean |  |
+| `entry.note` | string |  |
+| `entry.addedBy` | string | The app that wrote it for the person, like Bills. |
+| `message` | string |  |
+| `undo` | object | How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press. |
+| `already` | boolean | True when an entry with this key was here, so nothing was added. |
+
+## Change an entry
+
+`spending.update.v1`
+
+Changes the fields given and leaves the others. Use this when the person corrects an amount, a day or a category. Find the id with spending.search.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("spending.update.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string |  |
+| `amount` | number | How much, above 0, in the app's currency, like 12.5. At least 0. |
+| `what` | string | What it was for, like lunch. At most 120 characters. |
+| `category` | string | A category by its name, like Food. |
+| `date` | string | The day it was spent, like 2026-12-03. |
+| `moneyBack` | boolean | True for money that came back, like a refund: it lowers the total. |
+| `note` | string | At most 500 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `entry` | object |  |
+| `entry.id` | string |  |
+| `entry.date` | string | The day, like 2026-12-03. |
+| `entry.amount` | number | Above 0, in the currency beside it. moneyBack says which way it went. |
+| `entry.currency` | string | ISO 4217 code. |
+| `entry.what` | string |  |
+| `entry.category` | string |  |
+| `entry.moneyBack` | boolean |  |
+| `entry.note` | string |  |
+| `entry.addedBy` | string | The app that wrote it for the person, like Bills. |
+| `message` | string |  |
+| `undo` | object | How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press. |
+
+## Delete an entry
+
+`spending.delete.v1`
+
+Deletes one entry. spending.restore.v1 brings it back for 7 days. Find the id with spending.search.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("spending.delete.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string |  |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `entry` | object |  |
+| `entry.id` | string |  |
+| `entry.date` | string | The day, like 2026-12-03. |
+| `entry.amount` | number | Above 0, in the currency beside it. moneyBack says which way it went. |
+| `entry.currency` | string | ISO 4217 code. |
+| `entry.what` | string |  |
+| `entry.category` | string |  |
+| `entry.moneyBack` | boolean |  |
+| `entry.note` | string |  |
+| `entry.addedBy` | string | The app that wrote it for the person, like Bills. |
+| `message` | string |  |
+| `undo` | object | How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press. |
+
+## Bring back a deleted entry
+
+`spending.restore.v1`
+
+Brings back an entry deleted in the last 7 days, as it was.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("spending.restore.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string |  |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `entry` | object |  |
+| `entry.id` | string |  |
+| `entry.date` | string | The day, like 2026-12-03. |
+| `entry.amount` | number | Above 0, in the currency beside it. moneyBack says which way it went. |
+| `entry.currency` | string | ISO 4217 code. |
+| `entry.what` | string |  |
+| `entry.category` | string |  |
+| `entry.moneyBack` | boolean |  |
+| `entry.note` | string |  |
+| `entry.addedBy` | string | The app that wrote it for the person, like Bills. |
+| `message` | string |  |
+
+## Set a monthly limit
+
+`spending.limit.set.v1`
+
+Sets how much the person wants to spend in a month at most, for everything or for one category. null takes the limit away. A limit only shows what is left; it never stops an entry.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("spending.limit.set.v1", { limit: 1 });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `limit` (needed) | number or null | Above 0, in the app's currency, or null for no limit. |
+| `category` | string | A category by its name. Without it, the limit is for everything. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `limit` | number or null |  |
+| `category` | string |  |
+| `message` | string |  |
+
+## Change the currency
+
+`spending.currency.set.v1`
+
+Changes the currency all amounts are in. The numbers stay as they are: nothing is converted.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("spending.currency.set.v1", { currency: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `currency` (needed) | string | ISO 4217 code, like INR. At most 3 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `currency` | object |  |
+| `currency.code` | string |  |
+| `currency.name` | string |  |
+| `currency.symbol` | string |  |
+| `currency.decimals` | integer |  |
+
+## Add or change a category
+
+`spending.category.save.v1`
+
+Without category, adds a new one called name. With category (its present name), renames it to name, or hides or shows it. Entries keep a hidden category.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("spending.category.save.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `category` | string | The present name of the category to change. |
+| `name` | string | The new name. At most 40 characters. |
+| `hidden` | boolean | True: not offered for new entries. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `category` | object |  |
+| `category.id` | string |  |
+| `category.name` | string |  |
+| `category.hidden` | boolean |  |
+| `category.limit` | number or null |  |
+
+## Import a CSV file
+
+`spending.import.v1`
+
+Adds the entries of a CSV file that Spending made, or a bank file with a date, a description and an amount. Rows that are already here are not added again. Check it first with spending.import.preview.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("spending.import.v1", { text: "Call the plumber" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `text` (needed) | string | The content of the CSV file. At most 1000000 characters. |
+| `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides. |
+| `spentHasMinus` | boolean | For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent. |
+| `name` | string | The file's name, to show the person. At most 200 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `added` | integer |  |
+| `alreadyHere` | integer |  |
+| `leftOut` | integer |  |
+| `months` | list of strings |  |
+| `message` | string |  |
+| `undo` | object | How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press. |
+
+## Take back an import
+
+`spending.import.undo.v1`
+
+Removes the entries one import added. Entries the person changed since then stay.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("spending.import.undo.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The import's id, from spending.import.v1 or spending.setup.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removed` | integer |  |
+| `message` | string |  |

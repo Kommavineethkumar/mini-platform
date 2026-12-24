@@ -1,0 +1,337 @@
+# Reader: actions
+
+<!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
+
+Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a reflow reading view that fits narrow panes and phones. The agent can read, search and cite what you are reading. Its id is `dev.mini.reader`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+
+| Action | What it does | |
+| --- | --- | --- |
+| [Get reading preferences](#get-reading-preferences) |  | Reads |
+| [Open a PDF in the Reader](#open-a-pdf-in-the-reader) | Opens a workspace PDF, reads its text and returns its title, page count and whether it has selectable text. | Reads |
+| [About the open PDF](#about-the-open-pdf) | Title, author, page count, current page, reading mode and whether the text could be read (scanned PDFs have none). | Reads |
+| [PDF outline](#pdf-outline) | The PDF's bookmarks with page numbers, or the headings found in the text when it has none. | Reads |
+| [Read PDF text](#read-pdf-text) | Plain text of a page range in reading order (columns untangled, running heads and page numbers removed, lists, code and tables kept), with each page's printed label. | Reads |
+| [Search the PDF](#search-the-pdf) | Finds a phrase in the PDF text; every hit has its page, block id and a snippet. | Reads |
+| [What the person is looking at](#what-the-person-is-looking-at) | The current page, its text, the chapter and any text the person selected. | Reads |
+| [Cite a page](#cite-a-page) | A citation like [Title, p. | Reads |
+| [Go to a page or passage](#go-to-a-page-or-passage) | Scrolls the Reader to a page or a block id from reader.search.v1, so the person sees what you refer to. | Reads |
+| [Open a PDF file…](#open-a-pdf-file) |  | Reads |
+| [Find in PDF](#find-in-pdf) |  | Reads |
+| [Toggle the reading view](#toggle-the-reading-view) |  | Reads |
+| [Remember reading position](#remember-reading-position) |  | Changes |
+| [Forget a recent PDF](#forget-a-recent-pdf) | Removes the PDF from the recent list. | Changes |
+| [Save reading preferences](#save-reading-preferences) |  | Changes |
+
+**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `open.file` (Open in Reader) and `open.pdf` (Open in Reader).
+
+**It answers `kept.items`**: what it keeps about a page, a chat or a document ([how](../kept-items.md)).
+
+## Get reading preferences
+
+`reader.prefs.get.v1`
+
+
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("reader.prefs.get.v1", {});
+```
+
+It takes nothing.
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.prefs.get.v1`.
+
+## Open a PDF in the Reader
+
+`reader.open.v1`
+
+Opens a workspace PDF, reads its text and returns its title, page count and whether it has selectable text.
+
+**Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("reader.open.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | Workspace-relative PDF path. Omit to use the PDF that is open in the Reader. |
+| `page` | integer | 1-based page to show. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.open.v1`.
+
+## About the open PDF
+
+`reader.info.v1`
+
+Title, author, page count, current page, reading mode and whether the text could be read (scanned PDFs have none).
+
+**Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("reader.info.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | Workspace-relative PDF path. Omit to use the PDF that is open in the Reader. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.info.v1`.
+
+## PDF outline
+
+`reader.outline.v1`
+
+The PDF's bookmarks with page numbers, or the headings found in the text when it has none.
+
+**Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("reader.outline.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | Workspace-relative PDF path. Omit to use the PDF that is open in the Reader. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.outline.v1`.
+
+## Read PDF text
+
+`reader.text.v1`
+
+Plain text of a page range in reading order (columns untangled, running heads and page numbers removed, lists, code and tables kept), with each page's printed label.
+
+**Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("reader.text.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | Workspace-relative PDF path. Omit to use the PDF that is open in the Reader. |
+| `fromPage` | integer |  |
+| `toPage` | integer |  |
+| `maxChars` | integer | Default 20000, at most 200000. The result says where to continue when it is cut. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.text.v1`.
+
+## Search the PDF
+
+`reader.search.v1`
+
+Finds a phrase in the PDF text; every hit has its page, block id and a snippet.
+
+**Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("reader.search.v1", { query: "invoice" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | Workspace-relative PDF path. Omit to use the PDF that is open in the Reader. |
+| `query` (needed) | string |  |
+| `limit` | integer |  |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.search.v1`.
+
+## What the person is looking at
+
+`reader.selection.v1`
+
+The current page, its text, the chapter and any text the person selected.
+
+**Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("reader.selection.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | Workspace-relative PDF path. Omit to use the PDF that is open in the Reader. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.selection.v1`.
+
+## Cite a page
+
+`reader.cite.v1`
+
+A citation like [Title, p. 12] with an optional quote, ready to paste into a note.
+
+**Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("reader.cite.v1", { page: 1 });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | Workspace-relative PDF path. Omit to use the PDF that is open in the Reader. |
+| `page` (needed) | integer |  |
+| `quote` | string |  |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.cite.v1`.
+
+## Go to a page or passage
+
+`reader.goto.v1`
+
+Scrolls the Reader to a page or a block id from reader.search.v1, so the person sees what you refer to.
+
+**Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("reader.goto.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | Workspace-relative PDF path. Omit to use the PDF that is open in the Reader. |
+| `page` | integer |  |
+| `blockId` | string |  |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.goto.v1`.
+
+## Open a PDF file…
+
+`reader.open.picker.v1`
+
+
+
+**Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("reader.open.picker.v1", {});
+```
+
+It takes nothing.
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.open.picker.v1`.
+
+## Find in PDF
+
+`reader.find.open.v1`
+
+
+
+**Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("reader.find.open.v1", {});
+```
+
+It takes nothing.
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.find.open.v1`.
+
+## Toggle the reading view
+
+`reader.reflow.toggle.v1`
+
+
+
+**Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("reader.reflow.toggle.v1", {});
+```
+
+It takes nothing.
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.reflow.toggle.v1`.
+
+## Remember reading position
+
+`reader.progress.save.v1`
+
+
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("reader.progress.save.v1", { path: "todo.md", page: 1, pages: 1 });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` (needed) | string |  |
+| `title` | string |  |
+| `page` (needed) | integer |  |
+| `pages` (needed) | integer |  |
+| `rotation` | 0, 90, 180, 270 |  |
+| `back` | object | Puts a forgotten PDF back in the recent list where it was, as last read then. Does nothing when it was opened again since. |
+| `back.index` | integer |  |
+| `back.updatedAt` | integer |  |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.progress.save.v1`.
+
+## Forget a recent PDF
+
+`reader.forget.v1`
+
+Removes the PDF from the recent list. The file itself is never touched.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("reader.forget.v1", { path: "todo.md" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` (needed) | string |  |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.forget.v1`.
+
+## Save reading preferences
+
+`reader.prefs.save.v1`
+
+
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("reader.prefs.save.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `mode` | "auto", "light", "dark", "sepia" |  |
+| `hdr` | boolean |  |
+| `view` | "auto", "page", "reflow" |  |
+| `fontPx` | integer |  |
+| `lineHeight` | number |  |
+| `zoom` | number |  |
+| `fit` | "width", "page", "actual" |  |
+| `scroll` | "vertical", "horizontal", "page" |  |
+| `spread` | "none", "two", "cover" |  |
+| `tool` | "select", "hand" |  |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call reader.prefs.save.v1`.

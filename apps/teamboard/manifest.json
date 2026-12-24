@@ -398,7 +398,76 @@
         "type": "object",
         "properties": {
           "task": {
-            "type": "object"
+            "type": "object",
+            "description": "The task as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string",
+                "description": "at most 600 characters. Left out when there are none"
+              },
+              "column": {
+                "type": "string",
+                "description": "the column's name"
+              },
+              "columnId": {
+                "type": "string"
+              },
+              "assignee": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "a name, or null"
+              },
+              "due": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "YYYY-MM-DD, or null"
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "fields": {
+                "type": "object",
+                "description": "custom fields by name, in words"
+              },
+              "comments": {
+                "type": "number",
+                "description": "how many"
+              },
+              "createdBy": {
+                "type": "string",
+                "description": "a name"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "column",
+              "columnId",
+              "assignee",
+              "due",
+              "labels",
+              "fields",
+              "comments",
+              "createdBy",
+              "updatedAt"
+            ]
           },
           "linked": {
             "type": "boolean",
@@ -548,7 +617,76 @@
         "type": "object",
         "properties": {
           "task": {
-            "type": "object"
+            "type": "object",
+            "description": "The task as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "notes": {
+                "type": "string",
+                "description": "at most 600 characters. Left out when there are none"
+              },
+              "column": {
+                "type": "string",
+                "description": "the column's name"
+              },
+              "columnId": {
+                "type": "string"
+              },
+              "assignee": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "a name, or null"
+              },
+              "due": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "YYYY-MM-DD, or null"
+              },
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "fields": {
+                "type": "object",
+                "description": "custom fields by name, in words"
+              },
+              "comments": {
+                "type": "number",
+                "description": "how many"
+              },
+              "createdBy": {
+                "type": "string",
+                "description": "a name"
+              },
+              "updatedAt": {
+                "type": "number",
+                "description": "ms time"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "column",
+              "columnId",
+              "assignee",
+              "due",
+              "labels",
+              "fields",
+              "comments",
+              "createdBy",
+              "updatedAt"
+            ]
           }
         },
         "required": [
@@ -583,7 +721,47 @@
         "type": "object",
         "properties": {
           "comment": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "taskId": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "number",
+                "description": "ms time"
+              },
+              "author": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              },
+              "via": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "the agent it was written through, or null"
+              }
+            },
+            "required": [
+              "id",
+              "taskId",
+              "body",
+              "createdAt",
+              "author"
+            ]
           }
         },
         "required": [

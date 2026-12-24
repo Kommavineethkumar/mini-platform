@@ -276,7 +276,64 @@
         }
       },
       "output": {
-        "type": "object"
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "where the PDF is in the workspace"
+          },
+          "title": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "the file's name"
+          },
+          "pageCount": {
+            "type": "integer",
+            "description": "how many pages it has"
+          },
+          "page": {
+            "type": "integer",
+            "description": "the page it opened at"
+          },
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasText": {
+            "type": "boolean",
+            "description": "false for a scanned PDF"
+          },
+          "textChars": {
+            "type": "integer",
+            "description": "how long its text is"
+          },
+          "minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "how long it takes to read"
+          },
+          "outlineEntries": {
+            "type": "integer",
+            "description": "how many headings it has"
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "name",
+          "pageCount",
+          "page",
+          "hasText"
+        ]
       },
       "sideEffect": "none",
       "preview": {
@@ -299,7 +356,86 @@
         }
       },
       "output": {
-        "type": "object"
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "where the PDF is in the workspace"
+          },
+          "title": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "the file's name"
+          },
+          "pageCount": {
+            "type": "integer",
+            "description": "how many pages it has"
+          },
+          "page": {
+            "type": "integer",
+            "description": "the page in front"
+          },
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasText": {
+            "type": "boolean",
+            "description": "false for a scanned PDF"
+          },
+          "textChars": {
+            "type": "integer",
+            "description": "how long its text is"
+          },
+          "minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "how long it takes to read"
+          },
+          "chapter": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the heading the page is under"
+          },
+          "view": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "textlessReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "why there is no text",
+            "enum": [
+              "extraction-failed",
+              "scanned-or-image-only",
+              "still-reading",
+              null
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "title",
+          "name",
+          "pageCount",
+          "page",
+          "hasText"
+        ]
       },
       "sideEffect": "none",
       "handler": "ui"
