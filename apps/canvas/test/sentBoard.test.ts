@@ -118,6 +118,16 @@ describe("where it came from", () => {
   });
 });
 
+describe("the line that says where it came from", () => {
+  const box = (kind: string, text: string) => ({ kind, parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 1, h: 1, rot: 0, fill: "none", stroke: "none", text }) as unknown as BoxShape;
+  it("is told from what a person writes, in any language's date and from any app", () => {
+    for (const t of ["From Creative · 16 December 2026\nBrainstorm · 3 cards", "From Acme CRM · 24. Dezember 2026", "From Notes · ٢٤ ديسمبر ٢٠٢٦"]) expect(isSourceLine(box("text", t)), t).toBe(true);
+    for (const t of ["From Monday we meet earlier", "From Lisbon · the long way", "Notes from Rico · 2026"]) expect(isSourceLine(box("text", t)), t).toBe(false);
+    expect(isSourceLine(box("sticky", "From Creative · 16 December 2026"))).toBe(false);
+    expect(isSourceLine(undefined)).toBe(false);
+  });
+});
+
 describe("Send to… from a selection", () => {
   const words = (doc: Doc, ids: ShapeId[], plain = true) => {
     const l = new Layout(doc);
