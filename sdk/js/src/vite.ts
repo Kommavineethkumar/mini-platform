@@ -24,6 +24,7 @@ import { kindProblems } from "@mini/types/kinds.ts";
 import { satisfies, validRange } from "./semver.ts";
 import { widgetProblems } from "@mini/types/widgets.ts";
 import { needsComputerProblem } from "@mini/types/needsComputer.ts";
+import { requiresProblem } from "@mini/types/requires.ts";
 import { LOOK_PROPS } from "./themeLook.ts";
 
 export interface MiniAppOptions {
@@ -219,6 +220,9 @@ export function checkManifest(m: any): string[] {
   // Needs a computer (CONTRACT § 2): optional, a boolean when present.
   const nc = needsComputerProblem(m);
   if (nc) p.push(nc);
+  // Requires (CONTRACT § 2): optional, only capabilities the manifest declares, once each.
+  const rq = requiresProblem(m);
+  if (rq) p.push(rq);
   return p;
 }
 
