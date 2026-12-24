@@ -1,5 +1,4 @@
-// The agent's scripts run in a worker that is built into the file (Vite's ?worker&inline). Canvas's tests read
-// the agent's own code, so its type check meets that import too.
+// The Agent's code, which Canvas's tests read, starts a worker that Vite bundles in.
 declare module "*?worker&inline" {
   const Start: new (options?: { name?: string }) => Worker;
   export default Start;
