@@ -79,6 +79,30 @@ describe("two people and one app", () => {
     await see(kim.list, "Kim's own:New");
   });
 
+  it("says who else has the app open and what they changed, and a press on a change shows the record", async () => {
+    const o = office(draft()), sam = o.person("Sam");
+    await says(sam, "Only you can see these records");
+    sam.press("Share"); await says(sam, "Share this app's records");
+    sam.press("Share with Sales"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim");
+    await says(kim, "Sam shares"); kim.press("Open the shared records");
+    await says(sam, "Kim has it open too.");
+    // What was there when Kim came is not news; it is known once the records were on screen for a moment.
+    await vi.waitFor(() => expect(JSON.stringify([...kim.kv.values()])).toContain('"visit"'), { timeout: 6000 });
+    expect(kim.bar()).not.toContain("new change");
+    sam.add("Beta");
+    await says(kim, "1 new change");
+    expect(sam.bar()).not.toContain("new change");
+    kim.press("1 new change");
+    await says(kim, "Sam added Beta");
+    kim.press("Sam added Beta");
+    // The app has no page for one deal, so Mini shows it.
+    await vi.waitFor(() => expect(kim.win.document.querySelector("mini-record")).not.toBeNull(), { timeout: 3000 });
+    kim.press("Got it");
+    await vi.waitFor(() => expect(kim.bar()).not.toContain("Beta"), { timeout: 3000 });
+    expect(kim.bar()).not.toContain("new change");
+  }, 15_000);
+
   it("a viewer who tries to change a shared record is told, and sees what is really there", async () => {
     const o = office(draft()), sam = o.person("Sam");
     await says(sam, "Only you");
