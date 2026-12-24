@@ -426,6 +426,10 @@ describe("milestones", () => {
     expect(title.isConnected).toBe(false);
     expect(preferences()).toEqual([["teamboard.view.prj_1", { view:target.toLowerCase(), sort:null }, ctx.workspace]]);
     expect(mutations()).toEqual([]);
+    // Discarded is discarded: no empty form waits in the view after this one.
+    if (target === "Timeline") await click(button("Table", tabs()));
+    expect(selected()).toBe("Table");
+    expect(host.querySelector('[aria-label^="New task in"]')).toBeNull();
   });
 
   it.each(["title", "required field", "composition"] as const)("keeps the original Quick Add column with an unfinished %s", async draft => {
@@ -1528,6 +1532,13 @@ it("starts a new task in a view opened for one", async () => {
   await flush();
   expect(host.querySelector('[aria-label^="New task in"]')).not.toBeNull();
   expect(sheet()).toBeNull();
+});
+
+it("opens the form for a milestone when another app asks for it", async () => {
+  await mount();
+  expect(sheet()).toBeNull();
+  await act(() => { for (const cb of must(sdk.handlers.get("command"))) cb({ name: "view.params", args: { milestones: true } }); });
+  await vi.waitFor(() => expect(sheet()?.getAttribute("aria-label")).toBe("New milestone"));
 });
 
 it.each(["open", "newer selection", "wrong workspace"] as const)("routes a Shell sidebar assignment by exact task scope (%s)", async outcome => {

@@ -268,6 +268,9 @@ export const taskOfKey = (key: string): string | undefined => /^task:([A-Za-z0-9
 /** `{ newTask: true }`: a view opened to start a new task (the plus on Board's row while another view has a draft). */
 export const newTaskParam = (p: unknown): boolean => !!p && typeof p === "object" && (p as { newTask?: unknown }).newTask === true;
 
+/** `{ milestones: true }`: Check-ins, where a project has no milestone yet, opens the form for the first one here. */
+export const milestonesParam = (p: unknown): boolean => !!p && typeof p === "object" && (p as { milestones?: unknown }).milestones === true;
+
 /** `{ requestForm: id }` (Mini's launcher): the form to open over the board. */
 export const formParam = (p: unknown): string | undefined => { const id = p && typeof p === "object" ? (p as { requestForm?: unknown }).requestForm : undefined; return typeof id === "string" ? formOfKey(id) : undefined; };
 /** `{ show: "room" }`: Who has room, asked for from the launcher or the Dashboard's team week. */
@@ -706,7 +709,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const draft = quickAddDraft.current?.();
     if (!draft || draft === "composing" || draft.version !== review.version) return;
     if (!discard) draft.input?.focus({ preventScroll: true });
-    else if (!keepPendingAdd()) switchView(review.to);
+    else if (!keepPendingAdd()) { setAdding(null); switchView(review.to); }
   };
   const chooseSort = (key: string) => {
     // Continue the sort cycle from the latest choice, not the last painted Table.
@@ -726,6 +729,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
     setWantTick((n) => n + 1);
   };
   const queueNew = () => { wantNew.current = true; setWantTick((n) => n + 1); };
+  const wantMilestones = useRef(milestonesParam(mini.view.params));
+  useEffect(() => { if (data && wantMilestones.current) { wantMilestones.current = false; setMsManager({ focus: can.write ? "new" : null }); } }, [data, wantTick]);
   const wantPlan = useRef(planParam(mini.view.params)); // Plan today (Labs): asked for by its widget
   useEffect(() => { if (data && wantPlan.current) { wantPlan.current = false; labs.show("plan"); } }, [data, wantTick]);
   // Who has room, asked for from outside. While its Labs switch is off the board says so, and opens it once it is turned on.
@@ -753,6 +758,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const args = (c as { args?: unknown }).args;
     if (roomParam(args)) { setRoomAsked(true); return; }
     if (planParam(args)) { wantPlan.current = true; setWantTick((n) => n + 1); return; }
+    if (milestonesParam(args)) { wantMilestones.current = true; setWantTick((n) => n + 1); return; }
     const t = taskParam(args);
     const form = formParam(args);
     if (t) queueOpen(t);
