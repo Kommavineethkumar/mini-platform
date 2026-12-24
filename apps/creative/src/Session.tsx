@@ -37,7 +37,8 @@ import { CardField, PASTE_CARDS, pastedCards, pasteGroup, pasteOffer } from "./C
 import { SessionTitle, useSaveState } from "./SessionTitle";
 import { LaneSwitch, laneStep, useNarrow, useSwipe, useTouchOnly } from "./LaneSwitch";
 import { LastTimeLine, useLastTime } from "./LastTimeLine";
-import { addedText, broughtCards, broughtText, lastMarkOf, markTaken } from "./lastTime";
+import { addedText, broughtCards, broughtText, lastMarkOf, markTaken, type BroughtCard } from "./lastTime";
+import { broughtOps } from "./lastTimeTasks";
 import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
@@ -86,6 +87,7 @@ import { OnTasksChip, useOnTasks, type OnBoard } from "./OnTasks";
 import { answerLines } from "./answers";
 import { AnswersProvider, CardAnswers, LaneOpen, startAnswer, useAnswers } from "./CardAnswers";
 import { CardTaskChip, CardTasksProvider, useCardTasks, type CardTasks, type CardTaskStep } from "./CardTask";
+import { doneOnBoard, doneOnBoardText, moveDoneLabel } from "./doneOnBoard";
 import { CARD_GONE, takeLanding } from "./landing";
 import { useLanding, useLooked } from "./WaitingLine";
 import { AboutChip, AboutDraftChip, AboutLab } from "./AboutChip";
@@ -235,8 +237,8 @@ interface CardActions {
   picking(): boolean;
   /** The cards that go when this one is dragged: every selected card when it is one of them, else it alone. */
   going(c: CardView): readonly CardView[];
-  /** The same steps for every selected card, each as one step that Undo takes back. */
-  moveMany(lane: string): void;
+  /** The same steps for every selected card, each as one step that Undo takes back. `only`: for these cards and no others. */
+  moveMany(lane: string, only?: readonly CardView[]): void;
   labelMany(label: Label | null): void;
   removeMany(): void;
   copyMany(): Promise<boolean>;
@@ -2166,14 +2168,16 @@ interface SessionProps {
 const NO_SESSIONS: NonNullable<SessionProps["sessions"]> = [];
 
 /** The cards of one step (a pasted list, last time's actions) that nobody has changed or answered since, as writes that take them off. */
-function untouched(r: Pick<Room<Item>, "entries" | "get">, made: readonly { id: string; card: Card }[], me: string): { ops: { op: "del"; id: string }[]; ids: string[]; kept: number } {
+function untouched(r: Pick<Room<Item>, "entries" | "get">, made: readonly BroughtCard[], me: string): { ops: { op: "del"; id: string }[]; ids: string[]; kept: number } {
   const entries = r.entries(), ops: { op: "del"; id: string }[] = [], ids: string[] = [];
   let kept = 0;
-  for (const { id, card } of made) {
+  for (const { id, card, task } of made) {
+    // The link to its task that came with a card is no answer to it; one made here since is.
+    const answers = (v: Item | undefined) => v !== undefined && (v.t === "task" ? v.state !== "made" || v.task !== task?.task : v.t !== "card" && "by" in v && v.by?.id !== me);
     const now = r.get(id)?.value;
     if (now?.t !== "card") continue;
     const gone = removalOf(entries, id);
-    const answered = gone.some((o) => { const v = r.get(o.id)?.value; return v !== undefined && (v.t === "task" || (v.t !== "card" && "by" in v && v.by?.id !== me)); });
+    const answered = gone.some((o) => answers(r.get(o.id)?.value));
     if (answered || now.text !== card.text || now.lane !== card.lane || (now.label ?? null) !== (card.label ?? null)) kept++;
     else { ops.push(...gone); ids.push(id); }
   }
@@ -2617,8 +2621,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const lanesOnScreen = useRef<() => readonly LaneView[]>(() => []);
   /** One change made to several cards, said and taken back as one step. A card someone has changed in the same way since stays. */
   const changeMany = useCallback(<K extends "lane" | "label">(going: readonly CardView[], field: K, to: Card[K], words: { done: string; undone: string; failure: string; undoFailure: string }, outOf: readonly { id: string; value: Item }[] = [],
-    placed?: { put: Record<string, number>; was: Record<string, number | null>; first?: CardView }) => {
-    const r = ctxRef.current.room, first = placed?.first ?? pickedNow.current[0];
+    placed?: { put: Record<string, number>; was: Record<string, number | null>; first?: CardView }, from?: CardView) => {
+    const r = ctxRef.current.room, first = placed?.first ?? from ?? pickedNow.current[0];
     if (!r || r.readOnly || !first || (going.length === 0 && !placed)) return;
     labelRun.current = null;
     setSaid("");
@@ -2869,17 +2873,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     picking: () => pickedNow.current.length > 0,
     going: (c) => (pickedNow.current.some((p) => p.id === c.id) ? pickedNow.current : [c]),
     copyMany: () => copyPickedNow.current(),
-    moveMany(lane) {
+    moveMany(lane, only) {
       const r = ctxRef.current.room, to = laneTitles.current.find((o) => o.value === lane)?.label;
-      const moving = pickedNow.current.filter((c) => laneOf(c.card, ctxRef.current.kind).id !== lane);
+      const moving = (only ?? pickedNow.current).filter((c) => laneOf(c.card, ctxRef.current.kind).id !== lane);
       if (!r || !to || moving.length === 0) return;
       // Card stacks (Labs): a stack goes with its top card, and a card moved without its top card leaves the stack.
       const st = stacksNow.current;
-      const going = new Map([...moving, ...moving.flatMap((c) => (st.piles.get(c.id) ?? []).flatMap((id) => cardsNow.current.get(id) ?? []))].map((c) => [c.id, c] as const));
+      const going = new Map([...moving, ...moving.flatMap((c) => (only ? [] : st.piles.get(c.id) ?? []).flatMap((id) => cardsNow.current.get(id) ?? []))].map((c) => [c.id, c] as const));
       const outOf = moving.flatMap((c) => { const top = st.under.get(c.id), row = top !== undefined && !going.has(top) ? r.get(stackId(c.id)) : undefined; return row ? [{ id: row.id, value: row.value }] : []; });
       changeMany([...going.values()].filter((c) => c.card.lane !== lane), "lane", lane, {
         done: `${cardsText(moving.length)} moved to ${to}`, undone: `${cardsText(moving.length)} moved back`, failure: MOVE_FAILED, undoFailure: UNDO_FAILED,
-      }, outOf);
+      }, outOf, undefined, only?.[0]);
     },
     labelMany(label) {
       const going = pickedNow.current.filter((c) => (c.card.label ?? null) !== label);
@@ -3465,13 +3469,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Carry on from last time (lastTime.ts): on a session's empty board, one line offers the actions the last one of this kind left.
   const brought = useMemo(() => lastMarkOf(rs.entries), [rs.entries]);
   const last = useLastTime({
-    scope: room && room.scope.kind !== "personal" ? room.scope.key : null, opening, kind, sessions,
+    team: room && room.scope.kind !== "personal" ? room.scope : null, opening, kind, sessions,
     open: ready && live !== null && !ended && !rs.readOnly && rs.status === "live" && wasEmpty.current && !roundLive && !brought,
     onFound: (text) => setSaid(text),
   });
   const bringLast = () => {
     const r = room, from = last.offer;
-    if (!r || r.readOnly || !from || r.get(LAST_ID)) return;
+    if (!r || r.readOnly || !from || from.cards.length === 0 || r.get(LAST_ID)) return;
     const at = Math.max(Date.now(), lastAdd.current + 1), scope = r.scope.key, into = opening.session;
     const made = broughtCards(from, me, at), old = new Map(made.map((m, i) => [m.id, from.cards[i]?.id ?? ""]));
     lastAdd.current = at + made.length;
@@ -3482,9 +3486,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     setSaid("");
     // Only where nothing is yet: pressed by two people at once, the second write is refused and the first one's cards are there.
     const mark: Item = { t: "last", session: from.session, at: from.at, cards: made.length };
-    track(r.batch([{ op: "set" as const, id: LAST_ID, value: mark, ifSeq: 0 }, ...made.map((m) => ({ op: "set" as const, id: m.id, value: m.card, ifSeq: 0 }))]).catch((e: unknown) => {
-      if (r.get(LAST_ID)) return true;
-      throw e;
+    const ops = [{ op: "set" as const, id: LAST_ID, value: mark, ifSeq: 0 }, ...broughtOps(made)], stored = new Map<string, number>();
+    track(r.batch(ops, { onApplied: (i, seq) => { const id = ops[i]?.id; if (id) stored.set(id, seq); } }).catch(async (e: unknown) => {
+      if (!r.get(LAST_ID)) throw e;
+      // The other press knew less of the Board, or more, and brought other cards: theirs stand, and what only mine had goes again.
+      if (!stored.has(LAST_ID)) await Promise.allSettled([...stored].map(([id, ifSeq]) => r.remove(id, { ifSeq })));
+      return true;
     })).then((late) => {
       if (late || ctxRef.current.room !== r) return;
       setNotice((n) => (n?.tone === "ok" || n?.what === LAST_FAILED ? null : n));
@@ -3504,6 +3511,10 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       });
     }, failed(LAST_FAILED));
   };
+  // A task done on the Board whose card still stands in another lane (doneOnBoard.ts): one line offers to move those cards, until
+  // the person puts it away for this visit. It waits for everything else that has something to say over the board.
+  const [doneAway, setDoneAway] = useState(false);
+  const doneCards = useMemo(() => doneOnBoard(board, kind, cardTasks.value.shown), [board, kind, cardTasks.value]);
   // Everyone in the session hears it, once the room has it. What was brought in before the board loaded is not news.
   const heardLast = useRef<boolean | null>(null);
   useEffect(() => {
@@ -4032,13 +4043,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
 
       {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
           card draft to review, then being offline, then a quiet confirmation. The room offers no retry, so no Try again.
-          A failure comes a moment after the change was shown: its slot opens, so the board eases down rather than jumps. */}
+          A failure comes a moment after the change was shown: its slot opens, so the board eases down rather than jumps.
+          Cards whose tasks are done on the Board come last: they can wait. */}
       {error ? <ErrorNote error={error} /> : undoShown && undoOffer ? (
         <UndoNotice text={undoOffer.text} said={undoOffer.said} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />
       ) : notice?.tone === "error" || (notice && !offlineLine) ? (
         <NoticeSlot class="creative-error-slot"><Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner></NoticeSlot>
-      ) : offlineLine && (
+      ) : offlineLine ? (
         <NoticeSlot class="creative-offline-slot"><Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{rs.readOnly ? OFFLINE_VIEW_TEXT : OFFLINE_TEXT}</Banner></NoticeSlot>
+      ) : doneCards && !doneAway && !showDraft && !catchUpShown && !last.offer && (
+        <NoticeSlot class="creative-error-slot"><Banner class="creative-notice" tone="info" toneLabel="" role="status" onDismiss={() => setDoneAway(true)}
+          action={rs.readOnly ? undefined : <Button size="sm" onClick={() => act.moveMany(doneCards.lane.id, doneCards.cards)}>{moveDoneLabel(doneCards)}</Button>}>{doneOnBoardText(doneCards.cards.length)}</Banner></NoticeSlot>
       )}
       {showDraft && (
         <NoticeSlot class="creative-error-slot">
