@@ -3145,6 +3145,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Card words written offline that the room only queued: if someone else's change or a delete reaches the portal first,
   // the room reports a conflict after reconnecting, and the words come back as a draft to copy instead of vanishing.
   const heldEdits = useRef(new Map<string, string>());
+  /** The edit whose Undo was offered last: nothing is left to take back once the portal refused that edit. */
+  const editOffer = useRef<{ id: string; offered: () => boolean } | null>(null);
   const patchCard = useCallback((c: CardView, change: Partial<Pick<Card, "lane" | "text" | "label">>, failure: string) => {
     const r = ctxRef.current.room;
     if (!r) return Promise.resolve(false);
@@ -3521,7 +3523,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       const r = ctxRef.current.room, was = c.card.text;
       return patchCard(c, { text }, EDIT_FAILED).then((ok) => {
         if (ok && r && !r.readOnly && ctxRef.current.room === r) {
-          offerUndo(r, {
+          const offered = offerUndo(r, {
             text: "Card changed", items: [], said: true,
             restore: async () => {
               const now = r.get(c.id)?.value;
@@ -3533,6 +3535,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
               return back;
             },
           });
+          editOffer.current = { id: c.id, offered };
           setNotice((n) => (n?.tone === "ok" ? null : n));
         }
         // One polite line for everyone using a screen reader; the card shows the tick.
@@ -3840,6 +3843,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         if (mine?.t !== "card" || text.trim() === "") return;
         const now = theirs.value;
         if (now?.t === "card" && now.text === text) return;
+        if (editOffer.current?.id === id && editOffer.current.offered()) dropUndo();
         setDrafts((previous) => [...previous.filter((d) => d.id !== `offline-${id}`),
           { id: `offline-${id}`, text, reason: now === undefined ? EDIT_GONE_OFFLINE : EDIT_OVERTAKEN }]);
       }),
