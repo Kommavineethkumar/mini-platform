@@ -108,6 +108,7 @@ import { DISCUSSION_COMMANDS, DISCUSSION_NAMES, DISCUSSION_PALETTE_COMMANDS, dis
 import { STARTER_COMMANDS, STARTER_PALETTE_COMMANDS, STARTER_PREFIX, runStarterCommand, starterPaletteCommands } from "./starterCommands";
 import { ACTIVITY_COMMANDS, ACTIVITY_PALETTE_COMMANDS } from "./activityCommands";
 import { SHELF_COMMANDS, SHELF_PALETTE_COMMANDS, SHELF_PREFIX, runShelfCommand, shelfPaletteCommands } from "./shelfCommands";
+import { TEAM_PREFIX, runTeamCommand } from "./teamFindCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
 
 /** Put the keyboard in the pane beside the one in focus, going round at the end. Does nothing with one pane. */
@@ -608,6 +609,8 @@ export function runCommand(name: string): boolean {
   if (DISCUSSION_NAMES.includes(name)) return runDiscussionCommand(name);
   // The team shelf (frame/shelfCommands.ts).
   if (name.startsWith(SHELF_PREFIX)) return runShelfCommand(name);
+  // A team's item found in the launcher (frame/teamFindCommands.ts).
+  if (name.startsWith(TEAM_PREFIX)) return runTeamCommand(name);
   if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);
   // Tab for the desk (labs.desktab; frame/deskTabCommands.ts).
   if (DESKTAB_NAMES.includes(name)) return runDeskTabCommand(name);

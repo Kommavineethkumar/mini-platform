@@ -3,6 +3,7 @@
 import { GO_TO_OPEN } from "../../state/shortcutsModel";
 import { titleMatch, type PaletteItem } from "../../state/rank";
 import type { CrossHit } from "../../state/crossSearch";
+import { teamOf, type TeamRowData } from "../../state/teamFind";
 import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY } from "../picker/rows";
 import type { PaletteGroup } from "./bar";
 import { LINK_GROUP_KEY } from "./linkRow";
@@ -34,11 +35,17 @@ export interface OpenView {
   icon?: string;
   /** The app's own name for what the view shows (a note's id, a tab's), so the same thing found by its app is not listed twice. */
   row?: string | null;
+  /** The key of the team's item it shows, so that item's own row is not listed beside it. */
+  shared?: string;
 }
 export interface OpenRowData { appId?: string; open: OpenView; found?: PaletteItem }
 export const openOf = (it: PaletteItem | undefined): OpenView | null => (it?.id.startsWith(PREFIX) ? (it.data as OpenRowData).open : null);
+/** What stands behind an open row or a team's row: the same thing as another list found it. */
+const behind = (it: PaletteItem | undefined): PaletteItem | undefined => (it?.id.startsWith(PREFIX) || it?.kind === "shared" ? (it.data as { found?: PaletteItem }).found : undefined);
 /** The thing its own app found for the same row, for its preview and what can be done with it; any other row is itself. */
-export const foundOf = <T extends PaletteItem | undefined>(it: T): T | PaletteItem => (it?.id.startsWith(PREFIX) ? (it.data as OpenRowData).found ?? it : it);
+export const foundOf = <T extends PaletteItem | undefined>(it: T): T | PaletteItem => { const b = behind(it); return b ? foundOf(b) : it; };
+/** The team's item a row is, or that an open view shows (state/teamFind.ts). */
+export const teamBehind = (it: PaletteItem | undefined): TeamRowData | null => teamOf(it) ?? (openOf(it) ? teamOf(behind(it)) : null);
 
 /** "go to", "switch to", "switch" and "open", and what follows. `list`: nothing but the open views was asked for. `sure`: with a
  *  name after it, "open" may as well begin the name of something else ("Open file"); the others are about what is open. */
@@ -74,8 +81,8 @@ export function openNowItems(views: readonly OpenView[], typed: string): Palette
 }
 
 /** The thing its app found is the one this view shows. Where the view does not say, the only thing of that name is. */
-const shows = (v: OpenView, hit: Partial<CrossHit> | undefined, hits: readonly Partial<CrossHit>[]): boolean =>
-  !!hit?.ref && hit.appId === v.appId && (typeof v.row === "string" ? v.row === hit.ref
+const shows = (v: OpenView, hit: Partial<CrossHit & TeamRowData> | undefined, hits: readonly Partial<CrossHit>[]): boolean =>
+  !!hit?.ref && hit.appId === v.appId && !hit.decision && (v.shared && (hit.team || v.shared === hit.ref) ? v.shared === hit.ref : typeof v.row === "string" ? v.row === hit.ref
     : !!v.title && same(hit.title ?? "", v.title) && hits.filter((h) => h.appId === v.appId && same(h.title ?? "", v.title)).length === 1);
 
 /** Groups that stand for exactly what was typed, or for what the person asked to see first. */
