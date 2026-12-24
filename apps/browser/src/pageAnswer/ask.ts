@@ -10,13 +10,12 @@ import { changeJob, changeJobs, jobs } from "../jobs";
 import { quietToast } from "../live";
 import { isVisible, mini } from "../mini";
 import { answersScripts, evalIn, type PageInfo } from "../pages";
-import { showPassage } from "../passageOpen";
 import { tabs, uid } from "../state";
 import { activate, openTab } from "../tabActions";
 import { everyWords } from "../watch/core/cadence";
 import { problemWords } from "../watch/core/health";
 import { READ_SCRIPT, readAnswer, watchUrl } from "../watch/core/page";
-import { EVERY_WORDS, type Check, type Watch } from "../watch/core/types";
+import type { Check, Watch } from "../watch/core/types";
 import { jobOfWatch, notRead, onTop, saidBy } from "./core/job";
 import type { PageAnswer, Speak } from "./core/types";
 
@@ -169,7 +168,7 @@ export async function openAtAnswer(url: string, said?: PageAnswer): Promise<void
   const quote = said?.parts[0]?.line.replace(/^…|…$/g, "") ?? "", there = tabShowing(url, tabs.peek().tabs);
   if (there) await activate(there.id);
   const id = there?.id ?? await openTab(url);
-  if (id && quote) await showPassage(id, quote);
+  if (id && quote) await (await import("../passageOpen")).showPassage(id, quote);
 }
 
 /** Rows whose view was closed while the page was read never end by themselves: say so once their time is over. */

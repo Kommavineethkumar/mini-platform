@@ -2,7 +2,7 @@
 // everything else: a page that cannot be read, half a page, when the next look is (watch/core/step.ts).
 import { nextCheck } from "../../watch/core/cadence";
 import { cut, hostName } from "../../watch/core/page";
-import { about, due, type EventDraft, type Look, type Settled } from "../../watch/core/step";
+import { about, due, type EventDraft, type Settled } from "../../watch/core/step";
 import { AGAIN_MS, MINUTE, TITLE_MAX, type Check, type Reading, type Watch } from "../../watch/core/types";
 import { sameAnswer } from "./answer";
 import type { PageAnswer } from "./types";
@@ -11,7 +11,7 @@ import type { PageAnswer } from "./types";
 const WHILE_THERE = 3 * MINUTE;
 
 /** The page was read and `got` is what it says. `now` is what is remembered of it. */
-export function settleAnswer(w: Watch, seen: Pick<Look, "diff">, now: Reading, got: PageAnswer, o: { now: number; ms: number }): Settled {
+export function settleAnswer(w: Watch, now: Reading, got: PageAnswer, o: { now: number; ms: number }): Settled {
   const was = w.answer, each = w.rule.kind === "answer" && w.rule.speak === "each";
   const { confirm: _c, problem, ...rest } = w;
   // An answer that went away is also what half a page looks like, and one nobody could tell is no news: a second look decides.

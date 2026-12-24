@@ -161,10 +161,10 @@ async function answerCheck(ctx: Ctx, w: Watch, memory: Memory | undefined, read:
   if (seen.problem) return { watch: w, s: failed(w, seen.problem, o.took()) };
   if (seen.less) return { watch: w, s: settle(w, seen, page, null, o.took()) };
   // The very same page says the very same thing. Of a very long one only the start is remembered, so it is read again.
-  if (part === page && w.answer && w.answer.says !== "unsure" && seen.diff && !seen.diff.added.length && !seen.diff.gone.length) return { watch: w, s: settleAnswer(w, seen, part, w.answer, o.took()) };
+  if (part === page && w.answer && w.answer.says !== "unsure" && seen.diff && !seen.diff.added.length && !seen.diff.gone.length) return { watch: w, s: settleAnswer(w, part, w.answer, o.took()) };
   const got = await readFor(w.ask, page, readerOf(ctx, w.allowModel, ASKS_A_DAY - o.asked), w.answer);
   const watch = got.asks ? { ...w, asked: { day: o.day, n: o.asked + got.asks } } : w;
-  if ("answer" in got) return { watch, s: settleAnswer(watch, seen, part, got.answer, o.took()) };
+  if ("answer" in got) return { watch, s: settleAnswer(watch, part, got.answer, o.took()) };
   return { watch, s: got.problem === "enough" ? settle(watch, seen, page, null, { ...o.took(), tomorrow: o.tomorrow }) : failed(watch, got.problem, o.took()) };
 }
 
