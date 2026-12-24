@@ -19,7 +19,8 @@ import { LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, WORKSPACE_JUMPS, canonical, d
 import { shellStageMode } from "../state/stageMode";
 import { visibleFrames } from "../state/frames";
 import { postDesktop } from "../state/occlusion";
-import { paletteOpen, windowAttended, windowMode } from "../state/store";
+import { desktopWindowId } from "../state/popWindows";
+import { isRuntimeWindow, paletteOpen, windowAttended, windowMode } from "../state/store";
 import { allFrames, handleCentrally, onFrameReady, post, type FrameCtx } from "./bridge";
 import { runCommandSoon } from "./commandsLoader";
 
@@ -73,19 +74,27 @@ const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...CHORD_COMMAND
  * its action now, not another action's. A command still on its default key is not here: that key goes by name (`runKeysOn`), save
  * for the ones that always go as one (CHORD_COMMANDS).
  */
-export const runChordsOn = computed<RunChord[]>(() => {
+const boundChords = computed<(RunChord & { cmd: string })[]>(() => {
   const list = activeBindings.value;
   const defaults = platformKeys(shortcutOs);
-  const out: RunChord[] = [];
+  const out: (RunChord & { cmd: string })[] = [];
   for (const b of list) {
     if (b.slot !== "key" || !RUN_COMMANDS.has(b.cmd)) continue;
     if (!CHORD_COMMANDS.includes(b.cmd) && b.chord === canonical(defaults[b.cmd] ?? "", shortcutOs)) continue;
     const d = dispatchFor(b.chord, list, shortcutOs);
     const chord = d.kind === "run" && d.cmd === b.cmd ? runChordOf(b.chord, shortcutOs) : null;
-    if (chord) out.push(chord);
+    if (chord) out.push({ ...chord, cmd: b.cmd });
   }
   return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 });
+const plain = (l: readonly (RunChord & { cmd: string })[]): RunChord[] => l.map(({ cmd: _, ...c }) => c);
+export const runChordsOn = computed<RunChord[]>(() => plain(boundChords.value));
+
+/** What a window of its own (PopWindow.tsx) runs of these keys: into its sidebar and back. The others act on the main window's workspaces and apps. */
+export const WINDOW_RUN_COMMANDS: ReadonlySet<string> = new Set([SIDEBAR_GO]);
+/** The keys and chords this window asks its app frames for. */
+const frameKeysOn = computed<RunKey[]>(() => (isRuntimeWindow ? [] : runKeysOn.value));
+const frameChordsOn = computed<RunChord[]>(() => (isRuntimeWindow ? plain(boundChords.value.filter((c) => WINDOW_RUN_COMMANDS.has(c.cmd))) : runChordsOn.value));
 
 /**
  * Chords an app keeps for itself even when the person moved a run command onto one: the Terminal hands every Ctrl and Alt key to
@@ -99,15 +108,15 @@ export const RUN_CHORDS_KEEP: Readonly<Record<string, (c: RunChord) => boolean>>
 };
 
 /** The moved chords a frame of `appId` forwards: those kept now, less the ones that app keeps for itself. */
-export function runChordsFor(appId: string, on: readonly RunChord[] = runChordsOn.peek()): RunChord[] {
+export function runChordsFor(appId: string, on: readonly RunChord[] = frameChordsOn.peek()): RunChord[] {
   const keep = RUN_CHORDS_KEEP[appId];
   return keep ? on.filter((c) => !keep(c)) : [...on];
 }
 
 /** The run keys a frame of `appId` forwards: those kept now (and F11 where it is the key), less the ones that app keeps for itself. */
-export function runKeysFor(appId: string, on: readonly RunKey[] = runKeysOn.peek()): RunKey[] {
+export function runKeysFor(appId: string, on: readonly RunKey[] = frameKeysOn.peek()): RunKey[] {
   const keep = RUN_KEYS_KEEP[appId] ?? [];
-  const all: RunKey[] = f11IsFullScreen() ? [...on, "F11"] : [...on];
+  const all: RunKey[] = f11IsFullScreen() && !isRuntimeWindow ? [...on, "F11"] : [...on];
   return all.filter((k) => !keep.includes(k));
 }
 
@@ -159,9 +168,15 @@ export function runPageRunKey(key: string): boolean {
   const cmd = commandOfName(key);
   fromPage = cmd === SIDEBAR_GO;
   if (!runRunKey(key)) { fromPage = false; return false; }
-  if (windowMode.kind === "main" && cmd !== "toggleFullScreen" && cmd !== "makeStack") postDesktop({ type: "runtime.focus", windowId: "main" });
+  const here = windowMode.kind === "main" ? "main" : cmd === SIDEBAR_GO ? desktopWindowId() : undefined;
+  if (here && cmd !== "toggleFullScreen" && cmd !== "makeStack") postDesktop({ type: "runtime.focus", windowId: here });
   return true;
 }
+
+/** The names a native web page gives a run key by itself (mini-desktop's page script); every other chord has to be told to it. */
+const PAGE_KNOWS: ReadonlySet<string | null> = new Set([...(shortcutOs === "mac" ? [...MAC_KEYS, "Ctrl+Mod+N"] : OTHER_KEYS), "F11", ...Object.keys(PAGE_NAMES)].map((k) => canonical(k, shortcutOs)));
+/** The run keys the person moved, for this window's native web pages to listen for: the desktop hands them on (`{type:"pageKeys"}`). */
+export const pageKeysOn = computed<RunChord[]>(() => runChordsOn.value.filter((c) => !PAGE_KNOWS.has(c.key)));
 
 /** Every name a frame of `appId` was told: its default keys and the chords it was sent. */
 const namesFor = (appId: string): string[] => [...runKeysFor(appId), ...runChordsFor(appId).map((c) => c.key)];
@@ -176,8 +191,8 @@ export function wireRunKeys(): () => void {
   let before: readonly RunKey[] = [];
   let beforeChords: readonly RunChord[] = [];
   const off = effect(() => {
-    const now = runKeysOn.value;
-    const nowChords = runChordsOn.value;
+    const now = frameKeysOn.value;
+    const nowChords = frameChordsOn.value;
     const prev = before;
     const prevChords = beforeChords;
     before = now;
@@ -192,6 +207,14 @@ export function wireRunKeys(): () => void {
       if (!same) post(c, chords.length ? { type: "shell.runkeys", keys, chords } : { type: "shell.runkeys", keys });
     }
   });
-  dispose = () => { off(); offReady(); dispose = null; };
+  let toldPages: string | null = null;
+  const offPages = effect(() => {
+    const keys = pageKeysOn.value;
+    const told = JSON.stringify(keys);
+    if (told === toldPages) return;
+    toldPages = told;
+    postDesktop({ type: "pageKeys", keys });
+  });
+  dispose = () => { off(); offPages(); offReady(); dispose = null; };
   return dispose;
 }

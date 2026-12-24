@@ -17,7 +17,7 @@
 .ss-name { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .ss-badge { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--ink); background: var(--c-badge-c, var(--sel)); border-radius: var(--c-badge-r, var(--r-pill)); padding: var(--sp-05) var(--sp-2); }
 .ss-head-acts { margin-left: auto; display: inline-flex; gap: var(--sp-05); }
-.ss-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-3); align-items: start; }
+.ss-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-3); align-items: start; }
 .ss-other { display: flex; flex-direction: column; gap: var(--sp-15); align-items: flex-start; font-size: var(--fs-sm); color: var(--muted); }
 
 .ss-sched { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }

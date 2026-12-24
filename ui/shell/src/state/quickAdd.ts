@@ -534,3 +534,11 @@ export function parseQuickAdd(typed: string, r: Reading): QuickAdd | null {
   if (QUESTION.test(line)) return null;
   return (/\b(?:by|due)\s/i.test(line) ? taskFrom(line, r) : null) ?? eventFrom(line, r);
 }
+
+/** The day a line names when it says nothing else ("tomorrow", "next friday", "14 jan"), or null: a look at that day, never something to make. */
+export function dayAlone(typed: string, r: Reading): number | null {
+  const line = spaced(typed.replace(PRIVATE, " "));
+  if (!line || line.length > 40) return null;
+  const w = readWhen(line, r, { explicit: false, length: false, clock: false, relative: "days", repeat: false });
+  return w.day && !w.part && !w.repeat && w.text.trim() === DAY ? dayOf(w.day, r.now, null) : null;
+}

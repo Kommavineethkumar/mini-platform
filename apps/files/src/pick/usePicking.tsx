@@ -30,6 +30,8 @@ export interface PickHost extends JobHost {
   copy: (text: string) => Promise<boolean>;
   /** Compare two files, while Labs' Compare two files is on. */
   compare?: (a: string, b: string) => void;
+  /** Share the picked files with the team, while Labs' Shared files is on in a team workspace. `done` runs once all of them went. */
+  share?: { label: string; open: (paths: string[], done: () => void) => void };
 }
 
 export interface Picking {
@@ -102,6 +104,9 @@ export function usePicking(host: PickHost): Picking {
   // Two files, and nothing else, can be compared.
   const [one, two] = picks.picked;
   const pair = host.compare && one && two && picks.picked.length === 2 && one.kind === "file" && two.kind === "file" ? () => host.compare?.(one.path, two.path) : undefined;
+  // Folders are listed there as left out, with the reason; only folders is nothing to share.
+  const { share } = host;
+  const sharing = share && picks.picked.some((row) => row.kind !== "dir") ? { label: share.label, open: () => { if (host.available()) share.open(picks.picked.map((row) => row.path), clear); } } : undefined;
   const foot = (summary: ComponentChildren) => {
     // A finished job is said while the lab that ran it is on.
     // The preview shows its own job (zip/): once is enough.
@@ -112,7 +117,7 @@ export function usePicking(host: PickHost): Picking {
       : active ? <PickBar picks={picks} busy={busy} onMove={() => choose("Move")} onCopy={() => choose("Copy")}
         onRename={() => { if (host.available()) setRenaming({ items: picks.picked.map((row) => ({ path: row.path, name: leafName(row.path), kind: row.kind })), scope }); }}
         onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair}
-        onZip={zipping ? () => { if (host.available()) { startZip(jobs, topMost(picks.picked), host.folder); picks.clear(); } } : undefined} />
+        onZip={zipping ? () => { if (host.available()) { startZip(jobs, topMost(picks.picked), host.folder); picks.clear(); } } : undefined} share={sharing} />
       : summary;
     // Said once per change: how many are picked, that a job began, and how it ended. Its steps are the progress bar's to say.
     const said = running ? "" : active ? `${countItems(picks.picked.length)} picked. ${picks.note}` : result ? resultWords(result) + (result.failed.length ? ` ${failedWords(result)}.` : "") : "";

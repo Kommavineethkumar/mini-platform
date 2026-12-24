@@ -18,14 +18,16 @@ export interface ShareDialogProps {
   draft: boolean;
   /** This person already shares this very file. */
   onShelf?: () => void;
-  share: (file: Bytes, why: string, onPart: (done: number, of: number) => void, signal: AbortSignal) => Promise<void>;
+  /** The request this file is picked for. `gone`: it was closed while the dialog was open. */
+  request?: { name: string; what: string; why: string; gone: boolean };
+  share: (file: Bytes, why: string, onPart: (done: number, of: number) => void, signal: AbortSignal) => Promise<unknown>;
   onClose: () => void;
 }
 
-export function ShareDialog({ path, workspace, team, wait, draft, onShelf, share, onClose }: ShareDialogProps) {
+export function ShareDialog({ path, workspace, team, wait, draft, onShelf, request, share, onClose }: ShareDialogProps) {
   const name = path.slice(path.lastIndexOf("/") + 1);
   const [facts, setFacts] = useState<Facts | string>();
-  const [why, setWhy] = useState("");
+  const [why, setWhy] = useState(request?.why ?? "");
   const [error, setError] = useState("");
   const [part, setPart] = useState<number>();
   const job = useRef<AbortController>();
@@ -67,6 +69,7 @@ export function ShareDialog({ path, workspace, team, wait, draft, onShelf, share
       {typeof facts === "string" ? <Banner tone="warn" role="alert">{facts}</Banner> : <>
         <Field label="Why (optional)" value={why} onInput={(text) => setWhy(text.slice(0, WHY_MAX))} placeholder="Please check the numbers on page 2" disabled={sending} onEnter={() => void go()} />
         <p class="shelf-says">Everyone who can open {team} will see this copy, the file's name, your name and what you write here. They can comment on it and save it. Your own file stays where it is, and its folder isn't shown.</p>
+        {request && <p class="shelf-note" role={request.gone ? "status" : undefined}><Icon name="info" size={13} /><span>{request.gone ? "This request is closed. You can still share the file." : `This answers ${request.name}'s request: “${request.what}”`}</span></p>}
         {draft && <p class="shelf-note"><Icon name="info" size={13} />Your unsaved edits are not in this copy. Save the file first to include them.</p>}
         {onShelf && <p class="shelf-note"><Icon name="info" size={13} /><span>You already share this file. <button type="button" class="shelf-link" onClick={onShelf}>Look at that copy</button> to update it instead.</span></p>}
         {wait && !sending && <p class="shelf-note" role="status"><Icon name="cloudoff" size={13} />{wait}</p>}
