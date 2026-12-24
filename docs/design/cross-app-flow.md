@@ -265,6 +265,13 @@ text, has no source to open, and keeps no excerpts.
 | the same file `addInput`, `schedule.event.create.v1` (one press on a time) | `{ title, date, time, minutes, about: { app: "dev.mini.reader", task: "sit:<id>", title } }`, the same title twice; `<id>` is made at random and means something on this device only | Schedule, an Only me event | the file, its path and its text, the page now, how far and how fast the person reads | the same tests |
 | `sitting/Sitting.tsx` `undo`, `schedule.event.undo.v1` | `{ id, version }` from that answer | Schedule | everything else | `sitting.ui.test.tsx` |
 | `sitting/time.ts` `plannedInput`, `schedule.about.list.v1` (a PDF with a planned sitting opens, or the Reader comes back into sight; never on a timer) | `{ app: "dev.mini.reader", tasks: ["sit:<id>"] }`; the answer is that event's times | Schedule | everything else | the same tests |
+| `echoes/useQuotes.ts`, `notes.about.v1` (Labs `labsEchoes`) | `{ path }`: once when a workspace PDF opens and once each time the Reader comes back into sight, never on a timer; never for a PDF picked from the computer or a review revision | Notes, a read. What it answers is under this table | the page, the title, every word of the PDF | `echoes.ui.test.tsx` ("what leaves the Reader") |
+| `echoes/Echoes.tsx` `openNote` ("Open the note" on a slip) | `sourceView` of the note: `{ noteId }` | Notes, on the person's press | everything else | `echoes.ui.test.tsx` |
+| `tablemath/desk.ts` `TableDesk.make` ("Open in Tables", Labs, `labsTableMath`; the pencil's menu, the table dialog, the list of tables) | to `files.folder.create.v1`, `{ path: "Tables from PDFs" }`, only when that folder is not there; to `files.create.v1`, `{ path, content }`: `Tables from PDFs/<PDF title>, p <page>.csv` and that one table's cells, formulas made inert; then Tables' view with `{ path }` of that file | Files, then Tables, in this workspace, on the person's press and after the name and folder were shown; not offered without both apps. An approval, when a rule asks for one, is waited for | the PDF's path and bytes, its other pages, the figures that were added up. A file that is there is never written over | `tablemath.ui.test.tsx`, `tablemath-places.test.ts` |
+| `tablemath/Pencil.tsx` (Copy the figure) | the figure as it is pencilled, without its "=" | the clipboard | everything else | `tablemath.ui.test.tsx` |
+| `cutout/sends.ts` `keepInput`, `files.picture.keep.v1` ("Notes", "All … to Notes" or "Save picture" on a piece cut out of a page, Labs `labsCutOut`) | `{ name, mediaType: "image/png", data }`: the picture of the part of the page the person cut, 2 MB at most, and its caption's first 80 characters or `<PDF title>, p. <page>` as its name. Once for each piece in a workspace | Files, into the Pictures folder on this computer | the PDF, its path, every other part of the page | `cutout.ui.test.tsx` |
+| the same file `noteView` (the same two Notes buttons, after Files has kept the picture) | view params `{ capture: { title, path, page, web?, app: "Reader", picture: { path, title }, selection? \| text? } }`: the caption as a quote when it is the PDF's own, or as text when the person wrote it; for several pieces `text` with a Markdown picture, caption and page for each. A PDF from the computer has no path, and its title says the page | Notes' "Save to Notes" sheet; saved only on Save there | the picture's bytes, the words of the page, where on the page it was cut | `cutout.ui.test.tsx`, with Notes' own `parseCapture` and `createInput` |
+| `cutout/sends.ts` `copyPicture` ("Copy" on a piece), `view/save.ts` `saveCopy` ("Save picture" without Files or a folder) | the picture | the clipboard; a download | the title, path and page | `cutout.ui.test.tsx` |
 | `worker.ts` `reader.kept.list.v1`, `reader.kept.about.v1` (`kept.ts`, `keptExcerpts.ts`) | recent PDFs; with `labsStudy` on, excerpts: the passage, the person's own words, PDF title, page, and `{ path, page, quote }` to open it | the Notes app acting for the person; never an agent run, another app or a guest | pins, spots, everything else the PDF says; with the switch off excerpts are not read | `kept.test.ts`, `study-library.test.ts` |
 | `stage/Stage.tsx` through `mini.phone` (`stage/pad.ts` `padOf`), with `labsPhonePresent` on, from the person's own Present until it ends | the PDF's title, the page and how many, the chapter, whole minutes since the start, whether the screen is black, and as notes the person's own Study notes on this page's excerpts with up to 240 characters of each excerpt, or else the next page's heading | the person's own paired phone, through Remote; the computer's screen never shows it | the file and its path, the page's text and picture, other pages' notes, a teammate's highlights; with Study off its excerpts; everything while the view is hidden | `stage.test.ts`, `stage.ui.test.tsx` |
 | `passon/apps.ts` `taskInput`, `teamboard.task.create.v1` (Labs `labsPassOn`: words selected, Task, then "Add to your board" or, on a team's board, "Add to the team board", which says that everyone there can see it) | `{ title, notes, due? }`: the title as the person left it, `From “<PDF title>”, page N`, the passage (up to 2,000 characters) when it is longer than the title, the day | Board, in the workspace or project in front | the file, its path, the rest of the page | `passon.ui.test.tsx`, `passon.test.ts` |
@@ -272,14 +279,38 @@ text, has no source to open, and keeps no excerpts.
 | the same file `cardInput`, `flashcards.cards.add.v1` (Card, then "Add to Flashcards") | `{ front, back }`, up to 1,000 characters each | Flashcards, the person's own deck changed last, never a shared one | the PDF's title and page as well | as above |
 | `passon/Slip.tsx` `timesInput`, `schedule.time.open.v1` | `{ minutes: 30, limit: 3 }`, when Event is pressed on words with no day in them | Schedule, which answers with times only | the words | as above |
 | `passon/useMarks.ts`, `teamboard.tasks.list.v1` and `schedule.about.list.v1` | `{ limit: 500 }`, and `{ app, tasks: ["pass:<mark id>"] }`: once when a PDF with something made from it opens, and once each time the Reader comes back into sight; never on a timer | Board (only for tasks put on the board in front) and Schedule | everything about the PDF | as above |
+| `reviewwork/useWork.ts`, `teamboard.tasks.list.v1` (Labs `labsReviewWork`: a review of the project in front opens and a comment has a task, a comment gets one, or the Reader comes back into sight; never on a timer) | `{ limit: 500 }` | Board, for the review's own project only | everything about the review | `review-work.ui.test.tsx` |
+| the same file, `schedule.time.open.v1` (More › "Go over it together…") | `{ minutes, limit: 1 }`, 15 to 60 minutes | Schedule, which answers with times only | the review | as above |
+| `reviewwork/model.ts` `meetingData`, the `create.event` intent (the same press) | `{ title, notes, start, end, back }`: "Go over “<review's title>”", the open comments (page, who wrote it, up to 160 characters each, 1,900 in all), and the review's id and newest revision as the way back | Schedule's new event form, where nothing is kept before the person presses Create | the PDF, its file name and text, the passages, settled comments, replies, the tasks | `review-work.test.ts`, `review-work.ui.test.tsx` |
 | `passon/PassOn.tsx` Undo on the message after adding an event: `schedule.event.undo.v1` | `{ id, version }` from Schedule's own answer, for the event just made | Schedule. Board and Flashcards take things back only by deleting them, which the Reader never asks for: their message has Open instead | everything else | as above |
 | `passon/apps.ts` `openThere` ("Open in Board", "Open in Schedule", "Open Flashcards" on a mark's card, and Open on the message after adding) | `{ task }`, with the project it was put on when that is another one; `{ day, at }`; `{ deck }` | Board, Schedule, Flashcards | everything else | as above |
+
+| `dates/KeptDates.tsx` through the same slip, `teamboard.task.create.v1` (Labs `labsKeepDates`: "Make it a task" under a duty, then "Add to your board" or "Add to the team board") | `{ title, notes, due? }` as above, of the duty's sentence | Board | as above | `dates.ui.test.tsx` |
+| `worker.ts` `reader.dates.list.v1` (`dates/model.ts` `dateItems`; Labs `labsKeepDates`), when Schedule asks and the person picked Reader there | each kept date from today on that is not done: `{ id, title, day, detail, open: { view, params: { task: "date:<id>" } }, done }`, `title` the person's own words, `detail` the PDF's title; one more a week before where they asked for it | Schedule, for the person; another app or an agent run is refused | the file and its path, the page, the sentence, dates that passed; everything with the switch off | `dates.test.ts` |
+| `worker.ts` `reader.dates.done.v1`, run by Schedule when the person marks one done there | `{ done, undo: { action, input: { id, done } } }` | the same callers | as above | `dates.test.ts` |
+| `dates/KeptDates.tsx` "Open Schedule", on the message after the first date kept | no params | Schedule | everything | `dates.ui.test.tsx` |
 
 What came of the words is kept on this device (`mini.reader.passon.v1:…`, one key for a workspace and PDF, at most 200 marks each).
 Coming back: Schedule opens the Reader with `{ task: "pass:<mark id>" }` from the event's "For words in Reader" line
 (`apps/schedule/src/about.ts`); the Reader looks the mark up in that storage and opens the PDF at the words. The id names nothing
 outside this device.
 | `worker.ts` `reader.cite.details.v1` (`cite/kept.ts`) | for the paths that were named: title, authors, year, publisher, DOI, arXiv id and web address, as found in the file or as the person wrote them | the Notes app acting for the person; never an agent run, another app or a guest | any other PDF, the text, where the person is in it | `cite.test.ts` |
+| `learn/useLearn.ts` `learn`, `flashcards.cards.add.v1` (Labs `labsLearnWords`: "Add N words to Flashcards" under the ticked list, or "Learn it" on a term's card) | `{ deck, cards: [{ front, back }] }`: `deck` the PDF's title (up to 60 characters, "(2)" after it when that name is taken) or the id of the deck made before; `front` the term, `back` the PDF's own definition of it (up to 1,000 characters), at most 200 cards | Flashcards, a deck of the person's own. When that deck has been shared, who gets the words is said first and it takes another press | the file, its path, the pages, words not ticked | `learn.ui.test.tsx`, `learn.test.ts` |
+| the same file, `flashcards.deck.get.v1` | `{ deck: <id> }`, only for a PDF whose words are being learned: when it opens, each time the person comes back to the Reader, and around an add; never on a timer. One step for each word is kept on this device | Flashcards | everything about the PDF | as above |
+| the same file, `flashcards.decks.list.v1` | `{}`: when a deck is to be made, to leave one of the same name alone, and when a deck did not answer, to tell a deleted one from a late one. Nothing of the answer is kept | Flashcards | everything about the PDF | as above |
+| the same file `open` ("Review N in Flashcards", "Open in Flashcards") | `{ deck, review? }` | Flashcards, which alone takes answers | everything else | as above |
+
+**Coming in: what your notes say about the open PDF** (`apps/notes/src/about/echoes.ts`). For a document, `notes.about.v1` adds an
+optional field to its rows when the caller is the Reader itself (`readsEchoes`: the actor the host stamped is the app
+`dev.mini.reader`, with no agent run behind the call).
+
+| | Before | Now |
+|---|---|---|
+| The Reader acting for the person | could not ask | each note's row (id, title, kind, dates, a snippet of up to 110 characters), and `quotes[]`, at most 20 a note and 200 in all: `{ text?, page?, around? }`, the words the note quotes from that PDF (600 characters), the page, and the one paragraph written right beside the quote (300 characters) |
+| The person, an agent (the Reader's run too), an external agent, any other app | the row, without `quotes` | exactly the same, byte for byte (`apps/notes/test/about.echoes.test.ts`, "who hears it") |
+
+Never in it: a quote from another source, other paragraphs, headings, code, notes in Trash, a team note. The Reader keeps the answer in
+memory while the PDF is open, stores none of it, and gives it to no action: `reader.selection.v1` leaves out words selected in a slip.
 
 ## What the Agent sends out with a source
 
@@ -634,6 +665,12 @@ before it reads one.
 |---|---|---|---|---|
 | `apps/creative/src/arrivals.ts` `readCardsArrival`, `App.tsx` (`handoff` with one of the `from` above) | the keys above, through `readSessionCards`; every other is dropped | the cards as they came, each with its `from` or `back`, else the `back` of them all, as its source | a send that cannot be read, or is old, is said and offered nowhere | `sdk/js/test/sessionCards.test.ts`, `apps/creative/test/arrivals.test.ts`, `add-to-session.test.tsx` |
 | `apps/creative/src/cardSource.ts` `openCardSource`, `SourceChip.tsx` (the button on a card's foot; O on a card; `Open` on the sheet) | out: `sourceView(ref)`, else exactly the `{ view, params }` the sender gave, in the sender's app | the page, PDF, note, chat or task again | in a shared session only a page and a Board task are on the card (`teamSource`); a PDF's path, a note's or a chat's id and any other app's way back stay on this device and are never read from a teammate's card | `apps/creative/test/card-source.test.ts`, `add-to-session.test.tsx` |
+
+The person can also fetch things from inside the session, with `Bring in from other apps…`. Creative then asks, and the other apps do nothing new:
+
+| Read (file) | When | What Creative sends (exact) | What it uses of the answer | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/creative/src/bringSources.ts`, `BringIn.tsx`: `teamboard.tasks.list.v1`; `notes.list.v1` or `notes.search.v1`; `browser.tabs.list.v1` and `browser.bookmarks.list.v1` | the sheet is open and that app's tab is looked at, or something is typed there (Notes; the Board only past 500 tasks). `actions.invoke` `list` is asked first, once. Never on a timer, and never waiting for an approval (`waitMs: 0`): an app that is missing, off, refuses or would ask is not offered | `{ limit: 500 }`, with `query` past that; `{ limit: 51 }`, with `query` for a search; `{}`; `{ limit: 2000 }`. In the session's own workspace or project | a task's title, column and holder; a note's title and when it was edited; a page's title and address. What is picked becomes a card with that title and the same source the app's own send gives; the rest is forgotten when the sheet closes | a note's text and a task's notes, dropped as they are read; private tabs and bookmarks (Browser keeps them back), tabs the Agent opened; a note's id in a shared session (`teamSource`) | `apps/creative/test/bringIn.test.ts` (against the three apps' own workers), `bring-in.ui.test.tsx` |
 
 ## Words and pages from any app
 
@@ -1063,6 +1100,24 @@ see it. Off, or without a Schedule that has all four actions: no row, no mark, a
 
 The script that drives both ends together on the real host is `tools/e2e/canvas-plan-time.e2e.mjs`.
 
+**An event for everyone.** On the own board of a workspace or project the same panel has "Make an event for everyone…" (`teamTimes.ts`).
+Schedule's New event form opens filled in, and nothing is saved until Create event there. The event keeps where it came from as a
+link with ids: `from: { app: "dev.mini.canvas", title: "Canvas", back: { view: "main", params: { go, ws, prj? } }, everyone: true }`. This is
+the one way back that a shared event holds. `sharedOrigin` (`apps/schedule/src/origin.ts`) checks it field by field when it is written and
+each time it is read: one shape, on the own board of the very place whose schedule it is, and no other key. `ws` is stored without the
+account id a computer puts in front of it, and is given back with the reader's own. Everyone on the board has the mark, with the people
+icon; the board keeps nothing of it. A frame made for a meeting ("Open its board") has its event already, so it is offered none.
+A teammate's Schedule reads its own copy of the shared schedule, so a mark is as new as that copy.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/teamTimes.ts` `teamForm` | "Make an event for everyone…" in the panel, "Make an event for everyone" in the command menu; only for someone who may write on the board | view params `{ intent: "create.event", from, at, data: { title, notes?, start?, end?, everyone: true, back: { view, params: { go, ws, prj? } } } }`; `notes` the rest of the shape's words, or a frame's as a list of at most 1200 characters | Schedule's form, for the person to look over; then everyone on that schedule, as the form says | who wrote the words, their sources, the rest of the board. A role that cannot add events there gets one sentence and nothing is saved | `apps/canvas/test/teamTimes.test.ts`, `planTime.ui.test.tsx`; `apps/schedule/test/send-to.ui.test.tsx` |
+| `apps/schedule/src/fromApp.ts` `eventsFromApp` (`schedule.from.list.v1`) | Canvas asks when the team's board opens, when the person comes back and after a press; never on a timer | asked with `{}`; the answer is `{ events: [{ back, eventId, day, start, end, past? }], incomplete? }`, 200 at most, to come within a year or over for less than a week | the app the events came from, by the actor the host states | title, notes, people, and every Only me event. Refused before anything is read: the person, an agent (also one working through that app), a guest, any call with a task | `apps/schedule/test/from-app.test.ts` |
+| `apps/canvas/src/teamTimes.ts` `openEvent` | a press on the mark, "Open its event in Schedule" | view params `{ eventId, day }` | Schedule | everything else | `planTime.ui.test.tsx` |
+| `apps/schedule/src/App.tsx` `openOrigin` | "From Canvas" in the event's dialog, for everyone who sees the event | view params `{ go, ws, prj? }`, followed by Canvas as any link | Canvas | the event | `send-to.ui.test.tsx` |
+
+Two people at two computers go through all of it in `tools/e2e/canvas-team-event.e2e.mjs`.
+
 ## Focus, Schedule and Board
 
 Focus reads today's schedule so that a block ends before the next event, and can mark the Board task a block came from as done.
@@ -1128,7 +1183,8 @@ Start. `focus.start` from another app may carry `back`. View params come back wh
 remembered by its pane and a sum of its params (`schedule.sent.v1`, `focus.sent.v1`) and not shown again.
 
 **The way back** ("From Notes: Launch plan") is `{ app, title, back?, url? }`. On an event only the person sees it is kept on the event (`from`);
-for an event others see it stays on this device beside it (`schedule.origins.v1`), since a link to a private note must not reach the team. It is
+for an event others see it stays on this device beside it (`schedule.origins.v1`), since a link to a private note must not reach the team
+(a shape on that team's own Canvas board is the one exception: "An event for everyone" above). It is
 never in a calendar file, nor in what `schedule.events.list.v1` answers. The app that sent the thing can ask which events were made from it
 (`schedule.origin.events.v1`, below), and is told no more than its own way back. Focus keeps it beside its last 60 blocks (`focus.from`, by each block's start)
 and tells only its own screen, never another app or an agent that asks for the timer or its history. "Again" on a recent block brings it back.
