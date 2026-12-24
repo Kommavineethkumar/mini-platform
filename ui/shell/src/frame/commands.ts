@@ -90,13 +90,14 @@ import { kitAdoptions } from "../state/kitActions";
 import { activeWorkspaceId } from "../state/store";
 import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
 
-import { toggleMenubarWindow } from "../state/desktopBridge";
+import { sendMenubarAction, toggleMenubarWindow } from "../state/desktopBridge";
 import { isDesktop } from "../state/popWindows";
 import { MENUBAR_COMMAND, PANE_KEYS, WORKSPACE_JUMPS, paneFocusCommand, workspaceGoCommand } from "../state/shortcutsModel";
 import { columnSlots } from "../state/layout";
 import { stepPane } from "../state/gesturesModel";
 import { announce } from "../state/announce";
 import { focusView } from "../state/store";
+import { askUnsaved } from "../state/store";
 import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
 import { RECALL_PREFIX, RECALL_THING_PREFIX, runRecallCommand, runRecallThingCommand } from "./recallCommands";
 import { canGlide, glideCommand } from "./glideCommands";
@@ -245,6 +246,8 @@ export const COMMANDS: Record<string, () => void> = {
   },
   /** Close (the main window: hide) this window (⇧⌘W). */
   closeWindow: () => closeMainWindow(),
+  /** The desktop, before it quits Mini: an app in this window holds changes that are not saved. */
+  quitUnsaved: () => { const quit = () => sendMenubarAction("quit"); if (!askUnsaved("quit", quit)) quit(); },
   lockMini: () => {
     void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => failToast(e));
   },
