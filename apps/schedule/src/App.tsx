@@ -612,7 +612,8 @@ export function App() {
         roomContext.current = context;
         setOpenFailure(null);
         setRoom(r);
-        try { mini.ui.setTitle("Schedule", r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
+        // Mini's own bar already says that this is Personal.
+        try { mini.ui.setTitle("Schedule", r.scope.label.project ?? (r.scope.kind === "personal" ? undefined : r.scope.label.workspace)); } catch { /* a host without titles */ }
         // In a personal workspace everything is already only yours: there is nothing to keep apart.
         if (r.scope.kind === "personal") {
           if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
