@@ -8,6 +8,7 @@ import { apps, layout, paletteOpen, toasts } from "../state/store";
 import { usageInfo } from "../state/usage";
 import { dispatchPalettePayload, paletteSession } from "../state/desktopBridge";
 import { handlePaletteDispatch } from "./commands";
+import { launcherChanges } from "../state/launcherUndo";
 import { Palette } from "./Palette";
 import { must } from "../testSupport";
 
@@ -84,8 +85,11 @@ describe("a sentence with a time", () => {
     expect(calls[0]).toEqual({ action: "platform.reminder.set.v1", input: { text: "Call mum", at: new Date(2026, 11, 24, 17).toISOString() } });
     const t = must(toasts.value.at(-1));
     expect([t.text, t.action]).toEqual(["Mini will remind you today, 5:00 PM: Call mum", "Undo"]);
+    // The launcher keeps it too, its name first, until it is taken back.
+    expect(launcherChanges.value[0]?.line).toBe("Set the reminder “Call mum”");
     await act(async () => { t.onAction?.(); });
     expect(calls[1]).toEqual({ action: "platform.reminder.remove.v1", input: { id: "r1" } });
+    await vi.waitFor(() => expect(launcherChanges.value).toEqual([]));
   });
   it("a task, which others can see, asks first; Escape goes back to the row", async () => {
     answer = () => ({ task: { id: "T-9" } });

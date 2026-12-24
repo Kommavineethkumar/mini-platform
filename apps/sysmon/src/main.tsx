@@ -10,6 +10,7 @@ import { App, modeFor } from "./ui/App";
 import type { Actions } from "./ui/Diagnostics";
 import { watchPointParts } from "./pointParts";
 import { libraryTarget } from "./accessTaken";
+import { watchRequest } from "./core/watch";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -35,6 +36,8 @@ mini.ready().then(() => {
     copy: copyText,
     openCacheFolder: async () => { await mini.call("sysmon.cache.open.v1", {}); },
     clearCaches: () => mini.call("sysmon.cache.clear.v1", {}),
+    // The person sees Recipes with it filled in; without Recipes, Mini itself says that no app takes it.
+    watch: (snap) => { void mini.intents.send(watchRequest(snap)).catch(() => mini.ui.toastError("Recipes could not be opened. Try again.")); },
     openPage: (p) => { mini.ui.openView({ app: "core", view: p.view, params: p.params }); },
   };
   const openDiagnostics = () => mini.ui.openView({ view: "diagnostics" });

@@ -1,4 +1,4 @@
-import { Chip, Icon, RollingNumber, SETTLE_SM, inShell, personActed, reducedMotion, settle, useListMotion } from "@mini/kit";
+import { Chip, Icon, RollingNumber, SETTLE_SM, inShell, personActed, reducedMotion, settle, useListMotion, useMakesRoom, useDelayed } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -8,6 +8,7 @@ import { BlockPlanAhead, BlockPlanList, BlockPlanStart, useBlockPlan, useMinute 
 import { BlockTitle } from "./BlockTitle";
 import { CancelledBlock } from "./CancelledBlock";
 import { Durations } from "./Durations";
+import { NONE_KEPT, type Offer } from "./teamFree";
 import { minutesUntil, withoutOwnTime } from "./untilPlanned";
 import { WeekBars, weekBars, type FocusDay } from "./WeekBars";
 import { FocusTasks, here, useTaskLink } from "./FocusTasksView";
@@ -529,8 +530,8 @@ export function App() {
   const planned = usePlanned(plannedLab, state && (state.status === "active" || state.status === "paused" ? "running" : plan.planning ? "planning" : "idle"), draftWorkspace, state?.session, taskLink.finished?.taskId, breakUntil !== undefined, blockTodos.finished !== undefined);
   const [addingBlock, setAddingBlock] = useState(false);
   // Read when the timer has been read, and again when a block starts or ends.
-  const schedule = useDayEvents(state && `${state.status === "active" || state.status === "paused" ? "on" : "off"} ${state.session?.startedAt ?? ""}`);
-  const events = withoutOwnTime(planned.events(schedule), state?.status === "active" || state?.status === "paused" ? state.session?.linkedTaskId && state.session.title : until?.title === title.trim() ? until.title : undefined);
+  const day = useDayEvents(state && `${state.status === "active" || state.status === "paused" ? "on" : "off"} ${state.session?.startedAt ?? ""}`);
+  const events = withoutOwnTime(planned.events(day.events), state?.status === "active" || state?.status === "paused" ? state.session?.linkedTaskId && state.session.title : until?.title === title.trim() ? until.title : undefined);
   const goal = useWeekGoal(goalLab, draftWorkspace, recent.map(d => d.id).join());
   /** The end a block had before it was ended sooner for an event, for as long as the timer still has the new one. */
   const [cut, setCut] = useState<{ before: string; after: string }>();
@@ -715,8 +716,14 @@ export function App() {
     had.current = card.current;
     start({ title: row.words || (row.names.length ? `Focus with ${peopleWords({ me: false, names: row.names })}` : "Focus together"), minutes: left });
   };
-  const latest = useRef({ joinIn, startPlan });
-  latest.current = { joinIn, startPlan };
+  /** A block in the time the team keeps free of meetings. A press in its last minutes gets the shortest one. */
+  const startKept = (offer: Offer) => {
+    if (offer.end <= Date.now()) { setAnnouncement("That time is over."); inFocus?.look(); return; }
+    had.current = card.current;
+    start({ title: "", minutes: offer.toEnd ? minutesUntil(offer.end, Date.now()) ?? BLOCK_MIN : offer.minutes });
+  };
+  const latest = useRef({ joinIn, startPlan, startKept });
+  latest.current = { joinIn, startPlan, startKept };
   /** Plan a few blocks (labs): the setup fields fill the plan instead of starting. */
   const addToPlan = () => {
     if (plan.full || starting || composingIntentionAt.current === generation.current || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
@@ -834,6 +841,8 @@ export function App() {
   // One problem shows at a time, in its own place. The reply to the person's own Save comes first; then the timer, then a
   // refused action, then presets and history reads (the top "Try again" re-runs every read that failed).
   const presetsFailed = presetStatus === "unavailable" || presetStatus === "stale";
+  // Most saves and reads end within a moment: words that came and went would push the page down and up again.
+  const slowSave = useDelayed(savingPreset), slowPresets = useDelayed(presetStatus === "loading");
   const problem = presetError ? "presets" : statusError ? "status" : error ? "action" : presetsFailed ? "presets" : digestError ? "history" : null;
   const retryAll = () => {
     if (statusError) refreshStatus.current();
@@ -875,7 +884,7 @@ export function App() {
   });
   const goalWas = useRef<UnderTimer["goal"]>("below");
   if (!goal.open || active) goalWas.current = now.goal;
-  const goalAt = goalWas.current, goalView = goalLab && !active && state && draftWorkspace && planned.settled && schedule !== UNREAD
+  const goalAt = goalWas.current, goalView = goalLab && !active && state && draftWorkspace && planned.settled && day !== UNREAD
     ? <WeekGoal key={`goal ${draftWorkspace}`} lab={goal} usual={dialMinutes} say={minutesShort} /> : null;
   const untilNext = planning || breakUntil !== undefined ? {} : { onUntil: (minutes: number) => start({ title: "", minutes }) };
   const afterBlock = <>
@@ -909,6 +918,9 @@ export function App() {
     shownBefore.current = showing;
     if (swapped && stage.current && personActed()) settle(stage.current, SETTLE_SM);
   }, [showing]);
+  // Within one stage (a break after a block, and the end of it) the line that says so comes in, and the dial and the rest make room.
+  const whole = shownBefore.current === "timer" || showing === "timer", nowhere = useRef<HTMLElement>(null);
+  useMakesRoom(whole ? nowhere : stage, showing, ":scope > .done-row");
   // The bars say the week's total themselves, so the line above them leaves it out.
   // The opened goal draws the week itself.
   const showWeek = !active && !hoursLab && !(goalLab && goal.open) && weekBars(week).length > 0;
@@ -963,10 +975,11 @@ export function App() {
       <h2 id="focus-setup-h" class="sr-only">Start a block</h2>
       {/* What just ended, and a break, come before the next block: in one place, so nothing typed in them moves. */}
       {afterBlock}
-      {dryStart
+      {/* One box whichever dial is in it, so it slides from where the last one stood. */}
+      <div class="dial-place">{dryStart
         ? <Dial state="idle" fraction={Math.min(1, dryStart.minutes / 60)} time={clock(dryStart.minutes * 60)} caption="Preview" />
         : breakUntil !== undefined ? <BreakDial until={breakUntil} minutes={breakLength} onEnd={() => endBreak("Break is over. Ready for the next block.")} />
-        : <Dial state="idle" fraction={Math.min(1, dialMinutes / 60)} time={clock(dialMinutes * 60)} caption={!composing ? "Next block" : minutesPlanned !== null && until ? `Until ${timeOfDay(until.at)}` : preset?.title || "Ready"} set />}
+        : <Dial state="idle" fraction={Math.min(1, dialMinutes / 60)} time={clock(dialMinutes * 60)} caption={!composing ? "Next block" : minutesPlanned !== null && until ? `Until ${timeOfDay(until.at)}` : preset?.title || "Ready"} set />}</div>
       {composing && <label class="intention">
         <span class="sr-only">Intention (optional)</span>
         <input ref={intentionInput} value={title} placeholder="Task or intention (optional)" readOnly={starting}
@@ -1018,9 +1031,9 @@ export function App() {
             }}
             placeholder="e.g. Writing" /></label>
           <label class="mins">Minutes<input ref={presetMinutesInput} aria-invalid={!!presetError && !presetLengthOk(presetMinutes)} aria-describedby={presetError ? "preset-error" : undefined} type="number" min="15" max="180" value={presetMinutes} readOnly={savingPreset} onInput={e => { setPresetError(""); updateDraft({ presetMinutes: e.currentTarget.value }); }} /></label>
-          <button type="button" class="sec-btn" disabled={savingPreset || presetStatus !== "loaded"} onClick={() => void savePreset()}>{savingPreset ? "Saving preset…" : "Save"}</button>
+          <button type="button" class="sec-btn" disabled={savingPreset || presetStatus !== "loaded"} onClick={() => void savePreset()}>{slowSave ? "Saving preset…" : "Save"}</button>
         </div>
-        {presetStatus === "loading" && <p role="status">Checking focus presets…</p>}
+        {slowPresets && <p role="status">Checking focus presets…</p>}
         {problem === "presets" && (presetError
           ? <p id="preset-error" role="alert" class="custom-error">{presetError}</p>
           : <div>
@@ -1038,7 +1051,7 @@ export function App() {
       onLost={() => (active ? card.current : card.current?.querySelector<HTMLElement>(".cta"))?.focus()} />}
     {inFocus && notes && <NotesForMe key={`notes ${inFocus.at}`} notes={notes} show={notesDue} place={inFocus.place} whenOf={whenShort} onNext={noteNext} onKeep={keepNote} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
     {(parkLab || notes) && !active && state && draftWorkspace && <ParkedList key={draftWorkspace} parked={listed} {...(parkLab ? {} : { title: "Kept for later" })} workspace={draftWorkspace} project={mini.context?.project} shared={!!mini.context?.org} />}
-    {inFocus && <InFocusView key={inFocus.at} me={teamHere?.self?.id} focus={inFocus} notes={notes} together={together} began={state?.session?.startedAt ? Date.parse(state.session.startedAt) : null} usual={minutes} lengths={presets.map(p => p.minutes)} active={active} canJoin={!!state && !active} onJoin={row => onceConfirmed(() => latest.current.joinIn(row))} onPlan={row => onceConfirmed(() => latest.current.startPlan(row))} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
+    {inFocus && <InFocusView key={inFocus.at} me={teamHere?.self?.id} focus={inFocus} notes={notes} together={together} began={state?.session?.startedAt ? Date.parse(state.session.startedAt) : null} usual={minutes} lengths={presets.map(p => p.minutes)} active={active} canJoin={!!state && !active} onJoin={row => onceConfirmed(() => latest.current.joinIn(row))} onPlan={row => onceConfirmed(() => latest.current.startPlan(row))} free={{ kept: planning || breakUntil !== undefined ? NONE_KEPT : day.kept, events: day.events, last: state?.session?.startedAt && state.session.endsAt ? { began: Date.parse(state.session.startedAt), ends: Date.parse(state.session.endsAt) } : undefined }} onKept={offer => onceConfirmed(() => latest.current.startKept(offer))} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
     {hasStats && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       {today > 0 && <span class="stat"><b><RollingNumber value={today} /></b> {today === 1 ? "block" : "blocks"} completed today</span>}
       {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}

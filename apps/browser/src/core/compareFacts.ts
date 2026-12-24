@@ -3,7 +3,7 @@
 // The answer comes from a page that may lie, be broken or be huge, so it is checked and cut here first. What the page shows people
 // wins over what it says for search engines; when the two are numbers and differ, the fact says so. A fact is never made up: a page
 // with several things on it and no sign of which one it is about gives only its visible rows.
-import { validSelector } from "../elementView";
+import { validSelector } from "./elementPath";
 import { dayText, measure, moneyText, plain, readMoney, readNumber, spanText, type Measured, type PageWords } from "./compareValues";
 import { LOOK } from "./compareScript";
 import { line } from "./siteCards";

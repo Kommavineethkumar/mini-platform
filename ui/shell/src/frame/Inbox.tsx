@@ -205,8 +205,13 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const focused = useRef(false);
   useEffect(() => {
     if (focused.current) return;
-    const el = rowEls()[0] ?? list.current?.querySelector<HTMLElement>("button");
-    if (el) { focused.current = true; el.focus({ preventScroll: true }); }
+    // Opened from the launcher to write a reply: the box has the keyboard already.
+    if (document.activeElement?.closest(".inbox form")) { focused.current = true; return; }
+    const row = rowEls()[0], tab = list.current?.querySelector<HTMLElement>("button"), at = document.activeElement;
+    // Until the rows are read the first tab holds the keyboard; whoever went on from there meanwhile is left where they are.
+    if (row && list.current?.contains(at) && at !== tab) { focused.current = true; return; }
+    if (row) focused.current = true;
+    (row ?? tab)?.focus({ preventScroll: true });
   }, [rows.length, team?.org]);
 
   const waiting = needsCount(agents);

@@ -142,7 +142,7 @@ it("names logins found to share a password while Vault is open", async () => {
   for (const name of ["Mail", "Notes"]) {
     await press("New item");
     const fields = [...host.querySelectorAll<HTMLInputElement>("form label.field input")];
-    for (const [i, value] of [name, `${name.toLowerCase()}.example`, "ava", "blue kettle 9"].entries()) await act(async () => { const f = must(fields[i]); f.value = value; f.dispatchEvent(new Event("input", { bubbles: true })); });
+    for (const [i, value] of [`${name.toLowerCase()}.example`, "ava", "blue kettle 9", name].entries()) await act(async () => { const f = must(fields[i]); f.value = value; f.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { must(host.querySelector("form")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await flush();
   }
   await press("More"); await press("Tidy up…");

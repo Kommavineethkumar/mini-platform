@@ -37,6 +37,7 @@ beforeEach(() => {
     }
     if (path === "tasks/t_1") return { task: { assignee: holder, assignedBy: "user:u" }, comments };
     if (path === "tasks/t_1/comments" && method === "POST") { posts.push(must(body).body); comments.push({ id: `c${posts.length}`, author: { id: "u", name: "U" }, body: must(body).body, createdAt: Date.now() }); return {}; }
+    if (path === "tasks/t_1/comments") return { comments };
     return {};
   }) as typeof api.portal);
   contexts.value = { local: [], accounts: [{ id: "acct_1", portalUrl: "https://p.example", user: { id: "u", email: "", name: "U" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces: [{ id: "acct_1/ws_1", name: "Design", role: "member", projects: [] }] }] }], active: { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1" } } as never;
@@ -90,6 +91,16 @@ it("asks where it is: words to send as they are or write over, once, and the row
   expect(answerAt(inboxGiven.value[0].item.key).phase).toBe("idle"); // free to be asked about another day
 });
 
+it("sends the same words again on another day", async () => {
+  await show(); await unfold();
+  const ask = async () => { act(() => must(button("Ask")).click()); await settle(); await press(must(must(aside()).querySelector("textarea")), "Enter"); };
+  await ask();
+  comments[0].createdAt = Date.now() - 25 * HOUR;
+  act(() => { inboxItems.value = []; }); await settle(); // read again
+  await ask();
+  expect(posts).toEqual(["@{ben} How is this going?", "@{ben} How is this going?"]);
+});
+
 it("sends nothing to somebody who no longer has it, and Escape closes the box and not the inbox", async () => {
   await show(); await unfold();
   holder = "user:ana";
@@ -99,6 +110,33 @@ it("sends nothing to somebody who no longer has it, and Escape closes the box an
   expect(posts).toEqual([]);
   await press(must(must(aside()).querySelector("textarea")), "Escape");
   expect([inboxOpen.value, !!button("Ask")]).toEqual([true, true]);
+});
+
+it("asks again for a look that nobody answered", async () => {
+  const at = Date.now() - 50 * HOUR, was = must(vi.mocked(api.portal).getMockImplementation());
+  vi.mocked(api.portal).mockImplementation((async (...a: Parameters<typeof was>) => (a[2] === "orgs/org_1/tasks/given"
+    ? { tasks: [], looks: [{ id: "t_1", title: "Poster", workspaceId: "ws_1", projectId: null, due: null, assignee: null, holder: { id: "ben", name: "Ben Osei" }, given: { at, said: comments } }] }
+    : was(...a))) as typeof api.portal);
+  holder = ""; await show(); await unfold();
+  expect(must(aside()).textContent).toContain("You asked Ben Osei for a look 2 days ago");
+  act(() => must(button("Ask")).click()); await settle();
+  expect(must(must(aside()).querySelector("textarea")).value).toBe("Could you take a look?");
+  await press(must(must(aside()).querySelector("textarea")), "Enter");
+  expect(posts).toEqual(["@{ben} Could you take a look?"]);
+  expect([must(aside()).textContent?.includes("You wrote to Ben Osei just now"), button("Ask")]).toEqual([true, undefined]);
+});
+
+it("does not ask for a look that was given a moment ago", async () => {
+  const at = Date.now() - 50 * HOUR, was = must(vi.mocked(api.portal).getMockImplementation());
+  vi.mocked(api.portal).mockImplementation((async (...a: Parameters<typeof was>) => (a[2] === "orgs/org_1/tasks/given"
+    ? { tasks: [], looks: [{ id: "t_1", title: "Poster", workspaceId: "ws_1", projectId: null, due: null, assignee: null, holder: { id: "ben", name: "Ben Osei" }, given: { at, said: [] } }] }
+    : was(...a))) as typeof api.portal);
+  await show(); await unfold();
+  comments = [{ id: "c9", author: { id: "ben", name: "Ben Osei" }, body: "Looks good. @{u}", createdAt: Date.now() }];
+  act(() => must(button("Ask")).click()); await settle();
+  expect(must(aside()).querySelector('[role="alert"]')?.textContent).toBe("Ben Osei already answered this.");
+  await press(must(must(aside()).querySelector("textarea")), "Enter");
+  expect(posts).toEqual([]);
 });
 
 it("is not there when nobody has anything, or the Portal does not have the list", async () => {

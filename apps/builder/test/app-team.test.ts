@@ -128,6 +128,18 @@ describe("two people and one app", () => {
     expect(kim.bar()).not.toContain("new change");
   }, 15_000);
 
+  it("says that a teammate works on the same records with a newer version of the app, and who is still on an older one", async () => {
+    const o = office(draft()), sam = o.person("Sam");
+    await says(sam, "Only you can see these records");
+    sam.press("Share"); await says(sam, "Share this app's records"); sam.press("Share with Sales"); await says(sam, "Shared with Sales");
+    const kim = o.person("Kim", "member", { version: "0.1.1" });
+    await says(kim, "Sam shares"); kim.press("Open the shared records");
+    await says(sam, "Kim has a newer version of this app.");
+    expect(kim.bar()).not.toContain("version");
+    sam.press("Manage"); await says(sam, "0.1.1, and you have 0.1.0.");
+    kim.press("Manage"); await says(kim, "Sam has an older version of this app than you.");
+  });
+
   it("a task a teammate puts one's name on stands first, and says so before the list is opened", async () => {
     const tables = TABLES.replace('"stage":', '"owner":"text","stage":');
     const o = office(draft(html(tables, `${SCRIPT}\nwindow.give = (name, owner) => deals.add({ name, owner });`))), sam = o.person("Sam");
@@ -167,6 +179,39 @@ describe("two people and one app", () => {
     // The records are what they were: nothing said about one is in it.
     expect(kim.list()).toBe("Acme:New");
     kim.press("Back"); await says(kim, "New since you were last here"); kim.press("Got it"); await says(kim, "2 comments");
+  }, 15_000);
+
+  it("the team's \"What changed\" hears that something was done, not to what, and a press there opens what is new", async () => {
+    const o = office(draft()), sam = o.person("Sam");
+    const did = (p: typeof sam) => p.toShell.filter((m) => m.type === "shared.did").map((m) => ({ words: m.words, item: m.item }));
+    await says(sam, "Only you can see these records");
+    sam.add("Mine"); await see(sam.list, "Mine:New");
+    expect(did(sam)).toEqual([]);
+    sam.press("Share"); await says(sam, "Share this app's records");
+    sam.press("Share with my 1 record"); await says(sam, "Shared with Sales");
+    const item = { key: "records:deals", title: "Deals" };
+    await see(() => did(sam), [{ words: "shared these records", item }]);
+
+    const kim = o.person("Kim");
+    await says(kim, "Sam shares"); kim.press("Open the shared records");
+    await vi.waitFor(() => expect(JSON.stringify([...kim.kv.keys()])).toContain('/visit"'), { timeout: 6000 });
+    expect(did(kim)).toEqual([]);
+    sam.add("Secret name");
+    await says(kim, "1 new change");
+    sam.el("#win").click(); await see(kim.list, "Mine:Won,Secret name:New");
+    await see(() => did(sam).slice(1), [{ words: "added a deal", item }, { words: "changed a deal", item }]);
+    expect(JSON.stringify(did(sam))).not.toContain("Secret name");
+    // What a teammate did and arrived here is theirs to tell.
+    expect(did(kim)).toEqual([]);
+
+    kim.send({ type: "command", id: "c1", name: "view.params", args: { sharedItem: "records:deals" } });
+    await says(kim, "New since you were last here");
+    expect(kim.bar()).toContain("Sam added Secret name");
+    kim.press("Got it");
+    await vi.waitFor(() => expect(kim.bar()).not.toContain("New since"), { timeout: 3000 });
+    kim.send({ type: "command", id: "c2", name: "view.params", args: { sharedItem: "records:deals" } });
+    kim.send({ type: "command", id: "c3", name: "view.params", args: { sharedItem: "somebody's words" } });
+    expect(kim.bar()).not.toContain("New since");
   }, 15_000);
 
   it("a viewer who tries to change a shared record is told, and sees what is really there", async () => {

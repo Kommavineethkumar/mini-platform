@@ -68,8 +68,12 @@ export interface CapabilityMapProps {
   /**
    * What the app can reach comes first, alone and in one row without the areas' headings: the parts out of its reach are one
    * line that names a few, with a button that lights the whole map. A review says over the row that a press switches one off. For the moment before installing, where a long list of what it cannot do hid what it can.
+   * On an installed app's page too: there the tiles keep their own form, and everything the app asks for, was just revoked or
+   * was taken back stays in sight, whatever it can reach now.
    */
   brief?: boolean;
+  /** With `brief`: areas that stay in sight out of reach too, by capability (the ones a stopped widget sent the person here for). */
+  keep?: readonly string[];
   /**
    * Across your apps: a press on a lit tile picks it (the page lists the apps that hold it) instead of revoking.
    * `holders` names the apps that can reach each lit tile; `picked` is the tile picked now.
@@ -103,8 +107,10 @@ export function switchHint(tiles: readonly Pick<TouchTile, "asked" | "autoGrante
 export function CapabilityMap(props: CapabilityMapProps) {
   const all = touchAreas(props.lines);
   const [whole, setWhole] = useState(false);
-  // Something this version stopped asking for is news, so it stays in sight with what the app can reach.
-  const away = props.brief ? all.flatMap((a) => a.tiles).filter((t) => t.state === "dim" && !t.dropped) : [];
+  // Something this version stopped asking for is news, so it stays in sight with what the app can reach. So does what the person
+  // just revoked (its Undo is on the tile) or took back (the tile says when, and whether the app heard).
+  const inSight = (t: TouchTile) => t.state !== "dim" || t.dropped || Boolean(props.taken?.[t.id]) || Boolean(props.recent?.some((r) => r.id === t.id)) || Boolean(props.keep?.includes(t.id));
+  const away = props.brief ? all.flatMap((a) => a.tiles).filter((t) => !inSight(t)) : [];
   const row = Boolean(props.brief) && !whole;
   // One row for the few that are lit: a heading over each single tile left more gaps than map.
   const areas = row ? [{ id: "reach", name: "", tiles: all.flatMap((a) => a.tiles).filter((t) => !away.includes(t)) }].filter((a) => a.tiles.length > 0) : all;
@@ -127,7 +133,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const says = plainWords(areas, mode, props.appName, mode === "across" ? who : undefined);
   const off = mode === "review" || props.onAllow ? switchedOff(areas) : [];
   // The tile and its line light together: the tile under the pointer, else the tile with focus; a line under the
-  // pointer lights its tile. Focus never moves on its own, and the list adds no Tab stop.
+  // pointer lights its tile. Focus never moves on its own; the list's only Tab stops are the "More" of a long reason.
   const [hover, setHover] = useState<string>();
   const [focused, setFocused] = useState<string>();
   const current = hover ?? focused;
@@ -140,7 +146,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const usage = use ? useSummary(areas, use, since, props.appName) : undefined;
   let i = -1;
   return (
-    <section class="cmap" aria-labelledby={`${uid}-h`} data-mode={mode} data-form={props.compact ? "compact" : undefined} data-row={row ? "" : undefined} data-testid="capability-map">
+    <section class="cmap" aria-labelledby={`${uid}-h`} data-mode={mode} data-form={props.compact ? "compact" : undefined} data-row={row && mode !== "installed" ? "" : undefined} data-testid="capability-map">
       <div class="cmap-head">
         <span class="cmap-title" id={`${uid}-h`}>{props.title ?? "What it can touch"}</span>
         <span class="cmap-legend" aria-hidden="true">
@@ -150,7 +156,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
           {anyWider && <span><i class="cmap-key" data-k="wider" />Wider</span>}
           {sinceVersion && <span><i class="cmap-key" data-k="new" />{`Added in ${sinceVersion}`}</span>}
           {usage && usage.quiet.length > 0 && <span><i class="cmap-key" data-k="quiet" />{`No agent use in ${USE_WINDOW_DAYS} days`}</span>}
-          {(away.length === 0 || whole) && <span><i class="cmap-key" data-k="dim" />Out of reach</span>}
+          {(!row || tiles.some((t) => t.state === "dim")) && <span><i class="cmap-key" data-k="dim" />Out of reach</span>}
         </span>
       </div>
       {hint && <p class="cmap-hint" data-testid="cmap-hint">{hint}</p>}
@@ -333,6 +339,24 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, onAllow, o
  * the app's own reason, and what was switched off in a review. The line for the tile in focus or under the pointer is
  * lit with it. A plain list: every action stays on the tiles.
  */
+/** A reason longer than this is folded to two lines on an installed app's page. */
+export const LONG_REASON = 140;
+
+/**
+ * An app's own reason on its page. A long one is two lines with "More", so the list of what the app can reach is read at a
+ * glance; what it can reach and "Sensitive" are never part of the fold. A review, where the person decides, shows it whole.
+ */
+function Reason({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  if (text.length <= LONG_REASON) return <span class="cmap-says-why">Its reason: {text}</span>;
+  return (
+    <span class="cmap-says-why">
+      <span class="cmap-says-reason" data-folded={open ? undefined : ""}>Its reason: {text}</span>
+      <button type="button" class="cmap-says-more" aria-expanded={open} aria-label={open ? "Less of this reason" : "More of this reason"} onClick={() => setOpen(!open)}>{open ? "Less" : "More"}</button>
+    </span>
+  );
+}
+
 function PlainWords({ uid, says, off, installed, current }: { uid: string; says: readonly PlainLine[]; off: readonly string[]; installed?: boolean; current?: string }) {
   return (
     <section class="cmap-says" aria-labelledby={`${uid}-says`} data-testid="cmap-says">
@@ -344,7 +368,7 @@ function PlainWords({ uid, says, off, installed, current }: { uid: string; says:
             <span class="cmap-dot" data-amber={l.amber ? "" : undefined} data-new={l.isNew ? "" : undefined} aria-hidden="true" />
             <span class="cmap-says-text">
               <span>{hereWords(l.text)}</span>
-              {l.reason && <span class="cmap-says-why">Its reason: {l.reason}</span>}
+              {l.reason && (installed ? <Reason text={l.reason} /> : <span class="cmap-says-why">Its reason: {l.reason}</span>)}
               {l.notes.length > 0 && <span class="cmap-says-notes">{l.notes.join(" · ")}</span>}
             </span>
           </li>

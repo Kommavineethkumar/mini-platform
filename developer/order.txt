@@ -16,6 +16,8 @@ background.md
 sdk-reference.md
 capabilities.md
 actions-and-agents.md
+actions-list.md
+app-actions/
 integrating.md
 kept-items.md
 dates-items.md

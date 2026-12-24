@@ -2,13 +2,14 @@
 import { BusyButton, Button, Chip, ChipGroup, Dialog, ErrorNote } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { type GroupFull, messageOf } from "./shared";
+import { useSaving } from "./useSaving";
 
 function Ask({ title, lines, act, busyLabel, danger, onAct, onClose }: { title: string; lines: string[]; act: string; busyLabel: string; danger?: boolean; onAct: () => Promise<void>; onClose: () => void }) {
-  const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+  const { busy, begin, end } = useSaving(), [error, setError] = useState<string | null>(null);
   async function go(): Promise<void> {
-    setBusy(true);
+    if (!begin()) return;
     setError(null);
-    try { await onAct(); } catch (e) { setError(messageOf(e)); setBusy(false); }
+    try { await onAct(); } catch (e) { setError(messageOf(e)); end(); }
   }
   return (
     <Dialog title={title} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind={danger ? "danger" : "primary"} busy={busy} busyLabel={busyLabel} onClick={() => void go()}>{act}</BusyButton></>}>

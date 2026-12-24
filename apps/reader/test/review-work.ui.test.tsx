@@ -123,6 +123,15 @@ describe("a task's life beside its comment", () => {
 });
 
 describe("going over it together", () => {
+  it("leaves out what somebody resolved", async () => {
+    space.write(KEY, "ben", [{ op: "set", id: "done:review:dates", value: { v: 1, state: "resolved", name: "Ben", replies: 0 } }]);
+    const p = await open(person("Asha"));
+    await p.says("2 open");
+    await p.press("More for this review");
+    await vi.waitFor(() => expect(menu().map((x) => x.textContent)).toEqual([expect.stringMatching(/2 open comments/)]));
+    await act(async () => { space.write(KEY, "ben", [{ op: "set", id: "done:review:names", value: { v: 1, state: "resolved", name: "Ben", replies: 0 } }]); });
+    await vi.waitFor(() => expect(p.button("More for this review")).toBeUndefined());
+  });
   it("opens Schedule's form with the open comments, and makes nothing", async () => {
     made("figures", { columnId: "done" });
     const p = await open(person("Asha"));
@@ -221,6 +230,7 @@ describe("who has it", () => {
     const m = person("Asha", { labsReviewWork: true }), p = await open(m);
     await vi.waitFor(() => expect([under(p), under(p, "dates")]).toEqual(["Task · In progressOpen", "Make a task…"]));
     expect([p.root.querySelector(".note-marker"), p.root.querySelector(".looks")]).toEqual([null, null]);
+    expect([p.root.querySelector(".open-bar"), p.button("Resolve Ben’s comment")]).toEqual([null, undefined]);
     expect(await m.ask("reader.review.comments.v1")).toMatchObject({ review: null, comments: [] });
   });
   it.each<[string, Record<string, unknown>, Partial<FakeScope>]>([

@@ -93,6 +93,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("keep a habit together in a team workspa
     expect(vic.root.textContent).not.toContain("Count me in");
     await ben.press("Change the time"); await ben.confirm("Call it off"); await until("no time for Asha", () => !asha.root.textContent?.includes("suggested it"));
 
+    // Asha changes how often it is. Ben reads it, and his follows when he says so; Vic is asked nothing.
+    await asha.press("Edit"); await until("the ways", () => document.querySelectorAll<HTMLInputElement>("input[name=often]").length === 3).then(() => document.querySelectorAll<HTMLInputElement>("input[name=often]")[2]?.click()); await asha.confirm("Save changes");
+    await ben.says("Asha now keeps it 3 times a week."); expect(vic.root.textContent).not.toContain("Change mine too"); expect((await act("Ben", "habits.list.v1", {})).habits[0]?.every).toBe("day");
+    await ben.press("Change mine too"); await until("Ben's as Asha's", async () => { const h = (await act("Ben", "habits.list.v1", {})).habits[0]; return h?.every === "week" && h.times === 3; }); await until("nothing to ask", () => !ben.root.textContent?.includes("Asha now keeps it"));
+
     // Ben says he is away: his habit rests, Asha reads when he is back, and it ends when he says so.
     await ben.press("More", ben.root); await ben.menu("Say you are away"); await ben.confirm("Say I am away");
     await asha.says("Ben is away, back on"); await ben.says("You are away, back on"); expect((await act("Ben", "habits.list.v1", {})).habits[0]?.status).toBe("paused");
@@ -117,6 +122,14 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("keep a habit together in a team workspa
     await until("an empty room", () => room.entries().length === 0);
     await until("nothing left for Vic", () => !vic.root.textContent?.includes("Together in"));
     expect((await act("Ben", "habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["Read"]);
+
+    // Ben's next one starts in some days. Asha joins before it does, and hers starts on the same day.
+    const later = new Date(); later.setDate(later.getDate() + 5);
+    const from = `${later.getFullYear()}-${String(later.getMonth() + 1).padStart(2, "0")}-${String(later.getDate()).padStart(2, "0")}`;
+    await act("Ben", "habits.add.v1", { name: "Walk", from }); await ben.press("Back"); await ben.says("Walk"); await ben.press("More for Walk"); await ben.menu("Keep it together"); await ben.confirm("Keep it together");
+    await again.says("Ben starts on"); await vic.says("Ben starts on"); await again.press("Keep Walk too"); await again.confirm("Keep it too");
+    await until("Asha's on that day too", async () => { const walk = (await act("Asha", "habits.list.v1", {})).habits.find((h) => h.name === "Walk"); return walk?.status === "later" && walk.from === from; });
+    await ben.press("Walk, "); await ben.says("You start together in 5 days");
     room.close();
     for (const p of [again, ben, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }

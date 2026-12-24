@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Control } from "../src/core/control";
 import { runTurn } from "../src/core/loop";
-import { PATIENCE_MS, patientDelayMs } from "../src/core/resilience";
+import { PATIENCE_MS, outOfCredit, patientDelayMs } from "../src/core/resilience";
 import type { AgentPlatform, ModelChunk, RunOptions } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
@@ -51,6 +51,27 @@ describe("a model that does not answer", () => {
     const { r, ms } = await play(p);
     expect(r.run.status).toBe("error");
     expect(ms).toBeLessThan(5_000);
+  });
+
+  it("asks an account with no credit once, and says so at once", async () => {
+    for (const first of [readOnce, undefined]) {
+      const p = platform(first, () => down("You exceeded your current quota, please check your plan and billing details.", { status: 429 }));
+      const { r, ms } = await play(p);
+      expect(r.run.status).toBe("error");
+      expect(p.requests).toHaveLength(first ? 2 : 1);
+      expect(ms).toBeLessThan(1_000);
+    }
+    // Another account may still have some: the fallback model is asked, with no try in between.
+    const p = platform(undefined, (n) => (n === 1 ? down("Your credit balance is too low to access the API.", { status: 400 }) : [text("From the other one"), done()]));
+    expect((await play(p, { fallbackModel: "backup" })).r.text).toBe("From the other one");
+  });
+
+  it("knows an empty account from a limit by the minute, whose message can speak of billing too", () => {
+    expect(outOfCredit({ message: "Payment needed", status: 402 })).toBe(true);
+    expect(outOfCredit({ message: "x", code: "insufficient_quota" })).toBe(true);
+    expect(outOfCredit({ message: "You exceeded your current quota, please check your plan and billing details. Please retry in 32.1s.", status: 429 })).toBe(false);
+    expect(outOfCredit({ message: "You exceeded your current quota.", detail: { status: 429, retryAfterMs: 20_000 } })).toBe(false);
+    expect(outOfCredit({ message: "Rate limit reached", status: 429 })).toBe(false);
   });
 
   it("does not pay again and again for replies that break off", async () => {

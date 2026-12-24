@@ -1,8 +1,9 @@
-import { Segmented } from "@mini/kit";
+import { RollingNumber, Segmented, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
-import type { Act, ActAll, Row } from "./core";
+import { type Act, type ActAll, categoryName, type Row } from "./core";
 import { focusSoon } from "./focusSoon";
+import { ItemRow } from "./ItemRow";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { clockWord, closedAsPlanned, comingUp, dayWord, leftOpen } from "./planTimes";
 
@@ -13,6 +14,8 @@ type Value = (typeof VALUES)[number]["value"];
 
 interface Shared {
   hours: Row[]; today: string;
+  /** Whether the hours have been read. */
+  loaded: boolean;
   /** What an hour's menu offers. */
   items: (hour: Row) => MoreItem[];
   /** The hour as a form, while it is being changed. */
@@ -35,34 +38,38 @@ export function OtherDays({ act, actAll, remove, toToday, ...shared }: Shared & 
 }
 
 const Heading = ({ title, count }: { title: string; count: number }) =>
-  <h2>{title}<span class="timeline-count" aria-label={`${count} ${count === 1 ? "hour" : "hours"}`}>{count}</span></h2>;
+  <h2>{title}<span class="timeline-count" aria-label={`${count} ${count === 1 ? "hour" : "hours"}`}><RollingNumber value={count}/></span></h2>;
 
 function DayRow({ hour, today, edit, children }: { hour: Row; children: ComponentChildren } & Pick<Shared, "today" | "edit">) {
-  return <article data-row={String(hour.id)} class="cap-row">{edit(hour) || <>
+  const form = edit(hour);
+  return <ItemRow editing={!!form} data-row={String(hour.id)} data-flip-key={String(hour.id)} class="cap-row">{form || <>
     <div class="row-main"><strong><span class="time">{dayWord(String(hour.date), today)} {clockWord(hour.startTime)}</span> · {String(hour.intention)}</strong>
-      <p>{String(hour.category ?? "")}</p></div>
+      <p>{categoryName(hour.category)}</p></div>
     <div class="row-acts">{children}</div>
-  </>}</article>;
+  </>}</ItemRow>;
 }
 
 const ShowAll = ({ count, all, setAll }: { count: number; all: boolean; setAll: (all: boolean) => void }) => (count <= FIRST ? null
   : <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${count}`}</button>);
 
-function ComingUp({ hours, today, items, edit }: Shared) {
+function ComingUp({ hours, today, items, edit, loaded }: Shared) {
   const [all, setAll] = useState(false);
-  const rows = comingUp(hours, today);
+  const rows = comingUp(hours, today), shown = all ? rows : rows.slice(0, FIRST);
+  const box = useRef<HTMLElement>(null);
+  useListMotion(box, shown.map(h => String(h.id)), { ready: loaded });
   if (rows.length === 0) return null;
-  return <section class="other-days"><Heading title="Coming up" count={rows.length}/>
-    {(all ? rows : rows.slice(0, FIRST)).map(h => <DayRow key={h.id} hour={h} today={today} edit={edit}><MoreMenu label={`More for ${String(h.intention)}`} items={items(h)}/></DayRow>)}
+  return <section ref={box} data-flip-key="coming" class="other-days"><Heading title="Coming up" count={rows.length}/>
+    {shown.map(h => <DayRow key={h.id} hour={h} today={today} edit={edit}><MoreMenu label={`More for ${String(h.intention)}`} items={items(h)}/></DayRow>)}
     <div class="other-days-foot"><ShowAll count={rows.length} all={all} setAll={setAll}/></div>
   </section>;
 }
 
 /** Hours of earlier days nobody closed: each is answered with one press, or all of them at once. */
-function StillOpen({ hours, today, items, edit, act, actAll, remove, toToday }: Shared & Answers) {
+function StillOpen({ hours, today, items, edit, act, actAll, remove, toToday, loaded }: Shared & Answers) {
   const [all, setAll] = useState(false), [value, setValue] = useState<Value>("3");
   const busy = useRef(false), list = useRef<HTMLElement>(null);
-  const rows = leftOpen(hours, today);
+  const rows = leftOpen(hours, today), shown = all ? rows : rows.slice(0, FIRST);
+  useListMotion(list, shown.map(h => String(h.id)), { ready: loaded });
   if (rows.length === 0) return null;
   /** One answer at a time; then on to the row that took its place, or the plan form when it was the last. */
   const answer = async (at: number, run: () => Promise<unknown>) => {
@@ -71,9 +78,9 @@ function StillOpen({ hours, today, items, edit, act, actAll, remove, toToday }: 
     try { await run(); } finally { busy.current = false; }
     focusSoon(() => { const left = list.current?.querySelectorAll("article"); return left?.[Math.min(at, left.length - 1)]?.querySelector<HTMLElement>("button") ?? document.getElementById("intention"); });
   };
-  return <section ref={list} class="other-days"><Heading title="Still open from earlier days" count={rows.length}/>
+  return <section ref={list} data-flip-key="earlier" class="other-days"><Heading title="Still open from earlier days" count={rows.length}/>
     <div class="open-value"><span class="quiet">Value of an hour that happened, 1 low to 5 high</span><Segmented kind="choice" label="Value of an hour that happened, 1 low to 5 high" items={VALUES} value={value} onChange={setValue}/></div>
-    {(all ? rows : rows.slice(0, FIRST)).map((h, at) => {
+    {shown.map((h, at) => {
       const name = String(h.intention), move = toToday(h);
       return <DayRow key={h.id} hour={h} today={today} edit={edit}>
         <button type="button" aria-label={`Happened: ${name}`} onClick={() => void answer(at, () => act("hour.close", closedAsPlanned(h, Number(value)), `Closed “${name}” with value ${value}`))}>Happened</button>

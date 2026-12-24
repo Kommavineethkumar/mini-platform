@@ -57,9 +57,9 @@ function CirclePicker({ value, known, fresh, onFresh: setFresh, onChange }: { va
 
 interface EditDate { key: number; title: string; parts: Parts; yearly: "yearly" | "once" }
 
-export function PersonForm({ person, circle, known, names, today, onSave, onClose }: { person?: PersonOut; circle?: string; known: readonly string[]; names: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+export function PersonForm({ person, known, names, today, onSave, onClose }: { person?: PersonOut; known: readonly string[]; names: readonly string[]; today: string; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(person?.name ?? "");
-  const [circles, setCircles] = useState<string[]>(person?.circles ?? (circle ? [circle] : [])), [fresh, setFresh] = useState<string | null>(null);
+  const [circles, setCircles] = useState<string[]>(person?.circles ?? []), [fresh, setFresh] = useState<string | null>(null);
   const [birthday, setBirthday] = useState(partsOf(person?.birthday));
   const [every, setEvery] = useState<string>(person?.every ?? "none");
   const [last, setLast] = useState("");

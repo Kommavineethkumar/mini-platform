@@ -1,6 +1,6 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Disclosure, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile, useSettle } from "@mini/kit";
+import { Button, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile, useSettle } from "@mini/kit";
 import type { Context } from "@mini/sdk";
 import "./portal.css";
 import "./stage.css";
@@ -52,14 +52,15 @@ export function App({ initialSection, initialParams }: { initialSection?: string
 
 const SERVER_COMMAND = "mini portal --data ./portal --listen 127.0.0.1:7420";
 
-function NoOrganisation() {
+export function NoOrganisation() {
   const [tried, setTried] = useState(false);
+  const [making, setMaking] = useState(false);
   // With no portal account there is no section to show. Answer at once, so a caller (the agent) learns why instead of
   // waiting out the host's view timeout.
   useEffect(() => mini.handle("portal.open.v1", () => {
     throw Object.assign(new Error("No portal account is connected. Join an organisation in Settings › Accounts first."), { code: "unavailable" });
   }), []);
-  const open = () => { setTried(true); try { mini.ui.openView({ app: "core", view: "settings", params: { section: "accounts" } }); } catch { /* shown below */ } };
+  const open = () => { setTried(true); try { mini.ui.openView({ app: "core", view: "settings", params: { section: "accounts", join: "invite", n: Date.now() } }); } catch { /* shown below */ } };
   return (
     <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: "var(--sp-6)" }}>
       <div style={{ maxWidth: 460, display: "flex", flexDirection: "column", gap: "var(--sp-4)" }}>
@@ -67,23 +68,23 @@ function NoOrganisation() {
         <div>
           <h1 class="t-head" style={{ margin: 0 }}>You are not in an organisation yet</h1>
           <p class="muted" style={{ fontSize: "var(--pt-fs-body)", margin: "var(--sp-2) 0 0" }}>
-            An organisation is a team on a Mini portal. It gives you shared workspaces and projects, the apps your team needs, and policies set by your admins. Your personal workspaces stay on this computer and are never shared.
+            An organisation is where a team shares its workspaces, projects, messages and apps. Your personal workspaces stay on this computer and are never shared.
           </p>
         </div>
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-          <Button kind="primary" size="lg" onClick={open}>Join an organisation</Button>
+          <Button kind="primary" size="lg" onClick={open}>Join with a link</Button>
+          <Button size="lg" expanded={making} onClick={() => setMaking(!making)}>Make one for your team</Button>
         </div>
-        <p class="muted" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>Have your invitation link or your organisation's address ready. You enter it in Settings, under Join an organisation.</p>
-        {tried && <p role="status" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</p>}
-        <Disclosure class="pt-flush-disc" title="Set up a portal for your team">
-          <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", paddingTop: "var(--sp-2)" }}>
-            <div>Run this on the computer that will host the portal. Then connect to its address in Settings, and give your team the same address.</div>
+        {tried && <p role="status" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts, and paste your link there.</p>}
+        {making && (
+          <div role="group" aria-label="Make one for your team" style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+            <div>Run this in a terminal, on a computer that stays on. It prints a link: open it to name your team and invite people.</div>
             <div class="pt-cmd">
               <code class="mono">{SERVER_COMMAND}</code>
               <CopyButton text={SERVER_COMMAND} />
             </div>
           </div>
-        </Disclosure>
+        )}
       </div>
     </div>
   );

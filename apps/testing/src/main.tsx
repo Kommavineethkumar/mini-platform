@@ -38,7 +38,7 @@ mini.ready().then(async () => {
   });
   // What runs by itself may have a new result while this view is looked at.
   setInterval(() => { if (document.visibilityState !== "hidden" && Object.keys(m.state.watches).length) void m.refreshBooks(); }, 30_000);
-  addEventListener("pagehide", () => void m.flush());
+  addEventListener("pagehide", () => { void m.flush(); void m.pretend.stop(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void m.flush(); else { void m.refreshBooks(); if (m.state.pages || Date.now() - asked > 60_000) { asked = Date.now(); void m.loadPages(); } } });
 }, (e: unknown) => {
   const p = document.createElement("p");

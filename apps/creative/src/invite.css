@@ -1,5 +1,6 @@
 /* Invite people to a session (Labs, InviteSheet.tsx). */
-.invite-sheet .invite-body { display: grid; gap: var(--sp-3); justify-items: stretch; }
+/* One column no wider than the sheet: the link is one long line, and would widen it past the edge with the code and Copy link on it. */
+.invite-sheet .invite-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); justify-items: stretch; }
 .invite-qr-wrap { display: grid; place-items: center; padding: var(--sp-2) 0 var(--sp-1); }
 
 /* The code is dark dots on light paper in both themes: a reader cannot be trusted with a light-on-dark code. */

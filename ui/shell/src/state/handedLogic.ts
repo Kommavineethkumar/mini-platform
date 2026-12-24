@@ -46,7 +46,7 @@ export function parseAnswered(raw: unknown): Answered {
   return Object.fromEntries(Object.entries(raw).filter((x): x is [string, number] => typeof x[1] === "number" && Number.isFinite(x[1])).slice(-ANSWERS_MAX));
 }
 
-const cut = (s: string, max: number): string => { const c = [...s]; return c.length > max ? `${c.slice(0, max - 1).join("").trimEnd()}…` : s; };
+export const cut = (s: string, max: number): string => { const c = [...s]; return c.length > max ? `${c.slice(0, max - 1).join("").trimEnd()}…` : s; };
 const by = (h: Handed): string => cut(teamLine(h.with.by.name, "A teammate"), 40);
 /** An agent that did it for them is named too, as the discussion does. */
 export const handedBy = (h: Handed): string => (h.with.via ? `${by(h)} via ${cut(h.with.via, 24)}` : by(h));
