@@ -90,7 +90,7 @@ describe("the cards", () => {
     answer = { ok: false, status: "denied", error: { code: "forbidden", message: "This command is outside your paired access scope." } } as RemoteCommandResult;
     await show(digest());
     await act(async () => { button("On it").click(); });
-    expect([button("On it").disabled, said()]).toEqual([false, "This phone may not do that. Pair it again with full access to answer from it."]);
+    expect([button("On it").disabled, said()]).toEqual([false, "This phone may not do that. Connect it again with full access to answer from it."]);
   });
   it("cannot be pressed while the computer is away", async () => {
     await show(digest(), false);
