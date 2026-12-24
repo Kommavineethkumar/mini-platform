@@ -403,7 +403,7 @@ it("decides in a project's reviews too, for a manager and not for a member", asy
   const draw = async (s: Session, tasks: OrgTask[]) => {
     const [project] = rollupProjects({ workspaces: s.org.workspaces, tasks: [], meId: "ben", today: "2026-12-24", orgRole: s.role });
     if (!project) throw new Error("no project");
-    await act(async () => { setAccount("alpha"); render(<SessionProvider session={s}><ProjectHome row={project} tasks={tasks} today="2026-12-24" /></SessionProvider>, root); });
+    await act(async () => { setAccount("alpha"); render(<SessionProvider session={s}><ProjectHome row={project} tasks={tasks} today="2026-12-24" onTab={() => {}} /></SessionProvider>, root); });
     await settle();
   };
   await draw(session(), [row]);
