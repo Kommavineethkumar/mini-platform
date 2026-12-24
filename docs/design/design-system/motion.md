@@ -1,7 +1,7 @@
 # Motion
 
 How Mini moves, why, and how to add to it. The code is in `ui/kit/src/motion.css`, `exit.ts`, `bump.ts`, `settle.ts`,
-`flip.ts`, `listMotion.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts` (shell). The tokens are in
+`flip.ts`, `listMotion.ts`, `unfold.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts` (shell). The tokens are in
 `ui/kit/src/tokens.css` under "motion tokens".
 
 ## 1. What motion is for
@@ -178,6 +178,14 @@ It answers a press and nothing else (`personActed()`, `acted.ts`): no motion on 
 made by a sync, an agent or another window, or while the person types. More than six rows in or out at once, or more than
 three overtaking, is a new list and settles whole. Do not use it on a virtual list (rows come and go as it scrolls).
 
+**A fold that opens or closes**: nothing to add. The kit's `Disclosure` and every native `<details>` do it themselves
+(`ui/kit/src/unfold.ts`). What opened fades in and drops the last `--motion-shift` from its heading, after `--dur-fast` when
+something had to make room for it; what stands under the fold, in its own group and in the ones around it, slides the distance it
+was pushed, and back up when the fold closes. `--dur-settle` on `--ease-settle`, and the layout is final before it starts: no
+height is animated. It answers a press on the heading and nothing else, not a fold that code opens. Reduced keeps a fade of what
+opened; off does nothing. What is out of the flow or placed by its own transform (a virtual list) is left alone, and when the
+page scrolls itself in answer (a chat that keeps to its end) everything lands at once. A fold you draw yourself: `useUnfold(ref, open)`.
+
 **Press**: one rule, in `tokens.css`, nothing to add per component.
 
 - Controls that scale (`.btn`, `.ib`, the tile and pill buttons in `tactile.css`, the pinned app tile in the sidebar) shrink to
@@ -211,6 +219,7 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Pages (Library, Themes, Settings, Requests, Widgets, Moving) | none when the page opens with its pane; another page in the same pane, a section, a tab's panel or a picked item's detail settles (the small step) | none | never while typing in a search or filter, never for a request that arrives by itself |
 | Apps (Agent, Notes, Files, Portal, Capital, Check-in, Recipes, Team Board, Moldable) | the panel under a tab or section switch, another note, another previewed file, a wizard step settle (the small step) | none | never on first paint or a refresh |
 | Rows of an app's list (Notes, Files and its Trash, Vault, Recipes and routines, Capital's backlog, Check-ins, Terminal's profiles and agent commands, the Editor's open files, the Dashboard's suggestions) | settle in, after `--dur-fast` | a copy fades where the row stood, `--dur-exit` | the rest slide (`useListMotion`); only as the answer to a press |
+| Folds (every `Disclosure` and `<details>`: "More options", "Technical details") | what opens fades in and drops `--motion-shift` from its heading | none | what stands under it slides the distance it was pushed, and back (`unfold.ts`); only as the answer to a press |
 | Board (columns, table, timeline, milestones, inbox) | a new card or row settles in | a card that is deleted fades where it stood; a table row is simply gone | the cards around it slide (`useListMotion`). A card that changes column flies there as a copy above the board, and one let go by the mouse lands from the pointer (`apps/teamboard/src/boardMotion.ts`). Other filters: the columns stay, what they hold settles. The filters row pushes the view down with a slide. A task given another day slides to it. A step in the Milestones sheet settles inside the sheet |
 | Schedule (week, day, month, agenda, river) | an added event settles in; another week, day or month settles from a dimmed grid (it never goes blank), another view with the small step | a deleted event fades where it stood | an event moved to another time or day travels there, also in the Agenda; a drag draws itself and nothing follows it |
 | Focus | the stage settles, the small step, when the person starts, finishes or cancels a block, not when a block runs out; a finished block settles into Recent focus | none | what stands under the stage slides to its new place; another length rolls its digits |
@@ -267,7 +276,7 @@ each case; none of it needs the library (see § 8).
 | Text effects (split text, scramble, typewriter, per-character stagger) | Moving text that is being read is the opposite of the rule in § 1. |
 | Shaders, motion blur, lens blur, flares (Motion FX posts) | Decoration, and expensive on a window that may hold several live apps. |
 | Blur on enter and exit (`filter: blur`) | Not transform or opacity: it repaints on every frame. |
-| Height `auto` accordions | Animates layout. A group that opens pushes the rows below it, which FLIP already handles without animating `height`. |
+| Height `auto` accordions | Animates layout. A fold takes its full height at once and what it pushed slides from where it stood (`unfold.ts`), which reads the same without animating `height`. |
 | Scroll-linked and parallax effects | Nothing in Mini needs to be explained by scroll position. |
 | Staggered search results, animated result reordering | Results change on every key press; moving them moves text the person is reading and makes the list feel slow. |
 | A gliding selection highlight in lists | The sidebar can hold 60 rows of mixed height in groups that open and close; a highlight that travels across them draws the eye to the journey, not the destination, and the row's own colour change is already immediate. |
