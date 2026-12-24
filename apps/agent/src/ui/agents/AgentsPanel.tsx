@@ -9,7 +9,9 @@ import { Markdown } from "../markdown";
 import { NumbersMasked, agentMasked, shownMasked } from "../numbersShown";
 import { StepList } from "../parts";
 import { AgentFace } from "./AgentFace";
+import { HelperStory } from "./HelperStory";
 import { agentGoing, agentStateWord, familyCounts, familyLine, flatFamily, roleName, rolePill, sortFamily, type AgentNode } from "./family";
+import { helperStoryOn } from "./story";
 import { AgentTime, AgentViewContext, agentElapsed, agentPath, useFamily } from "./view";
 
 const LOST = "The run that started it ended before it reported back.";
@@ -207,6 +209,9 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
     const panel = box.current;
     if (openId && runId) {
       last.current = { c, runId, id: openId };
+      // The arrows that turn to the next helper stay under the keyboard as the helper changes (Labs: HelperStory).
+      const at = panel?.ownerDocument.activeElement;
+      if (at && panel?.contains(at) && at.closest("[data-keep]")) return;
       panel?.querySelector<HTMLElement>(".ag-agent-back button")?.focus();
     } else {
       const previous = last.current;
@@ -228,6 +233,21 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
   // Room kept at each row's end for its actions (Stop and the trace while going, the trace after), so they come in
   // beside the state and the time on hover or focus and nothing moves: the most any row of this list shows.
   const acts = everyone.some((n) => !!n.runId && agentGoing(n)) ? "2" : everyone.some((n) => !!n.runId) ? "1" : undefined;
+  if (opened && path && helperStoryOn(c.mini?.settings)) {
+    return (
+      <div class="ag-agents" ref={box}>
+        <HelperStory c={c} s={s} node={opened} above={path.slice(0, -1)} order={everyone} conversationId={run.conversationId} onOpen={open} onBack={() => open()}
+          stepsUnavailable={!!opened.runId && stepsUnavailable(opened.runId)} onRetrySteps={() => { if (opened.runId) retrySteps(opened.runId); }}>
+          {opened.children.length > 0 && (
+            <section class="ag-agent-sec" aria-label="Sub-agents it started">
+              <div class="cap">Started · {opened.children.length}</div>
+              <AgentTree c={c} s={s} nodes={opened.children} onOpen={open} />
+            </section>
+          )}
+        </HelperStory>
+      </div>
+    );
+  }
   return (
     <div class="ag-agents" ref={box} data-acts={acts}>
       {path && opened
