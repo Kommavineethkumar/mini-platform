@@ -31,7 +31,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
     };
     if (panel === "manage") return {
       icon: "team", text: `Everyone in ${s.workspace} can see these records.`,
-      more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them.`,
+      more: `${s.sharedBy ? `${s.sharedBy} shared them. ` : ""}Guests and viewers can look but not change them. The app can show the names of those who use it.`,
       choices: [
         { label: "Use only my own records", run: () => team.leave() },
         ...(s.canStop ? [{ label: "Stop sharing for everyone", go: "stop" as const }] : []),
@@ -43,7 +43,7 @@ export function barView(s: TeamState, panel: Panel, mine: number, team: Pick<Tea
   }
   if (s.shared && s.undecided) return {
     icon: "team", text: `${s.sharedBy ?? "Someone"} shares this app's records with ${s.workspace}.`,
-    more: mine ? `Your own ${n(mine, "record")} stay${mine === 1 ? "s" : ""} on this device, and only you can see ${mine === 1 ? "it" : "them"}.` : "What you add there, everyone in the workspace can see.",
+    more: mine ? `Your own ${n(mine, "record")} stay${mine === 1 ? "s" : ""} on this device, and only you can see ${mine === 1 ? "it" : "them"}.` : "What you add there, everyone in the workspace can see, with your name.",
     choices: [{ label: "Open the shared records", primary: true, run: () => team.join() }, { label: "Keep using mine", run: () => team.leave() }],
   };
   if (panel === "share" && s.canShare) return {
