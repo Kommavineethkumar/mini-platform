@@ -35,13 +35,16 @@ export interface TodosWidget {
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** A day in a few letters: Tomorrow, 29 Dec, 3 Jan 2028. Written out here because the worker's runtime has no `Intl`. */
+/** A day in a few letters: tomorrow, 29 Dec, 3 Jan 2028. Written out here because the worker's runtime has no `Intl`. */
 function dayLabel(day: string, today: string): string {
-  if (day === addDays(today, 1)) return "Tomorrow";
+  if (day === addDays(today, 1)) return "tomorrow";
   const d = dateOf(day);
   const year = day.slice(0, 4) === today.slice(0, 4) || day <= addDays(today, 183) ? "" : ` ${d.getFullYear()}`;
   return `${d.getDate()} ${MONTHS[d.getMonth()]}${year}`;
 }
+
+/** How late something is, in the words every widget uses (developer/widgets.md): "Overdue 3 days", "Overdue 2 weeks". */
+const overdue = (days: number): string => { const [n, one] = days < 14 ? [days, "day"] : days < 60 ? [Math.floor(days / 7), "week"] : [Math.floor(days / 30), "month"]; return `Overdue ${n} ${one}${n === 1 ? "" : "s"}`; };
 
 /** Today's first, so that a pile of old ones never hides them; then what is overdue, latest first; then what is ahead; then the rest as the notes come. */
 const rank = (t: Todo, today: string): number => (t.due === null ? 3 : t.due === today ? 0 : t.due < today ? 1 : 2);
@@ -80,7 +83,7 @@ export function todosWidget(todos: readonly Todo[], today: string, { limit = 8, 
     const words = t.due ? withoutDate(t.shown, t.due, today) : t.shown;
     const late = t.due !== null && t.due < today;
     // The day leads the second line, not a badge: beside a badge a narrow card has no room for the words themselves.
-    const when = t.due === null ? "" : late ? `Overdue since ${dayLabel(t.due, today)}` : t.due === today ? "Today" : dayLabel(t.due, today);
+    const when = t.due === null ? "" : late ? overdue(Math.round((Date.parse(today) - Date.parse(t.due)) / 86_400_000)) : t.due === today ? "Due today" : `Due ${dayLabel(t.due, today)}`;
     const input = { id: t.noteId, line: t.line, text: t.text };
     const short = t.text.length <= TICK_MOST, more = moves(t, today);
     const from = [when, t.note === t.shown ? "" : t.note.slice(0, 80)].filter(Boolean).join(" · ");
@@ -88,7 +91,7 @@ export function todosWidget(todos: readonly Todo[], today: string, { limit = 8, 
       id: `${t.noteId}:${t.line}`, title: words.slice(0, 160), ...(from ? { subtitle: from } : {}), icon: "note", private: true as const,
       ...(late ? { tint: "danger" as const } : t.due === today ? { tint: "warn" as const } : {}),
       open: { app: APP_ID, view: "main", params: { noteId: t.noteId, ...(short ? { todo: openParam(t) } : {}) } },
-      ...(short ? { action: { id: "notes.todo.set.v1", label: "Done", icon: "check" as const, input: { ...input, done: true }, done: "Ticked in the note", undo: { id: "notes.todo.set.v1", input: { ...input, done: false } } } } : {}),
+      ...(short ? { action: { id: "notes.todo.set.v1", label: "Mark done", icon: "check" as const, input: { ...input, done: true }, done: "Marked done", undo: { id: "notes.todo.set.v1", input: { ...input, done: false } } } } : {}),
       ...(more ? { more } : {}),
     };
   });

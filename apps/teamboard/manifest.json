@@ -848,7 +848,7 @@
           {
             "id": "tsk_1",
             "title": "Send the invoice",
-            "subtitle": "Overdue 1 d · To do",
+            "subtitle": "Overdue 1 day",
             "tint": "danger",
             "icon": "kanban",
             "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_1", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_1", "column": "todo" } } },
@@ -869,7 +869,7 @@
           {
             "id": "tsk_3",
             "title": "Book the meeting room",
-            "subtitle": "Due Fri · To do",
+            "subtitle": "Due Fri",
             "tint": "accent",
             "icon": "kanban",
             "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_3", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_3", "column": "todo" } } }
@@ -928,7 +928,7 @@
           {
             "id": "tsk_4",
             "title": "Fix the login bug",
-            "subtitle": "Overdue 2 d · To do",
+            "subtitle": "Overdue 2 days",
             "tint": "danger",
             "icon": "kanban",
             "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_4", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_4", "column": "todo" } } },
@@ -953,7 +953,6 @@
           {
             "id": "tsk_6",
             "title": "Plan the team lunch",
-            "subtitle": "To do",
             "icon": "kanban",
             "action": { "id": "teamboard.task.update.v1", "label": "Mark done", "icon": "check", "input": { "id": "tsk_6", "column": "done" }, "done": "Marked done", "undo": { "id": "teamboard.task.update.v1", "input": { "id": "tsk_6", "column": "todo" } } }
           }

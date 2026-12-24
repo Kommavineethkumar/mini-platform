@@ -56,6 +56,8 @@ The earlier grep found `dashboard` to have no widgets: that was wrong. It declar
 
 Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: browser 2, builder 1, canvas 1, editor 1, moldable 1, portal 2, vault 1, voice 1), and **32** with the Editor and Voice `recent` widgets of 2026-12-16, and **34** with Voice's `messages` and Notes' `todos` of 2026-12-24 (the small apps marked "new", and Schedule's, the Editor's `changes` and Cookbook's `shopping`, are not in these totals). Apps with no widget by design: `browser-chromium`, `island`, `voice-island`.
 
+Read together on 2026-12-24 with an ordinary week of data (`tools/e2e/widgets-everyday.e2e.mjs`, which prints what each one costs and fails when one is over its budget; the same data can be looked at in `ui/shell/lab/widgets/cards.html?real`). Since then late things read "Overdue 3 days" in Board, Notes, Chores, Bills and Belongings, a figure always has its word, Bills has the month's sum in its last line, Cards to review counts cards and not decks, and Check-ins reads the board only when there is a release. The agreed words are in `developer/widgets.md`.
+
 ## What the new widgets read, and what they cannot
 
 | Widget | `needs` | Real source | Redaction |

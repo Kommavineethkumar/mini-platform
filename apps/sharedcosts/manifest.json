@@ -119,6 +119,8 @@
    "preview": {
     "kind": "list",
     "title": "Shared costs",
+    "value": 2,
+    "unit": "to settle",
     "glance": {
      "text": "2 to settle",
      "icon": "users"

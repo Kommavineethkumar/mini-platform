@@ -35,7 +35,7 @@ function tickButton(h: HabitView, today: string): NonNullable<WidgetItem["action
   const id = "habits.tick.v1", on = { id: h.id, date: today };
   return h.amount > 1
     ? { id, input: { ...on, add: 1 }, label: "Add 1", done: "One added", undo: { id, input: { ...on, add: -1 } } }
-    : { id, input: { ...on, done: true }, label: "Tick", icon: "check", done: "Marked done", undo: { id, input: { ...on, done: false } } };
+    : { id, input: { ...on, done: true }, label: "Mark done", icon: "check", done: "Marked done", undo: { id, input: { ...on, done: false } } };
 }
 
 /** The row's other thing: a day to leave out, or a way back from a tick or a skip that was a mistake. */

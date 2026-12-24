@@ -10,3 +10,4 @@ dist/
 # Local scratch work: temporary snapshots, screenshots and one-off dumps
 /scratchpad/
 /scratchpad_noop
+/ui/shell/lab/widgets/real.json

@@ -77,7 +77,7 @@ describe("the Today's tasks widget", () => {
     const empty = await widget(undefined, personal(new Map())), off = await widget(undefined, personal(new Map(), {}));
     expect([checkWidgetData(empty), checkWidgetData(off)]).toEqual([null, null]);
     expect(empty.empty?.text).toBe("Nothing is picked for today. On the board, open More, then Plan today.");
-    expect(off.empty?.text).toBe("Plan today is off. Turn it on in Settings › Labs.");
+    expect(off.empty?.text).toBe("Plan today is off. Turn it on in Settings, under Labs.");
     expect(checkWidgetData(manifest.widgets.find((w) => w.id === "today")?.preview)).toBeNull();
   });
 });

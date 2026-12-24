@@ -1821,6 +1821,7 @@
         "title": "Pinned notes",
         "value": 2,
         "subtitle": "pinned",
+        "glance": { "text": "2 pinned", "icon": "pin" },
         "items": [
           {
             "title": "Plan for the week",
@@ -1868,6 +1869,7 @@
         "title": "Recent notes",
         "value": 24,
         "subtitle": "notes",
+        "glance": { "text": "24 notes", "icon": "note" },
         "items": [
           {
             "title": "Meeting notes",
@@ -1937,13 +1939,13 @@
           {
             "id": "n_a:4",
             "title": "Send the agenda",
-            "subtitle": "Today · Meeting notes",
+            "subtitle": "Due today · Meeting notes",
             "icon": "note",
             "private": true,
             "tint": "warn",
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_a",
@@ -1951,7 +1953,7 @@
                 "text": "Send the agenda",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -1966,13 +1968,13 @@
           {
             "id": "n_b:2",
             "title": "Reply to the landlord",
-            "subtitle": "Overdue since 18 Dec · Moving house",
+            "subtitle": "Overdue 6 days · Moving house",
             "icon": "note",
             "private": true,
             "tint": "danger",
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_b",
@@ -1980,7 +1982,7 @@
                 "text": "Reply to the landlord",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2021,12 +2023,12 @@
           {
             "id": "n_c:3",
             "title": "Book the train",
-            "subtitle": "29 Dec · Trip ideas",
+            "subtitle": "Due 29 Dec · Trip ideas",
             "icon": "note",
             "private": true,
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_c",
@@ -2034,7 +2036,7 @@
                 "text": "Book the train",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2054,7 +2056,7 @@
             "private": true,
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_a",
@@ -2062,7 +2064,7 @@
                 "text": "Share the notes with the team",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2082,7 +2084,7 @@
             "private": true,
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_d",
@@ -2090,7 +2092,7 @@
                 "text": "Return the library books",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {
@@ -2110,7 +2112,7 @@
             "private": true,
             "action": {
               "id": "notes.todo.set.v1",
-              "label": "Done",
+              "label": "Mark done",
               "icon": "check",
               "input": {
                 "id": "n_d",
@@ -2118,7 +2120,7 @@
                 "text": "Fix the bike light",
                 "done": true
               },
-              "done": "Ticked in the note",
+              "done": "Marked done",
               "undo": {
                 "id": "notes.todo.set.v1",
                 "input": {

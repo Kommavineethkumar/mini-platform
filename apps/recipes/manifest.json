@@ -1698,7 +1698,7 @@
           {
             "id": "r2",
             "title": "Morning briefing",
-            "subtitle": "Every day at 08:00",
+            "subtitle": "Daily",
             "icon": "clock",
             "open": {
               "app": "dev.mini.recipes",
@@ -1747,7 +1747,7 @@
           {
             "id": "r3",
             "title": "Tidy the inbox",
-            "subtitle": "Weekdays at 18:30",
+            "subtitle": "Weekdays",
             "icon": "clock",
             "open": {
               "app": "dev.mini.recipes",

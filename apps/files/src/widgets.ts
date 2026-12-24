@@ -52,7 +52,7 @@ export function checkpointsWidget(checkpoints: readonly Checkpoint[], next: stri
   const n = checkpoints.length;
   if (!n) return { kind: "empty", title, updatedAt: now, glance: { text: "No checkpoints", icon: "history" }, ...actions, empty: { text: `A checkpoint keeps a file as it is now, so you can go back to it.${next === null ? " Open a file in Files to keep one." : ""}` } };
   return {
-    kind: "list", title, updatedAt: now, value: n, subtitle: n === 1 ? "checkpoint" : "checkpoints", glance: { text: `${n} checkpoint${n === 1 ? "" : "s"}`, icon: "history" },
+    kind: "list", title, updatedAt: now, value: n, subtitle: "kept", glance: { text: `${n} checkpoint${n === 1 ? "" : "s"}`, icon: "history" },
     items: checkpoints.slice(0, limit).map((c) => ({
       id: c.id, title: nameOf(c.path), subtitle: [checkpointNameShown(c.label), folderShown(c.path)].filter(Boolean).join(" · "),
       icon: "history", time: c.createdAt, open: { app: APP, view: "main", params: { checkpoints: true as const, path: c.path } },

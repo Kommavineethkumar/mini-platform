@@ -96,6 +96,26 @@ return { kind: "progress", subtitle: "12 min left", progress: { value: 13, max: 
 
 Write the words as they are now; Mini changes only the time in them. It knows "12 min left", "8 min to go" and "Next in 8 min" in `subtitle`, `caption`, `progress.label` and `glance.text`, a number in `value` with a `unit` or `subtitle` that starts with "min", and a ring whose label says the time left (`max` in minutes). A row's own words are not changed: say "until 16:00" there. Leave `endsAt` out while the thing is paused. An older Mini shows your words as you wrote them.
 
+## Say it the way the other widgets do
+
+A person sees your widget beside others, so the same thing has the same name everywhere. Mini's own apps use these words:
+
+| For | Say | Not |
+| --- | --- | --- |
+| Something past its day | "Overdue 3 days", "Overdue 1 day", "Overdue 2 weeks" | "Was due 22 Dec", "3 d late" |
+| Something for today or later | "Due today", "Due tomorrow", "Due Mon", "Due 29 Dec" | "Today", "Due Dec 29", "2026-12-29" |
+| Finishing a task, a to-do, a chore, a habit | the tick "Mark done", then "Marked done" | "Done", "Tick", "Ticked in the note" |
+| Another kind of finishing | its own word both times: "Mark as paid", "Marked as paid" | "Marked done" |
+| The box to add one | "Add a task", "Add a to-do", "Write a note" | "New…", "Type here" |
+| What waits for the person | "1 needs you", "2 need you"; when it went wrong, "1 needs a look" | "Pending", "Attention" |
+| Nothing there | what is so, and the next step: "No bills yet. Open Bills to add the first one." | "Empty", "No data" |
+
+- **The large figure** is `value` with the word for it in `subtitle` (up to 15 characters, or the smallest card drops it) or `unit`. Without them Mini counts your rows and calls them "items". Do not say the title again: "Recent files" and "3 files", not "3 recent files".
+- When the figure does **not** count your rows ("7 cards" over two decks, "14 shapes" on one board), put its word in `unit`. With a `subtitle` Mini takes it for the number of rows and adds "+5 more" under them.
+- **The footer** leads somewhere the rows do not, or says something new ("Review 7 cards", "5 things to buy"). Mini counts the rows it left out, so a footer need not.
+- A row has room for a title and one more thing. Leave out what is true of every row, and the time when there is a badge.
+- An app that keeps numbers out on purpose (unread counts, amounts on a locked screen) keeps them out of `glance` too.
+
 ## Suggest your widget
 
 You can ask Mini to suggest one of your widgets to the person. Mini shows it; the person decides.
