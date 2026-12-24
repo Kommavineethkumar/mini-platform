@@ -21,6 +21,7 @@ import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
 import { BotWorking } from "./bots/Working";
+import { LookOffer, LookSheet, LookThread, useBotLooks } from "./bots/Looks";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { inShell, openView, toast } from "./common";
 import { KeptAnswers } from "./KeptAnswers";
@@ -69,7 +70,7 @@ import { copyChatLink, exportChatFromList } from "./export";
 import { SEND_TO } from "@mini/sdk/sendTo";
 import { sendChat } from "./sendTo";
 import { NOTES_FROM_CHAT_LABEL, openNotesFromChat } from "./notesFromChat";
-import { TeamDoor, useShares, useTeamDoor } from "./team/door";
+import { TeamDoor, useChatShown, useShares, useTeamDoor } from "./team/door";
 import { guideCovers } from "../core/team/guide";
 import { kindRefusal } from "../core/team/shared";
 
@@ -89,6 +90,7 @@ const LazyInspector = lazyModule(() => import("./Inspector").then((m) => m.Inspe
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
+const LazyHooksSheet = lazyModule(() => import("./Hooks").then((m) => m.HooksSheet));
 const LazyModelCheck = lazyModule(() => import("./ModelCheck").then((m) => m.ModelCheckSheet));
 const LazyDiagnose = lazyModule(() => import("./Diagnose").then((m) => m.DiagnoseSheet));
 const LazyPlaybooksPage = lazyModule(() => import("./Playbooks").then((m) => m.PlaybooksPage));
@@ -937,7 +939,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
 }
 
 /**
- * The prompts offered under the hero card, for what the installed apps let the agent do. One ending in a space is for the
+ * The prompts offered under the hero card, for what the installed apps let the agent do, what most people need first. One ending in a space is for the
  * person to finish. Starters for the page being viewed (`page`) come first and take the place of the general "Sum up this
  * web page".
  */
@@ -948,12 +950,13 @@ function heroStarters(s: UiState, page: readonly PageStarter[] = []): HeroStarte
   if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", label: "Sum up my notes", prompt: "Summarize what's in my notes" });
   if (has(/^notes\.create$/)) out.push({ slug: "quick-note", label: "Make a note", prompt: "Make a note: " });
   if (has(/^browser\./) && !page.length) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarize the page I'm viewing in Browser" });
-  // A chore that repeats: the Agent finds the ready-made recipe. It takes the place of the terminal starter, which stays one "/" away as a skill.
+  // A chore that repeats: the Agent finds the ready-made recipe.
   if (has(/^recipes\.offer$/)) out.push({ slug: "weekly-chore", label: "Put my week in one note every Friday", prompt: "Every Friday, put my week in one note" });
-  else if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
   if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", label: "Sort my tasks", prompt: "Review open tasks and suggest priorities" });
-  out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
   out.push({ slug: "draft-plan", label: "Make a plan", prompt: "Draft a step-by-step plan for " });
+  out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
+  // Last, so it never takes a place from what most people came for. It stays one "/" away as a skill.
+  if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
   return out;
 }
 
@@ -1098,7 +1101,7 @@ export function Chat({ c }: { c: Controller }) {
   const closeCompare = useCallback(() => setCompare(null), []);
   const convId = s.conv?.id;
   const shares = useShares(c, team, convId);
-  useEffect(() => setPage("chat"), [convId]);
+  useChatShown(c, team, convId, () => setPage("chat"));
   // The two panels off the top bar share one corner: another chat starts with neither open. A side question typed and not
   // asked is there again when its own chat is.
   useEffect(() => { setLookOpen(false); setAsideOpen(false); }, [convId]);
@@ -1211,6 +1214,8 @@ export function Chat({ c }: { c: Controller }) {
   };
   // A bot's turns are shown as its own: its avatar and name before them, its state on the working row.
   const actor = conv?.bot ? botActor(s, conv) : undefined;
+  const [looksFor, setLooksOf] = useState<string | null>(null);
+  useBotLooks(c, s);
   const imode = s.interactionMode ?? "act";
   const branchCount = conv?.branches?.length ?? 0;
   const activeBranch = branchCount > 1 ? conv!.branches!.find((b) => b.id === (conv!.activeBranchId ?? MAIN_BRANCH_ID)) : undefined;
@@ -1262,6 +1267,7 @@ export function Chat({ c }: { c: Controller }) {
     ...(inProject ? [playbooks] : []),
     { icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") },
     { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
+    ...(c.hooks ? [{ icon: "shield", label: "Automatic checks", on: !!s.hooksOpen, onPick: () => c.hooks.open() }] : []),
     ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
     ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
     ...(inProject ? [] : [{ ...playbooks, extra: true }]),
@@ -1345,10 +1351,10 @@ export function Chat({ c }: { c: Controller }) {
           {...(v2 ? { onCompare: (id: string) => { c.closeReplayPeek(); setCompare({ convId: conv.id, initial: `branch:${id}` }); } } : {})} />}
         {scrubbing && conv && <ReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
         {conv && <BranchBar c={c} s={s} conv={conv} {...(v2 ? { onCompare: () => setCompare({ convId: conv.id }) } : {})} />}
-        {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} studio={!v2} />}
+        {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} onLooks={() => setLooksOf(conv.id)} studio={!v2} />}
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <LazyRecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
-        {conv?.bot && <LazyResponsibilities c={c} s={s} conv={conv} />}
+        {conv?.bot && <LazyResponsibilities c={c} s={s} conv={conv} quiet />}
         {s.session.error && <FailureCard class="ag-session-error" title="The run stopped" happened={s.session.error}
           safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
           todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
@@ -1405,6 +1411,8 @@ export function Chat({ c }: { c: Controller }) {
                   <div key={it.id} data-item={it.id} {...later(i)}><UnreadReply c={c} id={it.runId} /></div>
                 ),
               )}
+              {conv.bot && !scrubbing && replay === undefined && <LookThread c={c} s={s} conv={conv} locked={noModels || !!s.failedSend || !!s.sessions[conv.id]?.running} />}
+              {conv.bot && !scrubbing && replay === undefined && <LookOffer key={`offer-${conv.id}`} c={c} s={s} conv={conv} onChange={() => setLooksOf(conv.id)} />}
               {/* Where the run is working, live: only once it is in an app, and floating at the edge while scrolled away. */}
               {!scrubbing && <RunPreview c={c} s={s} scroller={scroller} />}
               {c.mini.git && currentRun && showsWorktreeDone(conv, currentRun, !!s.sessions[conv.id]?.running) && (
@@ -1433,6 +1441,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
         {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
         {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
+        {s.hooksOpen && <LazyHooksSheet c={c} s={s} />}
         {s.modelCheck && <LazyModelCheck c={c} s={s} />}
         {s.diagnose && <LazyDiagnose c={c} s={s} composer />}
         {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}
@@ -1446,6 +1455,7 @@ export function Chat({ c }: { c: Controller }) {
       {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => setPage("chat")} />}
       {worktreeOpen && <LazyWorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
       {conv?.bot && settingsOf === conv.id && <LazyBotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
+      {conv?.bot && looksFor === conv.id && <LookSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setLooksOf(null)} onSettings={(tab) => { setLooksOf(null); c.openBotStudio(conv.id, tab); }} />}
       {s.profileBotId && <BotProfileModal c={c} s={s} onEdit={editBot} />}
       {/* Outside the thread, so the chat list open over a narrow window does not cover it. */}
       <UndoNote c={c} s={s} />

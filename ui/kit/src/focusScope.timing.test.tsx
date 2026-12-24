@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { render } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { useFocusScope } from "./index";
+import { Dialog, Field, Popover, useFocusScope } from "./index";
 
 let root: HTMLElement;
 let closed = 0;
@@ -47,5 +47,14 @@ describe("an overlay whose field takes focus by itself", () => {
     await act(async () => { render(null, root); });
     expect(document.activeElement).toBe(opener);
     skip.remove(); opener.remove();
+  });
+});
+
+describe("a field that asks for the focus", () => {
+  const form = <><button type="button">First on the page</button><Field ariaLabel="Name" value="" autoFocus /></>;
+  it.each([["a dialog", <Dialog key="d" title="Add" onClose={() => {}}>{form}</Dialog>], ["a panel", <Popover key="p" role="dialog" x={0} y={0} label="Add" onClose={() => {}}><input aria-label="Other" />{form}</Popover>]])("has it in %s, whatever comes before", async (_, overlay) => {
+    await act(async () => { render(overlay, root); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Name");
   });
 });

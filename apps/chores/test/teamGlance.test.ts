@@ -52,7 +52,7 @@ it("are told to an agent as words of teammates, with the day they were read", as
   expect(await ask()).toMatchObject({
     summary: "1 due. 1 waits for the person, whose turn it is. This is the list as it was read here on 23 December 2026.", place: "Studio", readOn: "2026-12-23", count: 2, untrusted: { source: "teammates" },
     chores: [
-      { key: "plants", name: "Water the plants", status: "due", when: "due 2 days ago", howOften: "every week", due: "2026-12-22", lastDone: "2026-12-15", lastDoneBy: ["Asha"], turn: "You", takeTurns: ["You", "Asha"], place: "Office", notes: "Not the cactus" },
+      { key: "plants", name: "Water the plants", status: "due", when: "due 2 days ago", howOften: "every week", due: "2026-12-22", lastDone: "2026-12-15", lastDoneBy: ["Asha"], turn: "You", takeTurns: ["You", "Asha"], next: [{ day: "2026-12-24", who: "You" }, { day: "2026-12-31", who: "Asha" }, { day: "2027-01-07", who: "You" }, { day: "2027-01-14", who: "Asha" }], place: "Office", notes: "Not the cactus" },
       { name: "Take out the bins", lastDoneBy: ["You"], turn: "Asha", away: [{ name: "Vic", back: "2027-01-04" }] },
     ],
   });
@@ -65,6 +65,17 @@ it("are in the widget when they are due and it is my turn, before my own and in 
   expect(full.items?.map((i) => i.title).slice(0, 2)).toEqual(["Water the plants", "Chore 0"]);
   kept("d:plants:2026-12-24:u1", { name: "Asha" });
   expect(await widget()).toMatchObject({ glance: { text: "14 due" } });
+});
+it("say who asks for a hand, with their words, and who does it for them", async () => {
+  kept("t:bins:u1", { name: "Asha", since: 1, ask: { round: "2026-12-22", note: "Late on Thursday" } });
+  expect(await ask()).toMatchObject({ summary: expect.stringContaining("Teammates ask for a hand with 1."), chores: [{ turn: "You" }, { turn: "Asha", asksForHand: { name: "Asha", note: "Late on Thursday" } }] });
+  expect((await screen())[0]?.items[1]).toMatchObject({ subtitle: expect.stringContaining("Asha asks for a hand"), icon: "users", detail: { facts: expect.arrayContaining([{ label: "Asks for a hand", value: "Late on Thursday" }]) } });
+  expect((await widget()).items).toHaveLength(1); // not due yet
+  kept("d:bins:2026-12-22:u2", { name: "Ben" }, "u1"); kept("t:bins:u1", { name: "Asha", since: 1, ask: { round: "2026-12-14" } }); kept("d:bins:2026-12-14:u2", { name: "Ben" }, "u2");
+  expect((await widget()).items).toMatchObject([{ title: "Water the plants" }, { title: "Take out the bins", subtitle: "Asha asks for a hand · due 3 days ago · as of 23 Dec" }]);
+  kept("y:bins:u2", { name: "Ben", for: "u1", round: "2026-12-14" }, "u2");
+  expect((await widget()).items).toMatchObject([{ title: "Take out the bins", subtitle: "You do it for Asha · due 3 days ago · as of 23 Dec" }, { title: "Water the plants" }]);
+  expect(await ask()).toMatchObject({ summary: expect.stringContaining("2 wait for the person"), chores: [{ name: "Take out the bins", turn: "You", doneFor: "Asha" }, {}] });
 });
 it("are nowhere else: not in a personal workspace, another one, or one I may no longer see", async () => {
   expect(await screen(HOME)).toEqual([]);
