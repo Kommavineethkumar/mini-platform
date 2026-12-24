@@ -119,7 +119,8 @@ export function unsentBook(who: string): UnsentBook {
       window.addEventListener("pagehide", flush);
       document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
     }
-    books.set(key, book = new UnsentBook(who, workspace));
+    book = new UnsentBook(who, workspace);
+    books.set(key, book);
   }
   return book;
 }

@@ -1150,7 +1150,9 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   const takenUp = useRef<Message | null>(null);
   const takeUp = (to: { id: string }) => {
     const m = brief ? undefined : items.find((x) => !x.pending && x.id === to.id);
-    if (m && canAnswer(m)) setReplying(takenUp.current = { ...(m as Message) });
+    if (!m || !canAnswer(m)) return;
+    takenUp.current = { ...(m as Message) };
+    setReplying(takenUp.current);
   };
   const send = async (body: string, subject?: string, written?: Written, to?: Message | null): Promise<ComposeSendOutcome> => {
     const h = handle.current;
