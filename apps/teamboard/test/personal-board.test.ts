@@ -226,6 +226,12 @@ describe("worker actions in a local workspace", () => {
     expect((await list({ query: "onboarding" }, ctx)).tasks).toHaveLength(1);
     expect((await list({ fields: { Priority: "Urgent" } }, ctx)).tasks).toHaveLength(1);
 
+    // How a task just added is taken back: only while it is as it was made.
+    const { task: added, undo } = await create({ title: "Pay rent", due: "2026-12-25" }, ctx);
+    expect(undo).toMatchObject({ action: "teamboard.task.delete.v1", input: { id: added.id, asMade: true } });
+    expect(await worker["teamboard.task.delete.v1"]({ id: added.id, asMade: true }, ctx)).toEqual({ deleted: true });
+    await expect(worker["teamboard.task.delete.v1"]({ id: task.id, asMade: true }, ctx)).rejects.toThrow(/left as it is/);
+
     expect(await worker["teamboard.task.delete.v1"]({ id: task.id }, ctx)).toEqual({ deleted: true });
     expect((await list({}, ctx)).tasks).toHaveLength(3);
     expect(calls.every((c) => c.capability === "storage.kv")).toBe(true);

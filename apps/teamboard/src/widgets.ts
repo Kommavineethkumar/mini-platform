@@ -28,7 +28,7 @@ export interface TaskWidget {
   items?: { id: string; title: string; subtitle?: string; tint?: Tint; icon: string; open: { app: string; view: string; params: { task: string } }; action?: TickAction; more?: RowAction[] }[];
   footer?: { text: string; open: { app: string; view: string; params?: { plan: "today" } | { section: string } } };
   empty?: { text: string };
-  add?: { id: string; label: string; field: string; input: Record<string, string | string[]>; done: string };
+  add?: { id: string; label: string; field: string; day: string; input: Record<string, string | string[]>; done: string };
   /** What the person chose it to show ("Website"), or which of their choices is not there any more. */
   chosen?: { text?: string; gone?: string };
   /** Counts only, never a title: shown in the menu bar, whoever is looking (CONTRACT § 3.7). */
@@ -104,7 +104,7 @@ function moreFor(t: Task, data: BoardData, today: string, at: { project?: string
 /** The line to add a task, unless the board asks for more than a title: then the task is added on the board, which has the form. */
 function addLine(data: BoardData, label: string, input: Record<string, string>, c: Chosen = {}): TaskWidget["add"] {
   if (!data.can.write || missingRequired(data.board.fields ?? [], {}).length) return undefined;
-  return { id: CREATE, label, field: "title", input: { ...input, ...(c.project ? { project: c.project } : {}), ...(c.label ? { labels: [c.label] } : {}) }, done: "Task added" };
+  return { id: CREATE, label, field: "title", day: "due", input: { ...input, ...(c.project ? { project: c.project } : {}), ...(c.label ? { labels: [c.label] } : {}) }, done: "Task added" };
 }
 
 /**
