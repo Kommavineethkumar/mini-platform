@@ -1,6 +1,6 @@
 /* Tidy a folder (labsTidy). Each group reads as a folder with its files under it; what stays behind is quieter. */
 .tidy-way { align-self: flex-start; }
-.tidy-wait, .tidy-say { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
+.tidy-wait, .tidy-say { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 /* What was done here before, and its way back. */
 .tidy-before { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .tidy-before > .btn { flex: none; }
@@ -20,7 +20,7 @@
 .tidy-group li .mini-check.disabled { opacity: 1; }
 .tidy-group li .mini-check.disabled > .box { opacity: var(--op-disabled); }
 .tidy-group li .mini-check > span:last-child { flex: 1; min-width: 0; }
-.tidy-file { font-size: var(--fs-sm); display: flex; align-items: center; gap: var(--sp-15); min-width: 0; line-height: 1.5; }
+.tidy-file { font-size: var(--fs-sm); display: flex; align-items: center; gap: var(--sp-15); min-width: 0; line-height: calc(18px * var(--text-scale)); }
 .tidy-file > svg { flex: none; color: var(--muted); }
 .tidy-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tidy-clash { flex: none; margin-left: auto; color: var(--warn-ink); font-size: var(--fs-meta); }
@@ -37,5 +37,5 @@
 .tidy-stay > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
 .tidy-stay[open] > summary::before { transform: rotate(45deg); }
 .tidy-stay > summary:hover { color: var(--ink); }
-.tidy-stay ul { margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-4); list-style: none; line-height: 1.6; }
+.tidy-stay ul { margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-4); list-style: none; line-height: var(--lh-loose); }
 .tidy-stay li { overflow-wrap: anywhere; }

@@ -13,6 +13,8 @@ import { restOf } from "../eachRest";
 import { doesWithout } from "../stepFail";
 import { BeforeRun, Leaves } from "./Before";
 import { type ActionInfo, NOTES_APP, type RoutineRow, api, explain, handOff, openLibrary } from "./api";
+import { isQuestion } from "../question";
+import { RunQuestion, useWaitingRun, waitingCaption } from "./RunQuestion";
 import { AppTiles, type CatalogueStatus, RunNext, RunResult, StepsPreview, copyText, stepsText } from "./parts";
 import { BoardUpdateDraft } from "./BoardUpdateDraft";
 import { ThenLines, WhenLines } from "./After";
@@ -148,12 +150,15 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
+  // A run that stopped to ask (RunQuestion.tsx): the one just run, or, when the sheet opens, one that still waits.
+  const waited = useWaitingRun(recipe.id, routines, `${place} ${result?.status}`);
+  const [answering, setAnswering] = useState(false);
   const last = useLastAnswers(recipe, values, editValues, busy !== null || inputComposing, place);
   // "Run for a list": the same recipe once for each pasted value, in place of the single run while it is open.
   const list = useRunList(recipe, () => draft.current, () => !visible.current || composing.current.size > 0 || running.current || activeReview.current !== null || practiceNow.current,
     actions, picked && way?.how === "each" ? { ticks, ...leftAfter(picked, recipe), onOther } : undefined);
   // A run going on is lost with this panel as typed inputs are, and an answer being read should not be swapped for something else.
-  useHeld(busy !== null || list.held || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
+  useHeld(busy !== null || answering || list.held || !!result?.text || recipe.inputs.some((i) => (values[i.name] ?? "") !== (given.current[i.name] ?? "")), onHeld);
   const [background, setBackground] = useState(false);
   const backgroundChoice = useRef(false);
   const missing = recipe.apps.filter((a) => installed.size > 0 && !installed.has(a) && !doesWithout(recipe, a));
@@ -222,7 +227,9 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
       if (needsInventory) {
         const actions = await api.actions({ verified: true }).catch(() => null);
         if (!visible.current) return;
-        if (currentRecipe.current !== recipe || draft.current !== reviewed || backgroundChoice.current !== background || contextVersion.current !== context || composing.current.size > 0) {
+        // Read again meanwhile (the window came back to the front) and the same: that is no change.
+        const same = currentRecipe.current === recipe || JSON.stringify(currentRecipe.current) === JSON.stringify(recipe);
+        if (!same || draft.current !== reviewed || backgroundChoice.current !== background || contextVersion.current !== context || composing.current.size > 0) {
           setError("The recipe or its run settings changed. Review the run again.");
           return;
         }
@@ -233,7 +240,7 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
       }
       const out = next ? await api.run(recipe.id, reviewed, background, confirmed ?? [], undefined, next) : confirmed?.length ? await api.run(recipe.id, reviewed, background, confirmed) : await api.run(recipe.id, reviewed, background);
       if (!runFailed(out)) last.ran(recipe, reviewed, workspace);
-      if (!visible.current) return;
+      if (!visible.current) { if (out.status === "waiting") api.tellWaiting(out, recipe.title); return; }
       ranWith.current = reviewed;
       setResult(out);
       // The same project view that started this foreground call must still own the exact result.
@@ -262,10 +269,10 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
   }, [review, idle]);
   // What a run gave is what the person waits for: it comes into view, and the steps above it fold.
   const [stepsOpen, setStepsOpen] = useState(false);
-  useEffect(() => { if (result || error) { setStepsOpen(false); bringIntoView(outcome.current); } }, [result, error]);
+  useEffect(() => { if (result || error) { setStepsOpen(false); if (error || result?.status !== "waiting") bringIntoView(outcome.current); } }, [result, error]);
 
   // "Keep in Notes" (a copy the person makes, as a recipe note): offered when Notes is there, or when the list is unknown.
-  const notesThere = installed.size === 0 || installed.has(NOTES_APP);
+  const notesThere = !recipe.steps.some(isQuestion) && (installed.size === 0 || installed.has(NOTES_APP));
   const [keeping, setKeeping] = useState(false);
   const keep = async () => {
     setKeeping(true); setError(null);
@@ -278,6 +285,8 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const pick = (fn: () => void) => () => { setMenu(null); fn(); };
   const steps = stepsText(recipe);
+  const before = !result && busy === null && !list.on && practice.practice === null ? waited : null;
+  const asksNow = !!before || result?.status === "waiting";
   const pageWatch = useLab("labsPageWatch");
   const byHand = watchesPage(recipe) && !pageWatch;
   const footer = <div class="rc-foot">
@@ -288,7 +297,7 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
     <div>
       {practice.on && (practice.practice !== null || changesSomething(recipe, actions)) && <PracticeButton p={practice} disabled={inputComposing || busy !== null || review !== null} />}
       {!byHand && <Button icon="clock" onClick={makeRoutine} disabled={inputComposing || busy !== null || review !== null}>Make it a routine</Button>}
-      <Button kind={review === null && !noModel ? "primary" : ""} icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0 || practice.running}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : practice.ready ? "Run it now" : "Run"}</Button>
+      <Button kind={review === null && !asksNow && !noModel ? "primary" : ""} icon="play" onClick={() => void run()} disabled={busy !== null || review !== null || missing.length > 0 || practice.running}>{busy === "checking" ? "Checking steps…" : busy === "running" ? "Running…" : practice.ready ? "Run it now" : "Run"}</Button>
     </div>
     {menu && (
       <Popover x={menu.x} y={menu.y} up width={MENU_WIDTH} label="More for this recipe" onClose={() => setMenu(null)}>
@@ -341,7 +350,8 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
         </div>
       )}
 
-      {!list.on && <BeforeRun recipe={recipe} noModel={noModel} actions={actions} installed={installed} />}
+      {before && <RunQuestion key={`${before.run.id} ${before.run.waiting?.step}`} run={before.run} caption={waitingCaption(before.run, before.routine)} onTyped={setAnswering} onRun={(out) => { setResult(out); void onRunsChanged?.(); }} />}
+      {!list.on && !before && <BeforeRun recipe={recipe} noModel={noModel} actions={actions} installed={installed} />}
 
       {/* A list that runs needs the room. */}
       {!list.rows && <div ref={body}>
@@ -396,7 +406,7 @@ export function Detail({ recipe, note, presetInputs, picked, onOther, names, rou
       {!list.on && (error || result) && (
         <section ref={outcome} class="rc-outcome" tabIndex={-1} aria-label={result ? "What the run gave" : "What went wrong"}>
           {error && <div class="rc-err" role="alert">{error}</div>}
-          {result && <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} next={rest > 0 && <RunNext n={rest} disabled={busy !== null || review !== null || inputComposing} onRun={() => void run(undefined, undefined, result.id)} />} />}
+          {result && (result.status === "waiting" ? <RunQuestion key={`${result.id} ${result.waiting?.step}`} run={result} onTyped={setAnswering} onRun={setResult} /> : <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} next={rest > 0 && <RunNext n={rest} disabled={busy !== null || review !== null || inputComposing} onRun={() => void run(undefined, undefined, result.id)} />} />)}
         </section>
       )}
       {!list.on && boardUpdate && currentUpdate(boardUpdate) &&

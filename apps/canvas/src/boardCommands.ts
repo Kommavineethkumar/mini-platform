@@ -20,6 +20,8 @@ export interface BoardActions {
   duplicateSelection(): void;
   reorderSelection(side: OrderSide): void;
   selectAll(): void;
+  /** Select the next shape as the board is read, or the one before. */
+  walk?(dir: 1 | -1): void;
   zoomBy(factor: number): void;
   fit(): void;
   /** The overview in the stage's corner: whether it is wanted, and the switch. Absent: no overview to show. */
@@ -65,6 +67,8 @@ export function boardCommands(act: () => BoardActions): Command[] {
     { id: "order.forward", label: "Bring forward", shortcut: "Shift+]", keywords: ["reorder", "arrange", "up", "one step"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("forward") },
     { id: "order.backward", label: "Send backward", shortcut: "Shift+[", keywords: ["reorder", "arrange", "down", "one step"], enabled: (ctx) => idle(ctx) && needsEditableSelection(ctx), run: () => act().reorderSelection("backward") },
     { id: "edit.selectAll", label: "Select all", shortcut: "Mod+A", enabled: (ctx) => idle(ctx) && ctx.doc.size > 0, run: () => act().selectAll() },
+    { id: "select.next", label: "Select the next shape", shortcut: "PageDown", keywords: ["go through", "walk", "keyboard"], enabled: (ctx) => idle(ctx) && ctx.doc.size > 0, run: () => act().walk?.(1) },
+    { id: "select.previous", label: "Select the previous shape", shortcut: "PageUp", keywords: ["go through", "walk", "back", "keyboard"], enabled: (ctx) => idle(ctx) && ctx.doc.size > 0, run: () => act().walk?.(-1) },
     { id: "view.fit", label: "Zoom to fit", shortcut: "Shift+1", keywords: ["whole board", "everything"], enabled: idle, run: () => act().fit() },
     { id: "view.zoomIn", label: "Zoom in", shortcut: "Mod+=", keywords: ["bigger", "closer"], enabled: idle, run: () => act().zoomBy(1.25) },
     { id: "view.zoomOut", label: "Zoom out", shortcut: "Mod+-", keywords: ["smaller", "further"], enabled: idle, run: () => act().zoomBy(1 / 1.25) },

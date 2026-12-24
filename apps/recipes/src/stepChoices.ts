@@ -5,6 +5,7 @@
 // Choosing a step here is all it takes: ids, JSON and {{templates}} are written by this file and shown only under the step's
 // technical details. Pure: no DOM, nothing stored, nothing called.
 import { AGENT_APP, APP_ID, BOT_TRIGGER, TEXT_JOIN, TEXT_LINES, TEXT_LIST, type SideEffect, appInfo } from "./core";
+import { QUESTION } from "./question";
 import { keyWords } from "./readable";
 import { type StepWhen, eachThing, findsBefore, listsBefore, wholePath } from "./stepEach";
 import { valueWords } from "./stepWords";
@@ -73,6 +74,7 @@ const FRONT: Readonly<Record<string, { say?: string; also: string }>> = {
   [TEXT_LIST]: { say: "Write a list as text", also: "lines bullets format sort filter pick table" },
   [TEXT_LINES]: { say: "Go through text line by line", also: "split list" },
   [TEXT_JOIN]: { say: "Put several texts together", also: "combine merge headings report" },
+  [QUESTION]: { say: "Ask me a question", also: "choose pick answer decide wait yes no confirm input" },
   [BOT_TRIGGER]: { say: "Start a Bot", also: "trigger agent assistant ai" },
 };
 /** Moves what is on screen, draws a widget or answers another part of Mini: no use as a step, and only found when everything is shown. */
@@ -181,6 +183,7 @@ function textBefore(steps: Before, output: (action: string) => unknown): string 
 
 /** What a step starts with, so that it does something sensible at once: what must be given and can be told from the steps before it. */
 export function startInput(a: ListedChoice, steps: Before, output: (action: string) => unknown, each?: string): Record<string, unknown> {
+  if (a.id === QUESTION) return { question: "", kind: "words" };
   const props = propsOf(a.input), required = isRecord(a.input) && Array.isArray(a.input.required) ? a.input.required.map(String) : [];
   const lists = listsBefore(steps, steps.length, output), last = lists[lists.length - 1];
   const inEach = each ? itemFields(each, steps, output) : [];

@@ -3,9 +3,10 @@
 import { Button, Checkbox, Dialog, Field, Icon, Segmented, Select, Sheet, rovingNext, useKeepFocus, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Category, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, appInfo, mayRun, setAllowedAction, validateRecipe } from "../core";
+import { type Category, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, stepAllowed, appInfo, mayRun, setAllowedAction, validateRecipe } from "../core";
 import { followersOf, goneWords, renamedWords } from "../chain";
 import { EarlierVersions } from "./EarlierVersions";
+import { QUESTION, QuestionError, cleanQuestion } from "../question";
 import { UNDO } from "../recentlyDeleted";
 import { KEPT_DAYS } from "../undo";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
@@ -203,7 +204,7 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   const known = useMemo(() => [...actions.filter((a) => !own.some((o) => o.id === a.id)), ...own], [actions, own]);
   const byApp = useMemo(() => {
     const m = new Map<string, ActionInfo[]>();
-    for (const a of [...actions.filter((a) => a.appId !== "dev.mini.recipes" && a.appId !== AGENT_APP), ...own]) m.set(a.appId, [...(m.get(a.appId) ?? []), a]);
+    for (const a of [...actions.filter((a) => a.appId !== "dev.mini.recipes" && a.appId !== AGENT_APP), ...own.filter((o) => o.id !== QUESTION)]) m.set(a.appId, [...(m.get(a.appId) ?? []), a]);
     return [...m.entries()];
   }, [actions]);
   const actionSays = (id: string) => { const a = known.find((x) => x.id === id); return a ? sayOf(a) : id; };
@@ -212,7 +213,7 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   // that the agent does not keep it.
   const forSteps = useRef(new Set<string>());
   const allow = (...ids: string[]) => setPicked((c) => {
-    const missing = ids.filter((id) => id !== BOT_TRIGGER && !allowed(c, id));
+    const missing = ids.filter((id) => id !== BOT_TRIGGER && !stepAllowed(c, id));
     for (const id of missing) forSteps.current.add(id);
     return missing.length ? [...new Set([...c, ...missing])] : c;
   });
@@ -234,14 +235,14 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
     if (id === BOT_TRIGGER) { setPicking(null); list.add({ action: BOT_TRIGGER, label: "", input: "{}", bot: { botId: "", botTitle: "", event: STEP_EVENT, send: [], extra: {} } }); return; }
     const a = known.find((x) => x.id === id);
     if (!a) return;
-    addSteps({ action: id, label: sayOf(a), input: startInput(a, steps, outputOf, each), ...(each ? { each } : {}), ...(each && a.sideEffect === "external" ? { ask: true } : {}) });
+    addSteps({ action: id, label: id === QUESTION ? "" : sayOf(a), input: startInput(a, steps, outputOf, each), ...(each ? { each } : {}), ...(each && a.sideEffect === "external" ? { ask: true } : {}) });
   };
   const follow = (n: Next) => { if (n.each) setPicking({ each: n.each }); else if (n.steps) addSteps(...n.steps); };
   const next = steps.length < MAX_STEPS ? nextAfter(steps, known).filter((n) => steps.length + (n.steps?.length ?? 1) <= MAX_STEPS) : [];
   /** Why a run would leave a step out as the recipe is now. */
   const standsOut = (s: StepDraft): { why: string; allow?: boolean } | undefined => {
     if (s.bot) return undefined;
-    if (!allowed(picked, s.action)) return { why: "This recipe is not allowed to do this step yet, so it can’t be saved.", allow: true };
+    if (!stepAllowed(picked, s.action)) return { why: "This recipe is not allowed to do this step yet, so it can’t be saved.", allow: true };
     const a = known.find((x) => x.id === s.action);
     if (!a || mayRun(mode, a.sideEffect)) return undefined;
     return { why: mode === "read" ? "A run leaves this step out: with Mode on “Read” it changes nothing. Choose “Ask” or “Full” under Mode to let it run."
@@ -281,7 +282,11 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
         return { action: BOT_TRIGGER, input: { botId: s.bot.botId, ...(s.bot.botTitle ? { botTitle: s.bot.botTitle } : {}), event: s.bot.event.trim() || STEP_EVENT, ...(Object.keys(payload).length ? { payload } : {}) }, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.when ? { when: s.when } : {}) };
       }
       const input = inputOf(s, i, stepWords);
-      if (!allowed(picked, s.action)) throw new StepError(i, undefined, `${stepAt(i, stepWords.steps[i])}: this recipe is not allowed to do this step. Press “Allow it”.`);
+      if (s.action === QUESTION) {
+        try { cleanQuestion(input, i); } catch (e) { throw e instanceof QuestionError ? new StepError(i, e.key, e.message, { key: e.key, text: e.message }) : e; }
+        return { action: QUESTION, input, ...(s.when ? { when: s.when } : {}) };
+      }
+      if (!stepAllowed(picked, s.action)) throw new StepError(i, undefined, `${stepAt(i, stepWords.steps[i])}: this recipe is not allowed to do this step. Press “Allow it”.`);
       return { action: s.action, input, ...(s.label.trim() ? { label: s.label.trim() } : {}), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each?.trim() ? { each: s.each } : {}), ...(s.when ? { when: s.when } : {}) };
     });
     const made = validateRecipe({
@@ -383,7 +388,7 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
       <PromptRefs prompt={prompt} words={stepWords} />
       <div>
         <div class="lbl">Mode</div>
-        <Segmented<Mode> label="Mode" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
+        <Segmented<Mode> kind="choice" label="Mode" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
         <div class="hint">{mode === "ask" ? ASK_HINT : MODE_INFO[mode].sub}</div>
       </div>
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
@@ -420,7 +425,7 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
       {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!retired.current && !pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
     </Sheet>
       {picking && <PickStep title={picking.each ? `For each ${eachThing(picking.each)}…` : picking.change ? "Do something else" : steps.length ? "What should happen next?" : "What should it do first?"} sub={picking.each ? "Choose what to do with every one it finds." : undefined}
-        choices={picking.change ? choices.filter((c) => c.id !== BOT_TRIGGER) : picking.each ? forEachOne(choices, known).filter((c) => c.id !== BOT_TRIGGER) : choices} onPick={choose} onClose={() => setPicking(null)} />}
+        choices={picking.change ? choices.filter((c) => c.id !== BOT_TRIGGER && c.id !== QUESTION) : picking.each ? forEachOne(choices, known).filter((c) => c.id !== BOT_TRIGGER && c.id !== QUESTION) : choices} onPick={choose} onClose={() => setPicking(null)} />}
       {asking && changed && (
         <Dialog title={recipe ? `Discard your changes to “${recipe.title}”?` : "Discard this new recipe?"} width={420} onClose={() => onKeep?.()}
           sub="What you wrote has not been saved. If you discard it, it is gone."

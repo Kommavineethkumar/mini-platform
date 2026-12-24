@@ -8,6 +8,7 @@ import { isCalendarKind } from "../calendar";
 import { type AfterRef, chainProblem, intoCommand, mayOf } from "../chain";
 import { FINISHED, eventCooldown, fillFor, knownEvent, startsItself, suggestedFill } from "../events";
 import type { RoutineStart } from "../offer";
+import { isQuestion } from "../question";
 import { keepOnce, sheetProblem } from "../once";
 import type { Start, StartWhen } from "../ready/starts";
 import { WHEN_NEEDED, tellAtFirst } from "../tellWhen";
@@ -181,6 +182,7 @@ export function WhenGiven({ f, title }: { f: RoutineForm; title: string }) {
       </div>}
       <OnlyMe recipe={recipe} event={f.onEvent ? f.event : f.trigger} />
       {asks.length > 0 && <div class="rc-sub">Run by itself, it leaves out {asks.join(" and ")}, because {asks.length === 1 ? "that asks" : "those ask"} you first.</div>}
+      {recipe.steps.some(isQuestion) && <div class="rc-sub">This recipe asks you a question. A run stops there and waits up to a day for your answer; other runs are skipped until then.</div>}
       {f.onEvent ? null : f.formError ? <div class="rc-err">{f.formError}</div> : isCalendarKind(f.form.kind) ? null : (
         <div class="rc-sub">{f.preview.length ? `Next runs: ${f.preview.map((p) => formatWhen(p, f.tz, Date.now(), f.form.timeZone)).join(", ")}` : f.routine?.host?.nextAt ? `Next run: ${formatWhen(f.routine.host.nextAt, f.tz, Date.now(), f.form.timeZone)}` : "Mini works out the next run when you save."}</div>
       )}

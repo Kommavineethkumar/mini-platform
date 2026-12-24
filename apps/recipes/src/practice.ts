@@ -15,9 +15,11 @@
 // change something (Focus ends a block that ran out, Team Board makes the first board, Check-in moves its schedules).
 //
 // Pure: the host's list and the calls are handed in.
-import { type OnFail, type Recipe, type RecipeStep, type SideEffect, ASK_SKIPPED, BOT_TRIGGER, allowed, composePrompt, eventContextBlock, fillInput, fillText, gateReason, mayRun, needsFailed, noResult, render, slimOutput, stepName, takesGaps, templateVars } from "./core";
+import { type OnFail, type Recipe, type RecipeStep, type SideEffect, ASK_SKIPPED, BOT_TRIGGER, stepAllowed, composePrompt, eventContextBlock, fillInput, fillText, gateReason, mayRun, needsFailed, noResult, render, slimOutput, stepName, takesGaps, templateVars } from "./core";
+import { askNow, shownQuestion } from "./asking";
 import { type EachOutput, nameOfItem, namesOfItems } from "./runEach";
 import { EACH_ASKS, MAX_EACH, eachAsks, eachThing, needOf, needsRun, whenWords } from "./stepEach";
+import { isQuestion } from "./question";
 import { gateStep } from "./stepGate";
 import { fitInput, schemaOf } from "./fitInput";
 import { type Part, Mixed, maskSecrets, secretKey } from "./readable";
@@ -28,13 +30,14 @@ import { type EventAnswers, type Happened, hideEvent } from "./whenFire";
  *   read     really run, because it only reads        failed   tried to read and could not; a real run would stop here
  *   held     not run: it would change something       asks     not run: it asks the person first in a real run
  *   waits    says it only reads, but a step that did not run gives what it needs or may change what it finds, or its app is not checked
+ *   question it stops here to ask the person, and goes on with the answer
  *   screen   only moves what is on screen, so it is left alone
  *   skipped  a real run would skip it too (the recipe's list of actions, or its mode)
  *   missing  no installed app provides it; a real run would stop here
  *   after    a real run would have stopped before it  stopped  the person stopped the practice first
  *   reading  being read now                           todo     its turn has not come
  */
-export type PracticeFate = "read" | "failed" | "held" | "asks" | "waits" | "screen" | "skipped" | "missing" | "after" | "stopped" | "reading" | "todo";
+export type PracticeFate = "read" | "failed" | "held" | "asks" | "question" | "waits" | "screen" | "skipped" | "missing" | "after" | "stopped" | "reading" | "todo";
 
 export interface PracticeStep {
   name: string;
@@ -294,7 +297,7 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
     if (d.signal.aborted) { put(i, { fate: "stopped", why: "You stopped the practice." }); continue; }
     if (ends) { put(i, { fate: "after", why: "A real run would stop before this step." }); continue; }
     const skip = (why: string) => { results.push({ error: "skipped" }); put(i, { fate: "skipped", why: `A real run skips it: ${why}.` }); };
-    const leave = (fate: "held" | "asks" | "waits" | "screen", why: string, input: unknown, mayChange = fate === "held") => {
+    const leave = (fate: "held" | "asks" | "question" | "waits" | "screen", why: string, input: unknown, mayChange = fate === "held") => {
       results.push({});
       unknown.add(i);
       if (mayChange) {
@@ -303,9 +306,9 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       }
       put(i, { fate, why, input: without(input, secrets) });
     };
-    if (!allowed(recipe.actions, step.action)) { skip("it is not on this recipe's list of allowed actions"); continue; }
-    if (ev?.allow.length && !allowed(ev.allow, step.action)) { skip("it is not on this routine's list of allowed actions"); continue; }
-    const known = actions.get(step.action);
+    if (!stepAllowed(recipe.actions, step.action)) { skip("it is not on this recipe's list of allowed actions"); continue; }
+    if (ev?.allow.length && !stepAllowed(ev.allow, step.action)) { skip("it is not on this routine's list of allowed actions"); continue; }
+    const known: Listed | undefined = isQuestion(step) ? { side: "none", app: "" } : actions.get(step.action);
     if (!known && step.onFail === "carry") {
       results.push({ error: "skipped" });
       if (recipe.builtin) quiet.add(i); else { passed.add(i); lostNotes.push(noResult(step.label ?? step.action, true)); }
@@ -341,6 +344,13 @@ export async function practise(recipe: Recipe, values: Record<string, string>, d
       ...(list ? [`It would do this for ${list.length === 1 ? "1 thing" : `${Math.min(list.length, MAX_EACH)} things`}: ${namesOfItems(list.slice(0, 3).map((x, k) => nameOfItem(x, k + 1)), Math.min(list.length, MAX_EACH))}.${list.length > MAX_EACH ? ` ${list.length - MAX_EACH} more would be left out, as a step does at most ${MAX_EACH} in a run.` : ""}${list.length > 1 ? " Shown for the first." : ""}`]
         : step.each ? [`It would do this once for each ${eachThing(step.each)}.`] : []),
     ];
+    if (isQuestion(step)) {
+      const a = inputNeeds === undefined ? askNow(step, i, vars, [], d.now) : undefined;
+      if (a?.does === "nothing") { quiet.add(i); results.push({ error: "skipped" }); put(i, { fate: "skipped", why: `There is nothing for it to do now: ${a.why}.` }); continue; }
+      if (a?.does === "fail") { ends = true; put(i, { fate: "failed", why: `${a.why} A real run would stop here.` }); continue; }
+      leave("question", ["It asks you this, and the run waits there for your answer.", ...extra].join(" "), shownQuestion(value, a?.does === "ask" ? a.asked : undefined));
+      continue;
+    }
     const leaveHere: typeof leave = (fate, why, input, mayChange) => leave(fate, [why, ...extra].join(" "), input, mayChange);
     const right = practiceRight(step.action, known);
     if (step.ask) { leaveHere("asks", "It asks you first each time, so it waits for a real run.", value, right !== "read" && right !== "screen"); continue; }
@@ -415,6 +425,7 @@ export function practiceLine(list: readonly PracticeStep[], agent: PracticeAgent
   count("read", "read");
   count("would change something", "held");
   count("would ask you first", "asks");
+  count("would ask you a question", "question");
   count((n) => `${n === 1 ? "waits" : "wait"} for a real run`, "waits", "screen");
   count("would be skipped", "skipped");
   count("could not be read", "failed");

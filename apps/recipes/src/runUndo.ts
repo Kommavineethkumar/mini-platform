@@ -8,6 +8,7 @@
 //   lists  a step that went through a list has one way back for each thing it did: they go newest first too, each marked at
 //          once, and one that is refused is left while the others go on.
 //   safe   the app decides whether the thing is still as the run left it. One that refuses is reported and the others go on.
+import { within } from "./clock";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { type RunRecord, APP_ID } from "./core";
 import { changeKv } from "./kvChange";
@@ -96,6 +97,18 @@ function whyLeft(e: unknown): Omit<LeftStep, "step"> {
   return { why: /[.!?…]$/.test(said) ? said : `${said}.`, ...(code === "conflict" || code === "not_found" || code === "invalid_input" ? { final: true as const } : {}) };
 }
 
+/** One caller at a time for `key` (an answer to a waiting run, waitingRuns.ts). False while another has it. */
+export async function claim(ctx: Pick<WorkerCtx, "cap">, d: { get<T>(key: string): Promise<T | null>; set(key: string, value: unknown): Promise<unknown> }, key: string, now: number, forMs: number): Promise<boolean> {
+  const held = await d.get<number>(key);
+  if (held !== null && within(held, now, forMs)) return false;
+  try {
+    const cas = await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: held === null ? { present: false } : { present: true, value: held }, replacement: { present: true, value: now } });
+    if (typeof cas?.swapped === "boolean") return cas.swapped;
+  } catch { /* a host without it: kept the plain way */ }
+  await d.set(key, now);
+  return true;
+}
+
 const find = (list: readonly RunRecord[] | null, t: { runId: string; recipeId?: string }): RunRecord | undefined =>
   list?.find((r) => r.id === t.runId && (t.recipeId === undefined || r.recipeId === t.recipeId));
 
@@ -117,6 +130,7 @@ export async function undoRun(input: RunUndoInput, ctx: WorkerCtx, d: RunUndoDep
     // Read once more, now that no other undo of it can be going.
     let run = await kept();
     if (!run) throw fail("not_found", "This run is no longer kept, so it can't be undone.");
+    if (run.status === "waiting") throw fail("conflict", "This run still waits for your answer. Answer it or stop it first.");
     if (tooOldToUndo(run, started)) throw fail("conflict", "This run is more than 30 days old, so it can't be undone any more.");
     /** Mark it wherever it is kept, on the list as it is now: a run that ended meanwhile stays. */
     const change = async (to: (r: RunRecord) => RunRecord) => {

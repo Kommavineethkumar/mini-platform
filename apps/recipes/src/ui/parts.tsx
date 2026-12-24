@@ -2,10 +2,11 @@ import { Badge, Button, Field, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent, stepName } from "../core";
+import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent, runFailed, stepName } from "../core";
 import { maskSecrets } from "../readable";
 import { plainWhy } from "../whyFailed";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
+import { isQuestion } from "../question";
 import { isRetired, knownEvent } from "../events";
 import { resultLine, stepsToSay } from "../resultWords";
 import { extrasLine } from "../stepEach";
@@ -192,7 +193,7 @@ export function StepsPreview({ recipe }: { recipe: Recipe }) {
   return (
     <ol class="rc-steps">
       {recipe.steps.map((s, i) => (
-        <li key={i}><span class="n">{i + 1}</span><span><span title={s.action}>{stepName(s)}</span>{s.each || s.when ? <span class="rc-sub"> · {extrasLine(s, recipe.inputs, i)}</span> : null}{s.ask ? <> · <b>asks you first</b></> : null}</span></li>
+        <li key={i}><span class="n">{i + 1}</span><span><span title={s.action}>{stepName(s)}</span>{s.each || s.when ? <span class="rc-sub"> · {extrasLine(s, recipe.inputs, i)}</span> : null}{s.ask ? <> · <b>asks you first</b></> : isQuestion(s) ? <span class="rc-sub"> · waits for your answer</span> : null}</span></li>
       ))}
       {recipe.prompt.trim() && (
         <li><span class="n agent"><Icon name="agent" size={12} /></span><span>Mini's agent does the rest{recipe.actions.length ? <>, using only <span title={recipe.actions.join(", ")}>{recipe.actions.length} {recipe.actions.length === 1 ? "action" : "actions"}</span></> : null}</span></li>
@@ -209,6 +210,7 @@ const STATUS: Record<string, { kind: "ok" | "agent" | "warn" | "danger" | "neutr
   denied: { kind: "danger", label: "Blocked" },
   pending: { kind: "warn", label: "Waiting for you" },
   skipped: { kind: "neutral", label: "Skipped" },
+  waiting: { kind: "warn", label: "Waiting for you" },
 };
 export const StatusPill = ({ status }: { status?: string | null }) => {
   const s = STATUS[status ?? ""] ?? { kind: "neutral" as const, label: status ?? "Not run yet" };
@@ -221,7 +223,7 @@ function stepLine(s: StepResult) {
     <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "baseline" }}>
       <Icon name={icon} size={12} color={s.status === "ok" ? "var(--ok-ink)" : s.status === "skipped" ? "var(--muted)" : "var(--danger-ink)"} />
       <span style={{ flex: 1, minWidth: 0 }}>{stepName(s)}{s.error ? <span class="rc-sub"> · {plainWhy(maskSecrets(s.error))}</span> : null}{s.note ? <span class="rc-sub"> · {s.note}</span> : null}</span>
-      {s.status !== "skipped" && <span class="rc-mono">{s.ms} ms</span>}
+      {!isQuestion(s) && s.status !== "skipped" && <span class="rc-mono">{s.ms} ms</span>}
     </div>
   );
 }
@@ -234,7 +236,7 @@ export const RunNext = ({ n, disabled, onRun }: { n: number; disabled: boolean; 
 /** `actions`: the host's list, for "What this run did" under the result; without it every step is a line. */
 export function RunResult({ run, actions = [], onUndone, share, next }: { /** Go on with the rest of a list (`RunNext`). */ next?: ComponentChildren; run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
   const did = actions.length > 0;
-  const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" ? "" : "bad";
+  const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" || run.status === "waiting" || (run.stopped && !runFailed(run)) ? "" : "bad";
   return (<>
     <div class={`rc-result ${tone}`} role="status">
       <div class="rc-result-h">
@@ -242,7 +244,7 @@ export function RunResult({ run, actions = [], onUndone, share, next }: { /** Go
         <span class="sum">{did ? resultLine(run) : run.summary}</span>
         <span class="rc-sub">{formatWhen(run.at, deviceTzOffset(), Date.now())}</span>
       </div>
-      {(did ? stepsToSay(run) : run.steps).map((s, i) => (did && s.status === "ok" ? null : <div key={i}>{stepLine(s)}</div>))}
+      {(did ? stepsToSay(run) : run.steps).map((s, i) => (did && s.status === "ok" && !isQuestion(s) ? null : <div key={i}>{stepLine(s)}</div>))}
       {next}
       {run.started?.length ? <div class="rc-sub">Started {namesOf(run.started.map((t) => `“${t.label}”`))}, which {run.started.length === 1 ? "runs" : "run"} after this.</div> : null}
       {run.text && <div style={{ whiteSpace: "pre-wrap" }}>{run.text}</div>}
@@ -260,7 +262,7 @@ export function RunResult({ run, actions = [], onUndone, share, next }: { /** Go
 
 /** A recipe's steps as a numbered plain-text list, for "Copy steps": one line each, the agent's part last. */
 export function stepsText(recipe: Recipe): string {
-  const lines = recipe.steps.map((s, i) => `${i + 1}. ${stepName(s)}${s.each || s.when ? `, ${extrasLine(s, recipe.inputs, i).toLowerCase()}` : ""}${s.ask ? " (asks you first)" : ""}`);
+  const lines = recipe.steps.map((s, i) => `${i + 1}. ${stepName(s)}${s.each || s.when ? `, ${extrasLine(s, recipe.inputs, i).toLowerCase()}` : ""}${s.ask ? " (asks you first)" : isQuestion(s) ? " (waits for your answer)" : ""}`);
   if (recipe.prompt.trim()) lines.push(`${lines.length + 1}. Mini's agent does the rest`);
   return lines.length ? `${recipe.title}\n${lines.join("\n")}` : "";
 }

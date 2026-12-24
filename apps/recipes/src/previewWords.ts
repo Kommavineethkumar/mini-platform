@@ -91,6 +91,8 @@ export function previewLine(steps: readonly PreviewStep[], agent: PracticeAgent 
   if (!out.length && !agentToo && by("skipped").some((s) => s.quiet)) out.push("There is nothing to do now.");
   const stops = steps.findIndex((s) => (s.fate === "missing" || s.fate === "failed") && !s.carried);
   if (!out.length && !later && !skipped && stops < 0 && !stopped) out.push("Would only read.");
+  const questions = by("question").length;
+  if (questions) out.push(`It would stop to ask you ${questions === 1 ? "a question" : `${questions} questions`} on the way.`);
   if (later) out.push(`${later === 1 ? "1 step" : `${later} steps`} can only be seen in a real run.`);
   if (skipped) out.push(`${skipped === 1 ? "1 step" : `${skipped} steps`} would be skipped.`);
   if (stops >= 0) out.push(`It would stop at step ${stops + 1}.`);

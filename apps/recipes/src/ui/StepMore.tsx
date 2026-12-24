@@ -6,6 +6,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { RecipeInput, RecipeStep } from "../core";
 import { type StepWhen, type WhenIs, MAX_EACH, eachAsks, eachThing, extrasLine, findsBefore, listsBefore } from "../stepEach";
+import { isQuestion } from "../question";
+import { readInput } from "../stepFields";
 import type { ActionInfo } from "./api";
 
 type Extras = Pick<RecipeStep, "each" | "when">;
@@ -14,13 +16,15 @@ const IS: { value: WhenIs; label: string }[] = [
   { value: "some", label: "Has something" }, { value: "none", label: "Is empty" }, { value: "above", label: "Is more than" }, { value: "below", label: "Is less than" },
 ];
 
+/** The questions before it (../question.ts) that take a yes or a no. */
+const answersBefore = (steps: readonly { action: string; input?: string }[], n: number): number[] => steps.slice(0, n).flatMap((s, i) => (isQuestion(s) && readInput(s.input ?? "")?.kind === "yesno" ? [i] : []));
 /** Does it go through a list, or look at something, that the choices don't have in words? */
-function inText(steps: readonly ({ action: string } & Extras)[], n: number, actions: readonly ActionInfo[], bot?: boolean) {
+function inText(steps: readonly ({ action: string; input?: string } & Extras)[], n: number, actions: readonly ActionInfo[], bot?: boolean) {
   const { each, when } = steps[n - 1] ?? {};
   const output = (id: string) => actions.find((a) => a.id === id)?.output;
   return {
     ownEach: each !== undefined && (bot || !listsBefore(steps, n - 1, output).some((l) => l.value === each)),
-    ownWhen: when !== undefined && !((when.is === "some" || when.is === "none") && findsBefore(steps, n - 1, output).some((f) => f.value === when.value)),
+    ownWhen: when !== undefined && !((when.is === "some" || when.is === "none") && (findsBefore(steps, n - 1, output).some((f) => f.value === when.value) || answersBefore(steps, n - 1).some((i) => when.value === `{{steps.${i}.output.yes}}`))),
   };
 }
 
@@ -28,8 +32,8 @@ export function StepMore({ n, steps, inputs, actions, bot, asks: asked, show, la
   /** Something in it has to be seen. */ show?: boolean; /** Drawn last: the exact text. */ last?: ComponentChildren;
   /** The rest that most steps never need, drawn first: its own name, "Ask me first", what a failure does. */ children?: ComponentChildren;
   /** "Ask me first" is on, which the folded line says. */ asks?: boolean | undefined;
-  /** The step's place, from 1. */ n: number; steps: readonly ({ action: string; ask?: boolean } & Extras)[]; inputs: readonly RecipeInput[]; actions: readonly ActionInfo[];
-  /** It starts a Bot, which happens once a run. */ bot?: boolean; onChange: (patch: Extras) => void;
+  /** The step's place, from 1. */ n: number; steps: readonly ({ action: string; ask?: boolean; input?: string } & Extras)[]; inputs: readonly RecipeInput[]; actions: readonly ActionInfo[];
+  /** It starts a Bot or asks a question, which happens once a run. */ bot?: boolean; onChange: (patch: Extras) => void;
 }) {
   const step = steps[n - 1];
   const { each, when } = step ?? {};
@@ -47,7 +51,8 @@ export function StepMore({ n, steps, inputs, actions, bot, asks: asked, show, la
 
   const otherList = ownList || (each !== undefined && !lists.some((l) => l.value === each));
   const eachNow = otherList ? OTHER : each ?? ONCE;
-  const looks = finds.flatMap(({ value, step: s }) => [{ value: `some ${value}`, label: `Step ${s + 1} found something` }, { value: `none ${value}`, label: `Step ${s + 1} found nothing` }]);
+  const looks = finds.flatMap(({ value, step: s }) => [{ value: `some ${value}`, label: `Step ${s + 1} found something` }, { value: `none ${value}`, label: `Step ${s + 1} found nothing` }]).concat(
+    answersBefore(steps, n - 1).flatMap((i) => [{ value: `some {{steps.${i}.output.yes}}`, label: `You answered yes to step ${i + 1}` }, { value: `none {{steps.${i}.output.yes}}`, label: `You answered no to step ${i + 1}` }]));
   const whenKey = when && (when.is === "some" || when.is === "none") ? `${when.is} ${when.value}` : undefined;
   const otherLook = ownLook || (when !== undefined && !looks.some((l) => l.value === whenKey));
   const whenNow = otherLook ? OTHER : whenKey ?? ALWAYS;

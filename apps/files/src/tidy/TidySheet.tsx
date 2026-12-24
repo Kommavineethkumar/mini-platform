@@ -162,7 +162,7 @@ export function TidySheet({ folder, last, onBack, onTidy, onClose }: {
   return <Sheet title={`Tidy ${here}`} sub="Puts the loose files in this folder into folders. Folders, links, hidden files and blocked files stay as they are." width={520} scrim onClose={onClose}
     footer={entries && !loose.length ? <Button onClick={onClose}>Close</Button> : <><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={() => { if (ready) setRefused(onTidy(moves, { way, asPlanned: !names.size && !out.size }) ?? ""); }}>{moveWords(moves)}</Button></>}>
     {before && entries && <p class="tidy-before">Tidied {whenWords(before.at)}: {plural(before.count, "file")} moved. <Button size="sm" onClick={() => setRefused(onBack(before) ?? "")}>{before.count === 1 ? "Put it back" : "Put them back"}</Button></p>}
-    {loose.length > 0 && <div class="tidy-way"><Segmented label="How to group the files" items={WAYS} value={way} onChange={(next) => { setWay(next); setNaming(undefined); }} /></div>}
+    {loose.length > 0 && <div class="tidy-way"><Segmented kind="choice" label="How to group the files" items={WAYS} value={way} onChange={(next) => { setWay(next); setNaming(undefined); }} /></div>}
     {failed && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}>{failed}</Banner>}
     {refused && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setRefused("")}>{refused}</Banner>}
     {!entries && !failed && <p class="tidy-wait" role="status"><Spinner /> Reading {here}…</p>}

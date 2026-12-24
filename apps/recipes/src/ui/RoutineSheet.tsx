@@ -6,6 +6,7 @@ import { followersOf, goneWords, renamedWords } from "../chain";
 import { type BotRef, type Recipe, type Routine, ROUTINE_EVENT, allowed, cleanBotRef, defaultCatchUp, deviceTzOffset, deviceZone, formatWhen, lastRan, midLine, setAllowedAction } from "../core";
 import { FINISHED, fillFor } from "../events";
 import type { RoutineStart } from "../offer";
+import { QUESTION } from "../question";
 import type { Start } from "../ready/starts";
 import { UNDO } from "../recentlyDeleted";
 import { scheduleWords, startWords } from "../routineWords";
@@ -17,6 +18,7 @@ import { useHeld } from "./drafts";
 import { WhenSwitch } from "./EventWhen";
 import { useFocusBack } from "./focus";
 import { AppTiles, type CatalogueStatus, RunResult } from "./parts";
+import { RunQuestion } from "./RunQuestion";
 import { StartNote } from "./RoutineOffers";
 import { RunBeside } from "./Runners";
 import { WhenChoice, WhenGiven, WhenNote, useRoutineForm } from "./routineForm";
@@ -82,7 +84,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
     const own = recipe.actions.filter((a) => a.startsWith("recipes."));
     const list = actions.filter((a) => allowed(recipe.actions, a.id)).map((a) => ({ id: a.id, title: a.title, side: a.sideEffect }));
     for (const o of own) if (!list.some((l) => l.id === o)) list.push({ id: o, title: "Summarise activity", side: "none" });
-    for (const p of [...recipe.actions, ...recipe.steps.map((s) => s.action)]) if (!list.some((l) => l.id === p) && !p.endsWith(".*")) list.push({ id: p, title: p, side: "external" as const });
+    for (const p of [...recipe.actions, ...recipe.steps.map((s) => s.action)].filter((p) => p !== QUESTION)) if (!list.some((l) => l.id === p) && !p.endsWith(".*")) list.push({ id: p, title: p, side: "external" as const });
     return list;
   }, [actions, recipe]);
 
@@ -211,7 +213,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, start, ready, onKe
       <WhenNote f={f} />
       {error && <div class="rc-err" role="alert">{error}</div>}
       {runNote && <p role="status">{runNote}</p>}
-      {ran && <RunResult run={ran} actions={actions} />}
+      {ran && (ran.status === "waiting" ? <RunQuestion key={`${ran.id} ${ran.waiting?.step}`} run={ran} onRun={setRan} /> : <RunResult run={ran} actions={actions} />)}
     </Sheet>
   );
 }

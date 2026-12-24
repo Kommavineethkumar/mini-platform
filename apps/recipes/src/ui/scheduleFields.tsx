@@ -79,7 +79,7 @@ export function ScheduleFields({ s }: { s: ReturnType<typeof useScheduleFields> 
       <div>
         <div class="lbl">Runs</div>
         <Segmented<ScheduleKind>
-          label="How often"
+          kind="choice" label="How often"
           value={s.kind}
           onChange={s.setKind}
           items={[

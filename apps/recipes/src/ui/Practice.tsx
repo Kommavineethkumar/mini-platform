@@ -131,6 +131,7 @@ const FATE: Record<PracticeFate, { word: string; icon: string }> = {
   failed: { word: "Would stop here", icon: "warn" },
   held: { word: "Not done yet", icon: "edit" },
   asks: { word: "Asks you first", icon: "hand" },
+  question: { word: "Asks you", icon: "hand" },
   waits: { word: "Not known yet", icon: "clock" },
   screen: { word: "Not done yet", icon: "eye" },
   skipped: { word: "Would be skipped", icon: "minus" },
@@ -140,7 +141,7 @@ const FATE: Record<PracticeFate, { word: string; icon: string }> = {
   reading: { word: "Reading", icon: "clock" },
   todo: { word: "Next", icon: "clock" },
 };
-const SENDS: ReadonlySet<PracticeFate> = new Set(["held", "asks", "waits", "screen"]);
+const SENDS: ReadonlySet<PracticeFate> = new Set(["held", "asks", "question", "waits", "screen"]);
 /** These say nothing the row does not already: the reason is with the step's details. */
 const PLAIN: ReadonlySet<PracticeFate> = new Set(["held", "reading", "todo"]);
 const isEmpty = (v: unknown) => typeof v !== "object" || v === null || Object.keys(v).length === 0;

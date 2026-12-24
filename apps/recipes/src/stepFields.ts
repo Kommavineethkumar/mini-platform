@@ -187,7 +187,7 @@ export function refProblems(fields: readonly StepField[] | null, input: Record<s
 // ---------------------------------------------------------------- what can be put in a text
 
 /** Results that say the most in a text, best first. */
-const READS_WELL = ["text", "markdown", "summary", "title"];
+const READS_WELL = ["text", "markdown", "summary", "title", "answer"];
 
 /** `list`: it is a list, which is written as text by a step of its own, put in before this one. */
 export interface Offer { path: string; label: string; list?: string }
@@ -195,6 +195,9 @@ export interface Offers { /** One thing of the list the step goes through, and i
 
 /** Results that say how a call went, or are for an agent, and are no use in a text. */
 const NO_USE = new Set(["ok", "undo", "untrusted", "injection", "prompts", "dialogOpened", "settled", "trusted", "screen", "dryRun", "truncated", "remapped", "nextCursor"]);
+
+/** The fields of an answer that hold words or a number. */
+const plainNames = (props: unknown): string[] => (isRecord(props) ? Object.entries(props).filter(([k, p]) => /^\w+$/.test(k) && !NO_USE.has(k) && isRecord(p) && ["string", "number", "integer"].includes(String(p.type))).map(([k]) => k) : []);
 
 /**
  * What "Insert" offers in a field: the recipe's inputs, today's date and one result for each earlier step, then the rest.
@@ -207,13 +210,16 @@ export function offersFor(key: string, at: number, w: WordsFor & { inputs: reado
     const schema = outputs[n];
     const props = isRecord(schema) && isRecord(schema.properties) ? schema.properties : {};
     const base = `steps.${n}.output`;
-    const names = Object.entries(props).filter(([k, p]) => /^\w+$/.test(k) && !NO_USE.has(k) && isRecord(p) && ["string", "number", "integer"].includes(String(p.type))).map(([k]) => k);
+    const names = plainNames(props);
+    // What a thing picked from a list holds (question.ts): its ID where an ID goes, else its name, which is the answer.
+    const picked = plainNames((props.picked as { properties?: unknown } | undefined)?.properties);
+    const inner = picked.find((k) => k === key) ?? (/id$/i.test(key) ? picked.find((k) => k === "id") : undefined);
     const found = [key, ...READS_WELL].find((k) => names.includes(k)), list = lists.find((l) => l.step === n);
-    const main = found ? `${base}.${found}` : base;
+    const main = inner ? `${base}.picked.${inner}` : found ? `${base}.${found}` : base;
     // Only a list: as it is, it would read as code, so it is offered as the text a step in between makes of it.
-    if (!found && list) { results.push({ path: base, list: list.value, label: `The ${thingsOf(list.key)} from step ${n + 1}, as a list` }); more.push(...names.map((k) => offer(`${base}.${k}`)), offer(base)); continue; }
+    if (!inner && !found && list) { results.push({ path: base, list: list.value, label: `The ${thingsOf(list.key)} from step ${n + 1}, as a list` }); more.push(...names.map((k) => offer(`${base}.${k}`)), offer(base)); continue; }
     results.push(offer(main));
-    more.push(...[...names.map((k) => `${base}.${k}`), base].filter((p) => p !== main).map(offer));
+    more.push(...[...names.map((k) => `${base}.${k}`), ...picked.map((k) => `${base}.picked.${k}`), base].filter((p) => p !== main).map(offer));
   }
   return { item: each ? ["item", ...each.fields.map((f) => `item.${f}`)].map(offer) : [], inputs: w.inputs.map((i) => offer(i.name)), date: offer(DATES[0]), results, more };
 }

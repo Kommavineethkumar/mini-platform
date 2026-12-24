@@ -8,10 +8,12 @@ import { itemFields, lineFor, startInput } from "../stepChoices";
 import { listsBefore } from "../stepEach";
 import { stepLine } from "../stepLine";
 import { type FieldProblem, carryOver, fieldProblem, fieldsOf, offersFor, readInput, refProblems } from "../stepFields";
+import { answerSchema, isQuestion, questionName } from "../question";
 import { type Change, orderAfter, reorder } from "../stepOrder";
 import { type WordsFor, pathProblem, pathsIn } from "../stepWords";
 import { BotPicker } from "./BotPicker";
 import type { BotDraft, StepDraft } from "./Editor";
+import { QuestionStep } from "./QuestionStep";
 import { StepFields } from "./StepFields";
 import { StepMore } from "./StepMore";
 import type { ActionInfo } from "./api";
@@ -125,7 +127,7 @@ const stepRefs = (v: unknown, at: number, count: number) => pathsIn(v).filter((p
 export type Steps = ReturnType<typeof useSteps>;
 
 /** What a step is called when another one uses its result: its own label, else what it does. */
-const nameOf = (s: StepDraft, title: (action: string) => string) => s.label.trim() || (s.bot ? `Trigger ${s.bot.botTitle || "a Bot"}` : title(s.action));
+const nameOf = (s: StepDraft, title: (action: string) => string) => isQuestion(s) ? questionName(String(readInput(s.input)?.question ?? "")) || "A question" : s.label.trim() || (s.bot ? `Trigger ${s.bot.botTitle || "a Bot"}` : title(s.action));
 
 /** The names of the inputs and the steps, for the words that stand for them. */
 export function useWords(inputs: RecipeInput[], steps: StepDraft[], title: (action: string) => string): WordsFor & { inputs: RecipeInput[] } {
@@ -185,7 +187,8 @@ export function StepCard({ list, at, words, actions, choices, title, inputs, err
   const own = schema(s?.action);
   const fields = useMemo(() => fieldsOf(own), [own]);
   const output = (id: string) => actions.find((a) => a.id === id)?.output;
-  const outputs = list.steps.map((x) => output(x.action));
+  const outputAt = (i: number): unknown => { const x = list.steps[i]; return !x ? undefined : isQuestion(x) ? answerSchema(readInput(x.input), (k) => (k < i ? outputAt(k) : undefined)) : output(x.action); };
+  const outputs = list.steps.map((_, i) => outputAt(i));
   // What each action was given before another was picked, so picking it again brings that back.
   const before = useRef(new Map<string, string>());
   if (!s) return null;
@@ -239,6 +242,15 @@ export function StepCard({ list, at, words, actions, choices, title, inputs, err
         {inputs.length > 0 && <div class="rc-sub">Send these inputs with the event:</div>}
         {inputs.map((i) => <Checkbox key={i.name} checked={bot.send.includes(i.name)} label={i.label || i.name} sub={`{{${i.name}}}`} onChange={(v) => list.patchBot(key, { send: v ? [...new Set([...bot.send, i.name])] : bot.send.filter((x) => x !== i.name) })} />)}
         {rest()}
+      </>
+    ));
+  }
+  if (isQuestion(s)) {
+    return card(`Ask me: ${words.steps[at]}`, (
+      <>
+        <QuestionStep input={s.input} place={{ at, words }} problem={error?.field} offers={(k) => offersFor(k, at, words, outputs)} onInput={(input) => list.patch(key, { input })}
+          lists={listsBefore(list.steps, at, output)} />
+        <StepMore n={n} steps={list.steps} inputs={inputs} actions={actions} bot onChange={(patch) => list.patch(key, patch)} />
       </>
     ));
   }

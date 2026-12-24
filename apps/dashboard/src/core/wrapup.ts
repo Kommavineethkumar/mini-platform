@@ -21,6 +21,9 @@ export { dayAfter, dayOf };
 
 const AGENT = "dev.mini.agent";
 const SCHEDULE = "dev.mini.schedule";
+const NOTES = "dev.mini.notes";
+/** A to-do whose date is longer past than this is no part of today, as in Schedule's "Fit my tasks". */
+export const TODO_DAYS = 14;
 
 /** How many runs and tasks are asked for: at the limit the count is only a lower bound, and the words say so. */
 export const RUNS_ASKED = 20;
@@ -44,6 +47,8 @@ export interface WrapInput {
   notes: WrapSource;
   board: WrapSource;
   schedule: WrapSource;
+  /** `notes.todos.dated.v1`: the open to-dos in Notes with a date up to today. Nothing when this Notes cannot say. */
+  dated?: unknown;
   /** `teamboard.today.list.v1`: what was picked for today. Nothing when it could not be told. */
   picks?: unknown;
   /** Times set aside today that are over. */
@@ -89,6 +94,14 @@ function localTime(v: unknown): number | null {
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])).getTime() : null;
 }
 const clockOf = (ts: number) => new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** The open to-dos due by today, earliest first. `open`: its line, as Notes finds it again. */
+function datedOf(out: unknown, today: string): { id: string; text: string; open: string }[] {
+  return (isObj(out) && Array.isArray(out.todos) ? out.todos : []).filter(isObj).flatMap((t) => {
+    const id = text(t.noteId, 200), words = text(t.text), due = text(t.due, 10);
+    return id && words && due && due <= today ? [{ id, text: words, open: typeof t.open === "string" ? t.open : "" }] : [];
+  });
+}
 
 interface Run { id: string; status: string; startedAt: number; endedAt: number }
 function runsOf(out: unknown): Run[] | null {
@@ -141,8 +154,12 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
   const asking = (runs ?? []).filter((r) => r.status === "waiting"), run = oneOf(asking, (r) => ({ runId: r.id }));
   if (asking.length) waits.push({ id: "waiting", icon: "agent", text: `${plural(asking.length, "agent run")} waiting for you`, open: { app: AGENT, view: run.params ? "run" : "main", ...run } });
 
+  // One line for all of them: "nothing else is open for today" would not be true, and each is ticked in its own note.
+  const todos = input.notes.installed && !input.notes.hidden && !silent.has("notes") ? datedOf(input.dated, today) : [];
+  if (todos.length) waits.push({ id: "todos", icon: "note", text: `${plural(todos.length, "to-do")} due in Notes`, note: todos.slice(0, 2).map((t) => t.text).join(", "), open: { app: NOTES, view: "main", ...(todos.every((t) => t.id === todos[0]?.id) ? { params: { noteId: todos[0]?.id, ...(todos.length === 1 && todos[0]?.open ? { todo: todos[0].open } : {}) } } : {}) } });
+
   const finished = finishedLines({
-    now, board, wasOpen: new Set([...picks, ...(input.seenOpen ?? [])]), focus: focus ?? [], ticked: ticked ?? [],
+    now, board, wasOpen: new Set([...picks, ...(input.seenOpen ?? []), ...(dayIn(carried, today)?.moved ?? []).map((m) => m.id)]), focus: focus ?? [], ticked: ticked ?? [],
     // The list holds only the latest runs: when all of them started today there may be more.
     runs: { count: (runs ?? []).filter((r) => r.status === "done" && r.endedAt && dayOf(r.endedAt) === today).length, least: !!runs && runs.length >= RUNS_ASKED && runs.every((r) => dayOf(r.startedAt) === today) },
   });
