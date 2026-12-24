@@ -1059,7 +1059,7 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; /** What 
         const matchingPage = p.matchingPage?.forNote(n);
         const mark = p.marks?.index.of(n.id), done = p.tasks?.progress?.resolved(n.id);
         return (
-          <li key={n.id} data-flip-key={n.id} data-note={n.id} data-shown={(mark && mark.key === p.marks?.current) || n.id === p.openNote ? "" : undefined} class={n.outdated ? "note old" : "note"} ref={n === p.linked ? p.linkedRow : undefined}
+          <li key={n.id} data-flip-key={n.id} data-note={n.id} data-shown={(mark && mark.key === p.marks?.current) || n.id === p.openNote ? "" : undefined} data-at={n.id === p.openNote ? "" : undefined} class={n.outdated ? "note old" : "note"} ref={n === p.linked ? p.linkedRow : undefined}
             aria-current={n === p.linked ? "true" : undefined}>
             {n === p.linked && <strong class="note-status">Linked review note</strong>}
             <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}${mark ? `, mark ${mark.n}` : ""}`}>

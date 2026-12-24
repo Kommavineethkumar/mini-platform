@@ -514,6 +514,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .note { padding: calc(var(--sp-2) + 1px); border-radius: var(--c-card-r, var(--r-md)); border: 0; background: var(--raised); box-shadow: var(--card-shadow); }
 @media (forced-colors: active) { .note { border: 1px solid CanvasText; } }
 .note.old { padding: var(--sp-2); border: 1px dashed var(--hair3); background: transparent; box-shadow: none; }
+/* The one being looked at: several notes can stand behind the same mark. */
+.note[data-at] { outline: 1px solid var(--accent); outline-offset: 0; }
 .note p { margin: var(--sp-1) 0; }
 .note-go { border: 0; background: none; padding: 0; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); text-align: left; cursor: pointer; }
 .note-go:hover { text-decoration: underline; text-underline-offset: var(--sp-05); }
