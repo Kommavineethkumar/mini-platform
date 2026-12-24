@@ -147,7 +147,7 @@ When an action makes something the person may want to see, say which view shows 
 | `open.url` | `{url}`. For a website, Mini shows the whole address and asks the person each time. `window.open` and `target="_blank"` open nothing in an app you add to Mini |
 | `create.note` | `{text, title?}` |
 | `create.task` | `{title, notes?, due?}` |
-| `create.event` | `{title, notes?, start?, end?, url?}` (`start` and `end`: unix ms or a local ISO string such as `2026-12-28T10:00`; `url` is http or https) |
+| `create.event` | `{title, notes?, start?, end?, url?}` (`start` and `end`: unix ms or a local ISO string such as `2026-12-28T10:00`, or `2026-12-28` for a whole day, with `end` the last day; `url` is http or https) |
 | `ask.agent` | `{prompt, attachments?: [{kind, title, text?, url?}]}` |
 
 ### The way back

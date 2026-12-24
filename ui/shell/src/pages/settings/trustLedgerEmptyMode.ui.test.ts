@@ -81,7 +81,7 @@ describe("the empty Trust ledger's link to how modes work", () => {
 
   it("in Settings lights Default mode above it and puts the keyboard on the mode picked, opening nothing", async () => {
     await mountSettings();
-    expect(root.textContent).toContain("No lasting yeses");
+    expect(root.textContent).toContain("Nothing yet");
     const link = must(must(root.querySelector(".mini-empty")).querySelector<HTMLButtonElement>("button.tl-mode"));
     expect(link.textContent?.trim()).toBe("Open the agent’s mode");
     act(() => { link.click(); });
@@ -92,6 +92,18 @@ describe("the empty Trust ledger's link to how modes work", () => {
     expect(full.getAttribute("aria-checked")).toBe("true");
     expect(layout.value.items).toEqual([]);
     expect(route.value).toBe("home");
+    nothingChanged();
+  });
+
+  it("shows only its empty words, with adding by hand in a closed fold that still works", async () => {
+    await mountSettings();
+    expect(root.querySelector('[role="tab"]')).toBeNull();
+    expect(root.querySelector(".tl-foot")?.hasAttribute("hidden")).toBe(true);
+    const fold = () => must(root.querySelector<HTMLDetailsElement>('details[data-more="trust-more"]'));
+    expect(fold().open).toBe(false);
+    act(() => { must([...fold().querySelectorAll("button")].find((b) => b.textContent === "Add a permission")).click(); });
+    expect(fold().open).toBe(true);
+    expect(fold().querySelector("fieldset.tl-add")).not.toBeNull();
     nothingChanged();
   });
 
@@ -116,21 +128,21 @@ describe("the empty Trust ledger's link to how modes work", () => {
     nothingChanged();
   });
 
-  it("is offered only while the list of yeses is empty", async () => {
+  it("is offered only while the list of permissions is empty", async () => {
     lines = [line("rule:m1"), line("rule:b1", { decision: "deny", action: "mail.delete.v1", kind: "delete" })];
     await mountSettings();
     expect(root.querySelectorAll("li.tl-row:not(.static)").length).toBe(1);
     expect(button("Open the agent’s mode")).toBeUndefined();
-    act(() => { tab("Blocks").click(); });
+    act(() => { tab("Blocked").click(); });
     await flush();
     expect(button("Open the agent’s mode")).toBeUndefined();
     // An empty Blocks list is not the empty ledger: the agent's mode says nothing about blocks.
     lines = [line("rule:m1")];
     act(() => { render(null, root); });
     await mountSettings();
-    act(() => { tab("Blocks").click(); });
+    act(() => { tab("Blocked").click(); });
     await flush();
-    expect(root.textContent).toContain("No blocks.");
+    expect(root.textContent).toContain("Nothing is blocked.");
     expect(button("Open the agent’s mode")).toBeUndefined();
     nothingChanged();
   });
@@ -140,7 +152,7 @@ describe("the empty Trust ledger's link to how modes work", () => {
     const openMode = vi.fn();
     act(() => { render(h("div", null, modeGroup(), ledger({ forApp: NOTES, openMode })), root); });
     await flush(); await flush();
-    expect(root.textContent).toContain("No lasting yeses reach Notes");
+    expect(root.textContent).toContain("Nothing yet for Notes");
     act(() => { must(button("Open the agent’s mode")).click(); });
     expect(openMode).toHaveBeenCalledTimes(1);
     expect(must(root.querySelector('[data-setting="agent-mode"]')).classList.contains("set-flash")).toBe(false);

@@ -13,6 +13,7 @@ import { EventDialog, type Doing, type EventDialogProps, type QueuedEditCheck, t
 import { openLinksAsGroup } from "./openLinks";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
+import { isWholeDays, wholeSaid } from "./wholeDays";
 import { COUNTDOWN_AHEAD, freeLeft, isoWeek, shortLength, startsIn, timeLeft, workDay } from "./lengths";
 import { River, useFrameWidth } from "./RiverView";
 import { BusyThen, FindTime } from "./FindTimeView";
@@ -216,6 +217,7 @@ function rangeTitle(days: number[], now: number): string {
 
 /** The Agenda groups one occurrence into each day it occupies; describe just this day's portion. */
 function agendaTime({ start, end }: Span, day: number, hour12: boolean): string {
+  if (isWholeDays({ start, end })) return "All day";
   const nextDay = addDays(day, 1);
   if (start < day) return end >= nextDay ? "Continues all day" : `Until ${clock(end, hour12)}`;
   if (end > nextDay) return `Starts ${clock(start, hour12)} · continues`;
@@ -229,7 +231,7 @@ const matches = (e: ScheduleEvent, q: string): boolean =>
 /** What is special about an occurrence, in icons and in words: a repeat, "Only me", a live session. */
 /** "Thursday, December 24, 10:00 – 11:00": when an event is, said in full. */
 const spokenSpan = (v: ScheduleEvent, hour12: boolean) =>
-  `${new Date(v.start).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}, ${rangeLabel(v.start, v.end, hour12)}`;
+  `${new Date(v.start).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}, ${isWholeDays(v) ? wholeSaid(v) : rangeLabel(v.start, v.end, hour12)}`;
 
 /** How many events a search found, said once the typing rests. */
 function SearchSaid({ query, count, elsewhere }: { query: string; count: number; elsewhere: number }) {
@@ -810,7 +812,8 @@ export function App() {
     () => (view === "river" ? expandEvents(stored, { start: todayStart, end: addDays(todayStart, 1) }) : []),
     [view, stored, todayStart],
   );
-  const next = useMemo(() => upNext(expandEvents(stored, { start: now, end: addDays(startOfDay(now), NEXT_DAYS) }), now, 3), [stored, now]);
+  // A whole day neither starts in a few minutes nor is on in a way to join: it stands in the All day row.
+  const next = useMemo(() => upNext(expandEvents(stored, { start: now, end: addDays(startOfDay(now), NEXT_DAYS) }).filter((o) => !isWholeDays(o.value)), now, 3), [stored, now]);
   // Gravity (labs, gravitySoon.ts): tell the shell which pages the events on now or soon point to, so tabs that sank and are
   // linked from them can be offered back, on the person's press.
   useGravitySoon(stored, now);
@@ -1960,7 +1963,7 @@ export function App() {
 
   // The Agenda counts down to the one event that starts next (within COUNTDOWN_AHEAD), on the day it starts.
   const agendaNextId = view !== "agenda" ? undefined : shown
-    .filter((o) => o.value.start > now && o.value.start - now <= COUNTDOWN_AHEAD)
+    .filter((o) => o.value.start > now && o.value.start - now <= COUNTDOWN_AHEAD && !isWholeDays(o.value))
     .sort((a, b) => a.value.start - b.value.start)[0]?.id;
   // Free time left today in working hours (lengths.ts), counted from every event, whatever the search shows.
   const todayFree = view === "agenda" && days.includes(todayStart)
@@ -2445,10 +2448,10 @@ export function App() {
                       <button type="button" class="row-open" data-event={o.eventId} onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
                         <span class="row-title"><Icon name={KIND_ICON[v.kind]} size={13} /><span class="sr-only">{KIND_LABEL[v.kind]}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} clash={clash.get(o.id)} /></span>
-                        {v.end - v.start < DAY_MS && <span class="row-len">{shortLength(v.end - v.start)}</span>}
+                        {v.end - v.start < DAY_MS && !isWholeDays(v) && <span class="row-len">{shortLength(v.end - v.start)}</span>}
                         {!(scope.kind === "personal" && v.attendees.length === 0) && <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>}
                       </button>
-                      {status === "live" && <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>}
+                      {status === "live" && !isWholeDays(v) && <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>}
                       {o.id === agendaNextId && g.day === startOfDay(v.start) && <Pill kind="progress">{startsIn(v.start - now)}</Pill>}
                       {(v.link || v.live) && status !== "past" && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />}
                     </li>

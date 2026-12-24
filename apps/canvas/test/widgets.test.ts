@@ -126,6 +126,27 @@ describe("Canvas widget worker", () => {
   });
 });
 
+describe("the team's other boards in the widget", () => {
+  const at = "collab/v1/t/w:a/o/ws", id = "canvas.team.abc123";
+  const listed = (title: string, gone?: object) => ({ value: { title, by: { id: "u", name: "Asha" }, at: 5, ...(gone ? { gone } : {}) }, seq: 1, by: "u", at: 5 });
+  const stored = {
+    [`${at}/canvas/e/x:1`]: entry("rect", 500),
+    [`${at}/canvas.boards/e/${id}`]: listed("Launch"), [`${at}/${id}/e/x:2`]: entry("rect", 900),
+    [`${at}/canvas.boards/e/canvas.team.gone12`]: listed("Old plan", { id: "u", name: "Asha", at: 9 }), [`${at}/canvas.team.gone12/e/x:3`]: entry("rect", 950),
+    [`${at}/canvas.boards/e/canvas.team.never1`]: listed("Never opened here"),
+  };
+  it("shows one by its name and opens it there; a removed one, or one this device never opened, is not shown", async () => {
+    const w = await worker["canvas.widget.boards.v1"](undefined, fakeKv(stored).ctx);
+    expect(checkWidgetData(w)).toBeNull();
+    expect(w.items?.map((i) => i.title)).toEqual(["Launch", "Team canvas"]);
+    expect(linkOfParams(w.items?.[0]?.open.params)).toMatchObject({ board: id });
+  });
+  it("only opens Canvas when two teams are kept on this device, for it may be the other one's", async () => {
+    const w = await worker["canvas.widget.boards.v1"](undefined, fakeKv({ ...stored, "collab/v1/t/j:a/o/ws/p1/canvas/e/x:1": entry("rect", 100) }).ctx);
+    expect(w.items?.find((i) => i.title === "Launch")?.open).toEqual({ app: "dev.mini.canvas", view: "main" });
+  });
+});
+
 describe("the person's own boards in the widget", () => {
   const list = { v: 1, boards: [{ id: "canvas.copy.a1", title: "Kitchen plan", at: 50 }, { id: "canvas.copy.b2", title: "Empty one", at: 90 }, { id: "notes", title: "x", at: 1 }], gone: [{ id: "canvas.copy.c3", title: "Deleted", at: 95 }] };
   const stored = {
