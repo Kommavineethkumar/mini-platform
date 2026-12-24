@@ -9615,6 +9615,10 @@ export class Controller {
     }
     this.set({ runs: byId, ...(convs && previousList === this.state.convs ? { convs } : {}),
       ...(current && navigation === this.navSeq && shown === this.state.conv ? { conv: current } : {}) });
+    // The line in the top band belonged to the run that was cut off: nobody else would take it down, and its "Review" leads nowhere.
+    if (convs && !convs.some((c) => c.lastStatus === "running" || c.lastStatus === "waiting")) {
+      try { this.mini.ui.island("rest", ""); } catch { /* outside the shell */ }
+    }
     this.tasksChanged();
     this.announce();
   }
