@@ -68,7 +68,7 @@ it("says what could not be read, and fails only when nothing could", async () =>
 
 it("asks whoever has a task the person gave them, and nobody else", async () => {
   const p = fakePortal({ given: [given("t1", BEN, NOW - 30 * H)] }), input = { task: "t1", title: "Task  t1", to: "Ben", text: "How is this going?" };
-  expect(await ask(p, input)).toEqual({ asked: true, to: "Ben" });
+  expect(await ask(p, input)).toEqual({ asked: true, to: "Ben", after: expect.any(Number) });
   expect(p.sent).toEqual([expect.objectContaining({ method: "POST", path: "tasks/t1/comments", body: { body: "@{u_ben} How is this going?" } })]);
   await expect(ask(p, { ...input, title: "Another" })).rejects.toThrow(/called “Task t1”/);
   await expect(ask(p, { ...input, to: "Vic" })).rejects.toThrow("Ben has this task now, not Vic.");

@@ -57,8 +57,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-undo-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
 .creative-undo-slot > .creative-undo { align-self: start; }
 /* A long page scrolled far down (a phone, Home's list) still shows the Undo for what was just removed: the notice stays
-   at the top of the screen while it is offered. */
-.creative-app > .creative-undo-slot { position: sticky; top: 0; z-index: 3; /* style-ok: local stacking, the notice stays over the cards it scrolls past */ background: var(--cover); }
+   at the top of the screen while it is offered. So does what a press far down came to (a source that did not open, cards that
+   are on the board already), which would else seem to do nothing. */
+.creative-app > .creative-said-slot, .creative-app > .creative-undo-slot { position: sticky; top: 0; z-index: 3; /* style-ok: local stacking, the notice stays over the cards it scrolls past */ background: var(--cover); }
 /* The offline line has the same slot: its words are there from the first frame, and the board eases down for them. */
 .creative-offline { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-offline-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
@@ -362,7 +363,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .key-hint { pointer-events: none; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
 .creative-app .lane-add:focus-within .key-hint { opacity: 0; }
 @media (hover: none) { .creative-app .key-hint { display: none; } }
-.creative-app .lane > ul { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-15); }
+.creative-app .lane > ul { flex: 1; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; gap: var(--sp-15); }
 .creative-app .lane-add { flex: none; display: flex; align-items: flex-start; gap: var(--sp-1); }
 /* The card field: one line at rest, growing with the text to about six lines, then scrolling. */
 .creative-app .card-field { min-width: 0; }
@@ -383,7 +384,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card.on { border-color: var(--k); box-shadow: inset 0 0 0 1px var(--k); }
 /* A card reached with the keyboard: one clear ring inside its edge, so a scrolling lane does not clip it. */
 .creative-app .card:focus { outline: none; }
-.creative-app .card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.creative-app .card:focus-visible, .creative-app .lanes[data-keys] .card:focus { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* The card keys, said once in one quiet line after a card is reached from the keyboard. */
 .creative-app .keys-line { flex: none; margin: 0 var(--sp-3) var(--sp-2); font-size: var(--fs-sm); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -842,9 +843,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Start a session about this (handoff.ts, StartOffer.tsx): a sheet that says where it came from in words and with the source
    app's icon, then the title, the kind and the starting cards, each ticked so the person can leave any out. */
 .creative-offer .offer { display: flex; flex-direction: column; gap: var(--sp-3); }
-.creative-offer .offer-from { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
+.creative-offer .offer-from { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: var(--fill); color: var(--muted); font-size: var(--fs-sm); }
 .creative-offer .offer-from-text { flex: 1; min-width: 0; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-offer .offer-kind { display: flex; flex-direction: column; gap: var(--sp-1); }
+.creative-offer .offer-kind > .mini-seg { align-self: flex-start; }
 .creative-offer .offer-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 .creative-offer .offer-cards { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .creative-offer .offer-count { margin: 0; font-size: var(--fs-sm); }
