@@ -111,7 +111,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     // Asha knows only the front of a card. Ben writes its back, and it is a card for everyone; Vic only sees that one is asked for.
     const write = async (field: () => HTMLTextAreaElement | null | undefined, value: string) => { const f = await until("the field", field); f.value = value; f.dispatchEvent(new Event("input", { bubbles: true })); };
     await vic.press("All decks"); await vic.press("Spanish");
-    await a2.press("Add cards"); await write(() => a2.root.querySelectorAll("textarea")[0], "cuatro"); await a2.press("Ask "); await a2.says("is asked.");
+    await a2.press("Spanish"); await a2.press("Add cards"); await write(() => a2.root.querySelectorAll("textarea")[0], "cuatro"); await a2.press("Ask "); await a2.says("is asked.");
     await b2.press("Spanish"); await b2.says("Asha asks for the answer to a card."); await vic.says("Asha asks for the answer to a card."); expect(vic.button("Answer it")).toBeUndefined();
     await b2.press("Answer it"); await write(() => document.querySelector<HTMLTextAreaElement>("[role=dialog] textarea"), "four"); await b2.confirm("Add card");
     for (const who of ["Asha", "Ben", "Vic"]) await until(`the answer at ${who}`, async () => (await cards(who)).some((c) => c.front === "cuatro" && c.back === "four"));
