@@ -151,8 +151,8 @@ export function ListRow(props: ListRowProps) {
     <>
       {leadNode && <span class="mini-lr-lead" aria-hidden={icon && !lead ? "true" : undefined}>{leadNode}</span>}
       <span class="mini-lr-body">
-        <span class="mini-lr-title">{title}</span>
-        {state["data-two"] !== undefined && <span class="mini-lr-sub">{sub}</span>}
+        <span class="mini-lr-title" dir="auto">{title}</span>
+        {state["data-two"] !== undefined && <span class="mini-lr-sub" dir="auto">{sub}</span>}
       </span>
       {present(meta) && <span class="mini-lr-meta">{meta}</span>}
       {trail && <span class="mini-lr-trail">{trail}</span>}

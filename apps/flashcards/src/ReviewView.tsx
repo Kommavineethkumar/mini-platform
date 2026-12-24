@@ -166,7 +166,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
         <div class="do">
           {all ? <><Button kind="primary" onClick={onLeave}>Done</Button><Button onClick={onAgain}>Go through them again</Button></> : ready > 0 ? <><Button kind="primary" onClick={onAgain}>{`Review ${counted(ready, "card")}`}</Button><Button onClick={onLeave}>Done</Button></> : <Button kind="primary" onClick={onLeave}>Done</Button>}
           {!all && known && !ready && row && row.newWaiting > 0 && <Button onClick={() => run(async () => { await call("flashcards.review.more.v1", { deck: row.id }); onAgain(); })}>{`Learn ${Math.min(MORE_NEW, row.newWaiting)} more now`}</Button>}
-          <Button kind="ghost" icon="rotate-left" onClick={undo}>Undo the last answer</Button>
+          <Button kind="ghost" icon="undo" onClick={undo}>Undo the last answer</Button>
         </div>
       </div>
     );
@@ -185,7 +185,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
           <span class="num" aria-hidden="true"><Counted text={where} /></span>
           {!!p?.again && <span class="muted num">{`${p.again} to see again`}</span>}
         </div>
-        <IconButton icon="rotate-left" label="Undo the last answer" shortcut="U" disabled={!steps} onClick={undo} />
+        <IconButton icon="undo" label="Undo the last answer" shortcut="U" disabled={!steps} onClick={undo} />
         <More label="More" items={[
           { label: "Edit card", icon: "edit", shortcut: "E", onSelect: () => setEditing(true) },
           ...(shown && mayLeave ? [{ label: own ? "Change your way to remember it" : "Add a way to remember it", icon: "chat" as const, shortcut: "W", onSelect: () => setLeaving(true) }] : []),
@@ -230,6 +230,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
       {asking && theirs && ways && <AskCheck card={theirs} ways={ways} onClose={() => setAsking(false)} onAsked={(undo) => { setAsking(false); tell("Asked. Others see it with the answer.", undo); }} />}
       {editing && <EditCard card={card} onClose={() => setEditing(false)} onSave={async (sides) => {
         const r = await call("flashcards.cards.update.v1", { deck: item.deck, card: card.id, ...sides });
+        team?.did(library?.decks.find((d) => d.id === item.deck)?.team?.id, "changed a card");
         setSitting(change(sitting, r.card));
         setEditing(false);
         setSaved(`Saved: ${sides.front}`);

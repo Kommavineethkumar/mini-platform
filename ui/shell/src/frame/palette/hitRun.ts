@@ -66,7 +66,7 @@ export async function runHit(h: CrossHit, d: HitDo, actions: readonly ActionInfo
 
 /** The thing as the floating palette sends it: what the table reads and nothing else (never the text it was found by). */
 export function hitForPayload(h: CrossHit): Record<string, unknown> {
-  const { hay: _h, sub: _s, look: _l, state: _st, ...rest } = h;
+  const { hay: _h, about: _a, sub: _s, look: _l, state: _st, ...rest } = h;
   return rest;
 }
 

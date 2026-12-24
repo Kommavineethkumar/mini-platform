@@ -1,6 +1,6 @@
 /* Labs: Only the lines that match (OutputFilterPanel.tsx). It lies over a little more than half of its pane, so the terminal keeps its
    size; `data-high` moves it to the upper half while a line in the lower one is looked at. */
-.term .ofil-place { position: absolute; z-index: 4; /* style-ok: with the pickers, over the find bar (3), under kit menus */ pointer-events: none; }
+.term .ofil-place { container-type: inline-size; position: absolute; z-index: 4; /* style-ok: with the pickers, over the find bar (3), under kit menus */ pointer-events: none; }
 .term .ofil { position: absolute; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; box-sizing: border-box; height: 55%; min-height: min(100%, calc(var(--sp-12) * 5)); border-top: 1px solid var(--hair); background: var(--sheet); color: var(--ink); box-shadow: var(--pop-shadow); pointer-events: auto; }
 .term .ofil[data-high] { top: 0; bottom: auto; border-top: 0; border-bottom: 1px solid var(--hair); }
 .term .ofil-row code { padding: 0 var(--sp-3) 0 0; background: transparent; font: inherit; color: var(--ink); }
@@ -8,6 +8,8 @@
 .term .ofil-head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .term .ofil-head h2 code { padding: 0; background: transparent; font-family: var(--mono); font-size: inherit; color: inherit; }
 .term .ofil-count { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* A pane this narrow: Copy and Close keep their places, and how many lines there are is read from their numbers. */
+@container (max-width: 240px) { .term .ofil-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 .term .ofil-acts { display: inline-flex; flex: none; align-items: center; gap: var(--sp-05); margin-inline-start: auto; }
 .term .ofil-bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-3) var(--sp-2); }
 .term .ofil-bar > .inp { flex: 1 1 calc(var(--sp-12) * 3); width: auto; min-width: 0; }

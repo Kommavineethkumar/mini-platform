@@ -321,7 +321,7 @@ export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor">, 
 export function kindLabel(kind: string): string {
   const m: Record<string, string> = {
     "action.invoke": "Action", "capability.call": "Capability", "request.decided": "Decision", "request.created": "Request",
-    "app.installed": "App installed", "app.uninstalled": "App removed", "app.updated": "App updated", "grant.revoked": "Permission taken back", "rule.changed": "Rule changed",
+    "app.installed": "App installed", "app.uninstalled": "App removed", "app.updated": "App updated", "grant.revoked": "Permission taken back", "grant.allowed": "Permission allowed", "rule.changed": "Rule changed",
     "account.connected": "Account connected", "retention.sweep": "Clean-up",
   };
   return m[kind] ?? kind.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());

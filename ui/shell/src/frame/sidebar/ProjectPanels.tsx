@@ -36,7 +36,7 @@ export function ProjectMenu({ at, onClose, onAbout, onAsk, pages }: { at: PanelA
       {onAbout && <MenuItem icon="gear" onClick={run(() => openEnvSheet(p.id))}>Environment…</MenuItem>}
       {onAsk && <MenuItem icon="agent" sub="You see it before it is sent" onClick={run(onAsk)}>Ask the Agent about it…</MenuItem>}
       {asks > 0 && <MenuItem icon="chat" onClick={run(() => { pairSheet.value = p.id; })}>{asks === 1 ? "Can ask 1 project…" : `Can ask ${asks} projects…`}</MenuItem>}
-      {pages && pages.closed > 0 && <MenuItem icon="popout" onClick={run(pages.bringBack)}>{pages.closed === 1 ? "Open its closed page" : `Open its ${pages.closed} closed pages`}</MenuItem>}
+      {pages && pages.closed > 0 && <MenuItem icon="history" onClick={run(pages.bringBack)}>{pages.closed === 1 ? "Open its closed page" : `Open its ${pages.closed} closed pages`}</MenuItem>}
       {pages && pages.open > 0 && <MenuItem icon="x" sub={pages.open === 1 ? "It stays in the project" : "They stay in the project"} onClick={run(pages.putAway)}>{pages.open === 1 ? "Close its page" : `Close its ${pages.open} pages`}</MenuItem>}
       <MenuSep />
       <fieldset class="pj-colors" aria-label="Colour">

@@ -80,6 +80,9 @@ function inkLosesOnPlane(root: HTMLElement): boolean {
  */
 export function trackPlane(pane: HTMLElement, seam: number, frameId: string, head?: PlaneHead): () => void {
   const root = document.documentElement;
+  const shell = pane.closest<HTMLElement>(".shell");
+  // On the shell, never the root: a value on the root draws the whole window again, the sidebar's every row with it (restyleCost.test.ts).
+  const card = shell ?? root;
   const host = (): HTMLElement | null => document.querySelector<HTMLElement>(`.fl-host[data-frame="${CSS.escape(frameId)}"]`);
   let told: boolean | null = null;
   // With `head` the panel is the side column with one header: the shell draws none and the app's own row carries its controls.
@@ -132,18 +135,17 @@ export function trackPlane(pane: HTMLElement, seam: number, frameId: string, hea
     if (!pane.isConnected) return;
     if (planeIsSolid(pane)) {
       pane.removeAttribute("data-plane");
-      root.style.removeProperty("--card-right");
+      card.style.removeProperty("--card-right");
       tell(false);
       return;
     }
     pane.setAttribute("data-plane", "");
     tell(true);
-    root.style.setProperty("--card-right", `${pane.offsetWidth + seam}px`);
+    card.style.setProperty("--card-right", `${pane.offsetWidth + seam}px`);
   };
 
   const size = typeof ResizeObserver !== "undefined" ? new ResizeObserver(refresh) : null;
   size?.observe(pane);
-  const shell = pane.closest(".shell");
   const watch = typeof MutationObserver !== "undefined" ? new MutationObserver(refresh) : null;
   watch?.observe(root, { attributes: true, attributeFilter: ["class", "data-frame", "data-material", "data-chrome-material", "data-transparency", "data-contrast"] });
   if (shell) watch?.observe(shell, { attributes: true, attributeFilter: ["class", "data-skin", "data-stage", "data-chrome"] });
@@ -167,6 +169,6 @@ export function trackPlane(pane: HTMLElement, seam: number, frameId: string, hea
     watch?.disconnect();
     for (const q of queries) q.removeEventListener("change", refresh);
     pane.removeAttribute("data-plane");
-    root.style.removeProperty("--card-right");
+    card.style.removeProperty("--card-right");
   };
 }

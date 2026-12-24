@@ -9,7 +9,9 @@ import { Home } from "./Home";
 import { FREE_VOTES, LANES, listedFields, listSessions, newSessionId, parseParams, RULES_ID, sameSession, sessionProblem, SESSIONS_ROOM, validSession, type Item, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, APPS_PATH, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
 import { StartOffer } from "./StartOffer";
-import { readCardsArrival, senderName, sentArrival, sentProblem, type CardsArrival } from "./arrivals";
+import { pictureBlob, readSentPicture } from "@mini/sdk/picture";
+import { shrinkPicture } from "./media";
+import { pictureArrival, readCardsArrival, senderName, sentArrival, sentProblem, type CardsArrival } from "./arrivals";
 import { AddToSession, type AddTo } from "./AddToSession";
 import { openCardSource } from "./cardSource";
 import type { CardsSent } from "./cardsSent";
@@ -34,6 +36,7 @@ import { CarrySheet, type CarryPress } from "./CarrySheet";
 import { copyTargets, inSession } from "./copyCards";
 import { onDevice } from "./kept";
 import { ownerOf, UnfinishedCards, unfinishedIn, type UnfinishedKv } from "./unfinished";
+import { tidyCameTo } from "./cameTo";
 import { useSideSessions } from "./sideSessions";
 import { activityLab } from "./activity";
 import { HERE_KEY, WELCOME_SETTING } from "./liveNow";
@@ -46,6 +49,7 @@ import { INVITE_GONE, readInvite } from "./invite";
 import { copySettings } from "./duplicate";
 import { NEXT_NO_RULES, nextSession, nextTitle } from "./nextSession";
 import { cardAsked } from "./landing";
+import { UNDO_MS } from "./undo";
 import { SHARED_GONE, useSharedSession } from "./sharedSession";
 import type { TemplateSeed } from "./welcome";
 import { LiveNotify } from "./LiveNotify";
@@ -237,23 +241,25 @@ export function App() {
       }
       // Words and pages from any app (arrivals.ts). An intent carries no id, so one that comes with the view's first params, or
       // again, is checked against those already offered here; any other is a fresh press.
-      const words = readSent(params, parseIntentBack);
-      if (words) {
+      const picture = readSentPicture(params), words = picture ? null : readSent(params, parseIntentBack);
+      if (picture || words) {
         const id = sentId((() => { try { return mini.view.instance ?? ""; } catch { return ""; } })(), params);
         const order = ++delivery;
         let seen: string[] = [];
         try { seen = readSeen(await mini.kv.get(HANDOFF_SEEN_KEY)); } catch { /* it is offered */ }
         if ((how?.initial || how?.redelivered) && seen.includes(id)) return;
-        const from = words.ok ? words.value.from : words.from;
+        const from = picture ? (picture === "unreadable" ? (params as { from?: string }).from : picture.from) : words?.ok ? words.value.from : words?.from;
         // The installed apps name an app Mini does not know; asking is refused where Creative may not read them.
         const apps = from && !senderName(from) ? await Promise.resolve().then(() => mini.request("GET", APPS_PATH)).catch(() => null) : null;
+        // A picture is drawn again here, small: that copy is all the session keeps of it.
+        const blob = picture && picture !== "unreadable" ? pictureBlob(picture) : null, media = blob && await shrinkPicture(blob);
         if (!mounted || order < accepted) return;
         accepted = order;
         setCarry(null);
         void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, id))).catch(() => undefined);
-        const value = words.ok ? sentArrival(words.value, params, apps) : null;
+        const value = picture ? (picture !== "unreadable" && media ? pictureArrival(picture, media, apps) : null) : words?.ok ? sentArrival(words.value, params, apps) : null;
         if (value?.cards.length) ask(value);
-        else refuse(sentProblem(words.ok ? "empty" : words.reason, senderName(from, apps)));
+        else refuse(sentProblem(picture ? "picture" : !words || words.ok ? "empty" : words.reason, senderName(from, apps)));
         return;
       }
       const cards = readCardsArrival(params, Date.now());
@@ -358,6 +364,24 @@ export function App() {
     if (!mine.ready || sent || linked || !room || room.status !== "live" || list.status !== "live" || room.scope.key !== mini.collab.scope().key) return;
     if (cards.tidy(new Set(room.entries().map((e) => e.id)), open?.opening.session)) setMine((m) => ({ ...m, read: m.read + 1 }));
   }, [mine.ready, mine.read, index.room, list.status, sent, linked]);
+
+  // What a session came to (cameTo.ts) is let go of when it leaves the list, once its Undo has passed, and all of it with the access.
+  const listedIds = list.entries.map((e) => e.id).join("\n"), openId = open?.opening.session;
+  const lookedThrough = useRef("");
+  useEffect(() => {
+    const room = index.room, key = room?.scope.key;
+    if (!mine.ready || !room || !key || key !== mini.collab.scope().key) return;
+    if (list.status === "access-removed") { tidyCameTo(key, new Set()); return; }
+    if (sent || linked || list.status !== "live") return;
+    const look = () => {
+      if (room.status !== "live") return;
+      lookedThrough.current = key;
+      tidyCameTo(key, new Set(room.entries().map((e) => e.id)), openId);
+    };
+    if (lookedThrough.current !== key) { look(); return; }
+    const t = setTimeout(look, UNDO_MS + 1000);
+    return () => clearTimeout(t);
+  }, [mine.ready, index.room, list.status, listedIds, openId, sent, linked]);
 
   // An invite opens the session the list knows by that id, as it is listed; one the list does not have is said on Home.
   useEffect(() => {
@@ -592,7 +616,7 @@ export function App() {
   const listReady = !!index.room && list.status !== "loading" && list.status !== "closed";
   const sideList = useMemo(() => (listReady ? listSessions(list.entries, now) : null), [listReady, list.entries, now]);
   useSideSessions({
-    list: sideList, open: open && !offer && !carry ? open.opening.session : null, elsewhere: carry ?? offer ?? linked,
+    list: sideList, scope: mine.ready ? index.room?.scope.key : undefined, open: open && !offer && !carry ? open.opening.session : null, elsewhere: carry ?? offer ?? linked,
     onOpen: (opening) => { const scope = index.room?.scope.key; if (scope && scope === mini.collab.scope().key) { setCarry(null); setOffer(null); setOpen({ opening, scope, from: "home", listVisit }); } },
     onHome: () => { setCarry(null); setOffer(null); setOpen(null); setBack({ session: "", to: "title" }); },
   });

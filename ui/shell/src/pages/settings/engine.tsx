@@ -1,6 +1,6 @@
 // Settings › Browser engine: which engine the Browser uses, downloads, and a seamless switch (CONTRACT § 3.6).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Dialog, ErrorNote, Icon, Pill, Tile, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, Dialog, ErrorNote, Icon, Pill, Tile, Toggle } from "@mini/kit";
 import { LeadTile } from "../../frame/LeadTile";
 import { api, type EngineInfo, type EngineProgress } from "../../api/client";
 import { bytes } from "../common/format";
@@ -19,7 +19,7 @@ import {
 } from "./engineLogic";
 import { EMPTY_SITE_RULES, browserRulesIo, loadSiteRules, removeSiteRule, siteRuleRows, siteRuleText, type SiteRules, type SiteRulesIo } from "./engineSites";
 import { AppMissing } from "./AppMissing";
-import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { MoreOptions, RowMenu, SectionHead, Setting, SettingGroup, useWanted } from "./SettingsUi";
 import "./settingsPages.css";
 
 const platform = () => platformOf(typeof navigator !== "undefined" ? navigator.userAgent : "");
@@ -37,6 +37,7 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   /** ENG-03: what the last switch on this page moved and skipped, from the host's counts. */
   const [result, setResult] = useState<string | undefined>();
   const act = useAction();
+  const askWanted = useWanted("engine-ask");
   const sw = useAction();
   const cancel = useAction();
 
@@ -63,6 +64,9 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
   }, [props.params, list.data]);
   const ordered = useMemo(() => [...engines].sort((a, b) => Number(b.builtIn) - Number(a.builtIn) || Number(b.available) - Number(a.available)), [engines]);
   const ask = browser.data?.[ASK_KEY] !== false;
+  // Once on the page the row stays, so turning its switch back on does not take it away.
+  const askShown = useRef(false);
+  askShown.current ||= askWanted || !ask || engines.some((e) => !e.builtIn && e.downloaded);
   const nowStale = now ? stalenessOf(now) : undefined;
   const rulesIo = useMemo(() => props.siteRulesIo ?? browserRulesIo(api), [props.siteRulesIo]);
 
@@ -206,12 +210,13 @@ export function Engine(props: PageProps & { siteRulesIo?: SiteRulesIo }) {
                   <AppMissing id="engine-sites-missing" appId={BROWSER_APP} name="The Browser" to="see and change them here" navigate={props.navigate} />
                 </SettingGroup>)}
 
-            <SettingGroup id="engine-ask-group">
+            {/* With only Built-in on this computer there is no other engine to ask about. */}
+            {askShown.current && <SettingGroup id="engine-ask-group">
               <Setting id="engine-ask" title="Ask before opening a tab in another engine"
-                sub={!installed ? "Works once the Browser is installed." : browser.error ?? "Asks first when a site you set to another engine is visited."}
+                sub={!installed ? "Works once the Browser is installed." : browser.error ?? "For sites you set to always open in another engine."}
                 help="When a site you set to always open in another engine is visited, the Browser asks first: open it there once, always open that site there without asking again, or stay here."
                 control={<Toggle on={ask} label="Ask before opening a tab in another engine" disabled={!installed || !browser.data || act.busy} onChange={(v) => void saveAsk(v)} />} />
-            </SettingGroup>
+            </SettingGroup>}
           </>
         )}
       <ErrorNote error={act.error ?? cancel.error} />
@@ -256,7 +261,7 @@ export function EngineRow(p: {
         <span style={{ display: "inline-flex", opacity: grey ? 0.62 : 1 }}><LeadTile><Tile icon={e.builtIn ? "globe" : e.family === "chromium" ? "puzzle" : "cpu"} size={34} radius={10} /></LeadTile></span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-            <span style={{ fontSize: textPx(13.5), fontWeight: "var(--fw-semibold)" }}>{engineTitle(e, platform())}</span>
+            <span style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{engineTitle(e, platform())}</span>
             {pill && <Pill kind={pill.kind} dot={status === "current"}>{pill.text}</Pill>}
             {stale && <span data-testid="engine-stale-pill"><Pill kind="warn">{stalePill(stale)}</Pill></span>}
           </div>
@@ -265,17 +270,19 @@ export function EngineRow(p: {
         <RowActions {...p} />
       </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1) 18px", fontSize: "var(--fs-sm)" }}>
-        {featureRows(e).map((f) => (
-          <span key={f.label} style={{ display: "inline-flex", gap: 5, alignItems: "center", color: f.on ? "var(--ink)" : "var(--muted)" }}>
-            <Icon name={f.on ? "check" : "minus"} size={12} />{f.label}: {f.value}
-          </span>
-        ))}
-      </div>
       {runningTabsText(e) && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{runningTabsText(e)}</div>}
       {previewNote(e) && <div style={{ fontSize: "var(--fs-sm)" }}>{previewNote(e)}</div>}
       {googleNotice(e) && <div class="muted" data-testid="engine-google-notice" style={{ fontSize: "var(--fs-sm)" }}>{googleNotice(e)}</div>}
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{ramNote(e)}</div>
+      <MoreOptions name={`engine-facts-${e.id}`} summary="What it supports">
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1) 18px", fontSize: "var(--fs-sm)" }}>
+          {featureRows(e).map((f) => (
+            <span key={f.label} style={{ display: "inline-flex", gap: 5, alignItems: "center", color: f.on ? "var(--ink)" : "var(--muted)" }}>
+              <Icon name={f.on ? "check" : "minus"} size={12} />{f.label}: {f.value}
+            </span>
+          ))}
+        </div>
+      </MoreOptions>
 
       {stale && (
         <Banner tone="warn" role={stale.level === "refused" ? "alert" : "note"} attrs={{ "data-testid": "engine-stale", "data-stale": stale.level }}>
@@ -291,7 +298,7 @@ export function EngineRow(p: {
       )}
       {p.update && <UpdateNotes u={p.update} />}
       {p.update && !stale && p.update.state === "available" && <div><UpdateButton u={p.update} busy={p.busy} /></div>}
-      {grey && p.e.reason && !stale && <div role="note" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", fontSize: textPx(12.5) }}><Icon name="info" size={13} />{p.e.reason}</div>}
+      {grey && p.e.reason && !stale && <div role="note" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", fontSize: "var(--fs-sm)" }}><Icon name="info" size={13} />{p.e.reason}</div>}
       {status === "downloading" && (
         <div>
           <div role="progressbar" aria-label={`Downloading ${shortName(e)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={frac === undefined ? undefined : Math.round(frac * 100)}
@@ -301,7 +308,7 @@ export function EngineRow(p: {
           <div class="muted num" style={{ fontSize: "var(--fs-sm)", marginTop: 5 }} aria-live="polite">{progressText(p.progress)}</div>
         </div>
       )}
-      {status === "error" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{progressText(p.progress)}</div>}
+      {status === "error" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{progressText(p.progress)}</div>}
       {startProblem(e) && (
         <Banner tone="warn" role="alert" attrs={{ "data-testid": "engine-start-problem" }}
           action={p.onCheck || (p.inUse && p.onBuiltIn) ? <>

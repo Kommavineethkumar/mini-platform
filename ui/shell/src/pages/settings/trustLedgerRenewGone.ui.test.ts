@@ -68,7 +68,7 @@ describe("renewing a line that has gone", () => {
     expect(rowOf("rule_n1")).toBeNull();
     expect(root.querySelector(".tl-renew-line")).toBeNull();
     // The person's own press: not said again as a change made elsewhere.
-    expect(said()).not.toContain("No longer in the ledger");
+    expect(said()).not.toContain("No longer in the list");
     // The keyboard lands on the row beside it, never the page.
     expect(document.activeElement).toBe(rowOf("rule_m1"));
     expect(renew).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ describe("renewing a line that has gone", () => {
     expect(alertText()).toContain(RENEW_GONE);
     expect(rowOf("rule_n1")).toBeNull();
     expect(root.querySelector(".tl-renew-line")).toBeNull();
-    expect(said()).not.toContain("No longer in the ledger");
+    expect(said()).not.toContain("No longer in the list");
     expect(document.activeElement).toBe(rowOf("rule_m1"));
   });
 

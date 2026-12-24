@@ -30,6 +30,8 @@
 .bd p { margin: 0; }
 .bd ul, .bd ol { margin: 0; padding: 0; list-style: none; }
 .bd h1, .bd h2, .bd h3, .bd h4 { margin: 0; }
+/* Words cut to a number of lines wrap plainly: under the kit's text-wrap: pretty, WebKit cuts them without the "…". */
+:is(.bd-app-name, .bp-tag, .bd-line-said, .bd-map-about, .bd-map-text > .ell, .bd-rail-name, .bd-dock-turn > .bd-turn-say, .bd-team-card-ask, .bd-sb-words) { text-wrap: wrap; }
 .bd code { font-size: var(--fs-sm); }
 
 .muted { color: var(--muted); }
@@ -49,7 +51,7 @@
 .bd-org { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-25); min-width: 0; font-size: var(--fs-sm); }
 .bd-av { width: var(--nav-avatar); height: var(--nav-avatar); flex: none; border-radius: var(--r-tile); background: var(--ink-fill); color: var(--on-ink); display: inline-flex; align-items: center; justify-content: center; font-weight: var(--fw-semibold); }
 .bd-me { margin-top: auto; padding: var(--sp-2) var(--sp-15) var(--sp-05); border-top: 1px solid var(--hair); font-size: var(--fs-sm); min-width: 0; }
-.bd-me small { display: block; color: var(--muted); }
+.bd-me small { display: block; font-size: var(--fs-meta); color: var(--muted); }
 .bd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); padding: var(--sp-3); box-sizing: border-box; }
 .bd-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: 0 var(--sp-1); }
 /* Start (plan §2): one centred column, one question, one box with its send row at the bottom, the starters as pictures, then the
@@ -82,7 +84,7 @@
 .bd-start-sub { font-size: var(--fs-lead); text-wrap: balance; }
 /* The box and its send row read as one field, raised off the ground: the row sits inside the field's frame, under the text. The
    shadow draws the edge; a line inside its edge shows focus, and contrast themes give it a border. Concentric: Make it has --r-in and sits 10px in. */
-.bd-start-box { display: flex; flex-direction: column; --bd-box-sh: var(--pop-shadow); padding: calc(var(--sp-05) + 1px) calc(var(--sp-15) + 1px) 1px; border: 0; border-radius: calc(var(--r-panel) + var(--r-xs)); background: var(--field); box-shadow: var(--bd-box-sh); }
+.bd-start-box { display: flex; flex-direction: column; --bd-box-sh: var(--pop-shadow); padding: calc(var(--sp-05) + 1px) calc(var(--sp-15) + 1px) 1px; border: 0; border-radius: calc(var(--r-panel) + var(--r-xs)); background: var(--field); box-shadow: var(--field-ring), var(--bd-box-sh); }
 :root[data-material="liquid"] .bd-start-box { --bd-box-sh: var(--card-shadow); }
 .bd-start-box:focus-within { box-shadow: inset 0 0 0 1px var(--focus-ring), var(--bd-box-sh); }
 .bd-start-box textarea { border: 0; background: none; resize: none; field-sizing: content; min-height: calc(var(--sp-12) + var(--sp-6)); max-height: 40vh; font-size: var(--fs-lead); }
@@ -118,15 +120,15 @@
 .bd-apps-h { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .bd-apps-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--sp-8); }
 .bd-apps-head .bd-apps-h { flex: 1 0 auto; display: flex; align-items: center; gap: var(--sp-2); }
-.bd-apps-count { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--wash); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); line-height: 1.2; }
-.bd-apps-search { display: flex; align-items: center; gap: var(--sp-15); width: 220px; max-width: 50%; padding: 0 var(--sp-1) 0 var(--sp-3); border: 1px solid transparent; box-shadow: var(--field-ring); border-radius: var(--r-pill); background: var(--field); color: var(--muted); }
+.bd-apps-count { padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--wash); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; }
+.bd-apps-search { box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-15); width: 220px; max-width: 50%; padding: 0 var(--sp-1) 0 var(--sp-3); border: 1px solid transparent; box-shadow: var(--field-ring); border-radius: var(--r-pill); background: var(--field); color: var(--muted); }
 @media (max-width: 720px) { .bd-apps-search { width: 100%; max-width: none; } }
 .bd-apps-search:hover { border-color: var(--muted); }
 .bd-apps-search:focus-within { border-color: var(--focus-ring); box-shadow: none; color: var(--ink); }
 .bd-apps-search-in { flex: 1; min-width: 0; height: var(--sp-8); border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
 .bd-apps-search-in::-webkit-search-cancel-button { display: none; }
 .bd-apps-search-key { margin-right: var(--sp-1); }
-.bd-apps-empty { font-size: var(--fs-body); overflow-wrap: anywhere; }
+.bd-apps-empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-1); font-size: var(--fs-body); overflow-wrap: anywhere; }
 /* Make “…” carries the whole search, so it wraps in place of running off a narrow pane. */
 .bd-apps-empty > .btn { max-width: 100%; padding-block: var(--sp-05); white-space: normal; text-align: start; }
 .bd-apps-part { grid-column: 1 / -1; }
@@ -201,15 +203,15 @@
 .bd-idea-why { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; padding: var(--sp-15) var(--sp-3) 0; color: var(--muted); font-size: var(--fs-meta); }
 .bd-idea-why > svg { flex: none; margin-top: var(--sp-05); color: var(--accent); }
 /* App notes (Labs): one quiet line above the box naming what Builder keeps in mind, and a note offered from the last ask. */
-.bd-notes-line { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; margin: var(--sp-15) var(--sp-3) 0; padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); text-align: left; cursor: pointer; }
+.bd-notes-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; margin: var(--sp-15) var(--sp-15) 0; padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); text-align: left; cursor: pointer; }
 .bd-notes-line:hover { background: var(--hover); color: var(--ink); }
 .bd-notes-line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
-.bd-notes-line > svg { flex: none; }
+.bd-notes-line > svg { flex: none; margin-inline: 1px; }
 .bd-notes-line.has-notes > svg { color: var(--accent); }
 .bd-notes-offer { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin: var(--sp-15) var(--sp-3) 0; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
 .bd-notes-offer > p { margin: 0; }
 /* The box grows with what is typed (field-sizing), up to a third of the window; then it scrolls. */
-.bd-thread-composer { flex: none; display: flex; flex-direction: column; margin: var(--sp-2) var(--sp-3) var(--sp-3); border: 0; padding: 1px; border-radius: var(--r-panel); background: var(--field); box-shadow: var(--card-lift); }
+.bd-thread-composer { flex: none; display: flex; flex-direction: column; margin: var(--sp-2) var(--sp-3) var(--sp-3); border: 0; padding: 1px; border-radius: var(--r-panel); background: var(--field); box-shadow: var(--field-ring), var(--card-lift); }
 .bd-thread-composer:focus-within { box-shadow: inset 0 0 0 1px var(--focus-ring), var(--card-lift); }
 .bd-thread-composer > :first-child { min-width: 0; }
 .bd-thread-composer textarea { field-sizing: content; min-height: var(--sp-10); max-height: 33vh; border: 0; background: none; resize: none; }
@@ -365,7 +367,7 @@ p.bd-ask-none { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--f
 .bd-build-plan ul { display: flex; flex-direction: column; gap: var(--sp-15); padding-left: var(--sp-4); list-style: disc; line-height: var(--lh); }
 .bd-build-quiet { width: 100%; max-width: 360px; font-size: var(--fs-sm); }
 .bd-failed { gap: var(--sp-2); }
-.bd-failed .bd-turn-foot { margin-top: var(--sp-2); }
+.bd-failed .bd-turn-foot { gap: var(--sp-2); margin-top: var(--sp-2); }
 .bd-build-ghost { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: var(--sp-2); opacity: 0.6; }
 .bd-build-rows { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-2); }
 .bd-steps { display: flex; flex-direction: column; gap: var(--sp-15); }
@@ -385,19 +387,19 @@ p.bd-ask-none { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--f
 .bd-earlier-head > * { flex: none; }
 ol.bd-earlier-list { display: flex; flex-direction: column; padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
 .bd-earlier-list .bd-turn { margin: var(--sp-2) 0 var(--sp-4); }
-.bd-earlier-n { flex: none; min-width: 20px; color: var(--muted); }
+.bd-earlier-n { flex: none; min-width: 20px; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* About this app, and the Publish panel, which share the marked rows. */
-.bd-about { display: flex; flex-direction: column; gap: var(--sp-5); font-size: var(--fs-sm); line-height: 1.5; }
+.bd-about { display: flex; flex-direction: column; gap: var(--sp-5); font-size: var(--fs-sm); line-height: var(--lh); }
 .bd-about p, .bd-about dl { margin: 0; }
 .bd-about-say { font-size: var(--fs-body); }
 .bd-about-part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); }
 .bd-about-part > :is(ul, dl, .bd-about-act) { width: 100%; }
-.bd-about-part h3 { margin: 0; font-size: var(--fs-sm); font-weight: 600; }
+.bd-about-part h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padding-left: var(--sp-4); list-style: disc; }
 .bd-about-kept { display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--r-panel); }
 .bd-about-kept > div { padding: var(--sp-2) var(--sp-3); }
 .bd-about-kept > div + div { border-top: 1px solid var(--hair); }
-.bd-about-kept dt { font-weight: 600; }
+.bd-about-kept dt { font-weight: var(--fw-semibold); }
 .bd-about-kept dd { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-3); margin: 0; color: var(--muted); }
 .bd-about-kept .btn { flex: none; margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-15)) calc(-1 * var(--sp-05)) 0; }
 .bd-about-rows { display: flex; flex-direction: column; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
@@ -407,17 +409,17 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-about-act { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
 .bd-about-act + .bd-about-act { padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 .bd-about-act b, .bd-about-act span { display: block; }
-.bd-about-act b { font-weight: 600; }
+.bd-about-act b { font-weight: var(--fw-semibold); }
 .bd-about-act .btn { flex: none; }
 /* These two hold sentences and choices to read, so the app behind them does not show through as it may behind a menu. */
 .mini-menu:has(.bd-pub, .bd-look) { background: var(--c-pop-c, var(--sheet)); }
-.bd-pub { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); font-size: var(--fs-sm); line-height: 1.5; }
+.bd-pub { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); }
 .bd-pub p { margin: 0; }
 .bd-pub-head { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
 .bd-pub { position: relative; }
 .bd-pub-name { position: absolute; top: var(--sp-3); right: var(--sp-2); }
 .bd-pub:has(> .bd-pub-name) > .bd-pub-head { padding-right: 68px; /* style-ok: room for the button placed over this corner */ }
-.bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: var(--lh-tight); }
 /* The panel is outside .bd, where --r-in has no value. */
 .bd-pub .ed-issues { border-radius: var(--r-sm); }
 .bd-pub .ed-issues ul { display: grid; gap: var(--sp-1); margin: 0; padding-left: var(--sp-4); overflow-wrap: anywhere; }
@@ -425,8 +427,8 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-pub-older { align-self: flex-start; }
 .bd-pub-rows { display: grid; gap: var(--sp-2); max-height: 260px; margin: 0 -1px; padding: 1px; overflow-y: auto; list-style: none; }
 .bd-pub-rows li { display: flex; align-items: center; gap: var(--sp-2); }
-.bd-pub-rows li > .grow { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
-.bd-pub-rows b { font-weight: 600; }
+.bd-pub-rows li > .grow { display: flex; flex-direction: column; min-width: 0; line-height: var(--lh); }
+.bd-pub-rows b { font-weight: var(--fw-semibold); }
 .mini-banner-body ul.bd-loss { margin: 0 0 var(--sp-1); padding: 0; list-style: none; overflow-wrap: anywhere; }
 .bd-pub-act { display: flex; gap: var(--sp-2); }
 .bd-pub-act .btn:first-child { flex: 1; }
@@ -472,9 +474,14 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .bd-narrow .bd-work-stage { order: -1; flex: 1; padding: var(--sp-2); }
 .bd-narrow .bd-work > .bd-thread { flex: none; }
 .bd-narrow[data-side="chat"] .bd-work > .bd-thread { flex: 1; }
-.bd-narrow[data-side="chat"] .bd-work-stage, .bd-narrow[data-side="app"] :is(.bd-thread-log, .bd-newest) { display: none; }
+.bd-narrow[data-side="chat"] .bd-work-stage, .bd-narrow[data-side="app"] :is(.bd-thread-log, .bd-newest, .bd-versions) { display: none; }
 .bd-narrow .bd-thread-composer { margin: var(--sp-2); }
 .bd-narrow .bd-work-version, .bd-narrow .bd-work-apps-word, .bd-narrow .bd-work-share-word { display: none; }
+/* The words keep their size and give up their side room, so more of the app's name shows. */
+.bd-narrow .bd-work-head { gap: var(--sp-05); padding-right: var(--sp-2); }
+.bd-narrow .bd-work-head > .btn.ghost.sm { padding-inline: var(--sp-1); }
+/* At a phone's width Redo is there once there is something to redo; until then its place is the name's. */
+@media (max-width: 480px) { .bd-narrow .bd-work-head > .btn[aria-label="Redo"]:disabled { display: none; } }
 /* The window is about a phone's width already, so there is no other size to try. */
 .bd-narrow .bd-stage-device { display: none; }
 /* The words say it; without the pictures the bar keeps to one row. */
@@ -517,7 +524,9 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .panel > .cap-t, .ph .cap-t { padding: var(--sp-1) var(--sp-25) 0; }
 .ph { display: flex; align-items: center; gap: var(--sp-2); }
 .ph > .mini-seg { margin-right: var(--sp-05); }
-.cap-t { font-size: var(--fs-sm); line-height: 16px; letter-spacing: var(--track-body); font-weight: var(--fw-semibold); color: var(--muted); }
+.cap-t { font-size: var(--fs-sm); line-height: var(--lh-tight); letter-spacing: var(--track-body); font-weight: var(--fw-semibold); color: var(--muted); }
+/* The title of a panel or a whole tool reads as a title. The same class inside one is a small label over a part. */
+:is(.panel, .ship, .flk-edit > .row-gap) > .cap-t, :is(.ph, .pb-h) > .cap-t { font-size: var(--fs-title); letter-spacing: var(--track-title); color: var(--ink); }
 
 /* ---- blueprint picker */
 .bp-list { display: grid; gap: var(--sp-05); }
@@ -525,7 +534,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .bp:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bp[aria-checked="true"] { background: var(--c-row-sel-c, var(--sel)); box-shadow: inset 0 0 0 1px var(--hair2); }
 .bp-tile { width: 28px; height: 28px; flex: none; border-radius: var(--c-tile-r, var(--r-tile)); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); display: inline-flex; align-items: center; justify-content: center; color: var(--ink2); margin-left: var(--sp-05); }
-.bp-text { display: grid; min-width: 0; line-height: 1.3; }
+.bp-text { display: grid; min-width: 0; line-height: var(--lh-tight); }
 .bp-text b { font-weight: var(--fw-semibold); }
 .bp-text .muted { font-size: var(--fs-sm); }
 /* A blueprint's one-line pitch is what the person chooses by, so it gets two lines before it shortens. */
@@ -547,7 +556,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .srow, .cap-h { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-25); min-height: 38px; border-radius: var(--c-row-r, var(--r-in)); }
 .srow:hover, .cap-h:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ico { width: 24px; height: 24px; border-radius: var(--c-tile-r, var(--r-tile)); background: var(--fill2); display: inline-flex; align-items: center; justify-content: center; color: var(--ink2); flex: none; }
-.txt { display: grid; min-width: 0; flex: 1; line-height: 1.35; }
+.txt { display: grid; min-width: 0; flex: 1; line-height: var(--lh); }
 .txt .muted { font-size: var(--fs-sm); }
 /* Capability rows are `.bd-cap`: the kit's `.cap` is its uppercase caption style and must not reach them. */
 .bd-cap + .bd-cap { border-top: 1px solid var(--hair); }
@@ -578,6 +587,8 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 /* ---- preview */
 .preview { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .pv-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: 0 var(--sp-05); min-height: 30px; }
+.pv-name { flex: 1 1 3em; min-width: 0; }
+.pv-name + .grow { display: none; }
 .stage { border-radius: var(--r-in); background: var(--field); border: 1px solid var(--hair); overflow: hidden; }
 .stage[hidden] { display: none; }
 .frame { display: block; width: 100%; height: 380px; border: 0; background: var(--ground); }
@@ -614,7 +625,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .tile-act { margin-left: var(--sp-15); color: var(--ink); }
 .tile progress { width: 100%; height: 6px; }
 .metric { display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; font-variant-numeric: tabular-nums; }
-.mv { font-size: calc(24px * var(--text-scale)); font-weight: var(--fw-semibold); letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.mv { font-size: calc(24px * var(--text-scale)); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: 1.15; font-variant-numeric: tabular-nums; }
 .mu { color: var(--muted); }
 .wl { display: grid; gap: var(--sp-1); }
 .wl li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); min-width: 0; }
@@ -627,7 +638,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .palette { background: var(--pop); border: 0; border-radius: var(--r-in); box-shadow: var(--pop-shadow); padding: calc(var(--pad-in) + 1px); display: grid; gap: var(--sp-05); max-width: 420px; }
 .pal-in { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); color: var(--muted); border-bottom: 1px solid var(--hair); }
 .topband { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 30px; padding: 0 var(--pad); border-radius: var(--r-in); background: var(--side); border: 1px solid var(--hair); }
-.alert { display: inline-flex; align-items: center; gap: var(--sp-15); height: 22px; padding: 0 var(--pad); border-radius: var(--r-tile); font-size: var(--fs-sm); background: var(--warn-wash); color: var(--warn-ink); }
+.alert { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 22px; padding: 0 var(--pad); border-radius: var(--r-tile); font-size: var(--fs-sm); background: var(--warn-wash); color: var(--warn-ink); }
 .alert.danger { background: var(--danger-wash); color: var(--danger-ink); }
 .alert.ok { background: var(--ok-wash); color: var(--ok-ink); }
 .skill { background: var(--c-card-c, var(--raised)); border: 0; box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-in)); padding: calc(var(--sp-25) + 1px) calc(var(--sp-3) + 1px); display: grid; gap: var(--sp-2); }
@@ -702,7 +713,7 @@ ul.rd-items { display: grid; gap: var(--sp-05); padding-top: var(--sp-05); }
 .db-sheet { display: grid; gap: var(--sp-2); padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-in)); background: var(--wash); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
 .db-sheet:focus { outline: none; }
 .db-sheet:focus-visible { box-shadow: 0 0 0 3px var(--focus-ring); }
-.db-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.db-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .db-diff { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); table-layout: fixed; }
 .db-diff th, .db-diff td { text-align: left; vertical-align: top; padding: var(--sp-1) var(--sp-15); border-top: 1px solid var(--hair); overflow-wrap: anywhere; }
 .db-diff thead th { border-top: 0; color: var(--muted); font-weight: var(--fw-medium); }
@@ -714,11 +725,11 @@ ul.rd-items { display: grid; gap: var(--sp-05); padding-top: var(--sp-05); }
 /* Set up by talking (Labs, `labsSetupTalk`): the conversation on the left, the card it fills on the right. */
 .st-talk { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-25); background: var(--ground); border-radius: var(--c-card-r, var(--r-panel)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--pad); }
 .st-talk :is(p, dl, dd, h4) { margin: 0; }
-.st-talk .ph .cap-t { padding: 0 0 0 var(--sp-05); }
+:is(.st-talk, .sa-say, .rp, .fo) > .ph > .cap-t, .st-talk .ph .cap-t { padding: 0 0 0 var(--sp-05); }
 .st-chat, .st-card { display: grid; gap: var(--sp-2); align-content: start; min-width: 0; }
 .st-card { padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-in)); background: var(--wash); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair)); }
 ol.st-log { display: grid; gap: var(--sp-15); max-height: 360px; overflow-y: auto; padding: var(--sp-05); align-content: start; }
-.st-l { font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.st-l { font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 .st-l.you { justify-self: end; max-width: 80%; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-in); background: var(--fill2); }
 .st-offers { display: flex; flex-wrap: wrap; gap: var(--sp-1); border: 0; margin: 0; padding: 0; min-width: 0; }
 .st-form { display: flex; gap: var(--sp-2); align-items: center; }
@@ -739,7 +750,7 @@ ol.st-log { display: grid; gap: var(--sp-15); max-height: 360px; overflow-y: aut
    A phrase and the parts it made light together. Parts arrive one after another; with Reduce Motion --t-stagger is 0, so at once. */
 .sa { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--sp-25); background: var(--ground); border-radius: var(--c-card-r, var(--r-panel)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--pad); }
 .sa-say, .sa-app, .sa-heard { display: grid; gap: var(--sp-2); align-content: start; min-width: 0; }
-.sa-in { height: auto; padding: var(--sp-1) var(--sp-15); resize: vertical; line-height: 1.45; }
+.sa-in { height: auto; padding: var(--sp-1) var(--sp-15); resize: vertical; line-height: var(--lh); }
 .sa-sentence { font-size: var(--fs-body); line-height: 1.9; overflow-wrap: anywhere; }
 .sa-w { display: inline; font: inherit; color: inherit; background: var(--sel); border: 0; border-radius: var(--r-sm); padding: 1px var(--sp-05); cursor: default; box-shadow: inset 0 -1px 0 var(--accent); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .sa-w.miss { background: var(--warn-wash); box-shadow: inset 0 -1px 0 var(--warn-ink); text-decoration: line-through; text-decoration-color: var(--warn-ink); }
@@ -867,7 +878,7 @@ ul.fo-gaps { margin: 0; padding-left: var(--sp-25); color: var(--muted); }
 .fo-note-h:active { cursor: grabbing; }
 .fo-say { display: grid; gap: var(--sp-1); }
 .fo-bubble { margin: 0; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-panel); background: var(--wash); color: var(--ink); }
-.fo-ask { margin: 0; font-weight: 600; }
+.fo-ask { margin: 0; font-weight: var(--fw-semibold); }
 .fo-answers { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .fo-chip { padding: var(--sp-05) var(--sp-15); border: 1px solid var(--hair2); border-radius: var(--r-pill); background: var(--ground); color: var(--link); font: inherit; cursor: pointer; text-align: left; transition: background-color var(--t-quick) var(--e-quick); }
 .fo-chip:hover:not(:disabled) { background: var(--hover); }
@@ -900,7 +911,7 @@ ul.fo-gaps { margin: 0; padding-left: var(--sp-25); color: var(--muted); }
 .bd-touch-tile {
   display: flex; align-items: center; gap: var(--sp-1); min-width: 0;
   padding: var(--sp-15) var(--sp-2); border-radius: var(--c-tile-r, var(--r-md));
-  background: var(--fill); color: var(--faint); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm);
+  background: var(--fill); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm);
 }
 .bd-touch-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
 .bd-touch-tile[data-state="lit"] { background: var(--bd-touch-lit-fill); color: var(--ink); box-shadow: inset 0 0 0 1px var(--bd-touch-lit-line); }
@@ -972,7 +983,10 @@ p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 /* App pictures (Labs): each app's own first screen above its name. The Open button stretches over the whole card, so the
    picture opens the app too; More stays above it. The picture is drawn at four times its size and scaled down. */
 .bd-apps-grid.has-pics { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
-.bd-app.has-pic { position: relative; flex-wrap: wrap; align-items: center; }
+.bd-app.has-pic { position: relative; flex-wrap: wrap; align-items: center; align-content: flex-start; }
+/* An app with nothing to picture yet keeps the picture's place, so names stand on one line across a row. */
+.has-pics > .bd-app:not(.has-pic) { flex-wrap: wrap; align-content: flex-start; }
+.has-pics > .bd-app:not(.has-pic)::before { content: ""; flex: 1 0 100%; height: 123px; border-radius: var(--r-in); background: var(--wash); } /* style-ok: the picture's height and its top edge */
 .bd-app.has-pic .bd-app-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-panel); }
 .bd-app.has-pic .bd-app-open:focus-visible { outline: none; }
 .bd-app.has-pic:has(.bd-app-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: var(--sp-05); }
@@ -991,7 +1005,7 @@ p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 
 /* Versions in pictures (Labs): a row of small pictures of each version, above the chat. */
 .bd-versions { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-3) var(--sp-1); border-bottom: 1px solid var(--hair); }
-.bd-versions > ol { display: flex; gap: var(--sp-1); margin: 0; padding: var(--sp-05); list-style: none; overflow-x: auto; scrollbar-width: thin; }
+.bd-versions > ol { display: flex; gap: var(--sp-1); margin: 0 calc(-1 * var(--sp-05)); padding: var(--sp-05); list-style: none; overflow-x: auto; scrollbar-width: thin; }
 .bd-versions li { flex: 0 0 auto; }
 .bd-versions button { position: relative; display: block; width: 64px; height: 44px; padding: 0; overflow: hidden; border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--field); cursor: pointer; transition: opacity 120ms ease; } /* style-ok: a fixed picture size keeps the row even */
 .bd-versions button:hover { border-color: var(--muted); }
@@ -1020,15 +1034,17 @@ p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 /* Every size at once (Labs): phone, tablet and wide side by side at one scale; the live app waits hidden behind them. */
 .bd-stage-view[hidden] { display: none; }
 .bd-sizes { flex: 1; min-height: 360px; display: flex; flex-direction: column; gap: var(--sp-2); }
-.bd-sizes-row { flex: 1; min-height: 0; display: flex; align-items: flex-start; justify-content: center; gap: var(--sp-3); overflow: hidden; }
+/* The three copies fill the room there is and never ask for more, so the box under them keeps its width. */
+.bd-sizes-row { flex: 1; box-sizing: border-box; width: 0; min-width: 100%; min-height: 0; display: flex; align-items: flex-start; justify-content: center; gap: var(--sp-3); overflow: hidden; }
 .bd-size { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; }
 .bd-size-frame { overflow: hidden; border: 1px solid var(--hair); border-radius: var(--r-in); background: var(--ground); }
 .bd-size-frame > iframe { display: block; border: 0; transform-origin: 0 0; background: var(--ground); }
 .bd-size figcaption { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
-.bd-size-name { align-self: flex-start; display: inline-flex; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1); margin-left: calc(var(--sp-1) * -1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
+.bd-size-name { align-self: flex-start; display: inline-flex; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1); margin-left: calc(var(--sp-1) * -1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .bd-size-name:hover { background: var(--hover); }
 .bd-size-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.bd-size-fit { display: inline-flex; align-items: flex-start; gap: var(--sp-05); line-height: 1.35; }
+.bd-size-fit { display: inline-flex; align-items: flex-start; gap: var(--sp-05); line-height: var(--lh); }
+.bd-size-fit > .muted { display: inherit; align-items: inherit; gap: inherit; }
 .bd-size-fit.bad { color: var(--warn-ink); }
 .bd-size-fit .icon, .bd-size-fit svg { flex: 0 0 auto; margin-top: var(--sp-05); }
 .bd-sizes-sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--sp-1) var(--sp-2); margin: 0; }

@@ -2,12 +2,14 @@
 // the schedules a blueprint or the bot suggests, and when its recovery banner shows. Pure, so it is tested without a DOM.
 import { BOT_LIMITS, clampBotBound, clampBotIdentity, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
 import type { BotAvatarState } from "@mini/kit";
+import { botIconFor } from "@mini/types";
 import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, Run, Thinking } from "../core/types";
 import type { BotRuntimeState } from "../core/bot-engine";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import { handedGoing } from "./bots/startedWork";
 import { childRequest, shownRunStatus } from "./childRequests";
 import { botStateLine, type BotStandingWhy } from "../core/bot-standing-words";
+import { isWaiting } from "../core/bot-updates";
 import type { UiState } from "./uiState";
 
 export { botStateLine, failedRunsWait, failuresInARow, type BotStandingWhy } from "../core/bot-standing-words";
@@ -143,6 +145,7 @@ export type BotActivityView = Pick<UiState, "sessions" | "runs"> & {
   deadLetters?: readonly Pick<DeadLetterEntry, "conversationId" | "status">[];
   botPictures?: UiState["botPictures"];
   botStarted?: UiState["botStarted"];
+  botLooks?: UiState["botLooks"];
 };
 
 /** What a bot's state is read from: its row in the chat list, or its own record. */
@@ -212,6 +215,8 @@ export function botStanding(s: BotActivityView, conv: BotActivitySource, now = D
   // Its own turn is over, but work it handed to another bot is still going: it is working, somewhere else.
   const elsewhere = handedGoing(s, conv.id, now);
   if (elsewhere) return { state: "working", why: "elsewhere", count: elsewhere };
+  if (s.botLooks?.looking.includes(conv.id)) return { state: "working", why: "looking" };
+  if (s.botLooks?.byId[conv.id]?.updates.some((u) => isWaiting(u, now))) return { state: "needs-you", why: "brought" };
   const triggersOff = conv.botTriggersOff || (!!conv.botTriggers?.length && conv.botTriggers.every((t) => !t.enabled));
   if (triggersOff) return { state: "paused", why: "triggers-off" };
   // A chat started fresh holds no run of its own, yet the bot has run: only one that never had a chat is new.
@@ -228,8 +233,8 @@ export type BotTone = "" | "ok" | "warn" | "danger";
 
 /** Trouble is danger, ready is ok, what has no problem of its own is neutral, and anything that waits, works, or was paused is warn. */
 export const STANDING_TONES: Record<BotStandingWhy, BotTone> = {
-  answer: "warn", approval: "warn", budget: "warn", held: "warn", "needs-you": "warn",
-  thinking: "warn", step: "warn", working: "warn", elsewhere: "warn",
+  answer: "warn", approval: "warn", budget: "warn", held: "warn", "needs-you": "warn", brought: "warn",
+  thinking: "warn", step: "warn", working: "warn", looking: "warn", elsewhere: "warn",
   circuit: "danger", retry: "danger", failed: "danger",
   archived: "", "triggers-off": "warn", ready: "ok", new: "",
 };
@@ -308,21 +313,28 @@ export function runStartedBy(run: { origin?: Run["origin"]; triggerSource?: stri
   return (Object.hasOwn(STARTER_WORDS, head) ? STARTER_WORDS[head] : undefined) ?? `Started by ${source}`;
 }
 
-/** What a bot's avatar is drawn from. `src` is the bot's own picture, drawn in place of the artwork. */
-export interface BotAvatarLook { seed: string; hue?: number; glyph?: string; src?: string; state: BotAvatarState }
+/** The icon a bot wears: the one chosen for it, else the one that goes with its job; undefined when nothing says a job. */
+export const iconOfBot = (bot: Partial<Pick<ConversationSummary, "botIdentity" | "title" | "botRole">>): string | undefined =>
+  bot.botIdentity?.look?.icon ?? botIconFor({ seed: bot.botIdentity?.look?.seed, title: bot.title, role: bot.botRole, tagline: bot.botIdentity?.tagline });
+
+/** What a bot's avatar is drawn from. `src` is the bot's own picture, drawn in place of the artwork; `drawn` says it is an icon drawn for it. */
+export interface BotAvatarLook { seed: string; hue?: number; glyph?: string; icon?: string; src?: string; drawn?: boolean; state: BotAvatarState }
 
 /**
- * A bot as its avatar draws it: its own seed, hue and glyph (the bot's id when it was given none), its picture when its
+ * A bot as its avatar draws it: its own seed, hue and glyph (the bot's id when it was given none), its icon (the one chosen for it, else
+ * the one that goes with its job), its picture when its
  * record says it has one and this view has read it, and its state now.
  */
-export function botAvatarOf(s: BotActivityView, conv: BotActivitySource & Pick<ConversationSummary, "botIdentity">): BotAvatarLook {
+export function botAvatarOf(s: BotActivityView, conv: BotActivitySource & Pick<ConversationSummary, "botIdentity"> & Partial<Pick<ConversationSummary, "title" | "botRole">>): BotAvatarLook {
   const look = conv.botIdentity?.look;
+  const icon = iconOfBot(conv);
   const src = s.botPictures?.[conv.id]?.src;
   return {
     seed: look?.seed || conv.id,
     ...(look?.hue !== undefined ? { hue: look.hue } : {}),
     ...(look?.glyph ? { glyph: look.glyph } : {}),
-    ...(look?.picture && src ? { src } : {}),
+    ...(icon ? { icon } : {}),
+    ...(look?.picture && src ? { src, ...(look.drawn ? { drawn: true } : {}) } : {}),
     state: botActivity(s, conv),
   };
 }
@@ -413,7 +425,7 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     instructions: "Each morning, read what changed since the last briefing in my tasks, notes and the Team Board. Write a short briefing: what is due today, what changed, what needs me. Lead with anything urgent. If nothing changed, say so in one line.",
     checkIn: { when: "Weekdays at 08:30", prompt: "Write this morning's briefing." },
     identity: {
-      tagline: "Your day in one short briefing",
+      tagline: "Tells you what is due today and what changed",
       greeting: "I read your tasks, notes and the Team Board and tell you what is due today, what changed and what needs you. I only read; I never change anything.",
       starters: ["Write this morning's briefing", "What is due today?", "What changed since the last briefing?"],
     },
@@ -425,7 +437,7 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     instructions: "Review Team Board cards that have no owner or no priority. For each, suggest an owner and a priority with a one-line reason. Ask before changing any card. Group the suggestions by urgency.",
     checkIn: { when: "Every 2 hours", prompt: "Triage new unassigned Team Board cards." },
     identity: {
-      tagline: "Suggests an owner and a priority for each new card",
+      tagline: "Suggests who should take each new Team Board card, and how urgent it is",
       greeting: "I look at Team Board cards that have no owner or no priority and suggest both, with a one-line reason. I ask before I change any card.",
       starters: ["Triage the unassigned cards", "Which cards have no priority?", "What is most urgent on the board?"],
     },
@@ -449,7 +461,7 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     instructions: "Track the topics I give you. For each, find what is new, read the sources and write a structured brief: summary, key points, sources with links, open questions. Keep briefs in my notes and say what changed since the last one.",
     checkIn: { when: "Daily at 17:00", prompt: "Write today's digest for my topics." },
     identity: {
-      tagline: "Follows your topics and writes short briefs",
+      tagline: "Looks up what is new on the topics you choose",
       greeting: "Give me a topic and I find what is new, read the sources and write a brief: a summary, the key points, links and open questions. I keep the briefs in your notes.",
       starters: ["Write today's digest", "Follow a new topic", "What is new on my topics?"],
     },
