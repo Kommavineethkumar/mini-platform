@@ -231,8 +231,8 @@ describe("a text that changed meanwhile", () => {
     await update();
     expect(mocks.store.get("n_1")?.text).toBe(`${NOTE}\nTheo's line`);
     expect(titles()).toEqual(["Open studio"]);
-    await press("Show the newer version"); await wait();
-    expect(box().value).toContain("Theo's line");
+    // The open note follows what was saved elsewhere, and the sheet asks to begin anew.
+    await vi.waitFor(() => { expect(box().value).toContain("Theo's line"); expect(document.body.textContent).toContain("This note changed while you were arranging it"); });
   });
   it("changed while the new notes were being made: they go again", async () => {
     await start(); await open(); await press("Make its own note");
