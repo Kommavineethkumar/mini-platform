@@ -9,7 +9,7 @@ import { captureLayout, type SavedLayout } from "../state/savedLayouts";
 import { sameContext } from "../state/contextSwitch";
 import { activeContext, activeWorkspaceId, appById, layout, maxPanes, toast } from "../state/store";
 import {
-  adoptKitUpdate, adoptionOf, applyKit, checkKitUpdate, fetchKit, kitAdoptions, kitVersionText, listKits, nextKitVersion, previewKit, publishableLayouts, publishKit, skipKitUpdate,
+  adoptKitUpdate, adoptionOf, applyKit, checkKitUpdate, fetchKit, kitAdoptions, kitVersionText, listKits, nextKitVersion, previewKit, publishableLayouts, publishKit, skipKitUpdate, viewName,
   type KitSummary, type KitUpdate, type KitVersion,
 } from "../state/kitActions";
 import { kitBrowseOpen, kitPublishOpen, kitSlug, kitTeamInfo, kitUpdateFor } from "../state/kitUi";
@@ -112,7 +112,7 @@ export function KitPublishDialog() {
                 </li>
               ))}
             </ul>
-            <div>Arrangement: {describeKitLayout(kit.layout)}</div>
+            <div>Arrangement: {describeKitLayout(kit.layout, viewName)}</div>
             {kit.instructions && <div>Team instructions: {kit.instructions.length} characters</div>}
           </Section>
           <div role="note" style={{ fontSize: "var(--fs-sm)" }}>
@@ -220,7 +220,7 @@ export function KitBrowseDialog() {
           })}
         </ul>
         {plan.incompatibleHost && <div role="note">This kit needs Mini {kit.body.host?.minVersion} or newer; update Mini first.</div>}
-        <div>Arrangement: {describeKitLayout(kit.body.layout)}</div>
+        <div>Arrangement: {describeKitLayout(kit.body.layout, viewName)}</div>
       </Section>
       {links.length > 0 && (
         <Section title="Entry links">

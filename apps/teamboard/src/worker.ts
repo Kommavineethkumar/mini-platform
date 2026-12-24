@@ -6,8 +6,8 @@ import type { Actor, WorkerCtx } from "@mini/sdk/worker";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf } from "./tellRoutines";
-import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
-import type { BoardData, Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
+import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, resolveMilestone, riskOf, serverAssignee, slimTask, visibleFields } from "./core";
+import type { BoardData, Comment, Ctx, FieldDef, Person, Risk, SlimTask, Task } from "./core";
 import { WORK_ROOM } from "./linkedWork";
 import { APP_ID, NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
@@ -33,38 +33,38 @@ import { PERSONAL_ME, drivePersonalWork, isUntouchedStarter, noSwap, personalApi
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
 export const PERSONAL_ACTION_TIMEOUT_MS = 600_000;
 import { ORIGINS, sentBy } from "./origins";
-import { type OneTask, oneTask } from "./oneTask";
+import { commentsOf, type OneTask, oneTask } from "./oneTask";
 import type { KvStore, PersonalRun, RunPersonal, StopPersonal } from "./personal";
 import { type ExportOut, type FileIn, type ImportOut, type PreviewOut, exportOut, previewImport, runImport, undoImport } from "./bringActions";
 import { dayStamp, fileTitle } from "@mini/bring/text";
 
 export type Actions = {
   "teamboard.tasks.list.v1": {
-    input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown> };
+    input: { assignee?: string; column?: string; label?: string; query?: string; limit?: number; fields?: Record<string, unknown>; project?: string };
     output: { board: { workspace: string | null; project: string | null; projectId?: string; columns: { id: string; name: string }[]; doneColumn?: string; readOnly?: true; finishOnBoard?: true }; tasks: SlimTask[] };
   };
-  "teamboard.task.get.v1": { input: { id: string }; output: OneTask };
+  "teamboard.task.get.v1": { input: { id: string; comments?: boolean; project?: string }; output: OneTask };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
   "teamboard.work.tasks.v1": { input: { from?: string; back: Record<string, unknown>; tasks?: string[] }; output: WorkTasks };
   "teamboard.work.linked.v1": { input: { from: string; board?: string }; output: LinkedWork };
   "teamboard.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
-    input: Record<string, never>;
-    output: { columns: { id: string; name: string }[]; fields: FieldInfo[]; cardFields: string[]; template: string | null };
+    input: { project?: string } | undefined;
+    output: { columns: { id: string; name: string }[]; fields: FieldInfo[]; cardFields: string[]; template: string | null; /** The open ones. Left out when they could not be read. */ milestones?: { id: string; name: string; due: string | null }[] };
   };
   "teamboard.task.create.v1": {
-    input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown>; project?: string; work?: { from: string; title: string; back: Record<string, unknown> } };
+    input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown>; milestone?: string; risk?: Risk; project?: string; work?: { from: string; title: string; back: Record<string, unknown> } };
     output: { task: SlimTask; /** Only with `work`: whether the task keeps its link to the item. */ linked?: boolean; /** On a personal board: how to take the task away again (CONTRACT "Undo from the bar"). */ undo?: { action: string; input: { id: string; expectedUpdatedAt: number }; title: string } };
   };
   "teamboard.projects.list.v1": { input: Record<string, never>; output: { projects: { id: string; name: string }[] } };
   "teamboard.project.people.v1": { input: { project?: string }; output: { people: { id: string; name: string; email?: string }[] } };
   "teamboard.task.update.v1": {
-    input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown>; project?: string;
+    input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown>; milestone?: string | null; risk?: Risk; project?: string;
       /** Not in the manifest, for a widget's buttons (widgets.ts): what the task was when the card was drawn, and its place in the column. */ base?: { column?: string; due?: string | null }; index?: number };
     output: { task: SlimTask; /** Only when nothing changed: there is nothing to take back. */ undo?: null };
   };
-  "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
+  "teamboard.task.comment.v1": { input: { id: string; body: string; project?: string }; output: { comment: Comment } };
   "teamboard.task.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean } };
   "teamboard.personal.work.v1": { input: Record<string, never>; output: { ran: number; open: number } };
   "teamboard.widget.due.v1": { input: ({ days?: number; limit?: number } & Chosen) | undefined; output: TaskWidget };
@@ -100,15 +100,15 @@ export function fieldInfo(d: FieldDef): FieldInfo {
  */
 export function fieldsInput(defs: FieldDef[], input: unknown, people: Person[], meId: string): Record<string, unknown> | undefined {
   if (input === undefined || input === null) return undefined;
-  if (typeof input !== "object" || Array.isArray(input)) throw new Error('"fields" must be an object like {"Priority": "High"}.');
+  if (typeof input !== "object" || Array.isArray(input)) throw Object.assign(new Error('"fields" must be an object like {"Priority": "High"}.'), { code: "invalid_input" });
   const out: Record<string, unknown> = {};
   for (const [key, raw] of Object.entries(input as Record<string, unknown>)) {
     const def = findField(visibleFields(defs), key);
-    if (!def) throw new Error(`This board has no field "${key}". Fields: ${visibleFields(defs).map((d) => d.name).join(", ") || "none (an admin can add some in the board settings)"}.`);
+    if (!def) throw Object.assign(new Error(`This board has no field "${key}". Fields: ${visibleFields(defs).map((d) => d.name).join(", ") || "none (an admin can add some in the board settings)"}.`), { code: "invalid_input" });
     let v = raw;
     if (def.type === "person" && typeof raw === "string" && raw.trim()) {
       const id = assigneeUserId(resolveAssignee(raw, people, meId));
-      if (!id) throw new Error(`${def.name} needs a person on this board, not "${raw}".`);
+      if (!id) throw Object.assign(new Error(`${def.name} needs a person on this board, not "${raw}".`), { code: "invalid_input" });
       v = id;
     } else if (def.type === "agent" && typeof raw === "string") {
       v = raw.trim().replace(/^agent:/i, "").trim() || null;
@@ -217,10 +217,22 @@ const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(boardS
 /** The board of a project the caller names (an id from `teamboard.projects.list.v1`); the current board when none is named. Only organisations have projects. */
 function needIn(ctx: WorkerCtx, project: unknown): BoardApi {
   if (project === undefined) return need(ctx);
-  if (typeof project !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(project.trim())) throw new Error('"project" must be a project id from teamboard.projects.list.v1.');
+  if (typeof project !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(project.trim())) throw Object.assign(new Error('"project" must be a project id from teamboard.projects.list.v1.'), { code: "invalid_input" });
   const id = project.trim();
-  if (isPersonal(ctx)) throw new Error("A personal board has no projects: leave project out.");
+  if (isPersonal(ctx)) throw Object.assign(new Error("A personal board has no projects: leave project out."), { code: "conflict" });
   return boardApi(capClient(ctx), { ...(ctx.context as Ctx), project: id });
+}
+
+/**
+ * What a board holds, for an action that may name its project. The portal answers for any project the person can open; one of
+ * another workspace is refused here, so work in one workspace never takes in, or writes to, what belongs to another.
+ */
+async function boardOf(ctx: WorkerCtx, api: BoardApi, project: unknown, query: Parameters<BoardApi["board"]>[0] = {}): Promise<BoardData> {
+  const data = await api.board(query);
+  if (project !== undefined && data.board.workspace && bare(data.board.workspace.id) !== bare(ctx.context.workspace)) {
+    throw Object.assign(new Error("That project is not in this workspace. teamboard.projects.list.v1 lists the ones that are."), { code: "forbidden" });
+  }
+  return data;
 }
 
 /**
@@ -292,19 +304,25 @@ function makeMe(ctx: WorkerCtx): (assignee: unknown) => Promise<string> {
 }
 
 function requireText(v: unknown, what: string, max: number): string {
-  if (typeof v !== "string" || !v.trim()) throw new Error(`"${what}" is required.`);
-  if (v.trim().length > max) throw new Error(`"${what}" is too long (up to ${max} characters).`);
+  if (typeof v !== "string" || !v.trim()) throw Object.assign(new Error(`"${what}" is required.`), { code: "invalid_input" });
+  if (v.trim().length > max) throw Object.assign(new Error(`"${what}" is too long (up to ${max} characters).`), { code: "invalid_input" });
   return v.trim();
 }
 
 function requireId(v: unknown): string {
-  if (typeof v !== "string" || !/^tsk_[a-z0-9]+$/i.test(v.trim())) throw new Error('"id" must be a task id from teamboard.tasks.list.v1.');
+  if (typeof v !== "string" || !/^tsk_[a-z0-9]+$/i.test(v.trim())) throw Object.assign(new Error('"id" must be a task id from teamboard.tasks.list.v1.'), { code: "invalid_input" });
   return v.trim();
+}
+
+/** A high risk task on a team's board waits for an approver before an agent may run it. What it holds back is not what lifts that. */
+function mayLower(before: Task | undefined): void {
+  if (!before) throw Object.assign(new Error("That task is not on this board, so its risk was left as it is. Name its project."), { code: "not_found" });
+  if (before.risk === "high") throw Object.assign(new Error("This task is marked high risk, so an approver looks at it first. Only a person can lower that, on the task in Board."), { code: "forbidden" });
 }
 
 function labelsOf(v: unknown): string[] | undefined {
   if (v === undefined) return undefined;
-  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw new Error('"labels" must be a list of strings.');
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw Object.assign(new Error('"labels" must be a list of strings.'), { code: "invalid_input" });
   return v as string[];
 }
 
@@ -313,7 +331,7 @@ const DUE_WORDS: Record<string, number> = { today: 0, tomorrow: 1, "in a week": 
 
 function dueOf(v: unknown): string | null | undefined {
   if (v === undefined || v === null) return v as undefined | null;
-  if (typeof v !== "string") throw new Error('"due" must be a date like 2026-12-01.');
+  if (typeof v !== "string") throw Object.assign(new Error('"due" must be a date like 2026-12-01.'), { code: "invalid_input" });
   const days = DUE_WORDS[v.trim().toLowerCase()];
   if (days === undefined) return v.trim() === "" ? null : v.trim();
   const now = new Date();
@@ -469,11 +487,11 @@ export default defineWorker<Actions>({
   },
 
   async "teamboard.tasks.list.v1"(input, ctx) {
-    const api = need(ctx);
+    const api = needIn(ctx, input?.project);
     const raw = typeof input?.assignee === "string" ? input.assignee.trim() : "";
     const direct = serverAssignee(raw);
     const filter = { label: input?.label, q: input?.query };
-    let data = await api.board({ ...filter, assignee: direct });
+    let data = await boardOf(ctx, api, input?.project, { ...filter, assignee: direct });
     if (raw && direct === undefined) {
       // a person's name or email: find who that is on this board, then ask the portal for their tasks
       const who = resolveAssignee(raw, data.people, "");
@@ -482,7 +500,7 @@ export default defineWorker<Actions>({
     const col = resolveColumn(data.board.columns, input?.column);
     const limit = Math.max(1, Math.min(Number(input?.limit) || 200, 500));
     const want = input?.fields;
-    if (want !== undefined && (typeof want !== "object" || want === null || Array.isArray(want))) throw new Error('"fields" must be an object like {"Priority": "High"}.');
+    if (want !== undefined && (typeof want !== "object" || want === null || Array.isArray(want))) throw Object.assign(new Error('"fields" must be an object like {"Priority": "High"}.'), { code: "invalid_input" });
     const defs = data.board.fields ?? [];
     const done = boardDoneColumn(data.board);
     const tasks = data.tasks
@@ -498,11 +516,15 @@ export default defineWorker<Actions>({
       ...(isPersonal(ctx) ? {} : { projectId: bare(data.board.project?.id) }), ...(doneColumn ? { doneColumn } : {}), ...(data.can.write ? {} : { readOnly: true as const }), ...(finishOnBoard ? { finishOnBoard } : {}) }, tasks };
   },
 
-  /** One task in full, for a recipe run on it. Only a task of the board that is open here, as the list shows it. */
+  /**
+   * One task in full, for a recipe run on it or an agent asked about it. Only a task of the board that is open here, or of the
+   * project that is named, as the list shows it. Its comments are other people's words, so they come only when they are asked for.
+   */
   async "teamboard.task.get.v1"(input, ctx) {
     const id = requireId(input?.id);
-    const data = await (await readOnly(ctx, undefined))?.board() ?? null;
-    return oneTask(id, data, dayString(new Date()), data ? boardDoneColumn(data.board) : undefined);
+    const api = await readOnly(ctx, input?.project), data = api && await boardOf(ctx, api, input?.project);
+    const task = oneTask(id, data, dayString(new Date()), data ? boardDoneColumn(data.board) : undefined);
+    return api && input?.comments === true ? { ...task, ...commentsOf(await api.comments(id)) } : task;
   },
 
   /** The state of the board in data and in words (report.ts). Only reads: it never makes the first personal board. */
@@ -549,9 +571,12 @@ export default defineWorker<Actions>({
     return readPortfolioSchedule(portfolioApi(capClient(ctx), ctx.context), input);
   },
 
-  async "teamboard.fields.list.v1"(_input, ctx) {
-    const data = await need(ctx).board();
-    return { columns: data.board.columns, fields: visibleFields(data.board.fields).map(fieldInfo), cardFields: data.board.cardFields ?? [], template: data.board.template ?? null };
+  async "teamboard.fields.list.v1"(input, ctx) {
+    const api = needIn(ctx, input?.project);
+    // Without milestones the rest still answers; "none" is never said of ones that could not be read.
+    const [data, milestones] = await Promise.all([boardOf(ctx, api, input?.project), api.milestones().catch(() => null)]);
+    return { columns: data.board.columns, fields: visibleFields(data.board.fields).map(fieldInfo), cardFields: data.board.cardFields ?? [], template: data.board.template ?? null,
+      ...(milestones ? { milestones: milestones.filter((m) => m.status !== "closed").map((m) => ({ id: m.id, name: m.title, due: m.dueDate ?? null })) } : {}) };
   },
 
   async "teamboard.projects.list.v1"(_input, ctx) {
@@ -567,6 +592,7 @@ export default defineWorker<Actions>({
   async "teamboard.task.create.v1"(input, ctx) {
     const api = needIn(ctx, input?.project);
     const title = requireText(input?.title, "title", 200);
+    const risk = riskOf(input?.risk);
     const work = workGiven(input?.work, ctx.actor.kind === "app" ? ctx.actor.appId ?? "" : undefined);
     const needsBoard = input?.column !== undefined || input?.assignee !== undefined || input?.fields !== undefined;
     const data = needsBoard ? await api.board() : null;
@@ -574,6 +600,7 @@ export default defineWorker<Actions>({
     const column = data ? resolveColumn(data.board.columns, input.column) : undefined;
     const assignee = data ? resolveAssignee(input.assignee, data.people, await me(input.assignee)) : undefined;
     const fields = data ? fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields !== undefined ? await me("me") : "") : undefined;
+    const milestoneId = await resolveMilestone(input.milestone, () => api.milestones());
     const task = await api.createTask({
       title,
       notes: typeof input.notes === "string" ? input.notes : undefined,
@@ -582,6 +609,8 @@ export default defineWorker<Actions>({
       due: dueOf(input.due) ?? undefined,
       labels: labelsOf(input.labels),
       fields,
+      ...(milestoneId ? { milestoneId } : {}),
+      ...(risk ? { risk } : {}),
       via: viaOf(ctx.actor),
       ...(viaAppOf(ctx.actor) ? { viaApp: viaAppOf(ctx.actor) } : {}),
     });
@@ -596,7 +625,7 @@ export default defineWorker<Actions>({
 
   async "teamboard.task.update.v1"(input, ctx) {
     const api = needIn(ctx, input?.project);
-    const id = requireId(input?.id);
+    const id = requireId(input?.id), risk = riskOf(input?.risk);
     const data = await api.board();
     const me = makeMe(ctx);
     const column = resolveColumn(data.board.columns, input.column);
@@ -604,17 +633,20 @@ export default defineWorker<Actions>({
     const fields = fieldsInput(data.board.fields ?? [], input.fields, data.people, input.fields ? await me("me") : "");
     const patch = {
       title: input.title === undefined ? undefined : requireText(input.title, "title", 200),
-      notes: input.notes === undefined ? undefined : typeof input.notes === "string" ? input.notes : (() => { throw new Error('"notes" must be a string.'); })(),
+      notes: input.notes === undefined ? undefined : typeof input.notes === "string" ? input.notes : (() => { throw Object.assign(new Error('"notes" must be a string.'), { code: "invalid_input" }); })(),
       column,
       assignee,
       due: dueOf(input.due),
       labels: labelsOf(input.labels),
       fields,
+      milestoneId: await resolveMilestone(input.milestone, () => api.milestones()),
+      risk,
     };
-    if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
+    if (Object.values(patch).every((v) => v === undefined)) throw Object.assign(new Error("Nothing to change: pass title, notes, column, assignee, due, labels, fields, milestone or risk."), { code: "invalid_input" });
     const before = data.tasks.find((t) => t.id === id);
     const was = before && { ...before };
     const via = viaOf(ctx.actor);
+    if (via && risk && risk !== "high" && !isPersonal(ctx)) mayLower(before);
     const viaApp = viaAppOf(ctx.actor);
     const { base, index } = input, seen = base && typeof base === "object" ? { ...("column" in base ? { column: base.column } : {}), ...("due" in base ? { due: base.due } : {}) } : undefined;
     const task = await api.updateTask(id, { ...patch, ...(seen ? { base: seen } : {}), ...(column && Number.isSafeInteger(index) && (index as number) >= 0 ? { index } : {}), ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) }).catch((e) => { throw seen ? sinceDrawn(e, column !== undefined) : e; });
@@ -625,9 +657,11 @@ export default defineWorker<Actions>({
   },
 
   async "teamboard.task.comment.v1"(input, ctx) {
-    const api = need(ctx);
+    const api = needIn(ctx, input?.project);
     const id = requireId(input?.id);
     const body = requireText(input?.body, "body", 4000);
+    // The portal takes a comment by the task's id alone: with a project named, the task has to be there.
+    if (input.project !== undefined && !(await boardOf(ctx, api, input.project)).tasks.some((t) => t.id === id)) throw Object.assign(new Error("That task is not on that project’s board."), { code: "not_found" });
     const comment = await api.addComment(id, body, viaOf(ctx.actor));
     ctx.log("commented on task", id);
     return { comment };

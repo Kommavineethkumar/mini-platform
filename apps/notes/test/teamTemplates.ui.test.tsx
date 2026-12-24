@@ -67,7 +67,7 @@ describe("sharing a template with the team", () => {
     await press(asha, "Close");
 
     await newNote(priya);
-    expect(await menu(priya)).toEqual(["Our call, by Asha", "Meeting notes", "To-do list", "Daily journal", "New recipe", "New notebook", "Manage your templates…"]);
+    expect(await menu(priya)).toEqual(["Our call, by\u00a0Asha", "Meeting notes", "To-do list", "Daily journal", "New recipe", "New notebook", "Manage your templates…"]);
     expect(document.querySelector('[role="menu"] [role="group"]')?.getAttribute("aria-label")).toBe("Your team's");
     await choose(priya, "Our call"); await tick(120);
     expect(priya.text.value).toBe(CALL);
@@ -111,7 +111,7 @@ describe("sharing a template with the team", () => {
     const asha = new Person(team, "Asha"); keep(asha, "Mine 1");
     for (const n of [2, 3, 4, 5, 6]) stage.kvs.get(stage.collab)?.set(`template:${n}`, { id: `${n}`, name: `Mine ${n}`, text: CALL, createdAt: 1, updatedAt: 1, used: [] });
     await asha.open(); await newNote(asha);
-    expect(await menu(asha)).toEqual(["Mine 1", "Mine 2", "Mine 3", "Team A, by Ben", "Team B, by Ben", "Meeting notes", "To-do list", "Daily journal", "More…", "Manage your templates…"]);
+    expect(await menu(asha)).toEqual(["Mine 1", "Mine 2", "Mine 3", "Team A, by\u00a0Ben", "Team B, by\u00a0Ben", "Meeting notes", "To-do list", "Daily journal", "More…", "Manage your templates…"]);
     await choose(asha, "More…");
     expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent).filter((x) => /^(Mine|Team)/.test(x ?? ""))).toHaveLength(10);
     expect(document.activeElement?.textContent).toBe("Mine 4");

@@ -17,13 +17,15 @@ const year = (n: 1 | 2): string => `(?:,? (?<y${n}>20\\d\\d))?`;
 const iso = (n: 1 | 2): string => `(?<y${n}>(?:19|20|21)\\d\\d)-(?<m${n}>0[1-9]|1[0-2])-(?<d${n}>\\d\\d)(?!\\d)`;
 const dayFirst = (n: 1 | 2): string => `${WEEKDAY}${day(n)} ${month(n)}${year(n)}`, monthFirst = (n: 1 | 2): string => `${WEEKDAY}${month(n)} ${day(n)}${year(n)}`;
 const TO = "\\s*(?:to|until|till|through|-|–|—)\\s*", LEAD = "(?:(?:,|\\b(?:from|on|between))\\s*){0,3}";
+/** A number that counts something is no day: "May 3 - 4 people", "May 3 to 7 pm". */
+const NOT_DAYS = "(?!\\s*(?:people|persons?|of us|friends?|adults?|children|kids|guests?|travell?ers?|nights?|days?|weeks?|hours?|[ap]m|o[’']clock)\\b)";
 /** The ways to write the first and the last day, with `to` between them. */
 const ranges = (to: string): string[] => [
   `${iso(1)}${to}${iso(2)}`,
   // "28 May to 3 June 2027", "May 28 to June 3", "3 May to May 7", "Dec 28 - 3 Jan"
   ...[dayFirst, monthFirst].flatMap((first) => [dayFirst, monthFirst].map((last) => `${first(1)}${to}${last(2)}`)),
   // "3 to 7 May", "May 3 to 7"
-  `${WEEKDAY}${day(1)}${to}${dayFirst(2)}`, `${WEEKDAY}${month(1)} ${day(1)}${to}${WEEKDAY}${day(2)}${year(2)}`,
+  `${WEEKDAY}${day(1)}${to}${dayFirst(2)}`, `${WEEKDAY}${month(1)} ${day(1)}${to}${WEEKDAY}${day(2)}${year(2)}${NOT_DAYS}`,
   // "3 May to 7", where nothing else is said of the 7: "3 May - 4 people" is one day.
   `${dayFirst(1)}${to}${WEEKDAY}${day(2)}${year(2)}(?=\\s*(?:$|[,;.)]))`,
 ];
