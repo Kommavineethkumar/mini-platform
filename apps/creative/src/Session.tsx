@@ -35,7 +35,7 @@ import { deviceZone, localDay, occasionMomentsOf } from "./occasions";
 import type { Moment } from "./play";
 import { onSoundChange, setSoundOn, soundOn } from "./playSound";
 import { LaunchSheet, useLaunchCardLab } from "./LaunchSheet";
-import { useSessionSound } from "./useSound";
+import { SessionSound } from "./useSound";
 import { PeopleHere } from "./PeopleHere";
 import { Reconnecting } from "./Reconnecting";
 import { Steady, useSteadyLab } from "./SteadyLayer";
@@ -2416,8 +2416,6 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     }, ARRIVED_MS);
     arrivedTimers.current.add(t);
   }, [board, ready, me.id]);
-  // Sound for live moments (Labs, useSound.ts): off unless Creative's `labsSound` is on; other streams call cue() from sound.ts.
-  useSessionSound({ kind, meId: me.id, peers, board, arrived, hidden: rules.hidden, roundLive, live, ready, playOn });
 
   useEffect(() => {
     if (!full || stageId !== null) return;
@@ -3952,6 +3950,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         base={playOn} extra={occasionMoments} />}
       {/* The screen's one hidden status line: what a key press did, or that the board is still loading. */}
       <span class="sr-only" role="status">{slowLoad ? "Loading the board" : said}</span>
+      {/* Sound for live moments (Labs, useSound.ts): off unless Creative's `labsSound` is on; other streams call cue() from sound.ts. A part of its own, so a reaction does not draw this screen again. */}
+      <SessionSound kind={kind} meId={me.id} peers={peers} board={board} arrived={arrived} hidden={rules.hidden} roundLive={roundLive} live={live} ready={ready} playOn={playOn} />
       </ActionItemsContext.Provider>
       {lookShift && <LookShift shift={lookShift} me={me.id} kind={kind} onSettle={settleLook} />}
     </main>

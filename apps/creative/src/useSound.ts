@@ -138,3 +138,12 @@ export function useSessionSound({ kind, meId, peers, board, arrived, hidden, rou
     if (snap.me.host) for (const h of snap.hands) if (!before.hands.has(h.id) && h.id !== snap.me.id) cue("hand");
   }, [snap, live, ready, playOn]);
 }
+
+/**
+ * The same, as a part of the session screen that draws nothing. It follows the live session itself, so a reaction or a
+ * raised hand is heard without the whole session screen being drawn again (test/crowd-scale.bench.test.tsx).
+ */
+export function SessionSound(props: SessionSoundProps): null {
+  useSessionSound(props);
+  return null;
+}
