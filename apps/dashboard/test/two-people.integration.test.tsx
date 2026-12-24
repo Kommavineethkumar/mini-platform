@@ -130,7 +130,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("team links: one list on everyone's Dash
 
     // Asha renames while Ben moves the same link: both stay, and it is still Asha's.
     const [first = "", last = ""] = a.titles().split(", ");
-    await a.press(`Rename ${last}`);
+    await a.press(`Edit ${last}`);
     const box = await until("the title box", () => a.p.root.querySelector<HTMLInputElement>('[name="team-link-title"]'));
     box.value = "Renamed"; box.dispatchEvent(new Event("input", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 50));
@@ -146,6 +146,15 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("team links: one list on everyone's Dash
     await b.press("Undo removing Renamed");
     await until("it is back with the later title", () => [a, b, v].every((x) => x.titles() === `Named while gone, ${first}`));
     expect(b.text()).toContain("Put back by you");
+
+    // Asha changes where it goes: everyone's list says so and opens the new address; the link is still whose it was.
+    await a.press("Edit Named while gone");
+    const url = await until("the address box", () => a.p.root.querySelector<HTMLInputElement>('[name="team-link-url"]'));
+    url.value = "wiki.example.org/x"; url.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 50));
+    url.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await until("the new site everywhere", () => [a, b, v].every((x) => x.p.root.querySelector('[data-kind="team-links"] .tl-to')?.textContent === "wiki.example.org"));
+    await until("who changed it", () => b.text().includes("Address changed by Asha"));
 
     // What must not be opened is not shown, whoever wrote it, and a viewer can write nothing.
     await rooms.update("link.bad", { url: "javascript:alert(1)", title: "Bad", name: "Asha", pos: "1" });

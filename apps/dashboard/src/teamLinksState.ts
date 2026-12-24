@@ -5,7 +5,7 @@ import { mini, type CollabRoom, type CollabScope, type MiniCollab } from "@mini/
 import { effect, signal } from "@preact/signals";
 import { uid } from "./core/doc";
 import {
-  LINKS_LAST_KEY, LINKS_MAX, LINKS_ROOM, endPos, leftovers, linkId, linksProblem, moveTo, newTitle, placeId, readLinks, titleId,
+  LINKS_LAST_KEY, LINKS_MAX, LINKS_ROOM, addressId, endPos, leftovers, linkId, linksProblem, moveTo, newTitle, placeId, readLinks, siteShown, titleId,
   type LinkTarget, type LinkValue, type LinksValue, type RoomEntry, type TeamLink,
 } from "./core/teamLinks";
 import type { Store } from "./store";
@@ -86,8 +86,12 @@ export class TeamLinks {
       const read = () => this.read(r);
       this.offs = [
         r.subscribe("change", read), r.subscribe("status", read), r.subscribe("access", read),
-        // Only a title can be decided against what was typed: a link is written once, and a place is whoever moved it last.
-        r.subscribe("conflict", ({ id, theirs }) => { if (!this.busy && id.startsWith("title.") && theirs) this.store.say("Someone else renamed the same team link while you were offline, so their title was kept.", "info"); }),
+        // Only a title or an address can be decided against what was typed: a link is written once, and a place is whoever moved it last.
+        r.subscribe("conflict", ({ id, theirs }) => {
+          if (this.busy || !theirs) return;
+          if (id.startsWith("title.")) this.store.say("Someone else renamed the same team link while you were offline, so their title was kept.", "info");
+          else if (id.startsWith("url.")) this.store.say("Someone else changed the address of the same team link while you were offline, so their address was kept.", "info");
+        }),
         r.subscribe("unsent", () => this.unsent(r)),
       ];
       this.room = r;
@@ -192,6 +196,20 @@ export class TeamLinks {
     });
   }
 
+  /** The same for the address it opens. `url` has been through `teamAddress`. */
+  readdress(key: string, url: string, seq: number): Promise<Said> {
+    return this.change(async (r, name) => {
+      if (!r.get(linkId(key))) return GONE;
+      const id = addressId(key), waits = r.get(id)?.pending;
+      try { await r.update(id, { url, name: newTitle("", name).name }, waits ? undefined : { ifSeq: seq }); }
+      catch (e) {
+        if (codeOf(e) !== "collab_conflict") throw e;
+        const now = readLinks(r.entries()).find((l) => l.key === key);
+        return now?.readdressed && now.url ? `${now.readdressed.by === this.me() ? "You" : now.readdressed.name || "Someone"} just changed the address. It now goes to ${siteShown(now.url)}. Save again to use yours.` : GONE;
+      }
+    });
+  }
+
   move(key: string, by: 1 | -1): Promise<Said> {
     return this.change(async (r) => {
       const write = async () => {
@@ -219,7 +237,7 @@ export class TeamLinks {
     });
   }
 
-  /** Put the link back, unless someone already has. What others did to its title or place meanwhile was never touched, and stays. */
+  /** Put the link back, unless someone already has. What others did to its title, address or place meanwhile was never touched, and stays. */
   undo(): Promise<Said> {
     const gone = this.removed.peek();
     if (!gone) return Promise.resolve(null);

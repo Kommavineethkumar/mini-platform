@@ -282,7 +282,8 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .te-problem { flex: 1 0 100%; color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .te-acts { flex: none; display: flex; align-items: center; margin-inline-start: auto; }
 .te-name { flex: 1 1 180px; min-width: 0; display: flex; align-items: flex-start; gap: var(--sp-15); }
-.te-name > :first-child { flex: 1; min-width: 0; }
+.te-both { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.te-both > .te-problem { flex: none; }
 .te-gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2) 0; font-size: var(--fs-sm); color: var(--muted); }
 .te-list > .te-gone { border-bottom: 1px solid var(--hair); }
 .te-gone > span { min-width: 0; overflow-wrap: anywhere; }

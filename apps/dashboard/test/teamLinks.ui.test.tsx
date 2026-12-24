@@ -53,7 +53,7 @@ const root = document.createElement("div");
 document.body.append(root);
 let store: Store | undefined;
 
-beforeAll(async () => { await import("../src/ui/TeamLinksEditor"); });
+beforeAll(async () => { await Promise.all([import("../src/ui/TeamLinksEditor"), import("../src/ui/EditWidget")]); });
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   scope = scopeOf(); opens = 0; failOpen = false; heard = new Set(); options = []; H.sent = [];
@@ -154,13 +154,13 @@ it("by keyboard: move, rename and remove, with the focus kept and a way back", a
   expect(focus()).toBe("Move Runbook down");
   expect(room.writes.every((w) => w.id === "place.c")).toBe(true);
   expect(sheet().querySelector(".te-who")?.textContent).toMatch(/^Added by Ben, just now\.$/);
-  await press("Rename Rota");
+  await press("Edit Rota");
   await vi.waitFor(() => expect(focus()).toBe("New title for Rota"));
   await key(field("team-link-title"), "Escape");
   expect(rows()).toHaveLength(3); // Escape left the box, not the sheet
-  expect(focus()).toBe("Rename Rota");
-  await press("Rename Rota"); await type("team-link-title", "On call"); await submit("team-link-title");
-  expect(focus()).toBe("Rename On call");
+  expect(focus()).toBe("Edit Rota");
+  await press("Edit Rota"); await type("team-link-title", "On call"); await submit("team-link-title");
+  expect(focus()).toBe("Edit On call");
   expect(room.get("link.a")).toMatchObject({ by: "ben", value: { title: "Rota" } });
   expect(sheet().textContent).toContain("Added by Ben, just now. Renamed by you, just now.");
   await press("Remove On call");
@@ -217,17 +217,72 @@ it("an app or a page of Mini can be a link, and Edit widget leads to the list", 
 it("a title somebody else gave it meanwhile is not written over unseen", async () => {
   three();
   await mount();
-  await press("Edit links"); await press("Rename Rota"); await type("team-link-title", "Mine");
+  await press("Edit links"); await press("Edit Rota"); await type("team-link-title", "Mine");
   await now(() => room.put("title.a", { title: "Bens", name: "Ben" }));
   expect(field("team-link-title").value).toBe("Mine");
   await submit("team-link-title");
   expect(sheet().querySelector('[role="alert"]')?.textContent).toBe("Ben just named it “Bens”. Save again to use yours.");
   await submit("team-link-title");
   expect(rows()[0]).toBe("Mine");
-  await press("Rename Mine"); await now(() => room.drop("link.a"));
+  await press("Edit Mine"); await now(() => room.drop("link.a"));
   expect(rows()).toEqual(["Board", "Runbook"]);
-  expect(sheet().textContent).toContain("Someone removed the link you were renaming.");
+  expect(sheet().textContent).toContain("Someone removed the link you were changing.");
   expect(focus()).toBe("Web address");
+});
+
+it("the address of a link can be changed: the site shown follows, who did it is said, and the title only when it was the site's own", async () => {
+  three(); room.put("link.d", link("docs.example.com", "4", { url: "https://docs.example.com/" }));
+  await mount();
+  await press("Edit links"); await press("Edit Rota");
+  expect(field("team-link-url").getAttribute("aria-label")).toBe("Web address of Rota");
+  expect(field("team-link-url").value).toBe("https://rota.example.com/");
+  await type("team-link-url", "javascript:alert(1)"); await submit("team-link-url");
+  expect(sheet().querySelector('.te-both [role="alert"]')?.textContent).toBe("Type a web address, like example.com.");
+  expect(field("team-link-url").getAttribute("aria-invalid")).toBe("true");
+  expect(focus()).toBe("Web address of Rota");
+  await type("team-link-url", "https://asha:secret@example.com"); await submit("team-link-url");
+  expect(sheet().querySelector('.te-both [role="alert"]')?.textContent).toContain("has a name or password in it");
+  expect(room.writes).toEqual([]);
+  await type("team-link-url", "people.example.org/rota"); await submit("team-link-url");
+  expect(room.writes).toEqual([{ id: "url.a", value: { url: "https://people.example.org/rota", name: "Asha" } }]);
+  expect(focus()).toBe("Edit Rota");
+  expect(sheet().querySelector(".te-row .tl-to")?.textContent).toBe("people.example.org");
+  expect(sheet().querySelector(".te-who")?.textContent).toBe("Added by Ben, just now. Address changed by you, just now.");
+  await press("Edit docs.example.com"); await type("team-link-url", "wiki.example.com"); await submit("team-link-url");
+  expect(rows()).toContain("wiki.example.com");
+  // Taken away and put back, it still goes where it went last.
+  await press("Remove Rota"); await press("Undo removing Rota"); await press("Done");
+  expect(shown()[0]).toBe("Rota | people.example.org");
+  await now(() => tile().querySelector<HTMLElement>(".tl-link")?.click());
+  expect(H.sent.at(-1)).toEqual({ intent: "open.url", data: { url: "https://people.example.org/rota" } });
+});
+
+it("an address somebody else changed meanwhile is not written over unseen, and a title edit leaves it alone", async () => {
+  three();
+  await mount();
+  await press("Edit links"); await press("Edit Rota"); await type("team-link-url", "mine.example.com"); await type("team-link-title", "On call");
+  await now(() => room.put("url.a", { url: "https://bens.example.com/", name: "Ben" }));
+  expect(field("team-link-url").value).toBe("mine.example.com");
+  await submit("team-link-url");
+  expect(sheet().querySelector('[role="alert"]')?.textContent).toBe("Ben just changed the address. It now goes to bens.example.com. Save again to use yours.");
+  expect(room.writes).toEqual([]);
+  await submit("team-link-url");
+  expect(room.writes.map((w) => w.id)).toEqual(["url.a", "title.a"]);
+  await press("Edit On call"); await type("team-link-title", "Rota");
+  await now(() => room.put("url.a", { url: "https://bens.example.com/", name: "Ben" }));
+  await submit("team-link-title");
+  expect(sheet().querySelector('[role="alert"]')).toBeNull();
+  expect(sheet().querySelector(".te-row .tl-to")?.textContent).toBe("bens.example.com");
+  expect(room.writes.at(-1)).toMatchObject({ id: "title.a", value: { title: "Rota" } });
+});
+
+it("a link to an app has a title to edit and no address", async () => {
+  room.put("link.e", { app: "core", view: "map", title: "Our map", name: "Ben", pos: "5" });
+  await mount();
+  await press("Edit links"); await press("Edit Our map");
+  expect(sheet().querySelector('[name="team-link-url"]')).toBeNull();
+  await type("team-link-title", ""); await submit("team-link-title");
+  expect(rows()).toEqual(["Map"]);
 });
 
 it("a viewer opens links and is offered nothing else", async () => {
