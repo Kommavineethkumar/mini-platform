@@ -73,7 +73,7 @@ The text of these two items was lost from my brief, so they were not checked.
 
 ### 6. Approval card
 
-Kit gallery (`ui/shell/lab/kit/main.tsx:423-425`), shots `08-approval-card-high.png` and `08-approval-card-low.png`. The card renders: source pill, risk, title, reason, and a What/Where/Cost/Undo 2×2 grid. Buttons: low and medium risk show Don't allow / Allow once / Allow for this task / Always for this folder; high risk shows Don't allow / Allow once. **"No, do this instead…" and "Always say no in this chat" are not part of the kit card.** The Agent adds them in `apps/agent/src/ui/AskCard.tsx:150-151`, during a live run only. That could not be triggered here: no model, no run. **"Review & allow" does not exist anywhere in the repo** (grep over `apps/` and `ui/`, inferred from code).
+Kit gallery (`ui/shell/lab/kit/main.tsx:423-425`), shots `08-approval-card-high.png` and `08-approval-card-low.png`. The card renders: source pill, risk, title, reason, and a What/Where/Cost/Undo 2×2 grid. Buttons: low and medium risk show Don't allow / Allow once / Allow for this task / Always for this folder; high risk shows Don't allow / Allow once. **"Deny & steer…" and "Block in this chat" are not part of the kit card.** The Agent adds them in `apps/agent/src/ui/AskCard.tsx:150-151`, during a live run only. That could not be triggered here: no model, no run. **"Review & allow" does not exist anywhere in the repo** (grep over `apps/` and `ui/`, inferred from code).
 
 ### 7. `lab/band` console problem
 
