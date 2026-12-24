@@ -274,6 +274,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .show-row { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: 5px var(--sp-25); border-bottom: 1px solid var(--hair); }
 /* The portfolio row is a fieldset; drop the browser's fieldset margin, minimum width and frame so it looks like the other show rows. */
 .schedule-app fieldset.portfolio-schedule { margin: 0; min-inline-size: 0; border-width: 0 0 1px; }
+/* What it says takes the room that is left, with Hide at the end of its line at every width. */
+.schedule-app .portfolio-schedule > .grow { display: none; }
+.schedule-app .portfolio-schedule > [role="status"] { flex: 1 1 12em; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.schedule-app .portfolio-schedule > .ib { margin-inline-start: auto; }
 
 /* The header's More (⋯) carries a small dot while a source it shows is not available here; the words are in the menu. */
 .schedule-app .more-wrap { position: relative; display: inline-flex; }
@@ -381,7 +385,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .turns-away svg { flex: none; align-self: center; }
 
 .schedule-app .ov-chip { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-05) var(--sp-15); border: 1px dashed var(--muted); border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-micro); text-align: left; cursor: pointer; }
-.schedule-app .portfolio-milestone { display: block; cursor: default; overflow-wrap: anywhere; }
+/* A shared milestone: what it is, and under it whose. Whole in the tooltip, so a long one does not push the hours away. */
+.schedule-app .portfolio-milestone { align-items: flex-start; cursor: default; }
+.schedule-app .portfolio-milestone > svg { flex: none; margin-top: var(--icon-top-12); }
+.schedule-app .ms-words { display: flex; flex: 1; flex-direction: column-reverse; min-width: 0; }
+.schedule-app .ms-from { color: var(--muted); }
 .schedule-app .ov-chip .t, .schedule-app .ov-body .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-app .ev.ov { z-index: 1; }
 .schedule-app .ev.ov .ov-body { display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; padding: 3px var(--sp-15); overflow: hidden; border: 1px dashed var(--muted); border-radius: var(--r-sm); background: color-mix(in srgb, var(--ground) 80%, transparent); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
