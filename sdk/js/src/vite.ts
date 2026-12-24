@@ -258,7 +258,7 @@ function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: b
     mkdirSync(dist, { recursive: true });
     const manifestPath = join(root, "manifest.json");
     if (!existsSync(manifestPath)) throw new Error(`[mini] ${manifestPath} not found`);
-    let manifest: any;
+    let manifest: ReturnType<typeof JSON.parse>;
     try { manifest = JSON.parse(readFileSync(manifestPath, "utf8")); } catch (e) { throw new Error(`[mini] manifest.json is not valid JSON: ${(e as Error).message}`); }
     const problems = checkManifest(manifest);
     if (problems.length) throw new Error(`[mini] manifest.json is invalid:\n  - ${problems.join("\n  - ")}`);

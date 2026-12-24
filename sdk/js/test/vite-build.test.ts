@@ -305,7 +305,7 @@ describe("vite build --watch", () => {
       await vi.waitFor(() => expect(text(root, "worker.js")).toContain("one"));
       await settled();
       writeFileSync(join(root, "manifest.json"), files()["manifest.json"].replace('"1.0.0"', '"one"'));
-      await vi.waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringMatching(/version must be semver[^]*Waiting for the next change/)), { timeout: 5000 });
+      await vi.waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringMatching(/version must be semver[\s\S]*Waiting for the next change/)), { timeout: 5000 });
       expect(text(root, "manifest.json")).toContain("1.0.0");
       await settled();
       writeFileSync(join(root, "manifest.json"), files()["manifest.json"].replace("Fixture", "Mended"));
