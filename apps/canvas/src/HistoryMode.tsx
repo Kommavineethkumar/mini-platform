@@ -4,6 +4,7 @@
 //
 // Keys, while it is open: Left and Right step, Space plays and pauses, Home and End jump, Escape leaves. The board's own
 // keys do not reach it underneath.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, platformKind, useExit } from "@mini/kit";
 import { boundsOfAll, fitViewport } from "./fit";
@@ -47,6 +48,8 @@ export interface HistoryModeProps {
   onCopy: (id: MomentId, ids: readonly ShapeId[]) => void;
   copyEpoch?: number;
   copyStatus?: "pending" | "unconfirmed" | null;
+  /** Under the moments: what more is known of the one on show (WayBar.tsx). */
+  foot?: (moment: MomentInfo) => ComponentChildren;
   onExit: () => void;
 }
 
@@ -55,7 +58,7 @@ const people = (by: readonly string[]): string => (by.length === 0 ? "" : by.len
 /** What a moment is called, to the eye and to a screen reader. */
 export const momentLabel = (m: MomentInfo): string => [when(m.at), people(m.by), m.note === "before-restore" ? "before a restore" : ""].filter(Boolean).join(" · ");
 
-export function HistoryMode({ timeline, state, problem, offline, restoreBlocked, restoreStatus, restoreEpoch = 0, onRetry, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, copyEpoch = 0, copyStatus, onExit }: HistoryModeProps) {
+export function HistoryMode({ timeline, state, problem, offline, restoreBlocked, restoreStatus, restoreEpoch = 0, onRetry, live, readOnly, paused, viewport, zoom, playMs = PLAY_MS, onRestore, onCopy, copyEpoch = 0, copyStatus, foot, onExit }: HistoryModeProps) {
   const moments = timeline.moments;
   // Where the view stands is a moment, not a position: the timeline thins and grows underneath it.
   const [at, setAt] = useState<MomentId | null>(null);
@@ -312,6 +315,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
           <span class="canvas-history-count num">{index + 1} / {moments.length}</span>
         </div>
       )}
+      {moment && foot?.(moment)}
       {paused && <p class="canvas-history-paused" role="status">This board's history is full, so new moments are not being recorded.</p>}
       {reviewedMoment && (
         <Dialog alert width={420} title="Restore this moment?" sub={momentLabel(reviewedMoment)} onClose={() => { if (!busy) retireRestore(); }}
