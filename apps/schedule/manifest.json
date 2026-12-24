@@ -885,7 +885,7 @@
     {
       "id": "schedule.event.undo.v1",
       "title": "Take back an event that was just added",
-      "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. For an assistant: only an event it just added, changed or took off, with the id and version from that answer's undo. An event that was moved or edited since is left alone. No other event can be named.",
+      "description": "Takes back the Only me event an app added for one of its own tasks (that app asks), or the one a person just had added (they ask), only while it is exactly as it was added. For an assistant: only an event or a day plan it just added, changed or took off, with what that answer's undo says. An event that was moved or edited since is left alone. No other event can be named.",
       "input": {
         "type": "object",
         "properties": {
@@ -896,6 +896,21 @@
           "version": {
             "type": "number",
             "description": "The version from the same answer."
+          },
+          "also": {
+            "type": "array",
+            "description": "The other blocks of the same day plan.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "number"
+                }
+              }
+            }
           }
         },
         "required": [
@@ -910,6 +925,13 @@
             "type": "boolean"
           },
           "message": {
+            "type": "string"
+          },
+          "leftCount": {
+            "type": "number",
+            "description": "How many blocks of a day plan stayed, because they were changed since."
+          },
+          "text": {
             "type": "string"
           }
         },
@@ -1427,6 +1449,21 @@
           "removed": {
             "type": "number",
             "description": "How many were taken off"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take the whole plan back.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
           },
           "reminders": {
             "type": "string",

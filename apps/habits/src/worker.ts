@@ -8,7 +8,7 @@ import { backTo, checkNameFree, cleanDay, conflict, type Details, edited, findHa
 import { type FileActions, fileActions } from "./fileActions";
 import { follow, type Followed } from "./follow";
 import { remind } from "./remind";
-import { addHabit, allMarks, changeHabit, changeMark, deletedHabits, readHabits, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
+import { addHabit, allMarks, changeHabit, changeMark, deletedHabits, keepWas, putDetailsBack, readHabits, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
 
 type OneHabit = { habit: HabitView };
 /** `undo: null`: it was so already, and there is nothing to take back. */
@@ -21,13 +21,13 @@ export type Actions = FileActions & {
   "habits.list.v1": { input: Record<string, never>; output: { date: string; habits: HabitView[]; stopped: HabitView[]; deleted: number } };
   "habits.history.v1": { input: Which & { weeks?: number }; output: HistoryView };
   "habits.add.v1": { input: Details; output: OneHabit & { undo: Undo } };
-  "habits.update.v1": { input: Update; output: OneHabit };
+  "habits.update.v1": { input: Update; output: OneHabit & { undo: Undo | null } };
   "habits.tick.v1": { input: Which & TickInput & { date?: string }; output: Marked };
   "habits.skip.v1": { input: Which & { date?: string; skip?: boolean }; output: Marked };
-  "habits.order.v1": { input: { ids: string[] }; output: { ids: string[] } };
+  "habits.order.v1": { input: { ids: string[] }; output: { ids: string[]; undo: Undo | null } };
   "habits.delete.v1": { input: Which; output: { id: string; name: string; undo: Undo } };
   "habits.deleted.v1": { input: Record<string, never>; output: { habits: Deleted[] } };
-  "habits.restore.v1": { input: { id: string }; output: OneHabit };
+  "habits.restore.v1": { input: { id: string; change?: string }; output: OneHabit };
   "habits.follow.v1": { input: Record<string, never>; output: { ticked: Followed[] } };
   "habits.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "habits.widget.today.v1": { input: Record<string, never>; output: WidgetData };
@@ -92,7 +92,9 @@ export default defineWorker<Actions>({
   async "habits.update.v1"(input, ctx) {
     const { id, habit, paused: pause, pausedUntil: until, stopped: stop, ...details } = input ?? {};
     const today = localDay(), habits = await readHabits(ctx), target = findHabit(habits, { id, name: habit });
+    let before = target;
     const h = await changeHabit(ctx, target.id, (was) => {
+      before = was;
       let next = Object.keys(details).length ? edited(was, details, today) : was;
       if (next.name !== was.name) checkNameFree(habits, next);
       if (typeof stop === "boolean") next = stopped(next, stop, today);
@@ -100,7 +102,8 @@ export default defineWorker<Actions>({
       if (until !== undefined) next = pausedUntil(next, until, today);
       return next;
     });
-    return one(ctx, h, today);
+    const undo: Undo | null = JSON.stringify(h) === JSON.stringify(before) ? null : { action: "habits.restore.v1", input: { id: h.id, change: await keepWas(ctx, before, h) }, title: `Put “${before.name}” back as it was` };
+    return { ...await one(ctx, h, today), undo };
   },
   async "habits.tick.v1"(input, ctx) {
     const today = localDay(), h = findHabit(await readHabits(ctx), input ?? {}), day = cleanDay(input?.date, today);
@@ -117,7 +120,7 @@ export default defineWorker<Actions>({
     // Those not named keep their order after the ones that are.
     const first = [...new Set(wanted)].filter((id) => have.includes(id)), ids = [...first, ...have.filter((id) => !first.includes(id))];
     await writeOrder(ctx, ids);
-    return { ids };
+    return { ids, undo: ids.every((id, i) => id === have[i]) ? null : { action: "habits.order.v1", input: { ids: have }, title: "Put your habits back in the order they had" } };
   },
   async "habits.delete.v1"(input, ctx) {
     const h = findHabit(await readHabits(ctx), input ?? {});
@@ -126,11 +129,11 @@ export default defineWorker<Actions>({
     return { id: h.id, name: h.name, undo: { action: "habits.restore.v1", input: { id: h.id }, title: `Bring back “${h.name}”` } };
   },
   async "habits.restore.v1"(input, ctx) {
-    const habits = await readHabits(ctx);
-    return one(ctx, await restoreHabit(ctx, String(input?.id ?? ""), (h) => {
-      const same = habits.find((x) => x.name.toLowerCase() === h.name.toLowerCase());
+    const habits = await readHabits(ctx), id = String(input?.id ?? ""), nameIsFree = (h: Habit) => {
+      const same = habits.find((x) => x.id !== id && x.name.toLowerCase() === h.name.toLowerCase());
       if (same) throw conflict(`You have another habit called ${same.name} now. Give that one another name first, then bring this one back.`);
-    }), localDay());
+    };
+    return one(ctx, await (input.change === undefined ? restoreHabit(ctx, id, nameIsFree) : putDetailsBack(ctx, id, String(input.change), nameIsFree)), localDay());
   },
   ...fileActions(newId, pushWidget),
   async "habits.deleted.v1"(_input, ctx) {

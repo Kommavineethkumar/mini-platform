@@ -9,10 +9,12 @@ import type { ActionInfo, CompleteRequest, InvokeResponse, Run } from "../src/co
 import { FakePlatform, action, done, opts, text, tool, type OkResponse } from "./fake";
 
 const says = (a: ActionInfo, properties: Record<string, unknown>): ActionInfo => ({ ...a, output: { type: "object", properties } }) as ActionInfo;
+/** An app that says in its manifest that its answer names an undo. */
+const goesBack = (a: ActionInfo, properties: Record<string, unknown> = {}): ActionInfo => says(a, { ...properties, undo: { type: "object" } });
 const ID = { type: "object", properties: { id: { type: "string" }, name: { type: "string" } } };
 const ACTIONS = [
-  action("trips.list.v1"), says(action("trips.add.v1", "local"), { trip: ID }), action("trips.remove.v1", "local"), action("trips.booking.add.v1", "local"), action("trips.booking.remove.v1", "local"),
-  action("bills.add.v1", "local"), action("bills.delete.v1", "local"), action("creative.board.add.v1", "local"), action("mail.send.v1", "external"), action("browser.click.v1", "local"),
+  action("trips.list.v1"), goesBack(action("trips.add.v1", "local"), { trip: ID }), action("trips.remove.v1", "local"), goesBack(action("trips.booking.add.v1", "local")), action("trips.booking.remove.v1", "local"),
+  goesBack(action("bills.add.v1", "local")), action("bills.delete.v1", "local"), action("creative.board.add.v1", "local"), action("mail.send.v1", "external"), action("browser.click.v1", "local"),
   action("notes.create.v1", "local"), action("notes.delete.v1", "local"), action("notes.get.v1"),
 ];
 const next = done("tool_use");
@@ -174,8 +176,18 @@ describe("or not at all", () => {
     expect(kept.size).toBe(0);
     expect(r.run.files ?? []).toEqual([]);
   });
+  it("says what stayed when an app could put back only a part", async () => {
+    const tidy = goesBack(action("files.tidy.move.v1", "local")), undo = action("files.tidy.undo.v1", "local");
+    const { p } = setup([["files__tidy__move__v1", { moves: [] }], BILL], {
+      "bills.add.v1": no, "files.tidy.move.v1": { status: "ok", output: { id: "t1", moved: ["a", "b"], undo: { action: undo.id, input: { id: "t1" } } } },
+      "files.tidy.undo.v1": { status: "ok", output: { putBack: 1, leftCount: 1, text: "1 file is back. b stayed: its old name is taken." } },
+    });
+    p.actions.push(tidy, undo);
+    const r = await runTurn(p, { text: "tidy up", options: opts() });
+    expect(listOf(r.run).together).toMatchObject({ status: "partly", changes: [{ state: "made", reason: "1 file is back. b stayed: its old name is taken." }, { state: "failed" }] });
+  });
   it("leaves an item an app made off the run too, once the app took it back", async () => {
-    const event = action("schedule.event.create.v1", "local"), undo = action("schedule.event.undo.v1", "local");
+    const event = goesBack(action("schedule.event.create.v1", "local")), undo = action("schedule.event.undo.v1", "local");
     const { p } = setup([["schedule__event__create__v1", { title: "Dentist" }], BILL], {
       "bills.add.v1": no, "schedule.event.create.v1": { status: "ok", output: { created: true, id: "e1", undo: { action: undo.id, input: { id: "e1", version: 1 } } } }, "schedule.event.undo.v1": { status: "ok", output: { removed: true } },
     });

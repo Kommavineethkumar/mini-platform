@@ -60,7 +60,7 @@ describe("a CSV of its own", () => {
     expect(await bring(await csv())).toMatchObject({ added: 0, alreadyHere: 6 });
   });
   it("keeps amounts with more decimals than the currency has", async () => {
-    await run("bills.currency.set.v1", { currency: "KWD" });
+    expect((await run("bills.currency.set.v1", { currency: "KWD" })).undo).toMatchObject({ action: "bills.currency.set.v1", title: expect.stringContaining("Back to ") });
     await run("bills.add.v1", { name: "Fibre", amount: "1.234", howOften: "1 month", next: "2027-01-05" });
     await run("bills.currency.set.v1", { currency: "USD" });
     const text = await csv(), before = kept();

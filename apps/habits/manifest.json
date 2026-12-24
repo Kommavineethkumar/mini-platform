@@ -604,6 +604,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {"type": ["object", "null"], "description": "How to take this change back: one of Habits' own actions and its input. Null when nothing changed.", "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {"id": {"type": "string"}, "change": {"type": "string"}}}, "title": {"type": "string"}}},
           "habit": {
             "type": "object",
             "properties": {
@@ -877,7 +878,7 @@
         "properties": {"ids": {"type": "array", "description": "Habit ids, first one first", "items": {"type": "string"}}},
         "required": ["ids"]
       },
-      "output": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}}, "required": ["ids"]},
+      "output": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}, "undo": {"type": ["object", "null"], "description": "How to take this change back: one of Habits' own actions and its input. Null when nothing changed.", "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}}}, "title": {"type": "string"}}}}, "required": ["ids"]},
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -921,8 +922,8 @@
     {
       "id": "habits.restore.v1",
       "title": "Bring back a deleted habit",
-      "description": "Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 or habits.deleted.v1 answered.",
-      "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The id of the deleted habit"}}, "required": ["id"]},
+      "description": "Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 or habits.deleted.v1 answered. With change, puts a habit's details back as they were before that change.",
+      "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The id of the habit"}, "change": {"type": "string", "description": "From the undo of habits.update.v1"}}, "required": ["id"]},
       "output": {
         "type": "object",
         "properties": {

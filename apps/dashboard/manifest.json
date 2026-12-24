@@ -61,7 +61,7 @@
         },
         "required": ["kind", "app"]
       },
-      "output": { "type": "object", "properties": { "queued": { "type": "boolean" }, "id": { "type": "string" } }, "required": ["queued"] },
+      "output": { "type": "object", "properties": { "undo": { "type": "object", "properties": { "action": { "type": "string" }, "input": { "type": "object" }, "title": { "type": "string" } } }, "queued": { "type": "boolean" }, "id": { "type": "string" } }, "required": ["queued"] },
       "sideEffect": "local",
       "handler": "worker"
     },

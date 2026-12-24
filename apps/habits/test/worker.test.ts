@@ -133,6 +133,24 @@ describe("ticking", () => {
 });
 
 describe("changing a habit", () => {
+  it("puts one change back whole, only while the habit is as that change left it, and never its ticks", async () => {
+    const { id } = await add({ name: "Read", amount: 20, unit: "pages", from: back(9) });
+    const was = await run("habits.update.v1", { id, times: 3 });
+    const { undo } = await run("habits.update.v1", { id, name: "Read more", every: "day", paused: true });
+    expect(undo).toMatchObject({ action: "habits.restore.v1", input: { id }, title: "Put “Read” back as it was" });
+    await expect(run("habits.restore.v1", { id, change: "another" })).rejects.toThrow("can no longer be taken back");
+    await run("habits.tick.v1", { id, date: back(1) });
+    const put = await run("habits.restore.v1", undo?.input as never);
+    expect(put.habit).toMatchObject({ name: "Read", every: "week", times: was.habit.times, status: "active" });
+    expect(put.habit.recent.at(-2)?.state).not.toBe("open");
+    await expect(run("habits.restore.v1", undo?.input as never)).rejects.toThrow("can no longer be taken back");
+    const again = await run("habits.update.v1", { id, name: "Books" });
+    await add({ name: "Read" });
+    await expect(run("habits.restore.v1", again.undo?.input as never)).rejects.toThrow("another habit called Read");
+    await run("habits.update.v1", { id, amount: 5 });
+    expect((await run("habits.update.v1", { id, amount: 5 })).undo).toBeNull();
+    await expect(run("habits.restore.v1", again.undo?.input as never)).rejects.toThrow("can no longer be taken back");
+  });
   it("renames it, changes the rule from today, and leaves the rest", async () => {
     const { id } = await add({ name: "Read", from: back(10), amount: 20, unit: "pages" });
     expect((await run("habits.update.v1", { habit: "read", name: "Read a book" })).habit).toMatchObject({ id, name: "Read a book", amount: 20, unit: "pages" });
@@ -156,7 +174,11 @@ describe("changing a habit", () => {
   });
   it("keeps the order it is given, with the rest after", async () => {
     const [a, b, c] = [await add({ name: "A" }), await add({ name: "B" }), await add({ name: "C" })];
-    expect((await run("habits.order.v1", { ids: [c.id, "gone", c.id] })).ids).toEqual([c.id, a.id, b.id]);
+    const order = await run("habits.order.v1", { ids: [c.id, "gone", c.id] });
+    expect(order.ids).toEqual([c.id, a.id, b.id]);
+    expect((await run("habits.order.v1", order.undo?.input as { ids: string[] })).ids).toEqual([a.id, b.id, c.id]);
+    expect((await run("habits.order.v1", { ids: [a.id] })).undo).toBeNull();
+    await run("habits.order.v1", { ids: [c.id] });
     expect((await run("habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["C", "A", "B"]);
     await add({ name: "D" });
     expect((await run("habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["C", "A", "B", "D"]);

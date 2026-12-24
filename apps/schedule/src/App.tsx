@@ -177,7 +177,7 @@ import { bindSaver, saveDay, type SaveAnswer } from "./daySave";
 import { bindFreer, type Freer } from "./freeForApp";
 import { chatReadsPrivate } from "./agentEvents";
 import { bindCreator, bindUndoer, createAsked, NOT_YOURS, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { beforeStore, bindChanger, changeAsked, putBackAsked, removeAsked, type Changer } from "./askedChange";
+import { beforeStore, bindChanger, changeAsked, planWayBack, putBackAsked, removeAsked, type Changer } from "./askedChange";
 import { aboutSaid, aboutThing, TERMINAL_APP, boardTaskOf, dayAsked, iconFor, kindSaid, planAsked, planDraft, taskPlace, todosOf, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
@@ -2241,7 +2241,7 @@ export function App() {
       taking: (range) => expandEvents(stored, range).filter((o) => dateWhose.allMine || o.private || takesTimeOf(o, me, me)),
     });
     if (written.length) fitWritten.current(written, said);
-    return answer;
+    return written.length ? { ...answer, ...await planWayBack(written, BEFORE) } : answer;
   };
   freer.current = () => (planWhere && (planWhere === "private" ? ps : rs).status === "loading" ? null
     : { room: planWhere ? roomFor(planWhere === "private") : null, place: scope.key });

@@ -211,11 +211,16 @@ describe("the currency, limits and categories", () => {
       const [e] = m.entries;
       await run("spending.update.v1", { id: e?.id ?? "", amount: e?.amount ?? 0 });
     }
+    const { undo } = await run("spending.currency.set.v1", { currency: "JPY" });
+    expect((await run("spending.currency.set.v1", undo?.input as never)).currency.code).toBe("INR");
+    expect((await run("spending.currency.set.v1", { currency: "INR" })).undo).toBeNull();
     expect(await refusal("spending.currency.set.v1", { currency: "Rupees" })).toContain("three-letter code");
   });
   it("adds, renames, hides and shows a category", async () => {
     expect((await run("spending.category.save.v1", { name: "Pets" })).category).toEqual({ id: "c_pets", name: "Pets", hidden: false, limit: null });
     await run("spending.add.v1", { amount: 20, what: "vet", category: "pets" });
+    const named = await run("spending.category.save.v1", { category: "Pets", name: "Dog" });
+    expect((await run("spending.category.save.v1", named.undo?.input as never)).category).toMatchObject({ id: "c_pets", name: "Pets", hidden: false });
     await run("spending.category.save.v1", { category: "Pets", name: "Dog" });
     await run("spending.category.save.v1", { category: "Dog", hidden: true });
     expect((await run("spending.month.v1", {})).byCategory).toMatchObject([{ name: "Dog", total: 20 }]);
