@@ -61,6 +61,16 @@ describe("reading model on synthetic pages", () => {
     expect(m.blocks[1].type).toBe("paragraph");
   });
 
+  it("reads a sentence that starts with a word code uses as text, and code in an ordinary font as code", () => {
+    const after = (...lines: string[]) => buildModel([page([run("Water", 72, 720, 20), ...lines.map((l, i) => run(l, 72, 680 - i * 14))])]).blocks.slice(1);
+    for (const first of ["For water that falls in spring the soil needs time and", "If rain is late [4], the roots (see below) go deeper and", "With a few leaves on top the ground stays wet for", "Return to the garden after rain and look at how it"]) {
+      expect(after(first, "short again")).toMatchObject([{ type: "paragraph" }]);
+    }
+    for (const code of [["for each in range(10):", "total = total + each"], ["SELECT name FROM plants WHERE age", "ORDER BY name"], ["import numpy as np", "x = np.zeros(3)"], ["if (a > b) return the_first(a, b);", "return b;"]]) {
+      expect(after(...code)).toMatchObject([{ type: "code" }]);
+    }
+  });
+
   it("detects bulleted and numbered lists, with wrapped item text", () => {
     const m = buildModel([page([run("• first item", 72, 700), run("• second item", 72, 686), run("continues here", 90, 672), run("1. one", 72, 640), run("2. two", 72, 626)])]);
     const lists = m.blocks.filter((b) => b.type === "list");

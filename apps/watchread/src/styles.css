@@ -42,8 +42,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .wr-card .mini-lr, .wr-card .mini-lr-main { border-radius: inherit; }
 .wr-card .mini-lr-main, .wr-card button.mini-lr { padding-block: var(--sp-2); }
 @container wr (max-width: 24em) { .wr-card > li[data-quiet] .mini-lr-actions { display: none; } }
-/* What is under way is what people come to press, so its button never waits for a hover; in the long list it does. */
-.wr-card > li:not([data-quiet]) .mini-lr-actions, .wr-ways li .mini-lr .mini-lr-actions { opacity: 1; }
+/* What can be pressed stays in sight, as in the other apps' lists. */
+.wr-card .mini-lr-actions, .wr-ways li .mini-lr .mini-lr-actions { opacity: 1; }
 .wr-sentinel { height: 1px; }
 
 /* A cover without artwork: a page of the kind's colour. */

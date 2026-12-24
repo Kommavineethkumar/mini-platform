@@ -129,3 +129,21 @@ it("T goes back to now when today is on screen already", async () => {
   await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "t", cancelable: true })); });
   expect(grid.scrollTop).toBe(now);
 });
+
+it("another week with nothing in the hours it opens on goes to its first event", async () => {
+  lab.shared.rows = [...lab.shared.rows, row("film", { title: "Film", start: on(2, 13, 21), end: on(2, 13, 23) })];
+  await start();
+  const grid = need(root.querySelector<HTMLElement>(".grid-scroll"), "the hours"), was = HTMLElement.prototype.getBoundingClientRect;
+  let top = 900;
+  grid.getBoundingClientRect = () => new DOMRect(0, 200, 800, 400);
+  HTMLElement.prototype.getBoundingClientRect = function () { return this.classList.contains("ev-body") ? new DOMRect(0, top, 100, 80) : was.call(this); };
+  try {
+    await press("Next week");
+    expect(root.querySelector('[data-day="2024-02-13"] [data-event="film"]')).toBeTruthy();
+    const evening = grid.scrollTop;
+    // One that can be seen moves nothing: the week opens on the morning.
+    top = 300;
+    await press("Previous week"); await press("Next week");
+    expect(evening).toBeGreaterThan(grid.scrollTop + 500);
+  } finally { HTMLElement.prototype.getBoundingClientRect = was; }
+});
