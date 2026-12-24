@@ -15,7 +15,7 @@ const HELPS: Readonly<Record<string, readonly string[]>> = {
   checkin: ["standup", "status updates", "team"],
   chores: ["cleaning", "laundry", "housework", "maintenance", "reminders", "changing a filter", "bins", "vacuuming", "dusting", "repairs", "car service", "watering plants", "household jobs", "jobs around the house"],
   cookbook: ["recipes", "food", "meals", "groceries", "cooking", "dinner", "lunch", "breakfast", "baking", "ingredients", "the kitchen"],
-  countdowns: ["days until", "days left", "days since", "anniversary", "an exam date", "a wedding date", "birthdays", "events", "how long until"],
+  countdowns: ["days until", "days left", "days since", "anniversary", "an exam date", "a wedding date", "events", "how long until"],
   creative: ["brainstorming", "ideas", "voting", "workshop"],
   dashboard: ["home screen", "widgets", "overview"],
   editor: ["programming", "source code", "text files"],
