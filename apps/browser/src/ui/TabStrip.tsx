@@ -27,6 +27,7 @@ import { stripAsking } from "../core/askPulse";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
 import { RenameTabDialog } from "./RenameTabDialog";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
+import { useRowMotion, useStripRoom } from "./rowMotion";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
 type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElement };
@@ -271,6 +272,12 @@ export const TabStrip = memo(function TabStrip() {
     el.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     // The tab in front grows when its page names itself: its end and close button stay in sight.
   }, [cur, curName, virtualized, curIndex, onStripScroll]);
+  // A closed tab fades where it stood and the rest close up; one that was dropped elsewhere travels there. After the strip has
+  // scrolled (above), so every tab goes to where it will really be. The plus button comes last and follows them. Not while only a
+  // window of the tabs is drawn.
+  const rowRef = useRef<HTMLDivElement>(null);
+  useStripRoom(stripRef, shown.length);
+  useRowMotion(rowRef, [...shown.map((t) => t.id), "plus"], { ready: !virtualized, selector: "[data-flip-key], :scope > .ib" });
   // The strip has no scrollbar, so a side with more tabs past it fades out (styles.css, .br-strip[data-more-x]).
   useScrollEdges(stripRef, shown.length, "x");
   const waiting: Record<string, string> = {};
@@ -299,7 +306,7 @@ export const TabStrip = memo(function TabStrip() {
     <div aria-hidden="true" style={{ flex: `0 0 ${count * EST_TAB_WIDTH}px`, width: `${count * EST_TAB_WIDTH}px` }} />;
 
   return (
-    <div class="br-tabs-row" data-mini-region="tab-strip" data-mini-region-label="Tab strip">
+    <div ref={rowRef} class="br-tabs-row" data-mini-region="tab-strip" data-mini-region-label="Tab strip">
       <div ref={stripRef} class="br-strip" role="tablist" aria-label="Tabs" onScroll={virtualized ? onStripScroll : undefined} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}
         onFocusIn={(e) => {
           const chip = e.target instanceof Element ? e.target.closest<HTMLElement>('[role="tab"][data-tab-id]') : null;
@@ -376,7 +383,7 @@ const tabTip = (t: Tab) => {
 const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, onMenu, onMoveFocus, onRename }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void; onRename(id: string, opener?: HTMLElement): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
   const tabIndex = inTabOrder ? 0 : -1;
   return (
-    <div role="tab" data-tab-id={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={tabTip(t)} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} tabIndex={tabIndex} draggable={true}
+    <div role="tab" data-tab-id={t.id} data-flip-key={t.id} aria-selected={selected} aria-haspopup="menu" class={`br-chip ${t.private ? "private" : ""}`} title={tabTip(t)} onClick={() => activateStripTab(t.id)} onMouseEnter={t.sleeping && !t.private ? () => preconnectUrl(t.url) : undefined} tabIndex={tabIndex} draggable={true}
       onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
       onKeyDown={(e) => {

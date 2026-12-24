@@ -287,7 +287,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dll-from { display: block; }
 .dll-acts { flex: none; display: flex; align-items: center; }
 @keyframes dll-land { from { transform: translateY(40%); opacity: 0; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .dll-card.fresh { animation: none; } }
+:root[data-motion="reduced"] .dll-card.fresh { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .dll-card.fresh { animation-name: mini-fade; } }
 
 .dl-foot { font-size: calc(11.5px * var(--text-scale)); padding: var(--sp-2) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
 

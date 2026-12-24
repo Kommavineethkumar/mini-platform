@@ -78,6 +78,7 @@ import { addressKey, loadShotOf, type CutSaved } from "../core/xrayBefore";
 import { noteLoad } from "../xrayBefore";
 import type { NetworkEntry } from "../webview";
 import { loadFinished, refreshLine } from "../core/xrayRefresh";
+import { useRowMotion } from "./rowMotion";
 
 /** Rows shown before "Show all". */
 export const XRAY_FIRST = 5;
@@ -433,6 +434,9 @@ const CutName = ({ site }: { site: string }) => <span style={nameStyle}>{site}{o
  *  may not be in the list above. Pause cuts lets pages of this site load from all of them again, keeping the lists;
  *  Resume cuts puts them back. */
 function CutPart({ page, stops, cut, everywhere, everywhereOutside, spared, letThrough, letThroughOutside, isPrivate, paused, pausedOutside, onUncut, onEverywhere, onLetThrough, onPause, onReload }: { page: string; stops: Stopped; isPrivate: boolean; cut: string[]; everywhere: string[]; everywhereOutside: string[]; spared: string[]; letThrough: string[]; letThroughOutside: string[]; paused: boolean; pausedOutside: boolean; onUncut: (site: string) => void; onEverywhere: (site: string, on: boolean) => void; onLetThrough: (site: string, on: boolean) => void; onPause: (on: boolean) => void; onReload: () => void }) {
+  // A site that is cut everywhere, or let through here, travels from one group to the other.
+  const box = useRef<HTMLDivElement>(null);
+  useRowMotion(box, [...cut, ...everywhere, ...letThrough], { layout: String(paused) });
   const any = cut.length + everywhere.length > 0;
   const line = paused ? "" : stoppedLine(stops);
   const count = (site: string) => {
@@ -440,12 +444,12 @@ function CutPart({ page, stops, cut, everywhere, everywhereOutside, spared, letT
     return n > 0 ? <span class="muted xray-stopped-n" title={stoppedTitle(site, n)}>{n}</span> : null;
   };
   return (
-    <div class={`xray-cut${paused ? " paused" : ""}`} style={{ paddingTop: "var(--sp-15)" }}>
+    <div ref={box} class={`xray-cut${paused ? " paused" : ""}`} style={{ paddingTop: "var(--sp-15)" }}>
       <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>{paused ? `Cut on ${page}, paused` : `Cut on ${page}`}</div>
       {cut.length > 0 && (
         <ul aria-label="Cut sites" style={listStyle}>
           {cut.map((site) => (
-            <li key={site} style={cutRowStyle}>
+            <li key={site} data-flip-key={site} style={cutRowStyle}>
               <CutName site={site} />
               <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
                 {count(site)}
@@ -461,7 +465,7 @@ function CutPart({ page, stops, cut, everywhere, everywhereOutside, spared, letT
           <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-1) 0 var(--sp-05)" }}>Cut on every site</div>
           <ul aria-label="Sites cut on every site" class="xray-everywhere" style={listStyle}>
             {everywhere.map((site) => (
-              <li key={site} style={cutRowStyle}>
+              <li key={site} data-flip-key={site} style={cutRowStyle}>
                 <CutName site={site} />
                 <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
                   {count(site)}
@@ -480,7 +484,7 @@ function CutPart({ page, stops, cut, everywhere, everywhereOutside, spared, letT
           <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-1) 0 var(--sp-05)" }}>{`Let through on ${page}`}</div>
           <ul aria-label={`Let through on ${page}`} class="xray-let" style={listStyle}>
             {letThrough.map((site) => (
-              <li key={site} style={cutRowStyle}>
+              <li key={site} data-flip-key={site} style={cutRowStyle}>
                 <CutName site={site} />
                 {letThroughOutside.includes(site)
                   ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Cut again from a regular tab</span>
