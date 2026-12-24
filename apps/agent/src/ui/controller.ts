@@ -2322,6 +2322,7 @@ export class Controller {
 
   /** Add a skill from a file: shown in the Skills sheet to read first, saved on the person's press (see `SkillAddActions`). */
   addSkillFile(found: Parameters<SkillAddActions["open"]>[0]): Promise<void> { return this.skillAdd.open(found); }
+  pickSkillAdd(index: number): void { this.skillAdd.pick(index); }
   cancelSkillAdd(): void { this.skillAdd.cancel(); }
   saveSkillAdd(name: string, steps: string, replace?: boolean): Promise<void> { return this.skillAdd.save(name, steps, replace); }
 
