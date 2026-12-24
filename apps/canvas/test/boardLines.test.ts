@@ -22,7 +22,7 @@ describe("a snap guide", () => {
     expect(guideParts({ x1: 35, y1: -10, x2: 35, y2: 60 }, boxes, 2)).toEqual([[35, -10, 35, 0], [35, 40, 35, 60]]);
   });
   it("runs whole along an edge", () => {
-    expect(guideParts({ x1: 0, y1: 20, x2: 100, y2: 20 }, [boxes[1]!], 2)).toEqual([[0, 20, 100, 20]]);
+    expect(guideParts({ x1: 0, y1: 20, x2: 100, y2: 20 }, boxes.slice(1), 2)).toEqual([[0, 20, 100, 20]]);
   });
 });
 
