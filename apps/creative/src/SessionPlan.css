@@ -1,0 +1,68 @@
+/* Session plan (Labs, SessionPlan.tsx): a path of steps under the live bar. Each step is a stone on one thread, as long as
+   its minutes, so a 30-minute build step reads longer than a 5-minute pick before anyone reads a word. The step that is on
+   fills as its time goes, one second at a time with the live clock; past its time it turns warm (the warn tone, never red),
+   and the host's "Next" button breathes once in a while, so the room is nudged and nobody is told off. A new step arrives
+   with a soft glow at the start of its stone and its name rising in. On a narrow window only the current step keeps its
+   name. Kit tokens only; still with reduced motion; plain outlines in forced colours. */
+.creative-app .plan-path { container-type: inline-size; position: relative; flex: none; display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 6%, var(--raised)); font-size: var(--fs-sm); }
+.creative-app .plan-path.over { background: color-mix(in srgb, var(--warn) 9%, var(--raised)); transition: background var(--dur-slow) var(--ease); }
+.creative-app .plan-path.plan-none { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); background: transparent; padding-block: var(--sp-1); }
+
+.creative-app .plan-stones { display: flex; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.creative-app .plan-stone { flex: var(--grow, 1) 1 0; display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.creative-app .plan-rail { position: relative; display: block; height: 6px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden; }
+.creative-app .plan-fill { position: absolute; inset: 0; background: var(--accent); transform: scaleX(var(--fill, 0)); transform-origin: left center; transition: transform 1s linear, background var(--dur-slow) var(--ease); /* style-ok: follows the one-second clock */ }
+.creative-app .plan-stone[data-state="done"] .plan-fill { background: color-mix(in srgb, var(--accent) 50%, var(--raised)); }
+.creative-app .plan-stone[data-state="now"] .plan-rail { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.creative-app .plan-path.over .plan-stone[data-state="now"] .plan-fill { background: var(--warn); }
+.creative-app .plan-path.over .plan-stone[data-state="now"] .plan-rail { box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 55%, transparent); }
+.creative-app .plan-bloom { position: absolute; inset: 0; background: radial-gradient(60% 300% at 0% 50%, color-mix(in srgb, var(--accent) 85%, var(--raised)), transparent 70%); pointer-events: none; animation: plan-bloom calc(var(--dur-slow) * 4) var(--ease) both; }
+
+.creative-app .plan-name { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-meta); }
+.creative-app .plan-mark { display: inline-grid; flex: none; place-items: center; min-width: 1.4em; height: 1.4em; border-radius: var(--r-xs); background: color-mix(in srgb, var(--ink) 7%, transparent); font-variant-numeric: tabular-nums; }
+.creative-app .plan-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .plan-stone[data-state="done"] .plan-mark { color: var(--accent); }
+.creative-app .plan-stone[data-state="now"] .plan-name { color: var(--ink); font-weight: var(--fw-semibold); }
+.creative-app .plan-stone[data-state="now"] .plan-mark { background: var(--accent); color: var(--on-accent); }
+.creative-app .plan-path.over .plan-stone[data-state="now"] .plan-mark { background: var(--warn); color: var(--warn-ink); }
+@container (max-width: 520px) { .creative-app .plan-stone:not([data-state="now"]) .plan-words { display: none; } }
+
+.creative-app .plan-now { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); min-width: 0; }
+.creative-app .plan-say { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); min-width: 0; margin: 0; }
+.creative-app .plan-say strong { display: inline-block; font-weight: var(--fw-semibold); }
+.creative-app .plan-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.creative-app .plan-time.warm { color: var(--warn-ink); font-weight: var(--fw-semibold); }
+.creative-app .plan-hint { min-width: 0; }
+.creative-app .plan-acts { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); }
+.creative-app .plan-anchor { display: inline-flex; }
+.creative-app .plan-in { animation: plan-in calc(var(--dur-slow) * 2) var(--ease) both; }
+.creative-app .plan-due { animation: plan-due calc(var(--dur-slow) * 10) var(--ease-in-out) infinite; }
+
+/* The lane the step calls: a soft lit floor under it, so the board says where to look without anyone reading the plan. */
+.creative-app .lane.called { background-image: radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); transition: box-shadow var(--dur-slow) var(--ease); }
+
+.plan-editor .plan-rows { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0 0 var(--sp-2); padding: 0; list-style: none; }
+.plan-editor .plan-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: start; gap: var(--sp-1) var(--sp-2); }
+.plan-editor .plan-row-n { display: inline-grid; place-items: center; min-width: 1.6em; min-height: var(--hit); color: var(--muted); font-variant-numeric: tabular-nums; }
+.plan-editor .plan-row-name { min-width: 0; }
+.plan-editor .plan-row-acts { display: inline-flex; align-items: center; }
+@media (max-width: 520px) { .plan-editor .plan-row { grid-template-columns: auto minmax(0, 1fr) auto; } .plan-editor .plan-row-acts { grid-column: 2 / -1; } }
+
+@keyframes plan-bloom { from { opacity: 0; transform: scaleX(.2); transform-origin: left center; } 30% { opacity: 1; } to { opacity: 0; transform: scaleX(1); transform-origin: left center; } }
+@keyframes plan-in { from { opacity: 0; transform: translateY(40%); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes plan-due { 0%, 70%, 100% { box-shadow: 0 0 0 0 transparent; } 82% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 35%, transparent); /* style-ok: a ring that breathes out from the button */ } }
+
+:root[data-motion="reduced"] .creative-app :is(.plan-fill, .plan-path, .lane.called) { transition: none; }
+:root[data-motion="reduced"] .creative-app :is(.plan-bloom, .plan-in, .plan-due) { animation: none; }
+:root[data-motion="reduced"] .creative-app .plan-bloom { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .creative-app :is(.plan-fill, .plan-path, .lane.called) { transition: none; }
+  :root:not([data-motion="full"]) .creative-app :is(.plan-bloom, .plan-in, .plan-due) { animation: none; }
+  :root:not([data-motion="full"]) .creative-app .plan-bloom { display: none; }
+}
+@media (forced-colors: active) {
+  .creative-app .plan-path:not(.plan-none) { border: 1px solid CanvasText; }
+  .creative-app .plan-rail { border: 1px solid CanvasText; }
+  .creative-app .plan-fill, .creative-app .plan-stone[data-state="now"] .plan-mark { background: Highlight; color: HighlightText; }
+  .creative-app .lane.called { outline: 2px solid Highlight; }
+}
