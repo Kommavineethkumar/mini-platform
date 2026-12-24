@@ -4,6 +4,9 @@ import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, S
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Category, type InputType, type Mode, type OnFail, type Recipe, type RecipeInput, type RecipeStep, type SideEffect, AGENT_APP, BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
+import { EarlierVersions } from "./EarlierVersions";
+import { UNDO } from "../recentlyDeleted";
+import { KEPT_DAYS } from "../undo";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { useHeld } from "./drafts";
 import { PromptRefs, StepCard, StepError, checkSteps, inputOf, stepAt, useSteps, useWords } from "./StepCard";
@@ -130,6 +133,29 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
     currentMode.current = next;
     setMode(next);
   };
+  // "Use this version" (EarlierVersions.tsx): its words in the form, unsaved, and what was there before for the way back. The
+  // note goes once the person changes a word of it, since the form is theirs again then.
+  const [using, setUsing] = useState<{ name: string; words: string; before: RecipeForm } | null>(null);
+  const older = using?.words === words ? using : null;
+  const noteRef = useRef<HTMLDivElement>(null);
+  // Pressed far down the sheet: the words it changed, and the note over them, are brought into view.
+  useEffect(() => {
+    if (!older || !noteRef.current) return;
+    noteRef.current.focus({ preventScroll: true });
+    noteRef.current.scrollIntoView?.({ block: "center" });
+  }, [older]);
+  const fill = (f: RecipeForm) => {
+    currentText.current = { title: f.title, description: f.description, prompt: f.prompt };
+    currentMode.current = f.mode;
+    setTitle(f.title); setDescription(f.description); setPrompt(f.prompt); setIcon(f.icon); setCategory(f.category); setMode(f.mode);
+    setInputs(f.inputs); list.replace(f.steps); setPicked(f.picked); setError(null);
+  };
+  const applyVersion = (r: Recipe, name: string) => {
+    if (pending.current || retired.current || composingText.current.size) return;
+    const next = formOf(r);
+    setUsing({ name, words: JSON.stringify(next), before: older?.before ?? form });
+    fill(next);
+  };
   const begin = () => { pending.current = true; setBusy(true); };
   const end = () => { pending.current = false; setBusy(false); };
   const clearReview = () => { review.current = undefined; setConfirmDelete(undefined); };
@@ -189,7 +215,7 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
     begin();
     try {
       const paused = await api.deleteRecipe(deletable, routines);
-      mini.ui.toast(paused ? `Recipe deleted. ${paused === 1 ? "1 routine is" : `${paused} routines are`} paused.` : "Recipe deleted");
+      mini.ui.toast(paused ? `Recipe deleted. ${paused === 1 ? "1 routine is" : `${paused} routines are`} paused.` : "Recipe deleted", UNDO);
       clearReview();
       onDeleted?.();
     } catch (e) {
@@ -217,10 +243,17 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
   const stepActions = picked.filter((p) => !p.endsWith(".*") && p !== BOT_TRIGGER);
   const stepWords = useWords(inputs, steps, actionTitle);
 
-  return (
+  // The questions are beside the sheet, not in it: inside, WebKit cuts them off at the sheet's edge.
+  return (<>
     <Sheet title={recipe ? `Edit “${recipe.title}”` : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : "A reusable task for your agent and apps."} width={540} onClose={close} label="Recipe editor"
       footer={<><span style={{ flex: 1 }} /><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || isComposing}>{busy ? "Saving…" : "Save"}</Button></>}>
       {idea && <IdeaIntro note={idea} />}
+      {older && (
+        <div ref={noteRef} class="rc-older" role="status" tabIndex={-1}>
+          <span><b>Earlier version: {older.name.charAt(0).toLowerCase() + older.name.slice(1)}.</b> Save to use it from now on.</span>
+          <Button size="sm" disabled={busy} onClick={() => { fill(older.before); setUsing(null); noteRef.current?.parentElement?.querySelector("input")?.focus(); }}>Go back to what you had</Button>
+        </div>
+      )}
       <Field label="Title" value={title} disabled={busy} onInput={(v) => setText("title", v)} onCompositionStart={() => startComposition("title")} onCompositionEnd={value => finishComposition("title", value)} placeholder="Summarise this page into a note" />
       <Field label="Description" value={description} disabled={busy} onInput={(v) => setText("description", v)} onCompositionStart={() => startComposition("description")} onCompositionEnd={value => finishComposition("description", value)} placeholder="One line on what it does" />
       <div onCompositionStart={() => startComposition("prompt")} onCompositionEnd={event => {
@@ -293,8 +326,10 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
         </div>
       </details>
 
+      {recipe && <EarlierVersions recipe={recipe} disabled={busy || isComposing} onUse={applyVersion} />}
       {error && <div class="rc-err" role="alert">{error}</div>}
       {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!retired.current && !pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
+    </Sheet>
       {asking && changed && (
         <Dialog title={recipe ? `Discard your changes to “${recipe.title}”?` : "Discard this new recipe?"} width={420} onClose={() => onKeep?.()}
           sub="What you wrote has not been saved. If you discard it, it is gone."
@@ -302,9 +337,8 @@ export function Editor({ recipe, draft, actions, routines = [], onClose, onSaved
       )}
       {confirmDelete && deletable && (
         <Dialog title="Delete this recipe?" width={420} onClose={cancelDelete}
-          sub={`"${deletable.title}" will be removed and cannot be recovered.${dependants ? ` ${dependants === 1 ? "The routine that runs it is" : `The ${dependants} routines that run it are`} paused, and keep their history.` : ""}`}
+          sub={`"${deletable.title}" goes to Recently deleted, under More, where you can put it back for ${KEPT_DAYS} days.${dependants ? ` ${dependants === 1 ? "The routine that runs it is paused and keeps its history." : `The ${dependants} routines that run it are paused and keep their history.`}` : ""}`}
           footer={<><Button onClick={cancelDelete} disabled={busy}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove} disabled={busy}>Delete recipe</Button></>} />
       )}
-    </Sheet>
-  );
+  </>);
 }

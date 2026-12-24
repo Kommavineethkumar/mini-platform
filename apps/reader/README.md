@@ -183,7 +183,8 @@ view" link for screen-reader users; `prefers-reduced-motion`, `prefers-reduced-t
   `src/ranged.ts`; over the capability channel, so no token in a URL and the same on desktop and a future mobile IPC). Files up to 4 MiB
   are read whole. A host that ignores `offset`/`length` answers with the whole file, which is used as is; a host that also refuses
   files over 10 MB still shows the old "larger than 10 MB" message, and *Open file…* (no limit but memory) is the way around it. Such
-  a file has no workspace path, so no saved position and the Agent reaches it only while it is open.
+  a file has no workspace path, so the Agent reaches it only while it is open. The page it was left at is kept by a fingerprint of
+  its bytes (`src/filePlace.ts`), with no name or title, so opening the same file again goes back there.
 * **Long books show text early.** The pages around the one you are on are read first and the reading view appears after the first 10
   (`extractionOrder`, `previewModel`); search and the Agent's text actions wait for the whole book, as before.
 * **No OCR.** A scanned PDF opens in page view; reflow, search and the agent actions say plainly that there is no text.
