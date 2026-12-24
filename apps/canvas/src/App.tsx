@@ -137,7 +137,7 @@ import { useMindMap } from "./mindmap";
 import { boardOnDevice } from "./linkBoard";
 import { encodeLink, linkOfParams, placeOf } from "./links";
 import { useNavigation } from "./navigation";
-import { useSharedBoard } from "./sharedBoard";
+import { boardDid, useSharedBoard } from "./sharedBoard";
 import { useBoardHistory, type BoardHistory } from "./useBoardHistory";
 import { WayBar } from "./WayBar";
 import { DELETE_NOTICE_MS, deletedText } from "./deleteNotice";
@@ -793,7 +793,7 @@ export function App() {
   const nameIn = (id: ShapeId, doc: Doc) => { const s = doc.get(id); return s ? layerName(s) : "Shape"; };
   const namesNow = (ids: readonly ShapeId[]) => ids.map((id) => nameIn(id, store.current.doc));
   const travelled = useRef<{ dir: "undo" | "redo"; doc: Doc; moved: ShapeId[]; over: ShapeId[] } | null>(null);
-  const commit = (ops: DocOp[], extend = false) => { travelled.current = null; return edits.current?.commit(ops, extend) ?? false; };
+  const commit = (ops: DocOp[], extend = false) => { travelled.current = null; return edits.current?.commit(ops, extend, (r) => { if (r?.confirmed) boardDid(ops); }) ?? false; };
   const travel = (dir: "undo" | "redo") => {
     if (mode.current.kind !== "idle" || !edits.current) return;
     if (historyLen[dir]) travelled.current = { dir, doc: store.current.doc, moved: [], over: [] };
