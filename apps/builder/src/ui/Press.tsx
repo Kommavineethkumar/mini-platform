@@ -1,4 +1,5 @@
 import { Icon } from "@mini/kit";
+import { Glyph } from "./AppFace";
 import {
   type BuildStep,
   changeWords,
@@ -75,7 +76,7 @@ export function PressStage({ read, step, detail }: { read: StepsRead; step?: Bui
       {/* After the sheet in the page so it is drawn over it; `order` shows it first (press.css). */}
       <div class="bd-press-slot">
         <PaperGlyph feed={sheet.key} running={writing} />
-        {plan?.icon && <Icon name={plan.icon} size={14} />}
+        {plan?.icon && <Glyph name={plan.icon} size={14} />}
         <span key={title} class="bd-press-name mini-settle-sm" aria-hidden="true">{title}</span>
         {view.counter && (
           <span class="bd-press-count num" aria-hidden="true">{view.counter.at} of {view.counter.of}</span>

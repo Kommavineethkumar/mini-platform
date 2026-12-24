@@ -2,8 +2,8 @@
 // (`@@APP {json} @@END` then one html document) or a list of SEARCH/REPLACE blocks; both may start
 // with one `@@SAY` line. Small models get the shape slightly wrong, so every deterministic fix is
 // made here, before anyone spends a repair turn, and each one is recorded in `fixes`.
-// Pure: no DOM, no Preact. The only import is the kit's icon table (a plain object).
-import { ICONS } from "@mini/kit/src/icons";
+// Pure: no DOM, no Preact. The only value import is the symbols an app's icon can have.
+import { isGlyph } from "../appIcon";
 import { APP_USES, type AppUse, parseUses } from "./uses";
 
 /** What a generated app may ask for. The model's list is only a hint; §1.7 derives the real one. */
@@ -12,7 +12,7 @@ export type AppPermission = "storage.kv" | "notify" | "net.fetch" | "model";
 export interface AppHeader {
   name: string;
   description: string;
-  /** A kit `ICONS` key. */
+  /** A symbol's name (core/appIcon.ts `isGlyph`), or "" when the model named none: the icon is then the app's initials. */
   icon: string;
   permissions: AppPermission[];
   /**
@@ -37,8 +37,15 @@ export type ParsedReply =
 /** Names small models reach for that the kit spells differently. */
 export const ICON_ALIASES: Readonly<Record<string, string>> = {
   calendar: "cal",
-  money: "chart",
-  home: "grid",
+  person: "user",
+  shopping: "cart",
+  dollar: "money",
+  house: "home",
+  building: "office",
+  delivery: "truck",
+  package: "parcel",
+  inventory: "warehouse",
+  settings: "sliders",
   sparkle: "star",
   chevron: "right",
   todo: "check",
@@ -50,7 +57,6 @@ const NAME_MAX = 40;
 const DESCRIPTION_MAX = 120;
 const SAY_MAX = 280;
 const DEFAULT_NAME = "My app";
-const DEFAULT_ICON = "box";
 
 const SEARCH_LINE = /^<{5,9} ?SEARCH$/;
 const DIVIDER_LINE = /^={5,9}$/;
@@ -214,9 +220,9 @@ function normaliseHeader(raw: Record<string, unknown>, fixes: string[]): AppHead
 
   const asked = text(raw.icon).toLowerCase();
   const mapped = ICON_ALIASES[asked] ?? asked;
-  let icon = DEFAULT_ICON;
-  if (Object.hasOwn(ICONS, mapped)) icon = mapped;
-  else if (asked) fixes.push(`Icon "${asked}" is not one of Mini's icons, so the app uses "${DEFAULT_ICON}".`);
+  let icon = "";
+  if (isGlyph(mapped)) icon = mapped;
+  else if (asked) fixes.push(`Icon "${asked}" is not one of Mini's icons, so the app shows its initials.`);
 
   const permissions: AppPermission[] = [];
   for (const p of Array.isArray(raw.permissions) ? raw.permissions : []) {
