@@ -112,11 +112,11 @@ describe("suggestions in the shell", () => {
     await S.refreshSuggestions();
     expect(S.cards.value).toEqual([]);
   });
-  it("shows nothing when the organization says dashboard.proactive: off", async () => {
+  it("shows nothing when the organisation says dashboard.proactive: off", async () => {
     usage = { ...usage, proactive: false };
     await S.refreshSuggestions();
     expect(S.cards.value).toEqual([]);
-    expect(S.suggestFromApp("dev.mini.notes", { widget: "recent", reason: "x" })).toEqual({ accepted: false, reason: "Your organization has turned suggestions off." });
+    expect(S.suggestFromApp("dev.mini.notes", { widget: "recent", reason: "x" })).toEqual({ accepted: false, reason: "Your organisation has turned suggestions off." });
   });
   it("holds suggestions back while Do Not Disturb is on (the host's answer), and they return when it ends", async () => {
     S.suggestFromApp("dev.mini.notes", { widget: "recent", reason: "x" });

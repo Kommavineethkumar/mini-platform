@@ -90,7 +90,7 @@ const CAPABILITY_USE: Record<(typeof CAPABILITY_IDS)[number], string> = {
   "channels.send": "send messages to your chats",
   "host.desktop": "use other programs",
   "skills.write": "save skills",
-  "shell.launcher": "change the launcher",
+  "shell.launcher": "change the command bar",
   "web.pdf": "save PDFs from the web",
   "net.listen": "answer other programs on this computer",
 };
@@ -168,7 +168,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "channels.read": return { id, title: "Connected chats", sentence: "See which chat channels are connected", sensitive: false };
     case "channels.send": return { id, title: "Messages to your chats", sentence: "Send you messages through your connected chat channels", sensitive: true };
     case "skills.write": return { id, title: "Save skills", sentence: "Save and change skills in your skills folder after you approve it", sensitive: true };
-    case "shell.launcher": return { id, title: "Launcher", sentence: "Arrange your launcher and add commands to it. You are asked before one first runs", sensitive: false };
+    case "shell.launcher": return { id, title: "Command bar", sentence: "Arrange your command bar and add commands to it. You are asked before one first runs", sensitive: false };
     case "storage.person": return { id, title: "Your own data, across workspaces", sentence: "Keep its own data for you, the same in every workspace. Other apps cannot open it", sensitive: true };
     case "shell.sidebar": return { id, title: "Sidebar", sentence: "Add entries to Mini's sidebar", sensitive: false };
     case "host.service": if (k.confined === true) return { id, title: "Its own program", sentence: `Run its own program on this computer${cmds.length ? ` with ${join(cmds)}` : ""}, kept to this app's own files and data, with no internet`, sensitive: true };

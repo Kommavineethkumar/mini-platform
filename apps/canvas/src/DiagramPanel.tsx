@@ -129,7 +129,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
         <div class="canvas-diagram-row"><Segmented kind="choice" label="Diagram kind" items={WANTS} value={p.want} onChange={p.onWant} /></div>
       )}
       {!state && mode === "refine" && p.path && <p class="canvas-diagram-note canvas-diagram-path">{pathNote(p.path, p.under ?? null)}</p>}
-      {!state && mode !== "children" && <p class="canvas-diagram-note">Your words{mode === "refine" ? " and the diagram's labels" : ""} are sent to the model set in Settings › Models. Nothing is added to the board until you say so.</p>}
+      {!state && mode !== "children" && <p class="canvas-diagram-note">Your words{mode === "refine" ? " and the diagram's labels" : ""} are sent to the model set in Settings › Agent › Models. Nothing is added to the board until you say so.</p>}
       {asking && (
         <div class="canvas-diagram-wait">
           <p role="status" aria-live="polite"><Spinner /> {state.attempt === 1 ? "Asking the model…" : "The answer could not be read. Asking once more…"}</p>

@@ -388,6 +388,8 @@ describe("milestones", () => {
     expect(review()?.textContent).toContain(`switch to ${target}`);
     expect(title.value).toBe(rawTitle);
     expect(customer.value).toBe(rawCustomer);
+    // The keyboard comes to the question, on the answer that loses nothing.
+    expect(document.activeElement).toBe(button("Keep editing", must(review())));
     await click(button("Keep editing", must(review())));
     expect(review()).toBeNull();
     expect(host.querySelector('input[aria-label="New task in To do"]')).toBe(title);

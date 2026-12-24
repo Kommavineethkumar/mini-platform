@@ -69,7 +69,7 @@ describe("noteSaveFailureCard", () => {
 
   it("no storage permission: names where to allow it and never offers to change it", () => {
     const c = noteSaveFailureCard({ error: err("capability_not_granted", "not granted"), isNew: false });
-    expect(c.todo).toBe("To save notes, allow storage for Notes in Settings › Apps.");
+    expect(c.todo).toBe("To save notes, allow storage for Notes in Library › Installed.");
     expect(c.action).toBeUndefined();
   });
 

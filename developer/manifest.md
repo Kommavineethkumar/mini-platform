@@ -336,7 +336,7 @@ Settings are per-person options that Mini shows in the app's settings page and t
 
 A value of the wrong type, a number outside its range, a `json` value over 64 KB, or a key you did not declare, is refused. See [Storage and settings](storage-and-settings.md).
 
-The box for a `json` setting and the range beside a number (`2 to 60`) show once the person turns on "JSON and number ranges in app settings" in Settings, Labs. The host checks both either way. A Mini from before these existed installs the app too, but does not check a number's range or the size of a `json` value, so keep reading settings carefully.
+The box for a `json` setting and the range beside a number (`2 to 60`) show once the person turns on "JSON and number ranges in app settings" in Settings › Advanced › Labs. The host checks both either way. A Mini from before these existed installs the app too, but does not check a number's range or the size of a `json` value, so keep reading settings carefully.
 
 ## orgSettings
 
@@ -414,7 +414,7 @@ The box for a `json` setting and the range beside a number (`2 to 60`) show once
 
 ## intro (Labs: First look)
 
-**Labs, off by default.** An app can introduce itself, or what changed, with a short note that each person sees once, the first time they open each new version: a small blue card over the app's pane with a badge, a bold title, one line of text and **Got it**. People see it only with **Labs › First look** turned on (Builder's `labsFirstLook` setting, also in Settings › Labs); with it off nothing is drawn and the field is ignored.
+**Labs, off by default.** An app can introduce itself, or what changed, with a short note that each person sees once, the first time they open each new version: a small blue card over the app's pane with a badge, a bold title, one line of text and **Got it**. People see it only with **Labs › First look** turned on (Builder's `labsFirstLook` setting, also in Settings › Advanced › Labs); with it off nothing is drawn and the field is ignored.
 
 ```json
 "intro": {

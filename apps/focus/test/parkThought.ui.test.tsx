@@ -196,7 +196,7 @@ describe("once no block runs", () => {
     await act(async () => answer({ status: "ok", output: {} })); await flush();
     expect(rows()).toEqual(["Buy milk"]);
     expect(kept()).toEqual(["Buy milk"]);
-    expect(line()).toBe("“Call the bank” is on the Team board.");
+    expect(line()).toBe("“Call the bank” is in Board.");
     expect(document.activeElement).toBe(button("Make it a task"));
   });
 
@@ -267,7 +267,7 @@ describe("once no block runs", () => {
     expect(root.querySelector(".parked .error")?.textContent).toBe("The task was not made: Priority is required.");
     await act(async () => host.setContext({ ...host.state.context, project: "p2" })); await flush();
     await press("Make it a task");
-    expect(line()).toBe("“Call the bank” is on the Team board.");
+    expect(line()).toBe("“Call the bank” is in Board.");
     expect(rows()).toEqual([]);
   });
 

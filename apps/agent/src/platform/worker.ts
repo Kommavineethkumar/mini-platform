@@ -126,7 +126,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
         // `not_found` does not say whether this host has no wait op (docs/CHANGE_REQUESTS.md) or no such request: either
         // way nothing proves the request was denied or expired, and someone may still approve it. It stays pending, so
         // the run never treats its action as withdrawn and its bot stays held for a person to check the request.
-        return { status: "pending", note: "Mini could not learn this request's state from the host; it may still be approved." };
+        return { status: "pending", note: "Mini could not check this request; it may still be approved." };
       }
     },
     store: {

@@ -22,7 +22,7 @@ export function SessionEnded({ onRetry, open }: { onRetry: () => void; open?: Pa
           <Button kind="primary" size="lg" onClick={() => setFailed(!openAccountsSettings(open))}>Open Settings › Accounts</Button>
           <Button size="lg" onClick={onRetry}>Try again</Button>
         </div>
-        {failed && <div style={{ fontSize: "var(--pt-fs-sm)" }}>Settings did not open. Choose the account menu in the sidebar, then Settings, then Accounts.</div>}
+        {failed && <div style={{ fontSize: "var(--pt-fs-sm)" }}>Settings did not open. Choose the account menu in the sidebar, then Settings › Accounts.</div>}
       </div>
     </div>
   );

@@ -419,7 +419,7 @@ fn set_active_blocking(s: &S, ctx: &Context) -> Result<(), ApiError> {
                 return Err(err(ErrorCode::NotFound, "That workspace does not exist."));
             }
             if ctx.org.is_some() || ctx.project.is_some() {
-                return Err(err(ErrorCode::InvalidInput, "Personal workspaces have no organization or projects."));
+                return Err(err(ErrorCode::InvalidInput, "Personal workspaces have no organisation or projects."));
             }
         }
         Some(acct) => {
@@ -700,10 +700,10 @@ async fn collab_action(
         return Err(err(ErrorCode::InvalidInput, "The Canvas workspace and account must be explicit."));
     }
     if notes_initialize && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
-        return Err(err(ErrorCode::InvalidInput, "The Notes brief account and organization must be explicit."));
+        return Err(err(ErrorCode::InvalidInput, "The Notes brief account and organisation must be explicit."));
     }
     if walkthrough_receipt && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
-        return Err(err(ErrorCode::InvalidInput, "The walkthrough receipt account and organization must be explicit."));
+        return Err(err(ErrorCode::InvalidInput, "The walkthrough receipt account and organisation must be explicit."));
     }
     collab_forward(&s, &c, method, (kind, scope, room, Some(action)), q, req).await
 }
@@ -839,7 +839,7 @@ fn messages_scope(s: &S, c: &Caller, account: &str, org: &str) -> Result<(), Api
     if ctx.account.is_none() && account == mini_store::PERSONAL_ACCOUNT_ID {
         return Ok(());
     }
-    Err(forbidden("This app may use team messages only in the organization it is open in."))
+    Err(forbidden("This app may use team messages only in the organisation it is open in."))
 }
 
 /// Sends a messages call to `orgs/{org}/{rest}` on the portal of `?account=&org=` with the person's portal token, passing on
@@ -1016,7 +1016,7 @@ async fn app_org_config(State(s): State<S>, c: Caller, Path(id): Path<String>, Q
     match (&c.actor, &c.app_id) {
         (Actor::App { app_id }, Some(_)) if app_id == &id => {}
         _ if c.is_user() => {}
-        _ => return Err(forbidden("An app can read only its own organization settings.")),
+        _ => return Err(forbidden("An app can read only its own organisation settings.")),
     }
     apps::find_app(&s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
     let supplied = ctx_from_query(&s, &q)?;
@@ -2348,7 +2348,7 @@ async fn update_rule(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
     c.need_shell()?;
     let mut rule = s.store.rule_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such rule."))?;
     if rule.source != "local" {
-        return Err(forbidden("This rule comes from your organization and cannot be changed here."));
+        return Err(forbidden("This rule comes from your organisation and cannot be changed here."));
     }
     if let Some(v) = b["actorKind"].as_str() {
         rule.actor_kind = v.into();
@@ -2376,7 +2376,7 @@ async fn delete_rule(State(s): State<S>, c: Caller, Path(id): Path<String>) -> A
     c.need_shell()?;
     let rule = s.store.rule_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such rule."))?;
     if rule.source != "local" {
-        return Err(forbidden("This rule comes from your organization and cannot be removed here."));
+        return Err(forbidden("This rule comes from your organisation and cannot be removed here."));
     }
     s.store.rule_delete(&id)?;
     rules_changed(&s, &id);
@@ -3021,7 +3021,7 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
             if k == "general.startPage" && !v.is_null() {
                 let (effective, locked) = start_page(&s2, s2.setting_cached("general.startPage")?.as_ref().and_then(|x| x.as_str()));
                 if locked && v.as_str() != Some(effective.as_str()) {
-                    return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Your organization decides where Mini opens in its workspaces.").with_detail(json!({ "policy": "dashboard.startPage" }))));
+                    return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Your organisation decides where Mini opens in its workspaces.").with_detail(json!({ "policy": "dashboard.startPage" }))));
                 }
             }
             // Top-bar alerts (AK18): Do Not Disturb and the per-app choices.

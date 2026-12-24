@@ -348,7 +348,7 @@ await chat.send({ body: `@{user:${teammate}} the build is green` });
 
 ## mini.channels
 
-Send the owner a message through the chat channels they connected in Settings › Channels, and see which are connected. Five are built (Telegram, Discord, Slack, WhatsApp and iMessage), and none has yet been run against the real platform. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
+Send the owner a message through the chat channels they connected in Settings › Devices and remote access › Channels, and see which are connected. Five are built (Telegram, Discord, Slack, WhatsApp and iMessage), and none has yet been run against the real platform. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
 
 ```jsonc
 "capabilities": [
@@ -372,7 +372,7 @@ Send the owner a message through the chat channels they connected in Settings �
 
 ```ts
 const { sent } = await mini.channels.send("Your export is ready");
-if (sent === 0) showHint("Connect a chat in Settings › Channels to get this on your phone.");
+if (sent === 0) showHint("Connect a chat in Settings › Devices and remote access › Channels to get this on your phone.");
 ```
 
 ## mini.pty

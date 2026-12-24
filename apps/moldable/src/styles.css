@@ -26,7 +26,7 @@
 .mo-body[data-layout="right"] .mo-split { width: 5px; cursor: col-resize; }
 .mo-body[data-layout="bottom"] .mo-split { height: 5px; cursor: row-resize; }
 .mo-split:hover, .mo-split:focus-visible { background: var(--accent); }
-@media (max-width: 519px) { .mo-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@media (max-width: 519px) { .mo-nav .mini-tabs > button { min-width: 40px; justify-content: center; } .mo-tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 
 /* Play */
 .mo-menu-head { padding: var(--sp-1) var(--sp-25) var(--sp-05); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
@@ -56,7 +56,7 @@
 .mo-peek-view { min-width: 0; max-height: 320px; overflow: auto; }
 .mo-peek-foot { display: flex; align-items: center; gap: var(--sp-2); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .mo-peek-foot code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-family: var(--mono); }
-.mo-vars summary { list-style: none; min-height: 28px; display: flex; align-items: center; gap: var(--sp-15); border-radius: var(--r-xs); color: var(--muted); }
+.mo-vars summary { list-style: none; min-height: max(28px, var(--hit-sm)); display: flex; align-items: center; gap: var(--sp-15); border-radius: var(--r-xs); color: var(--muted); }
 .mo-vars summary::-webkit-details-marker { display: none; }
 .mo-vars summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid currentcolor; border-bottom: 1.5px solid currentcolor; transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }
 .mo-vars[open] summary::before { transform: rotate(45deg); }
@@ -77,7 +77,7 @@
 .mo-body[data-layout="full"] .mo-dock { flex: 1; }
 .mo-dock-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); flex: none; }
 .mo-crumbs { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; overflow: hidden; }
-.mo-crumb { min-height: 28px; max-width: 160px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mo-crumb { min-height: max(28px, var(--hit-sm)); max-width: 160px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mo-crumb:hover { background: var(--hover); color: var(--ink); }
 /* The crumbs and the tabs scroll in a strip that clips, so their ring is drawn inside. */
 .mo-crumb:focus-visible, .mo-tabs [role="tab"]:focus-visible { outline-offset: -2px; }
@@ -85,6 +85,8 @@
 .mo-panes { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; }
 .mo-pane { flex: 0 0 min(400px, 100%); min-width: min(320px, 100%); display: flex; flex-direction: column; min-height: 0; overflow-y: auto; background: var(--ground); border-top: 2px solid transparent; border-left: 1px solid var(--hair); scroll-snap-align: start; animation: mo-in var(--dur-fast) ease-out; }
 .mo-pane:last-child { flex: 1 0 min(400px, 100%); }
+/* One pane at a time, as wide as the app: at its own least width the narrowest window slid it off to the side. */
+.mo-body[data-layout="full"] .mo-pane { flex: 1 0 100%; min-width: 0; border-left: 0; }
 .mo-pane:focus-within, .mo-pane:focus { background: var(--raised); border-top-color: var(--accent); }
 .mo-pane:focus-visible { outline-offset: -2px; }
 .mo-pane-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2) 0 var(--sp-3); }
@@ -99,7 +101,7 @@
 .mo-tabbar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-1) var(--sp-2); background: inherit; border-bottom: 1px solid var(--hair); }
 .mo-pane:focus-within .mo-tabbar { background: var(--raised); }
 .mo-tabs { display: flex; gap: var(--sp-05); min-width: 0; overflow-x: auto; }
-.mo-tabs [role="tab"] { min-height: 28px; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); white-space: nowrap; }
+.mo-tabs [role="tab"] { min-height: max(28px, var(--hit-sm)); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); white-space: nowrap; }
 .mo-tabs [role="tab"]:hover { background: var(--hover); color: var(--ink); }
 .mo-tabs [role="tab"][aria-selected="true"] { background: var(--c-tab-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
 /* The look's tab shape (mark tab-pill), as the kit's .mini-tabs: never under forced colours or more contrast. */
@@ -156,7 +158,7 @@
 .mo-cellbar-fill { display: block; block-size: 100%; background: var(--accent); }
 .mo-cellbar-n { font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) { .mo-cellbar-track { border: var(--bw) solid CanvasText; } .mo-cellbar-fill { background: CanvasText; } }
-.mo-sort { all: unset; cursor: default; text-transform: inherit; letter-spacing: inherit; min-height: 28px; display: inline-flex; align-items: center; gap: var(--sp-1); }
+.mo-sort { all: unset; cursor: default; text-transform: inherit; letter-spacing: inherit; min-height: max(28px, var(--hit-sm)); display: inline-flex; align-items: center; gap: var(--sp-1); }
 .mo-sort:hover, th[aria-sort] .mo-sort { color: var(--ink); }
 .mo-sort:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .mo-code { margin: 0; padding: var(--sp-15) 0; font: var(--fs-sm)/var(--lh-loose) var(--mono); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); overflow: auto; counter-reset: ln; }

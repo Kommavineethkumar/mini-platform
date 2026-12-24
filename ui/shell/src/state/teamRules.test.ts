@@ -367,7 +367,12 @@ describe("writing one", () => {
     expect(ideas({ ...place, columns: [{ id: "a", name: "A" }] }).map((i) => i.title)).toContain("Have finished work checked");
     const here = { ...place, milestones: [LAUNCH] };
     expect([ideas(place), ideas(here)].map((l) => l.some((i) => i.title === "Learn from a milestone"))).toEqual([false, true]);
-    for (const i of ideas(here)) expect(ruleOf(i.draft, here), i.title).not.toBeNull();
+    for (const i of ideas(here)) {
+      // What tells a teammate waits for the name of one, so nobody keeps a rule that tells no one.
+      const steps = i.draft.steps.map((s) => (s.to === "?" ? { ...s, to: "u_1" } : s));
+      expect(ruleOf(i.draft, here) === null, i.title).toBe(/\btell\b/.test(i.sub));
+      expect(ruleOf({ ...i.draft, steps }, { ...here, people: [{ id: "u_1", name: "Asha" }] }), i.title).not.toBeNull();
+    }
   });
   it("reads the board's columns, its finished one and its people, and nothing that is none", () => {
     expect(placeOf({ board: { columns: [{ id: "a", name: "A" }, { id: "b", name: "" }, null], reviewWorkflow: { doneColumn: "a" } }, people: [{ id: "u_1", name: "Asha" }, { name: "x" }] })).toEqual({ columns: [{ id: "a", name: "A" }, { id: "b", name: "A column" }], done: "a", people: [{ id: "u_1", name: "Asha" }] });

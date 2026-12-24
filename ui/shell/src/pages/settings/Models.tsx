@@ -509,8 +509,8 @@ export function AcpRegistrations({ registrations, openApp, navigate, toast, pres
       toast(result.instruction ?? `Sign in to ${row.name} in the Terminal. Mini sees when you are done.`);
       watchSignIn({ id: row.id, sessionId: result.sessionId, name: row.name, used: row.allowTurns });
     } },
-    enable: { text: "Enable in Agent", icon: "check", run: (row) => { action.setError(undefined); setEnabling(row); } },
-    disable: { text: "Disable in Agent", icon: "pause", run: (row) => setTurns(row, false) },
+    enable: { text: "Turn on in Agent", icon: "check", run: (row) => { action.setError(undefined); setEnabling(row); } },
+    disable: { text: "Turn off in Agent", icon: "pause", run: (row) => setTurns(row, false) },
   };
   const add = async () => {
     const row = await action.run(() => api.registerAcp({ name: name.trim(), command: command.trim(), args, profile: profileKey && profilePath.trim() ? [profileKey, profilePath.trim()] : undefined }));
@@ -589,7 +589,7 @@ export function AcpRegistrations({ registrations, openApp, navigate, toast, pres
       toast(`${removing.name} removed.`);
       await registrations.reload();
     }} />}
-    {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={plainReason(action.error)} confirm="Enable"
+    {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={plainReason(action.error)} confirm="Turn on"
       onCancel={() => setEnabling(undefined)} onConfirm={() => void setTurns(enabling, true)} />}
     {adding && <Dialog title="Add an assistant" width={520} onClose={() => setAdding(false)} footer={<>
       <Button onClick={() => setAdding(false)} disabled={action.busy}>Cancel</Button>

@@ -73,7 +73,7 @@ describe("acrossApps", () => {
     expect(acrossSummary(touchAreas([]), 0)).toEqual(["No apps are installed here."]);
     expect(acrossSummary(touchAreas([]), 1)).toEqual(["Your app reaches nothing outside itself."]);
     expect(holdText({ how: "install", since: NOW })).toBe("Allowed when you installed it, today.");
-    expect(holdText({ how: "request" })).toBe("Always allowed when it asked.");
+    expect(holdText({ how: "request" })).toBe("Allowed when it asked.");
     expect(holdText({ how: "auto" })).toMatch(/nothing to revoke/);
     const mic = must(areas.flatMap((x) => x.tiles).find((t) => t.id === "device.microphone"));
     expect(tileStatus(mic, "across")).toContain("Press to see which apps can reach it.");
@@ -147,7 +147,7 @@ describe("What your apps can touch", () => {
     const rows = [...panel.querySelectorAll('[data-testid="touch-holder"]')];
     expect(rows.map((r) => r.getAttribute("data-app"))).toEqual(["dev.okra.meet", "dev.mini.voice"]);
     expect(rows[0]?.textContent).toContain("Allowed when you installed it");
-    expect(rows[1]?.textContent).toContain("Always allowed when it asked");
+    expect(rows[1]?.textContent).toContain("Allowed when it asked");
     expect(q('[data-testid="touch-refused"]')?.textContent).toBe("Asked for it and not allowed now: Terminal Buddy.");
     expect(calls).toEqual([]);
     // A second press closes it again.

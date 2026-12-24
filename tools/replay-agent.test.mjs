@@ -71,7 +71,7 @@ test("a run is kept as a test of what the agent does now, says why, and can be k
   save("kept/a-note.json", { ...kept, expected: { ...kept.expected, steps: [{ tool: "notes__create__v1", did: "failed" }] } });
   const off = run("kept/a-note.json");
   assert.equal(off.status, 1);
-  assert.match(off.stdout, /no longer passes:\n  Step 1: expected notes__create__v1 failed, got notes__create__v1 worked/);
+  assert.match(off.stdout, /no longer passes:\n {2}Step 1: expected notes__create__v1 failed, got notes__create__v1 worked/);
   assert.match(run(from, "--why", "x").stderr, /go with --keep/);
 });
 

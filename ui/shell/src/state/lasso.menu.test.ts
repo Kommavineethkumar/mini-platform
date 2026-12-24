@@ -44,7 +44,7 @@ describe("runLassoOn", () => {
     expect(d.invoke).toHaveBeenCalledWith({ action: AGENT_ASK, input: { prompt } });
     expect(lassoSelection.value).toMatchObject({ app: "dev.mini.browser", text: sel().text, item: "b1" });
     expect(lassoImmediate.value).toBe(true);
-    expect(lassoRun.value).toMatchObject({ status: "done", label: "Summarize", answer: "Short answer" });
+    expect(lassoRun.value).toMatchObject({ status: "done", label: "Summarise", answer: "Short answer" });
   });
   it("with the card off, hands the prompt to the Agent app as the Browser", async () => {
     lassoPrefs.value = { ...DEFAULT_PREFS, enabled: false };

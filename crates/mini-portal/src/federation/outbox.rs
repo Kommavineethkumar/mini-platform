@@ -73,7 +73,7 @@ pub fn enqueue(tx: &mut Tx<'_>, org: &Org, conv: &ConversationRow, m: &MessageRo
     let (for_org, for_sender) = tx.fed_outbox_pending(&org.id, &m.sender_id)?;
     if for_org + outside.len() as i64 > caps.0 || for_sender + outside.len() as i64 > caps.1 {
         return Err(super::coded(
-            MiniError::new(ErrorCode::RateLimited, "Too much mail to people outside this organization is still waiting to be delivered. Try again later."),
+            MiniError::new(ErrorCode::RateLimited, "Too much mail to people outside this organisation is still waiting to be delivered. Try again later."),
             "outbox_full",
             json!({"retryAfterMs": FIRST_RETRY_MS}),
         ));
@@ -451,7 +451,7 @@ fn reason(code: &str) -> &'static str {
     match code {
         "not_here" => "that address is not on the portal it names",
         "unknown_recipient" => "nobody there receives mail at that address",
-        "federation_denied" => "their organization does not accept mail from yours",
+        "federation_denied" => "their organisation does not accept mail from yours",
         "hop_limit" => "bots there stop answering each other until a person writes",
         "not_a_member" => "they are not in this conversation there",
         "not_origin" => "their side does not know this conversation",

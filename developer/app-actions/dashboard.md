@@ -106,6 +106,7 @@ const out = await ctx.invoke("dashboard.tile.add.v1", { kind: "widget", app: "â€
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object |  |
 | `queued` | boolean |  |
 | `id` | string |  |
 
