@@ -176,6 +176,56 @@
       return bridge.utf8Decode(bytes);
     }
   }
+  // A deep copy, as the standard function makes one. App code is written and tested where it exists, so a worker without it
+  // failed on lines that pass everywhere else. Copies JSON's kinds, dates, patterns, maps, sets, errors and bytes, loops included;
+  // refuses functions, symbols and what only makes sense in place. Nothing is moved: there is nowhere to transfer to.
+  const errors = { Error, EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError };
+  const kindOf = Function.prototype.call.bind(Object.prototype.toString);
+  const uncloneable = (what) => {
+    const e = new Error(`${what} could not be cloned.`);
+    e.name = "DataCloneError";
+    return e;
+  };
+  g.structuredClone = function structuredClone(value) {
+    if (arguments.length === 0) throw new TypeError("structuredClone needs a value");
+    const seen = new Map();
+    const copy = (v) => {
+      if (typeof v === "function" || typeof v === "symbol") throw uncloneable(String(v).slice(0, 80));
+      if (v === null || typeof v !== "object") return v;
+      if (seen.has(v)) return seen.get(v);
+      const keep = (out) => { seen.set(v, out); return out; };
+      const fields = (out) => { for (const k of Object.keys(v)) defineProperty(out, k, { value: copy(v[k]), writable: true, enumerable: true, configurable: true }); return out; };
+      if (Array.isArray(v)) return fields(keep(new Array(v.length)));
+      if (v instanceof Date) return keep(new Date(v.getTime()));
+      if (v instanceof RegExp) return keep(new RegExp(v.source, v.flags));
+      if (v instanceof Map) {
+        const out = keep(new Map());
+        for (const [k, x] of [...v]) out.set(copy(k), copy(x));
+        return out;
+      }
+      if (v instanceof Set) {
+        const out = keep(new Set());
+        for (const x of [...v]) out.add(copy(x));
+        return out;
+      }
+      if (v instanceof ArrayBuffer) return keep(v.slice(0));
+      if (ArrayBuffer.isView(v)) {
+        const bytes = copy(v.buffer);
+        return keep(v instanceof DataView ? new DataView(bytes, v.byteOffset, v.byteLength) : new v.constructor(bytes, v.byteOffset, v.length));
+      }
+      if (v instanceof Error) {
+        const out = keep(new (Object.hasOwn(errors, v.name) ? errors[v.name] : Error)(v.message));
+        if (typeof v.stack === "string") hide(out, "stack", v.stack);
+        if (Object.hasOwn(v, "cause")) hide(out, "cause", copy(v.cause));
+        return out;
+      }
+      if (v instanceof Boolean || v instanceof Number || v instanceof String) return keep(Object(v.valueOf()));
+      if (v instanceof Promise || v instanceof WeakMap || v instanceof WeakSet || v instanceof WeakRef) throw uncloneable(kindOf(v));
+      return fields(keep({}));
+    };
+    return copy(value);
+  };
+
   g.TextEncoder = TextEncoder;
   g.TextDecoder = TextDecoder;
 

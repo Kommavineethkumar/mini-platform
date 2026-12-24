@@ -741,7 +741,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
-      ...boardOptions(cfg),
+      ...boardOptions(cfg, ctx.actor?.kind === "user"),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, bot?.botMaxSteps ? stepCap : Math.min(100, cfg.maxSteps)),
       thinking: bot?.botThinking ?? cfg.thinking,
@@ -1664,9 +1664,12 @@ function wakeOptions(ctx: WorkerCtx, cfg: { labsWakeLater: boolean }): Pick<RunO
   return cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: () => syncSchedulesAfter(ctx, new AgentStore(createWorkerPlatform(ctx).store)) } : {};
 }
 
-/** Labs (Live board): a headless run draws on a board when the lab is on, by the saved "when a task gets a board" setting. */
-function boardOptions(cfg: Parameters<typeof liveBoardOptions>[0]): Pick<RunOptions, "liveBoard"> {
-  const liveBoard = liveBoardOptions(cfg);
+/**
+ * Labs (Live board): a headless run draws on a board when the lab is on, by the saved "when a task gets a board" setting. `asks`: the
+ * person sent it themselves (Mini's message box, the command bar), so asking for a drawing in it is enough.
+ */
+function boardOptions(cfg: Parameters<typeof liveBoardOptions>[0], asks = false): Pick<RunOptions, "liveBoard"> {
+  const liveBoard = liveBoardOptions(cfg, { asks });
   return liveBoard ? { liveBoard } : {};
 }
 

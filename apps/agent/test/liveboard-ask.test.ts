@@ -1,7 +1,7 @@
 // Asking for a drawing in words: a chat on Chat moves to Canvas only then, and wherever the model looks for a way to draw
 // (the Canvas app's own tools, which only read) it is told which tool draws.
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { capabilityGuide } from "@mini/types";
 import { requestBoard } from "../src/core/liveboard/inbox";
 import { APPLY_ACTION, type LiveBoardOptions } from "../src/core/liveboard/types";
@@ -17,8 +17,8 @@ const MANY = Array.from({ length: 60 }, (_, i) => action(`notes.thing${i}.v1`));
 const ASK = "Draw how a database index works on the canvas, I want to learn it";
 const PICTURE = { board: { title: "How an index works", goal: "Learn how an index finds a row", picture: { title: "One query", parts: [{ id: "q", kind: "part", title: "A query" }, { id: "i", kind: "part", title: "The index" }], links: [["q", "i"]] } } };
 
-function platform(script: Script[]) {
-  const p = new FakePlatform({ actions: [...MANY, ...CANVAS], script });
+function platform(script: Script[], Platform = FakePlatform) {
+  const p = new Platform({ actions: [...MANY, ...CANVAS], script });
   p.invokeImpl = (a) => ({ status: "ok", output: a === APPLY_ACTION ? { applied: true, frame: "frame_1", link: "mini://canvas/frame_1" } : { kits: [], using: null } });
   return p;
 }
@@ -139,4 +139,25 @@ it("the platform guide says how to draw, and never sends Mini's own agent to the
   const p = platform([end]);
   await runTurn(p, { text: ASK, options: opts({ liveBoard: chat() }) });
   expect(p.requests[0].system).not.toMatch(/the canvas tools/);
+});
+
+describe("in Mini's background worker, which had no structuredClone", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
+  it("draws, explains and ends", async () => {
+    vi.stubGlobal("structuredClone", undefined);
+    vi.resetModules(); // everything is loaded without it, as there
+    const [{ runTurn }, { FakePlatform }] = await Promise.all([import("../src/core/loop"), import("./fake")]);
+    const p = platform([
+      [tool("t1", "board_open", {}), done("tool_use")],
+      [tool("t2", "board_draw", PICTURE), done("tool_use")],
+      [tool("t3", "board_explain", { scenes: [{ say: "A query asks for one row.", show: ["q"] }, { say: "The index says where it is.", show: ["i"] }] }), done("tool_use")],
+      [tool("t4", "board_explain", { answer: "It keeps the keys in order." }), done("tool_use")],
+      end,
+    ], FakePlatform);
+    const r = await runTurn(p, { text: ASK, options: opts({ liveBoard: chat() }) });
+    expect(r.run.error).toBeUndefined();
+    expect(r.run.status).toBe("done");
+    expect(r.run.liveBoard?.doc.board).toBeDefined();
+    expect(drawn(p)).toBeGreaterThan(0);
+  });
 });
