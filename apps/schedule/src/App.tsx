@@ -36,7 +36,7 @@ import { NoteTodos, todosSaid } from "./NoteTodos";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
 import { LandedLine } from "./LandedLine";
 import { useLanded } from "./useLanded";
-import { blockSaid } from "./taskBlocks";
+import { blockSaid, itemTasks } from "./taskBlocks";
 import { ShareFreeDialog } from "./ShareFreeDialog";
 import type { OnlyMeRead } from "./shareFree";
 import { RepeatWeekDialog, type CopyAnswer, type CopyAsk } from "./RepeatWeekDialog";
@@ -364,7 +364,7 @@ export function App() {
   const [view, setView] = useState<View>(() => (typeof window !== "undefined" && window.innerWidth < 640 ? "day" : "week"));
   const [query, setQuery] = useState("");
   // The header's More menu (⋯): where it opens, and the wrapper of its button so focus can go back to it.
-  const [moreAt, setMoreAt] = useState<{ x: number; y: number } | null>(null);
+  const [moreAt, setMoreAt] = useState<{ x: number; y: number; /** The line above the grid offers Fit my tasks, so the menu does not. */ fitOnLine: boolean } | null>(null);
   const moreWrap = useRef<HTMLSpanElement>(null);
   // One banner at a time: the one the person stepped to with "N more", while the set of banners is the same.
   const [bannerPick, setBannerPick] = useState<{ keys: string; key: string } | null>(null);
@@ -883,6 +883,7 @@ export function App() {
   const fitWeek = useMemo<Span>(() => { const w = weekDays(anchor, weekStart); return { start: w[0] ?? anchor, end: addDays(w[6] ?? anchor, 1) }; }, [anchor, weekStart]);
   const fitWhere = room ? planTarget({ hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: room.scope.kind, roomReadOnly: rs.readOnly }) : null;
   const alsoTaken = useRef<readonly Span[]>([]);
+  const todosShown = useMemo(() => (labs.noteTodos && gathered?.state.notes === "ok" ? itemTasks(gathered.items) : null), [labs.noteTodos, gathered]);
   const fitWritten = useRef<(written: Written[], said: string) => void>(() => {});
   const fit = useFitTasks({
     on: labs.fitTasks, place: room && ownsOverlayRoom() ? room.scope.key : null, stored, allMine: room?.scope.kind === "personal", now, hour12,
@@ -893,7 +894,7 @@ export function App() {
     alsoTaken: () => alsoTaken.current,
     roomNow: () => (ownsOverlayRoom() ? fitWhere === "private" ? privateRef.current : fitWhere === "room" ? roomRef.current : null : null),
     onShowDay: (day, ask) => { setAnchor(day); if (ask) setView("day"); },
-    onCannot: setNotice,
+    onCannot: setNotice, todosShown,
     onWritten: (written, said) => fitWritten.current(written, said),
   });
   // A meeting that landed on time set aside (landedOn.ts): said once the events and the answers to them have been read.
@@ -2114,6 +2115,7 @@ export function App() {
     run();
     moreWrap.current?.querySelector("button")?.focus();
   };
+  const fitRow = fitShown && !moreAt?.fitOnLine;
 
   // One banner at a time, the most important first; "N more" steps to the next.
   type Notice = { key: string; tone?: "danger"; role: "status" | "alert"; body: ComponentChildren; action?: ComponentChildren; dismiss?: () => void };
@@ -2395,7 +2397,7 @@ export function App() {
             title={unavailableShown.length ? `More: ${unavailableShown.map((s) => OVERLAY_LABEL[s]).join(" and ")} ${unavailableShown.length === 1 ? "is" : "are"} not available here` : undefined}
             onClick={(e) => {
               const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              setMoreAt(moreAt ? null : { x: r.right - MORE_WIDTH, y: r.bottom + 4 });
+              setMoreAt(moreAt ? null : { x: r.right - MORE_WIDTH, y: r.bottom + 4, fitOnLine: !!document.querySelector(".schedule-app .fit-line[data-fits]") });
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>}
@@ -2427,10 +2429,10 @@ export function App() {
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
             {canCreate && <MenuItem icon="list" onClick={() => { setMoreAt(null); setOpen({ mode: "paste" }); }}>Paste a plan…</MenuItem>}
           </>}
-          {(offersBusy || labs.shareFree || repeatShown || wentShown || stepsShown || (labs.everyonesDay && view === "day") || fitShown) && <>
+          {(offersBusy || labs.shareFree || repeatShown || wentShown || stepsShown || (labs.everyonesDay && view === "day") || fitRow) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate) && <MenuSep />}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}
-            {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
+            {fitRow && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
             {repeatShown && <MenuItem icon="sync" onClick={() => moreRow(() => setRepeating(true))}>Repeat a week…</MenuItem>}
             {wentShown && <MenuItem icon="chart" onClick={() => moreRow(() => setWentOpen(true))}>Where the week went…</MenuItem>}
             {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
