@@ -13,9 +13,10 @@ import type { FanoutChild, Mode, Run, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
-import { dur, kTokens, openRun, openView } from "./common";
+import { dur, kTokens, openModelSettings, openRun, openView } from "./common";
 import { withoutBlock } from "../core/compare";
 import { plainFailure } from "../core/failureWords";
+import { runFailureWords } from "./runFailure";
 import { stepTitleWords } from "../core/virtual-names";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
@@ -1221,8 +1222,10 @@ export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controlle
 
 /** Why a run failed, as the kit's `ErrorNote` draws it but silent: `RunAnnouncer` says it once when it happens, and an old failure
  *  must not raise an alert each time its chat is opened. */
-const RunError = ({ text }: { text: string }) => (
-  <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)" /* style-ok: as the kit's ErrorNote */, borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}><Icon name="warn" size={14} style={{ marginTop: "var(--icon-top-14)" }} />{text}</div>
+const RunError = ({ text, exact }: { text: string; /** The service's own message, one press away, when `text` says it in other words. */ exact?: string }) => (
+  <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)" /* style-ok: as the kit's ErrorNote */, borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}><Icon name="warn" size={14} style={{ marginTop: "var(--icon-top-14)" }} />
+    {exact ? <div class="run-error-words">{text}<details class="run-error-exact"><summary>What the service said</summary><div>{exact}</div></details></div> : text}
+  </div>
 );
 
 /** The reply a run is writing right now: its text flows in frame by frame (`useFlowedText`) with the caret at the end. */
@@ -1352,6 +1355,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
   const offerPlain = !retryNeedsReview && run.status === "error" && acts.latest && isAttachmentRejection(run.error) && carriedAttachments(run, c);
   // A run that stopped at its spending or token limit has its work in the chat: carrying on costs less than asking all of it again.
   const canContinue = run.reason === "max_steps" || run.reason === "stopped" || run.reason === "cost_budget" || run.reason === "budget";
+  const failure = run.status === "error" ? runFailureWords(run.error) : undefined;
   // A step at work has the one spinner on screen; the foot then keeps only the run's clock.
   const stepLive = run.steps.some((s) => s.kind === "tool" && s.status === "running");
   // A request or question card is on screen (the run's own, or a sub-agent's): the card is the run's status, so the foot
@@ -1404,7 +1408,8 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       )}
       {run.status === "error" && (
         <div class="run-failed">
-          <RunError text={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
+          <RunError text={failure ? `${by ? `${by.name} could not answer. ` : ""}${failure.text}` : `${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} exact={failure && run.error} />
+          {failure?.help === "settings" && acts.latest && <Button size="sm" kind="primary" icon="gear" onClick={() => openModelSettings(c)}>Open AI settings</Button>}
           {offerPlain && <Button size="sm" kind="primary" icon="refresh" onClick={retryPlain}>Retry without attachments</Button>}
           {acts.can && (retryNeedsReview ? <>
             <p class="muted" role="status">{ATTACHMENT_RETRY_REVIEW}</p>
