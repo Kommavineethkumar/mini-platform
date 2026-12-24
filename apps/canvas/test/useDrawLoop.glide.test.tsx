@@ -121,7 +121,7 @@ describe("useDrawLoop glide", () => {
   });
 
   it("draws a shape on its way to another frame above the rest until it is there", () => {
-    const said = () => drawn[drawn.length - 1]!.calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
+    const said = () => drawn.at(-1)?.calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
     const words = (x: number): Doc => new Map<ShapeId, Shape>([[A, rect({ x, y: 20, text: "under" })], [B, rect({ x: 300, y: 20, text: "above" })]]) as Doc;
     host.store.current.update(words(500));
     act(() => api.glide([A], [A]));

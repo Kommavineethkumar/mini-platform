@@ -7,15 +7,16 @@ import { personActed, SETTLE_SM, settle } from "@mini/kit";
 
 /**
  * The element in `ref` settles when `key` changes just after the person pressed something. Never on first render, nor when
- * there was no key before (a panel that was closed arrives with a motion of its own).
+ * there was no key before (a panel that was closed arrives with a motion of its own). While one settle is under way another
+ * key only changes the content: a box drawn round shapes picks them one after another, and must not make the panel blink.
  */
 export function useSettlePicked(ref: RefObject<HTMLElement | null>, key: string | null | undefined): void {
-  const last = useRef(key);
+  const last = useRef(key), under = useRef<Animation | null>(null);
   useLayoutEffect(() => {
     if (last.current === key) return;
     const before = last.current;
     last.current = key;
-    if (before != null && ref.current && personActed()) settle(ref.current, SETTLE_SM);
+    if (before != null && ref.current && personActed() && under.current?.playState !== "running") under.current = settle(ref.current, SETTLE_SM);
   }, [key]);
 }
 

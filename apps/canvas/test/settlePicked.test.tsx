@@ -22,6 +22,15 @@ describe("useSettlePicked", () => {
     show("b"); show("b");
     expect(kit.settle).toHaveBeenCalledTimes(1);
   });
+  it("does not start again while it is still settling", () => {
+    const run = { playState: "running" };
+    kit.settle.mockReturnValueOnce(run);
+    show("a"); show("b"); show("c");
+    expect(kit.settle).toHaveBeenCalledTimes(1);
+    run.playState = "finished";
+    show("d");
+    expect(kit.settle).toHaveBeenCalledTimes(2);
+  });
   it("stands still when nobody pressed anything", () => {
     show("a"); kit.pressed = false; show("b");
     expect(kit.settle).not.toHaveBeenCalled();
