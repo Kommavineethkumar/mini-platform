@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { pieces, plain } from "../src/cards/model";
 import { plainLine } from "../src/core";
-import { appOfLink, footnotesOf, mayHoldFacts } from "../src/facts/footnotes";
+import { footnotesOf, mayHoldFacts, placeOfLink } from "../src/facts/footnotes";
 import { markdownHtml } from "../src/portable";
 
 const REPORT = `# My month
@@ -17,8 +17,9 @@ it("numbers footnotes in the order the text comes to them, and leaves code and w
   const code = footnotesOf(["a[^x]", "```", "[^x]: in code", "```", "[^x]: real", "[^x]: twice"]);
   expect([code?.list.map((f) => f.text), [...(code?.lines ?? [])]]).toEqual([["real"], [4]]);
 });
-it("reads only an app from a link, never a place in one", () => {
-  expect([appOfLink("mini://open?app=dev.mini.bills"), appOfLink("mini://open?app=dev.mini.bills&view=main"), appOfLink("https://a.b"), appOfLink("mini://open?app=x")]).toEqual(["dev.mini.bills", null, null, null]);
+it("reads an app or an item in it from a link, and nothing else", () => {
+  expect([placeOfLink("mini://open?app=dev.mini.bills"), placeOfLink("mini://open?app=dev.mini.bills&view=main"), placeOfLink("https://a.b"), placeOfLink("mini://open?app=x"), placeOfLink("mini://open?app=dev.mini.bills&item=mine%3Ar&note=1")]).toEqual([{ app: "dev.mini.bills" }, null, null, null, null]);
+  expect(placeOfLink("mini://open?app=dev.mini.bills&item=mine%3Ar")).toEqual({ app: "dev.mini.bills", item: { app: "dev.mini.bills", key: "mine:r" } });
   expect([mayHoldFacts(REPORT), mayHoldFacts("a[^1]\n\n[^1]: By hand"), mayHoldFacts("Read [Bills](mini://open?app=dev.mini.bills)")]).toEqual([true, false, false]);
 });
 it("a web page holds the marks and what they say; a card and a list leave the marks out", () => {

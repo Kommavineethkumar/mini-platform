@@ -15,6 +15,7 @@ Write down your sets, runs and other exercise in seconds, see what you did last 
 | [See the last time of some exercises](#see-the-last-time-of-some-exercises) | Used by the Workouts view to show last time's sets beside today's. | Reads |
 | [See the units and the rest timer](#see-the-units-and-the-rest-timer) | Use this to see whether weights are in kg or lb, distances in km or miles, and how long the rest timer is. | Reads |
 | [Export all workouts as a table](#export-all-workouts-as-a-table) | Use this when someone wants all their workouts as a CSV table: one row for each set. | Reads |
+| [Name workouts and plans for a link](#name-workouts-and-plans-for-a-link) | For links between items of different apps: what the workouts and plans with these keys are called, or which ones a few words find: their title and day, never the sets. | Reads |
 | [Write down a workout](#write-down-a-workout) | Use this when someone says what exercise they did: “ran 5 km in 28 min yesterday”, “bench press 60 kg 3x8, row 50 kg 3x10”. | Changes |
 | [Change a workout](#change-a-workout) | Use this to correct a workout that is written down: its day, name, note or sets. | Changes |
 | [Delete a workout](#delete-a-workout) | Use this when someone asks to delete one workout. | Changes |
@@ -337,6 +338,37 @@ It takes nothing.
 | `csv` | string |  |
 | `rows` | integer |  |
 | `workouts` | integer |  |
+
+## Name workouts and plans for a link
+
+`workouts.linked.items.v1`
+
+For links between items of different apps: what the workouts and plans with these keys are called, or which ones a few words find: their title and day, never the sets. Only Mini's own linking asks this. To find out more, use workouts.get.v1 or workouts.plan.list.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("workouts.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## Write down a workout
 

@@ -10,7 +10,7 @@ Remembers when you last did the things that come round again, and says what is d
 | [See the shared chores](#see-the-shared-chores) | Lists the chores the team in front shares: when each is due, whose turn it is, who did it last and who is away. | Reads |
 | [See when a chore was last done](#see-when-a-chore-was-last-done) | Says when one chore was last done, when it is next due, and the dates before with their notes. | Reads |
 | [List deleted chores](#list-deleted-chores) | Lists the chores that were deleted and can still be brought back. | Reads |
-| [Name chores for a link](#name-chores-for-a-link) | For links between items of different apps: what the person's own chores with these keys are called and when they are due, or which chores a few words find. | Reads |
+| [Name chores for a link](#name-chores-for-a-link) | For links between items of different apps: what the chores with these keys are called, or which chores a few words find: the person's own, and the ones the team in front shares. | Reads |
 | [Export the chores](#export-the-chores) | Returns every chore as a file: csv for a spreadsheet, with every day it was done, which chores.import.v1 reads back exactly, or ics for a calendar, with each chore once on the day it is due next. | Reads |
 | [Check a list of chores before importing](#check-a-list-of-chores-before-importing) | Says what importing a CSV file would add, which chores are already here and which rows are left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, when there is one. | Reads |
@@ -211,7 +211,7 @@ It takes nothing.
 
 `chores.linked.items.v1`
 
-For links between items of different apps: what the person's own chores with these keys are called and when they are due, or which chores a few words find. Never a shared chore of the team. Only Mini's own linking asks this. To find out more, use chores.last.v1.
+For links between items of different apps: what the chores with these keys are called, or which chores a few words find: the person's own, and the ones the team in front shares. Only Mini's own linking asks this. To find out more, use chores.last.v1, or chores.team.v1 for the team's.
 
 **Changes nothing. Nobody is asked.**
 

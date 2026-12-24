@@ -157,7 +157,7 @@ export interface AppsNow {
 /** One time a receipt was saved: under `receiptKey`, newest last. */
 export interface SavedReceipt { review: string; at: number; shop: string; number?: string; entries: SavedEntry[] }
 /** An entry that was saved, by the row it came from, with how its app takes it back. */
-export interface SavedEntry { row: string; app: ReceiptApp; title: string; undo?: { action: string; input: unknown } }
+export interface SavedEntry { row: string; app: ReceiptApp; title: string; /** What the app calls it, to open it there. */ id?: string; undo?: { action: string; input: unknown } }
 
 /** Where a receipt is remembered. Its day and total are what every reading of it has in common; `sameReceipt` compares the rest. */
 export const receiptKey = (date: string, total: number): string => `receipt:${date}:${Math.round(total * 1000)}`;

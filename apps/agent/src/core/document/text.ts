@@ -3,12 +3,14 @@
 //   a fact    its value with a Markdown footnote mark behind it: `€612.40[^spent]`.
 //   a block   a list or a table, and under it one line that ends with the mark: `From Bills[^bills]`.
 //   a source  one line at the end for each fact: `[^spent]: [Spending](mini://…), 14 amounts added up. Read 24 Dec 2026, 18:05.`
+//             With the very thing it is from when the app can open it: `[^rent]: [Rent](mini://…) in Bills, as shown there. …`
 //
 // So the note says where everything came from wherever it is read, exported or pasted, and needs nothing of ours to do so.
 //
 // What the person wrote is theirs. A new value takes the place of one only while the words before the mark are still words that
 // were written for that fact; anything else stays, and is named. In a list or a table that holds for each row by itself. Pure.
 import { isBlock, SLOT, type Fact } from "./ask";
+import type { Named, Places } from "./places";
 import { NONE, type Block, type Row, type Worked } from "./work";
 
 /** How a fact stood in the text, for finding it there again. The newest last; an undo in Notes brings an older one back. */
@@ -19,16 +21,19 @@ const KEEP = 6;
 const put = (list: readonly string[], s: string): string[] => [...list.filter((x) => x !== s), s].slice(-KEEP);
 
 export interface AppName { id: string; name: string }
-export interface Tell { read: string; app: (action: string) => AppName }
+export interface Tell { read: string; app: (action: string) => AppName; /** What each fact is about, where its app can open that (places.ts). */ places?: Places }
 
 const mark = (name: string) => `[^${name}]`;
-const link = (a: AppName) => `[${a.name.replace(/[[\]()\n]/g, " ").trim()}](mini://open?app=${a.id})`;
+const label = (s: string) => s.replace(/[[\]()|\n]/g, " ").replace(/\s+/g, " ").trim();
+const link = (a: AppName) => `[${label(a.name)}](mini://open?app=${a.id})`;
+/** `[Rent](…) and [Gym](…) in Bills`, or the app alone. */
+const from = (a: AppName, things: readonly Named[]) => { const here = things.filter((t) => t.app === a.id && label(t.title)); return here.length ? `${joined(here.map((t) => `[${label(t.title)}](${t.link})`))} in ${label(a.name)}` : link(a); };
 const unique = (apps: AppName[]) => [...new Map(apps.map((a) => [a.id, a])).values()];
 const joined = (list: string[]) => (list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`);
 
 /** The line at the end that says where a fact came from. */
 export function sourceLine(f: Fact, w: Worked, tell: Tell): string {
-  const apps = joined(unique(w.from.map(tell.app)).map(link));
+  const things = tell.places?.get(f.name) ?? [], apps = joined(unique(w.from.map(tell.app)).map((a) => from(a, things)));
   const how = w.how.replace(/\[\^/g, "[");
   return `${mark(f.name)}: ${f.kind === "of" ? `Worked out from ${apps}: ${how}` : `${apps}, ${how}`}. Read ${tell.read}.`;
 }

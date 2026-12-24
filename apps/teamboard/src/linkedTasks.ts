@@ -1,7 +1,7 @@
 // What a task is called, for links between items of different apps (developer/linked-items.md): its title, its column and its day,
 // never its notes or who has it. A task of a personal board has a key of its own kind (`mineKey`); a team's has the one its links
 // have (`task:<id>`), and is named only from the board of the workspace or project in front. Pure.
-import { linkedItems, mineKey, parseLinkedAsk, type LinkedItem } from "@mini/sdk/linked";
+import { linkedItems, mineId, mineKey, parseLinkedAsk, type LinkedItem } from "@mini/sdk/linked";
 import { dueInfo } from "./core";
 import type { BoardData, Task } from "./core";
 import { isDone } from "./widgets";
@@ -18,7 +18,7 @@ function detailOf(t: Task, data: BoardData, today: string): string {
 /** `read`: the board as this caller may see it, or null when there is none. Not asked when no key can be on it. */
 export async function linkedTasks(input: unknown, personal: boolean, today: string, read: () => Promise<BoardData | null>): Promise<{ items: LinkedItem[] }> {
   const ask = parseLinkedAsk(input), own = taskLinkKey("", personal);
-  if ("keys" in ask && !ask.keys.some((k) => k.startsWith(own))) return { items: [] };
+  if ("keys" in ask && !ask.keys.some((k) => (personal ? k.startsWith(own) : mineId(k) === null))) return { items: [] };
   const data = await read().catch((e: { code?: unknown } | null) => {
     if (e?.code === "forbidden" || e?.code === "not_found") return null;
     throw e;

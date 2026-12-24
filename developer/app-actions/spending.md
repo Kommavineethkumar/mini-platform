@@ -12,6 +12,7 @@ Write down what you spend in a few seconds, and see where the month's money goes
 | [See categories, limits and currency](#see-categories-limits-and-currency) | Returns the currency, the monthly limits, the categories (hidden ones too) and which months have entries. | Reads |
 | [Export spending as CSV](#export-spending-as-csv) | Returns a month, or everything, as the text of a CSV file with date, description, category, amount, currency and note. | Reads |
 | [Check a CSV file before importing](#check-a-csv-file-before-importing) | Says what importing a CSV file would add, which rows are already here and which are left out and why. | Reads |
+| [Name payments for a link](#name-payments-for-a-link) | For links between items of different apps: what the payments with these keys are called, or which payments a few words find. | Reads |
 | [Add spending](#add-spending) | Writes down something the person spent. | Changes |
 | [Change an entry](#change-an-entry) | Changes the fields given and leaves the others. | Changes |
 | [Delete an entry](#delete-an-entry) | Deletes one entry. | Changes |
@@ -322,6 +323,37 @@ const out = await ctx.invoke("spending.import.preview.v1", { text: "Call the plu
 | `dayExample.date` | string |  |
 | `spentHasMinus` | boolean |  |
 | `signsMixed` | boolean |  |
+
+## Name payments for a link
+
+`spending.linked.items.v1`
+
+For links between items of different apps: what the payments with these keys are called, or which payments a few words find. Never an amount. Only Mini's own linking asks this. To find out more, use spending.search.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("spending.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## Add spending
 

@@ -17,6 +17,7 @@ Write down who paid what in a group, and see who owes whom with the fewest payme
 | [See what is coming up](#see-what-is-coming-up) | The costs that come every month and when each comes next, and the day a group agreed to settle up by while somebody still owes something. | Reads |
 | [Check a file of shared costs before importing](#check-a-file-of-shared-costs-before-importing) | Says what importing the CSV export of a Splitwise group, or a file Shared costs saved, would add, what is already here and what is left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
+| [Name groups and costs for a link](#name-groups-and-costs-for-a-link) | For links between items of different apps: what the groups and costs with these keys are called, or which ones a few words find. | Reads |
 | [Add a cost](#add-a-cost) | Writes down something that was paid for a group. | Changes |
 | [Change a cost](#change-a-cost) | Changes the given fields of a cost; the rest stays. | Changes |
 | [Add the next of a monthly cost](#add-the-next-of-a-monthly-cost) | For a cost that comes every month: adds the next one, a month later, paid and split like the last. | Changes |
@@ -501,6 +502,37 @@ It takes nothing.
 | `last.group` | string |  |
 | `last.count` | integer |  |
 | `last.at` | integer |  |
+
+## Name groups and costs for a link
+
+`sharedcosts.linked.items.v1`
+
+For links between items of different apps: what the groups and costs with these keys are called, or which ones a few words find. Never an amount, or who owes what. Only Mini's own linking asks this. To find out more, use sharedcosts.costs.list.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("sharedcosts.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## Add a cost
 

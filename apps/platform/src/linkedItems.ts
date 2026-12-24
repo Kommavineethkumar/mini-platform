@@ -4,11 +4,11 @@
 //
 // The host calls the other apps as the assistant when an assistant asks, and as this app when the person does, so each app applies its
 // own rules (`whoAsksLinked`). Another app gets no answer here: it would learn names that those apps would not give it.
-import { LINKED_LIMITS, findLinkedProviders, parseLinkedAnswer, type LinkedItem, type LinkedProvider } from "@mini/sdk/linked";
+import { LINKED_LIMITS, findLinkedProviders, hasWords, parseLinkedAnswer, type LinkedItem, type LinkedProvider } from "@mini/sdk/linked";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { appNameFromId } from "@mini/types/appNames";
 import { LINK_NOT_YOURS, itemLink, parseItemLink } from "@mini/types/itemLink";
-import { ITEMS_LINK, ITEMS_UNLINK, LINKED_GONE, LINK_AT_ONCE, mineId, mineKey, type ItemRef, type LinkedRow } from "@mini/types/linkedItem";
+import { ITEMS_LINK, ITEMS_UNLINK, LINKED_GONE, LINK_AT_ONCE, meansKey, mineId, mineKey, type ItemRef, type LinkedRow } from "@mini/types/linkedItem";
 import { parseSharedKey } from "@mini/types/sharedItem";
 import { bounded, coded } from "./core";
 
@@ -98,7 +98,7 @@ async function look(ctx: Asking, refs: readonly ItemRef[], providers?: LinkedPro
   return refs.map(({ app, key }) => {
     const p = known.get(app);
     if (!p) return missing(app, appNameFromId(app), `${appNameFromId(app)} is not here, so this item can’t be shown.`);
-    const items = said.get(app), item = items?.find((x) => x.key === key);
+    const items = said.get(app), item = items?.find((x) => x.key === key) ?? items?.find((x) => meansKey(key, x.key));
     if (item) return row(ctx, app, p.appName, item);
     return missing(app, p.appName, items ? LINKED_GONE : `${p.appName} did not answer. Try again in a moment.`);
   });
@@ -129,11 +129,11 @@ async function meant(ctx: Asking, asked: readonly AskedItem[], providers: Linked
   });
   const rows = await look(ctx, tries.flat(), providers);
   let at = 0;
-  return tries.map((t) => {
+  return tries.map((t, i) => {
     const mine = rows.slice(at, at + t.length);
     at += t.length;
     const found = mine.find((r) => r.there), last = mine[mine.length - 1];
-    if (!found) throw coded("not_found", `${last?.appName ?? "The app"}: ${last?.why ?? LINKED_GONE}`);
+    if (!found) throw coded("not_found", `${last?.appName ?? "The app"}: ${last?.why ?? LINKED_GONE}${asked[i]?.link === undefined ? " Find it by its name with platform.items.find.v1, which gives its link." : ""}`);
     return found;
   }) as Required<Pick<LinkedRow, "key" | "title">>[] & LinkedRow[];
 }
@@ -160,9 +160,10 @@ export async function itemsFind(by: WorkerCtx, input: { query?: unknown; app?: u
   const query = input.query.trim().slice(0, LINKED_LIMITS.query), limit = bounded(input.limit, 12, 1, 50), all = await providersOf(ctx);
   const asked = input.app === undefined ? all : [providerFor(input.app, all)];
   const said = await Promise.all(asked.map(async (p) => ({ p, items: await ask(ctx, p, { query, limit: Math.min(limit, LINKED_LIMITS.found) }) })));
-  // One of each app in turn, so an app with many matches does not hide the others.
-  const items: LinkedRow[] = [];
-  for (let i = 0; items.length < limit && said.some((s) => (s.items?.length ?? 0) > i); i++) for (const { p, items: found } of said) { const x = found?.[i]; if (x && items.length < limit) items.push(row(ctx, p.appId, p.appName, x)); }
+  // The closest names first. Among equals one of each app in turn, so an app with many matches does not hide the others.
+  const near = (t: string) => (hasWords(query, t.slice(0, query.length)) ? 0 : hasWords(query, t) ? 1 : 2);
+  const items = said.flatMap(({ p, items: found }) => (found ?? []).map((x, turn) => ({ near: near(x.title), turn, row: row(ctx, p.appId, p.appName, x) })))
+    .sort((a, b) => a.near - b.near || a.turn - b.turn).slice(0, limit).map((x) => x.row);
   const silent = said.filter((s) => !s.items).map((s) => s.p.appName);
   return { items, ...(silent.length ? { notAsked: silent } : {}), notice: NOTICE };
 }

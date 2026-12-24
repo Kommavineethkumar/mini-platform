@@ -8,6 +8,7 @@ For the car, scooter or bike at home: fill-ups and how far a litre goes, work do
 | --- | --- | --- |
 | [List vehicles and what runs out](#list-vehicles-and-what-runs-out) | Gives the vehicles of the household and everything that runs out for them, next first. | Reads |
 | [Look up a vehicle](#look-up-a-vehicle) | Gives everything written down about one vehicle: its fill-ups, work done and papers, with the distance for each litre and the fuel cost for each km or mile where they can be known. | Reads |
+| [Name vehicles for a link](#name-vehicles-for-a-link) | For links between items of different apps: what the vehicles with these keys are called, or which vehicles a few words find. | Reads |
 | [Add a fill-up](#add-a-fill-up) | Writes down fuel or a charge for a vehicle: what the odometer shows, how much went in and what it cost. | Changes |
 | [Add work done](#add-work-done) | Writes down work on a vehicle: a service, tyres, a battery, a repair. | Changes |
 | [Add something that runs out](#add-something-that-runs-out) | Keeps the last day of a paper, like insurance, a pollution check, road tax or a licence, or when the next service is due by date or by odometer. | Changes |
@@ -107,6 +108,37 @@ const out = await ctx.invoke("vehicles.get.v1", {});
 | `papers[].atOdometer` | number |  |
 | `papers[].state` | "over", "soon", "later" | “over” when the day or the number has passed, “soon” within 30 days or 1,000 km or miles. |
 | `papers[].text` | string |  |
+
+## Name vehicles for a link
+
+`vehicles.linked.items.v1`
+
+For links between items of different apps: what the vehicles with these keys are called, or which vehicles a few words find. Only Mini's own linking asks this. To find out more, use vehicles.get.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("vehicles.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## Add a fill-up
 
