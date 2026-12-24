@@ -86,7 +86,7 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "recovery")[0]).toMatchObject({ value: "privacy", match: "Recovery key", row: "recovery-key" });
     expect(searchSettings(SECTIONS, "api key")[0]).toMatchObject({ value: "models", row: "add-provider" });
     expect(searchSettings(SECTIONS, "routing")[0]).toMatchObject({ value: "models", row: "routing" });
-    expect(searchSettings(SECTIONS, "passwords")[0]).toMatchObject({ value: "vault", row: "vault-items" });
+    for (const w of ["passwords", "password generator", "strong password"]) expect(searchSettings(SECTIONS, w)[0], w).toMatchObject({ value: "vault", row: "vault-items" });
   });
   it("finds Find by key in Shortcuts", () => {
     const keys = [{ value: "shortcuts", label: "General › Shortcuts", icon: "gear" }];

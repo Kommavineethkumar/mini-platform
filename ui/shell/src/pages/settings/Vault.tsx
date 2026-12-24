@@ -9,6 +9,7 @@ import type { PageProps } from "../common/shell";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { stepRows } from "../common/rowKeys";
 import "./settingsPages.css";
+import { makePassword } from "./passwordMaker";
 import { useSlashFind } from "./slashFind";
 import { copyFromVault } from "./vaultCopy";
 import { KINDS, emptyItem, filterItems, matchesElsewhere, itemBody, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
@@ -108,7 +109,7 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
         {current ? <Detail key={current.id} item={current} toast={props.toast} onEdit={() => setForm({ id: current.id, init: { kind: current.kind === "portal_token" ? "api_key" : current.kind, title: current.title, site: current.site ?? "", username: current.username ?? "", provider: current.provider ?? "", secret: "" } })} onDelete={() => { delAct.setError(undefined); setDel(current); }} />
           : <div style={{ padding: 28 }}><Empty icon="key" title="Nothing selected" sub="Pick an item to see its details." /></div>}
       </div>
-      {form && <ItemDialog id={form.id} init={form.init} onClose={() => setForm(undefined)} onSaved={(m) => { setForm(undefined); setSel(m?.id); props.toast(form.id ? "Item saved" : "Item added"); changed(); }} />}
+      {form && <ItemDialog id={form.id} init={form.init} toast={props.toast} onClose={() => setForm(undefined)} onSaved={(m) => { setForm(undefined); setSel(m?.id); props.toast(form.id ? "Item saved" : "Item added"); changed(); }} />}
       {del && (
         <ConfirmDialog title={`Delete ${del.title}?`} sub="This removes it from the vault on this computer." confirm="Delete" danger busy={delAct.busy} error={delAct.error} onClose={() => setDel(undefined)}
           onConfirm={async () => { const ok = await delAct.run(() => api.vaultDelete(del.id)); if (ok !== undefined) { deleted.current = del.id; setDel(undefined); setSel(undefined); props.toast("Item deleted"); changed(); } }}>
@@ -118,6 +119,11 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
     </div>
     </SettingGroup>
   );
+}
+
+async function copyAndSay(toast: PageProps["toast"], what: string, v: string): Promise<void> {
+  if (await copyFromVault(v)) toast(`${what} copied. The clipboard is cleared after 60 seconds.`);
+  else toast("Mini could not copy it. Your system did not allow it.", undefined, "error");
 }
 
 function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit: () => void; onDelete: () => void; toast: PageProps["toast"] }) {
@@ -132,10 +138,7 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
     clearTimeout(hideTimer.current);
     hideTimer.current = setTimeout(() => setSecrets(undefined), 30_000); // hide again after 30 s
   };
-  const copy = async (what: string, v: string) => {
-    if (await copyFromVault(v)) toast(`${what} copied. The clipboard is cleared after 60 seconds.`);
-    else toast("Mini could not copy it. Your system did not allow it.", undefined, "error");
-  };
+  const copy = (what: string, v: string) => copyAndSay(toast, what, v);
   // One button in one of two places: beside the dots it uncovers, then under the values once they are shown.
   const showHide = secrets ? <Button icon="eyeoff" size="sm" onClick={() => setSecrets(undefined)}>Hide</Button> : <Button icon="eye" size="sm" onClick={reveal} disabled={act.busy}>{act.busy ? "Checking…" : "Show"}</Button>;
   const kind = KINDS.find((k) => k.value === (item.kind === "portal_token" ? "api_key" : item.kind));
@@ -172,7 +175,37 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
   );
 }
 
-function ItemDialog({ id, init, onClose, onSaved }: { id?: string; init: ItemForm; onClose: () => void; onSaved: (m?: VaultItemMeta) => void }) {
+/**
+ * The password or key of an item being written: hidden as it is typed, with an eye to look at it. A login also offers to make a
+ * strong password, which is shown at once and can be copied, since the site it is for needs it too. Nothing is saved until Save.
+ */
+function SecretField({ kind, value, onInput, error, editing, toast }: { kind: "login" | "api_key"; value: string; onInput: (v: string) => void; error?: string; editing: boolean; toast: PageProps["toast"] }) {
+  const what = kind === "login" ? "Password" : "Key";
+  const [shown, setShown] = useState(false);
+  const [made, setMade] = useState<string | undefined>();
+  const [failed, setFailed] = useState(false);
+  const isMade = made !== undefined && value === made;
+  const make = () => {
+    try { const p = makePassword(); setMade(p); setShown(true); setFailed(false); onInput(p); }
+    catch { setFailed(true); }
+  };
+  return (
+    <div class="vault-new-secret">
+      <Field label={what} type={shown ? "text" : "password"} value={value} onInput={onInput} mono error={error}
+        hint={editing ? value ? `Save puts this in place of the current ${what.toLowerCase()}.` : "Leave empty to keep the current value." : undefined}
+        trailing={value ? <IconButton icon={shown ? "eyeoff" : "eye"} label={`${shown ? "Hide" : "Show"} ${what.toLowerCase()}`} onClick={() => setShown(!shown)} /> : undefined} />
+      {kind === "login" && (
+        <div class="vault-make">
+          <Button size="sm" icon={isMade ? "refresh" : "wand"} onClick={make}>{isMade ? "Make another" : "Make a strong password"}</Button>
+          {isMade && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyAndSay(toast, "Password", value)}>Copy</Button>}
+          <span class="muted vault-make-said" role="status">{failed ? "Mini could not make one on this computer. Type your own." : isMade ? `${value.length} characters. Use it on the site too.` : ""}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ItemDialog({ id, init, onClose, onSaved, toast }: { id?: string; init: ItemForm; onClose: () => void; onSaved: (m?: VaultItemMeta) => void; toast: PageProps["toast"] }) {
   const [f, setF] = useState<ItemForm>(init);
   const [errs, setErrs] = useState<ReturnType<typeof validateItem>>({});
   const act = useAction();
@@ -198,8 +231,7 @@ function ItemDialog({ id, init, onClose, onSaved }: { id?: string; init: ItemFor
       {f.kind === "api_key" && <Field label="Provider" value={f.provider} onInput={(v) => setF({ ...f, provider: v })} placeholder="anthropic" />}
       {f.kind === "note"
         ? <TextArea label="Note" value={f.secret} onInput={(v) => setF({ ...f, secret: v })} rows={5} />
-        : <Field label={f.kind === "login" ? "Password" : "Key"} type="password" value={f.secret} onInput={(v) => setF({ ...f, secret: v })} mono error={errs.secret}
-            hint={editing ? "Leave empty to keep the current value." : undefined} />}
+        : <SecretField key={f.kind} kind={f.kind} value={f.secret} onInput={(v) => setF((x) => ({ ...x, secret: v }))} error={errs.secret} editing={editing} toast={toast} />}
       <ErrorNote error={act.error} />
     </Dialog>
   );
