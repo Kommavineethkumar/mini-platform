@@ -923,7 +923,7 @@ pub fn capability_use(id: &str) -> Option<&'static str> {
         "vault" => "use the vault",
         "model" => "use AI models",
         "condense" => "shorten or translate text",
-        "actions.invoke" => "use other apps' actions",
+        "actions.invoke" => "use other apps",
         "notify" => "show notifications",
         "portal.api" => "use your organisation's portal",
         "shell.views" => "open other apps",

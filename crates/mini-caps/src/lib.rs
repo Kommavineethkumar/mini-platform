@@ -7,8 +7,8 @@ mod roots;
 mod sandbox;
 mod util;
 
-pub use process::{kill_owned_by as kill_owned_processes, running_owned_by as running_owned_processes};
 pub use listen::stop_owned_by as stop_owned_listeners;
+pub use process::{holds_commands_in, kill_owned_by as kill_owned_processes, running_owned_by as running_owned_processes};
 pub use roots::file_within;
 
 pub mod agent_cli;

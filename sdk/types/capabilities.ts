@@ -72,7 +72,7 @@ const CAPABILITY_USE: Record<(typeof CAPABILITY_IDS)[number], string> = {
   "vault": "use the vault",
   "model": "use AI models",
   "condense": "shorten or translate text",
-  "actions.invoke": "use other apps' actions",
+  "actions.invoke": "use other apps",
   "notify": "show notifications",
   "portal.api": "use your organisation's portal",
   "shell.views": "open other apps",
@@ -136,7 +136,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     }
     case "notify": return { id, title: "Notifications", sentence: "Show progress and messages in Mini", sensitive: false };
     case "portal.api": return { id, title: "Portal", sentence: "Talk to your organisation's portal as you", sensitive: true };
-    case "shell.views": return { id, title: "Other apps", sentence: "Open other apps and hand them what to do", sensitive: false };
+    case "shell.views": return { id, title: "Open other apps", sentence: "Open other apps and hand them what to do", sensitive: false };
     case "schedule": return { id, title: "Schedule", sentence: "Run its own actions on a schedule while Mini is open", sensitive: false };
     // The same words as the host's install review (crates/mini-host/src/apps.rs).
     case "web.pdf": return { id, title: "PDFs from the web", sentence: "Save a PDF you choose, from a public web address or your Downloads, into the PDFs folder of your workspace", sensitive: false };

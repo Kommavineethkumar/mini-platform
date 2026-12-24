@@ -44,6 +44,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
   comparepages: "See what several open pages say side by side, like price or weight.",
   pagelinks: "See which of your notes, tasks and events link to the page you are on.",
+  sametab: "A link in another app shows the tab you already have on that page, not one more.",
   cookienotices: "Presses a site's own \"Reject all\" for you, and never says yes.",
   darkpages: "While Mini is dark, websites with no dark look are shown dark too.",
   filldetails: "Fill in a form with your name, address, phone and email in one press.",
@@ -82,6 +83,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   tidyup: "Arrange a loose selection into a neat grid.",
   boardfind: "Search the notes on a board and move between the matches.",
   listnotes: "Paste a list and each line becomes a sticky note.",
+  outandback: "Keep a board as a note, a table, a picture or slides, and bring both up to date later.",
   speakernotes: "Write notes for each slide and read them while you present.",
   boardthings: "Tasks, notes, events and files on a board, as they are now.",
   boardtime: "Plan time, team events and timelines on a board, and open one for a meeting.",
@@ -193,6 +195,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   closedtabs: "Lists tabs you closed today in the sidebar. A paired device can read the list too.",
   sitecards: "Rest on a website's tab to see what matters on its page. You choose what it shows.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
+  pagesacross: "Move tabs to another workspace, and find a page in your other ones.",
   tabcards: "Rest the pointer on a tab to see a small card about it.",
   winpicture: "Add a picture of your screen to a message from Mini's tray icon. Only on Windows.",
   tabletrooms: "Rooms work by touch on a tablet.",
@@ -395,6 +398,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   notecards: "Browse your notes as a wall of cards, grouped by day, tag or kind.",
   notecomments: "Comment on words in a shared note, or suggest other words to your team.",
   notereads: "Ask teammates to read a shared note, and see who has.",
+  todowho: "Type @ in a shared note's to-do to say who does it, and tell them.",
   // Files
   comparefiles: "See which of two files is newer and what differs between them.",
   foldernote: "Shows a folder's README beside its files, or offers to start one.",
@@ -434,6 +438,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Widgets
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
+  // Home page
+  acrossday: "The home page shows today in all your workspaces, and says when two events clash.",
   keepwidget: "Keeps one widget, like a shopping list, in sight over the app you are in.",
   // Every app
   makeapp: "Turns a note, table, task, event, file or page into an app that remembers where it came from.",

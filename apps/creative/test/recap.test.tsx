@@ -3,7 +3,8 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { boardOf, laneText, recapDay, recapOf, recapText, RULES_ID, voteId, type Card, type Entry, type Item } from "../src/model";
+import { boardOf, recapDay, recapOf, RULES_ID, voteId, type Card, type Entry, type Item } from "../src/model";
+import { partText, recapGroups, recapParts, recapText } from "../src/recapOrder";
 import { pastedCards } from "../src/CardField";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
@@ -38,13 +39,8 @@ const sample = (): Entry<Item>[] => [
 ];
 
 describe("recapOf", () => {
-  it("counts the cards in each lane and names the cards with the most votes, most first", () => {
+  it("names the cards with the most votes, most first", () => {
     const r = recapOf(boardOf(sample(), "brainstorm", "u1"));
-    expect(r.lanes).toEqual([
-      { id: "ideas", title: "Ideas", cards: 3 },
-      { id: "shortlist", title: "Shortlist", cards: 1 },
-      { id: "decided", title: "Decided", cards: 0 },
-    ]);
     expect(r.top).toEqual([
       { id: "b", text: "Hack week", lane: "Ideas", votes: 3 },
       { id: "c", text: "Customer day", lane: "Shortlist", votes: 2 },
@@ -70,29 +66,28 @@ describe("recapText", () => {
     const text = recapText("Offsite ideas", "brainstorm", boardOf(sample(), "brainstorm", "u1"), "16 December 2026");
     expect(text).toBe([
       "# Offsite ideas", "", "Brainstorm · 16 December 2026 · 4 cards · 6 votes", "",
-      "## Ideas", "", "- Hack week (3 votes)", "- Team offsite in Lisbon (1 vote)", "- Quiet Fridays", "",
       "## Shortlist", "", "- Customer day (2 votes)", "",
+      "## Ideas", "", "- Hack week (3 votes)", "- Team offsite in Lisbon (1 vote)", "- Quiet Fridays", "",
     ].join("\n"));
     expect(text).not.toContain("!");
     expect(text).not.toContain("Rico");
   });
 
-  it("writes one lane as it reads in the outline, and nothing for an empty or unknown lane", () => {
-    const board = boardOf(sample(), "brainstorm", "u1");
-    const lane = laneText(board, "shortlist");
+  it("writes one part as it reads in the outline, and has none for an empty lane", () => {
+    const board = boardOf(sample(), "brainstorm", "u1"), parts = recapParts("brainstorm", board);
+    expect(parts.map((p) => p.id)).toEqual(["shortlist", "ideas"]);
+    const lane = parts[0] ? partText(parts[0]) : "";
     expect(lane).toBe("## Shortlist\n\n- Customer day (2 votes)\n");
     expect(recapText("Offsite ideas", "brainstorm", board, "16 December 2026")).toContain(lane);
-    expect(laneText(board, "decided")).toBeNull();
-    expect(laneText(board, "elsewhere")).toBeNull();
   });
 
   it("writes actions as tasks that Notes can tick, a meeting's whole Actions lane and cards labelled Action", () => {
-    const meeting = boardOf([card("a", { text: "Book the\nvenue", lane: "actions" }), card("b", { text: "Costs?", lane: "actions", label: "question", at: T0 + 1 }), card("n", { text: "Went well", lane: "notes" }), vote("b")], "meeting", "u1");
-    expect(laneText(meeting, "actions")).toBe("## Actions\n\n- [ ] Question: Costs? (1 vote)\n- [ ] Book the venue\n");
-    expect(laneText(meeting, "notes")).toBe("## Notes\n\n- Went well\n");
-    expect(laneText(boardOf([card("a", { text: "Ship it", label: "action" })], "brainstorm", "u1"), "ideas")).toBe("## Ideas\n\n- [ ] Ship it\n");
+    const of = (rows: Entry<Item>[], kind: "meeting" | "brainstorm") => recapParts(kind, boardOf(rows, kind, "u1")).map((p) => partText(p));
+    const meeting = of([card("a", { text: "Book the\nvenue", lane: "actions" }), card("b", { text: "Costs?", lane: "actions", label: "question", at: T0 + 1 }), card("n", { text: "Went well", lane: "notes" }), vote("b")], "meeting");
+    expect(meeting).toEqual(["## Actions\n\n- [ ] Question: Costs? (1 vote)\n- [ ] Book the venue\n", "## Notes\n\n- Went well\n"]);
+    expect(of([card("a", { text: "Ship it", label: "action" })], "brainstorm")).toEqual(["## Actions\n\n- [ ] Ship it (Ideas)\n"]);
     // Pasted into a lane, the list is the cards' words again.
-    expect(pastedCards(laneText(meeting, "actions")?.split("\n").slice(2).join("\n") ?? "")).toEqual(["Question: Costs? (1 vote)", "Book the venue"]);
+    expect(pastedCards(meeting[0]?.split("\n").slice(2).join("\n") ?? "")).toEqual(["Question: Costs? (1 vote)", "Book the venue"]);
   });
 
   it("still reads well for an empty board", () => {
@@ -102,6 +97,39 @@ describe("recapText", () => {
 
   it("says the day in words", () => {
     expect(recapDay(Date.UTC(2026, 11, 16, 12), "en-GB")).toBe("16 December 2026");
+  });
+});
+
+describe("the one order", () => {
+  const kinds = [
+    card("i1", { text: "Slow idea" }), card("i2", { text: "Popular idea", at: T0 + 1 }), card("i3", { text: "Which budget?", label: "question", at: T0 + 2 }),
+    card("s1", { text: "Kept idea", lane: "shortlist", at: T0 + 3 }), card("d1", { text: "Go in May", lane: "decided", at: T0 + 4 }),
+    card("a1", { text: "Book the venue", label: "action", at: T0 + 5 }), vote("i2"), vote("i2", nova),
+  ];
+  const open = (id: string) => id === "i3";
+
+  it("goes from what was decided, to actions, open questions and the rest, with every card once", () => {
+    const parts = recapParts("brainstorm", boardOf(kinds, "brainstorm", "u1"), { open });
+    expect(parts.map((p) => [p.title, ...p.cards.map((x) => x.c.id)])).toEqual([["Decided", "d1"], ["Actions", "a1"], ["Open questions", "i3"], ["Shortlist", "s1"], ["Ideas", "i2", "i1"]]);
+    expect(recapParts("brainstorm", boardOf(kinds, "brainstorm", "u1"), { open, told: new Set(["a1"]) }).map((p) => p.id)).not.toContain("actions");
+  });
+
+  it("puts what was agreed on beside it, and what the labs add last, in the words too", () => {
+    const text = recapText("Offsite", "brainstorm", boardOf(kinds, "brainstorm", "u1"), "today", { open, more: { agreed: "\n## Decisions\n\n- Where\n", rest: "\n## Themes\n\n- Food\n" } });
+    expect(text.match(/^## .*/gm)).toEqual(["## Decided", "## Actions", "## Decisions", "## Open questions", "## Shortlist", "## Ideas", "## Themes"]);
+    expect(text).not.toContain("\n\n\n");
+  });
+
+  it("has Most votes only on a board too big to take in, when they are in more than one lane, and never both there and below", () => {
+    const many = Array.from({ length: 6 }, (_, i) => card(`m${i}`, { text: `Idea ${i}`, at: T0 + 10 + i }));
+    const titles = (rows: Entry<Item>[]) => recapParts("brainstorm", boardOf(rows, "brainstorm", "u1")).map((p) => p.title);
+    expect(titles([...many, vote("m5")])).toEqual(["Ideas"]);
+    expect(titles([...many, card("s", { lane: "shortlist" }), vote("m5"), vote("m4")])).toEqual(["Shortlist", "Ideas"]);
+    const rows = [...many, card("s", { lane: "shortlist" }), vote("m5"), vote("m5", nova), vote("s")];
+    const parts = recapParts("brainstorm", boardOf(rows, "brainstorm", "u1"));
+    expect(parts.map((p) => [p.title, ...p.cards.map((x) => x.c.id)])).toEqual([["Most votes", "m5", "s"], ["Ideas", "m0", "m1", "m2", "m3", "m4"]]);
+    expect(parts[0] && partText(parts[0])).toBe("## Most votes\n\n- Idea 5 (Ideas, 2 votes)\n- Card s (Shortlist, 1 vote)\n");
+    expect(recapGroups(parts)[0]?.cards.map((c) => c.lane)).toEqual(["Ideas", "Shortlist"]);
   });
 });
 
@@ -151,7 +179,6 @@ describe("the recap under the board", () => {
     await click(toggle());
     const origins = (selector: string) => Array.from(recap()?.querySelectorAll(selector) ?? [])
       .map(row => row.querySelector(".recap-origin")?.textContent ?? null);
-    expect(origins(".recap-top li")).toEqual(["Question from Builder", null]);
     expect(origins(".recap-item")).toEqual(["Question from Builder", null, "From Builder"]);
     expect(recap()?.textContent).not.toContain("Rico");
     expect(recap()?.textContent).not.toContain("Amy");
@@ -159,7 +186,7 @@ describe("the recap under the board", () => {
     expect(recapText("Offsite ideas", "brainstorm", boardOf(entries, "brainstorm", "u1"), "")).not.toContain("Question from Builder");
   });
 
-  it("is folded by default, adds nothing to the header, and opens to cards per lane, the top cards and the total", async () => {
+  it("is folded by default, adds nothing to the header, and opens to what is in each lane, most votes first", async () => {
     await open(sample());
     expect(root.querySelector("header.bar")?.textContent).not.toContain("Recap");
     expect(toggle()?.getAttribute("aria-expanded")).toBe("false");
@@ -170,13 +197,11 @@ describe("the recap under the board", () => {
     await click(toggle());
     expect(toggle()?.getAttribute("aria-expanded")).toBe("true");
     const body = recap()?.querySelector(".recap-body") as HTMLElement;
-    // By lane: each lane's name and count, then its cards with the most votes first, each with its count.
-    expect([...body.querySelectorAll(".recap-group h4")].map((l) => l.textContent)).toEqual(["Ideas3 cards", "Shortlist1 card", "DecidedNo cards"]);
+    // Each part's name and count, then its cards with the most votes first, each with its count. An empty lane says nothing.
+    expect([...body.querySelectorAll(".recap-group h3")].map((l) => l.textContent)).toEqual(["Shortlist1 card", "Ideas3 cards"]);
     expect([...body.querySelectorAll('.recap-group[aria-label="Ideas"] li')].map((l) => l.textContent)).toEqual(["Hack week3 votes", "Team offsite in Lisbon1 vote", "Quiet Fridays"]);
-    expect([...body.querySelectorAll(".recap-top li")].map((l) => l.textContent)).toEqual([
-      "Hack weekIdeas · 3 votes", "Customer dayShortlist · 2 votes", "Team offsite in LisbonIdeas · 1 vote",
-    ]);
-    expect(body.textContent).toContain("6 votes in all");
+    // The total is in the recap's own row, and not said again below.
+    expect(body.textContent).not.toContain("in all");
     expect(body.textContent).not.toContain("!");
 
     await click(toggle());
@@ -299,7 +324,7 @@ describe("the recap under the board", () => {
     const room = await open(sample(), true);
     expect(root.querySelector(".lane-add")).toBeNull();
     await click(toggle());
-    expect(recap()?.querySelectorAll(".recap-top li")).toHaveLength(3);
+    expect(recap()?.querySelectorAll(".recap-item")).toHaveLength(4);
     await act(async () => { button("Copy summary")?.click(); await Promise.resolve(); await Promise.resolve(); });
     expect(writeText).toHaveBeenCalledOnce();
     expect(recap()?.querySelector('[role="status"]')?.textContent).toBe("Copied");

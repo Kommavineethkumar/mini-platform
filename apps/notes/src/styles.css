@@ -100,6 +100,9 @@ body { overflow: hidden; background: var(--ground); }
 @container (max-width: 33em) { .notes .foot .agents-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 /* One line at any text size: the count stays whole, and the state beside it gives way first. */
 .notes .foot .count { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* In a narrow pane who has read it and the comments fill the line: the count goes before it is cut in half. It is still read out. */
+@container (max-width: 42em) { .notes .foot:has(.reads-count):has(.nc-count) .count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@container (max-width: 34em) { .notes .foot:has(.reads-count):has(.nc-count) :is(.reads-count, .nc-count) { flex: 0 3 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .notes .foot:has(.reads-count) .nc-count { flex-shrink: 1; } }
 /* The Board tasks this note is on (ui/OnTasks.tsx): as quiet as the words beside it, and it is cut before the count is. */
 .notes .foot .btn.on-tasks { flex: 0 1 auto; min-width: 0; justify-content: flex-start; }
 .notes .foot :is(.btn.on-tasks, .on-tasks .btn) { color: var(--muted); font-size: inherit; font-weight: inherit; }
@@ -111,6 +114,9 @@ body { overflow: hidden; background: var(--ground); }
 @container (max-width: 52em) { .notes .foot:has(.reads-count):has(.nc-count) .btn.on-tasks > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @container (max-width: 40em) { .notes .foot:has(.reads-count, .nc-count) .btn.on-tasks > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @container (max-width: 30em) { .notes .foot .btn.on-tasks > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+/* The boards it is on stand beside its tasks. Where the editor is all there is to see, the two go on lines of their own before either is cut to nothing. */
+.notes.compact .foot:has(.on-boards) { flex-wrap: wrap; row-gap: 0; padding-block: var(--sp-1); }
+.notes.compact .foot:has(.on-boards) .btn.on-tasks { max-width: 100%; }
 .notes .center { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; overflow: auto; padding: var(--sp-6); }
 /* The empty library (ui/FirstNote.tsx): a new note, and three to begin with: rows, or side by side where all three fit. */
 .notes .first-note { container-type: inline-size; flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; box-sizing: border-box; width: 100%; padding: 0 var(--sp-6) var(--sp-6); }
