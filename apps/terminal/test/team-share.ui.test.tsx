@@ -690,7 +690,7 @@ describe("a runbook", () => {
   const box = (n: number) => steps()[n - 1]?.querySelector<HTMLInputElement>("input[type=checkbox]") ?? null;
   const said = (n: number) => steps()[n - 1]?.querySelector(".mini-check, .bookmark")?.textContent ?? "";
   const tick = async (n: number) => { await act(async () => { box(n)?.click(); }); await pause(40); };
-  const escape = async () => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await pause(40); };
+  const leave = async () => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await pause(40); };
   const open = async () => { await openTeam(); await until(() => expect(rows().join()).toContain("Restart the staging queue")); await press("[data-prow]", "Restart the staging queue"); await until(() => expect(steps()).toHaveLength(3)); };
   const book = () => { const b = kim.runbooks()[0]; if (!b) throw new Error("Kim has no runbook"); return b; };
 
@@ -742,14 +742,20 @@ describe("a runbook", () => {
     expect(dialog()).toBeNull();
     await act(async () => { sam.move(teamScope("member", SAM)); });
     await until(() => expect(field("Name")?.value).toBe("Half a"));
-    await escape();
+    await wrote(1, "What to do", "Look");
+    await press("button", "Share with Design"); // the list was closed by the move, and what was shared opens all the same
+    await until(() => expect(steps()).toHaveLength(1));
+    await press("button", "Change");
+    await write("Name", "Other");
+    await leave();
     await press("button", "Throw it away");
     expect(dialog()).toBeNull();
     await act(async () => { sam.move(personalScope()); });
     await act(async () => { sam.move(teamScope("member", SAM)); });
     await pause(60);
     expect(dialog()).toBeNull();
-    expect(net.sent).toEqual([]);
+    expect(net.sent).toHaveLength(1);
+    expect(book().title).toBe("Half a");
   });
 
   it("is followed step by step: a command goes to this person's own prompt and never runs, and ticks say who and when", async () => {

@@ -66,7 +66,7 @@ h2 { margin-top: 0; }
 }
 .sections button:hover:not(:disabled) { background: var(--hover); color: var(--ink); box-shadow: none; }
 .sections button:focus-visible { outline-offset: -2px; } /* inside the tab: the strip scrolls, and cut a ring drawn outside it */
-.sections button[aria-current] {
+.sections button[aria-current], .sections button[aria-current]:hover:not(:disabled) { /* the open section keeps its raised look under the pointer */
   background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
   box-shadow: var(--c-thumb-sh, 0 0 0 1px var(--hair));
@@ -101,7 +101,7 @@ section {
   padding: 18px var(--sp-5);
   margin: var(--sp-3) 0;
 }
-section > h2, .card-head > h2 {
+section > h2, .card-head > h2, .cw-top h2 {
   font-size: calc(14.5px * var(--text-scale));
   font-weight: var(--fw-semibold);
   letter-spacing: -.01em;

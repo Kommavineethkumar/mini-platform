@@ -1,7 +1,7 @@
 // "Shared by your team": the runbooks and commands people in the workspace shared, newest first, and one command opened to read (a
-// runbook opens in RunbookPanel.tsx). Everything here
-// was written by others and arrives cleaned (commandShare.ts `readShared`): it is shown as text, never as HTML and never in xterm,
-// and nothing in it runs. "Put at the prompt" types the command into the person's own shell without Enter.
+// runbook opens in RunbookPanel.tsx). Everything here was written by others and arrives cleaned (commandShare.ts `readShared`): it is
+// shown as text, never as HTML and never in xterm, and nothing in it runs. "Put at the prompt" types the command into the person's own
+// shell without Enter.
 import type { CollabStatus } from "@mini/sdk";
 import { Badge, Button, Dialog, EmptyPanel, Icon, ListRow, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";

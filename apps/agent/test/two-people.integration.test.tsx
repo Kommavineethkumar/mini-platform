@@ -81,6 +81,26 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a chat is shared, read, updated and tak
       await until("no words left here", async () => !(await mini.kv.list("collab/")).some((k: string) => k.includes("chat-copy-")));
     }
 
+    // She shares a prompt. Ben finds it by typing "/", and Enter puts it in his box and sends nothing.
+    asha = await openAgent(ma, "c1");
+    await asha.pick("Team prompts");
+    await press("Share a prompt");
+    const words = async (q: string, v: string) => { const e = await until(q, () => document.querySelector<HTMLInputElement>(`.mini-dialog ${q}`)); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); };
+    await words("input", "Weekly update");
+    await words("textarea", "Write our weekly update.");
+    await press("Share prompt");
+    await until("it in the list", () => all(".tc-tip").some((e) => e.textContent?.includes("Write our weekly update.")));
+    await asha.close();
+    const his = await openAgent(mb);
+    const box = await until("his box", () => document.querySelector<HTMLTextAreaElement>("#ag-input"));
+    box.value = "/week";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    await until("Asha's prompt", () => all("[role=option]").some((e) => e.textContent?.includes("Asha: Write our weekly update.")));
+    document.querySelector("#ag-input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await until("its words in his box", () => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value === "Write our weekly update.");
+    expect(his.c.state.conv).toBeUndefined();
+    await his.close();
+
     // Ben's suggestion waits over her message box. Used, it is there to send, and nothing was sent.
     asha = await openAgent(ma, "c1");
     await until("the suggestion", () => all(".tc-tipline").some((e) => e.textContent?.includes("Ben suggests: Is Wednesday cheaper?")));

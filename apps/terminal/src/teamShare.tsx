@@ -224,7 +224,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
   const changing = async (f: () => Promise<unknown>) => { try { await f(); } catch (e) { mini.ui.toastError((e as Error).message); } };
   const stop = (s: Pick<TeamShare, "key">) => changing(async () => {
     undo.current = await room?.stop(s.key) ?? null;
-    setReading(null); setBookAt(null);
+    setReading(null); setBookAt((k) => (k === s.key ? null : k));
     mini.ui.toast("Stopped sharing", "Undo");
   });
   const openBook = (k: string | null) => { cameFrom.current = bookAt; takeFocus.current = true; setBookAt(k); };
@@ -236,6 +236,7 @@ export function useTeamShare(d: TeamShareDeps): TeamShareApp {
     if (teamScope()?.key !== at) return;
     setWritingBook(null);
     openBook(to);
+    if (!open) { now.current.opening(); setOpen(true); }
     mini.ui.toast(sent(waits, what.key ? `Changed for ${name}` : undefined));
   };
   const state = failed ? "failed" : room?.status ?? "loading";

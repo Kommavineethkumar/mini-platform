@@ -61,7 +61,10 @@ export function RunbookDialog(p: {
   const wrong = bookProblem(draft);
   const share = () => { setTried(true); if (!asks && !wrong) void send(() => p.onShare({ ...draft, ...tidyBook(draft) })); };
   // Escape and a press beside the dialog come here too: words that took a while to write do not go without a question.
-  const close = () => { if (busy) return; if (words(draft) === start) p.onClose(); else setLeaving(true); };
+  // Through a ref: the dialog hears Escape with the handler it was opened with, which would know only the first words.
+  const closing = useRef(() => {});
+  closing.current = () => { if (busy) return; if (words(draft) === start) p.onClose(); else setLeaving(true); };
+  const close = () => closing.current();
 
   return (
     <Dialog width={640} onClose={close} title={draft.key ? "Change this runbook" : "New runbook"}
