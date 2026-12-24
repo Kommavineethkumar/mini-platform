@@ -67,9 +67,9 @@ export interface ScrollerFind { query: string; opts: FindOptions; hit: { page: n
     /** The words of it that run on to the next page. */
     tail?: { page: number; text: string } } }
 
-/** Which current mark to go to: Find's (and the Labs tools'), or the review note's. */
-export type MarkKind = "find" | "note";
-const MARK_OF: Record<MarkKind, string> = { find: ".mark.current", note: ".note-marks [data-current] .note-line" };
+/** Which current mark to go to: Find's (and the Labs tools'), the review note's, or the passage being read aloud. */
+export type MarkKind = "find" | "note" | "spoken";
+const MARK_OF: Record<MarkKind, string> = { find: ".mark.current", note: ".note-marks [data-current] .note-line", spoken: ".aloud-marks .aloud-line" };
 
 /** How long a `showMark` waits for its mark to be drawn before giving up. */
 const MARK_WAIT_MS = 3000;

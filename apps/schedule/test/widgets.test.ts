@@ -108,7 +108,9 @@ describe("nextWidget", () => {
       ["me:journal@2024-02-07", "Journal", "Meeting · Repeats", at(7, 12), true],
     ]);
     expect(w.items).toHaveLength(MAX_ROWS);
-    expect(w.items![0]).toMatchObject({ icon: KIND_ICON.review, open: { app: APP_ID, view: "main" } });
+    // A row opens that very event, on the day the row is about.
+    expect(w.items![0]).toMatchObject({ icon: KIND_ICON.review, open: { app: APP_ID, view: "main", params: { eventId: "review", day: expect.any(String) } } });
+    expect(w.items?.[2]?.open.params).toEqual({ eventId: "journal", day: "2024-02-06" });
     // Rows open Schedule and the figure is the time to the first one, so there is no line under the list.
     expect(w).toMatchObject({ value: 60, subtitle: "min to go", glance: { text: "Next in 1 h" } });
     expect(w.footer).toBeUndefined();
@@ -117,6 +119,15 @@ describe("nextWidget", () => {
 
   const figure = (now: number, ...events: Stored[]) => { const w = nextWidget(events, now); return `${w.value} ${w.subtitle}`; };
   const talk = (id: string, start: number, end: number) => stored(id, { start, end });
+
+  it("gives Mini the time the figure counts down to, to the start and then to the end, while that is in minutes", () => {
+    const end = (now: number, ...events: Stored[]) => nextWidget(events, now).endsAt;
+    const a = talk("a", at(5, 10), at(5, 11));
+    expect(end(at(5, 9, 35), a)).toBe(at(5, 10));
+    expect(end(at(5, 10, 40), a)).toBe(at(5, 11));
+    expect(end(at(5, 7), a)).toBeUndefined();
+    expect(checkWidgetData(nextWidget([a], at(5, 9, 35)))).toBeNull();
+  });
 
   it("says how long until the next one, or how much is left of the one that is on", () => {
     expect(figure(at(5, 9, 35), talk("a", at(5, 10), at(5, 11)))).toBe("25 min to go");
@@ -282,7 +293,7 @@ describe("islandsWidget (the River's compact form)", () => {
     ]);
     // The words stay when rows are hidden, so they never carry a title.
     for (const i of w.items ?? []) for (const t of ["Design review", "1:1 with Ama", "Standup", "Post check-in"]) expect(i.subtitle).not.toContain(t);
-    expect(w.items?.[0]).toMatchObject({ icon: KIND_ICON.review, open: { app: APP_ID, view: "main" } });
+    expect(w.items?.[0]).toMatchObject({ icon: KIND_ICON.review, open: { app: APP_ID, view: "main", params: { eventId: expect.any(String), day: expect.any(String) } } });
     expect(w.footer).toBeUndefined();
     expect(w).toMatchObject({ value: 45, subtitle: "min to go", glance: { text: "Next in 45 min" } });
   });

@@ -16,12 +16,14 @@ const going: (() => void)[] = [];
 class Mini {
   readonly host: TestHost;
   readonly told: string[] = [];
+  /** What the team was told that this person did. */
+  readonly did: string[] = [];
   readonly groups: TeamGroups;
   readonly spending = spendingBeside();
   private active: (on: boolean) => void = () => {};
   constructor(readonly person: Person) {
     this.host = createTestHost({ manifest, actions: this.spending.actions, ...(team.kind === "project" ? { context: { workspace: "local:ws_1", project: "p1" } } : {}) });
-    this.groups = new TeamGroups({ cap: this.host.ctx.cap, invoke: this.host.ctx.invoke, collab: person.collab, changed: () => {}, tell: (t) => this.told.push(t), onActive: (cb) => { this.active = cb; cb(true); return () => {}; } });
+    this.groups = new TeamGroups({ cap: this.host.ctx.cap, invoke: this.host.ctx.invoke, collab: person.collab, changed: () => {}, tell: (t) => this.told.push(t), did: (id, words) => this.did.push(`${id} ${words}`), onActive: (cb) => { this.active = cb; cb(true); return () => {}; } });
     going.push(this.groups.start());
   }
   look(on: boolean): void { this.active(on); }
@@ -178,6 +180,24 @@ describe("changes", () => {
     expect((await asha.rows())[0]).toMatchObject({ name: "Our flat", people: ["Asha", "Ben", "Cara", "Dan"] });
     expect(team.room("groups").get(flat)?.value).toMatchObject({ name: "Our flat", archived: true, by: { name: "Asha" } });
   });
+  it("to one group are not taken for changes to another", async () => {
+    const lake = await asha.private("Lake", ["Ben"]);
+    await asha.groups.share(lake);
+    const first = await asha.here("sharedcosts.group.update.v1", { group: flat, name: "Our flat" });
+    await asha.here("sharedcosts.group.update.v1", { group: lake, name: "The lake" });
+    await asha.undo(first.undo);
+    expect((await asha.rows()).map((g) => g.name).sort()).toEqual(["Flat", "The lake"]);
+  });
+
+  it("to which trip a group is for reach everyone, also who has not read the group yet", async () => {
+    const linked = await asha.here("sharedcosts.group.update.v1", { group: flat, trip: "trip1" });
+    expect(await until(async () => (await ben.rows()).find((g) => g.trip))).toMatchObject({ id: flat, trip: "trip1" });
+    const cara = mini("u3", "Cara");
+    expect(await until(async () => (await cara.rows())[0])).toMatchObject({ trip: "trip1" });
+    await asha.undo(linked.undo);
+    await until(async () => (await ben.rows()).every((g) => !g.trip));
+  });
+
   it("wait without a connection, and go out after it", async () => {
     ben.groups.show(flat);
     await until(() => ben.groups.readsNow(flat, "x") === null);
@@ -201,6 +221,65 @@ describe("changes", () => {
     ben.person.now({ online: true });
     await until(async () => (await ben.whats(flat)).includes("Rent"));
     expect(ben.told).toEqual(["Your change to “Rent” was not kept, because a teammate changed the group first. Look at it again."]);
+  });
+});
+
+describe("a payment that a teammate got", () => {
+  const link = async (m: Mini, name: string): Promise<void> => m.groups.iAm(flat, { id: (await m.full(flat)).people.find((p) => p.name === name)?.id ?? "" });
+  const paid = async (m: Mini, from: string, to: string, amount: number): Promise<EntryOut> => (await m.here("sharedcosts.payment.add.v1", { group: flat, from, to, amount })).entry;
+  const at = async (m: Mini, id: string): Promise<EntryOut | undefined> => (await m.full(flat)).entries.find((e) => e.id === id);
+  const asked = async (m: Mini): Promise<number> => (await m.rows()).find((g) => g.id === flat)?.toConfirm ?? 0;
+  beforeEach(async () => { await bothHave(); for (const m of [asha, ben]) m.groups.show(flat); await link(ben, "Ben"); await until(async () => (await asha.full(flat)).people.find((p) => p.name === "Ben")?.linked); });
+
+  it("is confirmed by them alone, counts either way, and everyone reads it", async () => {
+    const { id } = await paid(ben, "Me", "Asha", 300);
+    expect(await at(ben, id)).toMatchObject({ confirmed: false, about: "Payment, not confirmed by Asha yet" });
+    await until(async () => (await asked(asha)) === 1);
+    expect((await asha.rows())[0]).toMatchObject({ myBalance: 300 });
+    expect(JSON.stringify(await asha.run("sharedcosts.widget.balances.v1", {}))).toContain("You get back ₹300. 1 payment to confirm");
+    expect(await said(ben.here("sharedcosts.payment.confirm.v1", { id }))).toBe("Only whoever got a payment can confirm it.");
+    expect(await said(asha.run("sharedcosts.payment.confirm.v1", { id }))).toBe("“Flat” is shared with Mini HQ. Open Shared costs to change it.");
+    const { undo } = await asha.here("sharedcosts.payment.confirm.v1", { id });
+    await until(async () => (await at(ben, id))?.about === "Payment, confirmed by Asha");
+    expect(await asked(asha)).toBe(0);
+    expect((await asha.rows())[0]).toMatchObject({ myBalance: 300 });
+    await asha.undo(undo);
+    await until(async () => (await at(ben, id))?.confirmed === false);
+  });
+  it("needs no word when they wrote it down, or when nobody knows them as a teammate", async () => {
+    expect(await paid(asha, "Cara", "Me", 300)).toMatchObject({ confirmed: true });
+    expect((await paid(ben, "Me", "Cara", 10)).confirmed).toBeUndefined();
+    expect(await asked(asha)).toBe(0);
+  });
+  it("is asked about again once someone else changes the money, not the note", async () => {
+    const { id } = await paid(ben, "Me", "Asha", 300);
+    await until(async () => (await asked(asha)) === 1);
+    await asha.here("sharedcosts.payment.confirm.v1", { id });
+    await until(async () => (await at(ben, id))?.confirmed);
+    await ben.here("sharedcosts.payment.update.v1", { id, note: "By bank" });
+    expect(await at(ben, id)).toMatchObject({ confirmed: true, note: "By bank" });
+    await ben.here("sharedcosts.payment.update.v1", { id, amount: 200 });
+    expect(await at(ben, id)).toMatchObject({ confirmed: false });
+    await until(async () => (await asked(asha)) === 1);
+  });
+  it("is not taken for confirmed when the word is someone else's", async () => {
+    const { id } = await paid(ben, "Me", "Asha", 300), room = team.room(`group.${flat}`), row = room.get(`e.${id}`);
+    if (!row) throw new Error("No payment in the room");
+    room.set(row.id, { ...row, seq: 999, value: { ...row.value, payment: [{ ...(row.value.payment as object[])[0], got: "u2" }] } });
+    team.tell(`group.${flat}`);
+    await later(20);
+    expect(await at(ben, id)).toMatchObject({ confirmed: false });
+  });
+  it("was there before the group was shared: what the person got, they wrote down themselves", async () => {
+    const own = await asha.private("Trip", ["Ben"]);
+    await asha.run("sharedcosts.payment.add.v1", { group: own, from: "Ben", to: "Me", amount: 5 });
+    expect(await said(asha.run("sharedcosts.payment.confirm.v1", { id: only(await asha.full(own)).id }))).toBe("Only you keep this group, so there is nobody to confirm it to.");
+    await asha.groups.share(own);
+    expect(only(await asha.full(own))).toMatchObject({ confirmed: true });
+    await asha.groups.stop(own);
+    const kept = only(await asha.full(own));
+    expect(kept.about).toBe("Payment");
+    expect(kept.confirmed).toBeUndefined();
   });
 });
 
@@ -364,5 +443,46 @@ describe("while the app is open", () => {
     for (const a of ["explain", "summary", "export"]) expect(await said(cara.run(worker, `sharedcosts.${a}.v1`, { group: flat }))).toContain("has not been read on this computer yet");
     expect(JSON.stringify(await cara.run(worker, "sharedcosts.widget.balances.v1", {}))).toContain("Not read yet");
     expect(JSON.stringify(await cara.run(worker, "sharedcosts.launcher.balances.v1", {}))).not.toContain("Everyone is even");
+  });
+});
+
+describe("what the team is told of a change", () => {
+  const did = (m: Mini): string[] => m.did.splice(0).map((d) => d.replace(`${flat} `, ""));
+  beforeEach(async () => { await bothHave(); expect(did(asha)).toEqual(["shared it"]); asha.groups.show(flat); ben.groups.show(flat); });
+  it("says what was done, with no amount and nobody's name, and says it only of the person's own changes", async () => {
+    const ben_ = (await ben.full(flat)).people.find((p) => p.name === "Ben");
+    await ben.groups.iAm(flat, { id: ben_?.id ?? "" });
+    const { entry, undo } = await ben.here("sharedcosts.cost.add.v1", { group: flat, what: "Gift for Cara", amount: 40 });
+    await ben.here("sharedcosts.cost.update.v1", { id: entry.id, amount: 45 });
+    const paid = await ben.here("sharedcosts.payment.add.v1", { group: flat, from: "Asha", to: "Cara", amount: 10 });
+    await ben.here("sharedcosts.payment.update.v1", { id: paid.entry.id, amount: 12 });
+    await ben.here("sharedcosts.entry.delete.v1", { id: paid.entry.id });
+    await ben.here("sharedcosts.person.save.v1", { group: flat, name: "Zoe" });
+    const named = await ben.here("sharedcosts.group.update.v1", { group: flat, name: "The flat" });
+    await ben.undo(named.undo as Undo);
+    const away = await ben.here("sharedcosts.group.update.v1", { group: flat, archived: true });
+    expect(away.group.archived).toBe(true);
+    await ben.here("sharedcosts.group.update.v1", { group: flat, archived: false });
+    expect(did(ben)).toEqual(["added a cost", "changed a cost", "wrote down a payment", "changed a payment", "deleted a payment", "changed who is in the group", "changed the group’s details", "took a change back", "archived the group", "brought the group back into use"]);
+    expect(undo).toBeTruthy();
+    expect(did(asha)).toEqual([]);
+  });
+  it("says that a payment was confirmed", async () => {
+    await ben.groups.iAm(flat, { id: (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "" });
+    const { entry } = await asha.here("sharedcosts.payment.add.v1", { group: flat, from: "Me", to: "Ben", amount: 10 });
+    await until(async () => (await ben.full(flat)).entries.length === 2);
+    await ben.here("sharedcosts.payment.confirm.v1", { id: entry.id });
+    expect(did(ben)).toEqual(["confirmed a payment"]);
+  });
+  it("tells nothing of a change that was refused, that is the person's own, or that waits for a connection", async () => {
+    await ben.groups.iAm(flat, { id: (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "" });
+    team.before = () => { throw Object.assign(new Error("no"), { collabCode: "collab_forbidden" }); };
+    expect(await said(ben.here("sharedcosts.cost.add.v1", { group: flat, what: "Milk", amount: 2 }))).toContain("not change it");
+    team.before = null;
+    await ben.here("sharedcosts.group.update.v1", { group: flat, intoSpending: true });
+    ben.person.now({ online: false });
+    await later(5);
+    expect(await said(ben.here("sharedcosts.cost.add.v1", { group: flat, what: "Tea", amount: 3 }))).toBe("it went through");
+    expect(did(ben)).toEqual([]);
   });
 });

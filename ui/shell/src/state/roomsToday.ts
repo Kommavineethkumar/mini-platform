@@ -66,6 +66,11 @@ export function staysWords(stays: readonly Stay[], now: number, clock: (t: numbe
   return stays.map((s) => `${clock(s.from)} to ${now - s.to < MIN ? "now" : clock(s.to)}`).join(", ");
 }
 
+/** What the sidebar calls the tabs no room holds (the spec's "hallway"). "Not in a project" says the same of projects. */
+export const NO_ROOM = "Not in a room";
+/** The heading over the panes on screen while they are in no room (the spec's "Loose"). */
+export const NO_ROOM_NOW = "On screen now";
+
 export interface AllTabsRow {
   entry: SbEntry;
   /** The room the row is in, or null for the hallway. */
@@ -93,7 +98,7 @@ export function allTabs(rooms: readonly Room[], entries: readonly SbEntry[], app
     const k = keyOf(e);
     if (seen.has(k)) continue;
     seen.add(k);
-    out.push({ entry: e, roomId: null, roomName: "Hallway" });
+    out.push({ entry: e, roomId: null, roomName: NO_ROOM });
   }
   return out
     .map((x, i) => ({ x, i, t: timeOf(x.entry) }))

@@ -24,9 +24,16 @@ line says where they will be. `Start from a template`, which opens the developer
 shortcuts` are at the foot of the page. An app this Mini has installed says `In your Mini`, and its menu has `Open the app`.
 
 In a workspace or project, `Shown in <its name>` under that lists the apps that people there are making and want a look at: try one,
-comment on it or on a part of it, reply to a comment, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one there,
-and in a copy `Suggest to <maker>…` gives them your version to try and use
-([Builder: showing an app to the team](../design/builder-team-apps.md)).
+comment on it or on a part of it (each such part has a numbered mark, as its comment has), reply to a comment, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one
+there, where its maker can ask for all open comments at once and say which of them a new version answers,
+and in a copy `Suggest to <maker>…` gives them your version to try and use.
+When they show a newer version, your copy says so and can take it in together with what you changed.
+`Asked for in <its name>` has what people there need an app for: ask for one, say that you want it too, or press `Make this` to
+start from those words. The ask leads to the app once its maker shows it
+([Builder: showing an app to the team](../design/builder-team-apps.md)). `Ask a teammate to try it` tells one person about it, and
+`Ask which version they prefer` puts two versions beside each other for the team to choose from. `Hand it over…` asks who can carry on with an app, and `Carry on with it` makes it yours, with the comments that are open.
+`Try it together` lets everyone who presses it see which part of the app the others select, and what they add to it, on records that are
+only for trying.
 
 ## The working screen
 
@@ -38,7 +45,9 @@ Under the app one row has the number of versions, the box to ask, and `View` (`F
 `Compare versions`, `Reload the app`). The box is one line until you write in it. It opens over the app's lower edge, with what
 the newest change did, and stays open while a change runs or while there is something to answer. Esc or `Back to the app` closes
 it; words you typed keep it open. Press the number of versions for the chat, with every version in it, beside the app, and `Hide the
-chat` to give the app the window again.
+chat` to give the app the window again. Drag the line between the chat and the app to give the chat another width; Builder keeps
+it, and a double-click brings back the usual one. Up in an empty box brings back the last thing you asked, and Up again older ones,
+to send again or change.
 
 **Screens** down the side shows each screen of the app as a small picture. Press one to open it. An app with one screen has no
 list. **Map** shows all of them on one board with what each is for: press one to open it, `Change` to start an ask about it, or
@@ -49,8 +58,10 @@ app's lists; press one to ask for one more detail in it. The pictures have sampl
 lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say
 something the package does not do. An offer such as "Show it on the Dashboard" writes the ask in the chat box; nothing is sent
 until you send it. Its screens show as pictures: press one to open it in the app. `Change` under a screen, `Add a detail` beside a list and `Add a screen` start a sentence in the chat box,
-such as "On the Report screen, ", for you to finish; words you had already typed stay above it. `Check` opens the app out of sight and looks for errors, and `Download` saves a `.minipkg`. The studio's
-Widget, Readiness, Problems and Ship panes are still there, under More, For developers.
+such as "On the Report screen, ", for you to finish; words you had already typed stay above it. `Check` opens the app out of sight and looks for errors, and `Download` saves a `.minipkg`: a message names the
+file and says to look in your Downloads folder, or why it could not be made. The studio's
+Widget, Readiness, Problems and Ship panes are still there, under More, For developers. They show the same version number as the
+chat; the package's own number is in Compose. In a narrow window their tabs are a row that scrolls, and fades at an end with more.
 
 **Publish** opens on the app itself, its screens and its name, and says whether this Mini already has the app and which of the chat's versions it is, what the app will be able to do, and has one main
 button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. When the version on screen is the one installed, `Open` is the main button. In an organisation project, sharing is a second button.
@@ -60,6 +71,19 @@ here. People keep the version they have until you publish again: the header says
 since. When a version would hide something people have put in, Publish and Share say what, and `Ask Builder to keep it` writes the ask
 for you. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
 ([how it works](../design/builder-updates.md)).
+
+**When something cannot be saved**, an app made here says so in a line at the bottom, keeps what was typed, and saves it by itself as soon as
+it can. Closing it meanwhile leaves it open out of sight. An app published before Builder 1.8.0 needs `Add again` in Publish, or Share, to get this
+([how it works](../design/builder-saves.md)).
+
+While a change is made, the box says the step and for how long. When your AI model has said nothing for a few seconds, a line says
+that Mini asks a busy model again by itself, up to 4 times in all, and that `Stop` gives your words back. If it still does not
+answer, Builder ends there, for a new app too: it says how many times the model was asked, what the model said, and to wait or
+choose another model. A first version you stop leaves your words in the box, and the stage says so.
+
+Words typed in `Notes` or `Try another way` are still there after Esc or a press outside, until they are used or you press
+`Cancel`. When your latest changes cannot be saved, a notice over the app says so, with why and `Try again`, and goes by itself once
+they are saved.
 
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
@@ -74,7 +98,8 @@ change runs.
 
 With the no-code view off, the chat is always beside the app, and the bar over the app has its width, sample data and Reload.
 
-Under 720 px the screen shows the app or the chat, with the box under either, and a bar over the app has the ways to work with it. It turns to the chat by itself when only the person
+Under 720 px the screen shows the app or the chat, with the box under either. One row under the header has `App` and `Chat`, `Try it`
+and `Edit`, and `View` (`With sample data`, `Compare versions`, `Reload the app`) or, in `Edit`, the ways to edit. The screen turns to the chat by itself when only the person
 can go on. The reasons for this layout are in [Builder's no-code view](../design/builder-no-code.md).
 
 ## Sharing an app's records

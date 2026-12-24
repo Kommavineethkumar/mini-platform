@@ -3,6 +3,7 @@
 // them on as one set. What it lists and picks is useAllStudies.ts; what it sends, share.ts.
 import { useState } from "preact/hooks";
 import { Button, Checkbox, Field, MenuItem, MenuSep } from "@mini/kit";
+import { SEND_TO } from "@mini/sdk/sendTo";
 import { onRowKey } from "../labs/PanelShell";
 import { pickKey, type PdfExcerpts } from "./library";
 import type { Excerpt } from "./model";
@@ -37,7 +38,10 @@ function PdfGroup({ d, rows, all }: { d: PdfExcerpts; rows: readonly Excerpt[]; 
   return (
     <section class="study-pdf" aria-label={d.title}>
       <h3 class="study-pdf-name" title={d.path}>{d.title}</h3>
-      {gone && <p class="study-gone">This PDF is not in your folder any more. It may have been moved or renamed. Its excerpts are kept, and you can still copy or send them.</p>}
+      {gone && <div class="study-gone">
+        <p>This PDF is not in your folder any more. It may have been moved or renamed. Its excerpts are kept, and you can still copy or send them.</p>
+        <Button size="sm" icon="search" label={`Find it: ${d.title}`} onClick={() => all.find(d.path)}>Find it</Button>
+      </div>}
       <ul class="study-rows" onKeyDown={onRowKey}>
         {rows.map((e) => {
           const key = pickKey(d.path, e.id), here = all.at.path === d.path && all.at.id === e.id;
@@ -68,7 +72,9 @@ export function AllFoot({ all, share }: { all: AllApi; share: ShareApi }) {
         <Button size="sm" kind="primary" icon="note" onClick={() => share.toNotes(docs())}>Send to Notes</Button>
         <MoreMenu label="More for the selected excerpts" up>{(close) => <>
           <MenuItem icon="agent" onClick={() => { close(); share.ask(docs()); }}>Ask the Agent about these</MenuItem>
+          <MenuItem icon="grid" onClick={() => { close(); share.toBoard(docs()); }}>Put on a board</MenuItem>
           <MenuItem icon="copy" onClick={() => { close(); share.copy(docs()); }}>Copy excerpts</MenuItem>
+          <MenuItem icon="send" onClick={() => { close(); share.send(docs()); }}>{SEND_TO}</MenuItem>
           <MenuSep />
           {rest && <MenuItem icon="check" onClick={() => { close(); all.pick(found, true); }}>{selectAll}</MenuItem>}
           <MenuItem icon="x" onClick={() => { close(); all.pick([...all.picked], false); }}>Clear the selection</MenuItem>

@@ -15,7 +15,7 @@ const sdk = vi.hoisted(() => {
   const kv = new Map<string, unknown>();
   const handlers = new Map<string, Set<(e: any) => void>>();
   return {
-    kv, handlers,
+    kv, handlers, openShared: [] as ((key: string) => void)[],
     mini: {
       context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" },
       view: { id: "main", params: undefined as unknown, slot: "full-page" },
@@ -24,6 +24,7 @@ const sdk = vi.hoisted(() => {
         set: vi.fn(async (key: string, value: unknown) => { kv.set(key, JSON.parse(JSON.stringify(value))); }),
       },
       ui: { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), setTitle: vi.fn() },
+      shared: { onOpen: (cb: (key: string) => void) => { sdk.openShared.push(cb); return () => { sdk.openShared.splice(sdk.openShared.indexOf(cb), 1); }; } },
       on: (type: string, cb: (e: any) => void) => {
         if (!handlers.has(type)) handlers.set(type, new Set());
         must(handlers.get(type), "handlers.get(type)").add(cb);
@@ -195,7 +196,26 @@ beforeEach(() => {
   seedPlanningData();
   installPortal();
 });
-afterEach(() => { render(null, host); sdk.kv.clear(); sdk.handlers.clear(); vi.clearAllMocks(); });
+afterEach(async () => { render(null, host); (await import("../src/ApprovalWords")).forgetApprovalWords(); sdk.kv.clear(); sdk.handlers.clear(); vi.clearAllMocks(); });
+
+it("opens the task a teammate's link names, here or on its own project's board, and says when it is not there", async () => {
+  await mount();
+  const open = async (key: string) => { await act(async () => { sdk.openShared[0]?.(key); }); await flush(); };
+  await open("task:a4");
+  await vi.waitFor(() => { if (!sheet()) throw new Error("not open yet"); }, { timeout: 5000 });
+  expect([...must(sheet()).querySelectorAll<HTMLInputElement>("input, textarea")].map((x) => x.value)).toContain("Loose task");
+  const impl = must(sdk.mini.portal.request.getMockImplementation());
+  sdk.mini.portal.request.mockImplementation(async (a: string, m: string, p: string, b?: unknown) => {
+    if (/tasks\/far$/.test(p)) return { task: mk("far", "Elsewhere", "todo", 1, { projectId: "prj_2" }) };
+    if (/tasks\/gone$/.test(p)) throw portalError("not_found", "No task");
+    return impl(a, m, p, b);
+  });
+  await open("task:far");
+  expect(sdk.mini.ui.openView).toHaveBeenCalledWith({ view: "main", params: { task: "far" }, context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_2" } });
+  expect(sdk.mini.ui.toastError).not.toHaveBeenCalled();
+  for (const key of ["task:gone", "board:b1", "task:../a1"]) await open(key);
+  expect(sdk.mini.ui.toastError).toHaveBeenCalledTimes(3);
+});
 
 // ---------------------------------------------------------------- milestones
 
@@ -460,7 +480,7 @@ describe("milestones", () => {
     expect(draftInput("Doing")).toBeNull();
     expect(must(draftInput("Review")).value).toBe("");
     expect(seen()).toHaveLength(requests);
-    expect(sdk.mini.kv.set).not.toHaveBeenCalled();
+    expect(sdk.mini.kv.set.mock.calls.filter(([key]) => !key.startsWith("teamboard.read."))).toEqual([]);
   });
 
   it("does not click Add task through an unfinished Quick Add title", async () => {
@@ -1122,7 +1142,7 @@ describe("the timeline view", () => {
       await flush();
       expect(host.querySelector("table.tv")).not.toBeNull();
       expect(host.querySelector('th[aria-sort="descending"]')?.textContent).toContain("Title");
-      expect(sdk.mini.kv.set).toHaveBeenCalledExactlyOnceWith("teamboard.view.prj_1", { ...saved, view: "table" }, "acct/ws_1");
+      expect(sdk.mini.kv.set.mock.calls.filter(([key]) => key === "teamboard.view.prj_1")).toEqual([["teamboard.view.prj_1", { ...saved, view: "table" }, "acct/ws_1"]]);
     } finally { release(); sdk.mini.kv.get.mockImplementation(read); }
   });
 
@@ -1314,7 +1334,7 @@ describe("risk and the approval gate for Run with Agent", () => {
     await openTask("r1");
     const s = must(sheet(), "sheet()");
     expect(button("Request approval", s)).toBeUndefined();
-    expect(button("Reject", s)).toBeTruthy();
+    expect(button("Send back", s)).toBeTruthy();
     await click(button("Approve for Agent", s));
     expect(sent("POST", /^tasks\/r1\/approve$/)).toHaveLength(1);
     expect(must(s.querySelector(".approval"), "s.querySelector(\".approval\")").textContent).toContain("Approved for an agent run by Priya Raman.");
@@ -1334,13 +1354,17 @@ describe("risk and the approval gate for Run with Agent", () => {
     can = { write: true, delete: true, columns: false };
     await mount();
     await openTask("r1");
-    await click(button("Reject", must(sheet(), "sheet()")));
+    await click(button("Send back", must(sheet(), "sheet()")));
+    expect(sent("POST", /^tasks\/r1\/reject$/)).toHaveLength(0); // it asks why first
+    const why = must(sheet()?.querySelector<HTMLInputElement>(".ap-card input"), "the reason");
+    await act(async () => { why.value = "No budget yet"; why.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(button("Send back", must(sheet(), "sheet()")));
     expect(sent("POST", /^tasks\/r1\/reject$/)).toHaveLength(1);
-    expect(must(must(sheet(), "sheet()").querySelector(".approval"), "must(sheet(), \"sheet()\").querySelector(\"").textContent).toContain("An approver declined an agent run.");
-    expect(button("Reject", must(sheet(), "sheet()"))).toBeUndefined();
+    expect(must(must(sheet(), "sheet()").querySelector(".approval"), "must(sheet(), \"sheet()\").querySelector(\"").textContent).toContain("An approver sent this back.");
+    expect(button("Send back", must(sheet(), "sheet()"))).toBeUndefined();
     expect(button("Run with Agent", must(sheet(), "sheet()"))).toBeUndefined();
     expect(button("Approve for Agent", must(sheet(), "sheet()"))).toBeTruthy(); // they can change their mind
-    expect(must(host.querySelector('[data-task="r1"]'), "host.querySelector('[data-task=\"r1\"]')").textContent).toContain("Approval rejected");
+    expect(must(host.querySelector('[data-task="r1"]'), "host.querySelector('[data-task=\"r1\"]')").textContent).toContain("Sent back");
   });
 
   it("answers a 403 from the portal with plain words, and keeps the task as it was", async () => {

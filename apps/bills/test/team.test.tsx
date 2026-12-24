@@ -186,6 +186,9 @@ describe("when it cannot be changed", () => {
     expect(has("Add a subscription")).toBe(false);
     await press("Keep or cancel Hosting");
     for (const no of ["I use it", "Keep it", "More for Hosting"]) expect(has(no)).toBe(false);
+    // A viewer without bills of their own can still be reminded.
+    await press("Remind me in the morning");
+    expect(text()).toContain("also for a team subscription you look after");
   });
   it("shows the last list while offline", async () => {
     team.put("u1", "s:1", hosting);
@@ -219,6 +222,51 @@ describe("when it cannot be changed", () => {
   });
 });
 
+describe("when the price changes", () => {
+  it("says what it was, in the list and on its page, and Undo takes both back", async () => {
+    team.put("u1", "s:1", hosting);
+    await mount();
+    await press("Studio");
+    await press("Keep or cancel Hosting");
+    await press("More for Hosting");
+    await press("Change what Studio sees…");
+    expect(text()).not.toContain("The price changed");
+    await type("Amount (₹)", "21,000");
+    expect(text()).toContain("Studio sees that it was ₹18,000 until today.");
+    await press("Save changes");
+    expect(values()).toEqual({ "s:1": { ...hosting, amount: 2100000 }, "p:1": { kind: "prices", past: [{ amount: 1800000, currency: "INR", until: "2026-12-24" }] } });
+    expect(text()).toContain("up from ₹18,000");
+    expect([...document.querySelectorAll(".bi-prices li")].map((l) => l.textContent)).toEqual([expect.stringMatching(/^Since .*₹21,000$/), expect.stringMatching(/^Until .*₹18,000$/)]);
+    await press("Undo");
+    expect(values()).toEqual({ "s:1": hosting });
+  });
+  it("says it before the decision, and forgets a mistake", async () => {
+    team.put("u1", "s:1", { ...hosting, amount: 2100000 }); team.put("u1", "p:1", { kind: "prices", past: [{ amount: 1800000, currency: "INR", until: "2026-09-01" }] });
+    await mount();
+    await press("Studio");
+    expect(group("Decide soon")).toContain("for ₹21,000, up from ₹18,000");
+    await press("Keep or cancel Hosting");
+    await press("More for Hosting");
+    await press("Change what Studio sees…");
+    await type("Amount (₹)", "20,000");
+    await press("Fix a mistake");
+    await press("Save changes");
+    expect(values()["s:1"]).toEqual({ ...hosting, amount: 2000000 });
+    expect(values()["p:1"]).toMatchObject({ past: [{ amount: 1800000 }] });
+  });
+  it("goes and comes back with its subscription", async () => {
+    team.put("u1", "s:1", hosting); team.put("u1", "p:1", { kind: "prices", past: [{ amount: 1500000, currency: "INR", until: "2026-09-01" }] });
+    await mount();
+    await press("Studio");
+    await press("Keep or cancel Hosting");
+    await press("More for Hosting");
+    await press("Take it off Studio's list");
+    expect(values()).toEqual({});
+    await press("Undo");
+    expect(Object.keys(values()).sort()).toEqual(["p:1", "s:1"]);
+  });
+});
+
 describe("a teammate's link", () => {
   it("opens the subscription, or says why not", async () => {
     team.put("u1", "s:1", hosting);
@@ -227,6 +275,12 @@ describe("a teammate's link", () => {
     expect(text()).toContain("Everyone in Studio sees this page.");
     await does(() => shell.open?.("s:9"));
     expect(text()).toContain("That subscription is no longer on the team's list.");
+  });
+  it("opens one chosen in the launcher or the widget", async () => {
+    team.put("u1", "s:1", hosting);
+    await mount();
+    await does(() => shell.listeners.get("params")?.forEach((fn) => { fn({ shared: "s:1" }); }));
+    expect(text()).toContain("Everyone in Studio sees this page.");
   });
   it("says that it belongs to a team when there is none", async () => {
     await mount(team.scope("owner", "personal"));

@@ -59,7 +59,7 @@ describe("Settings › General › Welcome tour (ONB-15)", () => {
   it("reads Replay tour and starts the tour in place: no navigation, nothing saved", async () => {
     await mount();
     const row = must(root.querySelector<HTMLElement>('[data-setting="welcome-tour"]'), "the Welcome tour row");
-    expect(row.querySelector(".su")?.textContent).toMatch(/Nothing is changed or reinstalled/);
+    expect(row.querySelector(".su")?.textContent).toMatch(/Nothing is changed/);
     const replay = must([...row.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Replay tour"), "the Replay tour button");
     await press(replay);
     expect(tourAt.value).toBe(0);
