@@ -387,7 +387,6 @@ ul.bd-about-list { display: flex; flex-direction: column; gap: var(--sp-1); padd
 .bd-pub p { margin: 0; }
 .bd-pub-head { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
 .bd-pub-head > div { display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
-.bd-pub-icon { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: var(--r-in); background: var(--fill2); }
 .bd-pub-act { display: flex; gap: var(--sp-2); }
 .bd-pub-act .btn:first-child { flex: 1; }
 .bd-pub-act .btn, .bd-pub-share .btn { justify-content: center; }

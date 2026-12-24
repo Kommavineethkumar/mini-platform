@@ -224,6 +224,25 @@ describe("App with Start", () => {
     expect(openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "models" } });
   });
 
+  it("without a model, Make it keeps the words and makes no empty app; coming back with a model takes the notice away", async () => {
+    let access: "none" | "ready" = "none";
+    const app = host({ model: { ...model({ access: "none" }), catalog: async () => ({ access }) }, openView: vi.fn() });
+    const create = vi.spyOn(app.store, "create");
+    await act(async () => { render(h(App, { initial: draftOf("focus"), host: app }), root); });
+    await settle();
+    await type("A habit tracker");
+    await key({ key: "Enter" });
+    await settle();
+    expect(create).not.toHaveBeenCalled();
+    expect(root.querySelector<HTMLTextAreaElement>(".bd-start-box textarea")?.value).toBe("A habit tracker");
+    expect(document.activeElement).toBe(button("Choose a model"));
+    access = "ready";
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await settle();
+    expect(root.textContent).not.toContain("Builder needs a model");
+    expect(root.querySelector<HTMLTextAreaElement>(".bd-start-box textarea")?.value).toBe("A habit tracker");
+  });
+
   it("Open permissions opens Builder's page in the Library", async () => {
     const openView = vi.fn();
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model: model({ access: "denied", message: "No grant." }), openView }) }), root); });

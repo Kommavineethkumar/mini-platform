@@ -272,6 +272,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // No-code opens Start even with a saved draft. Explicit pane links still open the studio.
   const [atStart, setAtStart] = useState(() => Boolean(host.model) && !forceOpen && (noCode || (!initial.app && !initial.visual)));
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
+  const modelAccess = useRef<ModelStatus["access"]>();
+  modelAccess.current = modelStatus?.access;
   // The working screen (plan §2): the chat beside the live app, for an html app inside Mini. A deep link opens the studio instead.
   const [working, setWorking] = useState(() => Boolean(host.model) && !forceOpen && !atStart && Boolean(initial.app));
   // The turn in flight, the first thing still wrong after the last one, and an ask that came to nothing (with why).
@@ -722,8 +724,12 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   useEffect(() => {
     if (!(atStart || working) || !host.model) return;
     let live = true;
-    host.model.catalog().then((st) => { if (live) setModelStatus(st); }, () => { if (live) setModelStatus({ access: "none" }); });
-    return () => { live = false; };
+    const ask = () => { host.model?.catalog().then((st) => { if (live) setModelStatus(st); }, () => { if (live) setModelStatus({ access: "none" }); }); };
+    ask();
+    // The notice sends the person to Settings; it goes by itself when they come back with a model chosen.
+    const back = () => { if (modelAccess.current !== "ready") ask(); };
+    window.addEventListener("focus", back);
+    return () => { live = false; window.removeEventListener("focus", back); };
   }, [atStart, working, host.model]);
 
   // An app that uses the AI model (the person allowed it) gets its questions answered in the preview by Builder's own model.
@@ -1597,7 +1603,13 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           } : undefined}
           {...(trailLab && arrival?.screen ? { sketch: <ArrivedSketch screen={arrival.screen} /> } : {})}
           problem={arrivalProblem} onDismissProblem={() => setArrivalProblem(undefined)}
-          onSend={(ask) => {
+          onSend={async (ask) => {
+            // With no model nothing can be made: the words stay in the box and the notice's button is next, not an empty app.
+            if (modelStatus?.access === "none" && host.model) {
+              const now = await host.model.catalog().catch((): ModelStatus => ({ access: "none" }));
+              setModelStatus(now);
+              if (now.access === "none") { document.querySelector<HTMLElement>(".bd-start .mini-banner button")?.focus(); return; }
+            }
             pendingTrail.current = trailLab ? arrival?.trail ?? null : null;
             pendingSketch.current = trailLab && arrival?.screen ? {
               at: Date.now(), title: arrival.title, screen: arrival.screen, ...(arrival.back?.app === "canvas" ? { back: arrival.back.params } : {}),

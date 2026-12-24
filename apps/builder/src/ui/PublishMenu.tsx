@@ -1,9 +1,9 @@
 import { surfaceNotes } from "../core/app/surfaces";
 import { Button, Icon, Popover, ToastStack, type StackToast } from "@mini/kit";
-import { ICONS } from "@mini/kit/src/icons";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SmokeResult } from "../core/app/smoke";
 import { asksSentence } from "../core/capabilities";
+import { markOf } from "../core/pictures";
 import { appCapabilities, draftToManifest } from "../core/generate";
 import type { Draft } from "../core/types";
 import { isReservedId, suggestId } from "../core/validate";
@@ -246,6 +246,8 @@ export function PublishMenu(p: PublishMenuProps) {
       : p.share?.role === "maintainer"
         ? "Everyone in the project can add it."
         : "Someone who approves apps looks at it first.";
+  // The same tile Start shows for the app: its icon in its own colour.
+  const mark = at ? markOf(app) : undefined;
   const canOpen = Boolean(have && p.open && viewOf(p.draft));
   return (
     <>
@@ -262,7 +264,7 @@ export function PublishMenu(p: PublishMenuProps) {
         <Popover x={at.x} y={at.y} width={PANEL_WIDTH} label="Publish" role="dialog" modal onClose={close}>
           <div class="bd-pub">
             <div class="bd-pub-head">
-              <span class="bd-pub-icon" aria-hidden="true"><Icon name={app && Object.hasOwn(ICONS, app.header.icon) ? app.header.icon : "grid"} size={18} /></span>
+              <span class={mark?.accent ? "bd-app-mark own" : "bd-app-mark"} aria-hidden="true" style={mark?.accent ? { "--app-accent": mark.accent } : undefined}><Icon name={mark?.icon ?? "grid"} size={18} /></span>
               <div>
                 <b class="ell">{p.draft.name || "Your app"}</b>
                 <span class="muted">{have ? `Version ${have.version} is in your Mini` : "Not in your Mini yet"}</span>
