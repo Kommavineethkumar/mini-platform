@@ -149,7 +149,8 @@ export function Bar(p: BarProps) {
         <Tool icon="search" label="Find in PDF" pressed={p.findOpen} onClick={p.onFind} command="find" />
       </div>
       <div class="grp nav">
-        <Tool icon="up" label="Previous page" onClick={step(-1)} disabled={p.stepTo(-1) === p.page} command="prev" />
+        {/* One page has no other to turn to. */}
+        {p.pages > 1 && <Tool icon="up" label="Previous page" onClick={step(-1)} disabled={p.stepTo(-1) === p.page} command="prev" />}
         <label class="pageno">
           <span class="sr">Page number</span>
           <input ref={p.pageInput} inputMode="numeric" value={draft ?? String(p.page)} aria-label={`Page, of ${p.pages}`} aria-invalid={invalidPage || undefined}
@@ -178,13 +179,14 @@ export function Bar(p: BarProps) {
             }} />
           <span class="of" aria-hidden="true">/ {p.pages}</span>
         </label>
-        <Tool icon="down" label="Next page" onClick={step(1)} disabled={p.stepTo(1) === p.page} command="next" />
+        {p.pages > 1 && <Tool icon="down" label="Next page" onClick={step(1)} disabled={p.stepTo(1) === p.page} command="next" />}
       </div>
       <div class="grp">
         <Tool icon="minus" label={`Smaller ${sizeLabel}`} onClick={() => p.onSizeStep(-1)} command="sizeDown" disabled={p.view === "reflow" ? p.prefs.fontPx <= FONT_MIN : p.prefs.zoom <= ZOOM_MIN} text={p.view === "reflow" ? "A" : undefined} />
         {pageOnly && <Tool label={`Zoom ${percent}`} text={percent} popup="menu" pressed={p.zoomOpen} onClick={p.onZoomMenu} />}
         <Tool icon="plus" label={`Larger ${sizeLabel}`} onClick={() => p.onSizeStep(1)} command="sizeUp" disabled={p.view === "reflow" ? p.prefs.fontPx >= FONT_MAX : p.prefs.zoom >= ZOOM_MAX} text={p.view === "reflow" ? "A" : undefined} />
-        <Tool icon="reader" label="Reading view (reflow)" pressed={p.view === "reflow"} onClick={p.onView} disabled={!p.canReflow && p.view !== "reflow"} command="toggleView" />
+        {/* A scan has no words to show as text, so the way there is not drawn; its key says why. */}
+        {(p.canReflow || p.view === "reflow") && <Tool icon="reader" label="Reading view" pressed={p.view === "reflow"} onClick={p.onView} command="toggleView" />}
         <Tool icon="eye" label="Appearance" popup="dialog" pressed={p.appearanceOpen} onClick={p.onAppearance} />
         <Tool icon="more" label="More" popup="menu" pressed={p.moreOpen} onClick={p.onMore} />
       </div>

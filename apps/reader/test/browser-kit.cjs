@@ -296,7 +296,7 @@ function run(name, body) {
     const fitted = (what, n, fit, zoom, size = LETTER) => until(what, ([k, f, z, c, s]) =>
       Math.abs(window.__v.width(k) - window.__v.expect(f, z, c, s) * s.w) < 0.05 && window.__v.sharp(k) && window.__v.allSharp(), [n, fit, zoom, K, size]);
     const DEEP = 150; // well inside long.pdf, where a stale scroll position would land somewhere else
-    const readingButton = page.getByRole('button', { name: 'Reading view (reflow)' });
+    const readingButton = page.getByRole('button', { name: 'Reading view', exact: true });
     /** Page n's box, its text layer's insets from that box, and the middle of its "Page n" line as fractions of the box. */
     const turned = (n) => page.evaluate((k) => {
       const p = window.__v.pageEl(k), b = p.getBoundingClientRect(), t = p.querySelector('.textLayer')?.getBoundingClientRect();
