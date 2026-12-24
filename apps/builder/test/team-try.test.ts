@@ -85,6 +85,17 @@ describe("trial records", () => {
     await dropTry(team.person("ua", "Asha"), KEY, now);
     expect(vic.count()).toBe(0);
   });
+  it("say why a change did not go: a teammate's was kept, or the person may only look", async () => {
+    const { team, asha } = await two();
+    team.state.refuse = "collab_conflict";
+    await expect(asha.put("tasks", { id: "1", title: "One" })).rejects.toThrow("A teammate changed this at the same moment, so theirs was kept.");
+    team.state.refuse = undefined;
+    await asha.put("tasks", { id: "1", title: "One" });
+    team.state.refuse = "collab_forbidden";
+    await expect(asha.clear()).rejects.toThrow("You can look at what your team adds, but not change it.");
+    team.state.refuse = undefined; team.state.status = "offline";
+    expect(togetherLine(asha)).toBe("You are offline. What you add here reaches your team when you are back.");
+  });
   it("says who is here", () => {
     const line = (others: string[], can = true) => togetherLine({ others: () => others, canWrite: () => can });
     expect(line([])).toBe("What you add here is there for your team too, when they try it together.");

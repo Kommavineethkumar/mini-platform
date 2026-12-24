@@ -6,7 +6,7 @@ import * as api from "../portal";
 import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, confirmDialog, run, copyText, toast, useBusy, useResource, PageHead } from "../kitx";
 import { PageText } from "../pageText";
 import { useLive, useSession } from "../session";
-import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, findSnapshots, fmtBytes, reviewsByEntry, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotKindCounts, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, type SnapshotView } from "../collab";
+import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, findSnapshots, fmtBytes, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotKindCounts, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, type SnapshotView } from "../collab";
 import { bare, fmtTime, plural } from "../util";
 import { PAGE_NO_EXPIRY } from "../orgPages";
 import type { Skill, SkillScope, SnapshotMeta } from "../types";

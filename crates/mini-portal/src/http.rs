@@ -742,6 +742,7 @@ pub fn router(state: PortalState) -> Router {
             post(collab_presence).layer(DefaultBodyLimit::max(16 * 1024)),
         )
         .route("/orgs/{org}/conversations", get(list_conversations).post(create_conversation))
+        .route("/orgs/{org}/conversations/search", get(search_messages))
         .route("/orgs/{org}/conversations/{id}", get(get_conversation))
         .route("/orgs/{org}/conversations/{id}/messages", get(conversation_messages).post(send_message))
         .route("/orgs/{org}/conversations/{id}/messages/receipts/{client_id}", get(conversation_message_receipt))
@@ -918,6 +919,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/projects/{p}/workshop-publication", post(publish_project_workshop))
         .route("/projects/{p}/workshop-publication/{key}", get(read_project_workshop_receipt))
         .route("/orgs/{org}/tasks", get(org_tasks))
+        .route("/orgs/{org}/tasks/given", get(tasks_given))
         .route(
             "/tasks/{id}",
             get(get_task).patch(patch_task).delete(delete_task),
@@ -2597,6 +2599,7 @@ async fn read_project_workshop_receipt(
 }
 
 tx_handlers! {
+    read tasks_given(Path(org): Path<String>) |tx, u| tasks::given::given(tx, u, &org);
     read org_tasks(Path(org): Path<String>, Q(f): Q<tasks::TaskFilter>) |tx, u| tasks::org_tasks(tx, u, &org, &f);
     read get_task(Path(id): Path<String>) |tx, u| tasks::get_task(tx, u, &id);
     read assigned_agent_preflight(Path(id): Path<String>, JsonIn(input): JsonIn<tasks::AssignedAgentPreflightIn>) |tx, u| tasks::assigned_agent_preflight(tx, u, &id, &input);
@@ -3210,10 +3213,11 @@ async fn collab_delete(
 
 // ---------------------------------------------------------------- conversations and messages
 
-use crate::service::messages;
+use crate::service::{message_search, messages};
 
 tx_handlers! {
     read list_conversations(Path(org): Path<String>, Q(q): Q<messages::ListQ>) |tx, u| messages::list(tx, u, &org, q);
+    read search_messages(Path(org): Path<String>, Q(q): Q<message_search::MessageSearchQ>) |tx, u| message_search::search(tx, u, &org, q);
 }
 async fn create_conversation(
     State(s): State<PortalState>,

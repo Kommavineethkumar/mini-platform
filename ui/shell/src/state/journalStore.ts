@@ -318,7 +318,7 @@ export function keepJournalEntry(id: string): boolean {
   journalLit.value = id;
   const days = journalPrefs.peek().keepFor;
   toast(`Kept on ${deviceWord()} for ${daysWord(days)}. Nothing in the Journal leaves ${deviceWord()}.`, {
-    action: "Undo", ttl: UNDO_MS, icon: "check", onAction: () => { commit(unkeepEntry(journal.peek(), id)); announce("Back to a draft. It dissolves at midnight"); },
+    action: "Undo", ttl: UNDO_MS, icon: "check", onAction: () => { commit(unkeepEntry(journal.peek(), id)); announce("Back to a draft. It is deleted at midnight"); },
   });
   return true;
 }
@@ -349,7 +349,7 @@ export function setKeepMyEntries(on: boolean) {
   const prefs = { ...journalPrefs.peek(), keepAll: on };
   savePrefs(prefs);
   commit(setKeepAll(journal.peek(), on, prefs, Date.now()));
-  announce(on ? `Keep my entries is on. Every draft is kept for ${daysWord(prefs.keepFor)}. Private windows still record nothing` : "Keep my entries is off. Drafts dissolve at midnight unless you press Keep");
+  announce(on ? `Keep my entries is on. Every draft is kept for ${daysWord(prefs.keepFor)}. Private windows still record nothing` : "Keep my entries is off. Drafts are deleted at midnight unless you press Keep");
 }
 
 /** How long kept entries last: 1, 7 or 30 days. */

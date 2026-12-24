@@ -9,8 +9,9 @@ import { ending } from "./cmdLog";
 import { linesLeftOut, runLine, runWord, shareTitle } from "./commandShare";
 import { doneWord, stepsWord } from "./runbook";
 import type { TeamRunbook } from "./runbookRoom";
-import type { TeamShare } from "./shareRoom";
+import { newsAt, type TeamShare } from "./shareRoom";
 import { SidePanel, since } from "./SidePanel";
+import { Suggestions, type SuggestActs } from "./Suggestions";
 import "./teamShare.css";
 
 export function useNow(): number {
@@ -68,12 +69,16 @@ export function SharedPanel(p: SharedPanelProps) {
   const row = (s: TeamShare) => {
     const end = s.run ? ending({ running: !!s.run.running, exit: s.run.exit }) : null;
     const when = s.waiting ? "not sent yet" : since(s.at, now);
-    const fresh = !s.mine && s.got > before;
+    const n = s.suggestions.length, worked = s.suggestions.find((x) => x.worked);
     return (
       <ListRow data-prow="" tabIndex={s.key === tabRow ? 0 : -1} onFocus={() => setAt(s.key)} onClick={() => p.onRead(s)} aria-haspopup="dialog" tip={s.command || undefined}
         lead={<span data-kind={end?.kind}><Icon name={end?.icon ?? "doc"} size={14} /></span>}
-        title={<code class="cmd">{shareTitle(s)}</code>} sub={[s.by, when, s.run ? runWord(s.run) : "Text"].join(" · ")}
-        trail={fresh && <span class="sharenew"><span class="sr-only">, </span>New</span>} />
+        title={<code class="cmd">{shareTitle(s)}</code>} sub={<>
+          {[s.by, when, s.run ? runWord(s.run) : "Text", n > 0 && !worked && `${n} ${n === 1 ? "suggestion" : "suggestions"}`].filter(Boolean).join(" · ")}
+          {/* What helped stands in the list, for whoever has the same error. */}
+          {worked && <span class="shareworked"><span class="sr-only">. </span>Worked: <code class="cmd">{worked.command}</code></span>}
+        </>}
+        trail={newsAt(s) > before && <span class="sharenew"><span class="sr-only">, </span>New</span>} />
     );
   };
 
@@ -116,6 +121,8 @@ export interface ReadShareProps {
   onCopy(text: string, said: string): void;
   /** Absent with no terminal in front. */
   onPut?: ((command: string) => void) | undefined;
+  /** Absent for someone who may only read. */
+  suggest?: SuggestActs | undefined;
   onStop(s: TeamShare): void;
   onRetry(): void;
   onClose(): void;
@@ -123,18 +130,22 @@ export interface ReadShareProps {
 
 export function ReadShare(p: ReadShareProps) {
   const now = useNow();
-  const s = p.share, talk = p.discuss;
+  const s = p.share, talk = p.discuss, unsent = p.suggest?.kept()?.command.trim();
   if (!s) return (
     <Dialog title="Shared command" width={420} onClose={p.onClose}>
       {missing(p.state, p.onRetry)}
+      {unsent && <section aria-label="What you were about to suggest">
+        <div class="sharehead"><h3>What you were about to suggest</h3><Button size="sm" kind="ghost" icon="copy" onClick={() => p.onCopy(unsent, "Copied the command")}>Copy command</Button></div>
+        <pre class="sharepre cmd">{unsent}</pre>
+      </section>}
     </Dialog>
   );
-  const ran = runLine(s.run);
+  const ran = runLine(s.run), canPut = !!p.onPut && !!(s.command || s.suggestions.length);
   return (
     <Dialog width={720} onClose={p.onClose} title={s.mine ? "You shared this" : `Shared by ${s.by}`} sub={[s.waiting ? "Not sent yet" : since(s.at, now), ran].filter(Boolean).join(" · ").replace(/^./, (c) => c.toUpperCase())}
-      footer={(s.mine || talk || (s.command && p.onPut)) && <>
+      footer={(s.mine || talk || canPut) && <>
         {s.mine && <Button kind="ghost" onClick={() => p.onStop(s)}>Stop sharing</Button>}
-        <span class="sharehint">{s.command && p.onPut ? "It does not run until you press Enter" : ""}</span>
+        <span class="sharehint">{canPut ? "It does not run until you press Enter" : ""}</span>
         {talk && <Discuss {...talk} />}
         {s.command && p.onPut && <Button icon="term" onClick={() => p.onPut?.(s.command)}>Put at the prompt</Button>}
       </>}>
@@ -149,6 +160,7 @@ export function ReadShare(p: ReadShareProps) {
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: long output scrolls, and the keyboard has to reach it */}
         {s.output ? <pre class="sharepre" tabIndex={0}>{s.output}</pre> : <p class="shareleft">Nothing was printed, or it was left out.</p>}
       </section>
+      <Suggestions share={s} now={now} acts={p.suggest} onPut={p.onPut} />
     </Dialog>
   );
 }

@@ -330,7 +330,7 @@ export const SHORTCUTS: [string, [string, Keys][]][] = [
 /** Said under the Ctrl+Alt rows: they are a fixed accessibility spec, so Settings › Shortcuts does not list them (docs/design/collaborative-sdk-and-accessibility.md § 6.2). */
 export const ARRANGE_FIXED_NOTE = "The Ctrl+Alt keys are fixed. They cannot be changed in Settings.";
 /** Palette rows that only exist with a lab on: "Copy as call" (labs.copycall) adds its show-calls chord. */
-export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide call lines (Copy as call)", sc(SHOW_CALLS_KEY)]];
+export const COPY_CALL_ROWS: [string, Keys][] = [["Show or hide call lines, the command behind each action", sc(SHOW_CALLS_KEY)]];
 /** Pinned results (SRC-15) live in the window's bar, so they are listed while "The bar knows the pane" (labs.bar) is on. */
 export const PIN_ROWS: [string, Keys][] = [["Pin or unpin the selected result", sc(PIN_KEY)], ["Open the selected result's menu", "Shift+F10, the menu key, or a right click"]];
 /** "Cue sheet" (labs.cuesheet) adds its own key: open the sheet, then the next cue. */

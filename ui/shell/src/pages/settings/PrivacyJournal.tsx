@@ -14,7 +14,7 @@ export function JournalSection() {
   const where = deviceWord();
   return (
     <SettingGroup id="journal" title="Journal" sub={`Drafted on ${where} from rooms, titles and times. Nothing in it leaves ${where}.`}>
-      <Setting id="journal-keep" title="Keep my entries" sub={prefs.keepAll ? `On: every draft is kept for ${daysWord(prefs.keepFor)}.` : "Off: drafts dissolve at midnight unless you press Keep."}
+      <Setting id="journal-keep" title="Keep my entries" sub={prefs.keepAll ? `On: every draft is kept for ${daysWord(prefs.keepFor)}.` : "Off: drafts are deleted at midnight unless you press Keep."}
         help="Private windows never leave a line, with this on or off. Not this on an entry stops Mini drafting about that room until you press Draft again."
         control={<Toggle on={prefs.keepAll} label="Keep my entries" onChange={(v) => setKeepMyEntries(v)} />} />
       <Setting id="journal-keep-for" title="Kept entries last" sub={`${kept} ${kept === 1 ? "entry is" : "entries are"} kept now.`}
