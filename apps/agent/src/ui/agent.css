@@ -167,6 +167,9 @@ body { background: var(--ground); overflow: hidden; }
 /* Agent IDs (Labs): who an MCP call signs in as, on its own line above the card's note. Information only. */
 .req-agent-id { display: block; overflow-wrap: anywhere; }
 .req-agent-id[data-outside] { color: var(--warn-ink); }
+/* What the call would show others that only the person sees now: said here as well, before the review says it again. */
+.req-private { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.req-private > svg { flex: none; margin-top: 2px; }
 
 .chips { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
 a.chip { text-decoration: none; }

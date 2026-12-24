@@ -131,9 +131,18 @@ function recordWords(o: Record<string, unknown>): string | null {
 /** One small field of a thing in a list: "at 09:30", "60 min", any other by its name. */
 const said = (k: string, v: unknown): string => (k === "start" ? `at ${oneLine(v)}` : k === "minutes" ? `${oneLine(v)} min` : `${fieldWord(k).toLowerCase()} ${oneLine(v)}`);
 const oneLine = (v: unknown): string => String(v).replace(/\s+/g, " ").trim();
+/** "2026-12-26" as "Sat, Dec 26, 2026", and with its time when it has one. Any other text is not a day. */
+function dayWords(v: string): string | undefined {
+  const m = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::00)?)?$/.exec(v.trim());
+  if (!m) return undefined;
+  const [y, mo, d, h, min] = m.slice(1).map(Number) as [number, number, number, number, number], at = new Date(y, mo - 1, d, h || 0, min || 0);
+  if (at.getMonth() !== mo - 1 || at.getDate() !== d) return undefined;
+  const day = at.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  return m[4] === undefined ? day : `${day}, ${at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
 /** A field's value as words: text as it is written, a list of texts parted by commas, a list of things with a line each, yes and no; anything else as data. */
 function valueWords(v: unknown): string {
-  if (typeof v === "string") return v.replace(/\r\n?/g, "\n").trim();
+  if (typeof v === "string") return dayWords(v) ?? v.replace(/\r\n?/g, "\n").trim();
   if (typeof v === "boolean") return v ? "yes" : "no";
   if (Array.isArray(v) && !v.length) return "none";
   if (Array.isArray(v) && v.length && v.every((x) => typeof x === "string")) return v.join(", ");
@@ -397,7 +406,8 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const inTitle = only.length > 0 && !only.includes("\n") && (title.includes(`“${only}”`) || title.endsWith(` ${only}`));
   const whole = fields.length === 1 && !fields[0]?.text.includes("\n") && (onlyId || inTitle || (!!words && !words.endsWith("…”") && whatCell === about));
   // A row that only starts what the box under the card shows in full is left out: the words are read there.
-  const inBox = !!words && whatCell === words && fields.length === 1 && only.includes("\n");
+  // So is one whose words the title already has.
+  const inBox = !!words && whatCell === words && ((fields.length === 1 && only.includes("\n")) || title.includes(words.replace(/^“|”$/g, "")));
   return (
     // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
     <div ref={root} class="req-thread req-card" role="group" aria-label={`${requestSource(c, source)} asks to: ${title}${app && !title.includes(app) ? `, in ${app}` : ""}`} tabIndex={-1} data-waits={step.id}>
@@ -440,6 +450,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           </span>}
         </div>
       )}
+      {card?.private && <div class="req-private" role="note"><Icon name="warn" size={14} />{card.private}</div>}
       {fields.length > 0 && !whole && <div class="req-what">
         <div class="muted">{PREVIEW_LABEL}</div>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the box scrolls, and the keyboard must reach what is past its edge */}

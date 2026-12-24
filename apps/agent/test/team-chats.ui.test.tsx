@@ -13,7 +13,7 @@ import type { Conversation, ConvItem, Run } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { preloadLazyModules } from "../src/ui/lazy";
-import { headerMoreNames, openHeaderMore, pickMore } from "./headerMore";
+import { closeHeaderMore, headerMoreButton, headerMoreNames, openHeaderMore, pickMore } from "./headerMore";
 import { type Person, type Team, teamRooms } from "./teamRooms";
 
 const AT = Date.now() - 60_000;
@@ -89,6 +89,12 @@ describe("sharing a chat", () => {
     const page = await agent(amy, PLAN, RUNS);
     await openHeaderMore();
     expect(headerMoreNames()).toEqual(expect.arrayContaining(["Share with Design…", "Shared chats"]));
+    // What a team sets once waits behind More…, so the menu a person opens has ten rows at most.
+    expect(headerMoreNames()).toEqual(expect.arrayContaining(["Team prompts", "Team guidelines", "Side question"]));
+    await closeHeaderMore();
+    await act(async () => { headerMoreButton()?.click(); });
+    expect(headerMoreNames().length).toBeLessThanOrEqual(10);
+    expect(headerMoreNames()).not.toContain("Team prompts");
     expect(amy.opened).toEqual([]);
     await act(() => { amy.move({ kind: "personal", key: "personal:ws_1" }); });
     expect(headerMoreNames().filter((n) => /share/i.test(n))).toEqual([]);
