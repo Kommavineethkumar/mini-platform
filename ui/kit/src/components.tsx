@@ -381,7 +381,7 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
   const end = useRef<HTMLSpanElement>(null);
   useTrailingRoom(end, !!props.trailing);
   return (
-    <div style={{ width: props.width }}>
+    <div style={{ width: props.width, maxWidth: "100%" }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
         {props.icon && <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
@@ -425,7 +425,7 @@ export function Select<T extends string>(props: { label?: string; ariaLabel?: st
   // `popup`: the open list is the themed Listbox, not the operating system's popup (see Listbox for the trade-offs).
   if (props.popup) return <Listbox label={props.label} ariaLabel={props.ariaLabel} value={props.value} options={props.options} onChange={props.onChange} hint={props.hint} width={props.width} disabled={props.disabled} invalid={props.invalid} placeholder={props.placeholder} />;
   return (
-    <div style={{ width: props.width }}>
+    <div style={{ width: props.width, maxWidth: "100%" }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       {/* The chevron is the kit rule for `select.inp` (controls.css): the same one a raw select gets, drawn once. */}
       <select id={id} class="inp" value={props.value} disabled={props.disabled} aria-label={props.label ? undefined : props.ariaLabel} aria-invalid={props.invalid || undefined} aria-describedby={props.hint ? `${id}-d` : undefined} onChange={(e) => props.onChange((e.target as HTMLSelectElement).value as T)}>
@@ -461,7 +461,7 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
   };
   const choose = (v: T) => { setAt(null); if (v !== props.value) props.onChange(v); };
   return (
-    <div style={{ width: props.width }}>
+    <div style={{ width: props.width, maxWidth: "100%" }}>
       {props.label && <label class="lbl" id={`${id}-l`} for={id}>{props.label}</label>}
       <button ref={ref} id={id} type="button" class="inp mini-listbox" disabled={props.disabled} aria-haspopup="listbox" aria-expanded={at ? "true" : "false"}
         aria-labelledby={props.label ? `${id}-l ${id}-v` : undefined} aria-label={!props.label && props.ariaLabel ? `${props.ariaLabel}: ${shown}` : undefined}

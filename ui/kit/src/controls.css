@@ -30,6 +30,8 @@ select.inp {
     linear-gradient(45deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px)),
     linear-gradient(135deg, transparent calc(50% - 1.1px), var(--select-chev) calc(50% - .4px) calc(50% + .4px), transparent calc(50% + 1.1px));
 }
+/* A chosen option longer than its box ends in an ellipsis, and does not make the sheet around it scroll sideways (WebKit). */
+select.inp { overflow: hidden; }
 select.inp:hover:not(:disabled) { --select-chev: var(--ink); }
 select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-right: var(--sp-25); background-image: none; }
 

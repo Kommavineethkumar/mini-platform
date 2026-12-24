@@ -779,6 +779,12 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-sheet .db[data-more-top][data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
 .mini-sheet .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; }
 
+/* A tab strip and a wide table scroll sideways, so a full body squeezed them to a line: they keep their height and the body scrolls. */
+:is(.mini-dialog, .mini-sheet) > .db > :is(.mini-tabs, .tbl-fit[data-wide]) { flex: none; }
+/* A dialog opened from inside a body leaves the fade: a mask clips what is inside it, fixed boxes too, so on a phone the dialog lost its
+   title and its close button. */
+:is(.mini-dialog, .mini-sheet) > .db.db.db:has(.mini-dialog, .mini-sheet) { -webkit-mask-image: none; mask-image: none; }
+
 /* ---------------------------------------------------------------- segmented control and tabs (sliding indicators) */
 .mini-seg { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); flex: none; isolation: isolate; }
 .mini-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border-radius: var(--c-thumb-r, var(--r-sm)); border: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); white-space: nowrap;

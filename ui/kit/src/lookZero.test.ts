@@ -295,6 +295,10 @@ const ADDED_RULES: readonly string[] = [
   ".hint, .card{overflow-wrap: break-word;}",
   // A notice with actions keeps its close button on the first line under a finger (tokens.css).
   ".mini-toast.acts .tt{flex-basis: calc(100% - 36px - var(--hit-sm));}",
+  // In a full sheet or dialog the tabs and a wide table keep their height, and a dialog opened from its body is not cut by the fade (tokens.css); a select's long option ends in an ellipsis (controls.css).
+  "select.inp{overflow: hidden;}",
+  ":is(.mini-dialog, .mini-sheet) > .db > :is(.mini-tabs, .tbl-fit[data-wide]){flex: none;}",
+  ":is(.mini-dialog, .mini-sheet) > .db.db.db:has(.mini-dialog, .mini-sheet){-webkit-mask-image: none;mask-image: none;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
