@@ -4,6 +4,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SharedInfo } from "@mini/sdk";
 import type { AppHeader } from "../src/core/app/format";
 import { commit, withApp } from "../src/core/app/history";
 import type { HostModel } from "../src/core/app/model";
@@ -223,6 +224,26 @@ describe("showing an app to the team", () => {
     await press(ben.button("Show it"));
     await until("the new version", () => ben.root.querySelector("iframe")?.getAttribute("srcdoc")?.includes("<h1>Three</h1>"));
     expect(ben.root.querySelector(".bd-team-question")?.textContent).toBe("New in version 3 The title is easier to read");
+  });
+  it("hands the app to a teammate in Mini, where Mini can and the team has this version", async () => {
+    let hear: ((i: SharedInfo) => void) | undefined;
+    const team = fakeTeam(), handOver = vi.fn(), shared = { show: vi.fn(), onOpen: () => () => {}, handOver, onInfo: (cb: (i: SharedInfo) => void) => { hear = cb; return () => {}; } };
+    const asha = await builder(team, "ua", "Asha", { shared }), draft = await ashasApp(asha.store);
+    const mine = await openTeamApps(team.person("ua", "Asha")) as TeamApps;
+    await mine.show({ projectId: draft.projectId ?? "", name: "Habits", about: "", number: 2, page: { header, html: page("Two") } });
+    await asha.start(draft);
+    await whatTheySay(asha);
+    expect(asha.button("Ask a teammate to try it", document)).toBeUndefined();
+    await act(async () => { hear?.({ available: true, comments: 0, unread: 0, resolved: false }); });
+    await press(asha.button("Ask a teammate to try it", document));
+    expect(handOver).toHaveBeenCalledTimes(1); expect(dialog()).toBeNull();
+    // A newer version is shown first: what they would open is the old one.
+    await mine.show({ projectId: draft.projectId ?? "", name: "Habits", about: "", number: 1, page: { header, html: page("One") } });
+    await settle();
+    await whatTheySay(asha);
+    expect(asha.button("Show version 2", document)).toBeTruthy();
+    expect(asha.button("Ask a teammate to try it", document)).toBeUndefined();
+    mine.close();
   });
   it("asks for all comments at once, and says which of them a new version answers", async () => {
     const { team, asha, draft } = await shown();

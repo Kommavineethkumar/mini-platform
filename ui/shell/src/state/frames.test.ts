@@ -107,6 +107,70 @@ describe("frame lifecycle", () => {
     expect(f.mountedFrames.value.has(must(ids[0]))).toBe(false);
   });
 
+  describe("a view whose latest changes are not saved", () => {
+    const open = async () => {
+      const t = await setup(["u.1", "u.2", "u.3"]);
+      t.s.toasts.value = [];
+      const id = must(t.s.openView({ appId: "u.1" }));
+      t.frame(id, "u.1");
+      return { ...t, id };
+    };
+    it("is not let go to save memory, and is again once they are saved", async () => {
+      const { s, f, id } = await open();
+      f.keepAliveLimit.value = 0;
+      f.markUnsaved(id, true);
+      s.openView({ appId: "u.2" });
+      vi.advanceTimersByTime(1000);
+      expect(f.parked.value.map((p) => p.item.id)).toEqual([id]);
+      f.markUnsaved(id, false);
+      vi.advanceTimersByTime(1000);
+      expect(f.parked.value).toEqual([]);
+    });
+    it("stays when the last save, on the way out, is the one that fails", async () => {
+      const { s, f, id } = await open();
+      f.keepAliveLimit.value = 0;
+      s.openView({ appId: "u.2" });
+      expect(f.discarding.value.has(id)).toBe(true);
+      f.markUnsaved(id, true);
+      vi.advanceTimersByTime(1000);
+      expect(f.parked.value.map((p) => p.item.id)).toEqual([id]);
+      expect(s.openView({ appId: "u.1" })).toBe(id);
+      f.markUnsaved(id, false);
+    });
+    it("closed once it hides and says why; it goes by itself once saved", async () => {
+      const { s, f, id } = await open();
+      f.markUnsaved(id, true);
+      s.closeView(id);
+      expect(f.parked.value.map((p) => p.item.id)).toEqual([id]);
+      expect(s.toasts.value.at(-1)).toMatchObject({ text: "u.1 is still open, because your latest changes in it aren't saved.", action: "Open" });
+      s.toasts.value.at(-1)?.onAction?.();
+      expect(s.layout.value.items.map((i) => i.id)).toEqual([id]);
+      f.markUnsaved(id, false);
+      f.markUnsaved(id, true);
+      s.closeView(id);
+      f.markUnsaved(id, false);
+      vi.advanceTimersByTime(1000);
+      expect(f.parked.value).toEqual([]);
+    });
+    it("closed again out of sight, or with Close anyway, it closes", async () => {
+      const { s, f, id } = await open();
+      f.markUnsaved(id, true);
+      s.closeView(id);
+      s.openView({ appId: "u.1" });
+      s.closeView(id); // back on screen in between: said again
+      expect(f.parked.value.map((p) => p.item.id)).toEqual([id]);
+      f.closeParked("u.1");
+      expect(f.parked.value).toEqual([]);
+      f.markUnsaved(id, false);
+      const next = must(s.openView({ appId: "u.3" }));
+      f.markUnsaved(next, true);
+      s.closeView(next);
+      s.toasts.value.at(-1)?.second?.run();
+      expect(f.parked.value).toEqual([]);
+      f.markUnsaved(next, false);
+    });
+  });
+
   it("never discards a keepAlive view", async () => {
     const { s, f } = await setup(["c.1", "c.2", "c.3"], [app("c.term", [{ id: "main", keepAlive: true }])]);
     f.keepAliveLimit.value = 0;

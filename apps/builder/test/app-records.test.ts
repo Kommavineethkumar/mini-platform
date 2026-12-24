@@ -252,10 +252,23 @@ describe("mini.table in the page", () => {
     const r = a.leads.add({ company: "A" });
     await a.flush();
     expect(mini.kv.has(`tb:leads:${r.id}`)).toBe(false);
-    expect(a.posted.filter((m) => m.type === "app-storage-error").length).toBeGreaterThan(0);
+    // The shell is told that this page holds something unsaved.
+    expect(a.posted.filter((m) => m.type === "unsaved")).toEqual([{ mini: 1, type: "unsaved", on: true }]);
     await a.flush();
     await a.flush();
     expect(mini.kv.get(`tb:leads:${r.id}`)).toMatchObject({ company: "A" });
+    expect(a.posted.at(-1)).toEqual({ mini: 1, type: "unsaved", on: false });
+  });
+
+  it("refuses text that is too long rather than keeping part of it; a job keeps what fits", async () => {
+    const mini = fakeMini();
+    const a = await app(mini);
+    expect(() => a.leads.add({ company: "x".repeat(501) })).toThrow("The company can have up to 500 characters. This has 501.");
+    const r = a.leads.add({ company: "A", notes: "n".repeat(20_000) });
+    expect(() => a.leads.update(r.id, { notes: "n".repeat(20_001) })).toThrow("The notes can have up to 20,000 characters. This has 20,001.");
+    expect(() => a.leads.update(r.id, { tags: Array(101).fill("t") })).toThrow("The tags can hold up to 100. This has 101.");
+    expect(a.leads.get(r.id)?.notes).toHaveLength(20_000);
+    expect((await worker(mini)("leads.add", { company: "y".repeat(501) })).item.company).toHaveLength(500);
   });
 
   it("reads every record of a large table", async () => {
