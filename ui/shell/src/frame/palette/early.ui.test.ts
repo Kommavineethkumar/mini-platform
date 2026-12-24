@@ -11,7 +11,9 @@ const start = () => {
   root = document.createElement("div"); doc = document.createElement("input"); document.body.append(doc, root);
   doc.focus(); paletteOpen.value = true;
   act(() => render(h(PaletteEarly, {}), root));
-  return root.querySelector("input")!;
+  const field = root.querySelector("input");
+  if (!field) throw new Error("no early field");
+  return field;
 };
 afterEach(() => { act(() => render(null, root)); document.body.innerHTML = ""; paletteOpen.value = false; paletteSeed.value = ""; forgetBarOrigin(); });
 

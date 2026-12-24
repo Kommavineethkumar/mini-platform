@@ -274,7 +274,7 @@ describe("snippets with blanks", () => {
     await act(async () => { must(option("Sign-off")).dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
     act(() => must(button("Delete snippet")).click());
     expect(option("Sign-off")).toBeUndefined();
-    expect(JSON.parse(localStorage.getItem(SNIPS)!)).toEqual([]);
+    expect(JSON.parse(localStorage.getItem(SNIPS) ?? "null")).toEqual([]);
     act(() => must(toasts.value.at(-1)).onAction?.());
     await flush();
     expect(option("Sign-off")).toBeDefined();
