@@ -4,17 +4,19 @@
 import type { SheetChanges } from "../types";
 import { cannotSave, EXCEL_CHARS, EXCEL_ROWS } from "./limits";
 import { eachCell, eachRow, readRows, type RowAt } from "./rows";
+import type { Tally } from "./column";
 import type { Work } from "./work";
 import { type Book, type BookSheet, isConstant, MAX_SHEET } from "./xlsx";
 import type { Stored } from "./xlsxCells";
+import { reshape } from "./xlsxShape";
 import { escapeCell, inside, lettersOf, type Range, rangeOf, refOf, setAttr, tags } from "./xml";
 import { type NewPart, pack, Packer } from "./zip";
 
 const WORKBOOK = "xl/workbook.xml";
 
-interface Edit { stored: Stored; /** The style for a cell that has none yet. */ style: number; isNew: boolean; name: string }
+export interface Edit { stored: Stored; /** The style for a cell that has none yet. */ style: number; isNew: boolean; name: string }
 /** Changed cells by the row of the file, from 1, and the column, from 0. */
-type Edits = Map<number, Map<number, Edit>>;
+export type Edits = Map<number, Map<number, Edit>>;
 
 /** A cell as it stands in a sheet's XML. */
 function cellXml(pre: string, row: number, col: number, style: number, s: Stored): string {
@@ -25,13 +27,13 @@ function cellXml(pre: string, row: number, col: number, style: number, s: Stored
 }
 
 const byColumn = (cells: ReadonlyMap<number, Edit>): [number, Edit][] => [...cells].sort((a, b) => a[0] - b[0]);
-function newRow(pre: string, row: number, cells: ReadonlyMap<number, Edit>): string {
+export function newRow(pre: string, row: number, cells: ReadonlyMap<number, Edit>): string {
   const inner = byColumn(cells).filter(([, e]) => e.stored.is !== "nothing").map(([col, e]) => cellXml(pre, row, col, e.style, e.stored)).join("");
   return inner ? `<${pre}row r="${row}">${inner}</${pre}row>` : "";
 }
 
 /** One row with its changed cells put in. */
-function changedRow(r: RowAt, pre: string, cells: ReadonlyMap<number, Edit>, sheet: BookSheet, loose: boolean): string {
+export function changedRow(r: RowAt, pre: string, cells: ReadonlyMap<number, Edit>, sheet: BookSheet, loose: boolean): string {
   const { text: s } = r, { formats } = sheet.cells.cells, todo = byColumn(cells);
   let out = "", at = r.open, next = 0;
   const put = (from: number): void => {
@@ -79,11 +81,11 @@ async function lastLine(book: Book, part: string, work: Work): Promise<number> {
   return last;
 }
 
-/** What was typed, by its place in the file, and the rows that are new. */
-async function plan(book: Book, at: BookSheet, part: string, changes: SheetChanges["cells"], work: Work): Promise<{ edits: Edits; added: Range | null; under: number }> {
+/** What was typed, by its place in the file, and the rows that are new. `partOf`: a column as the sheet has it, or a new one. */
+export async function plan(book: Book, at: BookSheet, part: string, changes: SheetChanges["cells"], work: Work, partOf: (col: number) => { col: number; column: { name: string }; tally: Tally } | undefined = (col) => at.sheet.parts[col]): Promise<{ edits: Edits; added: Range | null; under: number }> {
   const { sheet, cells: source } = at, { cells } = source, edits: Edits = new Map(), typed = new Map<number, Map<number, string>>();
   for (const { row, col, text } of changes) {
-    if (!sheet.parts[col] || row < 0 || !Number.isInteger(row)) throw cannotSave("This sheet has no such cell.");
+    if (!partOf(col) || row < 0 || !Number.isInteger(row)) throw cannotSave("This sheet has no such cell.");
     let r = typed.get(row);
     if (!r) { r = new Map(); typed.set(row, r); }
     r.set(col, text);
@@ -92,7 +94,7 @@ async function plan(book: Book, at: BookSheet, part: string, changes: SheetChang
   for (const [row, texts] of [...typed].sort((a, b) => a[0] - b[0])) {
     const isNew = row >= source.rows, out = new Map<number, Edit>();
     for (const [shown, text] of texts) {
-      const { col, column, tally } = sheet.parts[shown];
+      const { col, column, tally } = partOf(shown) as NonNullable<ReturnType<typeof partOf>>;
       if (text.length > EXCEL_CHARS) throw cannotSave("A cell of an Excel file holds up to 32,767 characters. Shorten this text, then save again.");
       if (!isNew) {
         // Typed as it already reads: nothing to change, and the decimals that are not shown stay.
@@ -115,12 +117,18 @@ async function plan(book: Book, at: BookSheet, part: string, changes: SheetChang
 }
 
 /** A range that ended right above the new rows, made to take them in. */
-function reaches(ref: string | undefined, added: Range | null, under: number): string | null {
+export function reaches(ref: string | undefined, added: Range | null, under: number): string | null {
   const r = rangeOf(ref);
   return r && added && r.r2 === under && added.c1 <= r.c2 && added.c2 >= r.c1 ? refOf({ ...r, r2: added.r2 }) : null;
 }
 
 export async function saveBook(book: Book, changes: readonly SheetChanges[], work: Work): Promise<Uint8Array> {
+  const shaped = changes.find((c) => c.rows || c.columns);
+  // Rows and columns of one sheet first: what was typed on the others goes into the workbook that leaves.
+  if (shaped) {
+    const { bytes } = await reshape(book, { ...shaped, cells: changes.filter((c) => c.sheet === shaped.sheet).flatMap((c) => c.cells) }, work), rest = changes.filter((c) => c.sheet !== shaped.sheet);
+    return rest.length ? saveBook(await book.again(bytes), rest, work) : bytes;
+  }
   const parts = new Map<string, NewPart>(), { zip } = book;
   const bySheet = new Map<number, SheetChanges["cells"][number][]>();
   for (const c of changes) bySheet.set(c.sheet, [...(bySheet.get(c.sheet) ?? []), ...c.cells]);
@@ -193,7 +201,7 @@ async function editSheet(book: Book, at: BookSheet, part: string, edits: Edits, 
 }
 
 /** A table that takes in the rows added under it, and its filter with it. */
-function widerTable(xml: string, ref: string, wider: (ref: string | undefined) => string | null): string {
+export function widerTable(xml: string, ref: string, wider: (ref: string | undefined) => string | null): string {
   let out = xml;
   const filter = tags(xml, "autoFilter")[0], to = wider(filter?.attrs.ref), table = tags(xml, "table")[0];
   if (filter && to) out = out.slice(0, filter.from) + setAttr(out.slice(filter.from, filter.open), "ref", to) + out.slice(filter.open);
@@ -201,7 +209,7 @@ function widerTable(xml: string, ref: string, wider: (ref: string | undefined) =
 }
 
 /** Whether a sheet that was not touched has a formula: it may use what was typed on another. */
-async function anyFormula(book: Book, done: ReadonlyMap<string, unknown>, work: Work): Promise<boolean> {
+export async function anyFormula(book: Book, done: ReadonlyMap<string, unknown>, work: Work): Promise<boolean> {
   for (const name of book.zip.names()) {
     if (!/^xl\/worksheets\/[^/]+\.xml$/.test(name) || done.has(name)) continue;
     let end = "";
@@ -215,7 +223,7 @@ async function anyFormula(book: Book, done: ReadonlyMap<string, unknown>, work: 
 }
 
 /** The workbook's own part: work every formula out again when the file is next opened, and let a filter take in the new rows. */
-function workbook(xml: string, formulas: boolean, filters: readonly { place: number; under: number; to: number }[]): string {
+export function workbook(xml: string, formulas: boolean, filters: readonly { place: number; under: number; to: number }[]): string {
   let out = xml;
   for (const f of filters) for (const t of tags(out, "definedName")) {
     if (t.attrs.name !== "_xlnm._FilterDatabase" || Number(t.attrs.localSheetId) !== f.place) continue;

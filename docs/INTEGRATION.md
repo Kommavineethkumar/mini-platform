@@ -106,6 +106,12 @@ An app can be installed for the person (Personal), for a workspace or project, a
 
 **Which copy counts as the real one** is decided by where it came from, not by what its manifest says: for an id in Mini's namespace (`dev.mini.*`) a copy that did not come from the bundled catalogue is never installed from a portal or a file (CONTRACT § 1), and among enabled copies the first-party one runs first whatever the scope. A developer-mode link of such an id is allowed but marked `firstParty: false` and does not take over the island.
 
+## An app's own things in the person's other places
+
+An app sees one workspace or project at a time. To let a person find what they made in another one, ask `mini.places.count()` whether there is another place, show one button, and call `mini.places.read("<room>")` when they press it (CONTRACT § 5, "This app's own room in the person's other places"). Open what they pick with `openView({context, params})`; the app then runs there with that place's own rights.
+Never read before the press, check every value as data from outside, and drop the answer when the list closes. Draw `failed` places as "could not be read now" and show nothing at all when the count is 0.
+The shell answers only the apps and rooms listed in `ui/shell/src/state/elsewhere.ts` (Creative's `sessions` today). Adding one is a deliberate step with a review: the app learns which other workspaces, projects and organisations the person has.
+
 ## `kept.items`: an interface consumed by action
 
 Status: v1, 2026-12. The full page for app authors is [developer/kept-items.md](../developer/kept-items.md); the shapes and parsers are `@mini/sdk/kept`.

@@ -776,6 +776,46 @@ describe("showing an app to the team", () => {
     expect(dialog()?.querySelector("input")).toBeNull();
     await press(vic.button("Close", dialog() ?? document));
   });
+  it("says, while someone describes an app, that a teammate has one like it or asked for one", async () => {
+    const team = fakeTeam(), ben = await builder(team, "ub", "Ben"), asha = await openTeamApps(team.person("ua", "Asha")) as TeamApps, chen = await openTeamApps(team.person("uc", "Chen")) as TeamApps;
+    const box = () => ben.root.querySelector<HTMLTextAreaElement>(".bd-start-box textarea"), line = () => ben.root.querySelector(".bd-start-col > .bd-team-same[data-on]")?.textContent ?? "";
+    await asha.show({ projectId: "a1", name: "Meeting room keys", about: "Who has which key", number: 1, page: { header, html: page("Keys") } });
+    await asha.ask("Order lunch for the whole office");
+    await ben.start(draftOf("focus"));
+    await until("the asks", () => ben.root.querySelector(".bd-team-asks .bd-say"));
+    await type(box(), "Plan a birthday party");
+    await new Promise((r) => setTimeout(r, 600)); await settle();
+    expect(line()).toBe("");
+
+    await type(box(), "Something to lend out our meeting room keys");
+    await until("the line", () => line().includes("Asha already shows Meeting room keys, which may be what you need."));
+    // Not that one: it stays away, and the keyboard is back in the box.
+    await press(ben.button("Not what I mean"));
+    expect(line()).toBe("");
+    expect(document.activeElement).toBe(box());
+
+    // What was asked for: made for her, from his own words.
+    await type(box(), "Lunch orders for our office, with prices");
+    await until("her ask", () => line().includes("Asha asked the team for an app: “Order lunch for the whole office”"));
+    await press(ben.button("Make it for Asha"));
+    await until("the note", () => ben.root.querySelector(".bd-start-origin")?.textContent?.includes("Asha asked the team for this."));
+    expect(box()?.value).toBe("Lunch orders for our office, with prices");
+    expect(line()).toBe("");
+    await press(ben.button("Dismiss where this came from"));
+
+    // Once someone makes it, that is what it says, and he can say that he wants it too.
+    await chen.making(chen.asks()[0].id, "c1");
+    await until("who makes it", () => line().includes("Chen is making an app that Asha asked for"));
+    await press(ben.button("I want this too"));
+    await until("his word", () => asha.asks()[0].wants.includes("Ben"));
+
+    // Asking for one that is there already says so too.
+    await press(ben.button("Ask for an app"));
+    await type(ben.root.querySelector<HTMLTextAreaElement>(".bd-team-asks textarea"), "Meeting room keys");
+    await until("the line there", () => ben.root.querySelector(".bd-team-asks .bd-team-same[data-on]")?.textContent?.includes("Asha already shows Meeting room keys"));
+    await press(ben.root.querySelector<HTMLButtonElement>(".bd-team-asks .bd-team-same button") ?? undefined);
+    await until("her app", () => ben.root.textContent?.includes("Meeting room keys") && !ben.root.querySelector(".bd-start"));
+  });
   it("asks the team for an app, which a teammate makes and shows", async () => {
     const team = fakeTeam(), asha = await builder(team, "ua", "Asha"), ben = await builder(team, "ub", "Ben"), vic = await builder(team, "uv", "Vic", {}, false);
     const list = (who: typeof asha) => who.root.querySelector(".bd-team-asks");
