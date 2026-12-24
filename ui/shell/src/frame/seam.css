@@ -27,6 +27,9 @@
 .seam-ledger { position: absolute; top: var(--sp-12); left: var(--sp-4); width: max-content; max-width: 300px; pointer-events: auto;
   padding: var(--sp-2) var(--sp-25); border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--sheet)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; }
 .seam-ledger[hidden] { display: none; }
+/* The open list draws over the next divider's count, which stands later in the same layer. */
+.seam-mark:has(> .seam-badge[data-open]) { z-index: 8; /* style-ok: one above the other seam marks (7) */ }
+.seam-mark[data-over-pages]:has(> .seam-badge[data-open]) { z-index: 22; /* style-ok: the same, over the occlusion pictures */ }
 .seam-ledger .lg-sub { color: var(--ink2); }
 .seam-ledger .lg-note { margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-micro); }
 
@@ -37,6 +40,9 @@
 .seam-ledger .lg-go, .seam-ledger .lg-undo, .seam-ledger .lg-clear { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--accent-text); cursor: default; text-decoration: underline; text-underline-offset: 2px; }
 .seam-ledger .lg-go:hover, .seam-ledger .lg-undo:hover, .seam-ledger .lg-clear:hover { color: var(--ink); }
 .seam-ledger .lg-go:focus-visible, .seam-ledger .lg-undo:focus-visible, .seam-ledger .lg-clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
+/* These read as links in the line; the press reaches 24px around each. */
+.seam-ledger :is(.lg-go, .lg-undo, .lg-clear, .lg-more, .lg-take) { position: relative; }
+.seam-ledger :is(.lg-go, .lg-undo, .lg-clear, .lg-more, .lg-take)::after { content: ""; position: absolute; inset: calc((14px - var(--hit-sm)) / 2) -2px; }
 /* Earlier crossings (round fifty-eight): a quiet button unfolds every crossing the log still holds, in a list that scrolls. */
 .seam-ledger .lg-more { display: block; margin-top: var(--sp-05); padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--accent-text);
   cursor: default; text-decoration: underline; text-underline-offset: 2px; }

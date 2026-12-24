@@ -23,6 +23,8 @@
   background: var(--raised); box-shadow: 0 1px 0 var(--hair); display: grid; place-items: center; cursor: default; touch-action: none;
   -webkit-app-region: no-drag; animation: cod-grip-in var(--dur-enter) var(--ease) backwards; }
 .cod-grip i { display: block; width: 34px; height: 4px; border-radius: var(--r-pill); background: var(--hair3); }
+/* Drawn 18px tall; the press reaches 24px, down over the first pixels of the page. */
+.cod-grip::after { content: ""; position: absolute; inset: 0 0 calc(18px - var(--hit-sm)); }
 .cod-grip:hover i, .cod-grip:focus-visible i { background: var(--sys-accent); }
 .cod-grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* A finger gets a grip it can find and drag. */
