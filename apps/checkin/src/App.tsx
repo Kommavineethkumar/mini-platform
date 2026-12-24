@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
+import { Button, Checkbox, Disclosure, Empty, ErrorNote, Field, formatShortcut, Kbd, IconButton, inShell, LinkButton, MenuItem, Pill, Popover, Segmented, Select, TextArea, useSettle, SETTLE_SM } from "@mini/kit";
 import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
 import { useKeepFocus } from "./keepFocus";
+import { blank, useKeptDraft } from "./keptDraft";
 import { matches, streak, timeAgo } from "./recent";
 import { useLabs } from "./labs";
 import { signedBy } from "./checkinBody";
@@ -256,6 +257,8 @@ export function App() {
   }, [client, mode, selected, ctx.org, ctx.workspace, ctx.project, signReadAttempt]);
   useKeepFocus(view, busy || loadingSigns);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(null); setNotice(""); try { await fn(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
+  /** Who is signed in to this shared project: their unposted check-in is theirs alone. */
+  const [draftOwner, setDraftOwner] = useState<{ ctx: Context; author: string } | null>(null);
   const sharedProject = !personal(ctx) && !!ctx.project && !!ctx.org;
   const getScope = useCallback(async () => {
     if (!sharedProject || !mini.kv) return undefined;
@@ -270,6 +273,7 @@ export function App() {
     const revision = contextRevision.current;
     void getScope().then(async scope => {
       if (!scope) return;
+      if (live) setDraftOwner({ ctx, author: scope.author });
       const entry = await checkinJournal(mini.kv, scope).read();
       if (live && !posting.current && revision === contextRevision.current) setHeldCheckin(entry ? { scope, entry } : null);
     }, () => {}).catch(() => {});
@@ -317,6 +321,8 @@ export function App() {
         setHeldCheckin({ scope, entry, confirmed: true });
         if (receipt.state === "recorded") {
           showConfirmedCheckin(receipt.update, scope.author);
+          // The words that were posted leave the form (they came back with the kept draft); newer ones stay.
+          if (markdown(currentForm.current) === entry.payload.body) { draftRevision.current++; setForm(empty); }
           setNotice(sent ? "The reviewed check-in is recorded." : "Your original check-in was recorded. Nothing was sent again.");
         } else setNotice("This check-in was recorded but has since been removed. Nothing was posted again.");
         const cleared = await journal.clear(entry).catch(() => false);
@@ -390,6 +396,14 @@ export function App() {
     if (activeContext.current !== ctx || composingDraft.current.size > 0) return false;
     draftRevision.current++;
     setForm(change);
+    return true;
+  } });
+  const kept = useKeptDraft({ ctx, owner: personal(ctx) ? "" : draftOwner?.ctx === ctx ? draftOwner.author : null, kv: mini.kv, form, health, restore: draft => {
+    if (activeContext.current !== ctx || composingDraft.current.size > 0 || !blank(currentForm.current)) return false;
+    draftRevision.current++;
+    setForm({ ...currentForm.current, done: draft.done, next: draft.next, blockers: draft.blockers });
+    healthTouched.current = true;
+    setHealth(draft.health);
     return true;
   } });
   const sharedFeed = !personal(ctx) && !!ctx.project;
@@ -497,6 +511,12 @@ export function App() {
         </div>; })}
         <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => currentPicked.current.has(i.key)).map((i: Candidate) => ({ ...i, bucket: currentMoved.current[i.key] ?? i.bucket })); if (!chosen.length) return; draftRevision.current++; const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched.current) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Add to draft</Button></div>
       </section> : null}
+      {kept.from !== null && <p class="muted kept-draft" role="status">Your unposted check-in{timeAgo(kept.from) && ` from ${timeAgo(kept.from).toLowerCase()}`} is back. <LinkButton onClick={() => {
+        if (activeContext.current !== ctx || composingDraft.current.size > 0) return;
+        draftRevision.current++; healthTouched.current = false;
+        setForm(empty); setHealth("on_track");
+        (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus();
+      }}>Start over</LinkButton></p>}
       {/* Each box says what goes in it, so an empty check-in is easy to start. */}
       {([["done", "Completed", "What you finished since your last check-in"], ["next", "Up next", "What you will work on next"], ["blockers", "Blockers", "Anything in your way, or leave it empty"]] as const).map(([field, label, hint]) => (
         <div key={field} onCompositionStart={() => { if (activeContext.current === ctx) composingDraft.current.add(field); }}
