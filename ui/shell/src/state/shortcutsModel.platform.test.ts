@@ -5,7 +5,7 @@ import {
 } from "./shortcutsModel";
 
 const OSES: Os[] = ["mac", "windows", "linux"];
-const palette = [{ name: "makeStack", title: "Make a stack from the picked tabs…", keywords: ["stack"] }];
+const palette = [{ name: "makeStack", title: "Make a group from the picked tabs…", keywords: ["stack"] }];
 
 describe("platform defaults: make a stack, back to the last app and the workspace jumps", () => {
   it("are the Mac's Control keys and the others' Alt keys", () => {

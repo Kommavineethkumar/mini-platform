@@ -138,9 +138,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .opt { --hue: #7a8794; display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; font: inherit; font-size: calc(11.5px * var(--text-scale)); line-height: 1; padding: var(--sp-1) 7px; border-radius: var(--c-chip-r, 5px); white-space: nowrap; flex: none; cursor: default;
   background: color-mix(in srgb, var(--hue) 14%, transparent); color: color-mix(in srgb, var(--hue) 60%, var(--ink)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 22%, transparent); }
 .opt.sm { font-size: var(--fs-meta); padding: 3px var(--sp-15); font-weight: var(--fw-medium); }
-button.opt { cursor: pointer; min-height: var(--hit-sm, 24px); justify-content: center; opacity: .8; transition: opacity 120ms ease, box-shadow var(--t-swap, 0ms); }
-button.opt:hover { opacity: 1; }
-button.opt.on { opacity: 1; font-weight: var(--fw-semibold); background: color-mix(in srgb, var(--hue) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--hue); }
+button.opt { cursor: pointer; min-height: var(--hit-sm, 24px); justify-content: center; transition: box-shadow var(--t-swap, 0ms); }
+button.opt:hover:not(.on) { box-shadow: inset 0 0 0 1px var(--hue); }
+button.opt.on { font-weight: var(--fw-semibold); background: color-mix(in srgb, var(--hue) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--hue); }
 button.opt:focus-visible { outline: 2px solid var(--progress); outline-offset: 1px; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
 .tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
@@ -252,8 +252,9 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .task-wrap .t-title { padding-right: 22px; }
 /* A card lifts a little under the pointer, so it reads as something you can pick up. Still for reduced motion and touch. */
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .task-wrap { transition: transform var(--dur-layout) var(--ease); }
-  .task-wrap:not(.dragging):hover { transform: translateY(-2px); }
+  /* `translate`, not `transform`: the card's own slide (boardMotion.ts) ends where the lift has it, with no jump. */
+  .task-wrap { transition: translate var(--dur-layout) var(--ease); }
+  .task-wrap:not(.dragging, [data-flying]):hover { translate: 0 -2px; }
   .task-wrap:not(.dragging):hover > .task:not(.sel) { box-shadow: 0 0 0 1px var(--hair2), var(--card-lift); }
 }
 .t-run { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--raised); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair2); opacity: 0; transition: opacity 120ms ease, background-color var(--t-swap, 0ms), color var(--t-swap, 0ms); }
@@ -261,6 +262,20 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .t-run:hover { background: var(--hover); color: var(--ink); }
 .t-run:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); outline: none; }
 @media (hover: none) { .t-run { opacity: 1; } }
+
+/* A card on its way to another column (boardMotion.ts): a copy makes the trip above the board, the card itself waits
+   unseen in its place. Only made at full motion; `both` covers the frame between its end and its removal. */
+.task-wrap[data-flying] { opacity: 0; }
+.task-wrap[data-flying] .t-run { opacity: 0; }
+.col-body[data-moving][data-moving] { overflow: visible; -webkit-mask-image: none; mask-image: none; }
+.task-fly { position: absolute; margin: 0; box-sizing: border-box; pointer-events: none; animation: tb-fly var(--dur-settle) var(--ease-settle) both; }
+.task-fly .task { height: 100%; opacity: 1; box-shadow: var(--card-lift); }
+.task-wrap.task-fly .t-run { visibility: hidden; }
+.task-fly.away { animation-name: tb-fly-away; }
+@keyframes tb-fly { from { transform: translate(var(--fly-x), var(--fly-y)); } }
+@keyframes tb-fly-away { from { transform: translate(var(--fly-x), var(--fly-y)); } 60% { opacity: 1; } to { opacity: 0; } }
+:root[data-motion="reduced"] .task-fly { display: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .task-fly { display: none; } }
 
 /* ---------------------------------------------------------------- search, quick filters, sync status */
 .tb-find { position: relative; }
@@ -349,6 +364,12 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .ms-bar { display: inline-block; width: 44px; height: 4px; border-radius: var(--r-2xs); background: var(--hair2); overflow: hidden; }
 .ms-bar i { display: block; height: 100%; background: var(--ok); transform-origin: left center; }
 @media (prefers-reduced-motion: no-preference) { .ms-bar i { transition: transform 180ms ease; } }
+/* A step between the list and one milestone: one sheet stays, its content settles (Milestones.tsx). */
+.tb > .mini-sheet[data-step] { animation: none; }
+.tb > .mini-sheet[data-step="out"] { --exit: none; }
+.tb > .mini-sheet[data-step] > :is(.dh, .db, .df) { animation: mini-settle-sm var(--dur-settle) var(--ease-settle) backwards; }
+:root[data-motion="reduced"] .tb > .mini-sheet[data-step] > :is(.dh, .db, .df) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .tb > .mini-sheet[data-step] > :is(.dh, .db, .df) { animation-name: mini-fade; } }
 .ms-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .ms-row { display: flex; align-items: center; gap: var(--sp-25); width: 100%; box-sizing: border-box; padding: 9px var(--sp-3); border: 0; border-radius: var(--c-row-r, var(--r-md)); background-color: var(--wash); color: var(--ink); font: inherit; text-align: left; box-shadow: inset 0 0 0 1px var(--hair); }
 .ms-row:hover { background: var(--c-row-hov-c, var(--hover)); }
@@ -424,7 +445,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tl-head { height: 30px; }
 .tl-wk { position: absolute; top: 0; height: 30px; display: flex; align-items: center; padding-left: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
 .tl-today-tag { position: absolute; top: 6px; transform: translateX(-50%); padding: var(--sp-05) var(--sp-15); border-radius: 5px; background: var(--ink-fill); color: var(--on-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.2; z-index: 1; }
-.tl-today { position: absolute; top: 30px; bottom: 0; width: 1.5px; margin-left: -1px; background: var(--ink2); opacity: .45; pointer-events: none; z-index: 0; }
+.tl-today { position: absolute; top: 30px; bottom: 0; width: 1.5px; margin-left: -1px; background: var(--muted); pointer-events: none; z-index: 0; }
 .tl-pill { z-index: 1; position: absolute; width: calc(var(--day) * 7 - 4px); height: calc(var(--lane) - 6px); margin-top: 3px; display: flex; align-items: center; padding: 0 var(--sp-2); box-sizing: border-box; border: 0; border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; box-shadow: 0 0 0 1px var(--hair); }
 .tl-pill:hover { box-shadow: 0 0 0 1px var(--hair2); }
 .tl-pill.sel { box-shadow: 0 0 0 1.5px var(--ink); }
@@ -492,6 +513,16 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 @media (forced-colors: active) {
   .col, .task, .col-count { border: 1px solid CanvasText; }
   .task.sel { outline: 2px solid Highlight; }
+  /* The open task in the table and the timeline, and the chosen template, type and option, were a tint or a ring of shadow. */
+  .tv tr.sel td { border-top: 2px solid Highlight; border-bottom: 2px solid Highlight; }
+  .tl-pill, .tl-chip, .tl-ag, .tpl, .ty, .opt { border: 1px solid CanvasText; }
+  .tl-pill.sel, .tl-chip.sel, .tl-ag.sel, .tpl.sel, .ty.on, button.opt.on { outline: 2px solid Highlight; outline-offset: -1px; }
+  .tb-in-person[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  /* Where a dragged card would land, today on the timeline, and how far a milestone is: drawn fills. */
+  .col.over { outline: 2px dashed Highlight; outline-offset: -2px; }
+  .ms-bar { border: 1px solid CanvasText; }
+  .drop-line, .tl-today, .ms-bar i, .tb-undo-bar { forced-color-adjust: none; background: Highlight; }
+  .swatch, .bs-dots i { forced-color-adjust: none; outline: 1px solid CanvasText; }
   .col-dot { forced-color-adjust: none; }
 }
 

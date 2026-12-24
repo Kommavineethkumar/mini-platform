@@ -1075,7 +1075,7 @@ export type Effect =
   /** Bring back the tabs of one closed group (`reopenSessionGroup`); the view reads the ring when it performs. */
   | { kind: "reopenGroup"; id: string; groupId: string }
   | { kind: "sleep"; id: string }
-  | { kind: "snoozed"; id: string; until: number }
+  | { kind: "snoozed"; id: string; until: number; quiet?: true }
   | { kind: "takeover"; id: string }
   | { kind: "pause"; id: string }
   | { kind: "inspect"; id: string }
@@ -1129,7 +1129,7 @@ export function planCommand(s: TabsState, name: string, args: unknown, env: Plan
       const t = findTab(s, str(a.id, "id"));
       const until = validSnoozeUntil(a.until, env.now);
       if (until == null) throw new CommandError("invalid_input", "until must be a time in the future (milliseconds), within a year.");
-      return snoozePlan(t, until, env);
+      return snoozePlan(t, until, env, a.quiet === true);
     }
     case "sidebar.move": {
       const t = findTab(s, str(a.id, "id"));
@@ -1204,7 +1204,7 @@ function groupPlan(s: TabsState, t: Tab, withIds: unknown, name: string, least: 
   const rest = idList(withIds, "with").filter((id) => id !== t.id);
   const tabs = [t, ...rest.flatMap((id) => s.tabs.filter((x) => x.id === id))].filter(stackable);
   if (!tabs.some((x) => x.id === t.id) || tabs.length < least) {
-    throw new CommandError("conflict", least > 1 ? "There are not two tabs left to stack: pinned, private and grouped tabs stay where they are." : "This tab can't go in a stack: pinned, private and grouped tabs stay where they are.");
+    throw new CommandError("conflict", least > 1 ? "There are not two tabs left to group: pinned, private and grouped tabs stay where they are." : "This tab can't go in a group: pinned, private and grouped tabs stay where they are.");
   }
   const groupId = env.uid("g");
   const actions: TabAction[] = [{ type: "createGroup", id: groupId, name, tabId: t.id }];
@@ -1224,7 +1224,7 @@ export const MAX_STACK_NAME = 60;
 
 function makeStackPlan(s: TabsState, t: Tab, withIds: unknown, name: unknown, env: PlanEnv): Plan {
   const n = typeof name === "string" ? name.replace(/\s+/g, " ").trim() : "";
-  if (!n || n.length > 200) throw new CommandError("invalid_input", "Give the stack a name.");
+  if (!n || n.length > 200) throw new CommandError("invalid_input", "Give the group a name.");
   return groupPlan(s, t, withIds ?? [], cut(n, MAX_STACK_NAME), 1, env);
 }
 
@@ -1242,7 +1242,7 @@ function kinUnstackPlan(s: TabsState, groupId: string, expect: unknown): Plan {
   const want = new Set(idList(expect, "expect"));
   const held = s.tabs.filter((x) => x.group === groupId).map((x) => x.id);
   if (!s.groups.some((g) => g.id === groupId) || held.length !== want.size || held.some((id) => !want.has(id))) {
-    throw new CommandError("conflict", "The stack changed since, so it was left as it is.");
+    throw new CommandError("conflict", "The group changed since, so it was left as it is.");
   }
   return { actions: [{ type: "removeGroup", id: groupId }], effects: [] };
 }
@@ -1275,9 +1275,10 @@ function morePlacePlan(t: Tab, action: string, env: PlanEnv): Plan {
     : { actions: [activate], effects: [{ kind: "place", id: t.id, spot: p.spot, placeId: id }, { kind: "activate", id: t.id }] };
 }
 
-function snoozePlan(t: Tab, until: number, env: PlanEnv): Plan {
+/** `quiet`: the shell snoozes several picked tabs at once and says so itself, so this one raises no notice of its own. */
+function snoozePlan(t: Tab, until: number, env: PlanEnv, quiet = false): Plan {
   if (t.agent && t.control !== "person") throw new CommandError("conflict", "The agent is using this tab. Take over first, or snooze it later.");
-  return { actions: [{ type: "snooze", id: t.id, until, now: env.now }], effects: [{ kind: "snoozed", id: t.id, until }] };
+  return { actions: [{ type: "snooze", id: t.id, until, now: env.now }], effects: [{ kind: "snoozed", id: t.id, until, ...(quiet ? { quiet: true as const } : {}) }] };
 }
 
 /**

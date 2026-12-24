@@ -72,16 +72,16 @@ export function labKeyOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" |
   return null;
 }
 
-// Run keys: the shell's own keys that run a command (a workspace jump, Make a stack, full screen) and mean nothing while an
+// Run keys: the shell's own keys that run a command (a workspace jump, the last app, Make a stack, full screen) and mean nothing while an
 // app frame has the keyboard. Like the lab keys above, the shell says which of them it keeps in a frame right now
 // (`shell.runkeys {keys}`) and the runtime forwards only those, by name: `shell.run {key}`. They are the platform's default
 // keys; a key the person moved travels as a `RunChord` (below).
 
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
-/** Mac: Ctrl+1..9 (jump) and Ctrl+⌘N (stack). Windows and Linux: Alt+1..9, Ctrl+Shift+S and F11. Names are the registry's chord text. */
+/** Everywhere: Ctrl+` (the last app). Mac: Ctrl+1..9 (jump) and Ctrl+⌘N (stack). Windows and Linux: Alt+1..9, Ctrl+Shift+S and F11. Names are the registry's chord text. */
 export const RUN_KEYS = [
   ...DIGITS.map((n) => `Ctrl+${n}` as const), "Ctrl+Mod+N",
-  ...DIGITS.map((n) => `Alt+${n}` as const), "Mod+Shift+S", "F11",
+  ...DIGITS.map((n) => `Alt+${n}` as const), "Mod+Shift+S", "F11", "Ctrl+`",
 ] as const;
 export type RunKey = (typeof RUN_KEYS)[number];
 export const isRunKey = (v: unknown): v is RunKey => typeof v === "string" && (RUN_KEYS as readonly string[]).includes(v);
@@ -110,6 +110,7 @@ export const isRunName = (v: unknown): v is string => typeof v === "string" && v
  * Ctrl+Alt is AltGr on Windows, so a digit with Ctrl and Alt together is never a jump.
  */
 export function runKeyOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">, mac: boolean): RunKey | null {
+  if (e.code === "Backquote") return e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey ? "Ctrl+`" : null;
   const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
   if (mac) {
     if (e.altKey || e.shiftKey || !e.ctrlKey) return null;

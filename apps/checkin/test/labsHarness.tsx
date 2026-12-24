@@ -8,11 +8,15 @@ import { key } from "../src/service";
 export const LOCAL = { workspace: "local:one" };
 export const SHARED = { account: "acct", org: "org1", workspace: "portal/ws1", project: "p1" };
 export const state = {
-  context: LOCAL as Record<string, string>, settings: {} as Record<string, unknown>, me: "me1" as string | Error,
+  context: LOCAL as Record<string, string>, settings: {} as Record<string, unknown>, me: "me1" as string | Error, people: undefined as unknown,
   updates: [] as unknown[], tasks: [] as unknown[], store: new Map<string, unknown>(), listeners: new Map<string, Set<(v: unknown) => void>>(),
 };
 export const request = vi.fn(async (_account: string, method: string, path: string, body?: unknown): Promise<unknown> => {
   if (path === "me") { if (state.me instanceof Error) throw state.me; return { user: { id: state.me, name: "Me" } }; }
+  if (method === "GET" && path.includes("/board")) {
+    if (state.people instanceof Error) throw state.people;
+    return { board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [], people: structuredClone(state.people) };
+  }
   if (method === "GET" && path.endsWith("/updates")) return { updates: structuredClone(state.updates) };
   if (method === "POST" && path.endsWith("/updates")) return { update: { ...(body as object), id: "posted", createdAt: Date.now(), author: { id: state.me, name: "Me" } } };
   return {};
@@ -48,7 +52,7 @@ export const mount = async (App: () => preact.JSX.Element, settings: Record<stri
 export const reset = async () => {
   await act(async () => { render(null, root); });
   root.remove();
-  Object.assign(state, { context: LOCAL, settings: {}, me: "me1", updates: [], tasks: [], store: new Map(), listeners: new Map() });
+  Object.assign(state, { context: LOCAL, settings: {}, me: "me1", people: undefined, updates: [], tasks: [], store: new Map(), listeners: new Map() });
   request.mockClear(); cap.mockClear();
 };
 export const saveLocal = (list: Update[]) => { state.store.set(key(LOCAL, "updates"), list); };

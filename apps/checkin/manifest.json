@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.checkin",
   "name": "Check-ins",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -360,6 +360,27 @@
       "type": "boolean",
       "title": "Labs: How it is going, week by week",
       "description": "Above the check-ins, a small strip shows the health the check-ins gave in each of the last 8 weeks (on track, at risk, off track or no check-in), with one plain sentence about it. Weeks start on Monday. A week with several check-ins goes by its last one, with a dot when they differed; weekly checks and release snapshots Mini posts are not counted. Press a week to see only its check-ins, and Show all weeks to go back. Needs two weeks with check-ins to show. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRoundUp",
+      "type": "boolean",
+      "title": "Labs: Weekly round-up",
+      "description": "Round-up, beside Recent check-ins, gathers this week's or last week's check-ins into one page: what is completed, what is up next and what is in the way, by person or by section, with each person's health in words and counts. A line written in several check-ins shows once, where that person's latest one put it. Updates in another form show in full under Other updates, and the page lists the check-ins it used. Copy it as text or as Markdown. It only rearranges what people wrote and sends nothing. Weeks start on Monday, and only the check-ins the app loads are counted. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWhosIn",
+      "type": "boolean",
+      "title": "Labs: Who has checked in",
+      "description": "In a shared project, a quiet line under Recent check-ins says how many people have checked in this week and who has not yet. Press it to see both lists and to choose today or this week, which is remembered on this device. The people are those who can add to the project's board, matched by who they are and never by name. Posts Mini makes by itself are not counted, and no one is told or reminded. If the people cannot be read, only those who have checked in show. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsAtAGlance",
+      "type": "boolean",
+      "title": "Labs: Read it at a glance",
+      "description": "In Recent check-ins, each check-in shows as three short lists, Completed, Up next and Blockers, with how many things each holds, instead of its text with heading marks. A long list shows its first lines, and Show all opens the rest; a search opens the check-in whose folded lines it finds. A part with nothing in it is left out. Updates in another form show as they do today, and Copy still copies the original text. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

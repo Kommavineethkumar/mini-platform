@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Gravity (lab `labs.gravity`, design hub sidebar.html#gravity): "you open ADMP audit design, and Elasticsearch bulk API is
-// cited in it". With a Notes pane focused on a note that links to a sunk tab's page, the Tabs lens's By weight sort offers that
+// cited in it". With a Notes pane focused on a note that links to a sunk tab's page, the Tabs lens's Most used sort offers that
 // tab back with the reason, and only the press of Bring back moves it, with Undo. Pure rules: state/gravityFront.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -38,7 +38,7 @@ beforeEach(() => {
   ] as never;
   layout.value = { mode: 2, items: [{ id: "browser-view", appId: BROWSER, viewId: "main", slot: "pane" }, { id: "notes-view", appId: NOTES, viewId: "main", slot: "pane" }] };
   focusedId.value = "notes-view";
-  // Today is open now; Bulk API and Weather were left alone for days, so both sink in By weight.
+  // Today is open now; Bulk API and Weather were left alone for days, so both sink in Most used.
   sidebarEntries.value = [
     tab("Today", { lastActiveAt: at(14, 40), state: { active: true } }),
     tab("Bulk", { title: "Elasticsearch bulk API", url: "https://www.elastic.co/guide/bulk", lastActiveAt: at(10) - 4 * DAY }),
@@ -56,15 +56,15 @@ const button = (name: string) => [...(offer()?.querySelectorAll<HTMLButtonElemen
 const later = () => root.querySelector<HTMLButtonElement>(".th-later .th-pill");
 const audit = { id: "n_1", title: "ADMP audit design", pages: ["https://elastic.co/guide/bulk"], tabs: [] };
 
-describe("the note in front makes a sunk tab relevant (lab on, By weight)", () => {
+describe("the note in front makes a sunk tab relevant (lab on, Most used)", () => {
   it("offers the tab whose page the open note cites, with why, and moves nothing until pressed", () => {
     act(() => noteFront("notes-view", audit));
     act(() => render(h(Both, {}), root));
     const g = offer();
     expect(g?.getAttribute("aria-label")).toBe("Sunk tabs related to ADMP audit design");
-    expect(g?.querySelector(".th-rs-t")?.textContent).toBe("“Elasticsearch bulk API” sank to Later and is related to ADMP audit design.");
+    expect(g?.querySelector(".th-rs-t")?.textContent).toBe("“Elasticsearch bulk API” moved to Later and is related to ADMP audit design.");
     expect([...(g?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual(["Elasticsearch bulk APIcited in ADMP audit design"]);
-    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 sunk tabs");
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 tabs not opened lately");
     expect(localStorage.getItem(STORE)).toBeNull();
   });
 
@@ -74,12 +74,12 @@ describe("the note in front makes a sunk tab relevant (lab on, By weight)", () =
     act(() => button("Bring back")?.click());
     const key = keyOf({ appId: BROWSER, id: "Bulk" });
     expect(gravityWeights.value[key]).toBeDefined();
-    expect(later()?.getAttribute("aria-label")).toBe("Later, 1 sunk tab");
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 1 tab not opened lately");
     const t = toasts.value.at(-1);
     expect(t?.text).toBe("Brought “Elasticsearch bulk API” back from Later.");
     act(() => t?.onAction?.());
     expect(gravityWeights.value[key]).toBeUndefined();
-    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 sunk tabs");
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 tabs not opened lately");
   });
 
   it("offers nothing after the note closes", () => {
@@ -107,7 +107,7 @@ describe("the note in front makes a sunk tab relevant (lab on, By weight)", () =
   });
 });
 
-describe("a note open beside the focused pane (lab on, By weight)", () => {
+describe("a note open beside the focused pane (lab on, Most used)", () => {
   beforeEach(() => { focusedId.value = "browser-view"; });
 
   it("offers the tab with the note named as open in another pane, and moves nothing until pressed", () => {
@@ -115,8 +115,8 @@ describe("a note open beside the focused pane (lab on, By weight)", () => {
     act(() => render(h(Both, {}), root));
     const g = offer();
     expect(g?.getAttribute("aria-label")).toBe("Sunk tabs related to ADMP audit design");
-    expect(g?.querySelector(".th-rs-t")?.textContent).toBe("“Elasticsearch bulk API” sank to Later and is related to ADMP audit design, which is open in another pane.");
-    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 sunk tabs");
+    expect(g?.querySelector(".th-rs-t")?.textContent).toBe("“Elasticsearch bulk API” moved to Later and is related to ADMP audit design, which is open in another pane.");
+    expect(later()?.getAttribute("aria-label")).toBe("Later, 2 tabs not opened lately");
     expect(localStorage.getItem(STORE)).toBeNull();
     act(() => button("Bring back")?.click());
     const key = keyOf({ appId: BROWSER, id: "Bulk" });

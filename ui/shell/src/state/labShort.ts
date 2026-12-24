@@ -234,6 +234,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   focustasks: "Pick one of your own tasks to focus on, and open it when you finish.",
   parkthought: "Put a thought aside during a block, and deal with it after.",
   besthours: "Shows the hours and days when most of your focus blocks ran.",
+  nextstep: "Keeps a line about what comes next and offers it when you return.",
+  blockplan: "Lines up a few focus blocks with breaks and shows when each would end.",
+  quietdial: "Shows minutes only, or just the ring, while a focus block runs.",
   // Board
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
   whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",
@@ -242,6 +245,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",
   blockersstay: "Lists what is still in everyone's way, and since when.",
   healthweeks: "See how the last 8 weeks went, one mark for each week.",
+  roundup: "Gathers a week's check-ins from everyone into one page to read or copy.",
+  whosin: "Says how many people have checked in, and who has not yet.",
+  sayitshort: "Shows each check-in as short lists instead of one block of text.",
   // Notes
   todos: "Every open to-do from all your notes on one page, ready to tick.",
   todaynote: "One note for each day, with yesterday's open to-dos brought over in one press.",
@@ -252,6 +258,11 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   filetables: "Sort and filter a CSV file, and see the total of each column.",
   pickseveral: "Tick several files, then move, copy, rename or remove them together.",
   filespace: "See which folders and files are biggest, and files kept twice.",
+  // Editor
+  grid: "Edit a CSV file as a table, with rows, columns and cells.",
+  parts: "Jump to a heading, function or column from a short list.",
+  bothviews: "Write Markdown on the left and see the finished page on the right.",
+  filechanges: "Marks beside the lines you changed, with what they said before.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

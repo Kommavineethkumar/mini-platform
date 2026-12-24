@@ -57,10 +57,14 @@ export const JOB_LIMITS = {
   lateMs: 2 * 60_000,
 } as const;
 
-/** When a job runs: at a time of day (`days` 0 = Sunday, absent: every day), or every so many minutes. */
+/**
+ * When a job runs: at a time of day (`days` 0 = Sunday, absent: every day; or once a month, on `date` 1 to 28 or the last day),
+ * or every so many minutes.
+ */
 export interface JobWhen {
   daily?: string;
   days?: number[];
+  date?: number | "last";
   every?: number;
 }
 
@@ -155,8 +159,9 @@ export function readJobs(html: string): { jobs: AppJob[]; problems: JobProblem[]
     const daily = attrs.get("data-daily")?.trim();
     const every = attrs.get("data-every")?.trim();
     const daysText = attrs.get("data-days")?.trim();
+    const dateText = attrs.get("data-date")?.trim().toLowerCase();
     const when: JobWhen = {};
-    if ((daily === undefined) === (every === undefined)) bad('needs exactly one of data-daily="08:30" (add data-days="mon tue" for some days only) or data-every="2h".');
+    if ((daily === undefined) === (every === undefined)) bad('needs exactly one of data-daily="08:30" (add data-days="mon tue" for some days only, or data-date="1" for once a month) or data-every="2h".');
     else if (daily !== undefined) {
       const t = /^(\d{1,2}):(\d{2})$/.exec(daily);
       if (!t || Number(t[1]) > 23 || Number(t[2]) > 59) bad('has a data-daily that is not a time like "08:30" (24-hour).');
@@ -164,6 +169,11 @@ export function readJobs(html: string): { jobs: AppJob[]; problems: JobProblem[]
       const days = daysText ? readDays(daysText) : [];
       if (!days) bad('has data-days that are not days, like "mon wed fri", "weekdays" or "weekend".');
       else if (days.length > 0 && days.length < 7) when.days = days;
+      if (dateText) {
+        if (dateText !== "last" && !/^(?:[1-9]|1\d|2[0-8])$/.test(dateText)) bad('has a data-date that is not a day every month has: "1" to "28", or "last" for the last day of the month.');
+        else if (when.days) bad("has both data-days and data-date. Use one: some days of the week, or one day of the month.");
+        else when.date = dateText === "last" ? "last" : Number(dateText);
+      }
     } else {
       const minutes = readEvery(every ?? "");
       const least = /(?<![\w$.])mini\s*\.\s*ask(?![\w$])/.test(body) ? JOB_LIMITS.everyMinAi : JOB_LIMITS.everyMin;
@@ -206,6 +216,11 @@ export function jobWords(when: JobWhen): string {
     if (n % 60 === 0) return n === 60 ? "Every hour" : `Every ${n / 60} hours`;
     return `Every ${n} minutes`;
   }
+  if (when.date) {
+    const n = when.date;
+    const end = n === 1 || n === 21 ? "st" : n === 2 || n === 22 ? "nd" : n === 3 || n === 23 ? "rd" : "th";
+    return `Every month on the ${n === "last" ? "last day" : `${n}${end}`} at ${when.daily ?? ""}`;
+  }
   const names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   const days = when.days ?? [];
   const key = days.join("");
@@ -237,6 +252,12 @@ export const runsClosed = (body: string): boolean => !uses(body, "use");
 const isSlow = (body: string) => uses(body, "fetch") || uses(body, "ask") || uses(body, "use");
 /** `mini.fetch` with a method of its own may change something on a website. */
 const sends = (body: string) => uses(body, "fetch") && /\bmethod\s*:/.test(body);
+
+/** A cron line cannot say "the last day": such a job is woken on the 28th to the 31st and does nothing on the days that are not it. */
+function monthlyCron(when: JobWhen): string {
+  const [h, m] = (when.daily ?? "0:0").split(":").map(Number);
+  return `${m} ${h} ${when.date === "last" ? "28-31" : when.date} * *`;
+}
 
 export interface JobManifest {
   actions: Record<string, unknown>[];
@@ -276,7 +297,7 @@ export function jobManifest(ns: string, name: string, html: string, caps: readon
     // One trigger at the job's times, and one when Mini starts, which catches up a run Mini was closed for.
     triggers: closed.flatMap((j) => {
       const action = jobActionId(ns, j.id);
-      const schedule = j.when.every ? { every: j.when.every } : { daily: j.when.daily, ...(j.when.days ? { days: j.when.days } : {}) };
+      const schedule = j.when.every ? { every: j.when.every } : j.when.date ? { cron: monthlyCron(j.when) } : { daily: j.when.daily, ...(j.when.days ? { days: j.when.days } : {}) };
       return [
         { id: `job-${j.id}`, on: "schedule", action, schedule, input: { why: "time" } },
         { id: `job-${j.id}-start`, on: "startup", action, input: { why: "start" } },
@@ -344,13 +365,14 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
     return when.daily && m.was === when.daily && typeof m.at === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(m.at) ? { ...when, daily: m.at } : when;
   };
   /** The last time a daily job was due at or before `now`, on this computer's clock; null for an `every` job. */
-  const lastDue = (when: { daily?: string; days?: number[] }, now: number): number | null => {
+  const lastDue = (when: { daily?: string; days?: number[]; date?: number | "last" }, now: number): number | null => {
     if (!when.daily) return null;
     const [h, m] = when.daily.split(":").map(Number);
     const d = new Date(now);
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < (when.date ? 63 : 8); i++) {
       const at = new Date(d.getFullYear(), d.getMonth(), d.getDate() - i, h, m);
-      if (at.getTime() <= now && (!when.days || when.days.includes(at.getDay()))) return at.getTime();
+      const rightDate = !when.date || (when.date === "last" ? new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1).getDate() === 1 : at.getDate() === when.date);
+      if (at.getTime() <= now && rightDate && (!when.days || when.days.includes(at.getDay()))) return at.getTime();
     }
     return null;
   };
@@ -391,7 +413,7 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
     runs: [run, ...state.runs].slice(0, limits.runs),
   });
   /** Whether a time has come since the job last ran (or was first there), and that time. */
-  const dueSince = (when: { daily?: string; days?: number[]; every?: number }, state: JobState, now: number): number | null => {
+  const dueSince = (when: { daily?: string; days?: number[]; date?: number | "last"; every?: number }, state: JobState, now: number): number | null => {
     if (state.since === undefined) return null;
     const last = Math.max(state.runs[0]?.at ?? 0, state.started ?? 0, state.since);
     const due = when.every ? last + when.every * 60_000 : lastDue(when, now);
@@ -482,7 +504,9 @@ interface JobWorkerConfig {
   offPrefix: string;
   atPrefix: string;
   sites: readonly string[];
-  jobs: Array<{ id: string; action: string; when: JobWhen }>;
+  /** The app may show notifications, so it says when a job stops working while nobody has it open. */
+  tell: boolean;
+  jobs: Array<{ id: string; title: string; action: string; when: JobWhen }>;
   /** The app's tables, when a job uses them. */
   tables: TableSpec[];
   records: string;
@@ -509,7 +533,7 @@ export function jobWorkerSource(ns: string, name: string, html: string, ls: stri
   const jobs = jobsOf(html);
   if (jobs.length === 0) return null;
   const tables = tablesFor(jobs, html);
-  const config: JobWorkerConfig = { tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, name, ls, prefix: JOB_PREFIX, offPrefix: JOB_OFF_PREFIX, atPrefix: JOB_AT_PREFIX, sites, jobs: jobs.map((j) => ({ id: j.id, action: jobActionId(ns, j.id), when: j.when })) };
+  const config: JobWorkerConfig = { tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, name, ls, prefix: JOB_PREFIX, offPrefix: JOB_OFF_PREFIX, atPrefix: JOB_AT_PREFIX, sites, tell: jobs.some((j) => uses(j.body, "notify")), jobs: jobs.map((j) => ({ id: j.id, title: j.title, action: jobActionId(ns, j.id), when: j.when })) };
   const bodies = jobs.map((j) => `${JSON.stringify(j.id)}:${jobFunction(j.body)}`).join(",\n");
   return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables)},(${pagelessMini.toString()}))`;
 }
@@ -579,7 +603,7 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       // Mini may start a job up to a second before its time: that run is still the one for its time, so it counts from then.
       const clock = Date.now();
       const get = async (k: string) => ((await ctx.cap("storage.kv", "get", { key: k })) as { value?: unknown } | null)?.value;
-      const when = job.when.daily ? kit.timed(job.when, await get(cfg.atPrefix + job.id)) : job.when;
+      const when = job.when.daily && !job.when.date ? kit.timed(job.when, await get(cfg.atPrefix + job.id)) : job.when;
       const now = why === "time" ? Math.max(clock, kit.lastDue(when, clock + 2_000) ?? 0) : clock;
       let state = kit.readState(await get(key));
       const off = (await get(cfg.offPrefix + job.id)) === true;
@@ -589,6 +613,10 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       if (why === "start" && missed === null) {
         await ctx.cap("storage.kv", "set", { key, value: state });
         return { ok: true, text: "Nothing was missed." };
+      }
+      if (why === "time" && when.date && new Date(kit.lastDue(when, now) ?? 0).toDateString() !== new Date(now).toDateString()) {
+        await ctx.cap("storage.kv", "set", { key, value: state });
+        return { ok: true, text: "Not today." };
       }
       if (why && off) return { ok: true, text: "Switched off in the app." };
 
@@ -633,6 +661,8 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       } catch (err) {
         const text = kit.errorText(err);
         await ctx.cap("storage.kv", "set", { key, value: kit.addRun(state, { at: now, ok: false, text, ...asked }) });
+        // Once for each time it stops working, not at every try until it works again.
+        if (cfg.tell && why && state.runs[0]?.ok !== false) await ctx.cap("notify", "toast", { text: `${cfg.name}: "${job.title}" did not work. ${text}`, deliver: true }).catch(() => undefined);
         throw err instanceof Error ? err : new Error(text);
       }
     };
@@ -915,7 +945,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           about.append(line);
         }
         let time: HTMLInputElement | null = null;
-        if (job.when.daily && host?.moveTime) {
+        if (job.when.daily && !job.when.date && host?.moveTime) {
           time = make("input", "field") as HTMLInputElement;
           time.type = "time";
           time.value = whenOf(job).daily ?? "";

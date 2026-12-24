@@ -44,9 +44,12 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 * A person who has not moved a switch yet is offered three labs to try first (`TRY_FIRST` in `labsGroups.ts`): easy to see at
   work, nothing to set up, easy to turn off. The card goes away on the next visit after the first switch is moved.
 * An app's own page in the Library links to its group here.
+* The command bar finds a lab by name and opens its switch here (`frame/labsPalette.ts`): three rows at most, from three letters on.
+  It never turns the switch.
 * **New** keeps only the labs that arrived with a newer Mini, for two weeks from the first visit that shows them. The days are in
   this device's localStorage (`labsNew.ts`). On the very first visit nothing is new, and the chip is not there.
-* Turning on a lab that lives in an app offers to open that app.
+* Turning on a lab that lives in an app offers to open that app. A lab that is on but waits on another (`alsoNeeds`) offers to
+  turn that one on too.
 * A link or a Settings search pick names a row (`lab-kin`) or a group (`labs-in-canvas`). The folds around it open, and the find
   field and the filter clear if they were hiding it.
 * An open group shows all its switches, which can be more than the six rows a card usually has. The person has just asked for

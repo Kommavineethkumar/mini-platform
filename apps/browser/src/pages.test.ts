@@ -659,6 +659,39 @@ describe("webview events", () => {
     expect(S.history.value.map((h) => [h.url, h.title])).toContainEqual(["https://a.example/next", "Next page"]);
   });
 
+  it("records the page a new tab was opened at, once, though the engine never says it navigated", async () => {
+    await open("a", "https://a.example/first");
+    await vi.waitFor(() => { expect(handler).toBeTruthy(); expect(P.pages.value.a?.wvId).toBeTruthy(); });
+    const id = P.pages.value.a?.wvId;
+    const load = async (wvId: string | undefined) => {
+      emit({ type: "webview.event", id: wvId, event: "loading", url: "https://a.example/first" });
+      emit({ type: "webview.event", id: wvId, event: "title", title: "First page" });
+      emit({ type: "webview.event", id: wvId, event: "loaded", url: "https://a.example/first" });
+      await S.flushHistory();
+    };
+    await load(id);
+    expect(S.history.value.map((h) => [h.url, h.title])).toEqual([["https://a.example/first", "First page"]]);
+    const at = S.history.value[0]?.visitedAt;
+    // A reload, and a page made again after sleep, are not new visits.
+    await load(id);
+    await P.closePage("a");
+    const tab = S.tabs.value.tabs[0];
+    if (!tab) throw new Error("the tab is gone");
+    await P.ensurePage(tab);
+    expect(P.pages.value.a?.wvId).not.toBe(id);
+    await load(P.pages.value.a?.wvId);
+    expect(S.history.value).toHaveLength(1);
+    expect(S.history.value[0]?.visitedAt).toBe(at);
+  });
+
+  it("keeps a private tab's first page out of history", async () => {
+    await open("p", "https://secret.example/first", { private: true });
+    await vi.waitFor(() => { expect(handler).toBeTruthy(); expect(P.pages.value.p?.wvId).toBeTruthy(); });
+    emit({ type: "webview.event", id: P.pages.value.p?.wvId, event: "loading", url: "https://secret.example/first" });
+    await S.flushHistory();
+    expect(S.history.value).toEqual([]);
+  });
+
   it("private tabs never reach history", async () => {
     await open("p", "https://secret.example/", { private: true });
     await vi.waitFor(() => expect(handler).toBeTruthy());

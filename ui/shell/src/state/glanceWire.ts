@@ -36,6 +36,20 @@ export function createGlancePublisher(post: (model: GlanceModel) => void, delayM
   };
 }
 
+/** Work shorter than this never shows on the menu bar icon, and the icon stays at work this long after it, so a run's gaps do not blink. */
+export const BUSY_ON_MS = 700;
+export const BUSY_OFF_MS = 1500;
+
+/** Passes `true` on once it has been so for `BUSY_ON_MS`, and `false` once for `BUSY_OFF_MS`. */
+export function createSteady(set: (on: boolean) => void): (on: boolean) => void {
+  let shown = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return (on) => {
+    if (on === shown) { if (timer) clearTimeout(timer); timer = null; return; }
+    timer ??= setTimeout(() => { timer = null; shown = on; set(on); }, on ? BUSY_ON_MS : BUSY_OFF_MS);
+  };
+}
+
 /** The surface a decision was made on, as the host records it (`via`, TRUST-HOST.md "Surfaces"). */
 export type GlanceSurface = "menubar" | "island";
 /**

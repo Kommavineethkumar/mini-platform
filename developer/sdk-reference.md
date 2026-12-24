@@ -61,6 +61,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string; }` | This view: `{id, instance, slot, params}`. `slot` is the slot at start; `params` came from `openView`. |
 | `mini.hostUrl: string` | The host's base URL, for example `http://127.0.0.1:7410`. |
 | `mini.context: Context` | The active context: `{account?, org?, workspace, project?}`. Updated when the person switches. |
+| `mini.team: TeamLook \| null` | The organisation this team workspace belongs to: its name, and its colour and logo when it chose them. Null in a personal workspace. For things that are the team's, like a report or slides; buttons and selections keep the person's accent. |
 | `mini.theme: Theme` | `"light"` or `"dark"`. The SDK also toggles the `dark` class on `<html>`. |
 | `mini.settings: Record<string, unknown>` | The person's saved settings merged over the manifest defaults. Secrets read as `{set: boolean}`. |
 | `mini.collab: MiniCollab` | Collaborative rooms with personal/team isolation and role-based access: `await mini.collab.room("board")`. docs/design/collaborative-sdk-and-accessibility.md. |
@@ -102,6 +103,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.duplicate: MiniDuplicate` | Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". |
 | `mini.surface: MiniSurface` | One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". |
 | `mini.seam: SeamUi` | Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". |
+| `mini.addOns: MiniAddOns` | The rows add-ons add to a menu of this app (`extensionPoints`), and running one: `mini.addOns.menu("editor.command")`. CONTRACT § 5. |
 | `mini.activities: MiniActivities` | Live-Activity-style entries in the top band: `mini.activities.start({id, kind, title})`. CONTRACT § 3.11. |
 | `mini.link: MiniLink` | Provide or consume a versioned interface of another app, through the shell: `mini.link.consume("voice.session", {range: "^1.0.0"})`. docs/INTEGRATION.md. |
 | `mini.messages: MiniMessages` | Team chat, |
@@ -144,6 +146,7 @@ Local events come from the shell; any other name is a **host event** (see [Conce
 | --- | --- | --- |
 | `theme` | `Theme` | `"light"` or `"dark"`. |
 | `context` | `Context` | The new context after a switch. |
+| `team` | `TeamLook \| null` | The organisation of this team workspace changed its look, or the view moved to another workspace (CONTRACT § 5 `team`); `mini.team` has the current one. |
 | `visibility` | `boolean` | `false` when the view is hidden: stop timers and animation. |
 | `rect` | `FrameRect` | The iframe's rectangle in window coordinates (after `requestRect`). |
 | `settings` | `Record<string, unknown>` | Saved settings changed. |

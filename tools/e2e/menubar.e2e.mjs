@@ -21,10 +21,10 @@ const until = async (fn, what, ms = 20000) => {
 };
 
 const errors = [];
-let main, menu, shown = true, latest = null, pausedUntil = null, locked = false;
+let main, menu, kept = false, shown = true, latest = null, pausedUntil = null, locked = false;
 const said = [], sizes = [], sent = [], keys = [];
 const run = (page, hook, msg) => page.evaluate(([h, m]) => window.__MINI_SHELL__?.[h]?.(m), [hook, msg]);
-const push = () => run(menu, "menubarShown", { shown, snapshot: { locked, pausedUntil, services: 0, routines: 0, pendingApprovals: 0 } });
+const push = () => run(menu, "menubarShown", { shown, kept, snapshot: { locked, pausedUntil, services: 0, routines: 0, pendingApprovals: 0 } });
 /** What app.rs does with each message. */
 async function relay(from, raw) {
   const m = JSON.parse(raw);
@@ -35,6 +35,8 @@ async function relay(from, raw) {
   sent.push(m);
   if (m.type === "menubar.ready") { await push(); if (latest) await run(menu, "glance", latest); else await run(main, "glanceWatch", { open: true, resend: true }); }
   if (m.type === "menubar.size") sizes.push(m.height);
+  if (m.type === "menubar.keep") { kept = true; await push(); }
+  if (m.type === "menubar.close") { kept = false; shown = false; await push(); }
   if (m.type === "menubar.action") {
     said.push(m.op);
     if (m.op === "pause" || m.op === "resume") { pausedUntil = m.op === "pause" ? Date.now() + 3_600_000 : null; await push(); }
@@ -97,6 +99,20 @@ try {
     assert.ok(asks.some((c) => c.messages.some((m) => String(m.content).includes("Hello there"))), "the follow-up was sent with the first message before it");
   });
 
+  await check("chat: an answer shows as it is written", async () => {
+    const before = await menu.locator(".mb-mini").count();
+    await box().fill("Tell me slowly");
+    await box().press("Enter");
+    const part = menu.locator('.mb-mini[data-state="working"] .mb-answer');
+    await part.waitFor({ timeout: 10000 });
+    const early = await part.textContent();
+    assert.match(early, /^First words\. word1 /);
+    assert.doesNotMatch(early, /last words/);
+    await shot("menubar-writing");
+    await until(async () => (await menu.locator('.mb-mini[data-state="done"]').count()) === before + 1, "the whole answer", 20000);
+    assert.match(await answers().last().textContent(), /last words\.$/);
+  });
+
   await check("chat: a step that needs a yes is answered in the window, and the run goes on", async () => {
     await box().fill("Make a note: buy oat milk");
     await box().press("Enter");
@@ -108,7 +124,7 @@ try {
     if ((await allow.textContent())?.trim() === "Allow once") {
       await until(async () => allow.isEnabled(), "Allow once wakes");
       await allow.click();
-      await until(async () => (await answers().count()) === 4, "the answer after the yes", 30000);
+      await until(async () => (await menu.locator('.mb-mini[data-state="done"]').count()) === 5, "the answer after the yes", 30000);
       assert.match(await answers().last().textContent(), /Saved it as a new note/);
     } else {
       await menu.getByRole("button", { name: "Stop", exact: true }).first().click();
@@ -223,6 +239,24 @@ try {
     await until(() => keys.at(-1).type === "shortcut.unregister", "a refused key leaves none behind");
     await call("PUT", "/settings", { shortcuts: null });
     await until(() => keys.at(-1).accelerator === first, "the default again");
+  });
+
+  await check("keep open: from More it stays, Escape leaves it, and Close puts it back", async () => {
+    await menu.getByRole("button", { name: "More", exact: true }).click();
+    await menu.getByRole("menuitem", { name: "Keep this window open" }).click();
+    const close = menu.getByRole("button", { name: "Close", exact: true });
+    await close.waitFor();
+    await shot("menubar-kept");
+    await menu.keyboard.press("Escape");
+    assert.equal(sent.filter((m) => m.type === "menubar.close").length, 0);
+    // A press on the head is a drag for the desktop to follow.
+    await menu.locator(".mb-line").first().hover();
+    await menu.mouse.down(); await menu.mouse.move(150, 60); await menu.mouse.up();
+    assert.deepEqual(sent.filter((m) => m.type === "menubar.drag" || m.op === "startDrag").map((m) => m.type), ["menubar.drag", "window"]);
+    await close.click();
+    await until(() => !shown && !kept, "Close puts it back");
+    shown = true; await push();
+    await until(async () => (await close.count()) === 0, "it hangs on the icon again");
   });
 
   await check("size: the window asks to be as tall as each view", async () => {
