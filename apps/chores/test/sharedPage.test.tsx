@@ -5,21 +5,23 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { doneId, factsId, thanksId, turnId } from "../src/shared";
+import { awayId, doneId, factsId, thanksId, turnId } from "../src/shared";
 import worker from "../src/worker";
+import { fakeSchedule } from "./schedule";
 import { createTeam } from "./teamRoom";
 
 type Listener = (v: unknown) => void;
 const team = createTeam();
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), collab: undefined as unknown,
-  listeners: new Map<string, Set<Listener>>(), open: undefined as ((key: string) => void) | undefined, show: vi.fn(), setTitle: vi.fn(),
+  listeners: new Map<string, Set<Listener>>(), open: undefined as ((key: string) => void) | undefined, show: vi.fn(), did: vi.fn(), setTitle: vi.fn(),
+  settings: {} as Record<string, unknown>, view: { params: {} as Record<string, unknown> }, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(),
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
-    app: { id: "dev.mini.chores" }, context: { workspace: "acc/ws" }, view: { params: {} }, ui: { setTitle: shell.setTitle }, get collab() { return shell.collab; },
-    shared: { show: shell.show, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+    app: { id: "dev.mini.chores" }, context: { workspace: "acc/ws" }, view: shell.view, get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args), ui: { setTitle: shell.setTitle }, get collab() { return shell.collab; },
+    shared: { show: shell.show, did: shell.did, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
     typed: () => ({ call }), call, activeInterval: () => () => {},
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
   } };
@@ -27,7 +29,7 @@ vi.mock("@mini/sdk", () => {
 import { App } from "../src/App";
 
 const TODAY = "2026-12-24";
-let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement;
+let host: ReturnType<typeof createTestHost>, plan: ReturnType<typeof fakeSchedule>, restore: () => void, root: HTMLElement;
 const settle = async (ms = 0) => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
 const nameOf = (e: Element) => e.getAttribute("aria-label") ?? (e as HTMLElement).textContent?.trim() ?? "";
 const buttons = () => [...document.querySelectorAll<HTMLElement>("button,[role=menuitem]")];
@@ -38,11 +40,17 @@ async function press(name: string) {
   await act(async () => { hit.focus(); hit.click(); });
   await settle();
 }
+async function tick(label: string) {
+  const box = [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')].find((i) => i.closest("label")?.textContent?.startsWith(label) || [...(i.labels ?? [])].some((l) => l.textContent?.startsWith(label)));
+  if (!box) throw new Error(`No box “${label}”`);
+  await act(async () => { box.click(); });
+}
 async function type(label: string, value: string) {
   const el = [...document.querySelectorAll<HTMLInputElement>("input,textarea")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent === label) || i.getAttribute("aria-label") === label);
   if (!el) throw new Error(`No field “${label}”`);
   await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
 }
+const send = async (name: string, v: unknown) => { await act(async () => { for (const fn of shell.listeners.get(name) ?? []) fn(v); }); await settle(); };
 const text = () => root.textContent ?? "";
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')?.textContent ?? "";
 const row = (id: string) => root.querySelector(`li[data-id="${id}"]`)?.textContent ?? "";
@@ -50,14 +58,16 @@ const run = (action: string, input: unknown) => host.run(worker, action, input);
 const ids = () => team.all("chores").map((e) => e.id).sort();
 const put = (by: string, id: string, value: unknown) => act(async () => { team.put("chores", by, id, value); });
 const bins = (more = {}) => ({ v: 1, name: "Take out the bins", every: 1, unit: "week", log: ["2026-12-10"], ...more });
-async function mount(side: "Yours" | "Shared" = "Shared") { await act(async () => { render(<App />, root); }); await settle(); if (side === "Shared") await press("Shared"); }
+async function mount(side: "Yours" | "Shared" = "Shared") { await act(async () => { render(<App />, root); }); await settle(); if (side === "Shared") await press("Flat 4"); }
 
 beforeEach(() => {
-  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
+  plan = fakeSchedule();
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10), caps: plan.caps });
+  shell.settings = {}; shell.view.params = {}; shell.cap = (c, op, args) => host.ctx.cap(c, op, args);
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
   team.reset(); team.say(team.scope()); shell.collab = team.collab;
-  shell.listeners.clear(); shell.show.mockClear();
+  shell.listeners.clear(); shell.show.mockClear(); shell.did.mockClear();
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   root = document.createElement("div"); document.body.append(root);
 });
@@ -68,7 +78,7 @@ describe("whose chores", () => {
     team.say({ ...team.scope(), kind: "personal" });
     await run("chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months" });
     await mount("Yours");
-    expect(has("Shared")).toBe(false);
+    expect(has("Flat 4")).toBe(false);
     await press("More for Descale the kettle");
     expect(buttons().map(nameOf).filter((n) => /share/i.test(n))).toEqual([]);
     expect(team.state.opened).toEqual([]);
@@ -86,6 +96,29 @@ describe("whose chores", () => {
     await press("Undo");
     expect(ids()).toEqual([]);
   });
+  it("starts the shared list from ideas in one go, and takes them all back", async () => {
+    await put("asha", factsId("bins1"), { ...bins(), name: "Wash the car" });
+    await mount();
+    await press("More"); await press("Ideas");
+    expect(dialog()).toContain("Pick what you do together. Everyone in");
+    expect(dialog()).toContain("On the shared list");
+    await tick("Wipe the whiteboards"); await tick("Order coffee and tea");
+    await press("Add 2 chores");
+    expect(text()).toContain("Wipe the whiteboards"); expect(text()).toContain("Added 2 chores");
+    expect(shell.did.mock.calls.map(([w]) => w)).toEqual(["added 2 chores"]);
+    expect(await run("chores.list.v1", {})).toMatchObject({ chores: [] });
+    await press("Undo");
+    expect(text()).not.toContain("Wipe the whiteboards"); expect(row("bins1")).toContain("Wash the car");
+  });
+  it("adds none of the ideas when there is no room for all of them, and says so", async () => {
+    for (let i = 0; i < 59; i++) await put("asha", factsId(`more${i}`), { ...bins(), name: `Chore ${i}` });
+    await mount();
+    await press("More"); await press("Ideas");
+    await tick("Wipe the whiteboards"); await tick("Order coffee and tea");
+    await press("Add 2 chores");
+    expect(dialog()).toContain("At most 60 chores can be shared in one place.");
+    expect(team.all("chores").filter((e) => e.id.startsWith("c:"))).toHaveLength(59);
+  });
   it("refuses a second shared chore of the same name, in the dialog", async () => {
     await put("asha", factsId("bins1"), bins());
     await mount();
@@ -94,6 +127,61 @@ describe("whose chores", () => {
     await act(async () => { document.querySelector<HTMLElement>('[role="dialog"] .btn.primary')?.click(); });
     await settle();
     expect(dialog()).toContain("There already is a shared chore called “take out the BINS”.");
+  });
+});
+
+describe("while the shared list is in front", () => {
+  it("keeps the reminder as it is set in Settings", async () => {
+    shell.settings = { remind: true, remindAt: "09:00" };
+    await mount();
+    await send("settings", { remind: true, remindAt: "07:15" });
+    expect(plan.entries.get("morning")?.spec.at).toBe("07:15");
+    await send("settings", { remind: false, remindAt: "07:15" });
+    expect(plan.entries.size).toBe(0);
+  });
+  it("opens a chore of one's own that the widget or the launcher asks for, once", async () => {
+    const { chore } = await run("chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months" }) as { chore: { id: string } };
+    await mount();
+    shell.view.params = { chore: chore.id };
+    await send("params", { chore: chore.id });
+    expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Descale the kettle");
+    await press("Close");
+    await press("Flat 4"); await press("Yours");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+  it("sets the reminder from either list, and says that it tells me when it is my turn", async () => {
+    await run("chores.add.v1", { name: "Descale the kettle", rhythm: "every 3 months" });
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    await press("More"); await press("Remind me in the morning");
+    expect(dialog()).toContain("when it is your turn on a shared one");
+    await press("Cancel");
+    await press("Yours"); await press("More"); await press("Remind me in the morning");
+    expect(dialog()).toContain("when it is your turn on a shared one");
+  });
+  it("comes to the front when the reminder's notice is opened", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount("Yours");
+    expect(text()).not.toContain("Take out the bins");
+    await send("params", { side: "shared" });
+    expect(text()).toContain("Take out the bins");
+  });
+  it("opens the shared chore that the widget or the launcher names, in a new window too", async () => {
+    await put("asha", factsId("bins1"), bins());
+    shell.view.params = { shared: "bins1" };
+    await mount("Yours");
+    expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Take out the bins");
+    await press("Close"); await press("Yours");
+    await send("params", { shared: "bins1" });
+    expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe("Take out the bins");
+    await press("Close");
+    await send("params", { shared: "gone1" });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.textContent).toContain("That chore is not on the shared list any more.");
+  });
+  it("keeps who I am here, for the reminder that runs without the page", async () => {
+    await mount();
+    expect([...host.kv].filter(([k]) => k.startsWith("me:")).map(([, v]) => v)).toEqual([expect.objectContaining({ id: "me1", on: TODAY })]);
   });
 });
 
@@ -126,7 +214,7 @@ describe("sharing one's own", () => {
     await press("Share with Flat 4");
     expect(dialog()).toContain("You are offline. Share it when you are back online.");
     await act(async () => { team.setStatus("live"); });
-    team.state.refuse = Object.assign(new Error("no"), { code: "collab_forbidden" });
+    team.state.refuse = Object.assign(new Error("no"), { code: "x", collabCode: "collab_forbidden" });
     await press("Share chore");
     expect(dialog()).toContain("You can look at these chores but not change them.");
     expect((await run("chores.list.v1", {}) as { chores: unknown[] }).chores).toHaveLength(1);
@@ -145,6 +233,23 @@ describe("a shared chore", () => {
     await press("Undo");
     expect(row("bins1")).toContain("last done 16 Dec by Asha");
   });
+  it("is put off until a day for everyone, and a Done of one's own is taken back from the menu", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    await press("More for Take out the bins"); await press("Put off until a day…");
+    await type("Due again on", "2027-01-09");
+    await press("Put off");
+    expect(row("bins1")).toContain("Put off to 9 Jan");
+    await press("Undo");
+    await put("asha", doneId("bins1", TODAY, "asha"), { name: "Asha" });
+    await press("More for Take out the bins");
+    expect(has("Not done today")).toBe(false); // that one is Asha's
+    await put("me1", doneId("bins1", TODAY, "me1"), { name: "Ben" });
+    await press("Not done today");
+    expect(row("bins1")).toContain("last done today by Asha");
+    await press("Undo");
+    expect(ids()).toContain(doneId("bins1", TODAY, "me1"));
+  });
   it("hears a teammate's Done while it is open", async () => {
     await put("asha", factsId("bins1"), bins());
     await mount();
@@ -160,7 +265,7 @@ describe("a shared chore", () => {
     await press("Take out the bins");
     await press("Take turns");
     expect(dialog()).toContain("Your turn");
-    expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Shared1 waiting for you");
+    expect(root.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Flat 41 waiting for you");
     await press("Pass it on");
     await press("Asha");
     expect(dialog()).toContain("Asha's turn, passed on by you");
@@ -169,6 +274,55 @@ describe("a shared chore", () => {
     expect(dialog()).toContain("Your turn");
     await press("Leave the turns");
     expect(ids()).not.toContain(turnId("bins1", "me1"));
+  });
+  it("gives the turns of someone who is away to the others, and takes them back", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
+    await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
+    await mount();
+    const region = root.querySelector('.ch-main [role="status"]');
+    expect(row("bins1")).toContain("Your turn");
+    await press("More"); await press("Say when you are away");
+    expect(dialog()).toContain("Everyone in Flat 4 can see the day you return.");
+    await type("Back on", "2026-12-24"); await press("Save");
+    expect(dialog()).toContain("The day you are back comes after the day you leave.");
+    await type("Back on", "2027-01-02"); await press("Save");
+    expect(text()).toContain("You are away until 2 Jan. Your turns go to the others.");
+    expect(root.querySelector('.ch-away > [role="status"]')).toBe(region); // it was there before the words, so they are spoken
+    expect(row("bins1")).toContain("Asha's turn");
+    await press("Take out the bins");
+    expect(dialog()).toContain("Youaway, back on 2 Jan");
+    await press("I’m back");
+    expect(row("bins1")).toContain("Your turn"); expect(text()).not.toContain("You are away");
+    expect(ids()).not.toContain(awayId("me1"));
+    await press("Undo");
+    expect(row("bins1")).toContain("Asha's turn");
+  });
+  it("offers days away only to someone who takes turns, and says so before they start", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    await press("More");
+    expect(has("Remind me in the morning")).toBe(true); expect(has("Say when you are away")).toBe(false);
+    await press("Remind me in the morning"); await press("Cancel");
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
+    await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
+    await settle();
+    await press("More"); await press("Say when you are away");
+    await type("Away from", "2026-12-27"); await type("Back on", "2027-01-02"); await press("Save");
+    expect(text()).toContain("You are away from 27 Dec until 2 Jan.");
+    expect(row("bins1")).toContain("Your turn");
+    await press("Change"); await press("I’ll be here");
+    expect(text()).not.toContain("You are away"); expect(ids()).not.toContain(awayId("me1"));
+  });
+  it("does not offer to pass a turn to someone who is away", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 2 });
+    await put("asha", awayId("asha"), { name: "Asha", times: [{ from: TODAY, until: "2026-12-30" }] });
+    await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 1 });
+    await mount();
+    await press("Take out the bins");
+    expect(dialog()).toContain("Ashaaway, back on 30 Dec");
+    expect(has("Pass it on")).toBe(false);
   });
   it("says thanks once, and shows it to whoever did it", async () => {
     await put("asha", factsId("bins1"), bins());
@@ -197,6 +351,28 @@ describe("a shared chore", () => {
     await press("Undo");
     expect(team.all("chores").find((e) => e.id === doneId("bins1", "2026-12-20", "me1"))?.value).toEqual({ name: "Ben", note: "New bags" });
   });
+  it("keeps what a teammate changed while the form was open, and Undo takes back only one's own change", async () => {
+    await put("asha", factsId("bins1"), bins({ place: "Hall" }));
+    await mount();
+    await press("More for Take out the bins");
+    await press("Edit");
+    await put("asha", factsId("bins1"), bins({ place: "Hall", every: 2, notes: "Green on odd weeks" }));
+    await type("What needs doing", "Bins and boxes");
+    await press("Save changes");
+    const facts = () => team.all("chores")[0]?.value;
+    expect(facts()).toMatchObject({ name: "Bins and boxes", every: 2, notes: "Green on odd weeks", place: "Hall" });
+    await put("asha", factsId("bins1"), { ...facts(), place: "Yard" });
+    await press("Undo");
+    expect(facts()).toMatchObject({ name: "Take out the bins", every: 2, notes: "Green on odd weeks", place: "Yard" });
+  });
+  it("says that someone else was first, in words for a person", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    team.state.refuse = Object.assign(new Error("conflict on c:bins1"), { code: "conflict", collabCode: "collab_conflict" });
+    await press("More for Take out the bins");
+    await press("Take off the shared list");
+    expect(document.body.textContent).toContain("Someone else just changed this");
+  });
   it("comes off the list for everyone, and back", async () => {
     await put("asha", factsId("bins1"), bins());
     await mount();
@@ -223,6 +399,45 @@ describe("a shared chore", () => {
     await settle();
     expect(text()).toContain("That chore is not on the shared list any more.");
   });
+  it("names the list when no chore is open, and opens it again from a teammate's link", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    expect(shell.show).toHaveBeenLastCalledWith({ key: "chores", title: "Shared chores" });
+    await press("Yours");
+    expect(shell.show).toHaveBeenLastCalledWith(null);
+    await act(async () => { shell.open?.("chores"); });
+    await settle();
+    expect(row("bins1")).toContain("Take out the bins");
+    expect(text()).not.toContain("any more");
+    expect(shell.show).toHaveBeenLastCalledWith({ key: "chores", title: "Shared chores" });
+  });
+  it("tells teammates what was done by hand and never to which chore, and leaves out Undo and what others did", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    const said = () => shell.did.mock.calls.map(([words]) => words);
+    await press("Mark Take out the bins done");
+    expect(said()).toEqual(["did a chore"]);
+    await press("Undo");
+    await put("ben", doneId("bins1", "2026-12-24", "ben"), { name: "Ben" });
+    expect(said()).toEqual(["did a chore"]);
+    await press("Take out the bins");
+    await press("Take turns");
+    expect(said()).toEqual(["did a chore", "takes turns now"]);
+    await press("More for Take out the bins");
+    await press("Take off the shared list");
+    // Said of the list: nothing is left of the chore for anybody to open.
+    expect(shell.show).toHaveBeenLastCalledWith({ key: "chores", title: "Shared chores" });
+    expect(said()).toEqual(["did a chore", "takes turns now", "took a chore off the list"]);
+    expect(said().join(" ")).not.toMatch(/bins/i);
+  });
+  it("tells nobody of a change the team refused", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    team.state.refuse = Object.assign(new Error("conflict on c:bins1"), { code: "conflict", collabCode: "collab_conflict" });
+    await press("Mark Take out the bins done");
+    expect(document.body.textContent).toContain("Someone else just changed this");
+    expect(shell.did).not.toHaveBeenCalled();
+  });
 });
 
 describe("when it cannot be changed or reached", () => {
@@ -243,9 +458,18 @@ describe("when it cannot be changed or reached", () => {
   it("puts the row back when Done is refused, and says why", async () => {
     await put("asha", factsId("bins1"), bins());
     await mount();
-    team.state.refuse = Object.assign(new Error("raw"), { code: "collab_offline" });
+    team.state.refuse = Object.assign(new Error("raw"), { code: "x", collabCode: "collab_offline" });
     await press("Mark Take out the bins done");
     expect(text()).toContain("Mini cannot reach your team just now. Try again when you are back online.");
     expect(has("Mark Take out the bins done")).toBe(true);
+  });
+  it("says that it went offline in a region that was already there", async () => {
+    await put("asha", factsId("bins1"), bins());
+    await mount();
+    const region = root.querySelector('.ch-main [role="status"]');
+    expect(region?.textContent).toBe("");
+    await act(async () => { team.setStatus("offline"); }); await settle();
+    expect(root.querySelector('.ch-notice > [role="status"]')).toBe(region);
+    expect(region?.textContent).toMatch(/^You are offline/);
   });
 });

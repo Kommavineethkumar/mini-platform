@@ -1,8 +1,10 @@
-# Use what's on a page
+# Add from a page
 
-A page says when the workshop is, what goes into the tart, or how to reach the baker. **Use what's on this page…** lists those things in plain words, each with one button that hands it, already filled in, to the app that keeps such things. That app shows its own form, and saves only when the person does.
+A page says when the workshop is, what goes into the tart, or how to reach the baker. **Add from this page…** lists those things in plain words, each with one button that hands it, already filled in, to the app that keeps such things. That app shows its own form, and saves only when the person does.
 
-Labs switch: **Use what's on a page** (Browser setting `labsPageOffers`, off by default). It works on the device, with no model.
+Labs switch: **Add from a page: events, people, recipes** (Browser setting `labsPageOffers`, off by default). It works on the device, with no model.
+
+**Not the same as "Save what's on this page"** (`labsCollect`, `collect/`). That one keeps the page's *files*: its documents, pictures and recordings, many at once, in a folder in Files. This one takes the *things a page tells about*, one at a time, into the app where such a thing belongs. With both on, the two rows stand side by side in the "…" menu.
 
 ## Ways in
 
@@ -16,12 +18,15 @@ The Browser's "…" menu, a page's right-click menu (under More…) and the comm
 | A recipe | Save as a dish | `share.text`, with the headings Cookbook reads |
 | A person or business | Add to People | `share.text`, one fact on a line, as People reads a signature |
 | A business with an address, a place, an address | Add to a trip | `share.text`, with "Venue:", "Address:" and "Phone:" as Trips reads them |
-| A table | Save to Notes | Notes' own "Save to Notes" sheet |
+| A table | Open in Tables | `open.table`, as "Get a table from this page" sends it (`openInTables.ts`) |
+| A table, as a second button | Save to Notes | Notes' own "Save to Notes" sheet |
+| An event, as a second button | Add to a task… | `task.link`: the event's name and the page's address; Board asks which task |
 
 Every row can also be copied. The page's main picture is left out: there is no safe way yet to hand a picture to an app the person picks.
 
-- *The person picks who gets it.* Everything goes through the intents of CONTRACT § 3.8 and Mini's chooser. Many apps take text, so for text the chooser is always shown: an app chosen once with "Always use this for text" must not get a recipe without a word.
-- *A row has its button only when an app here takes it.* Mini tells an app which others are installed and their versions, not which intents they handle, so `KEEPERS` in `pageOffers.ts` names the keeper of each kind and the first version that takes it. **Schedule takes no `create.event` yet**: it is written there as 0.19.0. If the version that takes it is another one, change that line. Until then an event has Copy, and so has any row once Mini answers that nothing takes it.
+- *The person picks who gets it.* Everything goes through the intents of CONTRACT § 3.8. Many apps take text, so for text Mini's chooser is always shown: an app chosen once with "Always use this for text" must not get a recipe without a word. Events, tables and links for a task open at once while one app takes them. An app cannot name the app it wants, so a recipe, a person and a place cost one more press.
+- *A row has its button only when an app here takes it.* Mini tells an app which others are installed and their versions, not which intents they handle (`GET /intents` is the shell's), so `KEEPERS` in `pageOffers.ts` names the keeper of each kind and the first version that takes it. Where Mini answers that nothing takes it, the row has Copy from then on.
+- *What was pressed shows on its row*: "Opened in Schedule", with a check, and the button rests. It names the app that got it, which may be another than the button had in mind, and says no more: whether the person saved there is not known here. Nothing of it is kept once the panel closes.
 - *The way back.* `back` holds the page's address and, when the page shows the thing's name, that name, so the receiver can open the page at it.
 
 ## Where it comes from

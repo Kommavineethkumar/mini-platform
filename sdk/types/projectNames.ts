@@ -41,3 +41,31 @@ export function parseNamesAnswer(v: unknown): NamesAnswer | null {
   if (!project || !Array.isArray(o.things)) return null;
   return { project, things: o.things.slice(0, NAMES_MAX.things).flatMap((x) => { const t = rec(x), name = plainName(t?.name); return t && name ? [{ name, app: plainName(t.app, 60), kind: plainName(t.kind, 20) }] : []; }), ...more };
 }
+
+// ---- one project asking another. The person says yes once for the two of them; then a chat in either may ask the other.
+
+/** The Agent's view asks, for the chat `chat`: `{id, chat, project, workspace?, allow?}`. `allow` only after the person pressed Allow. */
+export const PAIR_ASKED = "project.ask";
+/** The shell's answer: `{re, answer}`. */
+export const PAIR_TOLD = "labs.projects.ask";
+/** What the asked project answers from: the person's own words about it and the names in it. No address, id, path, variable or command. */
+export interface ProjectBriefing { about?: string; guide?: string; things: NamedThing[]; more?: number }
+export type PairAnswer =
+  | { from: string; to: string; allowed: false }
+  | { from: string; to: string; allowed: true; brief: ProjectBriefing }
+  /** loose: the chat is in no project. same: it is in the one it asks. */
+  | { problem: NamesProblem | "loose" | "same" };
+
+const words = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
+export function parsePairAnswer(v: unknown): PairAnswer | null {
+  const o = rec(v);
+  if (!o) return null;
+  if (o.problem === "loose" || o.problem === "same" || o.problem === "hidden" || o.problem === "none" || o.problem === "elsewhere") return { problem: o.problem };
+  const from = plainName(o.from), to = plainName(o.to);
+  if (!from || !to || typeof o.allowed !== "boolean") return null;
+  if (!o.allowed) return { from, to, allowed: false };
+  const b = rec(o.brief), inside = b && parseNamesAnswer({ project: to, things: b.things, more: b.more });
+  if (!b || !inside || !("things" in inside)) return null;
+  const about = words(b.about, 1000), guide = words(b.guide, 2000);
+  return { from, to, allowed: true, brief: { ...(about ? { about } : {}), ...(guide ? { guide } : {}), things: inside.things, ...(inside.more ? { more: inside.more } : {}) } };
+}

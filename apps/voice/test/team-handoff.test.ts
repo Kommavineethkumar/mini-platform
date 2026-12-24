@@ -2,7 +2,7 @@
 // it comes back, and two people in one room.
 import { describe, expect, it } from "vitest";
 import { buildDraft, buildPreview, editLine, handoffNotes, renameTerm, setExcerptRemoved, setKeepTranscript, setProject, setTaskFor, taskFor, type Draft } from "../src/core/debrief";
-import { ENTRY_MOST, KEEP_MOST, LINE_MOST, TRANSCRIPT_MOST, answerKey, byteLength, entryProblem, handoffKey, markKey, parseKey, plain, readContent, readHandoffs, takeKey, toTrim, type HandoffContent, type RoomEntry } from "../src/core/teamHandoff";
+import { ENTRY_MOST, KEEP_MOST, LINE_MOST, TRANSCRIPT_MOST, answerKey, byteLength, entryProblem, handoffKey, markKey, namesMe, parseKey, plain, readContent, readHandoffs, stillOpen, takeKey, toTrim, type HandoffContent, type RoomEntry } from "../src/core/teamHandoff";
 import { DebriefSession, teamProject, type DebriefPlatform } from "../src/session/debrief";
 import { HANDOFFS_ROOM, openHandoffTeam, type HandoffTeam } from "../src/session/handoffTeam";
 import { PERSONAL, portal, scopeOf } from "./teamRoom";
@@ -108,6 +108,31 @@ describe("what comes back from the room", () => {
     expect(list(e(c, "usr_me", { v: 1, by: "Someone" }))[0].tasks[0].taken).toMatchObject({ by: "You", mine: true });
   });
 
+  it("a task is done when the one who has it says so in their own entry, and anything else in it is not", () => {
+    const task = (value: unknown, by = "usr_kim") => readHandoffs([e(H, "usr_sam", ok), e(takeKey(H, "t1"), by, value, 7)], "usr_me", 9)[0];
+    expect(task({ v: 1, by: "Kim", done: true })).toMatchObject({ left: 0, finished: false, tasks: [{ taken: { by: "Kim", mine: false, doneAt: 7000 } }] });
+    for (const done of [undefined, false, "yes", 1, { at: 5 }]) expect(task({ v: 1, by: "Kim", done }).tasks[0].taken).toEqual({ by: "Kim", mine: false, waiting: false });
+    // What a later Voice may add is ignored here, as an entry of a kind this one does not know.
+    expect(entryProblem(`d~${H.slice(2)}~t1`, { v: 1, by: "Kim" })).not.toBeNull();
+    expect(readHandoffs([e(H, "usr_sam", ok), e(`d~${H.slice(2)}~t1`, "usr_kim", { v: 1 })], "usr_me", 9)).toMatchObject([{ left: 1, tasks: [{ taken: null }] }]);
+  });
+
+  it("is finished when its questions are settled and its tasks done, and never when it asked for nothing", () => {
+    const done = e(takeKey(H, "t1"), "usr_kim", { v: 1, by: "Kim", done: true }), settled = e(markKey(H, "q1"), "usr_sam", { v: 1, settled: true });
+    const finished = (...more: RoomEntry[]) => readHandoffs([e(H, "usr_sam", ok), ...more], "usr_me", 9)[0].finished;
+    expect([finished(), finished(done), finished(settled), finished(done, settled)]).toEqual([false, false, false, true]);
+    expect(readHandoffs([e(H, "usr_sam", { v: 1, title: "News" })], "usr_me", 9)[0].finished).toBe(false);
+  });
+
+  it("what is still open is mine first, then tasks to take, then questions, and leaves out what is somebody else's", () => {
+    const tasks = [["t1", "Free"], ["t2", "Mine"], ["t3", "For me", "priya"], ["t4", "For Lee", "Lee"], ["t5", "Kim has it"], ["t6", "Done"]].map(([id, text, who]) => ({ id, text, ...(who ? { for: who } : {}) }));
+    const list = readHandoffs([e(H, "usr_sam", { ...ok, tasks }), e(takeKey(H, "t2"), "usr_me", { v: 1 }), e(takeKey(H, "t5"), "usr_kim", { v: 1 }), e(takeKey(H, "t6"), "usr_me", { v: 1, done: true })], "usr_me", 9);
+    const { points, others } = stillOpen(list, "Priya Rao");
+    expect(points.map((p) => [p.why, p.text, p.point])).toEqual([["mine", "Mine", "task~t2"], ["forMe", "For me", "task~t3"], ["free", "Free", "task~t1"], ["question", "Who?", "question~q1"]]);
+    expect(others).toBe(2);
+    expect([namesMe("PRIYA RAO", "Priya Rao"), namesMe("Pri", "Priya Rao"), namesMe("Rao", "Priya Rao"), namesMe("", "Priya Rao"), namesMe("Zoe\u0308", "Zo\u00EB")]).toEqual([true, false, false, false, true]);
+  });
+
   it("opened again stays open until someone answers after that", () => {
     const a = (seq: number) => e(answerKey(H, "q1", "usr_kim"), "usr_kim", { v: 1, by: "Kim", text: "me" }, seq), again = e(markKey(H, "q1"), "usr_sam", { v: 1, settled: false }, 5);
     const open = (...more: RoomEntry[]) => readHandoffs([e(H, "usr_sam", ok), ...more], "usr_me", 9)[0].open;
@@ -175,6 +200,36 @@ describe("two people in one workspace", () => {
     await kim.letGo(h, "t1");
     await sam.take(h, "t1");
     expect(only(kim).tasks[0].taken?.by).toBe("Sam");
+  });
+
+  it("only the one who has a task says that it is done, takes it back, and letting go forgets it", async () => {
+    const { sam, kim } = await both(), h = await sam.share("d1", CONTENT);
+    await sam.finish(h, "t1", true); // nobody has it
+    expect(only(kim).tasks[0].taken).toBeNull();
+    await kim.take(h, "t1"); await sam.finish(h, "t1", true); // not his to say
+    expect(only(kim).left).toBe(1);
+    await kim.finish(h, "t1", true);
+    expect(only(sam).tasks[0].taken).toMatchObject({ by: "Kim", doneAt: expect.any(Number) });
+    await sam.take(h, "t1"); // nor to take
+    expect(only(kim).tasks[0].taken).toMatchObject({ mine: true, doneAt: expect.any(Number) });
+    await kim.finish(h, "t1", false);
+    expect(only(sam).tasks[0].taken).toEqual({ by: "Kim", mine: false, waiting: false });
+    await kim.finish(h, "t1", true); await kim.letGo(h, "t1"); await kim.take(h, "t1");
+    expect(only(sam).left).toBe(1);
+  });
+
+  it("a task finished without a connection waits, and never goes over a teammate who took it meanwhile", async () => {
+    const { net, sam, kim } = await both(), h = await sam.share("d1", CONTENT);
+    net.connect(false);
+    await kim.take(h, "t1"); await kim.finish(h, "t1", true);
+    expect(only(kim).tasks[0].taken).toMatchObject({ mine: true, waiting: true, doneAt: expect.any(Number) });
+    net.write("usr_lee", takeKey(h, "t1"), { v: 1, by: "Lee" });
+    net.connect(true); await new Promise((r) => setTimeout(r, 5));
+    for (const t of [sam, kim]) expect(only(t).tasks[0].taken).toEqual({ by: "Lee", mine: false, waiting: false });
+    const again = await sam.share("d2", CONTENT);
+    net.connect(false); await kim.take(again, "t1"); await kim.finish(again, "t1", true);
+    net.connect(true); await new Promise((r) => setTimeout(r, 5));
+    expect(must(sam.list().find((x) => x.key === again)).tasks[0].taken).toMatchObject({ by: "Kim", doneAt: expect.any(Number) });
   });
 
   it("stop sharing takes it away for everyone, with what hangs under it, and only for its author", async () => {

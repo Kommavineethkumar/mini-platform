@@ -34,7 +34,7 @@ const WHOLE_MEASURE = new RegExp(`^(?:about |approx\\.? |~ ?)?(${NUMBER})(?:\\s*
 const SIZES = /^(?:small|medium|large|big|heaped|heaping|rounded|level|generous|scant|good)\s+/i;
 const TO_NOTE = /[\s,]+((?:or |plus )?(?:to taste|to serve|to garnish|to finish|to decorate|as needed|as required|if needed|if you like|optional|for (?:the )?(?:[\p{L}-]+ )?[\p{L}]+ing(?: [\p{L} ]+)?|for (?:the )?garnish|(?:plus|and) (?:more|extra)\b.*))$/iu;
 /** What comes before the first comma, when it is not yet the thing: "boneless, skinless chicken thighs". */
-const ONLY_HOW = /^(?:boneless|skinless|fresh|dried|ripe|large|small|medium|firm|good-quality|unsalted|salted|lean|raw|frozen|sweet|hot|cold|warm)$/i;
+export const ONLY_HOW = /^(?:boneless|skinless|fresh|dried|ripe|large|small|medium|firm|good-quality|unsalted|salted|lean|raw|frozen|sweet|hot|cold|warm)$/i;
 /** A second amount inside the thing: "1 egg + 1 yolk". */
 const MORE_AMOUNT = new RegExp(`(?:\\+|\\b(?:plus|and|with)\\b)\\s*(?:${NUMBER})(?=\\s|$)`, "i");
 
@@ -93,6 +93,8 @@ function countAt(line: string): Count | null {
       if (!size || !unit?.rest) return null;
       return sized(amount.min, { min: size }, unit.unit, unit.rest) ?? { amount, size: amountText({ min: size }, unit.unit), rest: unit.rest };
     }
+    // "6 x eggs" are six eggs.
+    s = s.replace(/^\s*[x×]\s+(?=\p{L})/iu, " ");
     // A number glued to a word is a name (7-Up, 3-bean mix), unless the word is a unit (200g, 2-inch).
     if (/^[-\p{L}]/u.test(s) && !unitAt(s.replace(/^-/, ""))) return null;
     s = s.replace(/^-/, "").trim();

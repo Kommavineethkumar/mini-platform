@@ -1,9 +1,10 @@
-// What a project can run, read from the few files that say so: the scripts in package.json, a Makefile's targets, Cargo.toml,
-// pyproject.toml, go.mod and so on, plus the plain command for one file. Pure: it is handed two small readers and starts
-// nothing. Terminal's folder; the Editor's "Run and fix" imports it too (`apps/editor/src/run`), so it has no SDK and no DOM.
+// What Run and fix can start in a project. What the project's own files name (package.json, a Makefile, pyproject.toml and so on) is
+// read by the kit's reader (@mini/kit/src/projectScripts), the same one "Run a script" and the Editor's Run marks use; this adds the
+// plain commands every project of a kind has (cargo check, go vet, pytest) and the one for the file in front. Pure: it is handed
+// two small readers and starts nothing. Terminal's folder; the Editor imports it too (`apps/editor/src/run`), so no SDK and no DOM.
 //
-// Every command is a whole line for a shell, exactly as it would be typed, so what is shown is what runs. Names that come out of
-// a project's files are quoted for the shell, and one that could not be typed on one line is left out.
+// Every command is a whole line for a shell, exactly as it would be typed, so what is shown is what runs.
+import { type NodeManager, nodeManagerOf, PROJECT_FILES, type ProjectScript, type Quote, quoteWord, scriptsIn } from "@mini/kit/src/projectScripts";
 
 export type CommandKind = "script" | "make" | "cargo" | "python" | "go" | "php" | "gradle" | "maven" | "file";
 
@@ -17,7 +18,7 @@ export interface ProjectCommand {
   /** The folder it runs in, inside the project; "" is the top. */
   folder: string;
   kind: CommandKind;
-  /** What a package.json script itself runs. */
+  /** What the project says about it, else what it stands for (what a package.json script runs). */
   does?: string;
 }
 
@@ -47,85 +48,58 @@ const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")
 const base = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const under = (path: string, folder: string) => (folder && path.startsWith(`${folder}/`) ? path.slice(folder.length + 1) : path);
 
-/** One word for the shell; null when it holds something no single line can. */
-export function shellQuote(word: string, windows = false): string | null {
-  if (!word || [...word].some((c) => (c.codePointAt(0) ?? 0) < 0x20 || c === "\x7f")) return null;
-  // A leading dash would be read as an option, whatever its quotes.
-  if (word.startsWith("-") || (windows && /["%$`]/.test(word))) return null;
-  if (/^[\w@%+=:,./-]+$/.test(word)) return word;
-  if (windows) return `"${word}"`;
-  return `'${word.replace(/'/g, "'\\''")}'`;
-}
+/** cmd and PowerShell read these inside double quotes too. */
+const windowsWord: Quote = (word) => (quoteWord(word) === null || /["%$`]/.test(word) ? null : /^[\w@+=:,./-]+$/.test(word) ? word : `"${word}"`);
+/** One word for the shell; null when it holds something no single line can, or would be read as an option. */
+export const shellQuote = (word: string, windows = false): string | null => (word.startsWith("-") ? null : (windows ? windowsWord : quoteWord)(word));
 
-// ------------------------------------------------------------------ package.json
+// ------------------------------------------------------------------ what the project's own files name
 
-type Manager = "npm" | "pnpm" | "yarn" | "bun";
-const LOCKS: readonly [string, Manager][] = [["pnpm-lock.yaml", "pnpm"], ["yarn.lock", "yarn"], ["bun.lock", "bun"], ["bun.lockb", "bun"], ["package-lock.json", "npm"], ["npm-shrinkwrap.json", "npm"]];
 /** The scripts most people look for come first; the rest keep the file's own order. */
 const FIRST = ["test", "check", "typecheck", "lint", "build", "start", "dev"];
+const rank = (s: ProjectScript) => { const i = FIRST.indexOf(s.name); return i < 0 ? FIRST.length : i; };
 
-interface PackageJson { scripts: [string, string][]; manager: Manager | null; deps: ReadonlySet<string> }
-
+/** What a package.json says besides its scripts: the packages it needs, and which parts it has. */
+export interface PackageJson { deps: ReadonlySet<string>; keys: ReadonlySet<string> }
 export function readPackageJson(text: string): PackageJson | null {
   let raw: unknown;
-  try { raw = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text); } catch { return null; }
+  try { raw = JSON.parse(text.replace(/^\ufeff/, "")); } catch { return null; }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const o = raw as Record<string, unknown>;
-  const entries = (v: unknown): [string, unknown][] => (v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v) : []);
-  const all = entries(o.scripts).filter((e): e is [string, string] => typeof e[1] === "string" && e[1].trim() !== "");
-  const names = new Set(all.map(([n]) => n));
-  // `pretest` runs with `test`; on its own it is not something to pick.
-  const scripts = all.filter(([n]) => { const m = /^(?:pre|post)(.+)$/.exec(n); return !(m && names.has(m[1] ?? "")); });
-  const rank = (n: string) => { const i = FIRST.indexOf(n); return i < 0 ? FIRST.length : i; };
-  scripts.sort((a, b) => rank(a[0]) - rank(b[0]));
-  const pm = typeof o.packageManager === "string" ? /^(npm|pnpm|yarn|bun)@/.exec(o.packageManager)?.[1] : undefined;
-  return { scripts, manager: (pm as Manager | undefined) ?? null, deps: new Set([...entries(o.dependencies), ...entries(o.devDependencies)].map(([n]) => n)) };
-}
-
-function scriptLine(manager: Manager, name: string, windows: boolean): string | null {
-  const word = shellQuote(name, windows);
-  if (word === null) return null;
-  // `bun test` is Bun's own test runner, not the script.
-  if (name === "test" && manager !== "bun") return `${manager} test`;
-  return `${manager} run ${word}`;
+  const o = raw as Record<string, unknown>, names = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.keys(v) : []);
+  return { deps: new Set([...names(o.dependencies), ...names(o.devDependencies), ...names(o.optionalDependencies)]), keys: new Set(Object.keys(o)) };
 }
 
 /** A program that came with the packages: `npx vitest`, `pnpm exec vitest`. */
-const EXEC: Record<Manager, string> = { npm: "npx", pnpm: "pnpm exec", yarn: "yarn", bun: "bunx" };
-
-// ------------------------------------------------------------------ Makefile
-
-const MAKEFILES = ["GNUmakefile", "makefile", "Makefile"];
-
-/** The targets a person would type: not patterns, not files, not the special ones. */
-export function makeTargets(text: string): string[] {
-  const out: string[] = [], phony = new Set<string>();
-  const lines = text.replace(/\\\r?\n/g, " ").split(/\r?\n/);
-  for (const l of lines) { const m = /^\.PHONY\s*:\s*(.*)$/.exec(l); if (m) for (const n of (m[1] ?? "").replace(/#.*/, "").split(/\s+/)) if (n) phony.add(n); }
-  for (const l of lines) {
-    // `name: needs`, never an assignment (`name := x`, `name ::= x`) and never a recipe's line, which starts with a tab.
-    const m = /^([A-Za-z0-9_][^:=#$%\t]*?)\s*::?(?![:=])/.exec(l);
-    if (!m || /^(?:define|export|include|override|unexport|vpath|ifn?eq|ifn?def)\b/.test(l)) continue;
-    for (const n of (m[1] ?? "").split(/\s+/)) if (/^[\w.+-]+$/.test(n) && (phony.has(n) || !n.includes(".")) && !out.includes(n)) out.push(n);
-  }
-  return out;
-}
+export const NODE_EXEC: Record<NodeManager, string> = { npm: "npx", pnpm: "pnpm exec", yarn: "yarn", bun: "bunx" };
 
 // ------------------------------------------------------------------ the rest
 
 /** A table or a key of a TOML file, by its header; enough to know whether a tool is set up there. */
-const hasTable = (text: string, name: string) => new RegExp(`^\\s*\\[+\\s*${name.replace(/\./g, "\\s*\\.\\s*")}\\s*(?:\\]|\\.)`, "m").test(text);
+export const hasTable = (text: string, name: string) => new RegExp(`^\\s*\\[+\\s*${name.replace(/\./g, "\\s*\\.\\s*")}\\s*(?:\\]|\\.)`, "m").test(text);
 
 interface Folder { path: string; names: ReadonlySet<string> }
 
-function python(f: Folder, windows: boolean): string {
-  const venv = [".venv", "venv"].find((n) => f.names.has(n));
-  if (f.names.has("uv.lock")) return "uv run python";
-  if (f.names.has("poetry.lock")) return "poetry run python";
+/** The Python of the folder that holds these names. */
+export function pythonOf(names: ReadonlySet<string>, windows: boolean): string {
+  const venv = [".venv", "venv"].find((n) => names.has(n));
+  if (names.has("uv.lock")) return "uv run python";
+  if (names.has("poetry.lock")) return "poetry run python";
   if (venv) return windows ? `${venv}\\Scripts\\python.exe` : `${venv}/bin/python`;
   return windows ? "python" : "python3";
 }
-const PY_MARKS = ["pyproject.toml", "pytest.ini", "tox.ini", "setup.cfg", "setup.py", "requirements.txt", "conftest.py"];
+/** Any of these makes a folder a Python project. */
+export const PY_MARKS = ["pyproject.toml", "pytest.ini", "tox.ini", "setup.cfg", "setup.py", "requirements.txt", "conftest.py"];
+/** Whether such a folder's tests are pytest's; `custom`: it says itself which names are tests. */
+export async function pytestIn(names: ReadonlySet<string>, read: (name: string) => Promise<string | null>): Promise<{ pytest: boolean; custom: boolean }> {
+  const texts = await Promise.all(["pyproject.toml", "pytest.ini", "requirements.txt", "requirements-dev.txt", "setup.cfg", "tox.ini"].filter((n) => names.has(n)).map(read));
+  const all = texts.join("\n");
+  return { pytest: names.has("pytest.ini") || names.has("conftest.py") || /\bpytest\b/.test(all), custom: /^\s*python_(?:classes|functions)\s*=/m.test(all) };
+}
+/** A file's kind of command, by the tool that reads it. */
+const KIND: Record<string, CommandKind> = { "package.json": "script", "deno.json": "script", "deno.jsonc": "script", "Cargo.toml": "cargo", ".cargo/config.toml": "cargo", "pyproject.toml": "python", "tox.ini": "python", "noxfile.py": "python", "composer.json": "php", "go.mod": "go" };
+/** The order they are offered in, and the files of which only the first one counts. */
+const FILES: readonly (readonly string[])[] = [["package.json"], ["deno.json", "deno.jsonc"], ["Cargo.toml"], [".cargo/config.toml"], ["pyproject.toml"], ["tox.ini"], ["noxfile.py"], ["go.mod"], ["composer.json"], ["gradlew"], ["gradlew.bat"], ["pom.xml"],
+  PROJECT_FILES.filter((f) => /makefile$/i.test(f)), PROJECT_FILES.filter((f) => /justfile$/i.test(f)), ["Rakefile"]];
 
 /**
  * What this project can run: the files nearest to the one in front first, then the ones at the top, and a line to run the file in
@@ -155,54 +129,40 @@ export async function findProjectCommands(io: ProjectReader, opts: FindOptions =
   const top = folders[folders.length - 1];
   /** The nearest folder that has one of `marks`, and the top when it has one too. */
   const homes = (marks: readonly string[]) => { const near = nearest(marks); return [near, top].filter((f, i, a): f is Folder => !!f && marks.some((m) => f.names.has(m)) && a.indexOf(f) === i); };
-  const text = (f: Folder, name: string) => io.read(join(f.path, name)).catch(() => null);
-
-  // ---- the package this file is in, and what its lockfile says it is run with
-  const pkgHomes = homes(["package.json"]);
-  const pkgs = new Map(await Promise.all(pkgHomes.map(async (f) => { const t = await text(f, "package.json"); return [f.path, t === null ? null : readPackageJson(t)] as const; })));
-  const managerOf = (f: Folder): Manager => {
-    for (const up of folders.slice(folders.indexOf(f))) { const lock = LOCKS.find(([n]) => up.names.has(n)); if (lock) return lock[1]; }
-    return pkgs.get(f.path)?.manager ?? (top && pkgs.get(top.path)?.manager) ?? "npm";
+  const texts = new Map<string, Promise<string | null>>();
+  const text = (f: Folder, name: string): Promise<string | null> => {
+    const path = join(f.path, name), was = texts.get(path) ?? io.read(path).catch(() => null);
+    texts.set(path, was);
+    return was;
   };
 
-  for (const f of pkgHomes) {
-    const manager = managerOf(f);
-    for (const [name, does] of (pkgs.get(f.path)?.scripts ?? []).slice(0, PER_FILE)) add(f.path, "script", name, scriptLine(manager, name, windows), does);
-  }
-  for (const f of homes(["Cargo.toml"])) {
-    const t = (await text(f, "Cargo.toml")) ?? "";
-    add(f.path, "cargo", "test", "cargo test");
-    add(f.path, "cargo", "check", "cargo check");
-    add(f.path, "cargo", "build", "cargo build");
-    if (hasTable(t, "bin") || (hasTable(t, "package") && (await io.names(join(f.path, "src")).catch(() => null))?.includes("main.rs"))) add(f.path, "cargo", "run", "cargo run");
+  // ---- the package this file is in, and what its lockfile says it is run with
+  const pkgTexts = new Map(await Promise.all(homes(["package.json"]).map(async (f) => [f.path, await text(f, "package.json")] as const)));
+  const pkgs = new Map([...pkgTexts].map(([path, t]) => [path, t === null ? null : readPackageJson(t)]));
+  const managerOf = (f: Folder): NodeManager => {
+    for (const up of folders.slice(folders.indexOf(f))) { const said = nodeManagerOf([...up.names], pkgTexts.get(up.path) ?? undefined); if (said) return said; }
+    return "npm";
+  };
+  const quote = windows ? windowsWord : quoteWord;
+
+  for (const files of FILES) for (const f of homes(files.map((n) => n.replace(/\/.*/, "")))) {
+    const name = files.find((n) => f.names.has(n.replace(/\/.*/, ""))) ?? "", names = [...f.names];
+    if (/^(?:gradlew|pom)/.test(name)) { plain(f, name); continue; }
+    const t = await text(f, name);
+    if (t === null) continue;
+    if (name === "Cargo.toml" && (await io.names(join(f.path, "src")).catch(() => null))?.includes("main.rs")) names.push("src/main.rs");
+    const found = scriptsIn(name, t, { names, texts: {} }, { quote, ...(name === "package.json" ? { manager: managerOf(f) } : {}) });
+    // One that needs a word typed after it can't be started with a press, and pytest is offered with the project's own Python below.
+    const rows = found.filter((s) => !s.hook && !s.needs && !(name === "pyproject.toml" && s.name === "pytest")).sort((a, b) => rank(a) - rank(b));
+    for (const s of rows.slice(0, PER_FILE)) add(f.path, KIND[name] ?? "make", s.name, s.command, s.about);
+    if (rows.length) plain(f, name);
   }
   for (const f of homes(PY_MARKS)) {
-    const t = f.names.has("pyproject.toml") ? (await text(f, "pyproject.toml")) ?? "" : "";
-    const others = await Promise.all(["requirements.txt", "requirements-dev.txt", "setup.cfg", "tox.ini"].filter((n) => f.names.has(n)).map((n) => text(f, n)));
-    const run = python(f, windows);
-    if (f.names.has("pytest.ini") || f.names.has("conftest.py") || /\bpytest\b/.test(`${t}\n${others.join("\n")}`)) add(f.path, "python", "pytest", `${run} -m pytest`);
+    const t = f.names.has("pyproject.toml") ? (await text(f, "pyproject.toml")) ?? "" : "", run = pythonOf(f.names, windows);
+    if ((await pytestIn(f.names, (n) => text(f, n))).pytest) add(f.path, "python", "pytest", `${run} -m pytest`);
     else if (f.names.has("tests") || f.names.has("test")) add(f.path, "python", "unittest", `${run} -m unittest`);
     if (hasTable(t, "tool.ruff") || f.names.has("ruff.toml")) add(f.path, "python", "ruff", "ruff check .");
     if (hasTable(t, "tool.mypy") || f.names.has("mypy.ini")) add(f.path, "python", "mypy", `${run} -m mypy .`);
-  }
-  for (const f of homes(["go.mod"])) {
-    add(f.path, "go", "test", "go test ./...");
-    add(f.path, "go", "vet", "go vet ./...");
-    add(f.path, "go", "build", "go build ./...");
-    if (f.names.has("main.go")) add(f.path, "go", "run", "go run .");
-  }
-  for (const f of homes(["composer.json"])) {
-    const t = await text(f, "composer.json");
-    for (const [name] of (t === null ? null : readPackageJson(t))?.scripts.slice(0, PER_FILE) ?? []) { const word = shellQuote(name, windows); add(f.path, "php", name, word && `composer run ${word}`); }
-  }
-  for (const f of homes([windows ? "gradlew.bat" : "gradlew"])) for (const task of ["test", "build"]) add(f.path, "gradle", task, `${windows ? ".\\gradlew.bat" : "./gradlew"} ${task}`);
-  for (const f of homes(["pom.xml"])) {
-    const run = f.names.has(windows ? "mvnw.cmd" : "mvnw") ? (windows ? ".\\mvnw.cmd" : "./mvnw") : "mvn";
-    for (const goal of ["test", "package"]) add(f.path, "maven", goal, `${run} ${goal}`);
-  }
-  for (const f of homes(MAKEFILES)) {
-    const name = MAKEFILES.find((n) => f.names.has(n));
-    for (const target of makeTargets((name && (await text(f, name))) || "").slice(0, PER_FILE)) add(f.path, "make", target, `make ${target}`);
   }
   if (file) {
     const n = out.length;
@@ -211,6 +171,17 @@ export async function findProjectCommands(io: ProjectReader, opts: FindOptions =
     out.splice(own[0]?.name.endsWith(TESTS) ? 0 : 1, 0, ...own);
   }
   return out;
+
+  /** What every project of a kind can do, whatever its file names. */
+  function plain(f: Folder, name: string): void {
+    if (name === "Cargo.toml") add(f.path, "cargo", "check", "cargo check");
+    if (name === "go.mod") for (const word of ["vet", "build"]) add(f.path, "go", word, `go ${word} ./...`);
+    if (name === (windows ? "gradlew.bat" : "gradlew")) for (const task of ["test", "build"]) add(f.path, "gradle", task, `${windows ? ".\\gradlew.bat" : "./gradlew"} ${task}`);
+    if (name === "pom.xml") {
+      const run = f.names.has(windows ? "mvnw.cmd" : "mvnw") ? (windows ? ".\\mvnw.cmd" : "./mvnw") : "mvn";
+      for (const goal of ["test", "package"]) add(f.path, "maven", goal, `${run} ${goal}`);
+    }
+  }
 
   /** The file in front: its tests with the project's own runner when it is a test, and the plain command for it. */
   async function runFile(): Promise<void> {
@@ -222,7 +193,7 @@ export async function findProjectCommands(io: ProjectReader, opts: FindOptions =
       const home = at(["package.json"]);
       if (!home) return;
       const deps = new Set([...(pkgs.get(home.path)?.deps ?? []), ...((top && pkgs.get(top.path)?.deps) ?? [])]);
-      const manager = managerOf(home), exec = EXEC[manager], typed = /^[mc]?tsx?$/.test(ext);
+      const manager = managerOf(home), exec = NODE_EXEC[manager], typed = /^[mc]?tsx?$/.test(ext);
       const test = /\.(?:test|spec)\.[mc]?[jt]sx?$/.test(name) || /(?:^|\/)__tests__\//.test(file);
       if (test && deps.has("vitest")) { line(home, `${exec} vitest run`, `${name}${TESTS}`); return; }
       if (test && deps.has("jest")) { line(home, `${exec} jest`, `${name}${TESTS}`); return; }
@@ -233,7 +204,7 @@ export async function findProjectCommands(io: ProjectReader, opts: FindOptions =
     } else if (ext === "py") {
       const home = at(PY_MARKS);
       if (!home) return;
-      const run = python(home, windows);
+      const run = pythonOf(home.names, windows);
       line(home, /^test_|_test\.py$/.test(name) ? `${run} -m pytest` : run, /^test_|_test\.py$/.test(name) ? `${name}${TESTS}` : name);
     } else if (ext === "go") {
       if (!name.endsWith("_test.go")) line(at(["go.mod"]), "go run");

@@ -1,4 +1,4 @@
-// The page script behind "Use what's on this page" (Labs, `labsPageOffers`; docs/design/page-offers.md). It only reads: nothing on
+// The page script behind "Add from this page" (Labs, `labsPageOffers`; docs/design/page-offers.md). It only reads: nothing on
 // the page is changed, pressed, sent or listened to, and nothing a person types is read (`COMMON`, the live cards' own rules).
 // What it finds, best first:
 //   1. what the page says about itself for search engines: schema.org as JSON-LD (also in an @graph or a list) and microdata;

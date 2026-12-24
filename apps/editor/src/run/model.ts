@@ -1,8 +1,8 @@
 // Run and fix (Labs, `labsRun`): what a run is and what is said about it, without a view, the SDK or a clock. What a project can
 // run comes from Terminal's own module (`apps/terminal/src/projectCommands.ts`), what a failed command said from Terminal's
-// reader of compiler and test output (`apps/terminal/src/problems.ts`), so both apps read them the same way.
+// reader of compiler and test output (`ui/kit/src/problems.ts`), so both apps read them the same way.
 import { isSecretLine } from "../../../terminal/src/history";
-import { findProblems, type ProblemKind, shownPath, worthReading } from "../../../terminal/src/problems";
+import { findProblems, type ProblemKind, shownPath, worthReading } from "@mini/kit/src/problems";
 import type { CommandKind, ProjectCommand } from "../../../terminal/src/projectCommands";
 import { changesBetween } from "../changes/model";
 import { type CodeSelection, fenced, lineRange, locationOf } from "../ask";

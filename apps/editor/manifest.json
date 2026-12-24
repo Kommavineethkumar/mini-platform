@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.11.0",
+  "version": "1.15.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -454,6 +454,16 @@
       "view": "main"
     },
     {
+      "intent": "open.places",
+      "title": "Open the places in a text",
+      "view": "main"
+    },
+    {
+      "intent": "find.text",
+      "title": "Find in files",
+      "view": "main"
+    },
+    {
       "intent": "share.text",
       "title": "Edit as a draft",
       "view": "main"
@@ -555,7 +565,7 @@
           }
         ],
         "footer": {
-          "text": "182 files",
+          "text": "Open the Editor",
           "open": {
             "app": "dev.mini.editor",
             "view": "main"
@@ -591,7 +601,7 @@
         "kind": "list",
         "title": "Recent files",
         "value": 3,
-        "subtitle": "recent files",
+        "subtitle": "files",
         "items": [
           {
             "id": "src/App.tsx",
@@ -844,7 +854,7 @@
       "key": "labsRunErrors",
       "type": "boolean",
       "title": "Labs: Errors from your last run, in the code",
-      "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. Off by default; also in Settings › Labs.",
+      "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. After a run of tests, each test in a file shows a check or a cross for how it went. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -890,10 +900,24 @@
       "default": false
     },
     {
+      "key": "labsBranchWork",
+      "type": "boolean",
+      "title": "Labs: Files for each branch",
+      "description": "When you change branch, the Editor offers the files you had open on it, with the cursor where it was. Files that are not on the branch are left out, and files with unsaved changes always stay open. The branch in the status bar lists your other branches: choose one and the command that changes to it waits in Terminal, for you to start. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsComments",
       "type": "boolean",
       "title": "Labs: Comments on a line",
       "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it; the marks stay with their lines as the text changes. While a file has comments, teammates can see its name and that you have it open. F7 goes to the next comment. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTogether",
+      "type": "boolean",
+      "title": "Labs: Edit together",
+      "description": "In a team workspace or project, choose Edit together in More to let teammates open the text you have in front and type in it with you, with everyone's place shown in their colour and by name. They get the file's name and all of its text until you stop, and nobody starts it but you. Only you save the file; the others can save a copy. Files meant for keys, such as .env, are left out, and you are warned about a line that looks like a password. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -907,7 +931,7 @@
       "key": "labsCommit",
       "type": "boolean",
       "title": "Labs: Review and commit",
-      "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. Off by default; also in Settings › Labs.",
+      "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. With Changes since your last commit on too, both share this one list, and it says what you looked at. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -933,6 +957,16 @@
       "ui": {
         "slot": "context-menu"
       }
+    }
+  ],
+  "provides": [
+    {
+      "id": "editor.saved",
+      "version": "1.0.0"
+    },
+    {
+      "id": "editor.front",
+      "version": "1.0.0"
     }
   ],
   "consumes": [

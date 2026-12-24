@@ -224,6 +224,9 @@
 .shell.setup:has(.onb-stage:is([data-step="workspace"], [data-step="team"])) > .sidebar .ctx-btn,
 .shell.setup:has(.onb-stage:is([data-step="apps"], [data-step="done"])) > .sidebar :is(.sb-pins, .sb-apps) { background-color: color-mix(in srgb, var(--ink) 5%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 45%, transparent); animation: onb-side-lit 1.6s ease-in-out 3 alternate; } /* style-ok: the part this step is about breathes for a moment, then keeps a still ring (under Reduce Motion too) */
 @keyframes onb-side-lit { from { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 20%, transparent), 0 0 0 0 color-mix(in srgb, var(--ink) 14%, transparent); } to { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink) 45%, transparent), 0 0 0 6px color-mix(in srgb, var(--ink) 0%, transparent); } } /* style-ok: a ring drawn by the stage's own motion */
+/* An app still to come has a mark that stands over its corner, so the apps' ring goes round the marks too, not through them. */
+.shell.setup:has(.onb-stage:is([data-step="apps"], [data-step="done"])) > .sidebar :is(.sb-pins, .sb-apps) { background-color: transparent; box-shadow: none; outline: 1.5px solid color-mix(in srgb, var(--ink) 45%, transparent); outline-offset: 3px; animation-name: onb-side-lit-round; }
+@keyframes onb-side-lit-round { from { outline-color: color-mix(in srgb, var(--ink) 15%, transparent); } to { outline-color: color-mix(in srgb, var(--ink) 45%, transparent); } }
 /* The name is being typed: a caret follows it in the header. */
 .shell.setup:has(.onb-stage[data-step="workspace"]) > .sidebar .ctx-btn .t::after { content: ""; display: inline-block; width: 1.5px; height: 1em; margin-left: 2px; vertical-align: -0.12em; background: var(--ink); animation: onb-caret 1s steps(2, jump-none) 5; } /* style-ok: a text caret; it blinks for 5 seconds, then stays */
 @keyframes onb-caret { from { opacity: 1; } to { opacity: 0; } }

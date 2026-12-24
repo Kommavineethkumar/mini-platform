@@ -79,7 +79,7 @@ describe("forking from a room", () => {
     settle();
     const before = asIs(write.id);
     const fork = must(forkFromMoment("a"));
-    expect(fork.name).toBe("Fork of Research at 10:00 AM");
+    expect(fork.name).toBe("Copy of Research at 10:00 AM");
     expect(fork.fork).toMatchObject({ at: at(10), from: write.id, fromName: "Write" });
     expect(must(fork.fork).back).toBeUndefined();
     expect(currentRoomId.value).toBe(fork.id);
@@ -144,7 +144,7 @@ describe("forking from no room", () => {
   it("keeps the desk it left so the branch can draw it and go back to it", () => {
     expect(currentRoomId.value).toBeNull();
     const fork = must(forkFromMoment("b"));
-    expect(fork.name).toBe("Fork of the desk at 1:00 PM");
+    expect(fork.name).toBe("Copy of the desk at 1:00 PM");
     expect(fork.fork).toMatchObject({ fromName: "the desk" });
     expect(must(fork.fork).from).toBeUndefined();
     expect(must(fork.fork).back?.panes?.map((p) => p.appId)).toEqual(["term"]);
@@ -161,9 +161,9 @@ describe("forking from no room", () => {
 
   it("says so and changes nothing when every pane of the moment was private, or the moment is gone", () => {
     expect(forkFromMoment("p")).toBeNull();
-    expect(lastToast()?.text).toBe("Every pane in that moment was private, so there is nothing to fork.");
+    expect(lastToast()?.text).toBe("Every pane in that moment was private, so there is nothing to open.");
     expect(forkFromMoment("zzz")).toBeNull();
-    expect(lastToast()?.text).toBe("That moment is no longer on the tape.");
+    expect(lastToast()?.text).toBe("That moment is no longer kept.");
     expect(roomsState.value.rooms).toHaveLength(0);
     expect(columns(layout.value).map((c) => c.id)).toEqual(["t1"]);
   });
@@ -214,7 +214,7 @@ describe("the same moment again", () => {
     const second = must(forkFromMoment("a"));
     settle();
     const third = must(forkFromMoment("a"));
-    expect([first, second, third].map((r) => r.name)).toEqual(["Fork of Research at 10:00 AM", "Fork of Research at 10:00 AM (2)", "Fork of Research at 10:00 AM (3)"]);
+    expect([first, second, third].map((r) => r.name)).toEqual(["Copy of Research at 10:00 AM", "Copy of Research at 10:00 AM (2)", "Copy of Research at 10:00 AM (3)"]);
     expect(second.layout.name).toBe(second.name);
     // The newest one is the one to go back to.
     expect(forkOfMoment(at(10))?.id).toBe(third.id);

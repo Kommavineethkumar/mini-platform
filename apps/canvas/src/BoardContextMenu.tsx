@@ -5,6 +5,7 @@
 import { Fragment } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
+import { ADD_WORK_ICON, ADD_WORK_LABEL } from "./addWork";
 import { alikeLabel, moreAlike, type Alike } from "./alike";
 import { hintText } from "./CommandMenu";
 import { KIND_NAME } from "./kinds";
@@ -35,6 +36,8 @@ export interface ContextActs {
   /** Put the selected shapes in even rows. */
   tidyUp(): void;
   copyLink(): void;
+  /** Put the selection on a task of Board as linked work (addWork.ts). */
+  addToTask?(): void;
   remove(): void;
   zoomToSelection(): void;
   /** Put a new frame round the selection, or take the one selected frame off and keep what it holds. */
@@ -69,13 +72,14 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
   const link: ContextRow = { label: frame ? "Copy link to this frame" : "Copy link to selection", icon: "link", run: a.copyLink };
+  const task: ContextRow[] = a.addToTask ? [{ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, run: a.addToTask }] : [];
   const zoom: ContextRow = { label: "Zoom to selection", icon: "eye", keys: "Shift+2", run: a.zoomToSelection };
   const same: ContextRow[] = [
     ...(moreAlike(o.doc, o.order, o.selection, "kind") ? [{ label: alikeLabel(o.doc, o.selection), run: () => a.selectAlike("kind") }] : []),
     ...(moreAlike(o.doc, o.order, o.selection, "colour") ? [{ label: "Select all in this colour", run: () => a.selectAlike("colour") }] : []),
   ];
-  const task = o.task ? [o.task] : [];
-  if (o.readOnly) return { groups: [task, [copy, link], [...same, zoom]], more: [] };
+  const made = o.task ? [o.task] : [];
+  if (o.readOnly) return { groups: [made, [copy, link, ...task], [...same, zoom]], more: [] };
   const around: ContextRow[] = o.selection.some((id) => isBox(o.doc.get(id))) ? [{ label: "Put in a new frame", icon: "plus", keys: "Mod+G", run: a.frame }] : [];
   const off: ContextRow[] = frame ? [{ label: "Remove frame, keep shapes", icon: "minus", run: a.unframe }] : [];
   const kind = kindOf(o.doc, o.selection);
@@ -87,8 +91,8 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     { label: "Bring forward", keys: "Shift+]", run: () => a.order("forward") },
     { label: "Send backward", keys: "Shift+[", run: () => a.order("backward") },
   ];
-  const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: "Tidy up", icon: "grid", keys: TIDY_UP_KEY, run: a.tidyUp }] : [];
-  return { more: [...(o.task ? [link] : []), ...steps, ...change, ...around, ...off, ...same, zoom], groups: [
+  const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, run: a.tidyUp }] : [];
+  return { more: [...(o.task ? [link] : []), ...task, ...(frame ? tidy : []), ...steps, ...change, ...around, ...off, ...same, zoom], groups: [
     only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : tidy,
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },
@@ -100,7 +104,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
       { label: "Bring to front", icon: "up", keys: "]", run: () => a.order("front") },
       { label: "Send to back", icon: "down", keys: "[", run: () => a.order("back") },
     ],
-    o.task ? task : [link],
+    o.task ? made : [link],
     [{ label: "Delete", icon: "trash", keys: "Delete", danger: true, run: a.remove }],
   ] };
 }

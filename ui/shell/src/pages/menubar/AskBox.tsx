@@ -4,18 +4,21 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { Ref } from "preact";
 import { Button, Icon, IconButton, platformKind } from "@mini/kit";
 import { askProblem, type GlanceAskTo } from "../../state/glanceChat";
-import { GLANCE_PASTE_LONG, glanceFilesFit } from "../../state/glanceFiles";
+import { COPIED_TEXT, GLANCE_FILES_MAX, GLANCE_PASTE_LONG, glanceFilesFit } from "../../state/glanceFiles";
 import { sendGlanceAct } from "../../state/glancePresenter";
+import { type FileRefusal, filesAnswer, filesOver } from "../../state/pickedFiles";
 import { formatChord, osOf } from "../../state/shortcutsModel";
 import { openPictureSettings, pictureAnswer } from "../../state/screenPicture";
 import { AddMenu } from "./AddMenu";
-import { ATTACH_WORDS, type Attachment, attachCopied, attachPicture, attachScreen, attachText, picturesIn } from "./attach";
+import { type Added, ATTACH_WORDS, type Attachment, attachCopied, attachFile, attachPicture, attachScreen, attachText, fileName, filesIn, forPerson, leftOut, whyNot } from "./attach";
 
 export const ASK_MODES: Record<GlanceAskTo, { label: string; icon: string; hint: string; send: string }> = {
   agent: { label: "Chat", icon: "agent", hint: "Message Mini", send: "Send to Mini" },
   builder: { label: "Build", icon: "puzzle", hint: "Describe an app to make", send: "Start the app" },
   notes: { label: "Note", icon: "note", hint: "Write a note", send: "Save the note" },
 };
+
+const REFUSED: Record<Exclude<FileRefusal, "too_many">, string> = { too_large: ATTACH_WORDS.heavy, unreadable: ATTACH_WORDS.file, folder: ATTACH_WORDS.folder };
 
 /** The paste key, written for this computer. */
 const PASTE_KEY = formatChord("Mod+V", osOf(platformKind()));
@@ -27,7 +30,7 @@ export interface AskBoxProps {
   onMode?: (m: GlanceAskTo) => void;
   text: string;
   onText: (t: string) => void;
-  /** Copied text and pictures that go with the next message to Mini. Kept by the window, as the words are. */
+  /** Files, copied text and pictures that go with the next message to Mini. Kept by the window, as the words are. */
   files: readonly Attachment[];
   onFiles: (next: (now: readonly Attachment[]) => readonly Attachment[]) => void;
   /** The window was let go with something added to the message: say so, once. */
@@ -62,26 +65,67 @@ export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, gone
   const chat = mode === "agent", canAttach = modes.includes("agent");
   const adding = useRef(0);
   const [reading, setReading] = useState(false);
-  /** Add one thing (a paste, a drop, the button) and say why when it cannot be. Files only go to Mini, so adding one turns the box to Chat. */
-  const add = async (what: () => Promise<Attachment> | Attachment) => {
+  const reads = async (what: () => Promise<void>) => {
     adding.current += 1;
     setReading(true); setError("");
-    try {
-      const one = await what();
-      let fits = true;
-      onFiles((now) => { fits = glanceFilesFit([...now, one].map((x) => x.file)); return fits ? [...now, one] : now; });
-      if (!fits) setError(ATTACH_WORDS.tooMany);
-      if (!chat) onMode?.("agent");
-    } catch (e) {
-      // A refusal by the system ("not allowed") is not a sentence for a person; ours are.
-      const said = e instanceof Error && Object.values<string>(ATTACH_WORDS).includes(e.message);
-      setError(said ? (e as Error).message : `Mini could not read what you copied. Click in the box and press ${PASTE_KEY} instead.`);
-    } finally {
+    try { await what(); } finally {
       adding.current -= 1;
       if (!adding.current) setReading(false);
       inputRef.current?.focus();
     }
   };
+  /** Puts it in the box when the message has room. Files only go to Mini, so adding one turns the box to Chat. */
+  const put = (one: Attachment): boolean => {
+    let fits = true;
+    onFiles((now) => { fits = glanceFilesFit([...now, one].map((x) => x.file)); return fits ? [...now, one] : now; });
+    if (fits && !chat) onMode?.("agent");
+    return fits;
+  };
+  /** Add one thing (a paste, the button) and say why when it cannot be. */
+  const add = (what: () => Promise<Attachment> | Attachment) => reads(async () => {
+    try { if (!put(await what())) setError(ATTACH_WORDS.tooMany); } catch (e) {
+      // A refusal by the system ("not allowed") is not a sentence for a person; ours are.
+      setError(forPerson(e) ?? `Mini could not read what you copied. Click in the box and press ${PASTE_KEY} instead.`);
+    }
+  });
+  /** Add files, in the order they came. Those that cannot be are named, each with its reason; the others are added all the same. */
+  const addFiles = (all: readonly Added[]) => reads(async () => {
+    const said: string[] = [], out: string[] = [];
+    let count = files.length;
+    for (const f of all) {
+      const name = fileName(f.name);
+      if ("refused" in f) { said.push(`${name}: ${f.refused}`); continue; }
+      if ("extra" in f || count >= GLANCE_FILES_MAX) { out.push(name); continue; }
+      try {
+        const one = await attachFile(f.blob, f.name);
+        if (put(one)) count += 1; else said.push(`${name}: ${ATTACH_WORDS.full}`);
+      } catch (e) { said.push(`${name}: ${await whyNot(e)}`); }
+    }
+    if (out.length) said.push(leftOut(out));
+    setError(said.join("\n"));
+  });
+  const latest = useRef(addFiles);
+  latest.current = addFiles;
+  // The dialog closed. Taken once, by whichever view of the window is up.
+  const picked = filesAnswer.value;
+  useEffect(() => {
+    if (!picked || !canAttach) return;
+    filesAnswer.value = null;
+    void latest.current(picked.map((f): Added => ("blob" in f ? f : f.reason === "too_many" ? { name: f.name, extra: true } : { name: f.name, refused: REFUSED[f.reason] })));
+  }, [picked, canAttach]);
+  // A file may be let go anywhere on the window: the box is a small thing to hit, and a miss must not open the file in the box's place.
+  const [dragged, setOver] = useState(false);
+  const over = dragged || (canAttach && filesOver.value);
+  useEffect(() => {
+    if (!canAttach) return;
+    let out: ReturnType<typeof setTimeout> | undefined;
+    const carries = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    // It is told again and again while a file is held here, and not when it leaves: silence means it left.
+    const hold = (e: DragEvent) => { if (!carries(e)) return; e.preventDefault(); setOver(true); clearTimeout(out); out = setTimeout(() => setOver(false), 400); };
+    const drop = (e: DragEvent) => { if (!carries(e)) return; e.preventDefault(); clearTimeout(out); setOver(false); const all = filesIn(e.dataTransfer); if (all.length) void latest.current(all); };
+    window.addEventListener("dragover", hold); window.addEventListener("drop", drop);
+    return () => { clearTimeout(out); window.removeEventListener("dragover", hold); window.removeEventListener("drop", drop); };
+  }, [canAttach]);
   // A picture of the screen came back, or the system said no. Taken once, by whichever view of the window is up.
   const [unseen, setUnseen] = useState(false);
   const answer = pictureAnswer.value;
@@ -127,16 +171,14 @@ export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, gone
     if (r.ok) { setHeld(false); onText(""); inputRef.current?.focus(); } else setError(r.message || "That did not work.");
   };
   const step = (by: number) => { const at = modes.indexOf(mode), next = modes[(at + by + modes.length) % modes.length]; if (next) onMode?.(next); return next; };
-  const ask = chat && files.length ? "What should Mini do with it?" : hint ?? m.hint;
+  const ask = over ? "Let go to add it to your message" : chat && files.length ? `What should Mini do with ${files.length > 1 ? "them" : "it"}?` : hint ?? m.hint;
   return (
-    <form class="mb-ask" data-mode={mode} onSubmit={(e) => { e.preventDefault(); void send(); }}
-      onDragOver={(e) => { if (canAttach && e.dataTransfer?.types.includes("Files")) e.preventDefault(); }}
-      onDrop={(e) => { const pics = picturesIn(e.dataTransfer); if (canAttach && pics.length) { e.preventDefault(); for (const p of pics) void add(() => attachPicture(p, p.name.slice(0, 60) || undefined)); } }}>
+    <form class="mb-ask" data-mode={mode} data-over={over ? "" : undefined} aria-busy={reading || undefined} onSubmit={(e) => { e.preventDefault(); void send(); }}>
       {chat && files.length > 0 && (
         <ul class="mb-files" aria-label="Sent with your message">
           {files.map((f) => (
             <li class="mb-file" key={f.id} data-look={f.look ? "" : undefined}>
-              {f.src ? <img src={f.src} alt={f.look ? "The picture that goes with your message" : ""} /> : <Icon name="copy" size={14} />}
+              {f.src ? <img src={f.src} alt={f.look ? "The picture that goes with your message" : ""} /> : <Icon name={f.file.name === COPIED_TEXT ? "copy" : "doc"} size={14} />}
               <span class="mb-file-t">{f.file.name}</span>
               {f.note && <span class="mb-file-s num">{f.note}</span>}
               <IconButton icon="x" label={`Remove ${f.file.name}`} onClick={() => { onFiles((now) => now.filter((x) => x.id !== f.id)); inputRef.current?.focus(); }} />
@@ -148,9 +190,15 @@ export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, gone
         onInput={(e) => { setError(""); if (!e.currentTarget.value.trim()) setHeld(false); onText(e.currentTarget.value); }}
         onPaste={(e) => {
           if (!canAttach) return;
-          const pics = picturesIn(e.clipboardData), words = e.clipboardData?.getData("text/plain") ?? "";
-          // Words copied from a page or a sheet often carry a picture of themselves too: the words win.
-          if (pics.length && !words.trim()) { e.preventDefault(); for (const p of pics) void add(() => attachPicture(p)); }
+          const all = filesIn(e.clipboardData), words = e.clipboardData?.getData("text/plain") ?? "";
+          // Words copied from a page or a sheet often carry a picture of themselves too: the words win. A file copied in a folder window
+          // carries its name as words: the file wins.
+          const picture = (f: Added) => "blob" in f && f.blob.type.startsWith("image/");
+          const lines = words.split(/[\r\n]+/), named = (f: Added) => !!f.name && lines.some((l) => l === f.name || l.endsWith(`/${f.name}`) || l.endsWith(`\\${f.name}`));
+          if (all.length && all.every((f) => picture(f) && !named(f))) {
+            if (!words.trim()) { e.preventDefault(); for (const f of all) if ("blob" in f) void add(() => attachPicture(f.blob)); }
+            else if (chat && words.length > GLANCE_PASTE_LONG) { e.preventDefault(); void add(() => attachText(words)); }
+          } else if (all.length) { e.preventDefault(); void addFiles(all); }
           else if (chat && words.length > GLANCE_PASTE_LONG) { e.preventDefault(); void add(() => attachText(words)); }
         }}
         onKeyDown={(e) => {

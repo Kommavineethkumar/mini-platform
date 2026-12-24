@@ -97,6 +97,25 @@ describe("first run", () => {
     expect((document.activeElement as HTMLInputElement).labels?.[0]?.textContent).toBe("Last amount (₹)");
     expect(dialog()?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
   });
+  it("takes a bill that comes once, which the person marks themselves", async () => {
+    await mount();
+    await press("Add bill");
+    await type("Name", "School fee"); await type("Amount (₹)", "20,000");
+    const often = [...document.querySelectorAll("select")].find((s) => s.labels?.[0]?.textContent === "How often");
+    if (!often) throw new Error("No “How often”");
+    await act(async () => { often.value = "once"; often.dispatchEvent(new Event("change", { bubbles: true })); often.dispatchEvent(new Event("input", { bubbles: true })); });
+    await confirm();
+    expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe("Choose the day it is due.");
+    await type("Due on", "2026-12-26"); await confirm();
+    expect(group("Next 7 days")).toContain("School feeIn 2 days, 26 Dec · once");
+    expect(text()).toContain("Added: School feeDue in 2 days, 26 Dec");
+    await press("Mark School fee as paid"); await press("Dismiss"); await settle(500);
+    await press("Ended (1)");
+    expect(text()).toContain("Paid 24 Dec · once");
+    expect(text()).not.toContain("a yearIt was");
+    await press("School fee, ₹20,000, paid 24 December, once"); await press("Edit");
+    expect([...document.querySelectorAll("select")].some((s) => s.value === "once")).toBe(true);
+  });
   it("says beside each field what is missing, and keeps what was typed", async () => {
     await mount();
     await press("Add bill"); await confirm();
@@ -152,6 +171,13 @@ describe("the list", () => {
     await press("Undo");
     expect((await stored()).find((b) => b.name === "Rent")).toMatchObject({ next: "2026-12-20", waiting: 1 });
     expect(has("Mark Rent as paid")).toBe(true);
+  });
+  it("offers Paid only for what is due or near; a later one is marked from the bill itself", async () => {
+    await add("Gas", 900, { next: "2027-02-10", payMyself: true });
+    await mount();
+    expect([has("Mark Rent as paid"), has("Mark Gas as paid")]).toEqual([true, false]);
+    await press("Gas, ");
+    expect(has("Paid already")).toBe(true);
   });
   it("asks what it came to when the amount changes each time", async () => {
     await mount();
@@ -402,5 +428,44 @@ describe("motion", () => {
     await settle(800);
     expect(sum?.querySelectorAll(".figure > span")).toHaveLength(0);
     expect(sum?.textContent).toBe("₹11 still to come in December");
+  });
+});
+
+describe("to a screen reader (a11y)", () => {
+  const statuses = () => [...document.querySelectorAll('.sr-only[role="status"]')].map((n) => n.textContent).filter(Boolean);
+  const kept = () => [...root.querySelectorAll("ul")].every((l) => l.getAttribute("role") === "list");
+  it("reads a bill with its amount, its dates in full and that it is free until then, in lists that keep their role", async () => {
+    await add("Music", 119, { freeTrial: true, cancelDaysBefore: 2 });
+    await mount();
+    expect(has("Music, ₹119, in 3 days, 27 December, every month, free until then")).toBe(true);
+    expect(has("Cancel Music by 25 December to avoid ₹119. The free trial ends 27 December, then it is paid every month")).toBe(true);
+    expect(kept()).toBe(true);
+    for (const tab of ["By month", "Costs"]) { await press(tab); expect(root.querySelector("ul")).not.toBeNull(); expect(kept()).toBe(true); }
+  });
+  it("says that a bill has opened beside the list, and nothing where it opens as a dialog", async () => {
+    await add("Rent", 800, { next: "2026-12-20", payMyself: true });
+    await mount();
+    await press("Rent, ₹800");
+    expect(statuses()).toEqual([]);
+    await press("Close");
+    wide = true;
+    await act(async () => { render(null, root); }); await mount();
+    await press("Rent, ₹800");
+    expect(statuses()).toEqual(["Rent is open beside the list"]);
+    expect(kept()).toBe(true);
+  });
+  it("ties a missing number of days, weeks or months to its field and goes there", async () => {
+    await mount();
+    await press("Add bill");
+    await type("Name", "Water"); await type("Amount (₹)", "50"); await type("Next payment", "2026-12-27");
+    const often = [...document.querySelectorAll("select")].find((s) => s.labels?.[0]?.textContent === "How often");
+    if (!often) throw new Error("No choice of how often");
+    await act(async () => { often.value = "other"; often.dispatchEvent(new Event("change", { bubbles: true })); });
+    await type("Every how many", "");
+    await confirm(); await settle(30);
+    const field = document.activeElement;
+    expect(field?.getAttribute("aria-label")).toBe("Every how many");
+    expect(field?.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(field?.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^Say how often/);
   });
 });

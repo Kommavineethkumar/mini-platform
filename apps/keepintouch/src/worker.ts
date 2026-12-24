@@ -1,11 +1,13 @@
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
   addGift, addNote, addTalk, byHello, byName, changeTalk, circlesOf, COMING_DAYS, comingAll, findByName, fold, fromFile, gone, matches, newPerson, notNowUntil, parseIdea, parseNote, parsePast, parseSaid,
-  cardOf, problem, reminderText, removeEntry, rowOf, summaryText, withFields, withoutTalk, wordsOf,
-  type Card, type Coming, type Gift, type Incoming, type NewPerson, type Note, type NotNow, type OtherDate, type Person, type PersonFields, type PersonRow, type Talk,
+  cardOf, passedAll, problem, reminderText, removeEntry, rowOf, summaryText, withFields, withoutTalk, wordsOf,
+  type Card, type Coming, type Gift, type Incoming, type NewPerson, type Note, type NotNow, type OtherDate, type Passed, type Person, type PersonFields, type PersonRow, type Talk,
 } from "./core";
 import { dateText, localDay, weekday } from "./days";
+import { peopleDates } from "./forSchedule";
 import { comingWidget, findScreen, PAGE_ROWS } from "./glances";
 import { APP, remind } from "./remind";
 import { addPeople, changePerson, countDeleted, deletedPeople, deletePeople, full, newId, readCards, readCardsNear, readPages, readPerson, restorePeople, takeBack } from "./store";
@@ -16,7 +18,7 @@ export interface Contact { phone?: string; email?: string; address?: string }
 /** One person whole. `contact` only when it was asked for; `has` always says what there is. */
 export interface PersonOut extends PersonRow { dates: OtherDate[]; notes: Note[]; gifts: Gift[]; talks: Talk[]; talksInAll: number; has: ("phone" | "email" | "address")[]; contact?: Contact }
 export interface Changed { person: PersonRow; undo?: Undo }
-export interface Home { today: string; summary: string; coming: Coming[]; people: PersonRow[]; circles: { name: string; count: number }[]; deleted: number }
+export interface Home { today: string; summary: string; coming: Coming[]; /** Birthdays of the last week with no talk since. */ passed: Passed[]; people: PersonRow[]; circles: { name: string; count: number }[]; deleted: number }
 export interface Found extends PersonRow { /** The note or gift idea the words were found in. */ found?: string }
 interface Which { id?: string; name?: string }
 interface Many { ids?: string[] }
@@ -44,6 +46,7 @@ export type Actions = {
   "keepintouch.deleted.v1": { input: Record<string, never>; output: { people: (Named & { when: string })[] } };
   "keepintouch.people.import.v1": { input: { people: Incoming[] }; output: { added: Named[]; undo: Undo } };
   "keepintouch.people.export.v1": { input: { after?: number }; output: { people: Whole[]; next?: number } };
+  "keepintouch.dates.list.v1": { input: DatesInput; output: DatesList };
   "keepintouch.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "keepintouch.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
   "keepintouch.launcher.find.v1": { input: { query?: string; cursor?: string }; output: LauncherAnswer };
@@ -111,7 +114,7 @@ export default defineWorker<Actions>({
   async "keepintouch.home.v1"(_input, ctx) {
     const day = today(), [cards, deleted] = await Promise.all([readCards(ctx), countDeleted(ctx, day)]);
     const coming = comingAll(cards, day, COMING_DAYS);
-    return { today: day, summary: summaryText(coming, cards.length), coming, people: cards.map((c) => rowOf(c, day)).sort(byName), circles: circlesOf(cards), deleted };
+    return { today: day, summary: summaryText(coming, cards.length), coming, passed: passedAll(cards, day), people: cards.map((c) => rowOf(c, day)).sort(byName), circles: circlesOf(cards), deleted };
   },
 
   async "keepintouch.coming.v1"(input, ctx) {
@@ -222,6 +225,12 @@ export default defineWorker<Actions>({
     const from = Math.max(0, Math.floor(input?.after ?? 0)), cards: Card[] = (await readCards(ctx)).sort(byName), some = cards.slice(from, from + IMPORT_MAX), pages = await readPages(ctx, some.map((c) => c.id));
     const people = some.map(({ id, last: _l, since: _s, later: _w, ...card }): Whole => { const { changes: _c, ...page } = pages.get(id) ?? { notes: [], gifts: [], talks: [], changes: [] }; return { ...card, ...page }; });
     return { people, ...(from + some.length < cards.length ? { next: from + some.length } : {}) };
+  },
+
+  async "keepintouch.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input);
+    return { icon: "users", dates: datesInRange(peopleDates(await readCards(ctx), range, today()), range) };
   },
 
   async "keepintouch.remind.v1"(_input, ctx) {

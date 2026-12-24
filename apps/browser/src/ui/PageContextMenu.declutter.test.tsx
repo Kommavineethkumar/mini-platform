@@ -91,13 +91,13 @@ it("blocks held Enter in the expanded menu without blocking a fresh choice or th
   expect(enter(byLabel("More…"), true)).toBe(false);
 });
 
-it("offers what is on the page under More…, only where Main hands in a way (Labs, Use what's on a page)", async () => {
-  show(); more(); expect(has("Use what's on this page…")).toBe(false);
+it("offers what is on the page under More…, only where Main hands in a way (Labs, Add from a page)", async () => {
+  show(); more(); expect(has("Add from this page…")).toBe(false);
   render(null, root);
   const onUsePage = vi.fn();
-  show({}, { onUsePage }); expect(has("Use what's on this page…")).toBe(false);
+  show({}, { onUsePage }); expect(has("Add from this page…")).toBe(false);
   more();
-  await act(async () => { rows().find((b) => b.textContent?.trim() === "Use what's on this page…")?.click(); });
+  await act(async () => { rows().find((b) => b.textContent?.trim() === "Add from this page…")?.click(); });
   expect(onUsePage).toHaveBeenCalledOnce();
 });
 
@@ -121,6 +121,26 @@ it("offers selection rows only with a selection: Copy and Ask at rest, the rest 
   expect(labels()).not.toContain("Save selection to Notes");
   more();
   for (const l of ["Save selection to Notes", "Open selection in Editor", "Read selection aloud"]) expect(labels()).toContain(l);
+});
+
+it("offers Send to… for the selected words: at rest where there is room, else under More…, and never in a private tab", () => {
+  const send = () => labels().find((l) => l.startsWith("Send to…"));
+  show();
+  expect(send()).toBeUndefined();
+  show({ selectionText: "tides" });
+  expect(send()).toBe("Send to…, The words you selected");
+  expect(labels().length).toBeLessThanOrEqual(10);
+  more();
+  expect(labels().filter((l) => l.startsWith("Send to…"))).toHaveLength(1);
+  render(null, root);
+  show({ selectionText: "tides", linkUrl: "https://link.example/" });
+  expect(send()).toBeUndefined();
+  more();
+  expect(send()).toBeDefined();
+  render(null, root);
+  tabs.value = { activeId: "a", tabs: [{ ...tab, private: true }] };
+  show({ selectionText: "tides" }); more();
+  expect(send()).toBeUndefined();
 });
 
 it("offers Translate page under More… only where the Browser says it may (Labs)", async () => {
@@ -201,4 +221,11 @@ it("marks a page that agents can only read from under More…, and not in a priv
   tabs.value = { activeId: "a", tabs: [{ ...tab, private: true }] };
   show(); more();
   expect(row()).toBeUndefined();
+});
+
+it("every row has an icon, so the words line up and a row is found at a glance", () => {
+  show({ linkUrl: "https://harbourline.example/a", selectionText: "winter train", srcUrl: "https://harbourline.example/a.png", mediaType: "image" }, { onTranslate: vi.fn() });
+  more();
+  expect(rows().length).toBeGreaterThan(12);
+  expect(rows().filter((r) => !r.querySelector("svg")).map((r) => r.textContent)).toEqual([]);
 });

@@ -7,7 +7,7 @@ import { birthdayText, leapText, otherDateText, talkFacts, type Gift, type Note,
 import { dateText, fullDate } from "./days";
 import { Asked } from "./FormDialog";
 import { useOpensRest, useReadIn } from "./motion";
-import { Facts } from "./PeopleList";
+import { Dots, Facts } from "./PeopleList";
 import { menuAt, type MenuAt } from "./PersonMenu";
 import { explain, keep } from "./usePeople";
 import type { Changed, PersonOut } from "./worker";
@@ -25,7 +25,14 @@ function AddLine({ label, placeholder, button, onAdd }: { label: string; placeho
     box.current?.querySelector("input")?.focus();
   }
   return (
-    <div ref={box} class="kt-add">
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape here is about what is typed, not the whole page
+    <div ref={box} class="kt-add" onKeyDown={(e) => {
+      if (e.key !== "Escape" || e.isComposing || !text.trim() || !(e.target instanceof HTMLInputElement)) return;
+      // Escape would put the person away, and the words with them: it steps out of the line first.
+      e.preventDefault();
+      e.stopPropagation();
+      box.current?.querySelector("button")?.focus();
+    }}>
       <Field ariaLabel={label} placeholder={placeholder} value={text} onInput={(v) => { setText(v); setError(""); }} onEnter={() => void add()} error={error || undefined} />
       {text.trim() && <Button label={button} onClick={() => void add()}>Add</Button>}
     </div>
@@ -70,8 +77,8 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
   const contact = person?.contact, given = (g: Gift) => () => void onChange(`Given: ${g.idea}`, () => keep.call("keepintouch.gift.update.v1", { id: row.id, gift: g.id, given: "today" })).catch((e) => onSay(explain(e), false));
   return (
     <div ref={page} class="kt-page">
-      {known && <p class="muted kt-known">{known}</p>}
-      <p class="kt-state">{facts.length ? <Facts facts={facts} /> : "No talk noted yet"}{row.later ? <span class="muted">{` · not now, until ${dateText(row.later, today)}`}</span> : null}</p>
+      {known && <p class="muted kt-known"><Dots text={known} /></p>}
+      <p class="kt-state">{facts.length ? <Facts facts={facts} /> : "No talk noted yet"}{row.later ? <span class="muted"><span aria-hidden="true"> · </span><span class="sr-only">, </span>{`not now, until ${dateText(row.later, today)}`}</span> : null}</p>
       <div class="kt-acts">
         {row.talkedToday ? <span class="kt-did"><Icon name="check" size={14} />Talked today</span> : <Button icon="chat" onClick={() => onTalked(row)}>Talked today</Button>}
         <Button haspopup="dialog" onClick={() => onAnotherDay(row)}>Another day</Button>
@@ -80,17 +87,19 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
       </div>
       {error ? <ErrorNote error={error} /> : !person ? slow && <Skeleton height={120} /> : <>
         <Part title="Worth remembering">
-          {person.notes.length > 0 && <ul class="kt-lines">{person.notes.map((n) => <li key={n.id} data-flip-key={n.id}><ListRow wrap title={n.text} meta="Change" aria-label={`Change: ${n.text}`} onClick={() => onEntry(row, { note: n })} /></li>)}</ul>}
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          {person.notes.length > 0 && <ul role="list" class="kt-lines">{person.notes.map((n) => <li key={n.id} data-flip-key={n.id}><ListRow wrap title={n.text} meta="Change" aria-label={`Change: ${n.text}`} onClick={() => onEntry(row, { note: n })} /></li>)}</ul>}
           <AddLine label="Something worth remembering" placeholder={person.notes.length ? "Add another" : "Moving in March, children's names"} button="Add this note" onAdd={(text) => onChange("Note added", () => keep.call("keepintouch.note.add.v1", { id: row.id, text }))} />
         </Part>
         {(row.birthday || person.dates.length > 0) && <Part title="Dates">
           <dl class="kt-facts">
-            {row.birthday && <div><dt>Birthday</dt><dd>{birthdayText(row.birthday, today)}{leapText(row.birthday) && <span class="hint kt-leap">{leapText(row.birthday)}</span>}</dd></div>}
-            {person.dates.map((d) => <div key={`${d.title}${d.date}`}><dt>{d.title}</dt><dd>{otherDateText(d, today)}</dd></div>)}
+            {row.birthday && <div><dt>Birthday</dt><dd><Dots text={birthdayText(row.birthday, today)} />{leapText(row.birthday) && <span class="hint kt-leap">{leapText(row.birthday)}</span>}</dd></div>}
+            {person.dates.map((d) => <div key={`${d.title}${d.date}`}><dt>{d.title}</dt><dd><Dots text={otherDateText(d, today)} /></dd></div>)}
           </dl>
         </Part>}
         {(person.gifts.length > 0 || gifting) ? <Part title="Gift ideas" fresh={gifting}>
-          {person.gifts.length > 0 && <ul class="kt-lines">{person.gifts.map((g) => (
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          {person.gifts.length > 0 && <ul role="list" class="kt-lines">{person.gifts.map((g) => (
             <li key={g.id} data-flip-key={g.id}><ListRow wrap title={g.idea} sub={g.given ? `Given ${fullDate(g.given)}` : undefined} meta={g.given ? "Change" : undefined} aria-label={`Change: ${g.idea}${g.given ? `, given ${fullDate(g.given)}` : ""}`} onClick={() => onEntry(row, { gift: g })}
               actions={g.given ? undefined : <Button size="sm" label={`${g.idea}, given today`} onClick={given(g)}>Given</Button>} /></li>
           ))}</ul>}
@@ -104,7 +113,8 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
           </dl>
         </Part>}
         {person.talks.length > 0 && <Part title="Talks">
-          <ul ref={talks} class="kt-lines" data-days="">{(all ? person.talks : person.talks.slice(0, TALKS_SHOWN)).map((t) => <li key={t.id} data-flip-key={t.id}><ListRow wrap title={fullDate(t.date)} sub={t.note} meta="Change" aria-label={`Change ${fullDate(t.date)}${t.note ? `, ${t.note}` : ""}`} onClick={() => onEntry(row, { talk: t })} /></li>)}</ul>
+          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+          <ul role="list" ref={talks} class="kt-lines" data-days="">{(all ? person.talks : person.talks.slice(0, TALKS_SHOWN)).map((t) => <li key={t.id} data-flip-key={t.id}><ListRow wrap title={fullDate(t.date)} sub={t.note} meta="Change" aria-label={`Change ${fullDate(t.date)}${t.note ? `, ${t.note}` : ""}`} onClick={() => onEntry(row, { talk: t })} /></li>)}</ul>
           {person.talks.length > TALKS_SHOWN && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${person.talks.length}`}</Button>}
         </Part>}
       </>}

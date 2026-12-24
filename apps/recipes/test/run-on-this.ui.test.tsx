@@ -99,7 +99,7 @@ it("none fits yet: Make one starts a recipe with that input, and once saved it o
   const editor = sheet("Recipe editor");
   expect(editor?.querySelector("textarea")?.value).toBe("Read the note {{note}}.");
   const types = [...(editor?.querySelectorAll("select") ?? [])].find((s) => s.value === "note");
-  expect([...(types?.options ?? [])].map((o) => o.textContent)).toEqual(["Text", "Web address", "Choice", "File path", "Note", "Folder"]);
+  expect([...(types?.options ?? [])].map((o) => o.textContent)).toEqual(["Text", "Web address", "Choice", "File path", "Note", "Folder", "Board task", "Event"]);
   const title = field("Title") as HTMLInputElement;
   await act(() => { title.value = "Mine"; title.dispatchEvent(new Event("input", { bubbles: true })); });
   vi.spyOn(api, "save").mockImplementation(async (r) => { data.recipes = [r, TIDY]; return r; });
@@ -108,10 +108,11 @@ it("none fits yet: Make one starts a recipe with that input, and once saved it o
   expect(field("Note")?.textContent).toBe("Launch plan");
 });
 
-it("an event has no input yet, so it says what recipes work on and offers no dead end", async () => {
+it("an event no recipe takes yet: it says so, and offers to make one that does", async () => {
   await open({ forThing: { kind: "event", id: "e_1", title: "Standup" } });
   expect(sheet("Choose a recipe")?.textContent).toContain("No recipe takes an event yet");
-  expect(button("Make one")).toBeUndefined();
+  expect(sheet("Choose a recipe")?.textContent).toContain("Make one that starts from an event.");
+  expect(button("Make one")).toBeDefined();
 });
 
 const inputs = async (recipe: Recipe, value: Record<string, string>) => {

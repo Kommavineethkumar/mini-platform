@@ -1,8 +1,10 @@
-// "Use what's on this page" (Labs): what Mini recognised on the page, each thing with one button that hands it to the app that keeps
+// "Add from this page" (Labs): what Mini recognised on the page, each thing with one button that hands it to the app that keeps
 // such things. The panel is about the page as it was read: when that page changes or closes, it says so and offers nothing from it any
 // more. A row has its button only when an app here takes it; Copy is always there, and is all a private tab gets.
+// A row that was handed on says which app opened with it, and no more: whether it was saved there is not known here.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import { Button, Dialog, EmptyPanel, Icon, IconButton, type IconName } from "@mini/kit";
 import { copyText } from "../clipboard";
 import { OFFER_LIMITS, detailLines, matches, offerText, type Offer, type OfferKind, type OfferPage } from "../core/pageOffers";
@@ -11,7 +13,7 @@ import { citedHighlightsOf } from "../core/kinCited";
 import { capturePageActionSource, isCurrentPageActionSource, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
 import { offersOn, offersTab } from "../offersOpen";
-import { handOn, keepersHere, readPageOffers, type Keeper, type OffersRead } from "../pageOffers";
+import { NOBODY, handOn, keepersHere, readPageOffers, type HandAs, type Here, type Keeper, type OffersRead } from "../pageOffers";
 import { copyTable } from "../pageTables";
 import { activeTab, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
@@ -19,7 +21,7 @@ import { highlightsToNotes, NOTES_SHEET_MAX } from "./Highlights";
 import { ListFilterField } from "./ListFilterField";
 import "./PageOffersDialog.css";
 
-const TITLE = "Use what's on this page";
+const TITLE = "Add from this page";
 const LOOKS_FOR = "Mini looks for events, recipes, people and businesses, addresses and tables.";
 /** With more rows than this, a field narrows the list. */
 const FILTER_FROM = 8;
@@ -38,8 +40,11 @@ const KINDS: Record<OfferKind, { icon: IconName; heading: string; button: string
   event: { icon: "cal", heading: "Events", button: "Add to schedule" },
   contact: { icon: "user", heading: "People and businesses", button: "Add to People" },
   place: { icon: "map", heading: "Places", button: "Add to a trip" },
-  table: { icon: "grid", heading: "Tables", button: "Save to Notes" },
+  table: { icon: "grid", heading: "Tables", button: "Open in Tables" },
 };
+const TO_NOTES = "Save to Notes";
+/** Which app each press is for, as `keepersHere` knows them. */
+const keeperOf = (o: Offer, as: HandAs): Keeper => (as === "task" ? "task" : as === "place" ? "trip" : o.kind);
 const ORDER: readonly OfferKind[] = ["recipe", "event", "contact", "place", "table"];
 
 export function PageOffersDialog() {
@@ -47,12 +52,19 @@ export function PageOffersDialog() {
   return tabId && offersOn.value ? <Panel key={tabId} tabId={tabId} /> : null;
 }
 
+/** No more than is known: an app that opened its form may still be closed without saving. */
+const WENT: Record<"opened" | "waits" | "sent", (app: string | undefined) => string> = {
+  opened: (app) => (app ? `Opened in ${app}` : "Opened"),
+  waits: () => "Waiting for your yes in Requests",
+  sent: (app) => (app ? `Sent to ${app}` : "Sent"),
+};
+
 const close = () => { offersTab.value = null; };
 
 function Panel({ tabId }: { tabId: string }) {
   useOcclusion(true, "page-offers");
   const [read, setRead] = useState<OffersRead | { state: "reading" }>({ state: "reading" });
-  const [here, setHere] = useState<ReadonlySet<Keeper>>(new Set());
+  const [here, setHere] = useState<Here>(NOBODY);
   // Each reading has a number: an answer to an earlier one is dropped.
   const asked = useRef(0);
   const start = () => {
@@ -83,12 +95,14 @@ function Panel({ tabId }: { tabId: string }) {
   );
 }
 
-function Offers({ source, page, offers, more, here, onChanged }: { source: PageActionSource; page: OfferPage; offers: Offer[]; more: number; here: ReadonlySet<Keeper>; onChanged(): void }) {
+function Offers({ source, page, offers, more, here, onChanged }: { source: PageActionSource; page: OfferPage; offers: Offer[]; more: number; here: Here; onChanged(): void }) {
   const [typed, setTyped] = useState(""), [said, setSaid] = useState(""), [now] = useState(() => Date.now());
   /** No app took it when it was sent: from then on such rows can only be copied. */
   const [nobody, setNobody] = useState<ReadonlySet<Keeper>>(new Set());
   const [busy, setBusy] = useState(false);
-  const can = (k: Keeper) => !source.private && here.has(k) && !nobody.has(k);
+  /** Where each row went, in a few words: the person sees at a glance what is done. */
+  const [went, setWent] = useState<ReadonlyMap<Offer, string>>(new Map());
+  const can = (k: Keeper) => !source.private && here.takes.has(k) && !nobody.has(k);
   const found = typed.trim() ? offers.filter((o) => matches(o, typed, now)) : offers;
   const isPast = (o: Offer) => o.kind === "event" && !!o.past, past = found.filter(isPast);
 
@@ -97,33 +111,41 @@ function Offers({ source, page, offers, more, here, onChanged }: { source: PageA
     const ok = o.kind === "table" ? !!all && await copyTable(toTsv(all), toHtml(all)) : await copyText(offerText(o, page, now));
     setSaid(ok ? `Copied “${o.title}”.` : "Mini couldn't copy it. Try again.");
   };
-  const send = async (o: Offer, as: "own" | "place") => {
+  const settle = (o: Offer, line: string, words: string) => { setWent((was) => new Map(was).set(o, line)); setSaid(words); };
+  const send = async (o: Offer, as: HandAs = "own") => {
     if (busy) return;
-    setSaid("");
-    if (o.kind === "table") {
-      if (!isCurrentPageActionSource(source)) { onChanged(); return; }
-      saveTable(o.title, toMarkdown(pickColumns(o.table, o.table.columns.map(() => true))), page, source);
-      return;
-    }
-    setBusy(true);
+    setSaid(""); setBusy(true);
     const r = await handOn(source, page, o, as);
     setBusy(false);
-    if (r === "changed") onChanged();
-    else if (r === "none") { setNobody((was) => new Set([...was, as === "place" ? "trip" : o.kind])); setSaid("No app here takes this yet. You can copy it instead."); }
-    else if (r === "failed") setSaid("Mini couldn't hand this on. Try again, or copy it.");
-    else if (r === "sent") setSaid(`Handed on: “${o.title}”. It is saved once you save it there.`);
+    if (r.did === "opened" || r.did === "waits" || r.did === "sent") {
+      const app = here.names.get(r.app);
+      settle(o, WENT[r.did](app), r.did === "opened" ? `Finish there to keep “${o.title}”.` : "");
+    } else if (r.did === "changed") onChanged();
+    else if (r.did === "none") { setNobody((was) => new Set([...was, keeperOf(o, as)])); setSaid("No app here takes this yet. You can copy it instead."); }
+    else if (r.did === "big") setSaid("This table is too big to hand over. Use “Get a table from this page…” to save it as CSV.");
+    else if (r.did === "failed") setSaid("Mini couldn't hand this on. Try again, or copy it.");
+  };
+  const note = (o: Offer) => {
+    if (o.kind !== "table" || busy) return;
+    if (!isCurrentPageActionSource(source)) { onChanged(); return; }
+    if (saveTable(o.title, toMarkdown(pickColumns(o.table, o.table.columns.map(() => true))), page, source)) settle(o, WENT.opened("Notes"), `Finish there to keep “${o.title}”.`);
   };
 
   const row = (o: Offer, i: number) => {
-    const k = KINDS[o.kind], off = o.kind === "event" && o.status === "cancelled";
+    const k = KINDS[o.kind], off = o.kind === "event" && o.status === "cancelled", own = can(o.kind) && !off, line = went.get(o);
+    // A second way gets the row's button where the first has no app here. Once a row went, its button rests; it can be pressed again.
+    const rest = line ? "ghost" : undefined, notes = o.kind === "table" && can("note"), trip = o.kind === "contact" && !!o.address && can("trip");
     return (
-      <li key={i} class="po-row">
+      <li key={i} class="po-row" data-went={line ? "" : undefined}>
         <span class="po-icon" aria-hidden="true"><Icon name={k.icon} size={16} /></span>
-        <div class="po-words"><strong>{o.title}</strong>{detailLines(o, now).map((l, n) => <span key={n}>{l}</span>)}</div>
+        <div class="po-words"><strong>{o.title}</strong>{detailLines(o, now).map((l, n) => <span key={n}>{l}</span>)}
+          {line && <span class="po-went"><Icon name="check" size={14} />{line}</span>}</div>
         <div class="po-acts">
-          {can(o.kind) && !off && <Button size="sm" onClick={() => void send(o, "own")} disabled={busy} label={`${k.button}: ${o.title}`}>{k.button}</Button>}
-          {o.kind === "contact" && o.address && can("trip") && <Button size="sm" kind="ghost" onClick={() => void send(o, "place")} disabled={busy} label={`${KINDS.place.button}: ${o.title}`}>{KINDS.place.button}</Button>}
-          {can(o.kind) && !off ? <IconButton icon="copy" label={`Copy ${o.title}`} onClick={() => void copy(o)} /> : <Button size="sm" onClick={() => void copy(o)} label={`Copy ${o.title}`}>Copy</Button>}
+          {own && <Button size="sm" kind={rest} onClick={() => void send(o)} disabled={busy} label={`${k.button}: ${o.title}`}>{k.button}</Button>}
+          {notes && <Button size="sm" kind={own ? "ghost" : rest} onClick={() => note(o)} disabled={busy} label={`${TO_NOTES}: ${o.title}`}>{TO_NOTES}</Button>}
+          {trip && <Button size="sm" kind={own ? "ghost" : rest} onClick={() => void send(o, "place")} disabled={busy} label={`${KINDS.place.button}: ${o.title}`}>{KINDS.place.button}</Button>}
+          {o.kind === "event" && !off && can("task") && <IconButton icon={TASK_LINK_ICON} label={`${TASK_LINK_LABEL} ${o.title}`} title={TASK_LINK_LABEL} onClick={() => void send(o, "task")} disabled={busy} />}
+          {own || notes || trip ? <IconButton icon="copy" label={`Copy ${o.title}`} onClick={() => void copy(o)} /> : <Button size="sm" onClick={() => void copy(o)} label={`Copy ${o.title}`}>Copy</Button>}
         </div>
       </li>
     );
@@ -154,10 +176,11 @@ function Offers({ source, page, offers, more, here, onChanged }: { source: PageA
 }
 
 /** Notes' own sheet, as "Save table to Notes" in Reader opens it: the person looks it over and presses Save there. */
-function saveTable(name: string, markdown: string, page: OfferPage, source: PageActionSource): void {
+function saveTable(name: string, markdown: string, page: OfferPage, source: PageActionSource): boolean {
   const tab = tabs.peek().tabs.find((t) => t.id === source.tabId), rows = markdown.trimEnd().split("\n");
   let text = `**${name.replace(/[\\`*_[\]<>|~]/g, "\\$&")}**\n\n`, n = 0;
   while (n < rows.length && text.length + (rows[n] ?? "").length + 1 <= NOTES_SHEET_MAX) text += `${rows[n++]}\n`;
   const ok = highlightsToNotes({ title: page.title || name, markdown: text, ...(page.url ? { url: page.url } : {}), private: source.private, kin: citedHighlightsOf(tab, source.url, source.private) });
   if (ok && n < rows.length) quietToast(`Notes got the start of this table. ${rows.length - n} rows didn't fit.`);
+  return ok;
 }

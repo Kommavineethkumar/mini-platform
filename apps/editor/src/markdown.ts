@@ -1,8 +1,9 @@
 // Markdown preview: text → blocks → Preact vnodes. Nothing is ever injected as HTML: raw HTML in the source is shown as
-// text, and a link is only made for http, https and mailto addresses. Covers what READMEs and notes use: headings,
+// text, and a link is only made for http, https and mailto addresses, and in a file's preview to other files of the workspace. Covers what READMEs and notes use: headings,
 // emphasis, code, links, lists (nested, task items), quotes, rules, fenced code and pipe tables.
 
 import { h, type ComponentChildren, type VNode } from "preact";
+import { localHref } from "./previewLinks";
 import { showStain, stainParts, stainPressWords, stainWords, type StainMark } from "./stainMarks";
 
 /** `h` for a tag name chosen at run time, with whatever attributes it takes. */
@@ -13,6 +14,7 @@ export type Inline =
   | { t: "code"; text: string }
   | { t: "strong" | "em" | "del"; children: Inline[] }
   | { t: "link"; href: string; /** Stands in for a picture (`![…](…)`), which is not loaded. */ image?: true; children: Inline[] }
+  | { t: "file"; /** To a file of the workspace, or a heading ("#dates"). */ href: string; children: Inline[] }
   | { t: "image"; children: Inline[] };
 
 /** The source lines a block came from, the first and the last, counted from 1. Only `parseMarkdown(src, true)` fills them in. */
@@ -117,7 +119,8 @@ export function parseInline(src: string): Inline[] {
           continue;
         }
         const children = parseInline(m[1]!);
-        if (href) emit({ t: "link", href, children }); else emit(...children);
+        const file = href ? null : localHref(m[2] ?? "");
+        if (href) emit({ t: "link", href, children }); else if (file) emit({ t: "file", href: file, children }); else emit(...children);
         i = at + m[0].length;
         continue;
       }
@@ -274,6 +277,8 @@ export function parseMarkdown(src: string, lines = false): Block[] {
 export interface RenderOptions {
   /** Called instead of following the link (the app opens it outside the webview). */
   onLink?: (href: string) => void;
+  /** A link to another file or a heading was pressed (previewLinks.ts). Without it such a link is its words alone. */
+  onFile?: (href: string) => void;
   /**
    * Stain (Labs, round seventy-nine): values the Agent wrote into this file from web pages. Each whole copy in the text gets
    * a quiet mark that says where it came from (./stainMarks.ts); the text itself is never changed. Without it nothing is marked.
@@ -283,6 +288,8 @@ export interface RenderOptions {
   lines?: boolean;
   /** With `lines`: a task's checkbox can be pressed, and this is told its source line and what it was pressed to. */
   onTick?: (line: number, checked: boolean, box: HTMLInputElement) => void;
+  /** What stands beside a code block (Copy and Put in Terminal on a shell's: commandsout/PreviewCommands.tsx); null for none. */
+  block?: (code: string, lang: string) => ComponentChildren;
 }
 
 /** Inside a link, whose press opens the link: a mark there is not pressed on its own. */
@@ -312,12 +319,18 @@ function marked(text: string, o: Inner): ComponentChildren {
 }
 
 export function renderInline(nodes: Inline[], o: Inner = {}): ComponentChildren[] {
-  return nodes.map((n) => {
+  return nodes.flatMap((n): ComponentChildren | ComponentChildren[] => {
     if (typeof n === "string") return marked(n, o);
     if (n.t === "code") return el("code", null, marked(n.text, o));
     if (n.t === "link") {
       const { href } = n, { onLink } = o;
       return el("a", { href, class: n.image ? "md-pic" : undefined, target: "_blank", rel: "noopener noreferrer", onClick: onLink ? (e: Event) => { e.preventDefault(); onLink(href); } : undefined }, renderInline(n.children, { ...o, inLink: true }));
+    }
+    if (n.t === "file") {
+      const { onFile } = o;
+      if (!onFile) return renderInline(n.children, o);
+      // The address is not this page's to follow: Mini opens the file, so a middle press has nowhere to go.
+      return el("a", { href: "#", title: n.href, onClick: (e: Event) => { e.preventDefault(); onFile(n.href); }, onAuxClick: (e: Event) => { e.preventDefault(); } }, renderInline(n.children, { ...o, inLink: true }));
     }
     if (n.t === "image") return el("span", { class: "md-pic", title: "Pictures are not shown here" }, renderInline(n.children, o));
     return el(n.t, null, renderInline(n.children, o));
@@ -345,7 +358,10 @@ export function renderBlock(b: Block, o: RenderOptions = {}): VNode {
   switch (b.t) {
     case "heading": return el(`h${b.level}`, at, renderInline(b.children, o));
     case "para": return el("p", at, renderInline(b.children, o));
-    case "code": return el("pre", b.lang ? { "data-lang": b.lang, ...at } : at, el("code", null, marked(b.text, o)));
+    case "code": {
+      const pre = el("pre", b.lang ? { "data-lang": b.lang, ...at } : at, el("code", null, marked(b.text, o))), beside = o.block?.(b.text, b.lang);
+      return beside ? el("div", { class: "mk-shell" }, pre, beside) : pre;
+    }
     case "quote": return el("blockquote", at, b.children.map((c) => renderBlock(c, o)));
     case "rule": return el("hr", at);
     case "list": return el(b.ordered ? "ol" : "ul", b.ordered && b.start !== 1 ? { start: b.start, ...at } : at, b.items.map((it) => renderItem(it, o)));

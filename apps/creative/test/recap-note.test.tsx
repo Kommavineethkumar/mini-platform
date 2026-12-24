@@ -117,7 +117,8 @@ async function open(rows: Row[], readOnly = false) {
   return room;
 }
 const makeNote = async () => {
-  const b = [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find((x) => x.textContent?.trim() === "Make a note");
+  await act(async () => { [...root.querySelectorAll<HTMLButtonElement>(".recap-foot button")].find((x) => x.textContent?.trim() === "What next")?.click(); });
+  const b = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.trim() === "Make a note");
   expect(b).toBeTruthy();
   await act(async () => { b?.click(); });
   await flush();

@@ -78,9 +78,11 @@ export interface Tab {
 
 /**
  * A tab group. `autoNamed` is set only on a group the Browser named from its tabs (not renamed since): the name then follows the
- * tabs as they come and go. Absent on every other group, so groups saved before it keep the names they have.
+ * tabs as they come and go. Absent on every other group, so groups saved before it keep the names they have. `team` is set on a
+ * group that follows a tab group the team shares (core/teamGroups.ts): the ids of the team's pages it was handed, so that one the
+ * person closed does not come back.
  */
-export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true }
+export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true; team?: string[] }
 
 export interface TabsState {
   tabs: Tab[];
@@ -164,6 +166,8 @@ export interface Settings {
   labsMarkup: boolean;
   /** Labs, Make a how-to guide (guide/): record the steps of doing something on a site as a guide. Off by default. */
   labsGuide: boolean;
+  /** Labs, Save what's on this page (collect/): pick the files and pictures a page holds and keep them in one folder. Off by default. */
+  labsCollect: boolean;
   /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
   labsFrameRefused: boolean;
   /** Labs, Page checks (pagecheck/): record what you do on a page and run it again later as a check that passes or fails. Off by default. */
@@ -176,7 +180,7 @@ export interface Settings {
   translateTo: string;
   /** Labs, Compare pages (core/compare.ts, comparePages.ts): what several open pages state, side by side, every value a way back to its place. Off by default. */
   labsComparePages: boolean;
-  /** Labs, Use what's on a page (core/pageOffers.ts, pageOffers.ts): a page's event, recipe, contact, address or table, handed to the app that keeps it. Off by default. */
+  /** Labs, Add from a page (core/pageOffers.ts, pageOffers.ts): a page's event, recipe, contact, address or table, handed to the app that keeps it. Off by default. */
   labsPageOffers: boolean;
 }
 
@@ -211,6 +215,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsPractice: false,
   labsMarkup: false,
   labsGuide: false,
+  labsCollect: false,
   labsFrameRefused: false,
   labsPageChecks: false,
   labsPlayer: false,

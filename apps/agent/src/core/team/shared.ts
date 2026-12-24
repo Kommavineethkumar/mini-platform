@@ -42,7 +42,7 @@ export interface SharedCopy { turns: SharedTurn[]; /** Where the work stands, wh
 /** What a room hands out, as far as this needs it. `by` is stamped by Mini, not by the writer. */
 export interface Row<T = unknown> { id: string; value: T; by: string; at: number; seq?: number; pending?: true }
 
-const TOKEN = /^[a-z0-9]{16,40}$/;
+export const TOKEN = /^[a-z0-9]{16,40}$/;
 const SHA = /^[0-9a-f]{64}$/;
 // Control characters, and the marks that turn text round.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are exactly the characters to refuse
@@ -51,9 +51,9 @@ const ODD = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2028\u2029\u2
 // biome-ignore lint/suspicious/noControlCharactersInRegex: these are exactly the characters to leave out
 const ODD_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const whole = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
+export const whole = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= min && v <= max;
 const only = (v: Record<string, unknown>, keys: readonly string[]) => Object.keys(v).every((k) => keys.includes(k));
-const isPerson = (v: unknown): v is Person => isRecord(v) && only(v, ["id", "name"]) &&
+export const isPerson = (v: unknown): v is Person => isRecord(v) && only(v, ["id", "name"]) &&
   typeof v.id === "string" && v.id.length > 0 && v.id.length <= 200 && typeof v.name === "string" && v.name.trim().length > 0 && v.name.length <= 200 && !ODD.test(v.name);
 /** Past this a clock is not a date any more (year 2200). */
 const LATEST = 7_258_118_400_000;
@@ -70,7 +70,7 @@ export const cleanText = (text: string): string => text.replace(/\r\n?/g, "\n").
 // ------------------------------------------------------------------ what may go
 
 type Told = Pick<Conversation, "projectId" | "projectWorkspace">;
-const bare = (id: string | undefined) => id?.split("/").at(-1);
+export const bare = (id: string | undefined) => id?.split("/").at(-1);
 /** Where a copy would go: the workspace, and the project when the person has one open. */
 export interface Place { workspaceId: string; projectId?: string | undefined }
 
@@ -101,12 +101,16 @@ export interface Choice extends SharedTurn { /** The message's id in the person'
 export interface Standing { items: StandItem[]; hidden: number }
 export type Choices = { ok: true; turns: Choice[]; /** Its checklist, while something on it is still to be done. */ stands?: Standing; /** The answer being written now is not in it. */ writing: boolean } | { ok: false; message: string };
 
-/** The words of a chat that may be shared, or why none may. Every run of it, and every helper under them, is checked first. */
-export function choicesOf(conv: Conversation, runs: ReadonlyMap<string, Run>, children: ReadonlyMap<string, Run>, place: Place): Choices {
+/** Why nothing of a chat may go to this team, not even a question its agent asked. Every run of it, and every helper under them, is checked. */
+export function whyNot(conv: Conversation, runs: ReadonlyMap<string, Run>, children: ReadonlyMap<string, Run>, place: Place): string | undefined {
   const why = shareRefusal(conv, runs, { children });
-  if (why) return { ok: false, message: REFUSED[why] };
-  const elsewhere = placeRefusal(conv, place);
-  if (elsewhere) return { ok: false, message: elsewhere };
+  return why ? REFUSED[why] : placeRefusal(conv, place);
+}
+
+/** The words of a chat that may be shared, or why none may. */
+export function choicesOf(conv: Conversation, runs: ReadonlyMap<string, Run>, children: ReadonlyMap<string, Run>, place: Place): Choices {
+  const why = whyNot(conv, runs, children, place);
+  if (why !== undefined) return { ok: false, message: why };
   const turns: Choice[] = [];
   let writing = false;
   const add = (id: string, who: SharedTurn["who"], raw: string, at: number | undefined) => {

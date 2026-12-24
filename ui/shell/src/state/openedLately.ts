@@ -32,9 +32,10 @@ const text = (v: unknown, max: number): v is string => typeof v === "string" && 
 /** The hit again, from what is kept of it. */
 export const hitOf = (o: Opened): CrossHit => ({ id: o.id, kind: o.kind, title: o.title, appId: o.appId, workspace: o.ws, ...(o.ref ? { ref: o.ref } : {}), ...(o.url ? { url: o.url } : {}) });
 
-/** What is kept of a hit, or null for one that is not: nothing of the Vault's, and nothing that needs more than its id to open. */
-export function openedOf(h: CrossHit, ws: string, at: number): Opened | null {
-  if (!ws || h.facts?.private || NOT_KEPT.has(h.kind) || /(^|\.)vault(\.|$)/i.test(h.appId)) return null;
+/** What is kept of a hit, or null for one that is not: nothing of the Vault's, and nothing that needs more than its id to open.
+ *  `run`: things a person runs are kept too (state/foundWords.ts). */
+export function openedOf(h: CrossHit, ws: string, at: number, run = false): Opened | null {
+  if (!ws || h.facts?.private || (!run && NOT_KEPT.has(h.kind)) || /(^|\.)vault(\.|$)/i.test(h.appId)) return null;
   const title = h.title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
   const o: Opened = { ws, id: h.id, kind: h.kind, title, appId: h.appId, ...(h.ref ? { ref: h.ref } : {}), ...(WEB.has(h.kind) && h.url ? { url: h.url } : {}), at, n: 1 };
   if (!valid(o)) return null;
@@ -52,8 +53,11 @@ function valid(v: unknown): v is Opened {
     && typeof o.at === "number" && Number.isFinite(o.at) && typeof o.n === "number" && o.n >= 1;
 }
 
+/** One thing as it was kept, or null when it is not one. */
+export const readOpened = (v: unknown): Opened | null => (valid(v) ? v : null);
+
 /** The same thing found two ways: a file is one file, in Files or open in the Editor. */
-const placeOf = (o: Pick<Opened, "ws" | "kind" | "id" | "ref">): string => `${o.ws}\n${o.kind === "file" || o.kind === "recent" ? `file:${o.ref}` : o.id}`;
+export const placeOf = (o: Pick<Opened, "ws" | "kind" | "id" | "ref">): string => `${o.ws}\n${o.kind === "file" || o.kind === "recent" ? `file:${o.ref}` : o.id}`;
 
 /** Newest first, nothing older than `OPENED_DAYS`, each workspace within its own limit. */
 export function pruneOpened(list: readonly Opened[], now: number): Opened[] {

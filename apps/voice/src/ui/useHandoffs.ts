@@ -92,8 +92,8 @@ export function useHandoffs(): HandoffsView {
   return { phase: !where ? "none" : team ? "open" : failed ? "failed" : "opening", team, list, status: team?.status() ?? "loading", canWrite: !!team?.canWrite(), seen, fresh, look, retry, answers, returned: returned.current };
 }
 
-/** Tells Mini which handoff is open, so that it can show who else has it open, its discussion and handing it on. Only one that everyone there has. */
-export function useNamed(h: TeamHandoff | undefined): void {
+/** Tells Mini which handoff or message is open, so that it can show who else has it open, its discussion and handing it on. Only one that everyone there has. */
+export function useNamed(h: { key: string; title: string; waiting: boolean } | undefined): void {
   const [hidden, setHidden] = useState(frameHidden);
   useEffect(() => onFrameHidden(setHidden), []);
   const key = h && !h.waiting && !hidden ? h.key : "", title = h?.title ?? "";
@@ -102,7 +102,7 @@ export function useNamed(h: TeamHandoff | undefined): void {
 }
 
 /** Marks what is in the list as seen while the list is on screen, and again when a hidden view is shown. */
-export function useLook(v: HandoffsView | undefined, on: boolean): void {
+export function useLook(v: Pick<HandoffsView, "look" | "fresh"> | undefined, on: boolean): void {
   const look = v?.look;
   useEffect(() => { if (on) look?.(); }, [on, look, v?.fresh]);
   useEffect(() => (on && look ? onFrameHidden((hidden) => { if (!hidden) look(); }) : undefined), [on, look]);

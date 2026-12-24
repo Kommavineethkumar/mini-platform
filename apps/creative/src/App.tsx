@@ -3,12 +3,13 @@
 // A session is opened from the list, or by another app handing over `{ session, title, kind, starts, ends }`
 // (Schedule's "Join in Mini"). A session someone was sent to is added to the list, so it can be found again.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini, type WorkOutline, type WorkScreen } from "@mini/sdk";
-import { keepTrail, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
+import { mini, parseIntentBack, type WorkOutline, type WorkScreen } from "@mini/sdk";
+import { keepTrail, readSent, sentAppName, sentId, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
 import { listSessions, newSessionId, parseParams, sameSession, SESSIONS_ROOM, validSession, type Kind, type Opening, type SessionInfo } from "./model";
-import { addSeen, APP_NAME, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type SessionArrival } from "./handoff";
-import { StartOffer } from "./StartOffer";
+import { addSeen, APPS_PATH, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back } from "./handoff";
+import { offeredBy, StartOffer, type Offered } from "./StartOffer";
+import { openSource, readSentOffer, sentProblem, type SentSource } from "./sentIn";
 import { readBook, sessionTrail, TRAIL_BOOK_KEY, trailLab, useServeSessionHere, useStopsHere } from "./trail";
 import { useServeSessionFeedback } from "./feedbackLink";
 import { useServeSessionCards } from "./cardsLink";
@@ -28,11 +29,14 @@ import { ownerOf, UnfinishedCards, unfinishedIn, type UnfinishedKv } from "./unf
 import { useSideSessions } from "./sideSessions";
 import { slideOut } from "./slide";
 import { INVITE_GONE, readInvite } from "./invite";
+import { copySettings } from "./duplicate";
+import { NEXT_NO_RULES, nextSession, nextTitle } from "./nextSession";
+import { cardAsked } from "./landing";
 import { SHARED_GONE, useSharedSession } from "./sharedSession";
 
 /** `from`: "home" when the person opened it from the list, so the screen slides in; a handover just appears. */
 /** `via`: "form" when it was started from the list's title field, so coming back returns the keyboard there. */
-type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "form"; listVisit?: object };
+type ScopedOpening = { opening: Opening; scope: string; from?: "home"; via?: "form"; listVisit?: object; /** Said once in the session as it opens. */ note?: string };
 
 /** How long a session waits for the words kept on this device before it opens without them. */
 const UNFINISHED_WAIT_MS = 1500;
@@ -60,13 +64,15 @@ export function App() {
   /** A session an invite link (invite.ts) or a teammate's shared item (sharedSession.ts, `shared`) opened, until the list says what it is. A link names only the session: its title and
    *  kind come from this workspace's list, and an opening by link never writes to that list. */
   const [linked, setLinked] = useState<{ session: string; scope: string; shared?: true } | null>(null);
+  /** A link to one card (a task made from it, on Board): the session shows that card once, also when it was open already. */
+  const [land, setLand] = useState<{ session: string; card: string } | null>(null);
   /** The session the person last came back from, so the list brings its row into view. */
   const [back, setBack] = useState<{ session: string; to?: "title"; listVisit?: object }>();
   const [now, setNow] = useState(() => Date.now());
   // Start a session about this (Canvas), Get feedback in a session (Builder): a session to start, offered on a sheet until the
   // person starts it or not (handoff.ts). A send that cannot be used is said on the list. Started, the session shows where
   // it came from and adds the starting cards the person kept, once. Each hand-off is offered once on this device.
-  const [offer, setOffer] = useState<(SessionArrival & { trail?: TrailStop[]; outline?: WorkOutline; screen?: WorkScreen; sketch?: WorkScreen; sketchKey?: string; reviewChecked?: true; seeds?: SeedCard[]; talk?: TalkArrival & { checked?: true } }) | null>(null);
+  const [offer, setOffer] = useState<(Offered & { trail?: TrailStop[]; outline?: WorkOutline; screen?: WorkScreen; sketch?: WorkScreen; sketchKey?: string; reviewChecked?: true; seeds?: SeedCard[]; talk?: TalkArrival & { checked?: true } }) | null>(null);
   const [offerFailed, setOfferFailed] = useState<string | undefined>(undefined);
   const [offerReturnProblem, setOfferReturnProblem] = useState<{ offer: string; message: string }>();
   const offerReturnPress = useRef<object | null>(null);
@@ -81,7 +87,7 @@ export function App() {
   const [cards] = useState(() => new UnfinishedCards(unfinishedKv));
   // `read` counts how often those words were read or let go of, so the list says which sessions hold some. A session waits for the first, so its fields open with them.
   const [mine, setMine] = useState<{ person: string; ready: boolean; read: number }>({ person: "", ready: false, read: 0 });
-  const [started, setStarted] = useState<Map<string, { from: string; title: string; back?: Back; cards: string[]; seeds?: SeedCard[] }>>(() => new Map());
+  const [started, setStarted] = useState<Map<string, { from: string; title: string; back?: Back; sent?: SentSource; cards: string[]; seeds?: SeedCard[] }>>(() => new Map());
   // Trail (Labs, trail.ts): Creative's own `labsTrail` setting, followed live. On, a session started from a hand-off keeps the
   // path the work came by (on this device) and shows it under its title; off, no trail is read, kept or sent.
   const [trailOn, setTrailOn] = useState(() => { try { return trailLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -144,7 +150,27 @@ export function App() {
     // A local receipt read can finish after a newer offer or explicit session reached this view.
     let delivery = 0;
     let accepted = 0;
-    const offParams = mini.onViewParams(async (params) => {
+    const offParams = mini.onViewParams(async (params, handoff) => {
+      // Words and pages from any app (sentIn.ts): offered on the same sheet. An intent carries no id, so one that comes with the
+      // view's first params, or again, is checked against those already offered here; any other is a fresh press.
+      const words = readSent(params, parseIntentBack);
+      if (words) {
+        const id = sentId((() => { try { return mini.view.instance ?? ""; } catch { return ""; } })(), params);
+        const order = ++delivery;
+        let seen: string[] = [];
+        try { seen = readSeen(await mini.kv.get(HANDOFF_SEEN_KEY)); } catch { /* it is offered */ }
+        if ((handoff?.initial || handoff?.redelivered) && seen.includes(id)) return;
+        const from = words.ok ? words.value.from : words.from;
+        // The installed apps name an app Mini does not know; asking is refused where Creative may not read them.
+        const apps = from && !sentAppName(from) ? await Promise.resolve().then(() => mini.request("GET", APPS_PATH)).catch(() => null) : null;
+        if (!mounted || order < accepted) return;
+        accepted = order;
+        void Promise.resolve().then(() => mini.kv.set(HANDOFF_SEEN_KEY, addSeen(seen, id))).catch(() => undefined);
+        if (!words.ok) { setOffer(null); setOpen(null); setHandoffProblem(sentProblem(words.reason, sentAppName(from, apps))); return; }
+        setHandoffProblem(undefined); setOfferFailed(undefined);
+        setOffer(readSentOffer(words.value, `${id}${order}`, apps));
+        return;
+      }
       const arrival = readSessionArrival(params, Date.now());
       if (arrival) {
         // Said on the list, where nothing else covers it.
@@ -187,6 +213,9 @@ export function App() {
         accepted = ++delivery;
         const next = { opening, scope: collab.scope().key };
         setOpen(next); setSent(next); setRefused(false);
+        // A layout that comes back opens the session again, and not the card: that was shown when the link was pressed.
+        const card = handoff?.resume ? null : cardAsked(params);
+        setLand(card ? { session: opening.session, card } : null);
         // Leave as one motion (Labs, Trail; trailArrive.ts): a way back that says where it came from arrives with the session.
         const back = backArrived(params, trailOnNow.current);
         if (back) setArrived(back);
@@ -203,7 +232,10 @@ export function App() {
 
   // A session offered by another app is offered over the list (Home), never over whichever session happens to be open: the
   // open one stays as it is, listed there, and comes back on Cancel.
-  const home = !open || !!offer;
+  // Words and pages from any app are the exception: they are most often about the open session, so they are offered over it (`into`).
+  const [bring, setBring] = useState<{ id: string; session: string; from: string; lane: string; cards: string[] } | null>(null);
+  const over = !!open && !!offer?.sent;
+  const home = !open || (!!offer && !over);
 
   // The list sorts by what is on now, so it needs the time; a minute is fine for that.
   useEffect(() => {
@@ -268,6 +300,14 @@ export function App() {
     if (!sent.ok) leaving?.cancel();
     if (forOffer && offerReturnPress.current === press && !sent.ok) setOfferReturnProblem({ offer: forOffer, message: sent.message });
   };
+  /** The way back to words or a page another app sent: the page's address, or the sender's own view. */
+  const openSent = async (sent: SentSource) => {
+    const forOffer = offer?.id, press = {};
+    offerReturnPress.current = press;
+    setOfferReturnProblem(undefined);
+    const message = await openSource(sent, { openView: sendHost.openView, send: (r) => mini.intents.send(r) });
+    if (forOffer && offerReturnPress.current === press && message) setOfferReturnProblem({ offer: forOffer, message });
+  };
   const offerBlocked = !index.room || list.status === "loading" ? "Creative is still opening this workspace's sessions."
     : list.readOnly ? "You can only view the sessions here, so a new one cannot be started. Ask for edit access." : null;
   const startOffered = async (o: { title: string; kind: Kind; cards: string[]; seeds?: SeedCard[] }) => {
@@ -280,7 +320,7 @@ export function App() {
       // key, a sketch's review with the sketch's key, so every device finds it.
       await room.update(session, { title: o.title, kind: o.kind, by: room.scope.self ?? ME, at: Date.now(), ...(trailOnNow.current && h.talk ? { talk: h.talk.key } : {}),
         ...(trailOnNow.current && h.sketch && h.sketchKey && !h.talk ? { review: h.sketchKey } : {}) });
-      setStarted((m) => new Map(m).set(session, { from: APP_NAME[h.from], title: h.title, ...(h.back ? { back: h.back } : {}), cards: o.cards, ...(trailOnNow.current && o.seeds?.length ? { seeds: o.seeds } : {}) }));
+      setStarted((m) => new Map(m).set(session, { from: offeredBy(h), title: h.title, ...(h.back ? { back: h.back } : {}), ...(h.sent ? { sent: h.sent } : {}), cards: o.cards, ...(trailOnNow.current && o.seeds?.length ? { seeds: o.seeds } : {}) }));
       // Trail (Labs): the session keeps the path the work came by. Kept on this device; the session starts either way.
       const trail = h.trail;
       // Keeping the session in step (Labs): the new session is told what the app was then, so an update can say what changed.
@@ -296,7 +336,7 @@ export function App() {
         });
       }
       setOffer(null);
-      setArrived(sessionArrived(h, trailOnNow.current));
+      setArrived(h.from ? sessionArrived({ ...h, from: h.from }, trailOnNow.current) : null);
       setOpen({ opening: { session, title: o.title, kind: o.kind }, scope: room.scope.key });
     } catch (e) {
       setOfferFailed(`The session could not be started: ${e instanceof Error ? e.message : String(e)}`);
@@ -318,9 +358,9 @@ export function App() {
       if (!session || !info || mini.collab.scope().key !== room.scope.key) { setOffer({ ...h, talk: { ...t, checked: true } }); return; }
       void listTalkOn(room, session, t.key);
       const seeds = seedsToAdd(h.seeds, t.add);
-      setStarted((m) => new Map(m).set(session, { from: APP_NAME[h.from], title: h.title, ...(h.back ? { back: h.back } : {}), cards: [], ...(seeds.length ? { seeds } : {}) }));
+      setStarted((m) => new Map(m).set(session, { from: offeredBy(h), title: h.title, ...(h.back ? { back: h.back } : {}), cards: [], ...(seeds.length ? { seeds } : {}) }));
       setOffer(null);
-      setArrived(sessionArrived(h, trailOnNow.current));
+      setArrived(h.from ? sessionArrived({ ...h, from: h.from }, trailOnNow.current) : null);
       setOpen({ opening: { session, title: info.title, kind: info.kind, ...(info.starts !== undefined ? { starts: info.starts } : {}), ...(info.ends !== undefined ? { ends: info.ends } : {}) }, scope: room.scope.key });
     });
     return () => { live = false; };
@@ -339,7 +379,7 @@ export function App() {
       if (!session || !info || mini.collab.scope().key !== room.scope.key) { setOffer({ ...h, reviewChecked: true }); return; }
       void listReviewOn(room, session, key);
       setOffer(null);
-      setArrived(sessionArrived(h, trailOnNow.current));
+      setArrived(h.from ? sessionArrived({ ...h, from: h.from }, trailOnNow.current) : null);
       setOpen({ opening: { session, title: info.title, kind: info.kind, ...(info.starts !== undefined ? { starts: info.starts } : {}), ...(info.ends !== undefined ? { ends: info.ends } : {}) }, scope: room.scope.key });
     });
     return () => { live = false; };
@@ -361,9 +401,16 @@ export function App() {
   // New cards from the session (Labs, Trail; cardsLink.ts): a board made from a session asks for the cards added since.
   useServeSessionCards(trailOn, () => ({ collab: mini.collab, listed: (s) => index.room?.get(s)?.value }));
   const offerHere = useStopsHere(offerTrail, trailOn);
+  // The title the list holds now, so a rename shows on the session screen as soon as it is written.
+  const listed = open ? list.entries.find((e) => e.id === open.opening.session)?.value : undefined;
+  const title = listed?.title ?? open?.opening.title;
+  const opening = useMemo(() => open && title !== undefined ? { ...open.opening, title } : null, [open, title]);
   const offerSheet = offer && (!offer.talk || offer.talk.checked) && (!offer.sketchKey || !!offer.talk || offer.reviewChecked) && (
-    <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds} trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} returnProblem={offerReturnProblem?.offer === offer.id ? offerReturnProblem.message : undefined} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
-      onBack={offer.back ? () => { const b = offer.back; if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
+    <StartOffer key={offer.id} offer={offer} sketched={!!offer.sketch} seeds={offer.seeds}
+      into={over && open && opening && !list.readOnly ? { title: opening.title, kind: opening.kind } : undefined}
+      onAdd={over && open ? ({ lane, cards }) => { setBring({ id: offer.id, session: open.opening.session, from: offeredBy(offer), lane, cards }); setOffer(null); } : undefined}
+      trail={offerTrail ? trailView(offerTrail, offer.title, offerHere) : undefined} blocked={offerBlocked} failed={offerFailed} returnProblem={offerReturnProblem?.offer === offer.id ? offerReturnProblem.message : undefined} busy={offerBusy} onStart={(o) => { void startOffered(o); }}
+      onBack={offer.back || offer.sent ? () => { const b = offer.back, s = offer.sent; if (s) void openSent(s); else if (b) void openBack(b); } : undefined} onCancel={() => setOffer(null)} />
   );
 
   // Live sessions from the Schedule (Labs, LiveTickets.tsx): tickets on the list, and a "starting now" bar over any screen.
@@ -386,14 +433,11 @@ export function App() {
   const listReady = !!index.room && list.status !== "loading" && list.status !== "closed";
   const sideList = useMemo(() => (listReady ? listSessions(list.entries, now) : null), [listReady, list.entries, now]);
   useSideSessions({
-    list: sideList, open: open && !offer ? open.opening.session : null,
+    list: sideList, open: open && !offer ? open.opening.session : null, elsewhere: offer ?? linked,
     onOpen: (opening) => { const scope = index.room?.scope.key; if (scope && scope === mini.collab.scope().key) { setOffer(null); setOpen({ opening, scope, from: "home", listVisit }); } },
     onHome: () => { setOffer(null); setOpen(null); setBack({ session: "", to: "title" }); },
   });
 
-  // The title the list holds now, so a rename shows on the session screen as soon as it is written.
-  const listed = open ? list.entries.find((e) => e.id === open.opening.session)?.value : undefined;
-  const title = listed?.title ?? open?.opening.title;
   // Mini's own discussion, faces and hand-over for the session on this screen; a teammate's opens as an invite link does.
   const listScope = index.room?.scope;
   useSharedSession(!home && listScope?.key === open?.scope ? list.entries.find((e) => e.id === open?.opening.session) : undefined,
@@ -401,7 +445,6 @@ export function App() {
       if (session === null) { setOpen(null); setHandoffProblem(SHARED_GONE); return; }
       setSent(null); setRefused(false); setLinked({ session, scope: mini.collab.scope().key, shared: true });
     });
-  const opening = useMemo(() => open && title !== undefined ? { ...open.opening, title } : null, [open, title]);
   const canRename = !!open && !!index.room && !list.readOnly && list.status !== "loading" && index.room.scope.key === open.scope;
   const rename = useCallback(async (next: string, base: string) => {
     const room = index.room;
@@ -413,16 +456,37 @@ export function App() {
     return room.update(session, { ...rest, title: next, by: room.scope.self ?? ME, at: Date.now() });
   }, [index.room, open]);
 
+  // The next one (nextSession.ts): from a session that has ended to the one after it, listed already or started here.
+  const next = open && index.room?.scope.key === open.scope ? nextSession(list.entries, open.opening) : null;
+  const goNext = async () => {
+    const room = index.room, from = open?.opening;
+    if (!room || !from || !open || room.scope.key !== open.scope || mini.collab.scope().key !== open.scope) throw new Error("This session is not in the list of this workspace any more.");
+    // Read again at the press: a teammate may have started it a moment ago.
+    let opening = nextSession(room.entries(), from), note: string | undefined;
+    if (!opening) {
+      const session = newSessionId(Date.now(), Math.random()), by = room.scope.self ?? ME, title = nextTitle(from.title, from.kind);
+      if (!(await copySettings(mini.collab, from.session, session, by))) note = NEXT_NO_RULES;
+      await room.update(session, { title, kind: from.kind, by, at: Date.now() });
+      opening = { session, title, kind: from.kind };
+    }
+    const to = opening;
+    // Only from the session it was pressed in: someone who has gone elsewhere meanwhile stays there, and finds it in the list.
+    setOpen((o) => (o?.opening.session === from.session && o.scope === room.scope.key ? { opening: to, scope: o.scope, from: "home", listVisit, note } : o));
+  };
+
   const origin = open ? started.get(open.opening.session) : undefined;
   const kept = trailOn && open ? trailFor(book, open.opening.session) : [];
-  if (open && opening && !offer && !mine.ready) return null;
-  if (open && opening && !offer) return <>{startingNow}<SessionScope.Provider value={open.scope}>
+  if (open && opening && !home && !mine.ready) return null;
+  if (open && opening && !home) return <>{offerSheet}{startingNow}<SessionScope.Provider value={open.scope}>
     <Session key={JSON.stringify([mine.person, open.opening.session])} opening={opening} enter={open.from === "home"} rename={canRename ? rename : undefined}
       origin={origin && {
         from: origin.from, text: `From ${origin.from}: ${origin.title}`, cards: origin.cards, ...(origin.seeds?.length ? { seeds: origin.seeds } : {}),
-        ...(origin.back ? { back: origin.back } : {}),
+        ...(origin.back ? { back: origin.back } : {}), ...(origin.sent ? { sent: origin.sent } : {}),
       }}
+      land={land?.session === open.opening.session ? land : undefined} onLanded={() => setLand(null)}
+      bring={bring?.session === open.opening.session ? bring : undefined} onBrought={() => setBring(null)}
       trail={kept.length ? kept : undefined} sessions={list.entries} unsent={cards.unsent} unsaved={cards.unsaved}
+      note={open.note} onward={next ? "open" : canRename ? "start" : undefined} onNext={goNext}
       onSeeded={() => setStarted((m) => { const was = m.get(open.opening.session); return was?.cards.length || was?.seeds?.length ? new Map(m).set(open.opening.session, { ...was, cards: [], seeds: [] }) : m; })}
       onBack={() => {
         slideOut(document.querySelector("main.creative-app.session"));
@@ -430,7 +494,7 @@ export function App() {
         const returnedVisit = current && current.key === open.scope &&
           current.self?.id === index.room?.scope.self?.id ? listVisit : undefined;
         setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined, listVisit: returnedVisit });
-        setOpen(null);
+        setOpen(null); setLand(null);
       }} />
   </SessionScope.Provider><TrailArrive arrival={trailOn ? arrived : null} target={sessionScreen} edge /></>;
   return (

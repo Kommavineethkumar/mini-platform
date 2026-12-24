@@ -30,8 +30,8 @@ describe("Persistent link", () => {
   it("labels every state, including the wait for a tunnel", () => {
     expect(linkStatus({ state: "published" }, true)).toEqual({ label: "Live", kind: "ok" });
     expect(linkStatus({ state: "error" }, true).kind).toBe("danger");
-    expect(linkStatus({ state: "idle" }, true).label).toBe("Waiting for the tunnel");
-    expect(linkStatus({ state: "idle" }, false).label).toBe("Starts with Relay");
+    expect(linkStatus({ state: "idle" }, true).label).toBe("Waiting for an address");
+    expect(linkStatus({ state: "idle" }, false).label).toBe("Works while remote access is on");
     expect(linkStatus({ state: "off" }, true).label).toBe("Off");
   });
 

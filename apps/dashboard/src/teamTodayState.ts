@@ -4,7 +4,7 @@ import type { CollabRoom, CollabScope } from "@mini/sdk";
 import { signal } from "@preact/signals";
 import { BRIEFING_SOURCES, SCHEDULE_APP } from "./core/briefing";
 import { LINE_MAX, TEAM_ROOM, dayEnd, lineOf, lineProblem, linesNow, newLine, plain, type TeamLine } from "./core/teamToday";
-import { dayOf } from "./core/wrapup";
+import { dayOf } from "./core/days";
 import type { Store } from "./store";
 import { codeOf, collab } from "./teamRoom";
 

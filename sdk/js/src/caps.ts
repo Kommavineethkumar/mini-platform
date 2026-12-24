@@ -20,8 +20,8 @@ export interface Kv {
   /** Fetch the first `limit` (default 500, at most 2000) `(key, value)` pairs starting with `prefix`, in key order, in a single round-trip. `expectedWorkspace` guards it as it does `get`. */
   getPrefix?<T = unknown>(prefix?: string, limit?: number, expectedWorkspace?: string): Promise<Array<{ key: string; value: T }>>;
   set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>;
-  /** Atomically write multiple key-value pairs in a single round-trip. */
-  setMany?(entries: Record<string, unknown>): Promise<void>;
+  /** Atomically write up to 500 key-value pairs in a single round-trip. `expectedWorkspace` guards it as it does `get`. */
+  setMany?(entries: Record<string, unknown>, expectedWorkspace?: string): Promise<void>;
   delete(key: string, expectedWorkspace?: string): Promise<void>;
   /** Atomically delete multiple keys in a single round-trip. */
   deleteMany?(keys: string[]): Promise<void>;
@@ -40,7 +40,7 @@ export interface KvInternal extends Kv {
 }
 const MAX_KV_CACHE = 512;
 const DEFAULT_KV_CACHE_TTL_MS = 2000;
-const isUnknownOp = (e: unknown): boolean =>
+export const isUnknownOp = (e: unknown): boolean =>
   e instanceof MiniApiError && /has no operation|unknown capability op|unknown operation/i.test(e.message)
   || (e instanceof Error && /has no operation|unknown capability op|unknown operation/i.test(e.message));
 
@@ -229,10 +229,10 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
       await c.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key, value, expectedWorkspace });
       invalidate(key);
     },
-    async setMany(entries) {
+    async setMany(entries, expectedWorkspace) {
       const keys = Object.keys(entries);
       if (!keys.length) return;
-      await c.cap("storage.kv", "setMany", { entries });
+      await c.cap("storage.kv", "setMany", { entries, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
       for (const k of keys) invalidate(k);
     },
     async delete(key, expectedWorkspace) {
@@ -338,9 +338,29 @@ export const makeFs = (c: CapCaller, events: FsEventSource): Fs => {
 };
 
 // ------------------------------------------------------------------ net.fetch
-export interface NetInit { method?: string; headers?: Record<string, string>; body?: string }
+/** A saved key or login the host puts into the request. The app never sees it, and the person is asked first. Needs `vault` too. */
+export interface NetAttach { itemId: string; as: "bearer" | "basic" | "header" | "query"; /** The header or query parameter, for `header` and `query`. */ name?: string }
+export interface NetInit {
+  method?: string; headers?: Record<string, string>; body?: string;
+  /** `false` gives a redirect back as it is. Default `true` (up to 5 are followed). */
+  followRedirects?: boolean;
+  /** 1000 to 120000, for the whole request. Without it each hop has 30 seconds. */
+  timeoutMs?: number;
+  attach?: NetAttach;
+  /** Accept a certificate the server signed itself, on the person's own computer or network only. */
+  ownCertificate?: boolean;
+}
+/** A redirect that was followed: the status that sent the request on, and the address it was sent on to. */
+export interface NetRedirect { status: number; url: string }
 export interface NetResponse {
   status: number; ok: boolean; headers: Record<string, string>;
+  /** Where the answer came from, after redirects. */
+  url?: string;
+  /** To the whole body, without the time the person took to answer a question. An older host sends neither this nor the next two. */
+  elapsedMs?: number;
+  /** The body, in bytes. */
+  size?: number;
+  redirects?: NetRedirect[];
   text(): Promise<string>; json<T = unknown>(): Promise<T>; bytes(): Promise<Uint8Array>;
 }
 const NET_DECODER = new TextDecoder();
@@ -356,11 +376,16 @@ const b64ToBytes = (s: string): Uint8Array => {
 export const makeNet = (c: CapCaller) => ({
   /** `fetch` through the host (`net.fetch` capability, host allowlist enforced by the host). */
   async fetch(url: string, init: NetInit = {}): Promise<NetResponse> {
-    const r = await c.cap<{ status: number; headers?: Record<string, string>; body?: string; encoding?: string; base64?: boolean }>("net.fetch", "request", { method: init.method ?? "GET", url, headers: init.headers ?? {}, body: init.body });
-    const isB64 = r.encoding === "base64" || r.base64 === true;
-    const body = r.body ?? "";
+    const r = await c.cap<{ status: number; headers?: Record<string, string>; body?: string; bodyBase64?: string; encoding?: string; base64?: boolean; url?: string; elapsedMs?: number; size?: number; redirects?: NetRedirect[] }>("net.fetch", "request", {
+      method: init.method ?? "GET", url, headers: init.headers ?? {}, body: init.body,
+      ...(init.followRedirects !== undefined ? { followRedirects: init.followRedirects } : {}), ...(init.timeoutMs !== undefined ? { timeoutMs: init.timeoutMs } : {}),
+      ...(init.attach ? { attach: init.attach } : {}), ...(init.ownCertificate !== undefined ? { ownCertificate: init.ownCertificate } : {}),
+    });
+    const isB64 = r.encoding === "base64" || r.base64 === true || typeof r.bodyBase64 === "string";
+    const body = r.bodyBase64 ?? r.body ?? "";
     return {
       status: r.status, ok: r.status >= 200 && r.status < 300, headers: r.headers ?? {},
+      ...(r.url !== undefined ? { url: r.url } : {}), ...(r.elapsedMs !== undefined ? { elapsedMs: r.elapsedMs } : {}), ...(r.size !== undefined ? { size: r.size } : {}), ...(r.redirects ? { redirects: r.redirects } : {}),
       async text() { return isB64 ? NET_DECODER.decode(b64ToBytes(body)) : body; },
       async json<T>() { return JSON.parse(isB64 ? NET_DECODER.decode(b64ToBytes(body)) : body) as T; },
       async bytes() { return isB64 ? b64ToBytes(body) : NET_ENCODER.encode(body); },

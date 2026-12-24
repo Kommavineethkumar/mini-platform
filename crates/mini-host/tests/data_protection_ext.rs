@@ -15,6 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
+/// Look inside, choose, restore and undo, with this file's harness.
+#[path = "support/restore_cases.rs"]
+mod restore_cases;
+
 const CANARY: &str = "CANARY-5d1e88-never-in-logs-or-files";
 const VAULT_PW: &str = "VAULT-PASSWORD-b27c41-hunter2";
 const PASSPHRASE: &str = "backup phrase 9c3e71 for tests";

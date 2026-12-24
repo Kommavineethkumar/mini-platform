@@ -5,7 +5,7 @@ import { sourceView } from "@mini/sdk";
 import { docCitation, parseCapture, type Capture } from "../src/capture/capture";
 import { addedText, headingsToAddUnder } from "../src/capture/add";
 import { MAX_TEXT, provenanceLine } from "../src/core";
-import { aboutSubject, jotInput } from "../src/about/match";
+import { aboutSubject, citesPath, jotInput, namesPage, parseAddress, sourceAddresses } from "../src/about/match";
 import { quoteBlock } from "../src/seams";
 import { applyTo } from "./sources-edit";
 import { detailOf, endBeforeList, hasList, listEdit, listMarkdown, listSources, pagesWords } from "../src/sources/list";
@@ -32,6 +32,20 @@ describe("a source line, as each writer leaves it", () => {
     const c = first(`T\n\n> the passage\n\n${docCitation(capture({ title: "Attention [draft]", selection: "x", path: "papers/attention.pdf", page: 3, app: "Reader" }))}`);
     expect(sourceView(openOf(c))).toMatchObject({ app: "dev.mini.reader", view: "main", params: { path: "papers/attention.pdf", page: 3, quote: "the passage" } });
     expect(c.place).toMatchObject({ title: "Attention (draft)" });
+  });
+  it("a PDF that came from the web is one source, the file, and the note is also about that page", () => {
+    const web = "https://example.org/a/attention.pdf";
+    const cite = docCitation(capture({ title: "Attention · draft", selection: "x", path: "papers/attention.pdf", page: 3, web, app: "Reader" }));
+    expect(cite).toBe(`> — Source: Attention · draft · ${web} · papers/attention.pdf, page 3 · via Reader`);
+    const text = `T\n\n> the passage\n\n${cite}`, c = first(text);
+    expect(citesOf(text)).toHaveLength(1);
+    expect(c).toMatchObject({ words: "Attention · draft · papers/attention.pdf, page 3", place: { kind: "document", title: "Attention · draft", path: "papers/attention.pdf", page: 3 }, quotes: [{ text: "the passage" }] });
+    expect(sourceView(openOf(c))).toMatchObject({ params: { path: "papers/attention.pdf", page: 3, quote: "the passage" } });
+    const page = parseAddress(web);
+    expect(page && namesPage(sourceAddresses({ text }), page)).toBe(true);
+    expect(citesPath(text, "papers/attention.pdf")).toBe(true);
+    // Only an address of the web is written, and a line of nothing else is left as it was.
+    for (const bad of ["javascript:alert(1)", "https://a.example/x y", 7]) expect(docCitation(capture({ title: "T", path: "a.pdf", page: 1, web: bad }))).toBe("> — Source: T · a.pdf, page 1");
   });
   it("a note jotted about a document or a page cites it the same way", () => {
     const doc = aboutSubject({ path: "papers/a.pdf", page: 2, title: "A · B" }), page = aboutSubject({ path: "papers/a.pdf", page: 2 });

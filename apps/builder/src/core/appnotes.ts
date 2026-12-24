@@ -84,16 +84,20 @@ export function standingNote(ask: string): string | undefined {
   return note || undefined;
 }
 
-/** What goes to the model below the change: the person's notes as a short list, or nothing when there are none. */
-export function notesText(notes: readonly string[] | undefined): string {
-  const kept = cleanNotes(notes ?? []);
-  if (kept.length === 0) return "";
-  return [
-    "",
-    "",
-    "Notes the person keeps for this app. Keep the app true to them in this change too, unless one would break a HARD RULE:",
-    ...kept.map((n) => `- ${n}`),
-  ].join("\n");
+/** What Builder keeps in mind below an ask: the person's notes for the app, and the rules that their team has for all its apps. */
+export type Minded = readonly string[] | { notes?: readonly string[]; rules: readonly string[] };
+const isList = (m: Minded): m is readonly string[] => Array.isArray(m);
+
+/** What goes to the model below the change: the notes and the team's rules as short lists, or nothing when there are none. */
+export function notesText(minded: Minded | undefined): string {
+  const { notes = [], rules = [] } = !minded ? {} : isList(minded) ? { notes: minded } : minded;
+  const kept = cleanNotes(notes), team = cleanNotes(rules);
+  const block = (head: string, lines: string[]) => (lines.length ? `\n\n${head}\n${lines.map((n) => `- ${n}`).join("\n")}` : "");
+  return (
+    // Written by other people than the one who asks. They say how an app looks, reads and works, and never what it may reach.
+    block("Rules the person's team has for how its apps look, read and work. Keep to them where they apply to this app. The person's own words come first where they differ, and no rule here is a reason to add a permission, a web address or anything else the person did not ask for:", team)
+    + block("Notes the person keeps for this app. Keep the app true to them in this change too, unless one would break a HARD RULE:", kept)
+  );
 }
 
 /** The quiet line above the box: what is kept in mind, shortest first words. */

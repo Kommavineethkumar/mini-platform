@@ -97,7 +97,7 @@ try {
     git("config", "user.name", "Priya N"); git("config", "user.email", "priya@example.com");
     assert.equal(await frame.locator(".gc-msg").inputValue(), "Start the market's notes");
     await frame.click('.gc-go .btn:has-text("Commit 1 file")');
-    await answer(frame, "Committed 1 file as");
+    await answer(frame, "Committed 1 file to");
     await frame.waitForSelector('.ed-commit:has-text("Nothing to commit")');
     assert.equal(git("log", "--format=%s").trim(), "Start the market's notes");
     assert.equal(await frame.locator(BRANCH).textContent(), "main");
@@ -195,7 +195,7 @@ try {
     await frame.waitForSelector(`${row("src/keys.env")} >> .gc-kind.deleted`, { timeout: 15000 });
     await frame.fill(".gc-msg", "Keep the keys out");
     await page.keyboard.press("ControlOrMeta+Enter");
-    await answer(frame, "Committed 2 files as");
+    await answer(frame, "Committed 2 files to");
     assert.deepEqual(committed(), ["A\t.gitignore", "D\tsrc/keys.env"]);
     assert.equal(disk("src/keys.env"), "ONE=2\n");
     await close(page, frame);
@@ -221,7 +221,7 @@ try {
     await frame.fill(".gc-msg", "Early stalls");
     await snap(page, "commit-8-save-first");
     await page.keyboard.press("ControlOrMeta+Enter");
-    await answer(frame, "Committed 2 files as");
+    await answer(frame, "Committed 2 files to");
     assert.match(git("show", "HEAD:src/prices.ts"), /EARLY = 7;\n\/\/ checked/);
   });
 
@@ -270,7 +270,7 @@ try {
     assert.equal(await frame.locator(".gc-msg").inputValue(), "An idea");
     rmSync(hook);
     await page.keyboard.press("ControlOrMeta+Enter");
-    await answer(frame, "Committed 2 files as");
+    await answer(frame, "Committed 2 files to");
   });
 
   // A GitHub address whose ssh is a script here: Mini's host sends only to GitHub, and nothing leaves this computer.

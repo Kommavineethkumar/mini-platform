@@ -156,7 +156,7 @@ describe("due dates", () => {
   it("words relative dates", () => {
     expect(dueInfo("2026-11-18", today)).toEqual({ label: "Due today", tone: "today" });
     expect(dueInfo("2026-11-19", today)).toEqual({ label: "Due tomorrow", tone: "soon" });
-    expect(dueInfo("2026-11-16", today)).toEqual({ label: "Overdue 2 d", tone: "overdue" });
+    expect(dueInfo("2026-11-16", today)).toEqual({ label: "Overdue 2 days", tone: "overdue" });
     expect(dueInfo("2026-11-20", today)).toEqual({ label: "Due Fri", tone: "soon" });
     expect(dueInfo("2026-12-03", today)).toEqual({ label: "Due Dec 3", tone: "later" });
     expect(dueInfo(null, today)).toBeNull();
@@ -164,9 +164,9 @@ describe("due dates", () => {
   });
   it("crosses month and year ends", () => {
     expect(dueInfo("2027-01-01", "2026-12-31")).toEqual({ label: "Due tomorrow", tone: "soon" });
-    expect(dueInfo("2026-02-28", "2026-03-01")).toEqual({ label: "Overdue 1 d", tone: "overdue" });
-    expect(dueInfo("2026-02-01", "2026-03-01")).toEqual({ label: "Overdue 4 wk", tone: "overdue" });
-    expect(dueInfo("2020-01-01", "2026-11-07")).toEqual({ label: "Overdue 83 mo", tone: "overdue" });
+    expect(dueInfo("2026-02-28", "2026-03-01")).toEqual({ label: "Overdue 1 day", tone: "overdue" });
+    expect(dueInfo("2026-02-01", "2026-03-01")).toEqual({ label: "Overdue 4 weeks", tone: "overdue" });
+    expect(dueInfo("2020-01-01", "2026-11-07")).toEqual({ label: "Overdue 83 months", tone: "overdue" });
   });
   it("formats a local day", () => {
     expect(dayString(new Date(2026, 0, 5))).toBe("2026-01-05");
@@ -187,6 +187,7 @@ describe("what agents see", () => {
 
 describe("explain", () => {
   it("keeps the portal's words and words the rest", () => {
+    expect(explain({ code: "network_error", message: "Could not reach the Mini host at http://127.0.0.1:1. Load failed" })).toBe("Mini did not answer. Wait a moment and try again.");
     expect(explain({ code: "forbidden", message: "Only the creator can do that." })).toBe("Only the creator can do that.");
     expect(explain({ code: "forbidden", message: "forbidden" })).toMatch(/view this board but not change it/);
     expect(explain({ code: "capability_not_granted", message: "x" })).toMatch(/not allowed to reach/);

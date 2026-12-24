@@ -784,6 +784,21 @@ describe("send on request", () => {
 });
 
 describe("hand-offs to an open view", () => {
+  it("starts a new chat for \"New chat\" inside a project, with the project as a chip and nothing sent", async () => {
+    const { c, requests, emit, done } = await make();
+    const off = c.watchHandoffs();
+    emit("command", { name: "palette.ask", args: { text: "first" } });
+    await dispatched(requests, 1);
+    await c.session.idle();
+    expect(c.state.conv?.id).toBeTruthy();
+    emit("command", { name: "view.params", args: { params: { attachments: [{ kind: "text", title: "Trip", text: "Project: Trip" }], source: "project", send: true } } });
+    expect(c.state.conv).toBeUndefined();
+    expect(c.state.attachments).toMatchObject([{ kind: "text", text: "Project: Trip" }]);
+    expect(requests).toHaveLength(1);
+    off();
+    await done();
+  });
+
   it("palette.ask sends the text; view.params prefills", async () => {
     const { c, requests, emit, done } = await make();
     const off = c.watchHandoffs();

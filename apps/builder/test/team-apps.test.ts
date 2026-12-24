@@ -8,7 +8,7 @@ import { answerLines, beforePublish, olderAnswers, people } from "../src/core/te
 import { APPS_ROOM, openTeamApps, pagePieces, readPage, type Showing, type TeamAnswer, type TeamApps } from "../src/core/teamApps";
 import { teamCopy } from "../src/core/teamCopy";
 import { threads } from "../src/ui/TeamComments";
-import { asksMore, baseOf, newSince, suggestTo, whatChanged, withSuggested } from "../src/core/teamSuggest";
+import { aheadOf, asksMore, baseOf, keptPage, newSince, suggestTo, takenOut, whatChanged, withNewer, withSuggested } from "../src/core/teamSuggest";
 import type { AppDraft, Draft } from "../src/core/types";
 import { fakeTeam } from "./fakeTeam";
 
@@ -64,9 +64,14 @@ describe("apps shown to the team", () => {
   it("starts what is new with what was asked for since the version that the team has", async () => {
     let made: AppDraft | undefined;
     for (const [i, ask] of ["A habit tracker", "Make it blue.", "Sort the list", "Add a due date"].entries()) made = await commit(made, { ...page(String(i)), ask, status: "done", at: i });
-    expect(newSince(made, 2)).toBe("Sort the list; Add a due date");
-    expect(newSince(made, 4)).toBe(""); expect(newSince(undefined, 1)).toBe("");
-    expect(newSince(made && undo(made), 2)).toBe("Sort the list");
+    const at = (number: number) => ({ number, version: made?.turns[number - 1]?.sha ?? "" });
+    expect(newSince(made, at(2))).toBe("Sort the list; Add a due date");
+    expect(newSince(made, at(4))).toBe(""); expect(newSince(undefined, at(1))).toBe("");
+    expect(newSince(made && undo(made), at(2))).toBe("Sort the list");
+    expect(newSince(made && undo(made), at(4))).toBe("");
+    // The team has version 4, which was undone and made again another way: the number is the same, and the ask after it is what is new.
+    const other = made && await commit(undo(made), { ...page("another"), ask: "Add a start date", status: "done", at: 9 });
+    expect(newSince(other, at(4))).toBe("Add a start date");
   });
   it("never shows a page that is not whole or not the maker's", async () => {
     const { asha, ben, team } = await two();
@@ -135,7 +140,10 @@ describe("apps shown to the team", () => {
   it("says in words why the team did not get it", async () => {
     const { asha, team } = await two();
     for (const [code, words] of [["collab_forbidden", "not add to them"], ["collab_too_large", "as many apps as fit"], ["x", "Check your connection"]]) { team.state.refuse = code; await expect(asha.show(app())).rejects.toThrow(words); }
-    team.state.refuse = undefined; team.state.status = "offline"; await expect(asha.show(app())).rejects.toThrow("You're offline");
+    team.state.refuse = undefined; await asha.show(app()); const mine = asha.list()[0], pieces = team.of("team-app-0f0f-aa").size;
+    team.state.status = "offline"; await expect(asha.show(app())).rejects.toThrow("You're offline");
+    // Taking it back half would leave the page with the team and no card to take it back from.
+    await expect(asha.takeBack(mine.key)).rejects.toThrow("You're offline"); expect(asha.list()).toHaveLength(1); expect(team.of("team-app-0f0f-aa").size).toBe(pieces);
   });
 });
 
@@ -181,6 +189,8 @@ describe("what the team thinks of an app", () => {
     expect(people(["Ben", "Chen", "Dia"])).toBe("Ben, Chen and Dia");
     expect(people(["Ben", "Chen", "Dia", "Eve"])).toBe("Ben, Chen and 2 more");
     expect(olderAnswers([a("Ben", false, "old", 2, 5), a("Chen", true, "old", 1, 2), a("Dia", true)], "new")).toEqual(["Ben wanted changes in version 2.", "Chen said version 1 looks good."]);
+    // Undo gives a number out again.
+    expect(olderAnswers([a("Ben", false, "old", 2, 5), a("Chen", true, "old", 1, 2)], "new", 2)).toEqual(["Ben wanted changes in an earlier version 2.", "Chen said version 1 looks good."]);
     expect(beforePublish([a("Ben", false), a("Chen", true)], "new")).toBe("Ben wants changes in this version.");
     expect(beforePublish([a("Ben", true)], "new")).toBe("Ben says it looks good.");
     expect(beforePublish([a("Ben", true, "old")], "new")).toBeUndefined();
@@ -217,6 +227,19 @@ describe("a version suggested for a teammate's app", () => {
     await asha.setUsed(idea, 4);
     const own = ben.list().find((a) => a.key === idea.key);
     expect(own?.used).toMatchObject({ number: 4, version: idea.version });
+    // Asha has not shown it yet: the copy is ahead of what the team has, and there is nothing to bring into it.
+    const [hers] = ben.list().filter((a) => a.key === from.key);
+    expect(aheadOf(changed, hers, own)).toBe(true); expect(aheadOf(changed, hers)).toBe(false);
+    expect(aheadOf(changed, { version: "7".repeat(64), at: (own?.used?.at ?? 0) + 1 }, own)).toBe(false);
+    // She goes back to before it, and it is there to use again.
+    let mine = await commit(undefined, { ...page("<h1>Habits</h1>"), ask: "Habits", status: "done" });
+    mine = await commit(mine, { html: HTML("<h1>Better</h1>"), ask: "Use the version that Ben suggested.", status: "done" });
+    const used = own?.used as NonNullable<typeof own>["used"] & object;
+    expect(takenOut(mine, used)).toBe(false); expect(takenOut(undo(mine), used)).toBe(true); expect(takenOut(undefined, used)).toBe(false);
+    expect(takenOut(mine, { ...used, both: true })).toBe(true);
+    await ben.dropUsed(asha.suggested(from.key)[0]); expect(asha.suggested(from.key)[0].used).toBeDefined();
+    await asha.dropUsed(asha.suggested(from.key)[0]); expect(ben.list().find((a) => a.key === idea.key)?.used).toBeUndefined();
+    await asha.setUsed(idea, 4);
     // The next one starts from the version that the maker took.
     expect(baseOf(changed, own)).toEqual({ app: from.key, number: 4, version: idea.version });
     await ben.show({ projectId: "ben-1", name: "Habits", about: "", number: 3, page: page("<h1>Third</h1>"), of: baseOf(changed, own) });
@@ -246,6 +269,28 @@ describe("a version suggested for a teammate's app", () => {
     const more = asksMore(reaches("api.weather.gov", "example.org"), reaches("api.weather.gov"));
     expect(more).toContain("example.org"); expect(more).not.toContain("weather");
     expect(asksMore(page("x"), reaches("api.weather.gov"))).toBe("");
+  });
+  it("takes in the maker's newer version, starts from there, and goes back with Undo", async () => {
+    const { from, changed } = await suggested();
+    const newer = { ...from, number: 5, version: "5".repeat(64), changed: "Sorts by day" }, theirs = page("<h1>Fifth</h1>"), both = page("<h1>Fifth, better</h1>");
+    const next = await withNewer({ ...changed, name: "Habits" }, newer, theirs, both, true);
+    expect(next.app?.turns.at(-1)).toMatchObject({ ask: "Add what is new in version 5 from Asha.", say: "Asha says: Sorts by day\n\nWhat you changed is still in it. Undo brings back the version you had." });
+    expect(baseOf(next)).toEqual({ app: from.key, number: 5, version: newer.version });
+    expect(keptPage(next, newer.version)).toBe(theirs.html); expect(keptPage(next, from.version)).toBeUndefined();
+    // Taking it in is not a change of their own; what they asked for before it still is, unless the maker's version took its place.
+    expect(whatChanged(next.app)).toBe("Make it better");
+    expect(whatChanged((await withNewer(changed, newer, theirs, theirs)).app)).toBe("");
+    // Kept with the draft, with one page of the maker's however many were taken in.
+    const third = await withNewer(next, { ...newer, number: 6, version: "6".repeat(64) }, page("<h1>Sixth</h1>"), page("<h1>Sixth, better</h1>"), true);
+    const kept = revive(JSON.parse(JSON.stringify(third)), "focus");
+    expect(kept.fromTeam).toEqual(third.fromTeam);
+    expect(JSON.stringify(kept.fromTeam)).not.toContain("Fifth");
+    // Undo goes back to a version without it, and so does what the copy has.
+    const back = withApp(kept, undo(kept.app as AppDraft)), first = withApp(kept, undo(back.app as AppDraft));
+    expect([kept, back, first].map((d) => baseOf(d)?.number)).toEqual([6, 5, 3]);
+    expect(baseOf(first, { version: kept.app?.turns.at(-1)?.sha ?? "", of: { app: from.key, number: 6, version: "6".repeat(64) } })?.number).toBe(3);
+    const on = withApp(first, await commit(first.app, { html: HTML("<h1>Other</h1>"), ask: "Another way", status: "done" }));
+    expect(baseOf(on)).toEqual({ app: from.key, number: 3, version: from.version });
   });
   it("starts the note with what was asked for since the copy, whole asks only", async () => {
     let a = await commit(undefined, { html: HTML("1"), header: HEADER, ask: "Start", status: "done" });

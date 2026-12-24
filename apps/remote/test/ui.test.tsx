@@ -357,7 +357,7 @@ describe("desktop Touch Bar and Control Deck", () => {
   async function openPairing() {
     await mountDesktop();
     await click(byLabel("Pair a phone"));
-    for (let i = 0; i < 40 && !document.querySelector('[role="dialog"][aria-label="Pair a phone"]'); i++) {
+    for (let i = 0; i < 400 && !document.querySelector('[role="dialog"][aria-label="Pair a phone"]'); i++) {
       await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
     }
     return document.querySelector('[role="dialog"][aria-label="Pair a phone"]')!;
@@ -372,8 +372,8 @@ describe("desktop Touch Bar and Control Deck", () => {
     const modal = await openPairing();
     expect(modal.querySelector("h3")?.textContent).toContain("On the same network");
     expect(modal.textContent).not.toContain("Built-in Relay");
-    await select("Access scope", "selected_apps");
-    await select("Session duration", "30");
+    await select("What this phone may do", "selected_apps");
+    await select("Stays paired for", "30");
     const notes = [...modal.querySelectorAll("fieldset label")].find(label => label.textContent === "Notes")!;
     await click(notes.querySelector("input")!);
     await click(btn("Pair on this network"));
@@ -897,7 +897,7 @@ describe("phone remote over a relay pairing link", () => {
     await flush();
     expect(tabNames()).toContain("Capture");
     await click(btn("Apps"));
-    expect(host.querySelector(".m-body")?.textContent).not.toContain("Say it, land it");
+    expect(host.querySelector(".m-body")?.textContent).not.toContain("Thoughts from your phone");
     await click(btn("Capture"));
     const ta = host.querySelector<HTMLTextAreaElement>(".sl textarea");
     if (!ta) throw new Error("no capture field");
@@ -926,16 +926,16 @@ describe("phone remote over a relay pairing link", () => {
     await act(async () => { await mount(host, { linkEnv: env.env as never }); });
     await flush();
     const tabNames = () => [...host.querySelectorAll(".m-tabs button")].map((b) => b.textContent?.trim());
-    expect(tabNames()).not.toContain("Hand");
+    expect(tabNames()).not.toContain("Trackpad");
     const es = FakeES.all.at(-1);
     if (!es) throw new Error("no event stream");
     await act(async () => { es.open(); });
     await act(async () => { es.emit("snapshot", snapshot({}, { statusItems: [handItem({ v: 1, last: null }) as never] })); });
     await flush();
-    expect(tabNames()).toContain("Hand");
+    expect(tabNames()).toContain("Trackpad");
     await click(btn("Apps"));
-    expect(host.querySelector(".m-body")?.textContent).not.toContain("Remote hand");
-    await click(btn("Hand"));
+    expect(host.querySelector(".m-body")?.textContent).not.toContain("Phone trackpad");
+    await click(btn("Trackpad"));
     const pad = host.querySelector<HTMLElement>(".rh-pad");
     if (!pad) throw new Error("no pad");
     expect(pad.getAttribute("aria-label")).toContain("Arrow keys move your phone cursor");

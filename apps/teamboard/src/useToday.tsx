@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { KvStore } from "./personal";
-import { boardLine, parseKept } from "./todayPicks";
+import { boardLine, parseKept, writeKept as write } from "./todayPicks";
 import type { Kept, TodayTask } from "./todayPicks";
 import "./planToday.css";
 
@@ -18,21 +18,6 @@ export interface TodayState {
 }
 
 const APP = "dev.mini.teamboard";
-
-/** One change over what is stored now. A write of another window in between is kept: the change is made again on top of it. */
-async function write(store: KvStore, key: string, today: string, edit: (k: Kept) => Kept): Promise<Kept> {
-  for (let attempt = 0; attempt < 6; attempt++) {
-    const raw = await store.get(key), next = edit(parseKept(raw, today));
-    if (JSON.stringify(raw ?? null) === JSON.stringify(next)) return next;
-    if (store.compareExchange) {
-      try { if (await store.compareExchange(key, raw ?? undefined, next)) return next; continue; }
-      catch (e) { if ((e as { code?: unknown })?.code !== "unsupported") throw e; }
-    }
-    await store.set(key, next);
-    return next;
-  }
-  throw new Error("The picks kept changing in another window.");
-}
 
 export function useToday({ on, store, storeKey, workspace, today, onUnsaved }: { on: boolean; store: KvStore; storeKey: string; workspace: string; today: string; onUnsaved: () => void }): TodayState {
   const [kept, setKept] = useState<{ store: KvStore; key: string; value: Kept } | null>(null);

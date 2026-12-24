@@ -4,6 +4,7 @@
 // the place it lands (URL or JSON string) and is never expanded a second time.
 
 import type { IconName } from "@mini/kit";
+import { aboutPerson, ADD_PERSON, isAddPerson, PEOPLE_ADD } from "./lassoPeople";
 
 export const LASSO_KEY = "lasso";
 /** Notes' "Save to Notes" sheet as an intent handler (`<appId>/view:<view>`, apps/notes/manifest.json `share.text`). */
@@ -16,7 +17,7 @@ export type LassoRun =
   | { kind: "prompt"; template: string; answer?: "panel" | "agent" }
   | { kind: "copy" }
   | { kind: "url"; template: string }
-  | { kind: "intent"; intent: string; handler?: string }
+  | { kind: "intent"; intent: string; handler?: string; /** Always ask which app, a remembered one included. */ choose?: true }
   | { kind: "action"; action: string; input: string };
 export interface LassoAction { id: string; label: string; icon: string; enabled: boolean; builtin?: boolean; on: LassoOn; run: LassoRun; scope?: { apps?: string[]; urls?: string[] } }
 export interface LassoPrefs { enabled: boolean; answer: "panel" | "agent"; actions: LassoAction[] }
@@ -33,7 +34,7 @@ const MAX_URL_TESTED = 2048;
 const ON_VALUES: readonly LassoOn[] = ["text", "image", "any"];
 
 /** Shortcut icons come from the kit's named set; these suit actions and are what the editor's picker offers. */
-export const LASSO_ICONS: readonly IconName[] = ["wand", "zap", "star", "agent", "search", "note", "link", "send", "copy", "book", "doc", "globe", "bookmark", "flag", "tag", "pin", "mail", "edit", "reader", "speaker", "list", "code", "layers", "bell"];
+export const LASSO_ICONS: readonly IconName[] = ["wand", "zap", "star", "agent", "search", "note", "link", "send", "copy", "book", "doc", "globe", "bookmark", "flag", "tag", "pin", "mail", "edit", "reader", "speaker", "list", "code", "layers", "bell", "user"];
 
 // Same default engine as the Browser (apps/browser/src/core/url.ts SEARCH_URLS.duckduckgo). "Save to Notes" opens Notes' capture sheet
 // (`share.text` to its `capture` view, docs/CONTRACT.md § 3.8), so the person sees what is kept and nothing is saved until they press
@@ -45,7 +46,10 @@ export const BUILTIN_ACTIONS: readonly LassoAction[] = [
   { id: "copy", label: "Copy", icon: "copy", enabled: true, builtin: true, on: "text", run: { kind: "copy" } },
   { id: "search", label: "Search the web", icon: "search", enabled: true, builtin: true, on: "text", run: { kind: "url", template: "https://duckduckgo.com/?q={text}" } },
   { id: "save-note", label: "Save to Notes", icon: "note", enabled: true, builtin: true, on: "text", run: { kind: "intent", intent: "share.text", handler: NOTES_CAPTURE } },
+  { id: "send-to", label: "Send to…", icon: "send", enabled: true, builtin: true, on: "text", run: { kind: "intent", intent: "share.text", choose: true } },
   { id: "ask-agent", label: "Ask the Agent", icon: "agent", enabled: true, builtin: true, on: "any", run: { kind: "prompt", template: "{text}", answer: "agent" } },
+  // Opens People's Add form; shows only beside someone's contact details, and while People is on (lassoPeople.ts). Last, so it moves nothing.
+  { id: ADD_PERSON, label: "Add to People", icon: "user", enabled: true, builtin: true, on: "text", run: { kind: "intent", intent: "share.text", handler: PEOPLE_ADD } },
 ];
 const BUILTIN_IDS: readonly string[] = BUILTIN_ACTIONS.map((a) => a.id);
 
@@ -87,7 +91,7 @@ function parseRun(raw: unknown): LassoRun | null {
       const intent = str(r.intent, MAX_NAME)?.trim();
       if (!intent) return null;
       const handler = str(r.handler, MAX_NAME)?.trim();
-      return { kind: "intent", intent, ...(handler ? { handler } : {}) };
+      return { kind: "intent", intent, ...(handler ? { handler } : {}), ...(r.choose === true ? { choose: true as const } : {}) };
     }
     case "action": {
       const action = str(r.action, MAX_NAME)?.trim(), input = str(r.input, MAX_TEXT);
@@ -205,7 +209,7 @@ export function visibleActions(p: LassoPrefs, ctx: LassoContext): LassoAction[] 
     if (!a.enabled) return false;
     if (a.on !== "any" && a.on !== ctx.kind) return false;
     if (ctx.kind === "image" && (a.run.kind === "copy" || a.run.kind === "url")) return false;
-    return matchesScope(a, ctx);
+    return matchesScope(a, ctx) && (!isAddPerson(a) || aboutPerson(ctx.text));
   });
 }
 

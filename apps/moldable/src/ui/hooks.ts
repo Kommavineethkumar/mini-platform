@@ -2,6 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { isApplePlatform } from "@mini/kit";
 import { movedCaret } from "../core/teamPages";
 
+const texts = new WeakMap<object, Map<string, string>>();
+/** Text that waits to be sent, kept for as long as `owner` lives: the screen it is on goes when another one is opened from outside. */
+export function useKeptText(owner: object, key: string): [string, (text: string) => void] {
+  const kept = texts.get(owner) ?? new Map<string, string>();
+  texts.set(owner, kept);
+  const [text, setText] = useState(kept.get(key) ?? "");
+  return [text, (now) => { if (now) kept.set(key, now); else kept.delete(key); setText(now); }];
+}
+
 export interface Signal { aborted: boolean }
 
 export function useDebounced<T>(value: T, ms: number): T {

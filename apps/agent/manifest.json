@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.33.0",
+  "version": "1.42.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -49,7 +49,7 @@
     {
       "id": "nightcrew",
       "keepAlive": true,
-      "title": "The night crew",
+      "title": "Overnight tasks",
       "slots": ["full-page", "pane"],
       "default": "full-page"
     },
@@ -2689,6 +2689,15 @@
       "handler": "worker"
     },
     {
+      "id": "agent.ready.v1",
+      "title": "Is the agent ready",
+      "description": "Whether Mini's agent has a model it can use here. Says only yes or no: not which model, provider or key.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object", "properties": { "model": { "type": "boolean" } }, "required": ["model"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.runs.list.v1",
       "title": "List agent runs",
       "description": "Recent runs of Mini's agent with status, step count and tokens.",
@@ -4384,7 +4393,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open the run inspector, Requests and Settings."
+      "reason": "Open the run inspector, Requests and Settings, and put an answer on a board in Canvas."
     },
     {
       "id": "activity.read",
@@ -4397,7 +4406,7 @@
     { "id": "schedule", "reason": "Run your bots' schedules on time with no Agent window open, catch up on runs missed while Mini was closed or paused, and keep the ones that wait for your Start on this device." },
     {
       "id": "portal.api",
-      "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot."
+      "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot. Also reads the bots your team publishes when it is about to offer you a new one, so it can suggest theirs."
     }
   ],
   "settings": [
@@ -4614,7 +4623,7 @@
       "key": "modelPrices",
       "type": "string",
       "title": "Model prices (JSON)",
-      "description": "Overrides merged over defaults: {\"model-id\":{\"input\":2,\"output\":8,\"cachedInput\":0.5}}. USD per million tokens. Unknown models cost zero and are flagged unpriced.",
+      "description": "Overrides merged over defaults: {\"model-id\":{\"input\":2,\"output\":8,\"cachedInput\":0.5}}. USD per million tokens. Without an entry Mini uses the price the provider lists for the model, or a middle price for one it does not know, and marks it as estimated.",
       "default": ""
     },
     {
@@ -4649,14 +4658,14 @@
       "key": "backgroundAi",
       "type": "boolean",
       "title": "Let Mini read finished runs with a cheaper model",
-      "description": "Coming with judged signals: today this switch does nothing and Mini sends no run to any model. Later, Mini will send a short digest of a finished run (never tool arguments or output) to the model you choose below, only up to your daily limit. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
+      "description": "Lets you press What went wrong? on a finished run: Mini then sends a short digest of that run (never tool arguments or output), and for a bot its instructions, to the model you choose below, up to your daily limit. Nothing is sent on its own. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
       "default": false
     },
     {
       "key": "backgroundModel",
       "type": "string",
       "title": "Model for background reading (provider::model)",
-      "description": "The one model Mini would use for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
+      "description": "The one model Mini uses for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
       "default": ""
     },
     {
@@ -4698,7 +4707,7 @@
       "key": "memoryLearnQuietly",
       "type": "boolean",
       "title": "Learn while it works",
-      "description": "The agent saves lasting facts and preferences on its own (you can see, edit and forget them). Off: it only suggests them and you confirm.",
+      "description": "The agent saves lasting facts and preferences you mention on its own (you can see, edit and forget them). What it only read on a web page waits for you in Memory. Off: it only suggests them and you confirm.",
       "default": true
     },
     {
@@ -4789,28 +4798,28 @@
     {
       "key": "labsStain",
       "type": "boolean",
-      "title": "Labs: Stain",
+      "title": "Labs: Warn before web text is sent",
       "description": "Text read from web pages keeps a mark, and a request that would send it somewhere says so. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsStream",
       "type": "boolean",
-      "title": "Labs: Stream",
+      "title": "Labs: Notes as one timeline",
       "description": "Agent › Stream shows everything you jot down in Notes as one timeline, grouped by day, with your #tags as lists. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsReplay",
       "type": "boolean",
-      "title": "Labs: Replay",
+      "title": "Labs: Rewind an Agent chat",
       "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsShades",
       "type": "boolean",
-      "title": "Labs: Shades",
+      "title": "Labs: Message box that shows the run",
       "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -4824,7 +4833,7 @@
     {
       "key": "labsCrew",
       "type": "boolean",
-      "title": "Labs: Crew",
+      "title": "Labs: See the Agent's helpers",
       "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -4838,7 +4847,7 @@
     {
       "key": "labsNightCrew",
       "type": "boolean",
-      "title": "Labs: The night crew",
+      "title": "Labs: Overnight tasks for helpers",
       "description": "Three named colleagues work through a board of tasks while you are away, within a token budget you set, and leave a standup with what needs you at the top. They only read what you already let the Agent read; anything that needs your yes waits for you. Nothing runs until you press Run the night. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -4852,8 +4861,8 @@
     {
       "key": "crewConcurrency",
       "type": "number",
-      "title": "Crew: sub-agents at once",
-      "description": "With Labs: Crew on, how many sub-agents of one split run at the same time (1 to 4). The rest wait for a free slot.",
+      "title": "Helpers at once",
+      "description": "With \"See the Agent's helpers\" on, how many helpers of one split run at the same time (1 to 4). The rest wait for a free slot.",
       "default": 4
     },
     {
@@ -4894,14 +4903,14 @@
     {
       "key": "labsPorthole",
       "type": "boolean",
-      "title": "Labs: Porthole",
+      "title": "Labs: A card for each run",
       "description": "The live preview in the chat follows a run through every app it opens, keeps the places it has been, and stays for a while after the run ends. Without it the preview is there for Browser pages only. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsNotebook",
       "type": "boolean",
-      "title": "Labs: Notebook",
+      "title": "Labs: Memory as a notebook",
       "description": "Memory reads as a notebook: every line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it. Lines whose words came from a web page, a file or another tool, or that read like an instruction, wait for you and are not used until you keep them. Off by default; also in Settings › Labs.",
       "default": false
     },
@@ -4917,6 +4926,13 @@
       "type": "boolean",
       "title": "Labs: Answers you can press",
       "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCompare",
+      "type": "boolean",
+      "title": "Labs: Compare sources",
+      "description": "With 2 to 6 sources attached, Compare these answers your questions in a table with a column for each source. Mini looks for every quoted passage in its own source and says when it is not there. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -4956,6 +4972,21 @@
       "features": [
         "calls"
       ]
+    },
+    {
+      "id": "coding.lastrun",
+      "range": "^1.1.0",
+      "optional": true
+    },
+    {
+      "id": "coding.checks",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "editor.front",
+      "range": "^1.0.0",
+      "optional": true
     }
   ],
   "provides": [

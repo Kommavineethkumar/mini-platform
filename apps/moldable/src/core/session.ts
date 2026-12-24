@@ -5,19 +5,21 @@
 // of its own with only the standard globals and the view builders, so a saved view can reshape the object it is given and
 // cannot reach out to anything else, nor see another tool's variables.
 import { stdlib } from "./lang/builtins";
-import type { RunResult } from "./lang/errors";
+import { safeString, type RunResult } from "./lang/errors";
 import { Interpreter } from "./lang/interp";
 import { assert, assertEq, Examples } from "./examples";
 import { now } from "./clock";
 import { variableFor } from "./dataFile";
 import { applyChanges, cleanChanges, type Change } from "./molds";
-import { asSpec, bars, code, graph, list, preview, table, text, tree, treemap, typeName, Views, type ViewDef, type ViewSpec } from "./views";
+import { asSpec, bars, code, graph, line, list, preview, table, text, tree, treemap, typeName, Views, type ViewDef, type ViewSpec } from "./views";
 
 /**
  * `changes`: changes the person accepted by talking (Moldable by talking, core/molds.ts). They are data, applied in order to
  * what the view builds, and each can be undone on its own.
+ * `shareId`: names this view among those its owner shares with a team, from the first time it is shared (core/teamViews.ts).
+ * `from`: a copy of a view a teammate shared: its key there, and a mark of the script as it was taken (`sourceMark`).
  */
-export interface Tool { id: string; title: string; source: string; enabled: boolean; error?: string; changes?: Change[] }
+export interface Tool { id: string; title: string; source: string; enabled: boolean; error?: string; changes?: Change[]; shareId?: string; from?: { key: string; took: string } }
 
 /** A tool with its changes checked: a change of an unknown shape is dropped, and none at all leaves the field out. */
 const withChanges = (t: Tool): Tool => {
@@ -27,9 +29,9 @@ const withChanges = (t: Tool): Tool => {
 };
 export interface Outcome { result: RunResult; printed: string[]; inspected: unknown[]; ms: number }
 
-const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "view";
+export const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "view";
 
-const builders = { text, code, list, table, tree, graph, bars, treemap, preview, typeName };
+const builders = { text, code, list, table, tree, graph, bars, line, treemap, preview, typeName };
 
 interface ViewArgs { title: string; priority: number; when?: (v: unknown) => unknown; build: (v: unknown) => unknown }
 
@@ -60,8 +62,8 @@ export class Session {
       ...stdlib(), ...builders, ...host, print, console: Object.freeze({ log: print, info: print, warn: print, error: print }),
       defineView: (spec: unknown) => this.saveFromPlay(spec),
       inspect: (x: unknown) => { this.out.inspected.push(x); return x; },
-      example: (name: string, fn: (...d: unknown[]) => unknown, opts?: { after?: string | string[] }) =>
-        this.examples.register({ name, fn, after: [opts?.after ?? []].flat(), origin: this.origin }),
+      example: (name: unknown, fn: (...d: unknown[]) => unknown, opts?: { after?: unknown }) =>
+        this.examples.register({ name: safeString(name), fn, after: [opts?.after ?? []].flat().map(safeString), origin: this.origin }),
       assert, assertEq,
     });
   }
@@ -115,6 +117,12 @@ export class Session {
     if (tool.enabled) await this.activate(tool.id);
     this.emit();
     return this.tools.get(tool.id)!;
+  }
+
+  /** Gives a view the name it is shared under. It changes nothing the view does, so it does not run again. */
+  setShareId(id: string, shareId: string): void {
+    const t = this.tools.get(id);
+    if (t) { this.tools.set(id, { ...t, shareId }); this.emit(); }
   }
 
   removeTool(id: string): void { this.tools.delete(id); this.views.remove(`tool:${id}`); this.emit(); }
@@ -174,9 +182,9 @@ export class Session {
     const buildSrc = this.play.sourceOf(build);
     if (!whenSrc || !buildSrc) throw new TypeError("defineView needs functions written in the script, not built-in ones");
     const source = `defineView({\n  title: ${JSON.stringify(title)},\n  priority: ${priority},\n  when: ${whenSrc},\n  build: ${buildSrc},\n});`;
-    // Defining the view again from Play keeps the changes the person accepted by talking.
+    // Defining the view again from Play keeps the changes the person accepted by talking, and what it is to the team.
     const id = slug(title);
-    const changes = this.tools.get(id)?.changes;
-    this.saving.push(this.saveTool({ id, title, source, enabled: true, ...(changes ? { changes } : {}) }));
+    const { changes, shareId, from } = this.tools.get(id) ?? {};
+    this.saving.push(this.saveTool({ id, title, source, enabled: true, ...(changes && { changes }), ...(shareId && { shareId }), ...(from && { from }) }));
   }
 }

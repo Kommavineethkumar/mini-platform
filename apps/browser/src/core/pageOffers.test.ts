@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// "Use what's on this page": the script run in made-up pages, what the Browser makes of its answer, and what the apps that receive it
+// "Add from this page": the script run in made-up pages, what the Browser makes of its answer, and what the apps that receive it
 // (their own readers, not copies of them) make of what is sent.
 import { afterEach, describe, expect, it } from "vitest";
 import { readSent } from "../../../cookbook/src/sent";

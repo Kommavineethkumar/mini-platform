@@ -33,7 +33,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   sidebar: { set: async (rows: typeof sidebar.all) => {
     const had = sidebar.all.some((r) => r.actions.some((a) => a.id === "unpin"));
     sidebar.all = rows;
-    const pinned = rows.filter((r) => r.actions.some((a) => a.id === "unpin")).map(({ state: _s, ...r }) => ({ ...r, actions: r.actions.filter((a) => a.id !== "closeFile") }));
+    const pinned = rows.filter((r) => r.actions.some((a) => a.id === "unpin")).map(({ state: _s, ...r }) => ({ ...r, actions: r.actions.filter((a) => a.id !== "close") }));
     return pinned.length || had ? sidebar.set(pinned) : 0;
   }, on: (cmd: string, fn: (args: { id: string }) => unknown) => { sidebar.handlers.set(cmd, fn); return () => { sidebar.handlers.delete(cmd); }; } },
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },
@@ -104,6 +104,20 @@ it("lists the open file as a row, and Close in its menu closes it but never give
   await act(async () => { v.dispatch({ changes: { from: 0, to: 8, insert: "" } }); });
   await act(async () => { await close(); });
   await vi.waitFor(() => expect(sidebar.all).toEqual([]));
+});
+
+it("closes an open file from the × on its row, and keeps one with edits", async () => {
+  await click('.trow[title="util.ts"]');
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+  await vi.waitFor(() => expect(sidebar.all.map((r) => r.actions.map((a) => a.id))).toEqual([["close"]]));
+  const close = () => must(sidebar.handlers.get("close"))({ id: "util.ts" }) as Promise<unknown>;
+  const v = view();
+  await act(async () => { v.dispatch({ changes: { from: 0, insert: "// more\n" } }); });
+  await expect(close()).rejects.toMatchObject({ code: "conflict" });
+  await act(async () => { v.dispatch({ changes: { from: 0, to: 8, insert: "" } }); });
+  await act(async () => { expect(await close()).toEqual({ closed: true }); });
+  await vi.waitFor(() => expect(sidebar.all).toEqual([]));
+  expect(await close()).toEqual({ closed: false });
 });
 
 it("publishes no place until a file is pinned, then the pinned file as a place", async () => {

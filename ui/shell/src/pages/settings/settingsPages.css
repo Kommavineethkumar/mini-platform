@@ -14,7 +14,8 @@
 .set-table { padding: var(--sp-1) 0 var(--sp-2); }
 .set-table[data-empty] { padding: var(--sp-3) 0; }
 .set-list { padding: var(--sp-1) 0 var(--sp-35); }
-:is(.set-table, .set-list) .tbl th { background: transparent; }
+/* The heading stays at the top of a long table, so it needs the card's own ground: with none, the rows show through its words. */
+:is(.set-table, .set-list) .tbl th { background: var(--c-card-c, var(--raised)); }
 :is(.set-table, .set-list) .tbl td { vertical-align: middle; }
 :is(.set-table, .set-list) .tbl :is(th, td):first-child { padding-left: 0; }
 :is(.set-table, .set-list) .tbl :is(th, td):last-child { padding-right: 0; }
@@ -22,6 +23,7 @@
 /* Tools for the agent: a long command gives way first, so a server's button stays in the card. */
 .mcp-list .tbl td:first-child { max-width: 158px; }
 .mcp-list .tbl td:first-child .muted { overflow: hidden; text-overflow: ellipsis; }
+.mcp-list .tbl td { height: 48px; } /* style-ok: a name over its command, with air above and below, as in the Library's list */
 
 /* A table row's button and its More menu, on one line at the end of the row. */
 .set-row-acts { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
@@ -67,8 +69,9 @@
 .lic-hit:hover { background: var(--hover); }
 .lic-hit:active { background: var(--press); }
 
-/* Remote access: what a quick tunnel cannot do, once, under the cards; and Save, which stays in sight while something is unsaved. */
+/* Remote access: what a temporary address cannot do, once, under the cards; and Save, which stays in sight while something is unsaved. */
 .relay-kind-note { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); }
+.relay-needs { margin: var(--sp-1) 0 0; padding-inline-start: var(--sp-5); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink); }
 .relay-link-how { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-3); }
 .relay-save { position: sticky; bottom: var(--sp-3); z-index: 2; /* style-ok: over the cards it passes, under dialogs */ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-4); border-radius: var(--r-xl); background-color: var(--ground-solid); background-image: linear-gradient(var(--raised), var(--raised)); box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
 

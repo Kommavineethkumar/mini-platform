@@ -129,7 +129,7 @@ export function wouldWrite(input: unknown, names: Readonly<Record<string, string
   let more = false;
   for (const [k, v] of Object.entries(input)) {
     if (k === at || v === undefined || v === null || v === "") continue;
-    if (typeof v === "string" && names[v] && isId(k)) facts.Note = names[v];
+    if (typeof v === "string" && names[v] && isId(k)) facts[/task/i.test(k) ? "Task" : /event/i.test(k) ? "Event" : "Note"] = names[v];
     else if (isId(k) || typeof v === "boolean" || (typeof v === "object" && !(v instanceof Mixed) && !(Array.isArray(v) && v.every((x) => typeof x === "string")))) more = true;
     else facts[k] = v;
   }
@@ -161,8 +161,9 @@ export function whatFound(output: unknown, asked?: unknown): Found {
   if (w.text === undefined && lists.length === 1) return { list: lists[0]?.[1] as unknown[], facts: {}, more: true };
   // A yes or no and the times are for the details; so is a title the text opens with.
   // With words of its own, a list of the same things and the days it looked at are for the details too.
-  const said = w.text !== undefined;
-  const facts = Object.fromEntries(Object.entries(w.facts).filter(([k, x]) => !(said && (Array.isArray(x) || (typeof x === "string" && /^\d{4}-\d{2}-\d{2}/.test(x)))) && typeof x !== "boolean" && typeof x !== "number" && k !== "kind" && !(isRecord(asked) && k in asked) && !(k === "title" && typeof x === "string" && typeof w.text === "string" && w.text.trimStart().replace(/^#+\s*/, "").startsWith(x))));
+  // So is what the text says already, and a longer text beside it.
+  const said = w.text !== undefined, words = typeof w.text === "string" ? w.text : "";
+  const facts = Object.fromEntries(Object.entries(w.facts).filter(([k, x]) => !(said && (Array.isArray(x) || (typeof x === "string" && (/^\d{4}-\d{2}-\d{2}/.test(x) || x.includes("\n") || (words !== "" && words.includes(x)))))) && typeof x !== "boolean" && typeof x !== "number" && k !== "kind" && !(isRecord(asked) && k in asked) && !(k === "title" && typeof x === "string" && typeof w.text === "string" && w.text.trimStart().replace(/^#+\s*/, "").startsWith(x))));
   return { ...(w.text !== undefined ? { text: w.text } : {}), facts, more: true };
 }
 

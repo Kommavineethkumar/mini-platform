@@ -5,6 +5,7 @@ import { REPORT_KIND_WORDS, reportsOf } from "../core/run-health-reports";
 import type { RunNotice } from "../core/run-health-view";
 import type { Run } from "../core/types";
 import type { Controller } from "./controller";
+import { DIAGNOSE_TITLE } from "./diagnoseWords";
 import { noticeText } from "./runHealth";
 
 const FINISHED: readonly string[] = ["done", "error", "stopped"];
@@ -43,12 +44,24 @@ export function useRunNotice(c: Controller | undefined, run: Run): RunNotice | u
   return shown && notice?.runId === run.id ? notice : undefined;
 }
 
-/** One quiet line under a finished run that went wrong; Details says what happened and links to its Issue. */
+/** Opens the sheet that says what it would send and cost, and asks only there (Diagnose.tsx). */
+function AskWhy({ c, runId }: { c: Controller; runId: string }) {
+  return <LinkButton tone="muted" onClick={() => void c.openDiagnose(runId)}>{DIAGNOSE_TITLE}</LinkButton>;
+}
+
+/**
+ * One quiet line under a finished run that went wrong; Details says what happened and links to its Issue. A run that failed
+ * keeps the way to ask why even when nothing is noticed about it (the person muted that problem, or its stamp is not in yet).
+ */
 export function Noticed({ run, c }: { run: Run; c: Controller | undefined }) {
   const notice = useRunNotice(c, run);
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [run.id]);
-  if (!notice) return null;
+  const asks = typeof c?.openDiagnose === "function";
+  if (!notice) {
+    const failed = asks && run.status === "error" && c.healthOn?.() && !run.parentRunId && !run.dryRun && !run.ephemeral;
+    return failed ? <div class="noticed" role="note"><AskWhy c={c} runId={run.id} /></div> : null;
+  }
   const text = noticeText(notice, c?.state.actions);
   const what = Array.from(new Set([...text.what, ...text.tools]));
   return (
@@ -61,6 +74,7 @@ export function Noticed({ run, c }: { run: Run; c: Controller | undefined }) {
         <LinkButton tone="muted" label="Details: what happened" expanded={open} onClick={() => setOpen(!open)}>
           Details
         </LinkButton>
+        {asks && <AskWhy c={c} runId={run.id} />}
       </div>
       {open && (
         <div class="muted" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>

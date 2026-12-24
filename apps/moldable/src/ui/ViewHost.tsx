@@ -5,7 +5,7 @@ import type { ViewSpec } from "../core/views";
 import { CodeView, ListView, TableView, TextView, TreeView, type Inspect } from "./BasicViews";
 import { ChartView, toTable } from "./ChartViews";
 
-type Chart = Extract<ViewSpec, { kind: "graph" | "bars" | "treemap" }>;
+type Chart = Extract<ViewSpec, { kind: "graph" | "bars" | "treemap" | "line" }>;
 
 const MODES = [{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }] as const;
 
@@ -13,7 +13,7 @@ function Charted({ spec, onInspect, shownRows }: { spec: Chart; onInspect: Inspe
   const [mode, setMode] = useState<"chart" | "table">("chart");
   return (
     <div class="mo-charted">
-      <Segmented label="Show as" items={[...MODES]} value={mode} onChange={setMode} />
+      <Segmented kind="choice" label="Show as" items={[...MODES]} value={mode} onChange={setMode} />
       {mode === "chart" ? <ChartView spec={spec} onInspect={onInspect} /> : <ViewHost spec={toTable(spec)} onInspect={onInspect} shownRows={shownRows} />}
     </div>
   );

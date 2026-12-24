@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { dayOf } from "./days";
 import { ENTRIES_MAX } from "./group";
 import { costs, type GroupFull, type Lists, messageOf } from "./shared";
+import { tripAsked } from "./trip";
 import { useTeam } from "./useTeam";
 
 /** Several stored values change together: they are read once. */
@@ -24,7 +25,7 @@ export function useCosts(tell: (text: string) => void, gone: (group: GroupFull) 
   const [openId, setOpenId] = useState<string | null>(() => groupAsked(mini.view?.params));
   const [error, setError] = useState<string | null>(null);
   const [today, setToday] = useState(() => dayOf(new Date()));
-  const wanted = useRef(openId), turn = useRef(0), asked = useRef(openId !== null);
+  const wanted = useRef(openId), turn = useRef(0), asked = useRef(openId !== null || !!tripAsked(mini.view?.params));
 
   const refresh = useCallback(async (): Promise<void> => {
     const mine = ++turn.current;

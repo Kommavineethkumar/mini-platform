@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.12.0",
+  "version": "1.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well and add copies of your teammates’.",
+  "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open. In a team workspace, share the ones that work well, add copies of your teammates’, suggest changes to theirs, share what a run made and say who runs what.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -84,6 +84,192 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.find.v1",
+      "title": "Find a ready-made recipe",
+      "description": "The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. Say what should be done, not when: 'put my week in one note', 'tidy my downloads', 'add it to my log'. Look here before building something new or setting up a chore that repeats. match is all when the recipe holds every word that matters and some when only part fits: read its description before offering it. Reads and changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "want": {
+            "type": "string",
+            "description": "What should be done, in a few words"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "The most recipes to give. 3 when left out"
+          }
+        },
+        "required": [
+          "want"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "recipes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "match": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "some"
+                  ]
+                },
+                "runsAsIs": {
+                  "type": "boolean",
+                  "description": "Nothing to fill in, nothing that asks first and no AI"
+                },
+                "usesAgent": {
+                  "type": "boolean"
+                },
+                "inputs": {
+                  "type": "array",
+                  "description": "What it asks for: name, label, type, required, options and default"
+                },
+                "suggested": {
+                  "type": "object",
+                  "description": "A schedule that suits it, as recipes.offer.v1 takes it, and in words"
+                },
+                "events": {
+                  "type": "array",
+                  "description": "What it could start on: triggerOnEvent, when (in words) and the eventInputs it can fill from what happened"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "recipes"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "recipes.offer.v1",
+      "title": "Offer a recipe, filled in",
+      "description": "Checks a recipe with the inputs and the time or event you give, and answers with what it will do and the way to open it filled in. In the Agent's chat the person gets a card with a button; they press Save or Run in Recipes themselves. Give one of every or daily (with days or weekdays), or triggerOnEvent, for a routine; none of them for a recipe to run once. An input that does not fit is left for the person, with why. Saves nothing and runs nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "recipeId": {
+            "type": "string",
+            "description": "The id from recipes.find.v1"
+          },
+          "inputs": {
+            "type": "object",
+            "description": "Input values by name. A folder is a path inside the workspace, a note is its id. Leave out what you do not know"
+          },
+          "label": {
+            "type": "string",
+            "description": "A name for the routine. The recipe's title when left out"
+          },
+          "every": {
+            "description": "Minutes as a number, or text like 15m, 2h, 1d",
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "daily": {
+            "type": "string",
+            "description": "Time of day like 08:30"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "description": "Days of the week, 0 = Sunday, with daily"
+          },
+          "weekdays": {
+            "type": "boolean"
+          },
+          "cron": {
+            "type": "string",
+            "description": "Five fields, only for a time the others can't say"
+          },
+          "triggerOnEvent": {
+            "type": "string",
+            "description": "Start when this happens, one of the recipe's events from recipes.find.v1"
+          },
+          "eventInputs": {
+            "type": "object",
+            "description": "Inputs to fill from what happened, by input name. What fits is filled when left out",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "recipeId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "recipeId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "does": {
+            "type": "string"
+          },
+          "when": {
+            "type": "string"
+          },
+          "filled": {
+            "type": "array"
+          },
+          "toFill": {
+            "type": "array"
+          },
+          "leftOut": {
+            "type": "array",
+            "description": "What did not fit, and why"
+          },
+          "open": {
+            "type": "object",
+            "description": "The view that opens it filled in: app, view and params"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipeId",
+          "title",
+          "does",
+          "filled",
+          "toFill",
+          "open",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.run.v1",
       "title": "Run a recipe",
       "description": "Runs a recipe's steps with the given inputs. If it has a prompt, returns it as a hand-off for Mini's agent (or, with headless: true, runs the agent in the background).",
@@ -97,6 +283,10 @@
           "inputs": {
             "type": "object",
             "description": "Input values by name"
+          },
+          "alone": {
+            "type": "boolean",
+            "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
           },
           "headless": {
             "type": "boolean",
@@ -244,6 +434,10 @@
         "properties": {
           "routineId": {
             "type": "string"
+          },
+          "alone": {
+            "type": "boolean",
+            "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
           },
           "manual": {
             "type": "boolean",
@@ -813,8 +1007,10 @@
             "enum": [
               "none",
               "toast",
-              "island"
-            ]
+              "island",
+              "when-needed"
+            ],
+            "description": "What a run tells the person: toast (a pop-up after every run), island (that and the island), when-needed (only a run that did not finish or that found what it was to tell) or none (nothing but a failure). If you leave it out: when-needed for a routine that runs only when something happens, else the person's setting."
           },
           "mode": {
             "type": "string",
@@ -833,17 +1029,33 @@
           },
           "triggerOnEvent": {
             "type": "string",
-            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, teamboard.task.assigned, teamboard.task.moved or teamboard.task.done."
+            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
+          },
+          "after": {
+            "type": "object",
+            "description": "With triggerOnEvent recipes.recipe.finished: run after another recipe. Give recipeId (however that one is run) or routineId (only that routine). Refused when the two would start each other, or for more than 5 in a row.",
+            "properties": {
+              "recipeId": {
+                "type": "string"
+              },
+              "routineId": {
+                "type": "string"
+              },
+              "evenIfFailed": {
+                "type": "boolean",
+                "description": "Also when the first one did not work. Left out, only when it worked."
+              }
+            }
           },
           "eventInputs": {
             "type": "object",
-            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved).",
+            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
             "additionalProperties": {
               "type": "string"
             }
           },
           "cooldownSec": {
-            "description": "Seconds to leave between two runs the event starts. Left out, 30 to 60 depending on the event.",
+            "description": "Seconds to leave between two runs the event starts. Left out, 10 to 60 depending on the event.",
             "type": "number",
             "minimum": 0
           },
@@ -966,6 +1178,59 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.routine.skip.v1",
+      "title": "Skip a routine's next run",
+      "description": "Leaves out the next run of a routine that is on, or every run due before a time you give; it then goes on by itself. With skip false it stops leaving runs out. The routine is not paused, and Run now still works.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "skip": {
+            "type": "boolean",
+            "description": "true to skip (the default), false to run as planned again"
+          },
+          "until": {
+            "type": "number",
+            "description": "Skip every run due before this time, in milliseconds, at most a year ahead, in place of only the next one"
+          },
+          "expectedRoutine": {
+            "type": "object",
+            "description": "The routine as you last saw it (its updatedAt and whether it is on); the action refuses if it has changed since."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "routine": {
+            "type": "object"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.routine.resume.v1",
       "title": "Resume a routine",
       "description": "Turns a paused routine back on and clears its failure count.",
@@ -1048,6 +1313,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "alone": {
+            "type": "boolean",
+            "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
           },
           "wait": {
             "type": "boolean",
@@ -1208,6 +1477,10 @@
           "started": {
             "type": "number",
             "description": "How many routines were started."
+          },
+          "busy": {
+            "type": "number",
+            "description": "How many wait for this and could not take it now, because one of their runs is still going."
           }
         }
       },
@@ -1490,7 +1763,20 @@
       "description": "The recipes as a screen of Mini's launcher. To read them, use recipes.list.v1.",
       "input": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "Only the recipes that use this app, by its id, a few of them. Works while the lab Recipes for the app you're in is on"
+          },
+          "all": {
+            "type": "boolean",
+            "description": "With app: every one of them"
+          },
+          "query": {
+            "type": "string",
+            "description": "With app: the words to look for among them"
+          }
+        }
       },
       "output": {
         "type": "object",
@@ -1645,7 +1931,7 @@
           {
             "id": "r2",
             "title": "Morning briefing",
-            "subtitle": "Every day at 08:00",
+            "subtitle": "Daily",
             "icon": "clock",
             "open": {
               "app": "dev.mini.recipes",
@@ -1654,12 +1940,47 @@
                 "tab": "routines",
                 "routineId": "r2"
               }
-            }
+            },
+            "more": [
+              {
+                "id": "recipes.routine.run.v1",
+                "label": "Run now",
+                "icon": "play",
+                "input": {
+                  "id": "r2"
+                },
+                "done": "Started. It says so when it is done"
+              },
+              {
+                "id": "recipes.routine.skip.v1",
+                "label": "Skip the next run",
+                "icon": "right",
+                "input": {
+                  "id": "r2"
+                },
+                "done": "The next run is skipped"
+              },
+              {
+                "id": "recipes.routine.pause.v1",
+                "label": "Pause",
+                "icon": "pause",
+                "input": {
+                  "id": "r2"
+                },
+                "done": "Paused",
+                "undo": {
+                  "id": "recipes.routine.resume.v1",
+                  "input": {
+                    "id": "r2"
+                  }
+                }
+              }
+            ]
           },
           {
             "id": "r3",
             "title": "Tidy the inbox",
-            "subtitle": "Weekdays at 18:30",
+            "subtitle": "Weekdays",
             "icon": "clock",
             "open": {
               "app": "dev.mini.recipes",
@@ -1753,10 +2074,11 @@
       "key": "notify",
       "type": "enum",
       "title": "When a routine finishes",
-      "description": "Show a short pop-up, show a pop-up and add it to the island, or show no message.",
+      "description": "Show a short pop-up, show a pop-up and add it to the island, show one only when the routine needs you, or show no message. A new routine that runs when something happens starts with a message only when it needs you.",
       "options": [
         "toast",
         "island",
+        "when-needed",
         "none"
       ],
       "default": "toast"
@@ -1801,6 +2123,20 @@
       "type": "boolean",
       "title": "Labs: Ideas from what you repeat",
       "description": "Recipes looks at the names of the actions you did yourself in the last two weeks, on this device, and offers up to three you repeat as a recipe to look at. It never uses what an agent or a routine did, and saves or runs nothing by itself. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPageWatch",
+      "type": "boolean",
+      "title": "Labs: Check a web page by itself",
+      "description": "“Watch a web page” can be made a routine, so it opens the page at the times you choose and tells you what changed. It opens the page in a tab of its own in Browser, which has to be open. With this off, the recipe still checks a page when you press Run, and a routine you already made keeps running. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRecipesHere",
+      "type": "boolean",
+      "title": "Labs: Recipes for the app you're in",
+      "description": "Search Mini from an app such as Browser or Notes and it offers Recipes for that app: yours and ready-made ones whose steps use it, those you ran last first. Picking one opens it as usual; looking runs nothing. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

@@ -5,7 +5,7 @@ import { readSettings } from "../src/core/settings";
 
 // The background-reading switches are read by core/settings.ts, so they must be declared in the
 // manifest (settings are shown from it), copied into the catalog, and listed in the mock host.
-// Nothing is behind the switch yet, and its text must say so.
+// The switch is behind one thing, "What went wrong?" on a run, and its text must say that nothing is sent on its own.
 
 interface Setting {
   key: string;
@@ -32,7 +32,7 @@ const setting = (key: string): Setting => {
 
 describe("the background settings in the manifest", () => {
   it("is version 1.21.0", () => {
-    expect(manifest.version).toBe("1.33.0");
+    expect(manifest.version).toBe("1.42.0");
   });
 
   it("declares the three settings with their types and defaults", () => {
@@ -41,10 +41,10 @@ describe("the background settings in the manifest", () => {
     expect(setting("backgroundDailyBudgetUsd")).toMatchObject({ type: "string", default: "0.25" });
   });
 
-  it("says the switch is coming and sends nothing to a model", () => {
+  it("says what the switch is for and that nothing is sent on its own", () => {
     const text = setting("backgroundAi").description ?? "";
-    expect(text).toContain("Coming with judged signals");
-    expect(text).toContain("sends no run to any model");
+    expect(text).toContain("What went wrong?");
+    expect(text).toContain("Nothing is sent on its own");
   });
 
   it("never calls anything an island", () => {

@@ -23,6 +23,8 @@ export const EDIT_KEYS: readonly (readonly [group: string, rows: readonly KeyRow
     { does: "Find in files", keys: "Mod+Shift+F" },
     { does: "Open a file", keys: "Mod+P" },
     { does: "Go to line", keys: "Mod+G" },
+    { does: "Next merge conflict, or the one before", keys: "F8 Shift+F8" },
+    { does: "Next place from a pasted error, or the one before", keys: "Alt+F8 Shift+Alt+F8" },
     { does: "Back to where you were, or forward again", keys: "Alt+Left Alt+Right", mac: "Ctrl+- Ctrl+Shift+-" },
     { does: "Go to the matching bracket", keys: "Mod+Shift+\\" },
     { does: "Fold or show the lines inside", keys: "Ctrl+Shift+[ Ctrl+Shift+]", mac: "Mod+Alt+[ Mod+Alt+]" },

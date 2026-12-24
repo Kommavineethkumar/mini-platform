@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // `library {tab: "apps", show: <package id>}`: Settings' "Add Platform tools" lands on that app's details in the Library.
-// The details open; nothing is installed until the person presses Get there.
+// The details open; nothing is installed until the person presses Install there.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";

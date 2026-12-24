@@ -11,6 +11,7 @@ import { ActionSheet } from "./ActionSheet";
 import { ConnBanner } from "./bits";
 import { watchPointParts } from "../pointParts";
 import { linkStore, miniStore, useRemote, type PrefStore, type RemoteCtl, type SheetRequest } from "./state";
+import { SentStrip, SentToPhone, useSentToPhone } from "./SentToPhone";
 import { TouchBar } from "./TouchBar";
 
 type LazyComponent<P extends object> = ComponentType<P> & { preload: () => Promise<ComponentType<P>> };
@@ -42,7 +43,7 @@ const Mobile = lazyComponent(() => import("./Mobile").then((m) => m.Mobile));
 const PairEntry = lazyComponent(() => import("./PairEntry").then((m) => m.PairEntry));
 const PairingModal = lazyComponent(() => import("./PairingModal").then((m) => m.PairingModal));
 
-export type MiniHost = MiniApi & Pick<Mini, "handle" | "kv" | "status" | "ready">;
+export type MiniHost = MiniApi & Pick<Mini, "handle" | "kv" | "status" | "ready" | "ui">;
 
 function useViewport(slot: string | null, stripPref: boolean, link: boolean): Layout {
   const readLayout = () => layoutFor({ slot, width: globalThis.innerWidth || 1024, height: globalThis.innerHeight || 768, stripPref, link });
@@ -110,6 +111,9 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
 
   const setStripPref = (on: boolean) => { setStripPrefState(on); try { globalThis.localStorage?.setItem(STRIP_KEY, on ? "1" : "0"); } catch { /* blocked */ } };
 
+  // Send to my phone (intents `share.url` and `share.text`): only the view inside Mini is ever handed one.
+  const sent = useSentToPhone(ctl, mini);
+
   // `remote.focus.v1`: answered by this view (handler "ui").
   const snapRef = useRef<RemoteSnapshot>(ctl.snapshot);
   snapRef.current = ctl.snapshot;
@@ -139,6 +143,17 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
     } catch { /* older host */ }
   }, [mini, devices]);
 
+  // Sent to the phone with none paired: pairing one is what the person came for, so it opens by itself once the thing is kept here
+  // (the dialog names it). Once for each thing sent; closed, the notice still offers it.
+  const pairFor = sent.arrival?.state === "sent" && sent.reach === "none" && !sent.doneOn ? sent.arrival.id : null;
+  const paired = useRef<string | null>(null);
+  const onPairRef = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => {
+    if (!pairFor || paired.current === pairFor) return;
+    paired.current = pairFor;
+    onPairRef.current?.();
+  }, [pairFor]);
+
   if (link && ctl.conn === "unpaired") return <PairEntry source={source as LinkSource} error={ctl.connError} />;
 
   const inMini = !!mini && !link;
@@ -148,6 +163,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
     if (layout === "strip" && window.innerHeight < PAIR_MIN_H) mini?.ui.openView({ view: "main", slot: "full-page", params: { [PAIR_PARAM]: Date.now() } });
     else setPairOpen(true);
   };
+  onPairRef.current = onPair;
   let onExpand: (() => void) | undefined, expandLabel: string | undefined, onDetach: (() => void) | undefined;
   if (inMini && layout === "strip") {
     if (stripPref && ctl.slot !== "dock") { onExpand = () => setStripPref(false); expandLabel = "Show control deck"; }
@@ -159,20 +175,22 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
 
   const sheetModal = ctl.sheet && layout !== "strip" ? <SheetModal key={ctl.sheet.key} ctl={ctl} sheet={ctl.sheet} bottom={layout === "mobile"} /> : null;
 
+  const toPhone = inMini ? <SentToPhone s={sent} onPair={onPair} /> : null;
+
   // The phone layout has its own main part, between its header and its tabs.
   const Root = layout === "mobile" ? "div" : "main";
   return (
     <Root class={`remote layout-${layout} via-${source.via}${ctl.loaded ? "" : " loading"}`} data-layout={layout}>
       {layout !== "mobile" && <h1 class="sr-only">Remote</h1>}
-      {layout === "mobile" ? <Mobile ctl={ctl} onPair={onPair} /> : (
+      {layout === "mobile" ? <Mobile ctl={ctl} onPair={onPair} top={toPhone} /> : layout === "strip" && inMini && sent.arrival ? <SentStrip s={sent} onPair={onPair} /> : (
         <>
           <TouchBar ctl={ctl} layout={layout} onPair={onPair} onExpand={onExpand} expandLabel={expandLabel} onDetach={onDetach} />
-          {layout === "deck" && <Deck ctl={ctl} />}
+          {layout === "deck" && <Deck ctl={ctl} top={toPhone} />}
         </>
       )}
       {layout !== "mobile" && ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void source.refresh()} />}
       {sheetModal}
-      {pairOpen && <PairingModal ctl={ctl} onClose={() => setPairOpen(false)} />}
+      {pairOpen && <PairingModal ctl={ctl} waiting={inMini ? sent.items : undefined} onClose={() => setPairOpen(false)} />}
       <div class={`notice${ctl.notice ? ` show ${ctl.notice.kind}` : ""}`} role="status" aria-live="polite">{ctl.notice?.text}</div>
     </Root>
   );

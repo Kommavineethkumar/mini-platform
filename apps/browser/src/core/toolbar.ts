@@ -25,9 +25,9 @@ export const FOLLOW_SITE_ITEM = "menu:followSite";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
 export const TABLES_ITEM = "menu:tables";
 export const TABLES_LABEL = "Get a table from this page…";
-/** Labs, Use what's on a page (offersOpen.ts): the same row in the band's menu, the Browser's own and the page's. */
+/** Labs, Add from a page (offersOpen.ts): the same row in the band's menu, the Browser's own and the page's. */
 export const OFFERS_ITEM = "menu:offers";
-export const OFFERS_LABEL = "Use what's on this page…";
+export const OFFERS_LABEL = "Add from this page…";
 /** Add this site's search, or change the one it has (siteSearches.ts): the same row in the band's menu and the Browser's own. */
 export const SITE_SEARCH_ITEM = "menu:siteSearch";
 /** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
@@ -38,6 +38,8 @@ export interface ToolbarInput {
   url: string;
   title: string;
   color?: string;
+  /** No page answers at this address (yet, or at all), so nobody knows what its connection is. */
+  noConnection?: boolean;
   isPrivate: boolean;
   agentHeld: boolean;
   agentDriving: boolean;
@@ -66,6 +68,8 @@ export interface ToolbarInput {
   canShare: boolean;
   /** Mini is in a team's workspace or project, and this page can go on its reading list. */
   teamPage?: boolean;
+  /** The page belongs to a group the team shares: what picking it is called now. */
+  pick?: string;
   /** A live walkthrough is already running here, so starting or joining another is not offered. */
   walkthroughOn: boolean;
   /** Point it out to the Agent (Labs) is on and this tab may be read: not private, not held by an agent. */
@@ -88,9 +92,11 @@ export interface ToolbarInput {
   markPage?: boolean;
   /** Labs, Make a how-to guide (guide/): what is done on this tab's page may be turned into steps with pictures. */
   makeGuide?: boolean;
+  /** Labs, Save what's on this page (collect/): the files and pictures this page holds can be kept in one folder. */
+  collect?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
-  /** Labs, Use what's on a page: the tab's page can be read for it (offersOpen.ts `mayUsePage`). */
+  /** Labs, Add from a page: the tab's page can be read for it (offersOpen.ts `mayUsePage`). */
   offers?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
   siteSearch?: string;
@@ -135,14 +141,16 @@ const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmar
 const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
 const MENU_COPY_LINK: ToolbarMenuEntry = { id: "menu:copyLink", label: "Copy link", icon: "link" };
-const MENU_SHARE_ON: ToolbarMenuEntry = { id: "menu:share", label: "Share page…", icon: "send" };
-const MENU_SHARE_OFF: ToolbarMenuEntry = { id: "menu:share", label: "Share page…", icon: "send", disabled: true };
+const MENU_SHARE_ON: ToolbarMenuEntry = { id: "menu:share", label: "Send to…", icon: "send" };
+const MENU_SHARE_OFF: ToolbarMenuEntry = { id: "menu:share", label: "Send to…", icon: "send", disabled: true };
 const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to team reading list…", icon: "book" };
+const MENU_SEND_PAGE: ToolbarMenuEntry = { id: "menu:sendPage", label: "Send to a teammate…", icon: "users" };
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
 const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
 const MENU_COMPARE: ToolbarMenuEntry = { id: "menu:compare", label: "Compare pages…", icon: "columns" };
+const MENU_CARD_PARTS: ToolbarMenuEntry = { id: "menu:cardParts", label: "Make a live card from parts of this page…", icon: "plus" };
 const MENU_LIVE_CARD: ToolbarMenuEntry = { id: "menu:liveCard", label: "Live card for this site…", icon: "eye" };
 const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "wand" };
 const MENU_PAGE_CHECKS: ToolbarMenuEntry = { id: "menu:pageChecks", label: "Page checks", icon: "list" };
@@ -152,6 +160,7 @@ const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Se
 const MENU_TRANSLATE: ToolbarMenuEntry = { id: "menu:translate", label: "Translate page", icon: "globe" };
 const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a picture of this page…", icon: "image" };
 const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a how-to guide…", icon: "list" };
+const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what’s on this page…", icon: "folder" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
 const MENU_OFFERS: ToolbarMenuEntry = { id: OFFERS_ITEM, label: OFFERS_LABEL, icon: "box" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
@@ -164,6 +173,8 @@ const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
   { id: KEPT_ABOUT_ITEM, label: "Notes about this page", icon: "note" },
   { id: "page:askSelection", label: "Ask the agent about the selection", icon: "agent" },
   { id: "page:noteSelection", label: "Save selection to Notes", icon: "file" },
+  // The page's own "Send to…" is in this menu too, so this one names what it sends.
+  { id: "page:sendSelection", label: "Send selection to…", icon: "send" },
   { id: "page:editor", label: "Open selection in Editor", icon: "code" },
   { id: "page:speak", label: "Read selection aloud", icon: "speaker" },
 ];
@@ -226,7 +237,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (!i.web) reader.disabled = true;
   list.push(reader);
   list.push({ id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" });
-  list.push({ id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `${pct}%`, live: i.web && i.zoom !== 1 });
+  list.push({ id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `Zoom ${pct}%`, live: i.web && i.zoom !== 1 });
   list.push({ id: "engine", name: "How Mini browses", title: "How Mini browses", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) });
   if (i.loginOffer) {
     list.push({ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host}`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" });
@@ -262,14 +273,15 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   m.push(MENU_FIND_TABS);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (!i.standalone) {
-    if (i.teamPage) m.push(MENU_TEAM_PAGE);
+    if (i.teamPage) m.push(MENU_TEAM_PAGE, MENU_SEND_PAGE);
+    if (i.pick) m.push({ id: "menu:pickPage", label: i.pick, icon: "star" });
     m.push(i.canShare ? MENU_SHARE_ON : MENU_SHARE_OFF, i.walkthroughOn ? MENU_WT_OFF : MENU_WT_ON);
   }
   if (i.web) m.push(MENU_OPEN_SYSTEM);
   if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "doc", shortcut: "Mod+P" });
   if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
-  if (i.web && !i.standalone && i.liveCard) m.push(MENU_LIVE_CARD);
+  if (i.web && !i.standalone && i.liveCard) m.push(MENU_CARD_PARTS, MENU_LIVE_CARD);
   if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
   if (!i.standalone && i.pageChecks) m.push(MENU_PAGE_CHECKS);
   if (i.web && !i.standalone && i.pageChecks === "record") m.push(MENU_RECORD_CHECK);
@@ -277,6 +289,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
   if (i.web && !i.standalone && i.markPage) m.push(MENU_MARK_PAGE);
   if (i.web && !i.standalone && i.makeGuide) m.push(MENU_MAKE_GUIDE);
+  if (i.web && !i.standalone && i.collect) m.push(MENU_COLLECT);
   if (i.web && i.offers) m.push(MENU_OFFERS);
   if (i.web && i.tables) m.push(MENU_TABLES);
   if (i.web && i.siteSearch) m.push({ id: SITE_SEARCH_ITEM, label: i.siteSearch, icon: "search" });
@@ -317,7 +330,7 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
     v: 1,
     url: i.url,
     text: blank ? "" : fieldText(i.url),
-    security: i.url ? securityOf(i.url) : "none",
+    security: i.url && !i.noConnection ? securityOf(i.url) : "none",
     web: i.web,
     private: i.isPrivate,
     agent: i.agentDriving,

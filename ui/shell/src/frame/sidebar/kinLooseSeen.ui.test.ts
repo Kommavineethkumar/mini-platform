@@ -84,7 +84,7 @@ describe("a loose set whose thread starts at a row that has gone, Kin on", () =>
     const li = must(lines()[0], "line");
     expect(li.querySelector(".t")?.getAttribute("aria-label")).toBe("2 tabs from the Ring buffers thread: Durable queues, Back pressure. Show the thread");
     expect(li.querySelector(".kin-loose-stack")?.getAttribute("aria-label")).toBe("Group 2 tabs from the Ring buffers thread");
-    expect(li.querySelector(".kin-loose-not")?.getAttribute("aria-label")).toBe("Not now, keep 2 tabs from the Ring buffers thread loose");
+    expect(li.querySelector(".kin-loose-not")?.getAttribute("aria-label")).toBe("Not now, keep 2 tabs from the Ring buffers thread ungrouped");
     expect(titles()).toEqual(["Group 2 tabs from the Ring buffers thread"]);
   });
 

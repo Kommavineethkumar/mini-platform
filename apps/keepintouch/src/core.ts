@@ -24,6 +24,8 @@ export const GIFTS_MAX = 100;
 export const TALKS_MAX = 1000;
 /** How far ahead "Coming up" looks. */
 export const COMING_DAYS = 30;
+/** How long a birthday that went by without a talk is still shown. */
+export const PASSED_DAYS = 7;
 export const STARTER_CIRCLES = ["Family", "Friends", "Work"] as const;
 
 export interface OtherDate { title: string; date: string; /** Every year, or that one day. */ yearly: boolean }
@@ -312,6 +314,16 @@ export function comingFor(c: Card, today: string, days: number): Coming[] {
 }
 export const comingAll = (cards: readonly Card[], today: string, days: number): Coming[] =>
   cards.flatMap((c) => (c.birthday || c.dates ? comingFor(c, today, days) : [])).sort((a, b) => a.days - b.days || (a.text < b.text ? -1 : 1));
+
+/** A birthday of the last few days, while there was no talk on it or since. */
+export interface Passed { id: string; name: string; /** "Ravi's birthday" */ title: string; date: string; /** "yesterday", "3 days ago" */ when: string; /** "turned 40" */ years?: string }
+export const passedAll = (cards: readonly Card[], today: string): Passed[] =>
+  cards.flatMap((c): Passed[] => {
+    if (!c.birthday) return [];
+    const date = nextYearly(c.birthday, addDays(today, -PASSED_DAYS)), year = yearOf(c.birthday), n = year === undefined ? undefined : Number(date.slice(0, 4)) - year;
+    if (date >= today || (c.last && c.last >= date) || (n !== undefined && n < 1)) return [];
+    return [{ id: c.id, name: c.name, title: `${c.name}'s birthday`, date, when: agoText(date, today), ...(n ? { years: `turned ${n}` } : {}) }];
+  }).sort((a, b) => (a.date === b.date ? byName(a, b) : a.date > b.date ? -1 : 1));
 
 /** A birthday on the person's own page: "14 March 1986, turns 41 in 80 days". */
 export function birthdayText(birthday: string, today: string): string {

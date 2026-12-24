@@ -4,7 +4,7 @@ import { addUp, amountText, isUnit, sameFamily, type UnitId } from "./amount";
 import { dayInWords } from "./days";
 import { type Dish, ingredientsFor } from "./dish";
 import { apart, foodKey, type GroupId, GROUPS, guessGroup, isBasic, isGroup, shopName } from "./food";
-import { type Ingredient, readAmount, readIngredient } from "./ingredient";
+import { type Ingredient, ONLY_HOW, readAmount, readIngredient } from "./ingredient";
 
 export interface Part {
   n?: number; unit?: UnitId; size?: string;
@@ -94,14 +94,30 @@ export function needsOf(d: Pick<Dish, "name" | "ingredients" | "serves">, servin
   return { needs, leftOut };
 }
 
-/** What the person typed, one thing on each line or with commas between plain words: "2 onions", "milk, bread". */
+/** Words after a comma that say what the kitchen does with a thing: "cubed", "at room temperature". The shop does not ask. */
+const KITCHEN = /^(?:\p{L}+ly )*(?:\p{L}{2,}[a-df-z]ed|cut|torn|beaten|whole|large|medium|small|big|fresh|ripe|optional|boneless|skinless|to|at|plus|in|about|for (?:the )?\p{L}+ing|juice|zest|leaves|skin|rind)\b|\bonly$/iu;
+/** Words after a comma that say which one is meant: "blue", "the good one", "for Ana". */
+const WHICH = /^(?:the|an?|not|no|any|if|for|from|with|without|or|and|like|same|organic)\b|^(?:(?:dark|light) )?(?:red|blue|green|white|black|yellow|brown|pink|orange|purple|grey|gray)$|^[\d.,]+ ?%/i;
+
+const isKnown = (words: string): boolean => { const i = readIngredient(words); return i.amount !== undefined || guessGroup(shopName(i.item)) !== "other"; };
+/** "bread and 6 eggs" are two things. "Salt and vinegar crisps" and "mac and cheese" are one: what follows must be counted, or each side one word we know. */
+function atAnd(piece: string): string[] {
+  const sides = piece.split(/\s+(?:and|&)\s+/i);
+  return sides.length > 1 && sides.every(isKnown) && (sides.slice(1).every((s) => readIngredient(s).amount !== undefined) || sides.every((s) => !/\s/.test(s.trim()))) ? sides : [piece];
+}
+/** What was typed about a thing without an amount is shown where the amount would be, so that it is not lost: "Milk, the blue one". */
+function typedNeed(i: Ingredient, groups: Shopping["groups"]): Need {
+  const need = needOf(i.head ? { text: i.text, item: i.text } : i, groups);
+  return i.head || need.n || !i.note || KITCHEN.test(i.note) ? need : { ...need, free: i.note };
+}
+
+/** What the person typed, one thing on each line or with commas between them: "2 onions", "milk, bread and eggs". */
 export function typedNeeds(text: string, groups: Shopping["groups"]): Need[] {
   return text.split(/\r\n?|\n/).flatMap((line) => {
-    // "paneer, cubed" is one thing, "milk, bread, eggs" are three: commas part a line only when each piece is known or counted.
-    const pieces = line.split(/\s*[,;]\s*/).filter((p) => p.trim());
-    const each = pieces.length > 1 && pieces.every((p) => { const i = readIngredient(p); return i.amount !== undefined || guessGroup(shopName(i.item)) !== "other"; });
-    return each ? pieces : [line];
-  }).map(readIngredient).filter((i) => i.text).map((i) => needOf(i.head ? { text: i.text, item: i.text } : i, groups));
+    // "paneer, cubed" is one thing, "milk, bread, bin bags" are three.
+    const pieces = line.split(/\s*[,;]\s*(?!\d{3}\b)/).filter((p) => p.trim()).flatMap(atAnd);
+    return pieces.every((p) => !ONLY_HOW.test(readIngredient(p).item) && (isKnown(p) || !KITCHEN.test(p.trim()) && !WHICH.test(p.trim()))) ? pieces : [line];
+  }).map(readIngredient).filter((i) => i.text).map((i) => typedNeed(i, groups));
 }
 
 // ------------------------------------------------------------------ putting it on the list

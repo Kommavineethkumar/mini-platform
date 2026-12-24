@@ -1,5 +1,5 @@
 // The handoffs a workspace shares: a room of Voice's own in the workspace Voice is open in. A handoff goes there only when its
-// author presses Share on the exact preview (session/debrief.ts); answers, "Take this" and "settled" are presses of their own.
+// author presses Share on the exact preview (session/debrief.ts); answers, "Take this", "Done" and "settled" are presses of their own.
 // What is in an entry, and what is believed when it comes back, is core/teamHandoff.ts.
 import type { CollabRoomOptions, MiniCollab } from "@mini/sdk";
 import {
@@ -32,6 +32,8 @@ export interface HandoffTeam {
   /** The first to take a task has it; anyone after that is told through `onBeaten`. */
   take(handoff: string, task: string): Promise<void>;
   letGo(handoff: string, task: string): Promise<void>;
+  /** Says that a task I took is done, or is not after all. Nothing for a task that is not mine. */
+  finish(handoff: string, task: string, done: boolean): Promise<void>;
   onChange(f: () => void): () => void;
   /** A task I pressed for turned out to be somebody else's, at once or when the connection came back: who has it. */
   onBeaten(f: (at: { handoff: string; task: string; by: string }) => void): () => void;
@@ -113,6 +115,11 @@ export async function openHandoffTeam(collab: Pick<MiniCollab, "scope" | "room">
     async letGo(handoff, task) {
       const e = room.get(takeKey(handoff, task));
       if (e?.by === me) await attempt(() => room.remove(e.id, e.pending ? undefined : { ifSeq: e.seq }));
+    },
+    async finish(handoff, task, done) {
+      const e = room.get(takeKey(handoff, task));
+      // Over my own entry as it is now: once somebody else has the task, the portal refuses this.
+      if (e?.by === me) await attempt(() => room.update(e.id, { v: 1, by, ...(done ? { done: true } : {}) }));
     },
     onChange(f) { const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { for (const o of off) o(); }; },
     onBeaten(f) {

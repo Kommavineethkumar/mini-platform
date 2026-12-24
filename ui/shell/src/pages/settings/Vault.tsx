@@ -181,7 +181,7 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
         <Avatar name={item.title} size={40} />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: textPx(17), fontWeight: 650, overflowWrap: "anywhere" }}>{item.title}</div>
-          <div class="muted" style={{ fontSize: textPx(12.5) }}>{kind?.label ?? item.kind} · updated {ago(item.updatedAt)}</div>
+          <div class="muted" style={{ fontSize: textPx(12.5) }}>{kind?.label ?? item.kind} · updated {ago(item.updatedAt).replace("Just", "just").replace("Yesterday", "yesterday")}</div>
         </div>
         {item.kind === "portal_token" ? <Pill>Managed by Mini</Pill> : <><Button icon="edit" onClick={onEdit}>Edit</Button><Button kind="danger" onClick={onDelete}>Delete</Button></>}
       </div>

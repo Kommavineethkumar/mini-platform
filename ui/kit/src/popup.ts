@@ -48,13 +48,18 @@ export interface PopupSpec {
    * without one (the Appearance panel) cannot tell that from a click into the frame and closes (ruling 22).
    */
   backdrop?: boolean;
+  /**
+   * The control that opened it, when it says so. Inside another pop-up (a row's "More" in the top bar's card), that pop-up stays open
+   * under this one: Escape, a press beside the menu or a pick closes only this one, and focus goes back to the control.
+   */
+  from?: FocusableLike | null;
 }
 
 export const FOCUS_POLL_MS = 400;
 /** After an outside press closed a menu, the click that follows it must not reach what was under the pointer. */
 export const SWALLOW_CLICK_MS = 450;
 
-interface Entry extends PopupSpec { trigger: FocusableLike | null; closedBy?: PopupReason; back?: () => void }
+interface Entry extends PopupSpec { trigger: FocusableLike | null; closedBy?: PopupReason; back?: () => void; /** The pop-up it was opened from, still open under it. */ under?: Entry }
 
 const INTERACTIVE = 'button,a[href],[role="button"],[role="menuitem"],input,select,textarea,[tabindex]';
 /** Focus moving into an app's frame this soon after a Tab in the shell is the keyboard's doing. */
@@ -104,6 +109,11 @@ export function createPopupManager(env: PopupEnv) {
     if (!entries.length) detach();
   }
   function closeAll(reason: PopupReason) { for (const e of [...entries].reverse()) finish(e, reason); }
+  /** The menu on top when it was opened from a pop-up that is still open: what a person does beside it is an answer to it alone. */
+  const overlaid = (): Entry | undefined => { const e = entries[entries.length - 1]; return e?.under && entries.includes(e.under) ? e : undefined; };
+  /** Close the pop-up a person is done with: the menu on top of another, or everything. */
+  function closeTop(reason: PopupReason) { const e = overlaid(); if (e) finish(e, reason); else closeAll(reason); }
+  const besides = (n: unknown) => { const e = overlaid(); return e ? !e.el.contains(n) : !insideAny(n); };
 
   // ---- listeners (attached only while something is open)
   const onKey = (ev: Event) => {
@@ -117,14 +127,14 @@ export function createPopupManager(env: PopupEnv) {
     if (t && typeof t.closest === "function" && t.closest(OWN_ESCAPE)) return;
     // Before any dialog or page handler: Escape closes the menu on top and nothing else.
     k.preventDefault(); k.stopPropagation();
-    closeAll("escape");
+    closeTop("escape");
   };
   const xy = (ev: Event) => { const m = ev as MouseEvent; return { x: Number.isFinite(m.clientX) ? m.clientX : 0, y: Number.isFinite(m.clientY) ? m.clientY : 0 }; };
   const swallowNext = (ev: Event) => { swallowUntil = env.now() + SWALLOW_CLICK_MS; swallowAt = xy(ev); };
   const onDown = (ev: Event) => {
-    if (!entries.length || insideAny(asNode(ev.target))) return;
+    if (!entries.length || !besides(asNode(ev.target))) return;
     swallowNext(ev);
-    closeAll("outside");
+    closeTop("outside");
   };
   // Only the click of the same gesture (same spot, shortly after): a later click elsewhere is the person's next action.
   const onClick = (ev: Event) => {
@@ -135,10 +145,10 @@ export function createPopupManager(env: PopupEnv) {
     ev.preventDefault(); ev.stopPropagation();
   };
   const onContext = (ev: Event) => {
-    if (!entries.length || insideAny(asNode(ev.target))) return;
+    if (!entries.length || !besides(asNode(ev.target))) return;
     ev.preventDefault();
     swallowNext(ev);
-    closeAll("outside");
+    closeTop("outside");
   };
   const onFocusIn = (ev: Event) => {
     if (!entries.length) return;
@@ -237,9 +247,11 @@ export function createPopupManager(env: PopupEnv) {
   return {
     /** Register an open pop-up. Closes the ones already open. Returns the function that unregisters it (call it when it unmounts). */
     open(spec: PopupSpec): (reason?: PopupReason) => void {
-      const trigger = focusedTrigger();
-      closeAll("replaced");
-      const entry: Entry = { ...spec, trigger, back: trigger ? spec.comeBack?.(trigger) : undefined };
+      const under = spec.from ? entries.find((e) => e.el.contains(spec.from)) : undefined;
+      const trigger = spec.from ?? focusedTrigger();
+      if (under) { for (const e of entries.slice(entries.indexOf(under) + 1).reverse()) finish(e, "replaced"); }
+      else closeAll("replaced");
+      const entry: Entry = { ...spec, trigger, back: trigger ? spec.comeBack?.(trigger) : undefined, ...(under ? { under } : {}) };
       entries.push(entry);
       attach();
       for (const f of [...openers]) f({ label: spec.label, trigger });

@@ -2012,9 +2012,18 @@ impl EventHub {
 
     /// `message.created`: numbered, published by the route after its transaction committed (messages are not audited).
     pub fn publish_message_created(&self, d: MessageDraft) {
+        self.publish_about_message("message.created", d);
+    }
+
+    /// `message.reacted`: a mark on a message changed. It says which message, not which mark or whose words.
+    pub fn publish_message_reacted(&self, d: MessageDraft) {
+        self.publish_about_message("message.reacted", d);
+    }
+
+    fn publish_about_message(&self, kind: &'static str, d: MessageDraft) {
         self.publish(Draft {
             org_id: d.org_id,
-            kind: "message.created",
+            kind,
             audience: Audience::Message(d.conversation_id.clone(), d.seq),
             at: now_ms(),
             actor_id: Some(d.actor_id),
@@ -2416,6 +2425,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "task.approval.decide" => "task.approval.decided",
         "task.review_link" => "task.review_link",
         "task.review_unlink" => "task.review_unlink",
+        "org.update" => "org.updated",
         "workspace.create" => "workspace.created",
         "workspace.update" => "workspace.updated",
         "project.create" => "project.created",
@@ -2484,6 +2494,8 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "project.created" | "project.imported" => one(
             org, kind, Audience::Project(a.target_id.clone()), ws, Some(a.target_id.clone()), json!({}),
         ),
+        // A new name, colour or logo: every member's Mini draws them, and each re-reads its own copy.
+        "org.updated" => one(org, kind, Audience::Org, None, None, json!({})),
         // A former reader cannot pass a scope check after deletion or removal. Ask org members to
         // re-read their own tree without revealing which scope, person, or operation changed it.
         "org.tree_changed" => Draft {

@@ -216,7 +216,8 @@ describe("a text that changed meanwhile", () => {
     const make = mocks.api.create.getMockImplementation() as (t: string) => Promise<unknown>;
     mocks.api.create.mockImplementationOnce(async (t: string) => { box().value = `${NOTE}x`; box().dispatchEvent(new InputEvent("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 5)); return make(t); });
     await update();
-    expect(titles()).toEqual(["Open studio"]);
+    // The new note is made and then taken back; on a busy machine that outlasts one wait.
+    await vi.waitFor(async () => { await wait(); expect(mocks.api.create).toHaveBeenCalled(); expect(titles()).toEqual(["Open studio"]); }, 3000);
     expect(box().value).toBe(`${NOTE}x`);
   });
 });

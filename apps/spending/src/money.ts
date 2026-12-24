@@ -104,6 +104,8 @@ export const example = (cash: Cash): string => (decimalsOf(cash) === 0 ? "1200" 
 
 /** How many times more than in dollars or euros a small everyday thing costs, about: 4 dollars and 200 rupees are both a coffee. */
 const TIMES: Record<string, number> = { INR: 50, PKR: 100, BDT: 50, LKR: 100, NPR: 50, JPY: 100, PHP: 40, RUB: 50, KES: 50, NGN: 500, HUF: 300, KRW: 1000, IDR: 10_000, VND: 20_000 };
+/** Whether hardly anything is paid with so few units that a count could be taken for a price: "2 coffees 340". */
+export const isSmallUnit = (code: string): boolean => Object.hasOwn(TIMES, code);
 const TENFOLD = "SEK NOK DKK CZK MXN ZAR CNY HKD TWD THB TRY EGP UAH".split(" ");
 
 /** What a person might type first, in amounts that fit the currency. */

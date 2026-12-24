@@ -1,6 +1,7 @@
 // The event form as text fields, and its way back to an event. Pure: the dialog only holds a Draft and shows what
 // these functions say. Dates and times are the viewer's local ones, the way the date and time inputs give them.
 import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, minuteOfDay, startOfDay, type EventKind, type Person, type Repeat, type ScheduleEvent } from "./model";
+import { readOrigin, type Origin } from "./origin";
 
 /** Who can see an event. "me" is the personal room: it never leaves this device. */
 export type Visibility = "everyone" | "me";
@@ -28,6 +29,8 @@ export interface Draft {
   live: boolean;
   /** Where the event is kept. Not part of the event itself: the room it lives in is what makes it private. */
   visibility: Visibility;
+  /** Where the event came from, when another app sent it. The person can take it out. */
+  from?: Origin | undefined;
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -57,10 +60,12 @@ const attendeeNames = (people: Person[]) => people.map((p) => p.name).join(", ")
  * could have written) is shown ending at the same clock time and would be shortened to under a day on save.
  */
 export function draftOf(e: ScheduleEvent, visibility: Visibility = "everyone"): Draft {
+  const from = readOrigin(e.from);
   return {
     title: e.title, kind: e.kind, date: dateInput(e.start), start: timeInput(e.start), end: timeInput(e.end),
     people: attendeeNames(e.attendees), link: e.link ?? "", notes: e.notes ?? "",
     repeat: e.repeat ?? "none", every: String(e.every ?? 1), until: e.until ?? "", count: e.count === undefined ? "" : String(e.count), live: e.live === true, visibility,
+    ...(from ? { from } : {}),
   };
 }
 
@@ -146,6 +151,7 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
     ...(notes ? { notes } : {}), ...(link ? { link } : {}),
     ...(repeating ? { repeat: d.repeat } : {}), ...(every !== undefined ? { every } : {}), ...(until ? { until } : {}), ...(count !== undefined ? { count } : {}), ...(skipped ? { skipped } : {}),
     ...(d.live && d.visibility !== "me" ? { live: true } : {}), ...(base?.about ? { about: base.about } : {}),
+    ...(d.from ? { from: d.from } : {}),
   };
 }
 

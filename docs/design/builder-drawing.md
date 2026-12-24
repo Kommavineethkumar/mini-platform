@@ -27,11 +27,22 @@ own icon and picture, so a drawing never holds an app up or makes it worse.
   icon comes out well it has the tile in `builder-app-icons.md`.
 - **A change** can ask for either ("make the icon a cactus"): the model answers with a `@@DRAW` line and Mini draws. Undo brings the old
   one back. An icon asked for in words takes the place of a symbol chosen before.
-- **A theme** is measured (readable text, cards that lift off the page, one accent in light and dark), then shown to the model once as a
-  small Mini window. The person sees the same window as the preview.
+- **A theme** is measured (readable text, cards that lift off the page, one accent in light and dark, no colour too strong to fill half a
+  window), then shown to the model as a small Mini window, and once more if it changed it. The person sees the same window as the preview.
 - **A widget** is data, not a drawing: the app saves a shape and Mini draws it with its own cards (`builder-app-surfaces.md`).
 
 A small-memory model draws nothing: a drawing needs the whole guide in its memory.
+
+## What a made theme changes
+
+The model chooses the colours, how round things are (`radius`), how deep they sit (`depth`: `flat`, `soft`, `lifted`), the foot of the side
+bar (`side2`) and the chosen row (`pick`). `core/themeFinish.ts` works out the rest, the way Mini's own packs do it by hand, and writes it
+as a format 2 pack (`ui/mock/THEME-FORMAT.md`): corners that belong together, shadows in the theme's own dark, the fills of buttons,
+chips, tabs, rows and cards, and a few rules for the side bar. The model never writes any of that, so nothing it says reaches a stylesheet.
+
+Every fill is moved until all four inks read on it (4.5 to 1), hovered and pressed too. A control that cannot be drawn that way in both
+light and dark is left as Mini draws it. The shell checks all of it again when the theme is applied, and
+`ui/shell/src/state/builderTheme.roundtrip.test.ts` holds the two together: sixty themes in random colours, none refused.
 
 ## From a chat
 
@@ -50,4 +61,4 @@ The guides say never to draw a real company's logo, a product's icon or a known 
 
 ## Checks
 
-`test/draw.test.ts`, `test/draw-engine.test.ts`, `test/drawing-look.test.ts`, and `tools/e2e/builder-drawing.e2e.mjs` in Mini's own shell.
+`test/draw.test.ts`, `test/draw-engine.test.ts`, `test/drawing-look.test.ts`, `test/theme-make.test.ts`, and `tools/e2e/builder-drawing.e2e.mjs` in Mini's own shell.

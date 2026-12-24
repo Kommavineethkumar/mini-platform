@@ -169,7 +169,7 @@ describe("Downloads land", () => {
     expect(L.shelf.value).toHaveLength(1);
   });
 
-  it("lets a fresh download settle after its focused shelf neighbor is removed", async () => {
+  it("lets a fresh download settle once focus has left the strip, after its focused shelf neighbor is removed", async () => {
     vi.useFakeTimers();
     on(true); await show();
     await finish("a", "a.pdf");
@@ -185,7 +185,9 @@ describe("Downloads land", () => {
 
     await act(() => { remove.click(); });
     expect(remove.isConnected).toBe(false);
-    expect(strip()?.contains(document.activeElement)).toBe(false);
+    // The keyboard goes on to the card beside it, which holds like any focus on the strip, until it leaves.
+    expect(document.activeElement?.closest("[data-download]")?.textContent).toContain("b.pdf");
+    await act(() => { (document.activeElement as HTMLElement).blur(); });
     expect(btn("Hide shelf")).toBeDefined();
     await act(() => { vi.advanceTimersByTime(SETTLE_MS + 10); });
     expect(btn("Put b.pdf on the shelf")).toBeUndefined();

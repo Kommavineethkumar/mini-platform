@@ -288,7 +288,7 @@ the installed copy stays and the history says why.
 | `host.fs` | `roots`: folders (`${workspace}`, `${home}`, `~`, absolute paths); `mode`: `"r"` (default) or `"rw"` | Install review |
 | `host.pty` | none | Install review |
 | `host.process` | `commands`: exact command names allowed | Install review |
-| `net.fetch` | `hosts`: `example.com`, `*.example.com`, `127.0.0.1` | Install review |
+| `net.fetch` | `hosts`: `example.com`, `*.example.com`, `127.0.0.1`; `askLocal`: `true` asks the person about other addresses on their own network | Install review |
 | `host.webview` | none (desktop only) | Install review |
 | `host.service` | `commands`: names on `PATH`, absolute paths or `${dataDir}/...` | Install review |
 | `vault` | none | Install review, then a request on every use |

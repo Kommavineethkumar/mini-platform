@@ -289,8 +289,8 @@ function ExportSection() {
   const act = useAction();
   return (
     <SettingGroup id="export">
-      <Setting id="export-data" title="Export my data" sub="Saves your chats, memory, terminal text, history and activity as one decrypted file."
-        help="The file is not encrypted, so keep it as private as the data in it."
+      <Setting id="export-data" title="Export my data" sub="Saves your notes, chats and other app data, history and activity as one file that is not encrypted."
+        help="Keep the file as private as the data in it. To bring data back into Mini, make a backup instead."
         control={<Button onClick={async () => { const doc = await act.run(() => api.dpExport()); if (doc) downloadText(`mini-export-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(doc, null, 2), "application/json"); }} disabled={act.busy}>{act.busy ? "Preparing…" : "Export my data"}</Button>} />
       <ErrorNote error={act.error} />
     </SettingGroup>

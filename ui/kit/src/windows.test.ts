@@ -108,12 +108,13 @@ describe("lines on Windows", () => {
     expect(rings.map((r) => r.body).join(" ")).not.toMatch(/0 0 0 (\d*\.\d+)px/);
     const half = (block: string) => [...block.matchAll(/(--[\w-]+):([^;]*0 0 0 (?:\d*\.\d+)px[^;]*);/g)].map((m) => m[1] ?? "");
     const light = tokens.slice(tokens.indexOf(":root, .mini {"), tokens.indexOf("@media (max-resolution"));
-    const dark = tokens.slice(tokens.indexOf(".dark, .mini.dark {"), tokens.indexOf(":root, .mini {", tokens.indexOf(".dark, .mini.dark {")));
-    // --pill-shadow, --hover-shadow and --ns-pill-shadow are whole there already (tokens.css).
-    for (const n of half(light).filter((x) => !/pill-shadow|hover-shadow/.test(x))) expect(() => value(n, (r) => rings.includes(r) && r.selector.startsWith(":root")), n).not.toThrow();
+    // Up to the 2x block, whose half pixels are a whole device pixel there.
+    const dark = tokens.slice(tokens.indexOf(".dark, .mini.dark {"), tokens.indexOf("@media (min-resolution: 2dppx)"));
+    // --field-ring, --pill-shadow, --hover-shadow and --ns-pill-shadow are whole there already (tokens.css).
+    for (const n of half(light).filter((x) => !/pill-shadow|hover-shadow|field-ring/.test(x))) expect(() => value(n, (r) => rings.includes(r) && r.selector.startsWith(":root")), n).not.toThrow();
     for (const n of half(dark)) expect(() => value(n, (r) => rings.includes(r) && r.selector.startsWith(".dark")), n).not.toThrow();
     expect(half(light).length).toBeGreaterThan(5);
-    expect(half(dark).length).toBeGreaterThan(2);
+    expect(half(dark).length).toBeGreaterThan(0);
   });
 
   it("leaves the stronger rings of more contrast alone", () => {

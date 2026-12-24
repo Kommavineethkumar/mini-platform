@@ -1,9 +1,9 @@
-// End-to-end check of the Browser's lab "Use what's on a page" (`labsPageOffers`) against the real Mini host. Every page and person in
+// End-to-end check of the Browser's lab "Add from a page" (`labsPageOffers`) against the real Mini host. Every page and person in
 // it is made up. Two parts:
 //   1. The panel, in the fake shell. It has no native page, so `host.webview` is answered here by a second page of the same Chrome
 //      (as in labs-guide.e2e.mjs): the scripts and what they find are real.
-//   2. Handing on, in Mini's own shell with the Chromium engine: Cookbook, People and Trips fill their own forms, and an event reaches
-//      an app that takes `create.event`. That part is skipped, and says so, when there is no packed engine or no built shell.
+//   2. Handing on, in Mini's own shell with the Chromium engine: Schedule, Tables, Cookbook, People and Trips fill their own
+//      forms, and Schedule leads back to the page. That part is skipped, and says so, when there is no packed engine or no built shell.
 // `--binary <mini>` or MINI_E2E_BINARY; CHROME for the engine; pictures go to MINI_SHOTS.
 import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -31,7 +31,7 @@ const panelPart = async () => {
   const t = await setup();
   try {
     assert.ok(t.host.install, "labs-pageoffers.e2e.mjs needs the real host: pass --binary <path> or MINI_E2E_BINARY");
-    for (const a of ["dev.mini.cookbook", "dev.mini.people", "dev.mini.trips", "dev.mini.notes"]) await t.host.install(a);
+    for (const a of ["dev.mini.cookbook", "dev.mini.people", "dev.mini.trips", "dev.mini.notes", "dev.mini.schedule", "dev.mini.tables", "dev.mini.teamboard"]) await t.host.install(a);
     const site = await t.browser.newPage({ viewport: { width: 900, height: 700 } });
     await site.route("https://hall.example/**", (r) => r.fulfill({ contentType: "text/html", body: respond(new URL(r.request().url()).pathname) }));
     let looks = 0;
@@ -63,23 +63,25 @@ const panelPart = async () => {
       } });
     };
     const more = async (frame) => { await frame.getByRole("button", { name: "More", exact: true }).first().click(); const all = frame.getByRole("menuitem", { name: "More…", exact: true }); await frame.waitForTimeout(1200); if (await all.count()) await all.click(); await frame.getByRole("menuitem", { name: "Get a table from this page…" }).waitFor(); };
-    const panel = async (frame) => { await more(frame); await frame.getByRole("menuitem", { name: "Use what's on this page…" }).click(); const d = frame.getByRole("dialog", { name: "Use what's on this page" }); await d.waitFor(); return d; };
+    const panel = async (frame) => { await more(frame); await frame.getByRole("menuitem", { name: "Add from this page…" }).click(); const d = frame.getByRole("dialog", { name: "Add from this page" }); await d.waitFor(); return d; };
 
     await check("switch off: no row in the menu", async () => {
       const { page, frame } = await open("/event", { settings: {} });
       await more(frame);
-      assert.equal(await frame.getByRole("menuitem", { name: "Use what's on this page…" }).count(), 0);
+      assert.equal(await frame.getByRole("menuitem", { name: "Add from this page…" }).count(), 0);
       assert.equal(looks, 0);
       await page.close();
     });
-    await check("nothing is read before the panel opens; an event has Copy until an app here takes events", async () => {
-      const { page, frame } = await open("/event");
-      await more(frame); await snap(page, "offers-menu"); await page.keyboard.press("Escape"); assert.equal(looks, 0);
+    await check("nothing is read before the panel opens; an event can go to the schedule and onto a task; the lab beside it has the row beside it", async () => {
+      const { page, frame } = await open("/event", { settings: { labsPageOffers: true, labsCollect: true } });
+      await more(frame);
+      const rows = await frame.getByRole("menuitem").allTextContents(), at = rows.findIndex((x) => x.includes("Add from this page…"));
+      assert.match(rows[at - 1], /Save what’s on this page…/); await snap(page, "offers-menu"); await page.keyboard.press("Escape"); assert.equal(looks, 0);
       const d = await panel(frame);
       await d.getByText("Spring workshop").waitFor();
       assert.equal(looks, 1);
       assert.match(await d.textContent(), /Harbour Hall, 1 Quay Street, Leeds, LS1 1AA/);
-      assert.equal(await d.getByRole("button", { name: /Add to schedule/ }).count(), 0);
+      await d.getByRole("button", { name: "Add to schedule: Spring workshop" }).waitFor(); await d.getByRole("button", { name: /Add to a task/ }).waitFor();
       await d.getByRole("button", { name: "Copy Spring workshop" }).waitFor();
       await snap(page, "offers-event-light");
       await page.close();
@@ -90,7 +92,7 @@ const panelPart = async () => {
       await d.getByRole("button", { name: "Add to People: Maya Lind" }).waitFor();
       assert.deepEqual(await d.locator("h3").allTextContents(), ["People and businesses", "Place", "Table"]);
       assert.equal(await d.getByRole("button", { name: "Add to a trip: Market stall" }).count(), 1);
-      assert.equal(await d.getByRole("button", { name: "Save to Notes: Opening hours" }).count(), 1);
+      for (const b of ["Open in Tables", "Save to Notes"]) assert.equal(await d.getByRole("button", { name: `${b}: Opening hours` }).count(), 1);
       await snap(page, `offers-contact-${name}`);
       await d.locator(".po-row").last().scrollIntoViewIfNeeded(); await snap(page, `offers-contact-${name}-end`);
       await page.close();
@@ -134,24 +136,22 @@ const panelPart = async () => {
 
 // ---------------------------------------------------------------- 2. handing on
 const handPart = async () => {
-  const from = join(root, "packages/.local"), dir = mkdtempSync(join(tmpdir(), "mini-offers-")), need = [`${CHROMIUM}.minipkg`, "dev.mini.schedule.minipkg"];
+  const from = join(root, "packages/.local"), dir = mkdtempSync(join(tmpdir(), "mini-offers-")), need = [`${CHROMIUM}.minipkg`];
   if (!process.env.MINI_DEV_UI || !need.every((f) => existsSync(join(from, f)))) { console.log("  skip handing on: it needs MINI_DEV_UI (the built shell) and the packed Chromium engine"); return []; }
   process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= chromePath();
   process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
   const { unzipSync, zipSync, strFromU8, strToU8 } = createRequire(new URL("../../sdk/js/package.json", import.meta.url))("fflate");
-  for (const a of [APP, "dev.mini.cookbook", "dev.mini.people", "dev.mini.trips", "dev.mini.notes"]) copyFileSync(join(from, `${a}.minipkg`), join(dir, `${a}.minipkg`));
+  for (const a of [APP, "dev.mini.cookbook", "dev.mini.people", "dev.mini.trips", "dev.mini.notes", "dev.mini.schedule", "dev.mini.tables", "dev.mini.teamboard"]) copyFileSync(join(from, `${a}.minipkg`), join(dir, `${a}.minipkg`));
   const patched = (file, fn) => { const z = unzipSync(readFileSync(join(from, file))), m = JSON.parse(strFromU8(z["manifest.json"])); fn(m); z["manifest.json"] = strToU8(JSON.stringify(m)); writeFileSync(join(dir, file), zipSync(z)); };
   // The engine pack is dated today, as labs-pagecheck.e2e.mjs explains: it only opens this script's own localhost pages.
   patched(need[0], (m) => { m.engine.minUpstream = new Date().toISOString().slice(0, 10); });
-  // A Schedule that says it takes events, until the real one does: the host checks the data and hands it over the same way.
-  patched(need[1], (m) => { if (!(m.intents ?? []).some((i) => i.intent === "create.event")) { m.version = "0.19.0"; m.intents = [...(m.intents ?? []), { intent: "create.event", title: "Add to schedule", view: m.views[0].id }]; } });
 
   const srv = createServer((q, s) => { s.writeHead(200, { "content-type": "text/html; charset=utf-8" }); s.end(respond(new URL(q.url, "http://x").pathname)); });
   await new Promise((ok) => srv.listen(0, "127.0.0.1", ok));
   const base = `http://localhost:${srv.address().port}`, t = await setup({ packageDir: dir });
   const call = async (method, path, body) => { const r = await fetch(t.host.url + path, { method, headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }); return r.json().catch(() => null); };
   try {
-    for (const a of [CHROMIUM, "dev.mini.cookbook", "dev.mini.people", "dev.mini.trips", "dev.mini.notes", "dev.mini.schedule"]) await t.host.install(a);
+    for (const a of [CHROMIUM, "dev.mini.cookbook", "dev.mini.people", "dev.mini.trips", "dev.mini.notes", "dev.mini.schedule", "dev.mini.tables", "dev.mini.teamboard"]) await t.host.install(a);
     const chosen = await call("PUT", "/api/v1/settings", { "browser.engine": CHROMIUM });
     assert.equal(chosen?.error, undefined, JSON.stringify(chosen).slice(0, 300));
     await t.host.install(APP); await call("PUT", `/api/v1/apps/${APP}/settings`, { labsPageOffers: true });
@@ -170,9 +170,9 @@ const handPart = async () => {
     };
     const panel = async () => {
       await page.getByRole("button", { name: "More", exact: true }).first().click(); await page.waitForTimeout(400);
-      const item = page.getByRole("menuitem", { name: "Use what's on this page…" });
+      const item = page.getByRole("menuitem", { name: "Add from this page…" });
       if (!(await item.count())) await page.getByRole("menuitem", { name: "More…", exact: true }).click();
-      await item.first().click(); const d = frame.getByRole("dialog", { name: "Use what's on this page" }); await d.waitFor(); return d;
+      await item.first().click(); const d = frame.getByRole("dialog", { name: "Add from this page" }); await d.waitFor(); return d;
     };
     /** Press a row's button, then the app in Mini's own chooser. */
     const give = async (path, button, app, shot) => {
@@ -184,7 +184,7 @@ const handPart = async () => {
       await page.waitForTimeout(2500);
       return sent.at(-1);
     };
-    const back = async () => { await page.getByRole("button", { name: "Browser", exact: true }).first().click().catch(() => {}); await page.waitForTimeout(800); await frame.getByRole("dialog", { name: "Use what's on this page" }).getByRole("button", { name: "Close" }).last().click({ timeout: 1500 }).catch(() => {}); };
+    const back = async () => { await page.getByRole("button", { name: "Browser", exact: true }).first().click().catch(() => {}); await page.waitForTimeout(800); await frame.getByRole("dialog", { name: "Add from this page" }).getByRole("button", { name: "Close" }).last().click({ timeout: 1500 }).catch(() => {}); };
 
     await check("a recipe reaches Cookbook's own form, filled in", async () => {
       const s = await give("/recipe", "Save as a dish: Lemon tart", "Cookbook", "offers-hand-chooser");
@@ -208,13 +208,43 @@ const handPart = async () => {
       assert.match(await booking.evaluate((b) => [...b.querySelectorAll("input,textarea")].map((x) => x.value).join("\n")), /Market stall[\s\S]*Stall 14, Market Hall, Vicar Lane, Leeds LS2 7HY/);
       await snap(page, "offers-hand-trips");
     });
-    await check("an event reaches the app that takes events, with exactly these fields, checked by the host", async () => {
-      await back(); const s = await give("/event", "Add to schedule: Spring workshop", "Schedule");
+    const values = (f) => f.locator("body").evaluate((b) => [...b.querySelectorAll("input,textarea")].map((x) => x.value).join("\n"));
+    /** A press that needs no chooser: one app here takes such a thing. */
+    const direct = async (path, button) => { await go(path); const d = await panel(); await d.getByRole("button", { name: button }).click(); await page.waitForTimeout(2500); return sent.at(-1); };
+    const again = async () => { await page.getByRole("button", { name: "Browser", exact: true }).first().click(); await page.waitForTimeout(800); return frame.getByRole("dialog", { name: "Add from this page" }); };
+    const toSchedule = async () => { await page.getByRole("button", { name: /^Schedule/ }).first().click(); await page.waitForTimeout(1000); };
+    for (const theme of ["light", "dark"]) await check(`an event fills Schedule's own form, ${theme}: title, day, hours, place and the page; the row says where it went`, async () => {
+      await back(); await page.emulateMedia({ colorScheme: theme });
+      const s = await direct("/event", "Add to schedule: Spring workshop");
       assert.equal(s.intent, "create.event");
       assert.deepEqual(Object.keys(s.data).sort(), ["back", "end", "notes", "start", "title", "url"]);
       assert.deepEqual([s.data.title, s.data.start, s.data.end], ["Spring workshop", `${day(24)}T10:00`, `${day(24)}T12:00`]);
       assert.deepEqual(s.data.back, { view: "main", params: { url: `${base}/event`, quote: "Spring workshop" } });
-      await snap(page, "offers-hand-schedule");
+      const f = inApp("schedule"), form = f.getByRole("dialog").first(); await form.waitFor();
+      await snap(page, `offers-hand-schedule-${theme}`);
+      const v = await values(f); console.log(`    Schedule's form: ${JSON.stringify(v)}`);
+      for (const w of ["Spring workshop", "Harbour Hall, 1 Quay Street", `${base}/event`]) assert.ok(v.includes(w), `${w} is not in the form`);
+      const d = await again(); await d.getByText("Opened in Schedule").waitFor(); await snap(page, `offers-went-${theme}`);
+      // One form at a time: the next event waits for this one to be closed.
+      if (theme === "light") { await toSchedule(); await form.getByRole("button", { name: "Cancel" }).click(); await form.waitFor({ state: "hidden" }); }
+    });
+    await check("\"From Browser\" on Schedule's form leads back to the page, after the tab has gone elsewhere", async () => {
+      await back(); await go("/nothing"); await toSchedule();
+      await inApp("schedule").getByRole("button", { name: /From Browser/ }).first().click(); await page.waitForTimeout(2500);
+      await snap(page, "offers-back");
+      await page.getByText("Spring workshop · Harbour Hall").first().waitFor({ timeout: 5000 });
+    });
+    await check("a table opens in Tables, whole, with where it is from", async () => {
+      await back(); const s = await direct("/contact", "Open in Tables: Opening hours");
+      assert.equal(s.intent, "open.table"); assert.deepEqual(Object.keys(s.data).sort(), ["columns", "name", "rows", "source"]);
+      const f = inApp("tables"); await f.getByText("Opening hours").first().waitFor(); await page.waitForTimeout(800);
+      await snap(page, "offers-hand-tables");
+      const d = await again(); await d.getByText("Opened in Tables").waitFor(); await snap(page, "offers-went-tables");
+    });
+    await check("an event's page goes on a task: Board asks which", async () => {
+      await back(); const s = await direct("/event", /Add to a task… Spring workshop/);
+      assert.equal(s.intent, "task.link"); assert.deepEqual(s.data, { title: "Spring workshop", back: { view: "main", params: { url: `${base}/event` } } });
+      await snap(page, "offers-hand-board");
     });
   } finally { await t.close(); srv.close(); }
   return t.errors;
@@ -223,4 +253,4 @@ const only = process.argv.includes("--panel") ? "panel" : process.argv.includes(
 const errors = [...(only === "hand" ? [] : await panelPart()), ...(only === "panel" ? [] : await handPart())];
 // Not this lab's: the fake shell's frame may not use the clipboard (the copy command does it), Chrome's note about a field that takes
 // the focus in a frame, and Mini's own calls about an app that is not installed here and an engine page that is just being hidden.
-done(errors.filter((e) => !/Clipboard API has been blocked|Blocked autofocusing|status of (?:404|502)/.test(e)));
+done(errors.filter((e) => !/Clipboard API has been blocked|Blocked autofocusing|focus-without-user-activation|status of (?:404|502)/.test(e)));

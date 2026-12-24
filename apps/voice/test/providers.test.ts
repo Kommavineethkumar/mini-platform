@@ -118,4 +118,8 @@ describe("what a provider is called", () => {
     expect(chooseEngine({ provider: "" }, speechProviders([], rows), false).label).toBe("Local studio · whisper-1");
     expect(chooseSpeaker({ speakProvider: "" }, speakers(rows), false).label).toBe("Local studio · tts-1");
   });
+  it("is the kind as Settings says it when it was never given a name", () => {
+    const rows = [{ id: "local", name: "openai_compatible", kind: "openai_compatible", speech: { transcribe: "whisper-1" } }, { id: "openai", kind: "openai", speech: { transcribe: "whisper-1" } }];
+    expect(speechProviders([], rows).map((p) => chooseEngine({ provider: p.id }, speechProviders([], rows), false).label)).toEqual(["OpenAI-compatible · whisper-1", "OpenAI · whisper-1"]);
+  });
 });

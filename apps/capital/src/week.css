@@ -1,0 +1,40 @@
+/* The Day / Week switch beside the list's title, and the week: seven days side by side, one under the other in a narrow pane. */
+.view-switch { margin-inline-start: auto; }
+.view-switch .mini-seg > button, .view-switch .mini-seg > button:hover:not(:disabled) { background: transparent; box-shadow: none; }
+.week-sum { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-1); }
+.week-day { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; min-height: 160px; padding: var(--sp-15); border-radius: var(--r-md); background: var(--wash); } /* style-ok: a day tall enough to drop on */
+.week-day > h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); margin: 0 0 var(--sp-1); padding: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
+.week-day.is-today > h3 { color: var(--ink); font-weight: var(--fw-semibold); }
+.week-today { font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--accent-text); }
+/* While an hour is dragged, the days that can take it show it, and the one under the pointer most. */
+.week-day.can-land { background: var(--a-drop-rest); }
+.week-day.is-over { background: var(--a-drop); outline: 1px dashed var(--a-drop-edge); outline-offset: -1px; }
+article.week-hour { position: relative; padding: 0; border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--card-shadow); }
+article.week-hour[draggable="true"] { cursor: grab; }
+article.week-hour.is-dragged { opacity: var(--op-disabled); }
+article.week-hour > .week-open { display: grid; gap: var(--sp-05); width: 100%; padding: var(--sp-15) var(--sp-2); border-radius: inherit; background: transparent; box-shadow: none; text-align: start; white-space: normal; cursor: inherit; }
+article.week-hour > .week-open:hover:not(:disabled) { box-shadow: none; }
+.week-open .time { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); }
+.week-name { font-size: var(--fs-sm); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.week-hour.is-done .week-name { color: var(--muted); font-weight: var(--fw-regular); }
+.week-missed { font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); }
+article.week-hour > .ib { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+.free-gap.week-plan { justify-content: flex-start; margin: 0; font-size: var(--fs-sm); }
+.week-none { margin: 0; padding: 0 var(--sp-1); font-size: var(--fs-sm); }
+/* The open hour stands under the whole week, and right under its own day where the days are stacked. */
+.week-panel { grid-column: 1 / -1; order: 1; min-width: 0; margin: 0; border: 0; padding: var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
+.week-facts > p { margin: var(--sp-05) 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.week-facts dl { display: grid; gap: var(--sp-1); margin: 0 0 var(--sp-3); font-size: var(--fs-sm); }
+.week-facts dl > div { display: flex; gap: var(--sp-2); }
+.week-facts dt { flex: 0 0 110px; color: var(--muted); } /* style-ok: the longest name on one line */
+.week-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .week { display: flex; flex-direction: column; }
+  .week-day { min-height: 0; }
+  .week-panel { order: 0; }
+  article.week-hour > .week-open { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); padding-inline-end: var(--sp-8); }
+  .week-open .time { flex: 0 0 76px; } /* style-ok: "12:00 PM" and its check on one line */
+  .week-name { flex: 1; }
+}
+@media (forced-colors: active) { article.week-hour, .week-day { border: 1px solid CanvasText; } .week-day.is-over { outline: 2px solid Highlight; } }

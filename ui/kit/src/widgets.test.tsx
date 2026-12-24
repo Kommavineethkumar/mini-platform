@@ -407,6 +407,44 @@ describe("doing things in place", () => {
     }
   });
 
+  it("keeps the keyboard: on the button while it works, then on the next row's tick when the row has gone", async () => {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    const row = (id: string) => ({ id, title: id, action: { id: "t.done.v1", label: "Mark done", icon: "check" } });
+    let end = () => {};
+    const run = vi.fn(() => new Promise<void>((r) => { end = r; }));
+    const draw = (ids: string[]) => render(<WidgetBody data={{ kind: "list", items: ids.map(row) }} act={{ run }} />, root);
+    draw(["a", "b"]);
+    await tick();
+    const first = root.querySelector<HTMLButtonElement>("button.wv-tick") as HTMLButtonElement;
+    first.focus(); first.click(); await tick();
+    first.click(); await tick();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(first.disabled).toBe(false);
+    expect(first.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(first);
+    draw(["b"]); end(); await tick(); await tick();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Mark done: b");
+    vi.restoreAllMocks();
+  });
+
+  it("the box lets a dialog have Tab, and Escape once it is empty; Escape while composing clears nothing", async () => {
+    render(<WidgetBody data={{ kind: "list", items: [], add: { id: "t.add.v1", label: "Add a task", field: "title" } }} act={{ run: () => true }} />, root);
+    const input = root.querySelector("input") as HTMLInputElement;
+    const heard: string[] = [];
+    const on = (e: KeyboardEvent) => { heard.push(e.key); };
+    document.addEventListener("keydown", on);
+    const press = async (key: string, init: KeyboardEventInit = {}) => { input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init })); await tick(); };
+    await press("a"); await press("Tab"); await press("Escape");
+    expect(heard).toEqual(["Tab", "Escape"]);
+    input.value = "x"; input.dispatchEvent(new Event("input", { bubbles: true })); await tick();
+    await press("Escape", { isComposing: true });
+    expect(input.value).toBe("x");
+    await press("Escape");
+    expect(input.value).toBe("");
+    expect(heard).toHaveLength(2);
+    document.removeEventListener("keydown", on);
+  });
+
   it("offers no box where nothing can be pressed", () => {
     render(<WidgetBody data={{ kind: "list", items: [{ title: "A" }], add: { id: "t.add.v1", label: "Add", field: "title" } }} />, root);
     expect(root.querySelector("form")).toBeNull();

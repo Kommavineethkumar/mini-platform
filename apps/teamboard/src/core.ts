@@ -68,6 +68,8 @@ export interface Task extends TaskAssignee {
   writtenBy?: string[];
   /** A personal board's task only: who gave it its assignee, the same way (`me`, or the app or agent whose action did). */
   assignedVia?: string;
+  /** A personal board's task only: the import that made it, and which task of that file it is (bringBoard.ts). */
+  brought?: { by: string; key: string };
   /** Who gave the task its assignee: a person, or a lead bot. */
   assignedBy?: Address | null;
   /** The task a lead bot split this one from. */
@@ -416,13 +418,14 @@ function dayNumber(s: string): number {
 }
 
 export type DueTone = "overdue" | "today" | "soon" | "later";
-/** "Due today", "Due tomorrow", "Overdue 2 d" (then wk, mo), "Due Fri", "Due Dec 3". `today` is the local `YYYY-MM-DD`. */
+/** "Due today", "Due tomorrow", "Overdue 2 days" (then weeks, months), "Due Fri", "Due Dec 3". `today` is the local `YYYY-MM-DD`. */
 export function dueInfo(due: string | null | undefined, today: string): { label: string; tone: DueTone } | null {
   if (!due || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return null;
   const diff = dayNumber(due) - dayNumber(today);
   if (diff < 0) {
     const n = -diff;
-    return { label: n < 14 ? `Overdue ${n} d` : n < 90 ? `Overdue ${Math.round(n / 7)} wk` : `Overdue ${Math.round(n / 30)} mo`, tone: "overdue" };
+    const [many, unit] = n < 14 ? [n, "day"] : n < 90 ? [Math.round(n / 7), "week"] : [Math.round(n / 30), "month"];
+    return { label: `Overdue ${many} ${unit}${many === 1 ? "" : "s"}`, tone: "overdue" };
   }
   if (diff === 0) return { label: "Due today", tone: "today" };
   if (diff === 1) return { label: "Due tomorrow", tone: "soon" };
@@ -499,6 +502,8 @@ export function explain(e: unknown): string {
     return `The portal did not accept this because it contains what looks like a secret${paths.length ? ` (${paths.join(", ")})` : ""}. Remove it and try again.`;
   }
   const msg = ((e as { message?: string })?.message ?? String(e)).trim();
+  // Mini itself did not answer (it is starting again): said as such, on a personal board too, which has no portal.
+  if (code === "network_error" && msg.startsWith("Could not reach the Mini host")) return "Mini did not answer. Wait a moment and try again.";
   switch (code) {
     case "capability_not_granted":
     case "capability_not_declared":

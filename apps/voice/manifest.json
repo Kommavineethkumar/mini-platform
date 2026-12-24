@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.voice",
   "name": "Voice",
-  "version": "2.7.0",
+  "version": "2.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Talk to Mini. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself. Team debrief turns what you say or type into a handoff for your team, which leaves this device only when you press Share.",
+  "description": "Talk to Mini, and have it read to you. Hold your shortcut (or tap) to speak, and your words go to the Agent; Mini can answer out loud, and reads any text aloud. Voice holds the microphone and the session; the Island app shows it in the top bar, and without the Island Voice shows it itself. A debrief turns what you say or type into a handoff for your team, which leaves this device only when you press Share or send it to an app. In a team workspace you can say something to everyone there: it goes as words when you press Send, and teammates read it or listen to it.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -34,6 +34,10 @@
       ],
       "default": "topbar-island"
     }
+  ],
+  "intents": [
+    { "intent": "share.text", "title": "Read aloud", "view": "main" },
+    { "intent": "share.url", "title": "Read aloud", "view": "main" }
   ],
   "actions": [
     {
@@ -75,7 +79,7 @@
     {
       "id": "voice.stop.v1",
       "title": "Stop talking or listening",
-      "description": "Stops any spoken reply and cancels a recording in progress.",
+      "description": "Stops any spoken reply or text being read aloud, and cancels a recording in progress.",
       "input": {
         "type": "object",
         "properties": {}
@@ -315,7 +319,7 @@
   "capabilities": [
     {
       "id": "model",
-      "reason": "Turn your speech into text, and read replies aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and reply text go only to that provider."
+      "reason": "Turn your speech into text, and read replies and texts aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and the text to speak go only to that provider."
     },
     {
       "id": "shell.views",
@@ -327,7 +331,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. No recording is kept or shared."
+      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests, or your last 20 or 50 if you choose so (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take or say are done. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. A message you say or type to the team goes the same way, only when you press Send, until you take it back; which ones you have heard is kept on this device only. No recording is kept or shared."
     },
     {
       "id": "actions.invoke",
@@ -335,11 +339,11 @@
     },
     {
       "id": "device.microphone",
-      "reason": "Hear you while a voice session is listening or you record a debrief. Mini shows \"Mic in use\" whenever it does."
+      "reason": "Hear you while a voice session is listening, you speak a message to your team or you record a debrief. Mini shows \"Mic in use\" whenever it does."
     },
     {
       "id": "notify",
-      "reason": "Show \"Listening\" in the island while a voice session is on."
+      "reason": "Show \"Listening\" in the island while a voice session is on, and \"Reading aloud\" with a Stop button while a text is read."
     }
   ],
   "settings": [
@@ -466,6 +470,18 @@
       "title": "Keep my last 5 transcripts",
       "description": "Keep the words of your last 5 requests (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. They stay in Mini and no recording is kept. Turning this off deletes them at once.",
       "default": true
+    },
+    {
+      "key": "keepCount",
+      "type": "enum",
+      "title": "How many to keep",
+      "description": "Voice keeps your last 5 requests unless you choose more here, so you can find something you said days ago. Choosing fewer deletes the older ones.",
+      "options": [
+        "5",
+        "20",
+        "50"
+      ],
+      "default": "5"
     }
   ],
   "retention": [
@@ -476,6 +492,11 @@
     {
       "prefix": "voice.messages",
       "class": "transcripts"
+    },
+    {
+      "prefix": "voice.read.",
+      "class": "transcripts",
+      "days": 3
     }
   ],
   "roles": [

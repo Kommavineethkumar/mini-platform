@@ -1,31 +1,46 @@
-// "Shared by your team": the commands people in the workspace shared, newest first, and one of them opened to read. Everything here
-// was written by others and arrives cleaned (commandShare.ts `readShared`): it is shown as text, never as HTML and never in xterm,
-// and nothing in it runs. "Put at the prompt" types the command into the person's own shell without Enter.
+// "Shared by your team": the runbooks and commands people in the workspace shared, newest first, and one command opened to read (a
+// runbook opens in RunbookPanel.tsx). Everything here was written by others and arrives cleaned (commandShare.ts `readShared`): it is
+// shown as text, never as HTML and never in xterm, and nothing in it runs. "Put at the prompt" types the command into the person's own
+// shell without Enter.
 import type { CollabStatus } from "@mini/sdk";
-import { Button, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, ListRow, TextArea, useKeepFocus, useListMotion } from "@mini/kit";
+import { Badge, Button, Dialog, EmptyPanel, Icon, ListRow, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ending } from "./cmdLog";
-import { REPLY_MAX, linesLeftOut, runLine, runWord } from "./commandShare";
-import { MY_REPLIES_MOST, type TeamShare } from "./shareRoom";
+import { linesLeftOut, runLine, runWord, shareTitle } from "./commandShare";
+import { doneWord, stepsWord } from "./runbook";
+import type { TeamRunbook } from "./runbookRoom";
+import { newsAt, type TeamShare } from "./shareRoom";
 import { SidePanel, since } from "./SidePanel";
+import { Suggestions, type SuggestActs } from "./Suggestions";
 import "./teamShare.css";
 
-/** One line that tells a share from the others: its command, or what the text begins with. */
-export function shareTitle(s: Pick<TeamShare, "command" | "output">): string {
-  const lines = (s.command || s.output.trim()).split("\n");
-  return `${(lines[0] ?? "").slice(0, 200)}${lines.length > 1 && s.command ? " …" : ""}`;
-}
-
-function useNow(): number {
+export function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 20_000); return () => clearInterval(t); }, []);
   return Math.max(now, Date.now());
 }
 
+/** `failed`: the room could not be opened. */
+export type RoomState = CollabStatus | "failed";
+const isShut = (state: RoomState) => state === "access-removed" || state === "closed";
+/** What stands in the place of what the team shared while it cannot be shown, or null. */
+export function notHere(state: RoomState, onRetry: () => void) {
+  return state === "failed" ? <EmptyPanel icon="cloudoff" size="compact" title="Could not reach what your team shared" body="Check your connection. Your terminal is not affected." action={{ label: "Try again", onClick: onRetry }} />
+    : isShut(state) ? <EmptyPanel icon="lock" size="compact" announce title="You no longer have access" body="Ask someone who manages this workspace." />
+    : state === "loading" ? <EmptyPanel kind="loading" size="compact" title="Getting what your team shared" /> : null;
+}
+
+/** In the place of one that is not here: not loaded yet, or not shared any more. */
+export const missing = (state: RoomState, onRetry: () => void) => notHere(state, onRetry) ?? (state === "offline"
+  ? <EmptyPanel icon="cloudoff" size="compact" announce title="Not on this device yet" body="You are offline. It opens when you are back online, if it is still shared." />
+  : <EmptyPanel icon="eyeoff" size="compact" announce title="This is no longer shared" body="It was taken off your team's list." />);
+
 export interface SharedPanelProps {
   shares: readonly TeamShare[];
-  /** `failed`: the room could not be opened. */
-  state: CollabStatus | "failed";
+  books: readonly TeamRunbook[];
+  /** The runbook the person comes back from: its row has the keyboard. */
+  from: string | null;
+  state: RoomState;
   /** The person may share too. */
   canShare: boolean;
   /** Came since this time: marked as new while the list stays open. */
@@ -33,109 +48,105 @@ export interface SharedPanelProps {
   over: boolean;
   focus: boolean;
   onRead(s: TeamShare): void;
+  onOpenBook(b: TeamRunbook): void;
+  onNewBook(): void;
   onShareLast(): void;
   onRetry(): void;
   onClose(): void;
 }
 
 export function SharedPanel(p: SharedPanelProps) {
-  const now = useNow(), list = useRef<HTMLUListElement>(null), body = useRef<HTMLDivElement>(null);
+  const now = useNow(), list = useRef<HTMLUListElement>(null), bookList = useRef<HTMLUListElement>(null), body = useRef<HTMLDivElement>(null);
   useKeepFocus(body); // a row can go while the keyboard is on it
   const [before] = useState(p.lookedAt);
-  const [at, setAt] = useState<string | null>(null);
+  const [at, setAt] = useState(p.from);
   useListMotion(list, p.shares.map((s) => s.key));
-  const tabRow = p.shares.some((s) => s.key === at) ? at : p.shares[0]?.key;
-  const shut = p.state === "access-removed" || p.state === "closed";
+  useListMotion(bookList, p.books.map((b) => b.key));
+  const all = [...p.books, ...p.shares];
+  const tabRow = all.some((s) => s.key === at) ? at : all[0]?.key;
+  const shut = isShut(p.state);
 
   const row = (s: TeamShare) => {
     const end = s.run ? ending({ running: !!s.run.running, exit: s.run.exit }) : null;
     const when = s.waiting ? "not sent yet" : since(s.at, now);
-    const fresh = s.replies.some((r) => !r.mine && s.mine && r.at > before) || (!s.mine && s.got > before);
-    const n = s.replies.length;
+    const n = s.suggestions.length, worked = s.suggestions.find((x) => x.worked);
     return (
       <ListRow data-prow="" tabIndex={s.key === tabRow ? 0 : -1} onFocus={() => setAt(s.key)} onClick={() => p.onRead(s)} aria-haspopup="dialog" tip={s.command || undefined}
         lead={<span data-kind={end?.kind}><Icon name={end?.icon ?? "doc"} size={14} /></span>}
-        title={<code class="cmd">{shareTitle(s)}</code>} sub={[s.by, when, s.run ? runWord(s.run) : "Text"].join(" · ")}
-        trail={(n > 0 || fresh) && <>
-          {n > 0 && <span class="sharecount"><Icon name="chat" size={12} /><span aria-hidden="true">{n}</span><span class="sr-only">, {n} {n === 1 ? "reply" : "replies"}</span></span>}
-          {fresh && <span class="sharenew"><span class="sr-only">, </span>New</span>}
-        </>} />
+        title={<code class="cmd">{shareTitle(s)}</code>} sub={<>
+          {[s.by, when, s.run ? runWord(s.run) : "Text", n > 0 && !worked && `${n} ${n === 1 ? "suggestion" : "suggestions"}`].filter(Boolean).join(" · ")}
+          {/* What helped stands in the list, for whoever has the same error. */}
+          {worked && <span class="shareworked"><span class="sr-only">. </span>Worked: <code class="cmd">{worked.command}</code></span>}
+        </>}
+        trail={newsAt(s) > before && <span class="sharenew"><span class="sr-only">, </span>New</span>} />
     );
   };
 
+  const bookRow = (b: TeamRunbook) => (
+    <ListRow data-prow="" tabIndex={b.key === tabRow ? 0 : -1} onFocus={() => setAt(b.key)} onClick={() => p.onOpenBook(b)}
+      lead={<Icon name="list" size={14} />} title={b.title} sub={[b.by, b.waiting ? "not sent yet" : b.done ? doneWord(b.done, b.steps.length) : stepsWord(b.steps.length)].join(" · ")}
+      trail={!b.mine && b.got > before && <span class="sharenew"><span class="sr-only">, </span>{b.at > before ? "New" : "Changed"}</span>} />
+  );
+  const both = p.books.length > 0 && p.shares.length > 0;
+
   return (
-    <SidePanel title="Shared by your team" over={p.over} focus={p.focus} onClose={p.onClose} note={p.shares.length ? String(p.shares.length) : undefined}
+    <SidePanel title="Shared by your team" over={p.over} focus={p.focus} onClose={p.onClose} note={all.length ? String(all.length) : undefined}
       bar={p.state === "offline" && <div class="spanel-bar sharebar" role="status"><Icon name="cloudoff" size={14} />You are offline, so the latest may be missing.</div>}
-      footer={p.canShare && p.shares.length > 0 && !shut && <Button size="sm" icon="share" onClick={p.onShareLast}>Share the last command…</Button>}>
-      <div ref={body}>{p.state === "failed" ? <EmptyPanel icon="cloudoff" size="compact" title="Could not reach what your team shared" body="Check your connection. Your terminal is not affected." action={{ label: "Try again", onClick: p.onRetry }} />
-        : shut ? <EmptyPanel icon="lock" size="compact" title="You no longer have access" body="Ask someone who manages this workspace." />
-        : p.shares.length ? <ul class="spanel-rows" ref={list}>{p.shares.map((s) => <li key={s.key} data-flip-key={s.key}>{row(s)}</li>)}</ul>
-        : p.state === "loading" ? <EmptyPanel kind="loading" size="compact" title="Getting what your team shared" />
-        : <EmptyPanel icon="users" size="compact" title="Nothing shared yet"
-            body={p.canShare ? "Share a command and what it printed, and your team finds it here. They see only what you send." : "When someone shares a command, you find it here."}
-            {...(p.canShare ? { action: { label: "Share the last command…", onClick: p.onShareLast } } : {})} />}</div>
+      footer={p.canShare && all.length > 0 && !shut && <>
+        <Button size="sm" icon="plus" onClick={p.onNewBook}>New runbook…</Button>
+        <Button size="sm" icon="share" onClick={p.onShareLast}>Share the last command…</Button>
+      </>}>
+      <div ref={body}>{all.length > 0 && !shut && p.state !== "failed" ? <>
+          {p.books.length > 0 && <h3 class="spanel-group">Runbooks</h3>}
+          {p.books.length > 0 && <ul class="spanel-rows" ref={bookList}>{p.books.map((b) => <li key={b.key} data-flip-key={b.key}>{bookRow(b)}</li>)}</ul>}
+          {both && <h3 class="spanel-group">Commands</h3>}
+          {p.shares.length > 0 && <ul class="spanel-rows" ref={list}>{p.shares.map((s) => <li key={s.key} data-flip-key={s.key}>{row(s)}</li>)}</ul>}
+        </>
+        : notHere(p.state, p.onRetry) ?? <EmptyPanel icon="users" size="compact" title="Nothing shared yet"
+            body={p.canShare ? "Share a command and what it printed, or write down the steps of a task, and your team finds it here. They see only what you send." : "When someone shares a command or a runbook, you find it here."}
+            {...(p.canShare ? { action: { label: "Share the last command…", onClick: p.onShareLast }, secondary: { label: "New runbook…", onClick: p.onNewBook } } : {})} />}</div>
     </SidePanel>
   );
 }
 
+/** Mini's own discussion of what is open; absent where there is none to have. */
+export interface Talk { count: number; open(): void }
+export const Discuss = ({ count, open }: Talk) => <Button icon="chat" label={count ? `Discuss, ${count} ${count === 1 ? "message" : "messages"}` : undefined} onClick={open}>Discuss{count > 0 && <Badge>{count}</Badge>}</Button>;
+
 export interface ReadShareProps {
-  /** Undefined once it is not shared any more. */
+  /** Undefined while it is not here: not loaded yet, or not shared any more. */
   share: TeamShare | undefined;
-  /** ... because this person may no longer see the workspace. */
-  lost: boolean;
-  /** The workspace or project. */
-  team: string;
-  canReply: boolean;
-  offline: boolean;
-  /** A reply begun before. */
-  draft: string;
-  onDraft(text: string): void;
+  state: RoomState;
+  discuss?: Talk | undefined;
   onCopy(text: string, said: string): void;
   /** Absent with no terminal in front. */
   onPut?: ((command: string) => void) | undefined;
+  /** Absent for someone who may only read. */
+  suggest?: SuggestActs | undefined;
   onStop(s: TeamShare): void;
-  /** Reject with words for the screen. */
-  onReply(s: TeamShare, text: string): Promise<void>;
-  onUnreply(key: string): Promise<void>;
+  onRetry(): void;
   onClose(): void;
 }
 
 export function ReadShare(p: ReadShareProps) {
   const now = useNow();
-  const [text, setText] = useState(p.draft);
-  const write = (v: string) => { setText(v); p.onDraft(v.trim() ? v : ""); };
-  const [busy, setBusy] = useState(false);
-  /** Two presses in one moment send one reply. */
-  const doing = useRef(false);
-  const [error, setError] = useState<string | null>(null);
-  const box = useRef<HTMLElement>(null);
-  useKeepFocus(box); // Remove goes with its reply
-  const s = p.share;
+  const s = p.share, talk = p.discuss, unsent = p.suggest?.kept()?.command.trim();
   if (!s) return (
-    <Dialog title="Shared command" width={420} onClose={p.onClose} footer={<>
-      {text.trim() && <Button kind="ghost" icon="copy" onClick={() => p.onCopy(text, "Copied your reply")}>Copy your reply</Button>}
-      <Button onClick={p.onClose}>Close</Button>
-    </>}>
-      {p.lost ? <EmptyPanel icon="lock" size="compact" announce title="You no longer have access" body="Ask someone who manages this workspace." />
-        : <EmptyPanel icon="eyeoff" size="compact" announce title="This is no longer shared" body="It was taken off the list while you had it open." />}
+    <Dialog title="Shared command" width={420} onClose={p.onClose}>
+      {missing(p.state, p.onRetry)}
+      {unsent && <section aria-label="What you were about to suggest">
+        <div class="sharehead"><h3>What you were about to suggest</h3><Button size="sm" kind="ghost" icon="copy" onClick={() => p.onCopy(unsent, "Copied the command")}>Copy command</Button></div>
+        <pre class="sharepre cmd">{unsent}</pre>
+      </section>}
     </Dialog>
   );
-  const act = async (f: () => Promise<void>) => {
-    if (doing.current) return false;
-    doing.current = true;
-    setBusy(true); setError(null);
-    try { await f(); return true; } catch (e) { setError((e as Error).message); return false; } finally { doing.current = false; setBusy(false); }
-  };
-  const send = async () => {
-    const say = text.trim();
-    if (say && await act(() => p.onReply(s, say))) { write(""); box.current?.querySelector("textarea")?.focus(); }
-  };
-  const ran = runLine(s.run), full = s.replies.filter((r) => r.mine).length >= MY_REPLIES_MOST;
+  const ran = runLine(s.run), canPut = !!p.onPut && !!(s.command || s.suggestions.length);
   return (
     <Dialog width={720} onClose={p.onClose} title={s.mine ? "You shared this" : `Shared by ${s.by}`} sub={[s.waiting ? "Not sent yet" : since(s.at, now), ran].filter(Boolean).join(" · ").replace(/^./, (c) => c.toUpperCase())}
-      footer={(s.mine || (s.command && p.onPut)) && <>
+      footer={(s.mine || talk || canPut) && <>
         {s.mine && <Button kind="ghost" onClick={() => p.onStop(s)}>Stop sharing</Button>}
-        <span class="sharehint">{s.command && p.onPut ? "It does not run until you press Enter" : ""}</span>
+        <span class="sharehint">{canPut ? "It does not run until you press Enter" : ""}</span>
+        {talk && <Discuss {...talk} />}
         {s.command && p.onPut && <Button icon="term" onClick={() => p.onPut?.(s.command)}>Put at the prompt</Button>}
       </>}>
       {s.note && <p class="sharenote" dir="auto">{s.note}</p>}
@@ -149,22 +160,7 @@ export function ReadShare(p: ReadShareProps) {
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: long output scrolls, and the keyboard has to reach it */}
         {s.output ? <pre class="sharepre" tabIndex={0}>{s.output}</pre> : <p class="shareleft">Nothing was printed, or it was left out.</p>}
       </section>
-      {(s.replies.length > 0 || p.canReply) && <section aria-label="Replies" ref={box}>
-        {s.replies.length > 0 && <ul class="sharereplies" aria-label="Replies">{s.replies.map((r) => (
-          <li key={r.key}>
-            <div class="who"><b dir="auto">{r.by}</b><span>{r.waiting ? "Not sent yet" : since(r.at, now)}</span>
-              {r.mine && p.canReply && <IconButton icon="trash" size={14} label="Delete your reply" disabled={busy} onClick={() => void act(() => p.onUnreply(r.key))} />}</div>
-            <p dir="auto">{r.text}</p>
-          </li>
-        ))}</ul>}
-        {p.canReply && (full ? <p class="shareleft">You have written {MY_REPLIES_MOST} replies here, and that is the most. Delete one to write another.</p>
-          // biome-ignore lint/a11y/noStaticElementInteractions: watches Ctrl/Cmd+Enter from the box and button inside, which stay the keyboard path
-          : <div class="sharereply" onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); e.stopPropagation(); void send(); } }}>
-            <TextArea label="Reply" value={text} rows={2} maxLength={REPLY_MAX} onInput={write} hint={p.offline ? "You are offline. It goes out when you are back online." : `Everyone in ${p.team} can read it.`} />
-            {text.trim() && <Button kind="primary" busy={busy} disabled={busy} onClick={() => void send()}>Send reply</Button>}
-          </div>)}
-        <ErrorNote error={error} />
-      </section>}
+      <Suggestions share={s} now={now} acts={p.suggest} onPut={p.onPut} />
     </Dialog>
   );
 }

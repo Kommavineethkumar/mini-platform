@@ -54,7 +54,7 @@ export function lookAtDrawing(raw: unknown): DrawingLookOutput {
   if (input.kind === "theme") {
     const theme = readTheme(input.theme);
     if (!theme) return answer([`A theme is { name, radius, light, dark }, and light and dark each hold ${THEME_TOKENS.join(", ")} as "#rrggbb".`]);
-    return answer([...themeProblems(theme), ...themeFaults(theme)], themeSheet(paintedOf(theme.light), paintedOf(theme.dark), theme.radius));
+    return answer([...themeProblems(theme), ...themeFaults(theme)], themeSheet(paintedOf(theme, "light"), paintedOf(theme, "dark"), theme));
   }
   throw invalid(`kind must be one of ${LOOK_KINDS.join(", ")}.`);
 }

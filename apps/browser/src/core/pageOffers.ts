@@ -1,4 +1,4 @@
-// "Use what's on this page" (Labs, `labsPageOffers`; docs/design/page-offers.md): from what a page answered (core/pageOffersScript.ts)
+// "Add from this page" (Labs, `labsPageOffers`; docs/design/page-offers.md): from what a page answered (core/pageOffersScript.ts)
 // to the things in it that another app keeps, and to exactly what is handed to that app. Pure.
 //
 // The answer comes from a page that may lie, be broken or be huge: everything is checked for its kind, stripped of markup, cut to a

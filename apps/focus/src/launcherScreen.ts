@@ -9,6 +9,8 @@ export interface FocusNow { status: "active" | "paused" | "idle"; title: string;
 const oneLine = (s: string, max: number): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, max);
 const OPEN: LauncherAction = { do: "open", title: "Open Focus", icon: "clock", view: "main" };
 const PRESETS_MAX = 50;
+/** Seconds between two looks at the clock while the screen is open: it says minutes. */
+const CLOCK_EVERY = 30;
 
 export function focusScreen(now: FocusNow, presets: readonly { title: string; minutes: number }[]): LauncherAnswer {
   if (now.status === "idle") {
@@ -23,7 +25,7 @@ export function focusScreen(now: FocusNow, presets: readonly { title: string; mi
   }
   const paused = now.status === "paused";
   return {
-    screen: "detail", heading: paused ? `Paused, ${now.minutesLeft} min left` : `${now.minutesLeft} min left`,
+    screen: "detail", ...(paused ? {} : { refreshEvery: CLOCK_EVERY }), heading: paused ? `Paused, ${now.minutesLeft} min left` : `${now.minutesLeft} min left`,
     facts: [...(oneLine(now.title, 200) ? [{ label: "Working on", value: oneLine(now.title, 200) }] : []), { label: "Length", value: `${now.plannedMinutes} min` }, { label: "Finished today", value: String(now.todayCount) }],
     actions: [
       paused

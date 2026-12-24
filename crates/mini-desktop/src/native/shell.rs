@@ -92,6 +92,13 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
         b
     };
     // `with_initialization_script_for_main_only(_, true)` is what `with_initialization_script` does.
+    #[cfg(target_os = "linux")]
+    let builder = if window_id == MENUBAR_WINDOW {
+        let notify = reload_note.clone();
+        builder.with_drag_drop_handler(crate::menubar_files::drops(std::sync::Arc::new(move |a| notify(NativeNote::MenubarDrop(a)))))
+    } else {
+        builder
+    };
     let builder = setup
         .wry_scripts()
         .into_iter()

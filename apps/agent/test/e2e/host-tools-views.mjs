@@ -30,7 +30,7 @@ const EXPECTED = {
   "browser.tabs.bookmarkAll.v1": /no other pages/i,
   "browser.tabs.bookmarkGroup.v1": /group first/i,
   "browser.tabs.compare.v1": /turn on compare pages/i,
-  "browser.page.use.v1": /turn on use what's on a page/i,
+  "browser.page.use.v1": /turn on add from a page/i,
   "browser.prompt.answer.v1": /no tab/i,
   "browser.prompt.dismiss.v1": /no tab/i,
   "portal.open.v1": /no portal account/i,

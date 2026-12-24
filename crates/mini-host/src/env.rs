@@ -5,7 +5,7 @@ use crate::{apps, caps, dispatch};
 use mini_contract::{
     ActionGateway, ActionInfo, ActivityEvent, Actor, ApprovalRequest, BoxFuture, CapOutput, Context,
     DocumentCollection, DocumentFacet, DocumentList, DocumentOrder, Event, HostEnv, InvokeRequest, InvokeResponse,
-    LocalTurn, MiniError, MiniResult,
+    LentSecret, LocalReach, LocalTurn, MiniError, MiniResult, SecretSend,
 };
 use serde_json::Value;
 use std::path::PathBuf;
@@ -232,6 +232,16 @@ impl HostEnv for HostEnvImpl {
 
     fn vault_secret(&self, item_id: &str, field: &str) -> MiniResult<String> {
         self.state.vault()?.secret(item_id, field)
+    }
+
+    fn allow_local_reach(&self, ask: LocalReach) -> BoxFuture<'static, MiniResult<()>> {
+        let state = self.state.clone();
+        Box::pin(async move { crate::net_ask::local_reach(&state, ask).await })
+    }
+
+    fn secret_for_request(&self, ask: SecretSend) -> BoxFuture<'static, MiniResult<LentSecret>> {
+        let state = self.state.clone();
+        Box::pin(async move { crate::net_ask::secret_for_request(&state, ask).await })
     }
 
     fn invoke(&self, actor: Actor, request: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>> {

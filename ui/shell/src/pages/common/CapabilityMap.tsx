@@ -21,7 +21,7 @@ import type { Grant } from "@mini/types";
 import { useAction } from "./hooks";
 import { OWN_FOCUS, focusIsLost } from "./keepPlace";
 import {
-  TOUCH_UNDO_MS, USE_WINDOW_DAYS, andList, putBackText, lastUsedText, opsText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas,
+  TOUCH_UNDO_MS, USE_WINDOW_DAYS, andList, inSentence, putBackText, lastUsedText, opsText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas,
   holdersText, useStateOf, useSummary, useText,
   type AgentUse, type MapMode, type MapRevoke, type PlainLine, type RevokeApi, type TouchLine, type TouchTile, type UseState,
 } from "./touchMap";
@@ -64,6 +64,11 @@ export interface CapabilityMapProps {
    */
   compact?: boolean;
   /**
+   * What the app can reach comes first, alone: the parts out of its reach are one line that names a few, with a button that
+   * lights the whole map. For the moment before installing, where a long list of what it cannot do hid what it can.
+   */
+  brief?: boolean;
+  /**
    * Across your apps: a press on a lit tile picks it (the page lists the apps that hold it) instead of revoking.
    * `holders` names the apps that can reach each lit tile; `picked` is the tile picked now.
    */
@@ -80,8 +85,18 @@ export interface RecentRevoke { id: string; onUndo?: () => void; undoing?: boole
 
 let seq = 0;
 
+/** "It can't reach anything else, such as files, Git, terminal and 16 more." */
+export function awayText(names: readonly string[], reachesSome: boolean): string {
+  const few = names.slice(0, 3).map(inSentence), more = names.length - few.length;
+  return `It can't reach ${reachesSome ? "anything else" : "anything outside itself"}, such as ${more > 0 ? `${few.join(", ")} and ${more} more` : andList(few)}.`;
+}
+
 export function CapabilityMap(props: CapabilityMapProps) {
-  const areas = touchAreas(props.lines);
+  const all = touchAreas(props.lines);
+  const [whole, setWhole] = useState(false);
+  // Something this version stopped asking for is news, so it stays in sight with what the app can reach.
+  const away = props.brief ? all.flatMap((a) => a.tiles).filter((t) => t.state === "dim" && !t.dropped) : [];
+  const areas = away.length > 0 && !whole ? all.map((a) => ({ ...a, tiles: a.tiles.filter((t) => !away.includes(t)) })).filter((a) => a.tiles.length > 0) : all;
   const tiles = areas.flatMap((a) => a.tiles);
   const grid = useRovingGrid<HTMLDivElement>(tiles.length);
   const mode: MapMode = props.onPick ? "across" : props.onRevoke ? "installed" : "review";
@@ -123,7 +138,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
           {anyWider && <span><i class="cmap-key" data-k="wider" />Wider</span>}
           {sinceVersion && <span><i class="cmap-key" data-k="new" />{`Added in ${sinceVersion}`}</span>}
           {usage && usage.quiet.length > 0 && <span><i class="cmap-key" data-k="quiet" />{`No agent use in ${USE_WINDOW_DAYS} days`}</span>}
-          <span><i class="cmap-key" data-k="dim" />Out of reach</span>
+          {(away.length === 0 || whole) && <span><i class="cmap-key" data-k="dim" />Out of reach</span>}
         </span>
       </div>
       <div class="cmap-body" onPointerOver={(e) => setHover(capOf(e))} onPointerLeave={() => setHover(undefined)}>
@@ -169,13 +184,14 @@ export function CapabilityMap(props: CapabilityMapProps) {
         </section>
       )}
       <div class="cmap-foot muted">
-        {mode === "across"
+        {away.length > 0 && !whole ? awayText(away.map((t) => t.name), tiles.some((t) => t.state !== "dim")) : mode === "across"
           ? (anyLit ? "Nothing else is lit: no app can reach anything else. Press a lit area to see which apps can reach it." : "Nothing is lit: no app reaches anything outside itself.")
           : anyLit ? "Nothing else is lit: it cannot reach anything else." : "Nothing is lit: it reaches nothing outside itself."}
         {anyRevocable && " Press a lit area that isn’t marked Automatic to revoke it."}
         {mode === "installed" && anyLit && !anyRevocable && " The lit areas are automatic and can’t be revoked here."}
         {anyTakenDim && " Press an area that was taken back to see what each app heard."}
         {mode === "installed" && props.recent?.some((r) => r.onUndo && !tiles.some((t) => t.id === r.id && t.state === "lit")) && " Press a revoked area again to put it back."}
+        {away.length > 0 && <button type="button" class="cmap-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? "Show less" : "Show everything it can't reach"}</button>}
       </div>
     </section>
   );

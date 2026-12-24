@@ -2,9 +2,11 @@
 // and `ctx.invoke` that calls People's own actions as People, as the runtime does for anyone but an agent.
 import { createTestHost, type TestCaller } from "@mini/sdk/testing";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { Contact, Draft, PeopleActions } from "../src/types";
 
-export const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
+export const manifest = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../manifest.json"), "utf8"));
 export const APP = "dev.mini.people";
 type Json = Record<string, unknown>;
 type Worker = Record<string, (input: unknown, ctx: unknown) => unknown>;

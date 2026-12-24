@@ -23,7 +23,7 @@ import { OFFERS_LABEL } from "../core/toolbar";
 import { loadReadPages, readOnlyFor, readPages, setReadPage, tabTakesReadMark } from "../agentReadPages";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
-export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, onUsePage }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void; onTranslate?(): void; /** Labs, Use what's on a page: given only where the page can be read for it (offersOpen.ts). */ onUsePage?(): void }) {
+export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, onUsePage, onLiveCard }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void; onTranslate?(): void; /** Labs, Add from a page: given only where the page can be read for it (offersOpen.ts). */ onUsePage?(): void; /** Live cards (Labs): start one with the part under the pointer. Offered only when given. */ onLiveCard?(at: { x: number; y: number }): void }) {
   const { tabId, hit } = menu, info = pages.value[tabId];
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   const privateTab = tab?.private ?? false;
@@ -83,18 +83,20 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
   const hasLink = !!hit.linkUrl && isWebUrl(hit.linkUrl);
   const linkedImage = hasLink && !!imageSrc;
   const linkOpenAtRest = !linkedImage || !hit.selectionText;
+  // "Send to…" for the words, where the menu at rest has room for it.
+  const sendAtRest = !hasLink && !imageSrc && placeItems.length === 0;
   const laterAtRest = !linkedImage && !hit.selectionText;
   // Peek (lab): a preview of the link without leaving the page.
   const previewRow = tab && !tab.agent ? <MenuItem icon="eye" onClick={() => run(() => peekLink(tabId, hit.linkUrl ?? ""))}>Preview link</MenuItem> : null;
   // parentId: the new tab remembers the page it was opened from (Kin), like a link that opens a new tab.
-  const openLinkRow = <MenuItem onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open link in new tab</MenuItem>;
+  const openLinkRow = <MenuItem icon="plus" onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open link in new tab</MenuItem>;
   // Read later never holds a page of a private tab, so its links are not offered there either.
-  const laterLinkRow = tab && !privateTab ? <MenuItem onClick={() => run(() => saveLinkForLater(hit.linkUrl ?? "", tab))}>Read link later</MenuItem> : null;
-  const copyLinkRow = <MenuItem onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>;
+  const laterLinkRow = tab && !privateTab ? <MenuItem icon="clock" onClick={() => run(() => saveLinkForLater(hit.linkUrl ?? "", tab))}>Read link later</MenuItem> : null;
+  const copyLinkRow = <MenuItem icon="link" onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>;
   return <Popup label="Page actions" x={menu.x} y={menu.y} width={280} onClose={claim}>
-    <MenuItem disabled={info?.canBack === false} onClick={() => run(() => control(tabId, "back"))}>Back</MenuItem>
-    <MenuItem disabled={info?.canForward === false} onClick={() => run(() => control(tabId, "forward"))}>Forward</MenuItem>
-    <MenuItem onClick={() => run(() => control(tabId, "reload"))}>Reload</MenuItem>
+    <MenuItem icon="left" disabled={info?.canBack === false} onClick={() => run(() => control(tabId, "back"))}>Back</MenuItem>
+    <MenuItem icon="right" disabled={info?.canForward === false} onClick={() => run(() => control(tabId, "forward"))}>Forward</MenuItem>
+    <MenuItem icon="refresh" onClick={() => run(() => control(tabId, "reload"))}>Reload</MenuItem>
     {hasLink && <>
       <MenuSep />
       {!linkedImage && previewRow}
@@ -103,21 +105,22 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       {!linkedImage && copyLinkRow}
     </>}
     {imageSrc && <>
-      <MenuItem onClick={() => run(() => copyPageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Copy image</MenuItem>
-      <MenuItem onClick={() => run(() => savePageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Save image</MenuItem>
-      {canAddImageToChat(tab) && <MenuItem onClick={() => run(() => addPageImageToChat(tabId, { srcUrl: imageSrc }, atPoint))}>Add to chat</MenuItem>}
+      <MenuItem icon="copy" onClick={() => run(() => copyPageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Copy image</MenuItem>
+      <MenuItem icon="download" onClick={() => run(() => savePageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Save image</MenuItem>
+      {canAddImageToChat(tab) && <MenuItem icon="agent" onClick={() => run(() => addPageImageToChat(tabId, { srcUrl: imageSrc }, atPoint))}>Add to chat</MenuItem>}
     </>}
-    {!!hit.selectionText && <MenuItem onClick={() => copy(hit.selectionText!)}>Copy</MenuItem>}
+    {!!hit.selectionText && <MenuItem icon="copy" onClick={() => copy(hit.selectionText!)}>Copy</MenuItem>}
     {placeItems.length > 0 && <>
       <MenuSep />
-      {placeItems.map((p) => <MenuItem key={p.action} onClick={() => run(async () => {
+      {placeItems.map((p) => <MenuItem key={p.action} icon="pin" onClick={() => run(async () => {
         const place = await pagePlace();
         if (!current()) { quietToast(pageActionChanged); return; }
         await place.press(tabId, p.action, { x: menu.pageX, y: menu.pageY });
       })}>{p.label}</MenuItem>)}
     </>}
     <MenuSep />
-    <PageActions part="daily" tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
+    <PageActions part="daily" sendAtRest={sendAtRest} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
+    {onLiveCard && <MenuItem icon="eye" onClick={() => run(() => onLiveCard(atPoint))}>Make a live card from this…</MenuItem>}
     {!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
     <span ref={revealed} hidden />
     {linkedImage && <>
@@ -126,7 +129,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       {copyLinkRow}
     </>}
     {hasLink && !laterAtRest && laterLinkRow}
-    {hasLink && <MenuItem onClick={() => run(async () => {
+    {hasLink && <MenuItem icon="columns" onClick={() => run(async () => {
         if (tabs.peek().activeId !== tabId) return;
         let stayed = true;
         const stopWatching = tabs.subscribe(state => { if (state.activeId !== tabId) stayed = false; });
@@ -145,23 +148,23 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
         await splitTab(id);
       })}>Open link in split pane</MenuItem>}
     {hit.srcUrl && hit.mediaType === "image" && isWebUrl(hit.srcUrl) && <>
-      <MenuItem onClick={() => run(() => openTab(hit.srcUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open image in new tab</MenuItem>
-      <MenuItem onClick={() => copy(hit.srcUrl!)}>Copy image address</MenuItem>
+      <MenuItem icon="image" onClick={() => run(() => openTab(hit.srcUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open image in new tab</MenuItem>
+      <MenuItem icon="link" onClick={() => copy(hit.srcUrl!)}>Copy image address</MenuItem>
     </>}
-    <PageActions part="rest" onTranslate={onTranslate} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
+    <PageActions part="rest" sendAtRest={sendAtRest} onTranslate={onTranslate} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
     {onUsePage && <MenuItem icon="box" onClick={() => run(onUsePage)}>{OFFERS_LABEL}</MenuItem>}
     {tabTakesReadMark(tab) && <MenuItem icon="lock" check={readOnly} onClick={() => run(async () => {
       const r = await setReadPage(tab, !readOnly);
       if (r) quietToast(r.on ? "Agents can only read this page now." : "Agents can use this page again, as your rules allow.");
     })}>Agents can only read this page</MenuItem>}
     {(offerBuiltIn || inspectable || offerAgentStorage) && <MenuSep />}
-    {offerBuiltIn && <MenuItem onClick={() => run(() => reopenTab(tabId, { engine: "system" }))}>Reopen in Built-in</MenuItem>}
+    {offerBuiltIn && <MenuItem icon="refresh" onClick={() => run(() => reopenTab(tabId, { engine: "system" }))}>Reopen in Built-in</MenuItem>}
     {inspectable && <>
-      <MenuItem shortcut={formatShortcut("Mod+Alt+I")} onClick={() => run(() => inspectTab(tabId))}>Developer tools</MenuItem>
-      <MenuItem shortcut={formatShortcut("Mod+Shift+C")} onClick={() => run(() => inspectTab(tabId, { mode: "point", x: Math.round(menu.pageX), y: Math.round(menu.pageY) }))}>Inspect element</MenuItem>
+      <MenuItem icon="code" shortcut={formatShortcut("Mod+Alt+I")} onClick={() => run(() => inspectTab(tabId))}>Developer tools</MenuItem>
+      <MenuItem icon="eye" shortcut={formatShortcut("Mod+Shift+C")} onClick={() => run(() => inspectTab(tabId, { mode: "point", x: Math.round(menu.pageX), y: Math.round(menu.pageY) }))}>Inspect element</MenuItem>
     </>}
     {/* Directly below Inspect. */}
-    {offerAgentStorage && onAgentStorage && <MenuItem onClick={() => run(onAgentStorage)}>Agent storage</MenuItem>}
+    {offerAgentStorage && onAgentStorage && <MenuItem icon="box" onClick={() => run(onAgentStorage)}>Agent storage</MenuItem>}
     </>}
   </Popup>;
 }

@@ -11,13 +11,13 @@ import { cableLine, cablePath, portAnchor, portLabel, previewOf, type Cable } fr
 import { cableBeads, cablePick, crossingLine, crossings, liveCables, pauseCable, undoCrossing, unplugCable } from "../state/cablesStore";
 import { labCables } from "../state/labs";
 import { occlude } from "../state/occlusion";
-import { appById } from "../state/store";
+import { appWords } from "../state/askWords";
 import { visibleInterval } from "../state/visibleInterval";
 import { cableDrag, portKey } from "./CablePorts";
 import "./cables.css";
 
 type Box = { x: number; y: number; w: number; h: number };
-const nameOf = (app: string) => appById.value.get(app)?.manifest.name ?? app;
+const nameOf = appWords;
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 function boxIn(el: Element | null, origin: DOMRect): Box | null {
@@ -33,7 +33,7 @@ const portEl = (root: ParentNode, item: string, port: string) => root.querySelec
 function CableMenu({ c, x, y, onClose }: { c: Cable; x: number; y: number; onClose: () => void }) {
   const mine = crossings.value.filter((k) => k.cable === c.id).slice().reverse();
   return (
-    <Popover x={x} y={y} width={320} onClose={onClose} label={`Cable ${cableLine(c, nameOf)}`}>
+    <Popover x={x} y={y} width={320} onClose={onClose} label={`Connection ${cableLine(c, nameOf)}`}>
       <div class="cable-menu-head">
         <div class="t">{cableLine(c, nameOf)}</div>
         <div class="s">{c.paused === "busy" ? "Held: too much crossed too fast." : c.paused ? "Held by you: nothing crosses." : `Plugged in at ${clock(c.at)}. On this device only.`}</div>
@@ -49,8 +49,8 @@ function CableMenu({ c, x, y, onClose }: { c: Cable; x: number; y: number; onClo
         ))}
       {mine.length > 8 && <MenuItem disabled>And {mine.length - 8} earlier, listed in Settings › Labs</MenuItem>}
       <MenuSep />
-      <MenuItem icon={c.paused ? "play" : "pause"} onClick={() => { pauseCable(c.id, !c.paused); onClose(); }}>{c.paused ? "Let it go on" : "Hold this cable"}</MenuItem>
-      <MenuItem icon="x" danger onClick={() => { unplugCable(c.id); onClose(); }}>Unplug</MenuItem>
+      <MenuItem icon={c.paused ? "play" : "pause"} onClick={() => { pauseCable(c.id, !c.paused); onClose(); }}>{c.paused ? "Let it go on" : "Hold this connection"}</MenuItem>
+      <MenuItem icon="x" danger onClick={() => { unplugCable(c.id); onClose(); }}>Disconnect</MenuItem>
     </Popover>
   );
 }
@@ -119,7 +119,7 @@ export function CableLayer() {
   const dragFrom = drag && pick && root && origin ? boxIn(portEl(root, pick.item, pick.port), origin) : null;
   return (
     <div ref={ref} class="cable-layer" data-tick={tick}>
-      <svg class="cable-svg" role="group" aria-label="Patch cables">
+      <svg class="cable-svg" role="group" aria-label="Connected panes">
         {lines.map(({ c, a, b }) => <CableLine key={c.id} c={c} a={a} b={b} />)}
         {dragFrom && origin && <path class="cable-line dragging" d={cablePath(dragFrom, { x: drag!.x - origin.left, y: drag!.y - origin.top, w: 0, h: 0 }).d} />}
       </svg>

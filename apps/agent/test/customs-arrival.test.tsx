@@ -74,8 +74,8 @@ describe("reading a crossing from the hand-off (pure)", () => {
 
   it("says where it came from in plain words", () => {
     expect(arrivalLine({ from: "Client Atlas", chars: 42, fresh: false })).toBe("Crossed from Client Atlas: only your question, 42 characters. This chat has read nothing else from there.");
-    expect(arrivalLine({ chars: 0, fresh: true })).toBe("Started fresh from the hallway. Nothing crossed, not even your question.");
-    expect(crossedLine({ from: "Client Atlas", chars: 1, fresh: false })).toBe("This chat began with your customs note from Client Atlas: 1 character, and nothing else from there.");
+    expect(arrivalLine({ chars: 0, fresh: true })).toBe("Started fresh from outside your rooms. Nothing crossed, not even your question.");
+    expect(crossedLine({ from: "Client Atlas", chars: 1, fresh: false })).toBe("This chat began with your note from Client Atlas: 1 character, and nothing else from there.");
     expect(crossedLine({ from: "Client Atlas", chars: 0, fresh: true })).toBe("This chat began fresh from Client Atlas: nothing crossed.");
     expect(freshLabel({ roomName: "Client Birch" })).toBe("Start fresh in Client Birch");
     expect(freshDoneText({ roomName: "Client Birch" })).toContain("not even your question");
@@ -141,7 +141,7 @@ describe("the chat's runs record how it began", () => {
     expect(next.run.carrying?.crossed).toEqual({ from: "Client Atlas", chars: 51, fresh: false });
     const c = cleanCarrying(next.run.carrying);
     if (!c) throw new Error("missing carrying");
-    expect(carryingLines(c).lines[0]).toEqual({ kind: "crossed", text: "This chat began with your customs note from Client Atlas: 51 characters, and nothing else from there." });
+    expect(carryingLines(c).lines[0]).toEqual({ kind: "crossed", text: "This chat began with your note from Client Atlas: 51 characters, and nothing else from there." });
     expect(carryingNotice(c)).toContain("This chat started with only your note from Client Atlas.");
   });
 

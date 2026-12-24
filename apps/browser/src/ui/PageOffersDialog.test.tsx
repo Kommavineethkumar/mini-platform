@@ -1,4 +1,4 @@
-// "Use what's on this page", the panel: which rows have which button, exactly what a press sends, what a private tab and an agent's
+// "Add from this page", the panel: which rows have which button, exactly what a press sends, what a private tab and an agent's
 // tab get, and what happens when the page moves on. The page's answer is a stand-in; core/pageOffers.test.ts runs the real script.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -22,8 +22,9 @@ const { mayUsePage, offersTab } = await import("../offersOpen");
 const { notOlder, readPageOffers } = await import("../pageOffers");
 
 const URL_A = "https://hall.example/spring";
-const APPS = { "dev.mini.schedule": "0.19.0", "dev.mini.cookbook": "0.4.0", "dev.mini.people": "0.2.0", "dev.mini.trips": "0.2.0", "dev.mini.notes": "1.27.0" };
-const install = (apps: Record<string, string>, off: string[] = []) => request.mockResolvedValue(Object.entries(apps).map(([id, version]) => ({ id, version, enabled: !off.includes(id) })));
+const APPS = { "dev.mini.schedule": "0.20.0", "dev.mini.tables": "0.4.0", "dev.mini.teamboard": "1.12.0", "dev.mini.cookbook": "0.4.0", "dev.mini.people": "0.2.0", "dev.mini.trips": "0.2.0", "dev.mini.notes": "1.27.0" };
+const NAMES: Record<string, string> = { "dev.mini.schedule": "Schedule", "dev.mini.tables": "Tables", "dev.mini.cookbook": "Cookbook", "dev.mini.people": "People", "dev.mini.trips": "Trips", "dev.mini.notes": "Notes", "dev.mini.teamboard": "Board" };
+const install = (apps: Record<string, string>, off: string[] = []) => request.mockResolvedValue(Object.entries(apps).map(([id, version]) => ({ id, version, name: NAMES[id], enabled: !off.includes(id) })));
 const event = (name: string, startDate = "2099-03-28T10:00") => ({ "@type": "Event", name, startDate });
 const thing = { event: event("Spring workshop"), recipe: { "@type": "Recipe", name: "Lemon tart", recipeIngredient: ["4 lemons"] }, shop: { "@type": "Bakery", name: "Harbour Bakery", telephone: "0113 496 0000", address: "1 Quay Street, Leeds", "@seen": 1 }, hotel: { "@type": "Hotel", name: "Hotel Lune", address: "5 Rue des Quais, Lyon" } };
 const cells = (...c: string[]) => ({ s: 0, h: 0, c: c.map((x) => [x, 1, 1, 0, 0]) });
@@ -42,7 +43,7 @@ beforeEach(() => {
   pages.value = Object.fromEntries(["a", "b", "p", "g"].map((id) => [id, { wvId: `w-${id}`, loading: false, loadCompletion: 1 }]));
   settings.value = { labsPageOffers: true };
   for (const f of [evalIn, toast, send, openView, request, copyText]) f.mockReset();
-  send.mockResolvedValue({ ok: true, status: "opened" }); copyText.mockResolvedValue(true);
+  send.mockResolvedValue({ ok: true, status: "opened", handler: "dev.mini.schedule/view:main" }); copyText.mockResolvedValue(true);
   install(APPS); page(Object.values(thing), [{ name: "Opening hours", own: 1, rows: [cells("Mon", "9"), cells("Tue", "10")] }]);
   root = document.createElement("div"); document.body.appendChild(root);
 });
@@ -51,12 +52,12 @@ afterEach(async () => { await act(async () => { offersTab.value = null; render(n
 it("lists each thing under its kind, with the button of the app that keeps it", async () => {
   await open();
   expect([...document.querySelectorAll(".po-group h3")].map((x) => x.textContent)).toEqual(["Recipe", "Event", "People and businesses", "Place", "Table"]);
-  expect(buttons()).toEqual(["Save as a dish: Lemon tart", "Copy Lemon tart", "Add to schedule: Spring workshop", "Copy Spring workshop", "Add to People: Harbour Bakery", "Add to a trip: Harbour Bakery", "Copy Harbour Bakery", "Add to a trip: Hotel Lune", "Copy Hotel Lune", "Save to Notes: Opening hours", "Copy Opening hours"]);
+  expect(buttons()).toEqual(["Save as a dish: Lemon tart", "Copy Lemon tart", "Add to schedule: Spring workshop", "Add to a task… Spring workshop", "Copy Spring workshop", "Add to People: Harbour Bakery", "Add to a trip: Harbour Bakery", "Copy Harbour Bakery", "Add to a trip: Hotel Lune", "Copy Hotel Lune", "Open in Tables: Opening hours", "Save to Notes: Opening hours", "Copy Opening hours"]);
   expect(send).not.toHaveBeenCalled(); expect(openView).not.toHaveBeenCalled();
 });
 
 it("offers only Copy where no app here takes it: not installed, turned off, too old, or not to be known", async () => {
-  install({ ...APPS, "dev.mini.schedule": "0.18.0" }, ["dev.mini.cookbook"]);
+  install({ ...APPS, "dev.mini.schedule": "0.19.0" }, ["dev.mini.cookbook", "dev.mini.tables", "dev.mini.teamboard"]);
   await open();
   expect(buttons().filter((b) => !b?.startsWith("Copy"))).toEqual(["Add to People: Harbour Bakery", "Add to a trip: Harbour Bakery", "Add to a trip: Hotel Lune", "Save to Notes: Opening hours"]);
   expect(text()).not.toMatch(/intent|install/i);
@@ -70,15 +71,38 @@ it("sends one thing on a press, with exactly the fields of its intent, and says 
   await open();
   await press("Add to schedule: Spring workshop");
   expect(send.mock.calls).toEqual([[{ intent: "create.event", data: { title: "Spring workshop", start: "2099-03-28T10:00", notes: `From: Harbour Hall, ${URL_A}`, url: URL_A, back: { view: "main", params: { url: URL_A } } } }]]);
-  expect(text()).toContain("Handed on: “Spring workshop”. It is saved once you save it there.");
   await press("Save as a dish: Lemon tart"); await press("Add to a trip: Harbour Bakery"); await press("Add to People: Harbour Bakery");
   // Any text can have a default app; a dish must not go there without a word.
   for (const [sent] of send.mock.calls.slice(1)) { expect(sent).toMatchObject({ intent: "share.text", choose: true }); expect(Object.keys(sent.data).sort()).toEqual(["app", "back", "text", "title", "url"]); }
   expect(send.mock.calls[2][0].data.text).toBe(`Venue: Harbour Bakery\nAddress: 1 Quay Street, Leeds\nPhone: 0113 496 0000\n${URL_A}`);
   expect(send.mock.calls[2][0].data.back.params.quote).toBe("Harbour Bakery");
+  await press("Open in Tables: Opening hours");
+  expect(send.mock.lastCall?.[0]).toEqual({ intent: "open.table", data: { name: "Opening hours", columns: ["", ""], rows: [["Mon", "9"], ["Tue", "10"]], source: { url: URL_A, title: "Harbour Hall", at: expect.any(Number) } } });
+  await press("Add to a task… Spring workshop");
+  expect(send.mock.lastCall?.[0]).toEqual({ intent: "task.link", data: { title: "Spring workshop", back: { view: "main", params: { url: URL_A } } } });
   await press("Save to Notes: Opening hours");
   expect(openView).toHaveBeenCalledTimes(1);
   expect(openView.mock.calls[0][0]).toMatchObject({ title: "Harbour Hall", url: URL_A, private: false, markdown: "**Opening hours**\n\n|  |  |\n| --- | ---: |\n| Mon | 9 |\n| Tue | 10 |\n" });
+});
+
+it("shows on the row itself which app opened with it, and says no more than that", async () => {
+  await open();
+  const row = (name: string) => [...document.querySelectorAll<HTMLElement>(".po-row")].find((r) => r.querySelector("strong")?.textContent === name) as HTMLElement;
+  const main = (name: string) => row(name).querySelector(".po-acts button") as HTMLButtonElement;
+  expect(document.querySelector(".po-went")).toBeNull(); expect(main("Spring workshop").className).not.toContain("ghost");
+  await press("Add to schedule: Spring workshop");
+  expect(row("Spring workshop").querySelector(".po-went")?.textContent).toBe("Opened in Schedule");
+  expect(document.querySelector(".po-said")?.textContent).toBe("Finish there to keep “Spring workshop”.");
+  // The button rests, and can be pressed again; the other rows are as they were.
+  expect(main("Spring workshop").className).toContain("ghost"); expect(main("Spring workshop").disabled).toBe(false);
+  expect(document.querySelectorAll(".po-went")).toHaveLength(1);
+  // The person picks who gets a text: the row names that app, not the one the button had in mind.
+  send.mockResolvedValue({ ok: true, status: "opened", handler: "dev.mini.notes/view:capture" }); await press("Save as a dish: Lemon tart");
+  expect(row("Lemon tart").querySelector(".po-went")?.textContent).toBe("Opened in Notes");
+  send.mockResolvedValue({ ok: false, status: "pending", handler: "dev.mini.people/people.add" }); await press("Add to People: Harbour Bakery");
+  expect(row("Harbour Bakery").querySelector(".po-went")?.textContent).toBe("Waiting for your yes in Requests");
+  send.mockResolvedValue({ ok: false, status: "cancelled" }); await press("Open in Tables: Opening hours");
+  expect(row("Opening hours").querySelector(".po-went")).toBeNull();
 });
 
 it("says so in plain words when nothing took it, and offers Copy from then on", async () => {
@@ -103,7 +127,7 @@ it("copies in a private tab and hands nothing on from it", async () => {
   // Also when something asks for it past the panel.
   const { handOn } = await import("../pageOffers"), read = await readPageOffers("p");
   if (read.state !== "ready") throw new Error("not read");
-  for (const o of read.offers) expect(await handOn(read.source, read.page, o)).toBe("failed");
+  for (const o of read.offers) expect([await handOn(read.source, read.page, o), await handOn(read.source, read.page, o, "task")]).toEqual([{ did: "failed" }, { did: "failed" }]);
   expect(send).not.toHaveBeenCalled(); expect(openView).not.toHaveBeenCalled();
 });
 

@@ -108,7 +108,9 @@ describe("nextWidget", () => {
       ["me:journal@2024-02-07", "Journal", "Meeting · Repeats", at(7, 12), true],
     ]);
     expect(w.items).toHaveLength(MAX_ROWS);
-    expect(w.items![0]).toMatchObject({ icon: KIND_ICON.review, open: { app: APP_ID, view: "main" } });
+    // A row opens that very event, on the day the row is about.
+    expect(w.items![0]).toMatchObject({ icon: KIND_ICON.review, open: { app: APP_ID, view: "main", params: { eventId: "review", day: expect.any(String) } } });
+    expect(w.items?.[2]?.open.params).toEqual({ eventId: "journal", day: "2024-02-06" });
     // Rows open Schedule and the figure is the time to the first one, so there is no line under the list.
     expect(w).toMatchObject({ value: 60, subtitle: "min to go", glance: { text: "Next in 1 h" } });
     expect(w.footer).toBeUndefined();
@@ -117,6 +119,15 @@ describe("nextWidget", () => {
 
   const figure = (now: number, ...events: Stored[]) => { const w = nextWidget(events, now); return `${w.value} ${w.subtitle}`; };
   const talk = (id: string, start: number, end: number) => stored(id, { start, end });
+
+  it("gives Mini the time the figure counts down to, to the start and then to the end, while that is in minutes", () => {
+    const end = (now: number, ...events: Stored[]) => nextWidget(events, now).endsAt;
+    const a = talk("a", at(5, 10), at(5, 11));
+    expect(end(at(5, 9, 35), a)).toBe(at(5, 10));
+    expect(end(at(5, 10, 40), a)).toBe(at(5, 11));
+    expect(end(at(5, 7), a)).toBeUndefined();
+    expect(checkWidgetData(nextWidget([a], at(5, 9, 35)))).toBeNull();
+  });
 
   it("says how long until the next one, or how much is left of the one that is on", () => {
     expect(figure(at(5, 9, 35), talk("a", at(5, 10), at(5, 11)))).toBe("25 min to go");
@@ -275,14 +286,14 @@ describe("islandsWidget (the River's compact form)", () => {
       stored("oneone", { title: "1:1 with Ama", start: at(5, 11, 30), end: at(5, 12) }, true),
       stored("sync", { title: "Release sync", start: at(5, 16), end: at(5, 17) }),
     ], at(5, 9, 30));
-    expect(w).toMatchObject({ kind: "timeline", title: "Next two islands", updatedAt: at(5, 9, 30) });
+    expect(w).toMatchObject({ kind: "timeline", title: "Next two events", updatedAt: at(5, 9, 30) });
     expect((w.items ?? []).map((i) => [i.id, i.title, i.subtitle, i.time, i.private])).toEqual([
-      ["review", "Design review", "45 minutes free before the next island", at(5, 10, 15), false],
+      ["review", "Design review", "45 minutes free before the next event", at(5, 10, 15), false],
       ["me:oneone", "1:1 with Ama", "30 minutes free between them", at(5, 11, 30), true],
     ]);
     // The words stay when rows are hidden, so they never carry a title.
     for (const i of w.items ?? []) for (const t of ["Design review", "1:1 with Ama", "Standup", "Post check-in"]) expect(i.subtitle).not.toContain(t);
-    expect(w.items?.[0]).toMatchObject({ icon: KIND_ICON.review, open: { app: APP_ID, view: "main" } });
+    expect(w.items?.[0]).toMatchObject({ icon: KIND_ICON.review, open: { app: APP_ID, view: "main", params: { eventId: expect.any(String), day: expect.any(String) } } });
     expect(w.footer).toBeUndefined();
     expect(w).toMatchObject({ value: 45, subtitle: "min to go", glance: { text: "Next in 45 min" } });
   });
@@ -292,12 +303,12 @@ describe("islandsWidget (the River's compact form)", () => {
       stored("ping", { title: "Post check-in", start: at(5, 18), end: at(5, 18, 5) }),
       stored("tomorrow", { title: "Standup", start: at(6, 9), end: at(6, 9, 15) }),
     ], at(5, 17));
-    expect(w).toMatchObject({ kind: "empty", title: "Next two islands", empty: { text: "No islands left today. The rest of the river is yours." }, glance: { text: "Clear" } });
+    expect(w).toMatchObject({ kind: "empty", title: "Next two events", empty: { text: "Nothing more today. The rest of the day is free." }, glance: { text: "Clear" } });
   });
 
   it("says when the one island left is the last of the day", () => {
     const w = islandsWidget([stored("sync", { title: "Release sync", start: at(5, 16), end: at(5, 17) })], at(5, 16, 30));
-    expect((w.items ?? []).map((i) => i.subtitle)).toEqual(["In an island for 30 minutes more"]);
+    expect((w.items ?? []).map((i) => i.subtitle)).toEqual(["In an event for 30 minutes more"]);
     expect(w.footer?.text).toBe("Nothing after it today");
     expect(w.glance.text).toBe("Live now");
   });
@@ -351,6 +362,6 @@ describe("the widget action", () => {
     const off = await worker["schedule.widget.next.v1"](undefined, ctx({}, events) as never);
     expect(off.title).toBe("Up next");
     const on = await worker["schedule.widget.next.v1"](undefined, ctx({ labsRiver: true }, events) as never);
-    expect(on.title).toBe("Next two islands");
+    expect(on.title).toBe("Next two events");
   });
 });

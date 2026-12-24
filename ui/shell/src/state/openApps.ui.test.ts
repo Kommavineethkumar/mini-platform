@@ -4,6 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { goToLastApp, closeOpenApp, canSwitch, openList, openRows, resetOpenAppsForTest, showApp, stepOpenApp, wireOpenApps } from "./openApps";
 import { apps, badges, boot, closeView, contexts, focusedId, layout, openView, titles, toasts } from "./store";
+import { entries, putAway, sidebarEntries, sidebarLayoutEntries } from "./sidebar";
+import type { SbEntry } from "./sidebarModel";
 import type { ViewItem } from "./layout";
 
 const NOTES = "dev.mini.notes", CANVAS = "dev.mini.canvas", BUILDER = "dev.mini.builder";
@@ -19,7 +21,7 @@ beforeEach(() => {
   boot.value = { state: "ready" } as never;
   contexts.value = { active: { account: "a", workspace: "a/w" }, accounts: [] } as never;
   apps.value = [app(NOTES, "Notes"), app(CANVAS, "Canvas"), app(BUILDER, "Builder")];
-  badges.value = {}; titles.value = {};
+  badges.value = {}; titles.value = {}; sidebarEntries.value = [];
   layout.value = { mode: 1, items: [] }; focusedId.value = null;
   wireOpenApps();
 });
@@ -105,5 +107,71 @@ describe("the open apps", () => {
     expect(openRows.value[0]?.title).toBe("Trip plan");
     titles.value = { [id]: { title: "Notes" } };
     expect(openRows.value[0]?.title).toBe("");
+  });
+});
+
+describe("what a closed app had open", () => {
+  const CLOSE = { id: "close", label: "Close" };
+  const row = (appId: string, id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId, id, kind: "item", title: id, actions: [CLOSE], ...extra });
+  const listed = () => sidebarLayoutEntries.value.map((e) => e.id);
+  const OPEN = [row(CANVAS, "a"), row(CANVAS, "b")];
+  const set = (...rows: SbEntry[]) => { sidebarEntries.value = rows; };
+
+  it("leaves the sidebar with the app, and is there again when the app is", () => {
+    openView({ appId: NOTES });
+    openView({ appId: CANVAS });
+    set(row(NOTES, "n"), ...OPEN);
+    expect(listed()).toEqual(["n", "a", "b"]);
+    closeOpenApp(CANVAS);
+    expect(listed()).toEqual(["n"]);
+    // Still known to the search and to the app itself.
+    expect(entries.value).toHaveLength(3);
+    openView({ appId: CANVAS });
+    expect(listed()).toEqual(["n", "a", "b"]);
+  });
+  it("comes back with Undo", () => {
+    openView({ appId: NOTES });
+    openView({ appId: CANVAS });
+    set(...OPEN);
+    closeOpenApp(CANVAS);
+    toasts.value.find((x) => x.text === "Closed Canvas.")?.onAction?.();
+    expect(listed()).toEqual(["a", "b"]);
+  });
+  it("goes when its last view is closed the usual way, not when an app only steps behind another", () => {
+    openView({ appId: CANVAS });
+    set(...OPEN);
+    const id = layout.value.items[0]!.id;
+    openView({ appId: NOTES });
+    expect(listed()).toEqual(["a", "b"]);
+    showApp(CANVAS);
+    closeView(layout.value.items.find((i) => i.appId === CANVAS)?.id ?? id);
+    expect(listed()).toEqual([]);
+  });
+  it("leaves what is more than open: a list of the app's own, a pinned row, one that waits or works", () => {
+    openView({ appId: NOTES });
+    openView({ appId: CANVAS });
+    set(row(CANVAS, "kept", { actions: [{ id: "unpin", label: "Unpin" }, CLOSE] }), row(CANVAS, "board", { actions: [] }), row(CANVAS, "news", { state: { unread: true } }), row(CANVAS, "busy", { state: { loading: true } }), { ...row(CANVAS, "tab"), kind: "tab" }, ...OPEN);
+    closeOpenApp(CANVAS);
+    expect(listed()).toEqual(["kept", "board", "news", "busy", "tab"]);
+  });
+  it("shows what is opened in the closed app since, by the Agent say", () => {
+    openView({ appId: NOTES });
+    openView({ appId: CANVAS });
+    set(...OPEN);
+    closeOpenApp(CANVAS);
+    set(...OPEN, row(CANVAS, "c"));
+    expect(listed()).toEqual(["c"]);
+  });
+  it("is remembered over a restart, for its own workspace", () => {
+    openView({ appId: NOTES });
+    openView({ appId: CANVAS });
+    set(...OPEN);
+    closeOpenApp(CANVAS);
+    resetOpenAppsForTest();
+    expect(putAway.value.size).toBe(0);
+    wireOpenApps();
+    expect(listed()).toEqual([]);
+    contexts.value = { active: { account: "a", workspace: "a/other" }, accounts: [] } as never;
+    expect(listed()).toEqual(["a", "b"]);
   });
 });

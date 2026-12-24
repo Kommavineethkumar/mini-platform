@@ -13,8 +13,10 @@ export interface MeetingId { key: string; series?: string; start: number }
 export interface MeetingFacts extends MeetingId { title: string; end: number; people: string[]; agenda?: string; dayText: string; timeText: string }
 
 export interface NotesFound {
-  note?: { noteId: string; openTodos: number };
+  note?: { noteId: string; openTodos: number; /** Left out by a Notes that does not say. */ decisions?: number };
   last?: { noteId: string; day: string; openTodos: number; stays: boolean };
+  /** Things to bring up at this meeting: on its list already, or waiting for the notes to be made. */
+  bring?: number;
 }
 
 /** The event's times on the day that was opened; null when a repeating event does not happen that day any more. */
@@ -77,10 +79,11 @@ export function readFound(out: unknown): NotesFound | null {
   const r = rec(out);
   if (!r) return null;
   const note = rec(r.note), last = rec(r.last);
-  const noteId = noteIdOf(note?.noteId), lastId = noteIdOf(last?.noteId), day = typeof last?.day === "string" && dayFromKey(last.day) !== null ? last.day : null;
+  const noteId = noteIdOf(note?.noteId), decisions = countOf(note?.decisions), lastId = noteIdOf(last?.noteId), day = typeof last?.day === "string" && dayFromKey(last.day) !== null ? last.day : null;
   return {
-    ...(noteId ? { note: { noteId, openTodos: countOf(note?.openTodos) } } : {}),
+    ...(noteId ? { note: { noteId, openTodos: countOf(note?.openTodos), ...(decisions ? { decisions } : {}) } } : {}),
     ...(lastId && day ? { last: { noteId: lastId, day, openTodos: countOf(last?.openTodos), stays: last?.stays === true } } : {}),
+    ...(countOf(r.bring) ? { bring: countOf(r.bring) } : {}),
   };
 }
 
@@ -102,6 +105,23 @@ export async function startNotes(client: NotesClient, facts: MeetingFacts, carry
   return { noteId, moved: countOf(out?.moved) };
 }
 
+/** How a press on Notes away from the event's own dialog came out: `open` a note, or the one sentence that says why not. */
+export type NotesAnswer = { open: string } | { message: string };
+export const DAY_GONE = "This event does not happen on that day any more. Look at the schedule again.";
+
+/**
+ * The note of this meeting, made when there is none yet. Asks Notes first, so last time's to-dos come along by the same rule as
+ * in the dialog. `facts` is read again after the wait; null when the event is gone.
+ */
+export async function notesOf(client: NotesClient, m: MeetingId, facts: () => MeetingFacts | null, workspace: string | undefined): Promise<NotesAnswer> {
+  const found = await findNotes(client, m);
+  if (!found) return { message: "Notes did not answer. Check that it is installed, then try again." };
+  const f = facts();
+  if (!f) return { message: DAY_GONE };
+  try { return { open: (await startNotes(client, f, comesAlong(found), workspace)).noteId }; }
+  catch (e) { return { message: refusedSaid(e) }; }
+}
+
 // ------------------------------------------------------------------ words
 
 const things = (n: number): string => `${n} ${n === 1 ? "to-do" : "to-dos"}`;
@@ -114,7 +134,15 @@ export function lastSaid(f: NotesFound, today: string = dayKey(Date.now())): str
   const n = f.last.openTodos;
   return `Last time, ${day}${n ? `: ${things(n)} still open.${comesAlong(f) ? ` ${n === 1 ? "It moves" : "They move"} to the new notes.` : ""}` : ""}`;
 }
+/** "2 things to bring up", while the meeting is not over: nothing is brought up at one that is. */
+export const bringSaid = (f: NotesFound, end: number, now: number): string =>
+  f.bring && end > now ? `${f.bring} ${f.bring === 1 ? "thing" : "things"} to bring up` : "";
 export const comesAlong = (f: NotesFound): boolean => !f.note && !!f.last && f.last.openTodos > 0 && !f.last.stays;
+/** The same in a few words, for the strip at the top of the schedule. */
+export function comesSaid(f: NotesFound): string {
+  const n = f.last?.openTodos ?? 0;
+  return comesAlong(f) ? `${things(n)} from last time ${n === 1 ? "comes" : "come"} along` : "";
+}
 
 /** Why a press came to nothing. Notes may have made the note all the same, so a second press is safe and says so. */
 export function refusedSaid(e: unknown): string {
