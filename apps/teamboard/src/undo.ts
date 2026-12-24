@@ -24,8 +24,8 @@ export interface UndoMove {
   expires: number;
 }
 
-/** A due date moved on the timeline. */
-export interface UndoDue { kind: "due"; id: string; title: string; from: string | null; to: string; expires: number }
+/** A due date moved on the timeline or in the week, or taken off there (`to` null). */
+export interface UndoDue { kind: "due"; id: string; title: string; from: string | null; to: string | null; expires: number }
 /** A task deleted from the personal board, as it was: kept only while the bar shows, never stored. */
 export interface UndoDelete { kind: "delete"; id: string; title: string; deleted: DeletedTask; expires: number }
 /** What the undo bar can take back. */
@@ -57,7 +57,7 @@ export function undoLive<U extends UndoStep>(u: U | null, now: number): u is U {
 /** "Moved to Review", or "Reordered in Review" when the card stayed in its column. */
 export function undoMessage(u: UndoStep): string {
   if (u.kind === "delete") return "Deleted";
-  if (u.kind === "due") return `Due ${shortDay(u.to)}`;
+  if (u.kind === "due") return u.to ? `Due ${shortDay(u.to)}` : "Has no date now";
   return u.fromColumn === u.toColumn ? `Reordered in ${u.toName}` : `Moved to ${u.toName}`;
 }
 

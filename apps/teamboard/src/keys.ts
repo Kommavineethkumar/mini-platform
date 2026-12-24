@@ -77,6 +77,14 @@ export const SELECT_SHORTCUTS: typeof SHORTCUTS = [
   { keys: ["Esc"], label: "Clear the selection", write: true },
 ];
 
+/** The week on the board (Labs): listed with the others while it is on. */
+export const WEEK_SHORTCUTS: typeof SHORTCUTS = [
+  { keys: [","], label: "In the week: the week before" },
+  { keys: ["."], label: "In the week: the week after" },
+  { keys: ["W"], label: "In the week: back to this week" },
+  { keys: ["Alt", "←", "→"], label: "In the week: move the focused task by a day", write: true },
+];
+
 /** Plan today (Labs): listed with the others while it is on. */
 export const PLAN_SHORTCUTS: typeof SHORTCUTS = [
   { keys: ["T"], label: "Plan today" },

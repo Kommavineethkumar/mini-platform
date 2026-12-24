@@ -56,7 +56,7 @@ export function TimelineView(p: {
   /** Forces the narrow (list) or wide (grid) layout; by default the pane's width decides. */
   narrow?: boolean; group?: TimelineGroup; onGroup?: (g: TimelineGroup) => void;
   /** Drag a bar along the days to move its due date; absent on a board you can only view. */
-  onReschedule?: (t: Task, due: string) => void | Promise<void>;
+  onReschedule?: (t: Task, due: string) => void | Promise<unknown>;
   onRescheduleSuperseded?: () => void;
 }) {
   const [ownGroup, setOwnGroup] = useState<TimelineGroup>("milestone");
@@ -126,7 +126,7 @@ export function TimelineView(p: {
 
 function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selected, onOpen, onOpenMilestone, onReschedule, onRescheduleSuperseded }: {
   tl: ReturnType<typeof buildTimeline>; alsoOn: (taskId: string) => string; group: TimelineGroup; milestones: Milestone[]; tasks: Task[]; doneColumn: string | undefined; today: string; selected: string | null;
-  onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void; onReschedule?: (t: Task, due: string) => void | Promise<void>;
+  onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void; onReschedule?: (t: Task, due: string) => void | Promise<unknown>;
   onRescheduleSuperseded?: () => void;
 }) {
   // The pointer and task that began a drag own it until release or cancellation.
@@ -162,7 +162,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
     liveDrag.current = null;
     releasedDrag.current = release;
     setDrag(release);
-    let saving: void | Promise<void>;
+    let saving: void | Promise<unknown>;
     // Do not apply a gesture that was based on the day a teammate just moved.
     if (release.days !== 0 && onReschedule) {
       if (t.due === release.due) saving = onReschedule(t, addDays(release.due, release.days));

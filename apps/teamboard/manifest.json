@@ -1053,6 +1053,13 @@
       "default": false
     },
     {
+      "key": "labsWeekBoard",
+      "type": "boolean",
+      "title": "Labs: The week on the board",
+      "description": "Adds Week to the board's views, beside Board, Table and Timeline: your tasks by the day they are due, Monday to Friday, with Saturday and Sunday when they hold something or when you ask for them. Tasks past their date stand first, under Slipped, and tasks with no date or a later one wait in a drawer at the end. Drag a card to a day to give it that date, press Alt with the left or right arrow to move it by a day, or press the calendar on the card and pick a day. Every move has an undo, goes through the board's own save, and leaves a change a teammate just made as it is. Each day says how many tasks it has, how long they take when Plan today knows it, and which day is clearly fuller than the others. With Schedule installed it also says how much of the working day, 8 AM to 6 PM, your events take; it reads only their times. Spread over this week shows a day for each task that slipped, the soonest and lightest days first and never a day that is over: change any of them, then move them all with one press and one undo. On a team's board it spreads only your tasks and those nobody has. The search and the filters work as on the board. The comma and full stop keys go a week back and on. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsInboxBrief",
       "type": "boolean",
       "title": "Labs: Conversations as briefs",

@@ -18,6 +18,8 @@ export const SEVERAL_LAB = "labsSeveralTasks";
 export const DUE_LAB = "labsDueAhead";
 /** Plan today: the tasks a person picks for today, and what slipped (todayPicks.ts, useToday.tsx, PlanToday.tsx). */
 export const PLAN_LAB = "labsPlanToday";
+/** The week on the board: tasks by the day they are due (week.ts, WeekBoard.tsx). */
+export const WEEK_LAB = "labsWeekBoard";
 
 /** Conversations as briefs: the Inbox's list, letters and answers to one line (@mini/briefs). */
 export const INBOX_LAB = "labsInboxBrief";
