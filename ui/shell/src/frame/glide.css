@@ -5,7 +5,7 @@
 .glide .gl-backdrop {
   position: absolute; inset: 0; opacity: var(--glide-p);
   /* A theme pack's own token `x-glide` (state/themePack.ts) colours the backdrop; else the theme's desk. */
-  background: color-mix(in srgb, var(--x-glide, var(--desk, var(--ink))) 34%, transparent);
+  background: color-mix(in srgb, var(--x-glide, var(--desk, var(--ink))) 60%, transparent);
   backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
 }
 .glide .gl-canvas { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
