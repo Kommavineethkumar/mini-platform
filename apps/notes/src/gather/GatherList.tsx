@@ -29,10 +29,12 @@ export interface GatherListProps {
   /** Add the rows to the note (or show one there when it holds it already). Answers whether they are in it. */
   onAdd: (rows: readonly Gathered[], whole: (g: Gathered) => Promise<Gathered>) => Promise<boolean>;
   onOpen: (g: Gathered) => void;
+  /** Ask the Agent about the ticked rows. Answers whether it opened. */
+  onAsk: (rows: readonly Gathered[], whole: (g: Gathered) => Promise<Gathered>) => Promise<boolean>;
   field: RefObject<HTMLDivElement>;
 }
 
-export function GatherList({ notes, openId, basis, text, shared, onAdd, onOpen, field }: GatherListProps) {
+export function GatherList({ notes, openId, basis, text, shared, onAdd, onOpen, onAsk, field }: GatherListProps) {
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<GatherKind | null>(null);
   const [most, setMost] = useState(PAGE);
@@ -79,8 +81,9 @@ export function GatherList({ notes, openId, basis, text, shared, onAdd, onOpen, 
   // What is ticked stays ticked while the search changes, and only what is still there and not in the note counts.
   const picked = rows.filter((g) => ticked.has(g.key) && !used(g));
   const tick = (list: readonly Gathered[], on: boolean) => setTicked((was) => { const next = new Set(was); for (const g of list) if (on) next.add(g.key); else next.delete(g.key); return next; });
+  const inOrder = () => groupRows(picked, new Map(rows.map((g, i) => [g.key, i]))).flatMap((g) => g.rows);
   const addTicked = async () => {
-    const order = [...groupRows(picked, new Map(rows.map((g, i) => [g.key, i])))].flatMap((g) => g.rows);
+    const order = inOrder();
     const back = mains()[at];
     if (await onAdd(order, whole)) { setTicked(new Set()); back?.focus({ preventScroll: true }); }
   };
@@ -155,6 +158,7 @@ export function GatherList({ notes, openId, basis, text, shared, onAdd, onOpen, 
         <div class="gather-chosen">
           <span role="status">{picked.length} chosen</span>
           <Button size="sm" kind="ghost" onClick={() => setTicked(new Set())}>Clear</Button>
+          <Button size="sm" title="Opens the Agent with these sources. Nothing is sent until you ask." onClick={() => void onAsk(inOrder(), whole)}>Ask about these</Button>
           <Button size="sm" kind="primary" onClick={() => void addTicked()}>Add to note</Button>
         </div>
       )}

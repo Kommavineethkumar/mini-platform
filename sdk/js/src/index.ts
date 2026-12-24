@@ -62,6 +62,7 @@ export * from "./cite";
 export * from "./sessionCards";
 export * from "./boardHandoff";
 export * from "./boardMarkdown";
+export * from "./askSources";
 export * from "./workHere";
 export * from "./workFeedback";
 export * from "./workCards";

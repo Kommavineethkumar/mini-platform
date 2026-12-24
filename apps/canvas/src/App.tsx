@@ -135,7 +135,8 @@ import { layoutWithHeld, withHeld } from "./shapeSource";
 import { LINKS_MAX, linkCards, linkSource, linksWords, pastedLinks, siteOf, wordsCard, type Link } from "./linkCards";
 import { useBoardDrops } from "./useBoardDrops";
 import { usePageDrop } from "./usePageDrop";
-import { AGENT_PANEL, agentParams, boardWords, WORDS_MAX, type WordsBoard } from "./boardWords";
+import { askParams } from "./askSources";
+import { AGENT_PANEL, boardWords, WORDS_MAX, type WordsBoard } from "./boardWords";
 import { againOn, againWords } from "./againNote";
 import { useWriteUp, WRITE_UP_LABEL } from "./WriteUpDialog";
 import { writeUp } from "./writeUp";
@@ -2778,11 +2779,12 @@ export function App() {
     if (!current?.()) return;
     const words = readWords(selRef.current, WORDS_MAX.agent);
     if (!words) { setToast("Select a frame or shapes with words on them, then try again."); return; }
-    const sent = await sendTo("agent", agentParams(words), {
+    const ask = askParams(words, boards.title || boardPlace(roomRef.current?.scope, copyBoard));
+    const sent = await sendTo("agent", ask.params, {
       request: (m, path) => mini.request(m, path),
       openView: (o) => { if (current()) mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]); },
     }, AGENT_PANEL);
-    if (current() && !sent.ok) setToast(sent.message);
+    if (current() && (!sent.ok || ask.left)) setToast(sent.ok ? ask.left : sent.message);
   };
   const writing = useWriteUp({
     request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o as Parameters<typeof mini.ui.openView>[0]),

@@ -237,9 +237,9 @@ describe("sources on the board", () => {
     await open(HERE, { "a:1": box({ text: "the unit of life", source: PAGE }), "a:2": box({ x: 300, text: "Next week" }) });
     await clickAt(20, 20);
     await press(must(await moreRow("Ask the Agent about this", host), "Ask the Agent about this"));
-    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { source: "canvas", attachments: [
+    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { source: "sources", askedIn: { app: "canvas", title: "My space" }, attachments: [
       { kind: "text", title: "Canvas · Ideas from the board", text: `> the unit of life\n\n> — Source: [Cell biology](${WIKI}) · via Browser` },
-      { kind: "page", title: "Cell biology · en.wikipedia.org", text: "the unit of life", url: WIKI, from: PAGE },
+      { kind: "page", title: "Cell biology", text: "“the unit of life”", from: PAGE, part: "quote" },
     ] } });
     await press(button("Export"));
     await press(must(menuRows("Export").find((r) => rowLabel(r) === "Whole board"), "Whole board"));
