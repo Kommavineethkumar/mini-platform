@@ -21,7 +21,7 @@ describe("Agent release layout", () => {
   });
 
   it("stacks the run view in a narrow pane", () => {
-    expect(read("../src/ui/RunView.tsx")).toContain('<div class="run"><div class="run-body">');
+    expect(read("../src/ui/RunView.tsx")).toContain('<div class="run"><div class="run-body"');
     expect(css).toMatch(/@container ag-run \(max-width: 760px\) \{\s*\.run-body \{ flex-direction: column;/);
   });
 

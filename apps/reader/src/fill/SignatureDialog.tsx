@@ -89,7 +89,7 @@ function Pad({ strokes, onChange, what }: { strokes: Dot[][]; onChange(s: Dot[][
         {!strokes.length && !live.current && <span class="sign-hint" aria-hidden="true">Draw with your mouse, trackpad or pen</span>}
       </div>
       {/* Taken back a stroke at a time, as with a rubber: the good half of a signature is not lost with the bad. */}
-      <div class="sign-row"><Button size="sm" kind="ghost" icon="rotate-left" disabled={!strokes.length} onClick={() => onChange(strokes.slice(0, -1))}>Take back a stroke</Button><Button size="sm" kind="ghost" disabled={!strokes.length} onClick={() => onChange([])}>Start again</Button></div>
+      <div class="sign-row"><Button size="sm" kind="ghost" icon="undo" disabled={!strokes.length} onClick={() => onChange(strokes.slice(0, -1))}>Take back a stroke</Button><Button size="sm" kind="ghost" disabled={!strokes.length} onClick={() => onChange([])}>Start again</Button></div>
     </>
   );
 }

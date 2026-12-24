@@ -49,8 +49,10 @@ export interface MatesDigest {
   item?: MatesItem;
   /** What those asked have answered: "Ben is coming." */
   heard?: string;
+  /** Whom the computer follows now: one of `people`. */
+  follows?: string;
 }
-export type MatesPress = { press: "look" } | { press: "write"; to: string; text: string } | { press: "ask" | "go"; to: string; item: string };
+export type MatesPress = { press: "look" } | { press: "stop" } | { press: "follow"; to: string } | { press: "write"; to: string; text: string } | { press: "ask"; to: string; item: string } | { press: "go"; to: string; item: string };
 export type MatesWire = { mates: 1; place: string; /** This press's own id, so a retried or doubled command acts once. */ cmd: string } & MatesPress;
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -63,7 +65,8 @@ export const matesCommand = (params: MatesWire) => ({ op: "focus_app" as const, 
 export function parseMatesWire(raw: unknown): MatesWire | null {
   if (!isObj(raw) || raw.mates !== 1 || !id(raw.place) || !id(raw.cmd)) return null;
   const base = { mates: 1 as const, place: raw.place, cmd: raw.cmd };
-  if (raw.press === "look") return { ...base, press: "look" };
+  if (raw.press === "look" || raw.press === "stop") return { ...base, press: raw.press };
+  if (raw.press === "follow") return id(raw.to) ? { ...base, press: "follow", to: raw.to } : null;
   if (raw.press === "ask" || raw.press === "go") return id(raw.to) && id(raw.item) ? { ...base, press: raw.press, to: raw.to, item: raw.item } : null;
   const text = written(raw.text, MATES_TEXT_MAX);
   return raw.press === "write" && id(raw.to) && text ? { ...base, press: "write", to: raw.to, text } : null;
@@ -81,7 +84,7 @@ export function parseMatesDigest(raw: unknown): MatesDigest | null {
   const l = raw.last, last = isObj(l) && id(l.cmd) ? { cmd: l.cmd, ok: l.ok === true, say: plain(l.say, 200) } : null;
   const it = raw.item, title = isObj(it) ? plain(it.title, 160) : "", heard = plain(raw.heard, 200);
   const item = isObj(it) && id(it.id) && title ? { id: it.id, title, ...(it.shows === true ? { shows: true as const } : {}) } : null;
-  return { v: 1, place: raw.place, where: plain(raw.where, 80), people, read: raw.read === "all" || raw.read === "part" ? raw.read : "some", last, ...(item ? { item } : {}), ...(heard ? { heard } : {}) };
+  return { v: 1, place: raw.place, where: plain(raw.where, 80), people, read: raw.read === "all" || raw.read === "part" ? raw.read : "some", last, ...(item ? { item } : {}), ...(heard ? { heard } : {}), ...(people.some((p) => p.id === raw.follows) ? { follows: raw.follows as string } : {}) };
 }
 
 /** "Ben and Priya are here", for the row at rest. */

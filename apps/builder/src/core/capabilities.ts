@@ -17,8 +17,13 @@ export type Review = CapInfo;
 
 /** What the install review says about a capability request. The shell's words, from the shared table. An id it does not know reads as sensitive. */
 export function review(c: Pick<CapDraft, "id" | "hosts" | "roots" | "mode">): Review {
-  return capabilityInfo(c.id, { hosts: c.hosts, roots: c.roots, mode: c.mode });
+  // A folder named by its manifest variable is read as the folder it is, in the words the Library uses.
+  const roots = c.roots?.map((r) => r.replace("${workspace}", "this workspace’s folder").replace("${home}", "your home folder"));
+  return capabilityInfo(c.id, { hosts: c.hosts, roots, mode: c.mode });
 }
+
+/** A capability by its plain name ("Notifications"). An id Mini does not know is its own name. */
+export const capabilityName = (id: string): string => capabilityInfo(id, {}).title;
 
 /**
  * What the requests that need the person's OK let the app do, as one plain sentence part: "send and receive data with
