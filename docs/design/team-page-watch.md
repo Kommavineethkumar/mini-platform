@@ -15,7 +15,8 @@ asked for once, whoever asked to be told is told, and, if somebody wants that, a
   AI service is refused: it would use the service of whoever's computer is on.
 - **"Watched pages"** on the Team side of Read later: what changed last, whose computer looked and when, and who is told. A row has
   one button, "Tell me too", until the person is told. Check now, Edit, Stop telling me and Remove for everyone are behind its More.
-- **A notice** when a page changed, on the Mini of each person who asked to be told. Several at once are one notice.
+- **A notice** when a page changed, on the Mini of each person who asked to be told. Several at once are one notice. In the person's quiet hours it waits until they end
+  ([page-updates.md](page-updates.md)).
 
 ## Whose computer looks
 

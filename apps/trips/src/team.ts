@@ -52,7 +52,7 @@ const datesRow = (d: DateIdea): Obj => ({ v: 1, dates: [d.from, d.to], by: d.by 
 /** Who does it, together with whether it is done, in one list like that of a booking. */
 const todoRow = (t: Todo): Obj => ({ v: 1, text: t.text, day: t.day ?? "", by: t.by ?? null, doing: t.all ? ["all"] : t.who ? ["by", t.who, !!t.done] : [] });
 /** What has an entry of its own. */
-type Part = PlanItem | Booking | Bring | DateIdea | Todo;
+export type Part = PlanItem | Booking | Bring | DateIdea | Todo;
 const rowFor = (id: string, v: Part): Obj => (id.startsWith("p.") ? planRow(v as PlanItem) : id.startsWith("b.") ? bookingRow(v as Booking) : id.startsWith("d.") ? datesRow(v as DateIdea) : id.startsWith("j.") ? todoRow(v as Todo) : bringRow(v as Bring));
 
 function readHead(id: string, v: unknown): Trip | null {
@@ -90,7 +90,8 @@ function readToDo(id: string, v: unknown): Todo | null {
 }
 const READERS: Record<string, (id: string, v: unknown) => Part | null> = { "p.": readPlan, "b.": readBooked, "k.": readBrought, "d.": readDates, "j.": readToDo };
 const inner = (row: string): string | null => { const id = row.slice(2); return isId(id) ? id : null; };
-const readRow = (row: string, v: unknown): Part | null => { const id = inner(row), kind = row.slice(0, 2); return id && Object.hasOwn(READERS, kind) ? (READERS[kind]?.(id, v) ?? null) : null; };
+/** What an entry of the room stands for: a thing on the plan, a booking, something to bring or to do, or suggested dates. */
+export const readRow = (row: string, v: unknown): Part | null => { const id = inner(row), kind = row.slice(0, 2); return id && Object.hasOwn(READERS, kind) ? (READERS[kind]?.(id, v) ?? null) : null; };
 
 export function readListed(id: string, v: unknown): Listed | null {
   const by = isObj(v) ? mate(v.by) : undefined, head = isId(id) ? readHead(id, v) : null;
