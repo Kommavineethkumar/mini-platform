@@ -209,21 +209,27 @@ export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewI
   return true;
 }
 
-/** As above without a word to the person, for something larger that says it itself (starterMake.ts). False when it is not there after. */
-export async function keepQuietly(scope: CollabScope, item: { appId: string; viewId?: string; key: string; title: string; /** What kept it for the person: a rule of the team's. */ via?: string }): Promise<boolean> {
+/** As above without a word to the person, for something larger that says it itself (starterMake.ts, teamRulesRun.ts). "there" when the team
+ *  had it already, and null when it is not there after. */
+export async function keepQuietly(scope: CollabScope, item: { appId: string; viewId?: string; key: string; title: string; /** What kept it for the person: a rule of the team's. */ via?: string }): Promise<"put" | "there" | null> {
   const id = itemId(item), by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" };
+  let there = false;
   try {
     await change(scope, (now) => {
-      if (now.has(id)) return {};
+      there = now.has(id);
+      if (there) return {};
       if (now.size >= SHELF_MAX) throw new Told("The team shelf is full.");
       return { set: [{ id, app: item.appId, view: item.viewId, key: item.key, title: item.title, by, ...(item.via ? { via: item.via } : {}), at: Date.now(), pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
     });
-    return true;
-  } catch { return false; }
+    return there ? "there" : "put";
+  } catch { return null; }
 }
-/** Take off what `keepQuietly` put on. */
-export async function dropQuietly(scope: CollabScope, item: { appId: string; key: string }): Promise<boolean> {
-  try { await change(scope, (now) => { const del = now.get(itemId(item)); return del ? { del } : {}; }); return true; } catch { return false; }
+/** Take off what `keepQuietly` put on. With `via`, only while it is as that put it for this person: false when a teammate has kept it anew or
+ *  written a line on it since. Thrown when Mini could not reach the team. */
+export async function dropQuietly(scope: CollabScope, item: { appId: string; key: string; via?: string }): Promise<boolean> {
+  let mine = true;
+  await change(scope, (now) => { const del = now.get(itemId(item)); mine = !del || !item.via || (del.by.id === scope.self?.id && del.via === item.via && !del.note); return del && mine ? { del } : {}; });
+  return mine;
 }
 
 /** Take an item off, with Undo, which puts back what was there: its line, its place, and who kept it. */
