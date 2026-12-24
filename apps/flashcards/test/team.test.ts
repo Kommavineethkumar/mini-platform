@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { addCard, allCards, type Book, cleanCards, cleanDeck, newDeck, type Pair, removeCard, replaceCard, returnCard, Refusal, cardIn } from "../src/decks";
 import { NEW_PLAN } from "../src/schedule";
-import { bringTogether, cleanTeam, cleanWho, deckProblem, freeName, indexProblem, link, type Outgoing, PUSH_MAX, saying, TEAM_CARDS_MAX, touched } from "../src/team";
+import { bringTogether, cleanTeam, cleanWho, deckProblem, freeName, indexProblem, link, looked, NEWS_MAX, type Outgoing, PUSH_MAX, saying, TEAM_CARDS_MAX, touched } from "../src/team";
 
 const T = "tag000";
 let tags = 0;
@@ -155,6 +155,41 @@ describe("leaving and coming back", () => {
   it("a card added from elsewhere never brings a mark with it", () => {
     const { asha } = two(), c = addCard(asha.book, { front: "x", back: "y", shared: { id: "abcdef", as: "1" } } as Pair);
     expect(cardIn(asha.book, c.id).shared).toBeUndefined();
+  });
+});
+
+describe("what others did since the person last looked", () => {
+  const news = (p: Person) => { const { added = [], changed = [] } = p.book.deck.team?.news ?? {}, say = (id: string) => allCards(p.book).find((c) => c.shared?.id === id)?.front; return { added: added.map(say).sort(), changed: changed.map(say).sort() }; };
+  it("is nothing for the cards that were there from the start, nor for one's own", () => {
+    const { room, asha, ben } = two();
+    expect(news(ben)).toEqual({ added: [], changed: [] });
+    ben.add("mine"); ben.edit("uno", "uno B"); ben.sync(room); ben.sync(room);
+    expect(news(ben)).toEqual({ added: [], changed: [] });
+    asha.sync(room); expect(news(asha)).toEqual({ added: ["mine"], changed: ["uno B"] });
+  });
+  it("stays until they look, and what comes in meanwhile stays after that", () => {
+    const { room, asha, ben } = two();
+    asha.add("tres"); asha.sync(room); ben.sync(room); const seen = new Set(ben.book.deck.team?.news?.added);
+    asha.edit("tres", "tres, 3"); asha.edit("dos", "dos, 2"); asha.sync(room); ben.sync(room);
+    expect(news(ben)).toEqual({ added: ["tres, 3"], changed: ["dos, 2"] });
+    if (ben.book.deck.team) looked(ben.book.deck.team, seen);
+    expect(news(ben)).toEqual({ added: [], changed: ["dos, 2"] });
+    expect(cleanDeck(JSON.parse(JSON.stringify(ben.book.deck)))?.team).toEqual(ben.book.deck.team);
+  });
+  it("is not a card that was deleted since, or put back, or written on the person's other computer", () => {
+    const { room, asha, ben } = two();
+    asha.add("tres"); asha.sync(room); ben.sync(room); removeCard(asha.book, asha.card("tres").id); const gone = removeCard(asha.book, asha.card("dos").id); asha.sync(room); ben.sync(room);
+    expect(news(ben)).toEqual({ added: [], changed: [] });
+    returnCard(asha.book, gone); asha.sync(room); ben.sync(room); expect(ben.words()).toEqual(["dos", "uno"]); expect(news(ben).added).toEqual([]);
+    room.cards.set("elsewhere1", { front: "x", back: "y" });
+    bringTogether(ben.book, { cards: [{ id: "elsewhere1", front: "x", back: "y", mine: true }], all: { ids: [...room.cards.keys()], name: room.name }, write: true, taken: [], newId });
+    expect(ben.words()).toContain("x"); expect(news(ben)).toEqual({ added: [], changed: [] });
+  });
+  it("is kept short, and read with care", () => {
+    const { room, asha, ben } = two();
+    for (let i = 0; i < NEWS_MAX + 5; i++) asha.add(`w${i}`);
+    asha.sync(room); ben.sync(room); expect(ben.book.deck.team?.news?.added).toHaveLength(NEWS_MAX);
+    expect(cleanTeam({ ...ben.book.deck.team, news: { added: ["../x", 3, "goodone1"], changed: "all" } })?.news).toEqual({ added: ["goodone1"], changed: [] });
   });
 });
 
