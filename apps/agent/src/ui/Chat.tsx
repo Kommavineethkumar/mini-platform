@@ -2,7 +2,7 @@
 import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
 import { CheckAgain, SeeChanges, latestChange } from "./afterChanges";
-import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
+import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useAutoChunk, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
@@ -680,6 +680,9 @@ export function matchesFilter(s: Pick<UiState, "sessions" | "conv"> & LiveView, 
   return true;
 }
 
+/** How many rows the chat list draws at a time (more than fit a tall window), and how near the last of them the keyboard brings more. */
+const LIST_ROWS = 60, LIST_AHEAD = 8;
+
 export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWorktree }: { c: Controller; s: UiState; onTasks?: () => void; tasksOpen?: boolean; onNewBot?: () => void; onPicked?: () => void; onNewWorktree?: () => void }) {
   const [q, setQ] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
@@ -804,9 +807,21 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     void c.runSearch(query, eligible);
   };
   // A chat pinned, archived or deleted: its row travels or goes, and the rest close up. Another filter is another list.
+  // A long list draws its first rows, and more as it is scrolled or walked to.
   const listed = query || composing || listRead || missingProject ? [] : [...bots, ...pinned, ...groups.flatMap((g) => g.list), ...(s.showArchived ? archived : [])];
   useListMotion(chatRows, listed.map((x) => x.id), { view: `${filter}|${project}|${query}` });
-  const section = (title: string, list: ConversationSummary[]) =>
+  const [listBox, setListBox] = useState<HTMLElement | null>(null);
+  useEffect(() => setListBox(chatRows.current), []);
+  const chunk = useAutoChunk(listed.length, { initial: LIST_ROWS, step: LIST_ROWS, root: listBox, resetKey: `${filter}|${project}` });
+  const order = new Map(listed.map((x, i) => [x.id, i]));
+  const drawn = (list: ConversationSummary[]) => list.filter((x) => (order.get(x.id) ?? 0) < chunk.shown);
+  /** The keyboard brings the next rows before it reaches the last one drawn. */
+  const walked = (e: FocusEvent) => {
+    const id = chunk.shown < listed.length && (e.target as Element | null)?.closest<HTMLElement>("[data-flip-key]")?.dataset.flipKey;
+    if (id && (order.get(id) ?? -1) >= chunk.shown - LIST_AHEAD) chunk.loadMore();
+  };
+  const more = chunk.shown < listed.length && <div key={`more-${chunk.shown}`} ref={chunk.sentinelRef} aria-hidden="true" style={{ flex: "none", height: 1 }} />;
+  const section = (title: string, all: ConversationSummary[], list = drawn(all)) =>
     list.length > 0 && (
       <>
         <div class="list-head" data-flip-key={`head:${title}`}>{title}</div>
@@ -848,7 +863,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           </div>
         )}
       </div>
-      <div ref={chatRows} onKeyDownCapture={backToSearch} style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
+      <div ref={chatRows} onKeyDownCapture={backToSearch} onFocusCapture={walked} style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
         {listRead ? (
           <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-1)", padding: "var(--sp-15) var(--sp-35)" }}>
             {listRead.phase === "checking" ? <span role="status">Reading saved chats…</span> : <>
@@ -893,12 +908,14 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
             {section("Pinned", pinned)}
             {section("Bots", bots)}
             {groups.map((g) => section(g.list[0]?.project || g.list[0]?.projectId || "Chats", g.list))}
+            {!s.showArchived && more}
             {archived.length > 0 && (
               <button type="button" data-flip-key="head:archived" class="list-head toggle" aria-expanded={s.showArchived} onClick={() => c.setShowArchived(!s.showArchived)}>
                 <Icon name={s.showArchived ? "down" : "right"} size={10} />Archived ({archived.length})
               </button>
             )}
-            {s.showArchived && archived.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} onArchived={setArchivedNow} />)}
+            {s.showArchived && drawn(archived).map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} onArchived={setArchivedNow} />)}
+            {s.showArchived && more}
           </>
         )}
       </div>
