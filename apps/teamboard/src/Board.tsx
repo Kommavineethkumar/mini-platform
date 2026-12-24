@@ -972,11 +972,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
     guard?.add(t.id);
     busy.current++;
     try {
-      // On a shared board a move goes with what the task was, so one that a teammate just moved is turned down, not moved again.
-      const saved = change.kind === "move"
-        ? now.board.personal ? await api.moveTask(t.id, { column: change.to, index })
-          : await api.updateTask(t.id, { column: change.to, ...(index === undefined ? {} : { index }), workflowRevision: now.board.reviewWorkflow?.revision, base: t })
-        : await api.updateTask(t.id, { ...patchOf(change, label), ...(now.board.personal ? {} : { base: t }) });
+      // It goes with what the task was, so one that a teammate, an agent or another window just changed is turned down, not changed again.
+      const saved = await api.updateTask(t.id, change.kind === "move"
+        ? { column: change.to, ...(index === undefined ? {} : { index }), workflowRevision: now.board.reviewWorkflow?.revision, base: t }
+        : { ...patchOf(change, label), base: t });
       if (!confirms(saved, t, change)) throw new Error("Board could not confirm this change. Check the task before trying again.");
       if (liveBoardApi.current !== api) return saved;
       since.own(t, change.kind === "move" ? { ...t, column: change.to } : change.kind === "due" ? { ...t, due: saved.due } : { ...t, assignee: saved.assignee, assigneeLabel: saved.assigneeLabel });

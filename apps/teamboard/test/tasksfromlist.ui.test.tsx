@@ -266,3 +266,33 @@ it("says so when no line has words in it", async () => {
   await mount(); await open(); await check("---\n- ");
   expect(document.querySelector(".lst-note")?.textContent).toBe("There is no line with words in it yet.");
 });
+
+it("adds each line once when the button is pressed twice", async () => {
+  let go = () => {};
+  gate = new Promise((r) => { go = r; });
+  await mount(); await open(); await check("One\nTwo");
+  const add = primary();
+  await act(async () => { add?.click(); add?.click(); }); await settle();
+  await act(async () => { go(); }); await settle();
+  expect(names()).toEqual(["One", "Two"]);
+});
+
+it("finds a task that a teammate moved on before it was looked for", async () => {
+  answers = ["lost"];
+  await mount(); await open(); await check("One\nTwo"); offline = true; await press(primary());
+  tasks = tasks.map((t) => (t.title === "One" ? { ...t, column: "doing" } : t));
+  offline = false; await press(primary());
+  expect([names(), tasks.filter((t) => t.title === "One").length]).toEqual([["One", "Two"], 1]);
+});
+
+it("keeps the box shut while one is still being added, so its line is never there to add again", async () => {
+  let go = () => {};
+  gate = new Promise((r) => { go = r; });
+  await mount(); await open(); await check("One\nTwo"); await press(primary());
+  await setSettings({}); await setSettings({ labsTasksFromList: true });
+  await more(); await press(byText("Add from a list"));
+  expect(dialog()).toBeNull();
+  gate = null; await act(async () => { go(); }); await settle();
+  await open(); await press(byText("Check the list")); await press(primary());
+  expect([names(), tasks.filter((t) => t.title === "One").length]).toEqual([["One", "Two"], 1]);
+});

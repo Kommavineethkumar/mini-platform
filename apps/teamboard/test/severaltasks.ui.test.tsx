@@ -281,3 +281,53 @@ it("moves and dates tasks on the personal board, where there is nobody to hand t
   await press(byText("Undo", root));
   expect([column("To do"), column("Doing"), words()[0]]).toEqual(["ab", "c", "1 task put back."]);
 });
+
+it("keeps a title or notes a teammate wrote between selecting and saving", async () => {
+  await mount(); await press(box("a")); await press(box("b"));
+  Object.assign(tasks[0] ?? {}, { title: "Task a, renamed", notes: "Theirs", updatedAt: 40 });
+  await moveTo("Doing");
+  expect(tasks[0]).toMatchObject({ title: "Task a, renamed", notes: "Theirs", column: "doing" });
+  expect(saves.flatMap(([, b]) => Object.keys(b).filter((k) => k === "title" || k === "notes"))).toEqual([]);
+  expect(card("a")?.textContent).toContain("Task a, renamed");
+});
+
+it("runs once when Enter or a click comes twice, and while the first run goes on", async () => {
+  await mount(); await press(box("a")); await press(box("b"));
+  let go = () => {};
+  hold = () => new Promise<void>((r) => { go = r; });
+  await press(byText("Move to…"));
+  const doing = item("Doing") as HTMLElement;
+  await act(async () => { doing.click(); doing.click(); }); await settle();
+  expect(saves).toHaveLength(1);
+  hold = null; await act(async () => { go(); }); await settle();
+  expect([saves.map(([id]) => id), words()[0]]).toEqual([["a", "b"], "2 tasks moved to Doing."]);
+  const undo = byText("Undo", root);
+  await act(async () => { undo?.click(); undo?.click(); }); await settle();
+  expect([saves.length, column("To do"), words()[0]]).toEqual([4, "abc", "2 tasks put back."]);
+});
+
+it("finishes only the task under way when the board is closed in the middle, and starts afresh when it opens again", async () => {
+  await mount(); for (const id of ["a", "b", "c"]) await press(box(id));
+  let go = () => {};
+  hold = () => new Promise<void>((r) => { go = r; });
+  await moveTo("Doing");
+  await act(() => render(null, root));
+  hold = null; await act(async () => { go(); }); await settle();
+  await mount();
+  expect([saves.length, column("To do"), column("Doing"), picked(), bar()]).toEqual([1, "bc", "da", "", null]);
+});
+
+it("on the personal board, never moves back what an agent or another window moved meanwhile", async () => {
+  const WS = "local:w", key1 = personalKey(WS), own = (id: string, o: Partial<Task> = {}) => task(id, { boardId: key1, workspaceId: WS, projectId: null, createdBy: { id: "me", name: "You" }, ...o });
+  const move = (id: string, to: string) => { const s = h.kv.get(key1) as { tasks: Task[] }; h.kv.set(key1, { ...s, tasks: s.tasks.map((t) => (t.id === id ? { ...t, column: to, updatedAt: 99 } : t)) }); };
+  h.kv.set(key1, { v: 1, seq: 9, createdAt: 1, tasks: [own("a"), own("b", { order: 1 }), own("c", { order: 2 })], comments: [], deps: [] });
+  await mount({ workspace: WS });
+  for (const id of ["a", "b", "c"]) await press(box(id));
+  // It is moved while the first of them is being saved: after the board was read for this run.
+  h.set.mockImplementation(async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); if (k === key1) { h.set.mockImplementation(async (k2: string, v2: unknown) => { h.kv.set(k2, structuredClone(v2)); }); move("b", "done"); } });
+  await moveTo("Doing");
+  expect([(h.kv.get(key1) as { tasks: Task[] }).tasks.map((t) => `${t.id}:${t.column}`).sort(), words()[0], notes()]).toEqual([["a:doing", "b:done", "c:doing"], "2 tasks moved to Doing. 1 was not.", ["“Task b” was changed a moment ago, so it was left as it is."]]);
+  h.set.mockImplementation(async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); if (k === key1) { h.set.mockImplementation(async (k2: string, v2: unknown) => { h.kv.set(k2, structuredClone(v2)); }); move("a", "review"); } });
+  await press(byText("Undo", root));
+  expect([(h.kv.get(key1) as { tasks: Task[] }).tasks.map((t) => `${t.id}:${t.column}`).sort(), words()[0]]).toEqual([["a:review", "b:done", "c:todo"], "1 task put back. 1 was not."]);
+});
