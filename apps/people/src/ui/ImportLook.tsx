@@ -3,9 +3,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Checkbox, Disclosure, ErrorNote, useAutoChunk } from "@mini/kit";
-import type { Contact, Draft, FileRead, ImportPlan } from "../types";
+import type { Draft, Filled, FileRead, ImportPlan } from "../types";
 import { explain } from "../client";
-import { importButton, keptThere, leftSaid, peopleSaid, planSaid, shownName, underName } from "./words";
+import { connectedSaid, importButton, keptThere, leftSaid, peopleSaid, planSaid, shownName, underName } from "./words";
 
 const FACES = 7;
 
@@ -13,7 +13,7 @@ export function ImportLook({ fileName, read, plan, there, onImport, onClose, onO
   fileName: string; read: FileRead; plan: ImportPlan;
   /** They come from Keep in touch and not from a file: how many are there in all. */
   there?: number;
-  onImport: (add: Draft[], fill: Contact[]) => Promise<void>;
+  onImport: (add: Draft[], fill: Filled[]) => Promise<void>;
   onClose: () => void; onOther: () => void; back?: ComponentChildren;
 }) {
   const [skipAdd, setSkipAdd] = useState<ReadonlySet<number>>(new Set());
@@ -26,6 +26,7 @@ export function ImportLook({ fileName, read, plan, there, onImport, onClose, onO
   useEffect(() => { root.current?.querySelector<HTMLElement>(".pp-import-acts button")?.focus(); }, []);
   const source = there === undefined ? undefined : fileName;
   const left = useMemo(() => [...leftSaid(read, plan, source), ...(there === undefined ? [] : keptThere(there))], [read, plan, there]);
+  const named = [...plan.add.filter((_, i) => !skipAdd.has(i)), ...plan.fill.filter((_, i) => !skipFill.has(i)).map((f) => f.next)].filter((d) => d.related?.length).length;
   const run = async () => {
     if (busy || !(add + fill)) return;
     setBusy(true); setError(null);
@@ -54,6 +55,7 @@ export function ImportLook({ fileName, read, plan, there, onImport, onClose, onO
         </div>
       )}
       <p class="pp-import-said">{planSaid(plan, source)}</p>
+      {named > 0 && <p class="pp-quiet">{connectedSaid(named)}</p>}
       {left.map((s) => <p class="pp-quiet" key={s}>{s}</p>)}
       {plan.add.length > 0 && (
         <Disclosure title={skipAdd.size ? `New: ${add} of ${plan.add.length}` : `New: ${peopleSaid(plan.add.length)}`}>

@@ -88,6 +88,9 @@ export function leftSaid(read: Pick<FileRead, "left" | "empty" | "shortened">, p
   ].filter(Boolean);
 }
 
+/** `n`: people of the import who come with the names of others. */
+export const connectedSaid = (n: number): string => `${peopleSaid(n)} ${n === 1 ? "comes" : "come"} with who they are connected to, such as a partner or a child.`;
+
 /** What is not brought in from Keep in touch: what stays there, and those past the most that one search gives. */
 export const keptThere = (total: number): string[] => [
   "Notes, gift ideas, talks and how you know them stay in Keep in touch.",

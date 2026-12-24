@@ -11,7 +11,8 @@
 // wrong one for many people; apps that show N still show the name as the person wrote it.
 //
 // Not written: `starred`. It is the person's private mark in Mini, and a contacts file is made to be handed on. The card's id and times stay here too.
-import { LIMITS, type Contact, type Detail, type Draft, type FileRead, type NamedDay, type YearDay } from "../types";
+import { LIMITS, type Contact, type Detail, type Draft, type FileRead, type NamedDay, type Related, type YearDay } from "../types";
+import { addRelated, fileWord } from "./links";
 
 // ------------------------------------------------------------------ text and limits
 
@@ -177,6 +178,15 @@ export class Card {
     const l = this.fit(oneLine(label), LIMITS.short);
     list.push(l ? { value: v, label: l } : { value: v });
   }
+  /** Someone the card names, and what they are to the person on it. */
+  related(name: string, word: string): void {
+    const n = this.fit(plainValue(name), LIMITS.name), w = this.fit(fileWord(word), LIMITS.tag);
+    if (!n) return;
+    const list = this.draft.related ?? [];
+    if (list.length >= LIMITS.linked) { this.cuts++; return; }
+    addRelated(list, { name: n, word: w });
+    this.draft.related = list;
+  }
   /** Google's own groups ("myContacts", "* starred") are not words the person chose. */
   tag(value: string): void {
     const s = this.fit(oneLine(value), LIMITS.tag);
@@ -303,7 +313,11 @@ function partsOf(p: Prop, sep: ";" | ","): string[] {
 // ------------------------------------------------------------------ reading: cards
 
 /** Parts People does not keep, by the word the person is told. They are skipped while reading, so a photo costs nothing. */
-const LEFT: Record<string, string> = { PHOTO: "photo", SOUND: "sound", LOGO: "logo", KEY: "key", AGENT: "related person", RELATED: "related person", "X-ABRELATEDNAMES": "related person" };
+const LEFT: Record<string, string> = { PHOTO: "photo", SOUND: "sound", LOGO: "logo", KEY: "key", AGENT: "assistant's card" };
+/** One person under a property of its own, as phones, Outlook, Evolution and KDE write it: X-SPOUSE, X-MS-MANAGER, X-KADDRESSBOOK-X-AssistantsName. */
+const ONE_RELATED = /^X-(?:MS-|EVOLUTION-|KADDRESSBOOK-X-)?(SPOUSE|MANAGER|ASSISTANT|CHILD)(?:S?NAME)?$/;
+/** Android's numbers for what someone is; 0 has a word beside it. */
+const ANDROID_RELATED = ["", "assistant", "brother", "child", "partner", "father", "friend", "manager", "mother", "parent", "partner", "referred by", "relative", "sister", "partner"];
 /** Chat names as older programs wrote them: a bare name under a property of its own. */
 const CHAT: Record<string, [label: string, scheme: string]> = {
   "X-SKYPE": ["Skype", "skype:"], "X-SKYPE-USERNAME": ["Skype", "skype:"], "X-JABBER": ["Jabber", "xmpp:"], "X-GTALK": ["Google Talk", "xmpp:"], "X-GOOGLE-TALK": ["Google Talk", "xmpp:"],
@@ -382,13 +396,25 @@ function fill(card: Card, props: Prop[]): void {
       case "ANNIVERSARY": case "X-ANNIVERSARY": case "X-MS-ANNIVERSARY": case "X-EVOLUTION-ANNIVERSARY": case "X-ABDATE":
         if (p.value.trim()) card.day(cardDay(p), appleDayLabel(labels.get(p.group) ?? "") || (p.name === "X-ABDATE" ? "Date" : "Anniversary"));
         break;
+      case "RELATED": {
+        // 4.0 can point at another card or an address instead of naming anyone. Such a pointer is no name to show.
+        const name = textOf(p);
+        if (p.params.VALUE?.toLowerCase() !== "text" && /^\s*(?:urn|uuid|https?|mailto|tel|data|file|cid|geo):/i.test(name)) { card.leave("unnamed connection"); break; }
+        // "me" is the person's own other card.
+        if (!p.types.some((t) => t.toLowerCase() === "me")) card.related(name, own(p) || relatedWord(p.types));
+        break;
+      }
+      case "X-ABRELATEDNAMES": card.related(textOf(p), own(p) || relatedWord(p.types)); break;
       case "X-ANDROID-CUSTOM": {
         const [kind, value = "", type, label] = partsOf(p, ";");
         if (kind.endsWith("/nickname") && !card.has("nickname")) card.text("nickname", value);
+        if (kind.endsWith("/relation")) card.related(value, ANDROID_RELATED[Number(type)] || label || "");
         if (kind.endsWith("/contact_event") && value) card.day(readDay(value), type === "3" ? undefined : type === "1" ? "Anniversary" : label || "Date");
         break;
       }
-      default: if (CHAT[p.name]) { const [label, scheme] = CHAT[p.name]; const name = oneLine(textOf(p)); if (name) card.detail("links", scheme + name, label); }
+      default:
+        if (ONE_RELATED.test(p.name)) card.related(textOf(p), ONE_RELATED.exec(p.name)?.[1].toLowerCase() ?? "");
+        else if (CHAT[p.name]) { const [label, scheme] = CHAT[p.name]; const name = oneLine(textOf(p)); if (name) card.detail("links", scheme + name, label); }
     }
   }
   if (!card.has("name")) card.text("name", built);
@@ -397,6 +423,9 @@ function fill(card: Card, props: Prop[]): void {
   // LABEL is the printed form of an ADR beside it. It is read only when there is no ADR to read.
   if (!addresses) for (const p of printed) card.detail("addresses", textOf(p), labelOf(p));
 }
+
+/** The first type that says something. */
+const relatedWord = (types: string[]): string => types.map(fileWord).find(Boolean) ?? "";
 
 const isGroup = (props: Prop[]): boolean => props.some((p) => (p.name === "KIND" || p.name === "X-ADDRESSBOOKSERVER-KIND") && p.value.trim().toLowerCase() === "group");
 
@@ -489,18 +518,20 @@ const dayValue = (d: YearDay): string => d.year === undefined ? `;X-APPLE-OMIT-Y
 const TYPES = new Map([["work", "WORK"], ["home", "HOME"]]);
 const PHONE_TYPES = new Map([...TYPES, ["mobile", "CELL"], ["fax", "FAX"]]);
 const APPLE_WORDS = new Map([["other", "_$!<Other>!$_"], ["Anniversary", "_$!<Anniversary>!$_"]]);
+/** Words Apple has of its own, which an iPhone then shows in its language. */
+const APPLE_RELATED = new Map(["Partner", "Parent", "Child", "Friend", "Manager", "Assistant", "Mother", "Father", "Sister", "Brother"].map((w) => [w.toLowerCase(), `_$!<${w}>!$_`]));
 
 /**
  * The people as one vCard 3.0 file. Reading it back gives the same cards, but for `starred` (see the top).
  * `short` is for a code to scan, where every byte makes the squares smaller: no PRODID, no folded lines, and a label only
- * when the format has a word for it.
+ * when the format has a word for it. `relatedTo`: the names of who someone is connected to, which never go in a code.
  */
-export function writeVcard(people: Contact[], short = false): string {
+export function writeVcard(people: Contact[], short = false, relatedTo?: (c: Contact) => readonly Related[]): string {
   const out: string[] = [];
   for (const c of people) {
     let items = 0;
     /** A line under a label of the person's own: `item1.NAME…` and `item1.X-ABLabel:…`. */
-    const labelled = (line: string, label: string) => { items++; out.push(`item${items}.${line}`, `item${items}.X-ABLabel:${APPLE_WORDS.get(label) ?? escapeText(oneLine(label))}`); };
+    const labelled = (line: string, label: string, words = APPLE_WORDS) => { items++; out.push(`item${items}.${line}`, `item${items}.X-ABLabel:${words.get(label) ?? escapeText(oneLine(label))}`); };
     const details = (list: Detail[], name: string, value: (s: string) => string, types = TYPES, always = "") => {
       for (const d of list) {
         const type = d.label === undefined ? "" : (types.get(d.label) ?? "");
@@ -520,6 +551,10 @@ export function writeVcard(people: Contact[], short = false): string {
     details(c.addresses, "ADR", (s) => `;;${escapeText(oneLine(s))};;;;`);
     if (c.birthday) out.push(`BDAY${dayValue(c.birthday)}`);
     for (const d of c.dates) labelled(`X-ABDATE${dayValue(d)}`, d.label);
+    for (const r of short ? [] : relatedTo?.(c) ?? []) {
+      const line = `X-ABRELATEDNAMES:${escapeText(oneLine(r.name))}`;
+      if (r.word) labelled(line, r.word, APPLE_RELATED); else out.push(line);
+    }
     if (c.about) out.push(`NOTE:${escapeText(c.about)}`);
     if (c.tags.length) out.push(`CATEGORIES:${c.tags.map((t) => escapeText(oneLine(t))).join(",")}`);
     out.push("END:VCARD");
