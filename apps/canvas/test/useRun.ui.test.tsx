@@ -34,6 +34,8 @@ const drop = async (at: { x: number; y: number }, data: Record<string, string>, 
 const steers = () => calls.filter(([a]) => a === STEER).map(([, i]) => i);
 
 beforeEach(() => {
+  // This DOM decodes no pictures: they go as they are, as in a browser that cannot draw them.
+  vi.stubGlobal("createImageBitmap", undefined);
   calls = []; ids = 0; reviewed = []; chats = []; away = 0; answers.mockClear();
   answer = (a) => (a === STEER ? { steered: true } : {});
   stage = document.createElement("div"); root = document.createElement("div");
@@ -96,11 +98,79 @@ describe("given to a card", () => {
     expect(e.defaultPrevented).toBe(false);
     expect(steers()).toEqual([]);
   });
-  it("a picture is refused in words, and nothing is sent", async () => {
+  const png = (name = "table.png", bytes = [0x89, 0x50, 0x4e, 0x47]) => new File([new Uint8Array(bytes)], name, { type: "image/png" });
+  const PNG = "iVBORw==";
+  it("a picture goes as a picture, and stands on the card as a photo until the agent has seen it", async () => {
     await show(host());
-    await drop({ x: 150, y: 150 }, {}, [new File([new Uint8Array([0x89, 0xff, 0xfe])], "a.png")]);
-    expect(steers()).toEqual([]);
+    await drop({ x: 150, y: 150 }, {}, [png()]);
+    expect(steers()).toEqual([{ task: "run_1", id: "b.1", text: 'To the board, about "Reader" (reader): Look at the picture given on the board.', picture: { name: "table.png", type: "image/png", data: PNG } }]);
+    expect($(".run-note[data-picture] img")?.getAttribute("src")).toBe(`data:image/png;base64,${PNG}`);
+    expect($(".run-note")?.textContent).toBe("table.pngNot seen yet");
+    await show(host({ film: film({ state: "working", taken: ["b.1"] }) }));
+    expect($(".run-note")?.textContent).toBe("table.pngSeen");
+  });
+  it("beside every card it is for the whole task", async () => {
+    await show(host());
+    await drop({ x: 5, y: 5 }, {}, [png()]);
+    expect(steers()[0].text).toBe("To the board: Look at the picture given on the board.");
+    expect(view.line?.text).toBe("I'll look at table.png at my next step.");
+  });
+  it("a model that cannot look: nothing more is taken, and the photo it was given says so", async () => {
+    await show(host());
+    await drop({ x: 150, y: 150 }, {}, [png()]);
+    await show(host({ film: film({ state: "working", taken: ["b.1"], unseen: ["b.1"], noPictures: true }) }));
+    expect($(".run-note")?.textContent).toBe("table.pngIt can't look at pictures");
+    expect(view.line?.text).toContain("Tell me what it shows");
+    await drop({ x: 150, y: 150 }, {}, [png("b.png")]);
+    expect(steers()).toHaveLength(1);
+  });
+  it("one picture it could not open: that photo says so, one it has seen does not, and the next is taken", async () => {
+    await show(host());
+    await drop({ x: 150, y: 150 }, {}, [png("a.png"), png("b.png")]);
+    await show(host({ film: film({ state: "working", taken: ["b.1", "b.2"], unseen: ["b.2"] }) }));
+    expect([...document.querySelectorAll(".run-note")].map((x) => x.textContent)).toEqual(["a.pngSeen", "b.pngIt couldn't open it"]);
+    expect(view.line?.text).toContain("I couldn't open b.png");
+    await drop({ x: 150, y: 150 }, {}, [png("c.png")]);
+    expect(steers()).toHaveLength(3);
+  });
+  it("says the same when the Agent only knows it once it is asked", async () => {
+    answer = () => ({ steered: false, reason: "no_pictures" });
+    await show(host());
+    await drop({ x: 150, y: 150 }, {}, [png()]);
+    expect(view.line?.text).toContain("can't look at pictures");
+    expect($(".run-note")).toBeNull();
+  });
+  it("one that is too big or cannot be opened here is refused in words, and nothing is sent", async () => {
+    await show(host());
+    await drop({ x: 150, y: 150 }, {}, [png("big.png", Array(900_001).fill(1))]);
+    expect(view.line?.text).toContain("big.png is too big");
+    await drop({ x: 150, y: 150 }, {}, [new File([new Uint8Array([1])], "phone.heic")]);
+    expect(view.line?.text).toContain("Save it as a JPEG");
+    await drop({ x: 150, y: 150 }, {}, [new File([new Uint8Array([0x89, 0xff, 0xfe])], "a.bin")]);
     expect(view.line?.text).toContain("isn't a text file");
+    expect(steers()).toEqual([]);
+  });
+  const paste = async (target: EventTarget, files: File[], text = "") => {
+    const e = new Event("paste", { bubbles: true, cancelable: true });
+    Object.assign(e, { clipboardData: { files, getData: (t: string) => (t === "text/plain" ? text : "") } });
+    await act(async () => { target.dispatchEvent(e); await new Promise((r) => setTimeout(r, 5)); });
+    return e;
+  };
+  it("a pasted screenshot goes to the picked card; copied words with a picture of them, and a paste into another box, do not", async () => {
+    await show(host({ picked: "s:2" as never }));
+    expect((await paste(document.body, [png("image.png")])).defaultPrevented).toBe(true);
+    expect(steers()[0]).toMatchObject({ text: 'To the board, about "Orders" (orders): Look at the picture given on the board.', picture: { name: "image.png" } });
+    expect($(".run-note")?.textContent).toContain("Pasted picture");
+    expect((await paste(document.body, [png()], "id 1")).defaultPrevented).toBe(false);
+    expect((await paste(document.body, [png("photo.png")], "/Users/me/photo.png")).defaultPrevented).toBe(true);
+    expect(steers().at(-1)).toMatchObject({ picture: { name: "photo.png" } });
+    const box = document.createElement("input"); stage.append(box);
+    expect((await paste(box, [png()])).defaultPrevented).toBe(false);
+    const pill = document.createElement("div"); pill.className = "board-dock"; pill.append(box); stage.append(pill);
+    expect((await paste(box, [png()])).defaultPrevented).toBe(true);
+    expect(steers()).toHaveLength(3);
+    await show(host({ film: film({ state: "done" }) }));
+    expect((await paste(document.body, [png()])).defaultPrevented).toBe(false);
   });
   it("after the run has ended, nothing is taken from a drop", async () => {
     await show(host({ film: film({ state: "done" }) }));
@@ -113,6 +183,62 @@ describe("given to a card", () => {
     await drop({ x: 150, y: 150 }, { "text/plain": "Mind the empty dates" });
     expect(view.line?.text).toContain("already finished");
     expect($(".run-note")).toBeNull();
+  });
+});
+
+describe("a helper asks", () => {
+  const asks = (more = {}) => film({ state: "asking", ask: { request: "r7", prompt: "Which shop first?", choices: [{ id: "a", label: "Pune" }] }, by: { id: "h1", title: "Reader", card: "reader" }, atOnce: 4, helpers: [{ id: "h1", card: "reader", title: "Reader", state: "asking" }], ...more } as RunNow);
+  it("the board says who asks, with the helper's own face, and the answer goes to its request", async () => {
+    await show(host({ film: asks() }));
+    expect($(".run-who")?.textContent).toBe("Helper on Reader");
+    expect($(".run-ask p")?.textContent).toBe("Which shop first?");
+    expect($(".run-ask")?.getAttribute("aria-label")).toBe("Helper on Reader asks");
+    expect($(".run-say")?.textContent).toBe("Helper on Reader: Which shop first?");
+    expect($(".run-ask img")?.getAttribute("src")).toBe($(".tune-helper img")?.getAttribute("src"));
+    expect($(".tune-says p")?.textContent).toBe("I need an answer from you");
+    await press($(".run-key"));
+    expect(answers).toHaveBeenCalledWith("r7", { choiceId: "a" });
+    expect(view.line?.text).toBe("Got it. My helper goes on from there.");
+  });
+  it("put off, it comes back when its helper is pressed", async () => {
+    await show(host({ film: asks() }));
+    await press($('[aria-label="Answer later"]'));
+    expect($(".run-ask")).toBeNull();
+    await press($(".tune-helper button"));
+    expect($(".run-ask")).not.toBeNull();
+  });
+  it("two at once: each can be put off or opened by itself, and what is half typed for one stays when the other comes", async () => {
+    const q = (n: string) => ({ ask: { request: `r${n}`, prompt: `Question ${n}?`, choices: [], words: true }, by: { id: `h${n}`, title: `Helper ${n}` } });
+    const helpers = ["1", "2"].map((n) => ({ id: `h${n}`, card: n === "1" ? "reader" : "orders", title: `No ${n}`, state: "asking" as const }));
+    const p = () => $(".run-ask p")?.textContent, box = () => $(".run-ask input") as HTMLInputElement;
+    await show(host({ film: asks({ ...q("2"), helpers }) }));
+    await act(async () => { box().value = "Pune fi"; box().dispatchEvent(new Event("input", { bubbles: true })); });
+    await show(host({ film: asks({ ...q("1"), also: [q("2")], helpers }) }));
+    expect(p()).toBe("Question 2?");
+    expect(box().value).toBe("Pune fi");
+    await press($('[aria-label="Answer later"]'));
+    expect(p()).toBe("Question 1?");
+    expect(box().value).toBe("");
+    await press($('[aria-label="Answer later"]'));
+    expect($(".run-ask")).toBeNull();
+    await press($('[aria-label="Helper on No 2: I need an answer from you"]'));
+    expect(p()).toBe("Question 2?");
+    expect(box().value).toBe("Pune fi");
+    await act(async () => { ($(".run-ask form") as HTMLFormElement).requestSubmit(); });
+    expect(answers).toHaveBeenCalledWith("r2", { text: "Pune fi" });
+    expect($(".run-ask")).toBeNull();
+  });
+  it("one that is on no card, or on a card that has gone, and a bot, are named by what they do", async () => {
+    for (const [by, who] of [[{ id: "s1", title: "Count the shops" }, "Helper: Count the shops"], [{ id: "h1", title: "Reader", card: "gone" }, "Helper: Reader"], [{ id: "s2", title: "Shop bot", bot: true }, "Shop bot"]] as const) {
+      await show(host({ film: asks({ by, helpers: [] }) }));
+      expect($(".run-who")?.textContent).toBe(who);
+    }
+  });
+  it("an approval it needs is only opened", async () => {
+    await show(host({ film: asks({ state: "approval", ask: undefined, review: { request: "r8", title: "Open the shop's site" } }) }));
+    expect($(".run-ask")?.getAttribute("aria-label")).toBe("Helper on Reader needs your OK");
+    await press($(".run-key"));
+    expect(reviewed).toEqual(["r8"]);
   });
 });
 
