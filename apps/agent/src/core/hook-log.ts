@@ -63,3 +63,10 @@ export function withoutChat(log: unknown, conversationId: string): HookLogEntry[
   const kept = had.filter((e) => e.conversationId !== conversationId);
   return kept.length === had.length ? undefined : kept;
 }
+
+/** The log without what the checks did in one run; undefined when it had none. */
+export function withoutRun(log: unknown, runId: string): HookLogEntry[] | undefined {
+  const had = readHookLog(log);
+  const kept = had.filter((e) => e.runId !== runId);
+  return kept.length === had.length ? undefined : kept;
+}

@@ -3,22 +3,18 @@
 // themselves, and answers already given, sit under "More" (docs/dev/SIMPLE_FIRST.md). Loaded on first use.
 import { Button, Empty, ErrorNote, SettingRow, Sheet, Spinner, Toggle, ago, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { HookLogEntry, HookOutcome } from "../core/hook-log";
+import type { HookLogEntry } from "../core/hook-log";
 import type { ProjectHooks } from "../core/hook-projects";
-import { READY_HOOKS, readyHook } from "../core/ready-hooks";
+import { READY_HOOKS } from "../core/ready-hooks";
 import type { PersonRule } from "../core/person-rules";
 import type { HookEvent } from "../core/types";
-import { toolNameWords } from "../core/virtual-names";
 import { openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import type { RulesRead } from "./controllerRules";
+import { hookBy, hookDid } from "./hookWords";
 import { RuleList } from "./Rules";
 import "./hooks.css";
 
-const DID: Record<HookOutcome, string> = {
-  asked: "Asked you first", stopped: "Stopped a step", checked: "Had the work checked", changed: "Changed a step", added: "Added a note for the agent",
-  ran: "Ran", followed: "The agent kept to it", failed: "Did not work", paused: "Failed 3 times and was left out",
-};
 const WHEN: Record<HookEvent, string> = {
   SessionStart: "When a chat starts", UserPromptSubmit: "When you send a message", PreToolUse: "Before a step", PostToolUse: "After a step",
   Stop: "When a task ends", SubagentStop: "When a helper ends", PreCompact: "Before a chat is summarized", Notification: "When Mini needs you",
@@ -27,12 +23,6 @@ const FEW = 5;
 const small = { fontSize: textPx(12.5) };
 
 type Project = ProjectHooks & { here: boolean };
-
-/** The step an entry is about, in the words the chat uses; "" when it was not about one. */
-export function stepWords(action: string | undefined, actions: UiState["actions"]): string {
-  if (!action) return "";
-  return actions?.find((a) => a.id === action)?.title ?? toolNameWords(action.replace(/^agent\./, "").replace(/\.v\d+$/, "").replace(/\./g, "_"));
-}
 
 function Commands({ p }: { p: Project }) {
   return (
@@ -59,14 +49,12 @@ function Waiting({ p, busy, onAnswer }: { p: Project; busy: boolean; onAnswer: (
 }
 
 function Entry({ c, s, e, rules }: { c: Controller; s: UiState; e: HookLogEntry; rules: readonly PersonRule[] }) {
-  const step = stepWords(e.action, s.actions);
   const chat = e.conversationId ? s.convs.find((x) => x.id === e.conversationId) : undefined;
-  const mine = e.rule ? rules.find((r) => r.id === e.hook) : undefined;
-  const by = e.rule ? (mine ? `“${mine.text}”` : "A rule you removed") : readyHook(e.ready)?.title ?? (e.source === "project" ? `${e.hook}, from the project` : e.hook);
+  const by = hookBy(e, rules);
   return (
     <li class="hk-entry">
       <div style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
-        <div>{e.outcome === "ran" && step ? "Looked at" : DID[e.outcome]}{step && `: ${step}`}{e.times && e.times > 1 ? ` (${e.times} steps)` : ""}</div>
+        <div>{hookDid(e, s.actions)}</div>
         <div class="muted" style={small}>{by} · {ago(e.at)}{(e.outcome === "failed" || !e.ready) && e.text ? ` · ${e.text}` : ""}</div>
       </div>
       {chat && <Button size="sm" kind="ghost" label={`Open the chat ${chat.title}`} onClick={() => { c.hooks.close(); void c.open(chat.id); }}>Open chat</Button>}

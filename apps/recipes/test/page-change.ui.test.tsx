@@ -89,7 +89,7 @@ it("keeps the page of a saved routine when the Browser does not answer, and says
 
 it("says what to do when no page is watched yet", async () => {
   await sheet({ start: { event: PAGE_EVENT, eventInputs: { page: "url" } }, pages: [] });
-  expect(said()).toContain("You don’t watch a page yet. Open one in Browser and ask Mini to watch it.");
+  expect(said()).toContain("You don’t watch a page yet. Open one in Browser and choose Watch this page in its More menu.");
 });
 
 it("can be tried on the page before it is saved, without changing anything", async () => {
