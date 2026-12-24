@@ -305,8 +305,8 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
       Shared with {published.reviewer.name} for version {published.service.revision}. Find it in Sent rehearsals.</p>}
     {pending && <section aria-label="Pending rehearsal share">
       <p>{pending.respondingTo !== respondingTo && "This pending share is for a different review. "}
-        Check the exact share for version {pending.revision}. Checking does not send it again.</p>
-      <Button disabled={shareBusy} onClick={() => checkShare()}>Check exact share</Button>
+        Mini could not tell whether your last share, for version {pending.revision}, went through. Checking does not send it again.</p>
+      <Button disabled={shareBusy} onClick={() => checkShare()}>Check whether it was shared</Button>
       {missing && <>
         <p>This stops the check on this device. It does not cancel a request that is still on its way.</p>
         <Button disabled={shareBusy} onClick={() => checkShare(true)}>Stop checking this share</Button>

@@ -5,7 +5,7 @@
 // `a:<thing>~<person>`, so two people who ask at the same moment never write over each other. Its small picture is one more, `p:<thing>`,
 // so handing a thing over does not send it again. When it was last seen is `s:<thing>` (check.ts), and that it needs
 // somebody else to look after it is `o:<thing>` (keeper.ts), its regular care is `r:<thing>` (care.ts), and that it is asked back is `b:<thing>` (recall.ts).
-// Things that go together are one entry, `g:<id>` (together.ts). The room lets everyone who may write change every entry: "Ask first" and
+// Things that go together are one entry, `g:<id>` (together.ts), and what somebody looks for is `w:<id>` (wanted.ts). The room lets everyone who may write change every entry: "Ask first" and
 // "looks after it" are the team's agreement, shown and kept to here, not a lock.
 import { CARE_DUE, CARE_MAX, type Care, careDue, caresNow, isOften, nextCare } from "./care";
 import { CHECK_KEY, type Check, checkOf, lastSeen, looker, lostText, type Seen, toLook } from "./check";
@@ -15,6 +15,7 @@ import { isThumb } from "./photos";
 import { askedBack, askedBackText, type Recall, recallIsOver, recallOf } from "./recall";
 import { fold, NAME_MAX, PLACE_MAX } from "./thing";
 import { type Goes, type Group, groupIsOver, groupsOf, isGroup } from "./together";
+import { type Want, wantIsOver } from "./wanted";
 
 export const ROOM = "equipment";
 export const ABOUT_MAX = 300;
@@ -56,7 +57,7 @@ export interface Item {
 export interface Ask { kind: "ask"; name: string; note?: string; no?: string }
 /** A small square picture of a thing. */
 export interface Picture { kind: "picture"; url: string }
-export type Value = Item | Ask | Picture | Seen | Check | Offer | Care | Recall | Group;
+export type Value = Item | Ask | Picture | Seen | Check | Offer | Care | Recall | Group | Want;
 /** What the app needs of an entry of the room. */
 export interface Entry { id: string; value: Value; seq: number; by: string; at: number; pending?: boolean }
 
@@ -102,6 +103,8 @@ export function entryProblem(id: string, value: unknown): string | null {
   if (id.startsWith("o:")) return value.kind === "offer" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "on", "of"]) && person(value) && isDay(value.on) && typeof value.of === "string" && value.of !== "" && value.of.length <= ID_MAX ? null : "Not a thing to look after";
   if (id.startsWith("b:")) return value.kind === "recall" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "on", "by", "of"]) && person(value) && isDay(value.on) && isDay(value.by) && typeof value.of === "string" && value.of !== "" && value.of.length <= ID_MAX ? null : "Not a thing asked back";
   if (id.startsWith("g:")) return value.kind === "group" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "of"]) && person(value) && isGroup(value.of, ID_MAX - 2) ? null : "Not things that go together";
+  if (id.startsWith("w:")) return value.kind === "want" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "what", "on", "by", "have"]) && person(value) && line(value.what, NAME_MAX) && isDay(value.on) && isDay(value.by)
+    && maybe(value.have, (v) => person(v) && only(v as unknown as Record<string, unknown>, ["id", "name", "thing"]) && typeof (v as { thing?: unknown }).thing === "string" && (v as unknown as { thing: string }).thing !== "" && (v as unknown as { thing: string }).thing.length <= ID_MAX - 2) ? null : "Not what somebody looks for";
   if (id.startsWith("r:")) return value.kind === "care" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "what", "every", "on", "done"]) && person(value) && line(value.what, CARE_MAX) && isOften(value.every) && isDay(value.on) && maybe(value.done, (v) => v === true) ? null : "Not its regular care";
   if (!/^a:[^~]+~.+$/.test(id) || value.kind !== "ask") return "Not an ask";
   if (!only(value, ["kind", "name", "note", "no"])) return "More than an ask has";
@@ -129,9 +132,10 @@ export function rowsOf(entries: readonly Entry[], me: string, today: string): Ro
     return [{ key: e.id, seq: e.seq, item: e.value, ...(picture ? { picture } : {}), asks: all.filter((a) => !a.no).sort((a, b) => a.at - b.at || a.key.localeCompare(b.key)), ...(mine ? { mine } : {}), ...(last ? { last } : {}), ...(look ? { look } : {}), ...(offer ? { offer } : {}), ...(care ? { care } : {}), ...(recall ? { recall } : {}), ...(goes ? { goes } : {}) }];
   }).sort((a, b) => fold(a.item.name).localeCompare(fold(b.item.name)) || a.key.localeCompare(b.key));
 }
-/** My pictures of what is no longer shared, when I last saw such a thing or what care it needed, what I wanted somebody else to look after and somebody does, what I asked back and is, and my asks that are over: I have the thing now, or it is no longer shared. Whoever asked clears it away, so handing over can be undone. */
-export const leftOver = (entries: readonly Entry[], me: string): Entry[] =>
+/** My pictures of what is no longer shared, when I last saw such a thing or what care it needed, what I wanted somebody else to look after and somebody does, what I asked back and is, what I looked for and have, and my asks that are over: I have the thing now, or it is no longer shared. Whoever asked clears it away, so handing over can be undone. */
+export const leftOver = (entries: readonly Entry[], me: string, today: string): Entry[] =>
   entries.filter((e) => {
+    if (e.value.kind === "want") return e.value.id === me && wantIsOver(e, entries, today);
     if (e.value.kind === "picture" || e.value.kind === "seen" || e.value.kind === "care") return e.by === me && !entries.some((i) => i.id === `i:${e.id.slice(2)}`);
     if (e.value.kind === "offer") return e.by === me && offerIsOver(e, entries);
     if (e.value.kind === "recall") return e.by === me && recallIsOver(e, entries);

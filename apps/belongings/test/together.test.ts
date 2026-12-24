@@ -30,7 +30,7 @@ it("leaves out what is no longer shared, and is over with one thing left", () =>
   expect(names(together(row(rows, "Camera"), rows))).toEqual(["Camera", "Tripod"]);
   const alone = [three[0] as Entry, g];
   expect(rowsOf(alone, "u1", DAY)[0]?.goes).toBeUndefined();
-  expect([leftOver([...three, g], "u1"), leftOver(alone, "u1"), leftOver(alone, "u2")]).toEqual([[], [g], []]);
+  expect([leftOver([...three, g], "u1", DAY), leftOver(alone, "u1", DAY), leftOver(alone, "u2", DAY)]).toEqual([[], [g], []]);
 });
 it("counts a thing in one group, the same for everyone", () => {
   const a = at("g:a", group("1", "2")), b = at("g:b", group("2", "3")), goes = (all: Entry[]) => rowsOf(all, "u1", DAY).map((r) => r.goes?.key);

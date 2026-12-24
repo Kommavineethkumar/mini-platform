@@ -81,7 +81,7 @@ export const shareFull = (s: ComputeShare): boolean => s.counts.queued >= s.maxQ
 
 /** What a runner is doing, in words. */
 export function runnerState(r: { status: string; online: boolean; needsCleanup?: boolean }): { label: string; tone: "ok" | "warn" | "danger" | "neutral" } {
-  if (r.status === "drained") return { label: "Drained", tone: "neutral" };
+  if (r.status === "drained") return { label: "Takes no new jobs", tone: "neutral" };
   if (r.status === "draining") return { label: "Finishing up", tone: "warn" };
   if (!r.online) return { label: "Offline", tone: "danger" };
   if (r.needsCleanup) return { label: "Cleaning up", tone: "warn" };
@@ -103,6 +103,19 @@ export function jobStateLine(j: ComputeJob): string {
   }
 }
 export const jobIsOpen = (j: ComputeJob): boolean => j.state === "queued" || j.state === "leased";
+
+/** What each kind of job is called on the screen; one this version does not know keeps its own name. */
+export const kindName = (kind: string): string => (kind === "data.summarize" ? "Number summary" : kind === "mock.complete" ? "Test prompt" : kind);
+export const OP_NAME: Record<SummarizeOp, string> = { sum: "Total", mean: "Average", min: "Smallest", max: "Largest", count: "How many there are" };
+
+/** A finished job's result as a person reads it: the number or the words. `null` for a shape only its Technical details can show. */
+export function resultWords(result: unknown): string | null {
+  if (typeof result === "number") return result.toLocaleString(undefined, { maximumFractionDigits: 6 });
+  if (typeof result === "string") return result.trim() || null;
+  if (!result || typeof result !== "object") return null;
+  const { value, completion } = result as { value?: unknown; completion?: unknown };
+  return typeof value === "number" || typeof value === "string" ? resultWords(value) : resultWords(typeof completion === "string" ? completion : null);
+}
 
 /** `429` carries `detail.retryAfterMs`: how long to wait before the team's share has room. Whole seconds, at least 1. */
 export function retryAfterSeconds(detail: unknown): number | null {

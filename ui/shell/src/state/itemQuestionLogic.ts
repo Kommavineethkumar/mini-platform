@@ -2,9 +2,11 @@
 // who picked what, what came of it, a decision's line, and which open questions to look for. What a question, a pick and a count are
 // is sdk/types/itemQuestion.ts, which agents' tools read too. `itemQuestions.ts` feeds these.
 import type { Message } from "@mini/types";
-import { OPEN_MS, questionText, winnerOf, type Question, type Slot, type Tally } from "@mini/types/itemQuestion";
+import { isOpenAsk, questionText, winnerOf, type Question, type Slot, type Tally } from "@mini/types/itemQuestion";
 import { SHARED_TITLE_MAX } from "@mini/types/sharedItem";
 import { previewText } from "@mini/sdk/conversations";
+import { untilChoices } from "./inboxSnoozeLogic";
+import { clock, snoozeLabel } from "./sidebarModel";
 
 export * from "@mini/types/itemQuestion";
 
@@ -33,6 +35,15 @@ export function resultWords(q: Question, t: Tally): string {
   return `This question is closed. ${list.format(q.answers.filter((_, i) => t.picked[i].length === most))} are level, with ${most} each.`;
 }
 
+/** When a question can close by itself: the times the inbox puts a row off to, each once. */
+export const closeChoices = (now: number): { id: string; label: string; until: number }[] =>
+  untilChoices(now).filter((c, i, all) => all.findIndex((x) => x.until === c.until) === i).map((c) => ({ id: c.id, label: c.at ? `${c.words}, ${c.at}` : c.words, until: c.until }));
+/** "Closes tomorrow at 9:00 AM.", with the time written as beside a comment. */
+export function closesWords(until: number, now: number): string {
+  const day = snoozeLabel(until, now).replace(clock(until), "").trim().replace(/^To/, "to");
+  return `Closes ${day} at ${new Date(until).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.`;
+}
+
 type Asked = Pick<Message, "mentions">;
 /** The question in one line, with names for the people it mentions. */
 export const questionLine = (m: Asked, q: Question, nameOf: NameOf): string =>
@@ -53,13 +64,13 @@ export function answerIn(q: Question, text: string): number | null {
 const LOOK = 10;
 /** Open questions of this discussion whose message is not at hand, newest first: only whoever asked can say there is one. */
 export const askedElsewhere = (conversation: string, slots: Iterable<Slot>, have: (id: string) => boolean, now: number): { id: string; seq: number }[] =>
-  [...slots].flatMap((s) => (s.kind === "ask" && !s.closed && s.conversation === conversation && now - s.at < OPEN_MS && !have(s.message) ? [{ id: s.message, seq: s.place }] : []))
+  [...slots].flatMap((s) => (isOpenAsk(s, now) && s.conversation === conversation && !have(s.message) ? [{ id: s.message, seq: s.place }] : []))
     .sort((a, b) => b.seq - a.seq).slice(0, LOOK);
 
 /** What the list "Discussions" says of the open questions of each discussion, by conversation, from the entries alone: no message is read for a list. How many people answered is told when there is one question. */
 export function openQuestionWords(slots: Iterable<Slot>, now: number): Map<string, string> {
   const all = [...slots], asks = new Map<string, string[]>(), out = new Map<string, string>();
-  for (const s of all) if (s.kind === "ask" && !s.closed && now - s.at < OPEN_MS) asks.set(s.conversation, [...(asks.get(s.conversation) ?? []), s.message]);
+  for (const s of all) if (isOpenAsk(s, now)) asks.set(s.conversation, [...(asks.get(s.conversation) ?? []), s.message]);
   for (const [conversation, open] of asks) {
     const n = all.filter((s) => s.kind === "pick" && s.message === open[0] && s.conversation === conversation && s.picks.length > 0).length;
     out.set(conversation, open.length > 1 ? `${open.length} open questions` : `1 open question, ${n ? `${n} ${n === 1 ? "answer" : "answers"}` : "no answer yet"}`);
