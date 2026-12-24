@@ -27,6 +27,7 @@ const ABANDONED_MS = 10 * 60 * 1000;
 const CHANGED = "Someone changed this a moment ago. Look at it again, then try once more.";
 const UNSURE = "The connection dropped, so Mini can't tell if this went through. Check the list once you're connected.";
 const GONE = "This chat is no longer shared.";
+const HOLDS_KEY = "This looks like it holds a password or key. Take it out, then try again.";
 export const TOO_LONG = "This is too long to share. Untick some messages first.";
 
 const codeOf = (e: unknown) => { const { collabCode, code } = (e ?? {}) as { collabCode?: unknown; code?: unknown }; return collabCode ?? code; };
@@ -95,6 +96,8 @@ async function send(desk: Desk, bytes: Uint8Array): Promise<string> {
 }
 async function pack(parcel: Parcel) {
   const bytes = encodeCopy(parcel);
+  // Its messages went through the same check, with what it found replaced.
+  if (redactSecrets(`${parcel.title}\n${parcel.note}`).count) throw new ShareProblem("The name or note looks like it holds a password or key. Take it out, then try again.");
   if (!parcel.turns.length) throw new ShareProblem("Tick at least one message to share.");
   if (bytes.length > MAX_COPY_BYTES) throw new ShareProblem(TOO_LONG);
   return { bytes, facts: { turns: parcel.turns.length, size: bytes.length, pieces: piecesFor(bytes.length), sha256: await sha256(bytes) } };
@@ -210,6 +213,7 @@ export async function suggest(desk: Desk, room: ListRoom, chatId: string, words:
   const text = cleanText(words);
   if (!text) throw new ShareProblem("Write a message first.");
   if (text.length > TIP_CHARS) throw new ShareProblem("This is too long. Shorten it and try again.");
+  if (redactSecrets(text).count) throw new ShareProblem(HOLDS_KEY);
   if (listed(desk, chatId).by.id === desk.me.id) throw new ShareProblem("This is your own chat, so you can write in it yourself.");
   const now = tipsOf(room.entries() as Row[], chatRows(desk.list.entries() as Row[], nowOf(desk))).get(chatId);
   if ((now?.waiting ?? []).filter((t) => t.by.id === desk.me.id).length >= WAITING_EACH) throw new ShareProblem(`You have ${WAITING_EACH} suggestions waiting here. Take one back to add another.`);
@@ -439,8 +443,6 @@ export async function removePrompt(room: ListRoom, me: Person, role: string | un
   if (!mayRemove(row.value as TeamPrompt, me.id, role)) throw new ShareProblem("Only the person who shared this can remove it.");
   await changeNow(room, signal, { op: "del", id, ifSeq: row.seq ?? 0 });
 }
-
-const HOLDS_KEY = "This looks like it holds a password or key. Take it out, then try again.";
 
 // ------------------------------------------------------------------ guidelines a team writes
 
