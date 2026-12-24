@@ -9,7 +9,7 @@ import { WORKSPACE } from "../src/paths";
 
 const mocks = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>, params: undefined as unknown, kept: new Map<string, unknown>(), calls: [] as { op: string; o: Record<string, unknown> }[], heard: new Map<string, Set<(v: unknown) => void>>(),
-  changed: {} as Record<string, string[]>,
+  changed: {} as Record<string, string[]>, send: vi.fn(async (_: unknown) => ({ ok: true })),
 }));
 const FILES = ["api/.git/config", "api/a.ts", "web/.git/config", "web/w.ts", "notes.md"];
 const rel = (p: string) => (p === WORKSPACE ? "" : p.slice(WORKSPACE.length + 1));
@@ -27,7 +27,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   git: {
     status: git("status", (dir) => ({ repo: `/home/pat/work/${dir}`, branch: dir === "api" ? "main" : "next", head: `${dir}1234567`, upstream: null, ahead: 0, behind: 0, files: files(dir), clean: false })),
     diff: git("diff", (dir) => ({ files: files(dir).map((f) => ({ path: f.path, additions: 1, deletions: 1, binary: false })), patch: "", truncated: false })),
-    stage: git("stage", () => ({})), log: async () => [],
+    stage: git("stage", () => ({})), log: async () => [], stashList: git("stashList", () => []),
     commit: git("commit", (dir) => { mocks.changed[dir] = []; return { short: "f00ba12" }; }),
   },
   fs: {
@@ -36,7 +36,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
     list: async (p: string) => { const start = rel(p) ? `${rel(p)}/` : ""; return [...new Map(FILES.filter((f) => f.startsWith(start)).map((f) => f.slice(start.length)).map((f) => [f.split("/")[0], f.includes("/") ? "dir" : "file"]))].map(([name, kind]) => ({ name, kind, size: 1, mtime: 1 })); },
     write: async () => {}, watch: async () => () => {},
   },
-  cap: async () => ({}), context: { workspace: "ws" }, handle: () => () => {}, get view() { return { params: mocks.params }; }, ui: { setTitle: () => {}, toast: () => {}, openView: () => {} }, intents: { send: async () => ({}) },
+  cap: async () => ({}), context: { workspace: "ws" }, handle: () => () => {}, get view() { return { params: mocks.params }; }, ui: { setTitle: () => {}, toast: () => {}, openView: () => {} }, intents: { send: mocks.send },
   get settings() { return mocks.settings; },
   on: (name: string, fn: (v: unknown) => void) => { const set = mocks.heard.get(name) ?? new Set(); mocks.heard.set(name, set.add(fn)); return () => { set.delete(fn); }; },
   kv: { get: async (k: string) => mocks.kept.get(k), set: async (k: string, v: unknown) => { mocks.kept.set(k, v); }, delete: async (k: string) => { mocks.kept.delete(k); }, list: async () => [] },
@@ -75,4 +75,20 @@ it("says which project, commits there, and changes to the other from the head of
   await vi.waitFor(() => expect(root.querySelector(".gc-said")?.textContent).toContain("Committed 1 file to main."));
   expect(mocks.calls.filter((c) => c.op === "commit").map((c) => c.o)).toEqual([{ repo: "/home/pat/work/api", message: "Of the api", paths: ["a.ts"] }]);
   expect(mocks.changed.web).toEqual(["w.ts"]);
+});
+
+it("sets some files aside in the project they are in, by the names they have there", async () => {
+  mocks.changed = { api: ["a.ts", "b.ts"], web: [] }; mocks.send.mockClear();
+  mocks.settings = { labsCommit: true }; mocks.params = { path: "api/a.ts" };
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(chip()?.textContent).toBe("api, main, 2 changed"), { timeout: 5000 });
+  await press(chip());
+  await vi.waitFor(() => expect(root.querySelectorAll(".gc-tick").length).toBe(2), { timeout: 5000 });
+  await press(root.querySelector<HTMLElement>(".gc-tick"));
+  const button = (words: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === words);
+  await vi.waitFor(() => expect(button("Set these aside…")).toBeTruthy());
+  await press(button("Set these aside…"));
+  await vi.waitFor(() => expect(button("Put the command in Terminal")).toBeTruthy());
+  await press(button("Put the command in Terminal"));
+  expect(mocks.send).toHaveBeenCalledWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/api`, command: "git stash push --include-untracked -- b.ts" } });
 });
