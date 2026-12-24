@@ -1,3 +1,4 @@
+import { saveCsv } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -10,6 +11,7 @@ import type { Details } from "./edits";
 import { HabitForm } from "./HabitForm";
 import type { Command, OnCommand } from "./HabitMenu";
 import { HabitPage } from "./HabitPage";
+import { ImportHabits } from "./ImportHabits";
 import { useDayDone, useFolding } from "./motion";
 import { useRowStops } from "./rowStops";
 import type { OnTick } from "./Tick";
@@ -31,6 +33,7 @@ type Focus = "title" | { together: string } | { id: string; on: ".habit-open" | 
 export function App() {
   const { lists, version, error, clearError, load, send, run, change } = useHabits(), together = useTogether(lists);
   const [page, setPage] = useState<Page>({ at: "today" }), [form, setForm] = useState<"new" | HabitView | null>(null);
+  const [importing, setImporting] = useState(false);
   /** What is about to be kept together: a habit of the person's own, or one others keep here. */
   const [keeping, setKeeping] = useState<{ habit?: HabitView; group?: Group } | null>(null), [asked, setAsked] = useState("");
   /** The habit kept together whose goal for the week is being set. */
@@ -266,6 +269,14 @@ export function App() {
   const comeBack = async () => { if (await setAway(null, false)) toast("Welcome back."); else toast("It was not saved. Try again."); };
   const onCommand: OnCommand = (h, command) => { void commands[command](h); };
 
+  const failed = (e: unknown) => { setToasts((l) => [...l, { id: ++nextToast.current, text: explain(e), kind: "warn", duration: UNDO_WINDOW_MS }]); };
+  async function exportAll() {
+    try {
+      const f = await send("habits.export.v1", {});
+      if (!saveCsv(f.name, f.csv)) throw new Error("The file could not be saved from this window.");
+      toast(`Exported ${f.name}`);
+    } catch (e) { failed(e); }
+  }
   async function skipRest(left: HabitView[]) {
     const skipped = (await Promise.all(left.map((h) => change("habits.skip.v1", { id: h.id, date: lists?.date })))).filter((h) => h !== null);
     if (skipped.length) toast(`Skipped ${skipped.length} for today. Your runs stay as they are.`, () => Promise.all(skipped.map((h) => run("habits.skip.v1", { id: h.id, date: lists?.date, skip: false }))));
@@ -306,12 +317,17 @@ export function App() {
                   ))}
                 </ul>
               </>
-            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={() => setForm("new")} onStarter={(name) => void start(name)} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
+            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={() => setForm("new")} onStarter={(name) => void start(name)} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onImport={() => setImporting(true)} onExport={() => void exportAll()} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
               together={together} now={now} onKeep={onKeep} onAway={() => setLeaving(true)} onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
         </div>
         <p class="sr-only" role="status">{said}</p>
       </main>
       {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} today={lists?.date ?? ""} save={save} onClose={() => { clearError(); setForm(null); }} />}
+      {importing && <ImportHabits send={send} onClose={() => setImporting(false)} onFail={failed} onDone={async (message, undo) => {
+        await load();
+        // What stayed because it was changed since is said after an undo too.
+        toast(message, undo && (async () => { const r = await run("habits.import.undo.v1", { id: String(undo.input.id) }); if (r) toast(r.message); }));
+      }} />}
       {counting && <AmountDialog habit={counting.habit} was={counting.was} day={parseDate(counting.date) ?? today} today={today} onSave={count} onClose={() => setCounting(null)} />}
       {deleted && <DeletedDialog onRestore={async (id) => { const { habit } = await send("habits.restore.v1", { id }); await load(); setSaid(`${habit.name} is back.`); }} onClose={() => setDeleted(false)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); toast(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />}

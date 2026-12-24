@@ -897,9 +897,9 @@ mod imp {
                 ok
             })
             .with_new_window_req_handler(move |url, _features| {
-                // `target="_blank"` links open in the system browser; nothing opens a window here.
+                // `target="_blank"` links open outside; nothing opens a window here.
                 if !url.starts_with(&ext_origin) {
-                    if let Err(e) = crate::ipc::open_external(&url) {
+                    if let Err(e) = crate::ipc::open_pressed_link(&url) {
                         tracing::debug!("not opening a link from the standalone shell: {}", e.message);
                     }
                 }

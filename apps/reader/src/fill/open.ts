@@ -61,7 +61,8 @@ export async function openDesk(session: ReaderSession, to: { say(t: string): voi
 
 type Answer = { status: "ok"; output: unknown } | { status: "pending"; request?: string } | { status: "denied"; error?: Failure };
 interface Failure { code?: string; message?: string; detail?: { reason?: string; detail?: { reason?: string } } }
-const FILES_KEEP = "files.pdf.keep.v1", MOST = 10 * 1024 * 1024;
+export const FILES_KEEP = "files.pdf.keep.v1";
+const MOST = 10 * 1024 * 1024;
 
 /** Why Files did not keep the copy. Never the host's own words for a program. */
 export function keepProblem(e: unknown): string {
