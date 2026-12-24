@@ -412,3 +412,14 @@ p.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
 /* The studio's pages are longer than the window and scroll as a whole, so a sheet is held to the window: placed on the page, it left with
    it when the page scrolled, title and first field first. */
 :root .mini-sheet, :root .mini-sheet-scrim { position: fixed; }
+
+/* A finger gets a comfortable target: what Builder draws itself grows with the kit's controls beside it. */
+:root[data-pointer="coarse"] :is(
+  button.bd-work-name, .bd-notes-line, .bd-turn-plan > summary, .bd-earlier-head, .bd-earlier-row, .bd-app-ways-btn, .bd-size-name, .bd-compare-tag,
+  button.bd-say-part, .bd-start-card-name, .fo-chip, .fo-tab, .fo-head, .sa-part, .km-set, .block-grid button, .studio-layer, .layer-tree button,
+  :is(.calls, .more, .bd-last, .sa-try, .km-more) > summary
+) { min-height: var(--hit-sm); }
+:root[data-pointer="coarse"] .fo-icon { width: var(--hit-sm); height: var(--hit-sm); }
+:root[data-pointer="coarse"] .bd-look-swatch { width: var(--sp-8); height: var(--sp-8); }
+:root[data-pointer="coarse"] .bd-name-grid { grid-template-columns: repeat(auto-fill, minmax(var(--hit-sm), 1fr)); }
+:root[data-pointer="coarse"] .bd-look-swatches { justify-content: flex-start; gap: var(--sp-2); }

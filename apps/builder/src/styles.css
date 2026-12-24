@@ -203,7 +203,7 @@
 .bd-notes-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; margin: var(--sp-15) var(--sp-15) 0; padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); text-align: left; cursor: pointer; }
 .bd-notes-line:hover { background: var(--hover); color: var(--ink); }
 .bd-notes-line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
-.bd-notes-line > svg { flex: none; }
+.bd-notes-line > svg { flex: none; margin-inline: 1px; }
 .bd-notes-line.has-notes > svg { color: var(--accent); }
 .bd-notes-offer { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin: var(--sp-15) var(--sp-3) 0; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
 .bd-notes-offer > p { margin: 0; }
