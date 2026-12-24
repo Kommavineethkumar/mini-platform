@@ -277,6 +277,9 @@ export function App() {
   const [inlineTextWrites, setInlineTextWrites] = useState<{ room: CanvasRoom; epoch: number }[]>([]);
   const conflictId = useRef(0);
   const [toast, setToast] = useState<string | null>(null);
+  /** The words of a notice that tells of something done, not of something that needs care: it has a check mark, not a warning sign. */
+  const [goodToast, setGoodToast] = useState<string | null>(null);
+  const toastDone = (text: string) => { setGoodToast(text); setToast(text); };
   // The notice after a delete that offers Undo. It goes as soon as any other step lands in the undo history.
   const [deleted, setDeleted] = useState<{ n: number; at: number; /** Hidden, not deleted. */ hid?: boolean } | null>(null);
   const deleteLanding = useRef(false);
@@ -995,7 +998,7 @@ export function App() {
     const one = selRef.current.length === 1 ? lookOf(store.current.doc.get(selRef.current[0] as ShapeId)) : null;
     if (!one) { setToast("Select one shape to copy its look."); return true; }
     copiedLook.current = one;
-    setToast("Look copied. Select other shapes and press Paste look.");
+    toastDone("Look copied. Select other shapes and press Paste look.");
     return true;
   };
   /** Laser (Labs): K turns it on or off, Escape (`"off"`) only off; false when the key is not the laser's. */
@@ -1253,7 +1256,7 @@ export function App() {
     setHop(null);
     const ops = hopOps(store.current, ids, to);
     if (!ops.length || !commit(ops)) return false;
-    setToast(to === "root" ? "Taken out onto the board." : `Put in ${hopName(to)}.`);
+    toastDone(to === "root" ? "Taken out onto the board." : `Put in ${hopName(to)}.`);
     return true;
   };
   const hopKey = (e: KeyboardEvent): boolean => {
@@ -1788,7 +1791,7 @@ export function App() {
   // More boards (boards.ts, teamBoards.ts): the team's others and the person's own, beside the shared one, each a row in Mini's sidebar.
   const boards = useBoards({
     room, roomRef, copyBoard, openBoard: setCopyBoard, team: teamBoards, shareOps: () => { const src = (dupDeps.current as DuplicateDeps).refusal() ? null : dupDeps.current?.source(); return src ? teamCopyOps(src.doc) : null; }, openRoom: (name) => (dupDeps.current as DuplicateDeps).open(name),
-    kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, explain,
+    kvApi, workspaceNow, sidebarApi, me: () => { try { return mini.view.instance ?? ""; } catch { return ""; /* not hosted yet */ } }, setToast, toastDone, explain,
   });
   // A deleted chat's board that was still open, and written again, goes when Canvas shows another one (chatGone.ts).
   useEffect(() => {
@@ -3034,7 +3037,7 @@ export function App() {
       }}
       boardName={boards.title && roomBoard === copyBoard ? <BoardName key={copyBoard} title={boards.title} naming={boards.naming} fixed={!boards.canRename} onRename={boards.rename} onDone={() => { boards.named(); canvasRef.current?.focus(); }} /> : null}
       {...(boards.can ? { newBoard: () => void boards.create() } : {})}
-      {...(boards.createForTeam ? { newTeamBoard: boards.createForTeam } : {})} {...(boards.share ? { shareBoard: boards.share } : {})} removed={roomBoard === copyBoard ? boards.removed : null}
+      {...(boards.createForTeam ? { newTeamBoard: boards.createForTeam } : {})} goodToast={goodToast} {...(boards.share ? { shareBoard: boards.share } : {})} removed={roomBoard === copyBoard ? boards.removed : null}
       undoLanded={landed?.ask ? landed.ask.act : undoArrival} dismissLanded={() => { landed?.ask?.no(); setLanded(null); }} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       boardDock={<>{runView.layer}{filmView.node ?? boardTalk}</>}
       cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard}
