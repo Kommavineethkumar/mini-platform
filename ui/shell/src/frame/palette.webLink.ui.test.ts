@@ -99,6 +99,9 @@ describe("a pasted web link", () => {
     expect(root.querySelector('input[type="date"]')).not.toBeNull();
     expect(root.querySelector('input[type="time"]')).not.toBeNull();
     expect(calls).toEqual([]);
+    // One press is one snooze, though both the field and the form hear it.
+    await key("Enter", { ctrlKey: true });
+    expect(calls).toEqual([expect.objectContaining({ action: SNOOZE })]);
   });
 
   it("with a sign-in code in it can only be opened", async () => {
