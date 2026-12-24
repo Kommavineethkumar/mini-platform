@@ -159,6 +159,7 @@ const out = await ctx.invoke("teamboard.report.v1", {});
 | `counts.soon` | number |  |
 | `counts.stuck` | number |  |
 | `counts.open` | number |  |
+| `count` | number | how many tasks there is something to say about: 0 when nothing is done, late, due soon or stuck. |
 | `text` | string | the update in words, up to 20 tasks a section. |
 
 ## List the tasks an item is linked to

@@ -198,6 +198,12 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.countdowns": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.creative": {
     "version": "0.35.1",
     "permissions": {
@@ -507,6 +513,12 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.qrcodes": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.reader": {
     "version": "1.22.1",
     "permissions": {
@@ -732,6 +744,12 @@
       "vault": {}
     }
   },
+  "dev.mini.texttools": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.theme-dusk": {
     "version": "0.2.0",
     "permissions": {}
@@ -767,6 +785,12 @@
     "permissions": {
       "storage.kv": {},
       "vault": {}
+    }
+  },
+  "dev.mini.vehicles": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
     }
   },
   "dev.mini.voice": {
