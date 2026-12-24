@@ -117,6 +117,7 @@ also says who else has the app open, and `3 new changes` lists what teammates ad
 you were last there. What a teammate put your name on stands first. Press one to open the record; **Put it back** beside a removed one brings it back for everyone.
 `Comment` in the line, or beside a change, is for talking about one record: the comments stay with it, and `@Kim` puts one first for Kim. Design and limits:
 [Builder: records a workspace shares](../design/builder-team-data.md).
+While the app is closed, Mini's **What changed** says that a teammate added or changed something in it, or commented there; a press opens the app at the list of what is new.
 
 ## Several apps at once
 

@@ -3,6 +3,7 @@
 
 import { BACKGROUND_LIMITS } from "../../core/backgroundLimits";
 import type { PartRef } from "../../core/pagePart";
+import type { ShopPage } from "../../shop/core/read";
 
 /** What a watch waits for, as Mini understood the person's words (core/rule.ts). */
 export type Rule =
@@ -152,6 +153,8 @@ export interface Reading {
   extra: string[];
   /** What the page says about itself for search engines (JSON-LD), as written. For readers of prices, dates and stock. */
   data: string[];
+  /** What a reader of shop pages needs beside the lines (shop/core/read.ts). Of an opened page also the lines, as an open tab gives them. */
+  shop?: Omit<Partial<ShopPage>, "url" | "title">;
   /** There is a box for a password on it. */
   password: boolean;
   /** `lines` are those of the part a person picked; the page itself was looked at before. */

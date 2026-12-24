@@ -39,7 +39,7 @@ export const TOUCH_AREAS: readonly TouchAreaDef[] = [
     { id: "vault", name: "Vault", icon: "key" },
     { id: "browser.data", name: "Browser data", icon: "bookmark" },
     { id: "activity.read", name: "Activity log", icon: "history" },
-    { id: "actions.invoke", name: "Other apps' actions", icon: "puzzle" },
+    { id: "actions.invoke", name: "Other apps", icon: "puzzle" },
     { id: "skills.write", name: "Saved skills", icon: "puzzle" },
     { id: "shell.views", name: "Open other apps", icon: "layers" },
     { id: "shell.launcher", name: "Launcher", icon: "search" },

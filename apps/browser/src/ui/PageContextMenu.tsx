@@ -13,6 +13,7 @@ import { gravityOn } from "../gravity";
 import { pagePlaceItems } from "../core/pagePlace";
 import { peekLink } from "../peekLink";
 import { saveLinkForLater } from "../readLater";
+import { canAddCard, collectPicture, collectWords } from "../collectCard";
 import { OPEN_LINKED_PDF_LABEL, OPEN_PDF_LABEL, openPdfInReader, pdfInLink, pdfInTab } from "../openPdf";
 import { pagePlace } from "../pagePlaceRun";
 import { automationOf, engineById, engines } from "../engines/registry";
@@ -93,6 +94,10 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
   // Read later never holds a page of a private tab, so its links are not offered there either.
   const laterLinkRow = tab && !privateTab ? <MenuItem icon="book" onClick={() => run(() => saveLinkForLater(hit.linkUrl ?? "", tab))}>Read link later</MenuItem> : null;
   const copyLinkRow = <MenuItem icon="link" onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>;
+  // The picture, or the words, onto a collection: at rest where the menu has room for it. A picture goes before words selected elsewhere.
+  const collectable = canAddCard(tab) && (!!imageSrc || !!hit.selectionText);
+  const collectAtRest = !hasLink && !(imageSrc && hit.selectionText);
+  const collectRow = collectable ? <MenuItem icon="layers" onClick={() => run(() => (imageSrc ? collectPicture(tabId, imageSrc, atPoint) : collectWords(tabId, hit.selectionText ?? "")))}>{imageSrc ? "Add image to collection…" : "Add selection to collection…"}</MenuItem> : null;
   // A PDF, behind the link or as the page itself: the one app that reads it is a press away (openPdf.ts, never from a private tab).
   const linkedPdf = pdfInLink(tab, hit.linkUrl);
   // "Send to…" for a picture. With words selected too, it waits under "More…" with the link rows.
@@ -116,6 +121,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       {!hit.selectionText && sendImageRow}
     </>}
     {!!hit.selectionText && <MenuItem icon="copy" onClick={() => copy(hit.selectionText!)}>Copy</MenuItem>}
+    {collectAtRest && collectRow}
     {placeItems.length > 0 && <>
       <MenuSep />
       {placeItems.map((p) => <MenuItem key={p.action} icon="pin" onClick={() => run(async () => {
@@ -132,6 +138,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
     <span ref={revealed} hidden />
     {onWatchPart && <MenuItem icon="eye" onClick={() => run(() => onWatchPart(atPoint))}>Watch this part of the page…</MenuItem>}
     {!!hit.selectionText && sendImageRow}
+    {!collectAtRest && collectRow}
     {linkedImage && <>
       {!linkOpenAtRest && openLinkRow}
       {previewRow}

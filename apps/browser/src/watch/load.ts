@@ -11,6 +11,7 @@ import { readingProblem, statusProblem, worthOpening } from "./core/health";
 import { READ_SCRIPT, readAnswer, readHtml } from "./core/page";
 import { onlyPart, saysAsPicked } from "./core/part";
 import type { ProblemCode, Reading, Via } from "./core/types";
+import { shopPage, shopScript } from "../shop/core/shopScript";
 
 export interface LoadCtx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any> }
 export type Loaded = { ok: true; reading: Reading; bytes: number; /** The page as text, for finding a part of it. */ html?: string } | { ok: false; problem: ProblemCode; retryAfter?: number; bytes: number };
@@ -52,7 +53,7 @@ async function fetched(ctx: LoadCtx, url: string): Promise<Loaded> {
 }
 
 /** Null when no page can be opened here: Mini runs without a window, or too many pages are open. */
-async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, part?: PartRef): Promise<Loaded | null> {
+async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; loadBytes: number }, want: { shop?: boolean; part?: PartRef }): Promise<Loaded | null> {
   const wv = (op: string, args: Record<string, unknown>) => ctx.cap("host.webview", op, { ...args, viewInstance: HIDDEN_VIEW });
   const startedAt = Date.now();
   // One left over from a check that Mini's own end cut short.
@@ -62,7 +63,8 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
     id = String((await wv("create", { url, bounds: { x: 0, y: 0, w: 1280, h: 1600 }, visible: false, private: true, holdDownloads: true }))?.id ?? "");
   } catch { return null; }
   if (!id) return null;
-  let last: ReturnType<typeof readAnswer> = null, bytes = 0, only: Reading | null = null;
+  let last: ReturnType<typeof readAnswer> = null, bytes = 0, sold: ReturnType<typeof shopPage> = null, only: Reading | null = null;
+  const { part } = want;
   const ask = async (script: string): Promise<unknown> => Promise.race([wv("eval", { id, script }).then((x) => x?.result, () => null), wait(5000).then(() => null)]);
   try {
     await wv("setMuted", { id, muted: true }).catch(() => {}); // not every engine can, and a hidden page rarely plays
@@ -88,37 +90,43 @@ async function opened(ctx: LoadCtx, url: string, allowed: { loadMs: number; load
       if (only || overLimit({ startedAt, bytes }, Date.now(), allowed) || (await ask(DOWN_SCRIPT)) !== true) break;
       await wait(POLL_MS);
     }
+    // A price is read as in an open tab, where the page itself says what is struck through and which sizes can be chosen.
+    if (want.shop && last) sold = shopPage(await ask(shopScript()), last.url);
   } finally {
     await wv("close", { id }).catch(() => {});
   }
   if (!last) return { ok: false, problem: "offline", bytes };
   const { ready: _r, size: _s, bytes: _b, ...reading } = last;
   if (part && !readingProblem(reading, url)) return only ? { ok: true, reading: { ...only, via: "page" }, bytes } : { ok: false, problem: "part_gone", bytes };
-  return { ok: true, reading, bytes };
+  const { places: _p, url: _u, title: _t, ...seen } = sold ?? { places: null, url: "", title: "" };
+  return { ok: true, reading: { ...reading, ...(sold ? { shop: seen } : {}) }, bytes };
 }
 
 /**
  * The page at `url`, or why it cannot be read. `via` is what worked last time. A page that has to be opened is still asked for plainly
- * first: only that answer says that the page is gone or the site is down.
+ * first: only that answer says that the page is gone or the site is down. `enough` looks at what the plain request brought: a shop whose
+ * price its script draws is opened too. With it, an opened page is read as a shop's.
  *
  * With `part`, the reading is that part alone. Of a page's text it is taken only when it can be trusted: a page whose script fills in
  * the value holds a dash there, so at the first look (no `via` yet) the part has to say what the person saw, or the page is opened too.
  */
-export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; part?: PartRef } = {}): Promise<Loaded> {
+export async function loadPage(ctx: LoadCtx, url: string, o: { via?: Via; allowed?: { loadMs: number; loadBytes: number }; enough?: (r: Reading) => boolean; part?: PartRef } = {}): Promise<Loaded> {
   const plain = await fetched(ctx, url);
   const problem = plain.ok ? readingProblem(plain.reading, url) : plain.problem;
+  const thin = plain.ok && !problem && !o.part && !!o.enough && !o.enough(plain.reading);
   const held = o.part && plain.ok && !problem ? onlyPart(plain.reading, treeOfHtml(plain.html ?? ""), o.part) : null;
   if (o.part) {
     if (held?.lines.length && o.via !== "page" && (o.via || saysAsPicked(held, o.part))) return { ok: true, reading: held, bytes: plain.bytes };
-  } else if (plain.ok && !problem && o.via !== "page") return plain;
+  } else if (plain.ok && !problem && !thin && o.via !== "page") return plain;
   if (problem && !worthOpening(problem)) return { ok: false, problem, bytes: plain.bytes, ...(!plain.ok && plain.retryAfter ? { retryAfter: plain.retryAfter } : {}) };
-  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, o.part);
+  const page = await opened(ctx, url, o.allowed ?? BACKGROUND_LIMITS, o.part ? { part: o.part } : { shop: !!o.enough });
   const bytes = plain.bytes + (page?.bytes ?? 0);
   if (page?.ok) {
     const still = page.reading.part ? null : readingProblem(page.reading, url);
+    if (still && thin && plain.ok) return { ...plain, bytes };
     return still ? { ok: false, problem: still, bytes } : { ...page, bytes };
   }
-  if (page && !page.ok && plain.ok && !problem) return { ok: false, problem: page.problem, bytes };
+  if (page && !page.ok && plain.ok && !problem && !thin) return { ok: false, problem: page.problem, bytes };
   // No window to open it in: what the plain request brought is what there is.
   if (o.part && plain.ok && !problem) return held?.lines.length ? { ok: true, reading: held, bytes } : { ok: false, problem: "part_gone", bytes };
   return plain.ok && !problem ? { ...plain, bytes } : { ok: false, problem: problem ?? "offline", bytes };

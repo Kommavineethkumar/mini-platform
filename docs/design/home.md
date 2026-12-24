@@ -9,12 +9,14 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 | --- | --- | --- | --- |
 | Greeting | "Good morning", with the account's name, and the date | This device's clock and the signed-in account | Never. Without an account there is no name |
 | The question | Asks the Agent, as many lines as it takes (Shift+Enter for a new one), sent as the command bar sends it, in this pane | The Agent app | No Agent is installed |
+| Today across your workspaces | Only with its lab on. What is left of today in each workspace, a lane each on one line of hours, the one in front first; events of two workspaces that are on at the same time, marked and said in words; how many Board tasks are due today or late. Six workspaces, then "And 2 more workspaces" | Schedule's and Board's own lists, read in each workspace as the person | The lab is off, there is one workspace, someone else may be looking, or no other workspace has an event left today or a task due |
 | Right now | Requests waiting for an answer, rows that wait on the person, what is on now or starts within 15 minutes (a live session), runs that stopped early, chats and sessions that finished and were not looked at since, then what is at work, with the step it is on. Four, then "Show more" | `pendingRequests` and the sidebar's rows | Nothing is going on |
 | With your team | What teammates did in this workspace or project since the person last looked: who has a shared item open now, discussions with new messages, unread inbox rows of this place, a changed team layout. Four, then "Show more". Last, one line for the items teammates changed that no row above names: "Priya and Sam changed 5 things since you were here", which opens "What changed" | Who is here, the discussions' index, the inbox, the team layout and the list of what changed, which Mini keeps already | A personal workspace, or no news |
 | Team shelf | The first three things on the shelf of this workspace or project, one line each: its name, then the line a teammate wrote, or its app and who kept it. "See the shelf" when it has more | The team shelf (`shelfRows`), which Mini keeps already | A personal workspace, an empty shelf, or nothing on it that opens here and is not on the page already |
 | Today | The day's list, only with The desk at this hour on | See `docs/design/mini-vision/SHELL-IDEAS-BUILT.md` | The lab is off, or the day is clear |
 | Pick up where you left off | Up to six tabs, chats, notes and sessions, most recent first, with what one came to when its app says so ("Creative · 3 decided, 5 actions · 2 hr ago"), then views closed lately | The sidebar's rows and `recents` | There is nothing to go back to |
-| Apps | The first eight apps and Library, opened in this pane | The installed apps | Never |
+| Apps | The first eight apps and Library, opened in this pane. In a project, the project's own apps first | The installed apps | Never |
+| In a project | The page is the project's while the window is in one (Projects, a Labs switch): see "Inside a project" below | The project and the sidebar's rows | The lab is off, the window is in no project or in "Not in a project", or someone else may be looking |
 
 The cards other labs put on the start page (Seasons, Mise en place, The next thing) sit under the question. A suggestion (Mise en
 place, The next thing) lies along the page, words on the left and answers on the right, so the apps stay in sight below it. In a
@@ -25,10 +27,48 @@ until they are done or put away. The others are told that somebody joined, with 
 the other suggestions. After them comes "You invited …", for a person who has not joined yet. While a teammate is away, whoever covers
 for them has a card for it above all of these, and no suggestion waits for that one, as it is up for days.
 
+## Inside a project
+
+The sidebar turns into the project the person is in (`projects.md`), and so does this page. In order:
+
+1. **The project** in place of the greeting: its tile, its name, and one muted line, which is what it is for (two lines at most, all of it
+   in the tooltip) or else what is in it, in the words of its row in the sidebar. "Show everything" leaves the project.
+2. **The question,** as it always is. Nothing about the project goes with it: what the Agent is given is the person's to say.
+3. **What to start:** "New chat" (the project is the chip the person sees), "New note" and "New tab", each only when its app is here. With a
+   folder in the project's environment, "New terminal" takes the place of "New note". What is made goes in the project, also in a team's
+   project that had nothing in it.
+4. **Right now,** only the rows the project holds, a run through its chat. A request always shows, because it waits on the person wherever
+   they are. "2 more outside this project" says what was left out, and a press leaves the project. It is there also when nothing of the
+   project's own is going on.
+5. **In this project:** a card per app, the app with the most things first and larger. The band at the top of a card is in the app's colour
+   and as long as that app's part of the project, as in the sidebar; the count says it in words. Things are in the sidebar's order, five
+   in the large card and three in the others, and "Show 4 more" opens the rest in place. A row says "Open", or when it was last used if its
+   app says so, and a press does what the project's row in the sidebar does.
+6. **With your team and the team shelf** only in a team's project while the window is in the team's own space for it, since they describe
+   that place, and the cards that welcome someone there or hand work over. "Pick up where you left off", the suggestions of other labs and the day's list are not on this page.
+
+An empty project has one calm line in place of the cards. A thing whose row is private or hidden is neither shown nor counted, and while
+Mini is locked, presenting, or someone is beside the person, the page is the usual one. The page follows when the person goes to another
+project; the question being typed and the focus stay, and coming in never takes the focus from the sidebar. The cards come in once,
+quickly, and not at all with reduced motion. What is in Right now can also be on a card, because the cards are all of the project.
+
 ## Rules
 
 * **Nothing is made up and nothing is fetched for it.** Every row is something Mini already lists; a section with nothing in it
-  is not drawn, so first use is the greeting, the question and the apps.
+  is not drawn, so first use is the greeting, the question and the apps. There is one exception, the next rule.
+* **Today across your workspaces reads, and only with its lab on** (`labs.acrossDay`). It asks Schedule for today's events and Board
+  for the person's tasks, through their own read-only actions, as the person, in each workspace they have. It asks when the page
+  comes up, when the window comes back to the front and on a workspace switch, and otherwise at most every five minutes while the
+  page is in sight. What it read is kept in memory until Mini closes and is never written down. Each read is a line in the activity log, under the
+  person's name, where Activity folds look-ups away.
+* **A workspace that did not answer is never shown as free.** Each app has 2.5 seconds. After that the lane keeps what it last said
+  today and says "Couldn't be read just now".
+* **A clash is between two workspaces, for five minutes or more,** and is shown with a sign, an edge and words. A private event Schedule gives
+  as busy is "Busy". An event that Schedule says is not the person's is left out, and so is a task whose column Board does not name.
+* **An event opens in its own workspace:** in this pane for the one in front, else in a pane beside, or by going there when there
+  is no room for one. A lane's name goes to that workspace, and its tasks open Board there.
+* **In a narrow pane the lanes are one list,** six rows and then "Show 3 more". Larger text gets the list sooner, so this section
+  measures its own width instead of using a container query.
 * **One thing, one row.** A request stands for its run, a run for its chat, and what is in Right now is not in Pick up. One app
   takes at most three places in Pick up while another has something to show. What is in Right now is not in With your team, and
   what is in With your team is not in Pick up. There an item is one row too: its discussion says who is
@@ -90,6 +130,9 @@ one press away). The ideas are theirs to share; the layout, drawing and words ar
 `ui/shell/src/state/home.ts` (what is on it, pure), `frame/Home.tsx`, `frame/HomeSection.tsx`, `frame/home.css`; With your
 team is `state/homeTeam.ts` (rows and marks, pure), `state/homeTeamStore.ts` and `frame/HomeTeam.tsx`; its last line is
 `activityNews` in `state/teamActivity.ts`; the shelf's rows are
-`shelfShown` in `state/homeTeam.ts` and `frame/HomeShelf.tsx`; the pane itself is
+`shelfShown` in `state/homeTeam.ts` and `frame/HomeShelf.tsx`; inside a project it is `state/homeProject.ts` (pure),
+`frame/HomeProject.tsx` and `frame/homeProject.css`; Today across your workspaces is `state/acrossDay.ts` (pure),
+`state/acrossDayStore.ts` (reading, opening) and `frame/HomeAcross.tsx`; the pane itself is
 `EmptySlot` in `frame/Panes.tsx`. Tests: `state/home.test.ts`, `frame/home.ui.test.ts`,
-`frame/firstRunPane.ui.test.ts`, `state/homeTeam.test.ts`, `frame/homeTeam.ui.test.ts`, `frame/homeShelf.ui.test.ts`.
+`frame/firstRunPane.ui.test.ts`, `state/homeTeam.test.ts`, `frame/homeTeam.ui.test.ts`, `frame/homeShelf.ui.test.ts`,
+`state/homeProject.test.ts`, `frame/homeProject.ui.test.ts`, `state/acrossDay.test.ts`, `frame/homeAcross.ui.test.ts`.

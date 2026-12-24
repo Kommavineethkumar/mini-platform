@@ -4,7 +4,8 @@ import type { LauncherAction, LauncherAnswer, LauncherItem } from "@mini/types";
 import { cadenceWords, orderQuietFirst, readingTime } from "./core/cadence";
 import { watchedFirst } from "./core/chosen";
 import { openPost, openSaved, openSite } from "./core/open";
-import type { Post, SavedPage, Site } from "./core/types";
+import { ACT, ICON, KIND, lengthText } from "./core/plays";
+import type { Plays, Post, SavedPage, Site } from "./core/types";
 
 /** Rows on a screen. With the text limits below, a screen of them stays under Mini's limit whatever they are written in. */
 export const LAUNCHER_ROWS = 100;
@@ -23,17 +24,25 @@ const siteActions = (url: string): LauncherAction[] => (!url || url.length > URL
 ]);
 const day = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
+/** What it is and how long, for something to watch or to hear. */
+const playsTags = (p: Plays) => [{ text: KIND[p.kind] }, ...(p.seconds !== undefined ? [{ text: lengthText(p.seconds) }] : [])];
+/** Watch or listen at once. On a video its page is the same address, so that is not offered twice. */
+const playsActions = (p: Plays, url: string): LauncherAction[] => {
+  const rest = siteActions(url).filter((a) => !(a.do === "link" && p.url === url));
+  return p.url.length > URL_MAX ? rest : [{ do: "link", title: ACT[p.kind], icon: ICON[p.kind], url: p.url }, ...rest];
+};
+
 /** `line` and `find`: where the words stand that it was found by, and those words. */
 function pageItem(p: SavedPage, line?: string, find?: string): LauncherItem {
   const time = readingTime(p.words), excerpt = oneLine(line || p.excerpt, 280);
   const state = p.finishedAt !== undefined ? "Finished" : p.progress ? `${Math.max(1, Math.round(p.progress * 100))}% read` : time;
   return {
     id: p.id, title: oneLine(p.title, 200) || "Untitled", ...(oneLine(p.site, 100) ? { subtitle: oneLine(p.site, 100) } : {}), icon: "bookmark",
-    tags: state ? [{ text: state }] : [],
-    detail: { text: excerpt, facts: [{ label: "Saved", value: day(p.savedAt) }, ...(time ? [{ label: "Time to read", value: time }] : [])] },
+    tags: p.plays ? playsTags(p.plays) : state ? [{ text: state }] : [],
+    detail: { text: excerpt, facts: [{ label: "Saved", value: day(p.savedAt) }, ...(p.plays ? (p.plays.seconds !== undefined ? [{ label: "Length", value: lengthText(p.plays.seconds) }] : []) : time ? [{ label: "Time to read", value: time }] : [])] },
     actions: [
-      { do: "open", title: "Read page", icon: "reader", view: "main", params: openSaved(p.id, find) },
-      ...siteActions(p.url),
+      { do: "open", title: p.plays ? "Open in Articles" : "Read page", icon: "reader", view: "main", params: openSaved(p.id, find) },
+      ...(p.plays ? playsActions(p.plays, p.url) : siteActions(p.url)),
       { do: "run", title: "Remove page", icon: "trash", tone: "danger", action: "articles.saved.remove.v1", input: { id: p.id }, after: "refresh" },
     ],
   };
@@ -69,12 +78,12 @@ export function findScreen(sites: readonly Site[], pages: readonly SavedPage[], 
 function postItem(p: Post): LauncherItem {
   const time = readingTime(p.words), summary = oneLine(p.summary, 200);
   return {
-    id: `${p.siteId}.${p.id}`, title: oneLine(p.title, 200) || "Untitled", ...(summary ? { subtitle: summary } : {}), icon: "reader",
-    tags: time && !p.partial ? [{ text: time }] : [],
+    id: `${p.siteId}.${p.id}`, title: oneLine(p.title, 200) || "Untitled", ...(summary ? { subtitle: summary } : {}), icon: p.plays ? ICON[p.plays.kind] : "reader",
+    tags: p.plays ? playsTags(p.plays) : time && !p.partial ? [{ text: time }] : [],
     actions: [
-      { do: "open", title: "Read post", icon: "reader", view: "main", params: openPost(p.siteId, p.id) },
-      ...siteActions(p.url),
-      { do: "run", title: "Mark as read", icon: "check", key: "Mod+Shift+R", action: "articles.posts.mark.v1", input: { items: [{ siteId: p.siteId, id: p.id }], read: true }, after: "refresh" },
+      { do: "open", title: p.plays ? "Open in Articles" : "Read post", icon: "reader", view: "main", params: openPost(p.siteId, p.id) },
+      ...(p.plays ? playsActions(p.plays, p.url) : siteActions(p.url)),
+      { do: "run", title: p.plays ? "Mark as seen" : "Mark as read", icon: "check", key: "Mod+Shift+R", action: "articles.posts.mark.v1", input: { items: [{ siteId: p.siteId, id: p.id }], read: true }, after: "refresh" },
     ],
   };
 }
