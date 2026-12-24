@@ -26,10 +26,12 @@ pub use widgets::{normalize_widget_style, RunStats, WidgetClaim, WidgetDetail, W
 pub mod redaction; // AK9: presentation levels, the one redaction function for widget output
 pub mod topbar; // AK17: the `topbar` block, fixed top-bar actions
 pub mod topbar_activities; // AK18: proactive top-bar activities, triggers, limits, DND, presentation
+pub mod launcher; // commands a package adds to the launcher
 pub mod language_pack; // CR IDE4: the `pack.languagePack` block of language packs
 pub mod background; // AK11: the `background` block, triggers and budgets of services and background work
 pub use background::{BackgroundBlock, BackgroundTrigger};
 pub mod events_allowlist; // AK11/AK18: the one registry of host events third-party code may subscribe to
+pub use launcher::{LauncherArgument, LauncherBlock, LauncherCommand, LauncherOption};
 pub use topbar::{TopbarAction, TopbarBlock};
 pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
@@ -259,6 +261,9 @@ pub struct Manifest {
     /// Fixed top-bar actions shown while the app is focused (AK17, `topbar.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topbar: Option<TopbarBlock>,
+    /// Commands the package adds to the launcher (CONTRACT § 2 "Launcher commands", `launcher.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launcher: Option<LauncherBlock>,
     /// A short note the shell shows once to each person the first time they open this version (Labs: First look). Plain text
     /// only, shown as text and never as markup or links; it grants nothing and runs nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -819,6 +824,7 @@ impl Manifest {
         self.validate_retention()?;
         self.validate_surfaces()?;
         self.validate_topbar()?;
+        self.validate_launcher()?;
         self.validate_intro()?;
         self.validate_background()?;
         self.validate_widget_privacy()?;

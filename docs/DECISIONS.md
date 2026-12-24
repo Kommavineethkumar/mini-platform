@@ -2,6 +2,14 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: The menu bar window (see `docs/superpowers/specs/2026-12-24-menubar-ask-see-start-design.md`)
+
+The owner chose the layout from a clickable design: "Ask, see, start", the control panel with it, "Ask" named "Chat", and the conversation as its own view.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D120 | The menu bar window asks, shows and starts | One box sends a chat message to Mini's agent, a sentence to the Builder or a note to Notes, through the actions those apps already offer, run as the person: the same rules, approvals and default mode as in Mini. A message turns the window into its conversation. A control panel, one press away, holds switches (Pause work, Do Not Disturb, Presenting) and the pinned actions. The window is as tall as its content, 200 to 600 points. | The main shell still owns everything (D27's glance model): the window keeps only unsent words, and a lock forgets what was asked there. The notch island can neither ask nor switch. Linux still has the tray menu only. |
+
 ## 2026-12-23: A pane from another workspace (see the workspace model, pull request 565)
 
 Builder's calls, made while letting two workspaces share one window. Waiting for the owner's review in the pull request.

@@ -23,6 +23,9 @@ import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
 import type { HandTarget } from "./remoteHand";
 export * from "./topbar";
+// Commands and screens in the launcher: ./launcher.
+import type { LauncherBlock } from "./launcher";
+export * from "./launcher";
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
 export * from "./background";
@@ -174,6 +177,8 @@ export interface Manifest {
   surfaces?: SurfaceDef[];
   /** Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). */
   topbar?: TopbarBlock;
+  /** Commands this package adds to the launcher (CONTRACT § 2 "Launcher commands"; `./launcher`). */
+  launcher?: LauncherBlock;
   /** A short note shown once to each person the first time they open this version (Labs: First look; plain text only). */
   intro?: IntroBlock;
   /** Public Ed25519 keys allowed to patch this install, or ["*"] for everyone. */

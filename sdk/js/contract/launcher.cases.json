@@ -1,0 +1,42 @@
+{
+  "doc": "Shared by crates/mini-contract/src/launcher.rs and sdk/js/test/launcher.test.ts. Each case sets `launcher` on `base` and gives the exact first install error, or none.",
+  "base": {
+    "schema": "mini.app/v1", "id": "dev.t.launch", "name": "Launch", "version": "1.0.0", "publisher": { "id": "t", "name": "T" },
+    "entry": { "ui": "ui/index.html", "worker": "worker.js" },
+    "views": [{ "id": "main", "title": "Launch", "slots": ["pane"] }],
+    "actions": [
+      { "id": "launch.find.v1", "title": "Find", "sideEffect": "none", "handler": "worker" },
+      { "id": "launch.add.v1", "title": "Add", "sideEffect": "local", "handler": "worker", "input": { "type": "object", "properties": { "text": { "type": "string" }, "kind": { "type": "string" } }, "required": ["text"] } }
+    ]
+  },
+  "cases": [
+    { "name": "one of each mode", "error": null, "launcher": { "commands": [
+      { "id": "find", "title": "Find a thing", "subtitle": "By name", "icon": "search", "keywords": ["look up"], "mode": "screen", "action": "launch.find.v1" },
+      { "id": "add", "title": "Add a thing", "mode": "run", "action": "launch.add.v1", "arguments": [
+        { "name": "text", "title": "Thing", "required": true },
+        { "name": "kind", "title": "Kind", "options": [{ "value": "a", "title": "First" }, { "value": "b", "title": "Second" }] }
+      ], "input": { "from": "launcher" }, "default": false },
+      { "id": "open", "title": "Open it", "mode": "open", "view": "main", "arguments": [{ "name": "q", "title": "Search" }] }
+    ] } },
+    { "name": "no commands", "launcher": {}, "error": null },
+    { "name": "bad id", "launcher": { "commands": [{ "id": "Find it", "title": "F", "mode": "open", "view": "main" }] }, "error": "launcher.commands[0].id must be 1 to 40 characters of a-z, 0-9, . - _" },
+    { "name": "id twice", "launcher": { "commands": [{ "id": "a", "title": "F", "mode": "open", "view": "main" }, { "id": "a", "title": "G", "mode": "open", "view": "main" }] }, "error": "launcher.commands[1].id: `a` is declared twice" },
+    { "name": "empty title", "launcher": { "commands": [{ "id": "a", "title": "  ", "mode": "open", "view": "main" }] }, "error": "launcher.commands[0].title must be one line of 1 to 60 characters" },
+    { "name": "two-line title", "launcher": { "commands": [{ "id": "a", "title": "A\nB", "mode": "open", "view": "main" }] }, "error": "launcher.commands[0].title must be one line of 1 to 60 characters" },
+    { "name": "two-line subtitle", "launcher": { "commands": [{ "id": "a", "title": "A", "subtitle": "x\ny", "mode": "open", "view": "main" }] }, "error": "launcher.commands[0].subtitle must be one line of 1 to 120 characters" },
+    { "name": "bad icon", "launcher": { "commands": [{ "id": "a", "title": "A", "icon": "Search!", "mode": "open", "view": "main" }] }, "error": "launcher.commands[0].icon must be a kit icon name such as plus or search (a-z, 0-9, -)" },
+    { "name": "empty keyword", "launcher": { "commands": [{ "id": "a", "title": "A", "keywords": [""], "mode": "open", "view": "main" }] }, "error": "launcher.commands[0].keywords must be at most 12 words of at most 40 characters" },
+    { "name": "unknown mode", "launcher": { "commands": [{ "id": "a", "title": "A", "mode": "view", "view": "main" }] }, "error": "launcher.commands[0].mode must be one of run, screen, open" },
+    { "name": "another app's action", "launcher": { "commands": [{ "id": "a", "title": "A", "mode": "run", "action": "notes.create.v1" }] }, "error": "launcher.commands[0].action names `notes.create.v1`, which is not one of this package's actions" },
+    { "name": "a screen that changes something", "launcher": { "commands": [{ "id": "a", "title": "A", "mode": "screen", "action": "launch.add.v1" }] }, "error": "launcher.commands[0].action `launch.add.v1` answers a screen, so its sideEffect must be none" },
+    { "name": "unknown view", "launcher": { "commands": [{ "id": "a", "title": "A", "mode": "open", "view": "side" }] }, "error": "launcher.commands[0].view names the unknown view `side`" },
+    { "name": "run with a view", "launcher": { "commands": [{ "id": "a", "title": "A", "mode": "run", "action": "launch.add.v1", "view": "main" }] }, "error": "launcher.commands[0]: mode run needs an action and no view" },
+    { "name": "open with an action", "launcher": { "commands": [{ "id": "a", "title": "A", "mode": "open", "action": "launch.add.v1" }] }, "error": "launcher.commands[0]: mode open needs a view and no action" },
+    { "name": "four arguments", "launcher": { "commands": [{ "id": "a", "title": "A", "mode": "open", "view": "main", "arguments": [{ "name": "a", "title": "A" }, { "name": "b", "title": "B" }, { "name": "c", "title": "C" }, { "name": "d", "title": "D" }] }] }, "error": "launcher.commands[0].arguments: a command may ask for at most 3" },
+    { "name": "bad argument name", "launcher": { "commands": [{ "id": "a", "title": "A", "mode": "open", "view": "main", "arguments": [{ "name": "my text", "title": "A" }] }] }, "error": "launcher.commands[0].arguments[0].name must be 1 to 40 letters, digits or _, starting with a letter" },
+    { "name": "argument twice", "launcher": { "commands": [{ "id": "a", "title": "A", "mode": "open", "view": "main", "arguments": [{ "name": "a", "title": "A" }, { "name": "a", "title": "B" }] }] }, "error": "launcher.commands[0].arguments[1].name: `a` is declared twice" },
+    { "name": "argument with no title", "launcher": { "commands": [{ "id": "a", "title": "A", "mode": "open", "view": "main", "arguments": [{ "name": "a", "title": "" }] }] }, "error": "launcher.commands[0].arguments[0].title must be one line of 1 to 40 characters" },
+    { "name": "option value twice", "launcher": { "commands": [{ "id": "a", "title": "A", "mode": "open", "view": "main", "arguments": [{ "name": "a", "title": "A", "options": [{ "value": "x", "title": "X" }, { "value": "x", "title": "Y" }] }] }] }, "error": "launcher.commands[0].arguments[0].options must be at most 50 choices, each with its own value and a title" },
+    { "name": "input not an object", "launcher": { "commands": [{ "id": "a", "title": "A", "mode": "open", "view": "main", "input": [1] }] }, "error": "launcher.commands[0].input must be an object of at most 4096 bytes" }
+  ]
+}
