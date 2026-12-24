@@ -2895,7 +2895,7 @@ export function App() {
           <span class="grow" />
           {git.look.paused !== null && !git.look.on && !git.shown && <button type="button" class="sb ed-changes-count" onClick={git.look.resume}>Back to review</button>}
           <RunStatus run={run} />
-          {tab && isText && shown !== "log" && (dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
+          {tab && isText && shown !== "log" && (tab.live ? <span class="sb">Not in your files</span> : dirtyTab ? <span class="sb unsaved">Unsaved<Kbd>{formatShortcut("Mod+S")}</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
         {git.look.on && <LazyReviewPane git={git} unsaved={dirtyPaths} onCommit={goCommit} onEdit={(f, line) => { git.look.pause(); void openChanged(f, line); }} />}
       </main>
