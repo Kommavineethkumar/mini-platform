@@ -267,7 +267,7 @@ export function undoOf(v: unknown): UndoHint | null {
 const MAX_DOC_PATH = 1024;
 
 /** A document a capture came from: its path as the sender names it (the Reader: workspace-relative) and the page. */
-export interface CaptureDoc { path: string; page?: number }
+export interface CaptureDoc { path: string; page?: number; /** The address on the web it came from, when the sender knows it. */ web?: string }
 
 /**
  * The document named by `path` and `page` in an intent's data or a direct capture, or undefined. Untrusted: `path` is one
@@ -280,7 +280,8 @@ export function docOf(raw: unknown): CaptureDoc | undefined {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
   if (!path || path.length > MAX_DOC_PATH || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(path)) return undefined;
   const page = typeof r?.page === "number" && Number.isSafeInteger(r.page) && r.page >= 1 ? r.page : undefined;
-  return page ? { path, page } : { path };
+  const address = webUrl(r?.web), web = address && address.length <= 2048 && !/\s/.test(address) ? address : undefined;
+  return { path, ...(page ? { page } : {}), ...(web ? { web } : {}) };
 }
 
 /** Where a document is, in words: "papers/a.pdf, page 3". */
@@ -288,12 +289,14 @@ export const docWhere = (d: CaptureDoc): string => (d.page ? `${d.path}, page ${
 
 /**
  * The citation under a note captured from a document: "> — Source: Title · papers/a.pdf, page 3 · via Reader", the form a
- * note jotted in "Kept about this" uses (about/match.ts `jotInput`), so the panel finds the note for that document.
+ * note jotted in "Kept about this" uses (about/match.ts `jotInput`), so the panel finds the note for that document. A PDF
+ * that came from the web has its address between the two, "Title · https://… · papers/a.pdf, page 3": still one source, the
+ * file, and the note is also found from that page (sources/parse.ts, about/match.ts `sourceAddresses`).
  */
 export function docCitation(c: Capture): string {
   if (!c.doc) return "";
   const where = docWhere(c.doc);
   const label = c.title.replace(/\[/g, "(").replace(/\]/g, ")");
   const app = appLabel(c);
-  return `> — Source: ${[label && label !== c.doc.path ? label : "", where, app ? `via ${app}` : ""].filter(Boolean).join(" · ")}`;
+  return `> — Source: ${[label && label !== c.doc.path ? label : "", c.doc.web ?? "", where, app ? `via ${app}` : ""].filter(Boolean).join(" · ")}`;
 }

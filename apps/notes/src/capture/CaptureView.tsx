@@ -36,7 +36,7 @@ export function modeWords(c: Capture, m: CaptureMode): { label: string; sub: str
 export function sourceWords(c: Capture): string {
   // Only the Browser has private tabs to speak of.
   if (c.url) return `The page address and title are kept as the source.${fromBrowser(c) ? " Private tabs cannot be saved." : ""}`;
-  if (c.doc) return "The file's path and page are kept as the source.";
+  if (c.doc) return `The file's path${c.doc.web ? ", page and web address" : " and page"} are kept as the source.`;
   if (c.cites) return "A link back to where this came from is kept with a new note.";
   if (c.title || appLabel(c)) return "Where it came from is kept as the source.";
   return "";

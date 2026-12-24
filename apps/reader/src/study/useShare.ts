@@ -9,6 +9,8 @@ export interface ShareDeps {
   tell(text: string): void;
   /** A line that stays until it is put away. */
   problem(text: string): void;
+  /** The address on the web a PDF came from, when known (home/useHome.ts). */
+  webOf?(path: string): string | undefined;
 }
 export interface ShareApi {
   toNotes(docs: readonly ShareDoc[]): void;
@@ -32,15 +34,16 @@ export function useShare(deps: ShareDeps): ShareApi {
       try { await navigator.clipboard.writeText(text); now.current.tell(done); } catch { now.current.problem(NO_CLIPBOARD); }
     };
     const stayed = (left: number) => { if (left) now.current.tell(`This set is too long to send at once. ${excerptWords(left)} at the end ${left === 1 ? "was" : "were"} left out.`); };
+    const withWeb = (docs: readonly ShareDoc[]): ShareDoc[] => docs.map((d) => { const web = now.current.webOf?.(d.path); return web ? { ...d, web } : d; });
     return {
       toNotes(docs) {
-        const note = notesCapture(docs);
+        const note = notesCapture(withWeb(docs));
         if (!note) return;
         try { mini.ui.openView(note.target); } catch { now.current.problem(NO_NOTES); return; }
         stayed(note.left);
       },
       async ask(docs) {
-        const q = agentAsk(docs);
+        const q = agentAsk(withWeb(docs));
         if (!q || asking) return;
         asking = true;
         try {

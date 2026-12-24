@@ -26,7 +26,9 @@ A note keeps a source as readable Markdown and nothing else, so its text is all 
 
 * `> — Source: [Title](https://…) · via Browser`, for a page;
 * `> — Source: Title · papers/a.pdf, page 3 · via Reader`, for a PDF of the workspace. A PDF name with no page, folder or title
-  beside it is the title of a file picked from the computer, which has no path, so it is not a source;
+  beside it is the title of a file picked from the computer, which has no path, so it is not a source. A PDF that came from the web
+  has its address before the file, `> — Source: Title · https://… · papers/a.pdf, page 3 · via Reader`: still one source, the file,
+  and "Kept about this" for that page finds the note too;
 * `> [Title · site](https://…)` as the last line of a quote, after an empty quoted line (a quote taken from the pane beside it);
 * `## Title` with the page's address under it, for the highlights the Browser gathers from several pages. Highlights carry their
   colour mark, which is taken off the words that are looked for.
@@ -45,6 +47,9 @@ A line that names no place (`Source: Voice`, a chat, a page number without a fil
 
 ## Where each app keeps one
 
+* **Reader** (`apps/reader/src/home/`): the page of the web a PDF was downloaded from, as `open.file` names it, by workspace and
+  path (`mini.reader.home.v1:<workspace>`, at most 400 PDFs). With it, a fingerprint of the file and the paths it had before: a
+  source that names the old path of a renamed PDF opens it where it is now, and says so. Notes and Canvas keep the path they have.
 * **Canvas** (`apps/canvas/src/shapeSource.ts`): the optional field `source` on a shape. On a board other people can open only a page
   is written there; every other kind is taken off each edit before it is written and kept on this device, by board and shape
   (`mini.canvas.sources.v1`, the newest 500). Reading follows the same rule, so a path another build wrote on a shared board is never

@@ -104,6 +104,22 @@ light goes with the next press on the page, or Escape. A pane that has the PDF o
 A selection may run from one page to the next: *Save selection to Notes*, *Ask the Agent* and *Copy citation* use the words of
 both pages (`selectionPages.ts`). The citation reads "pages 3 to 4"; the source kept with the words names the first.
 
+## Where a PDF is from, and where it is now
+
+`src/home/` keeps, by workspace and path, the page of the web a PDF was downloaded from (the Browser's `source` on `open.file`), a
+fingerprint of the file (its size and a hash of its first and last 64 KiB) and the paths it had before.
+
+* The address shows in Properties, where it can be opened, copied or removed; *Open the web page* is in More only when there is
+  one. *Copy citation*, *Save to Notes* and *Ask the Agent* take it along.
+* What the Reader keeps is keyed by path. When a file opens with a known fingerprint, nothing kept at its path and nothing at the
+  old one, `carry.ts` brings the excerpts, reviews, pin and page over, with Undo. Two copies are never put together, and nothing
+  kept at the new path is replaced.
+* Links to the old path (Notes, Canvas, the Agent) open the file where it is now (`session.renamedTo`), and a line says so. A file
+  that is at the old path again is the one that opens.
+* *Find it*, in All PDFs and where a PDF could not be opened, lists the folder's PDFs with the same file first (`folderPdfs.ts`).
+  A PDF last opened before this was added has no fingerprint, so there the person chooses.
+* A file another app names by its full path on this computer opens when it is inside the workspace folder.
+
 ## Study (Labs: `labsStudy`)
 
 Excerpts of a PDF as cards beside its pages: [Study](../../docs/design/reader-study.md). They go to Notes, the Agent and the
