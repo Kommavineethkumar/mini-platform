@@ -2,7 +2,7 @@
 // an app that asks about its own item (`mini.links`, CONTRACT § 3.8 "Went to"). An app gets names, a kind and a handle: never the ids or the
 // address of what another app made. The handle opens it in the shell, only right after the person pressed something in that app.
 import type { LinkAnswer } from "@mini/types/links";
-import { type CrossHit, hitTarget } from "../state/crossSearch";
+import type { CrossHit } from "../state/crossSearch";
 import { createCrossingGate } from "../state/seamsCrossed";
 import { activeWorkspaceId, appById, openView } from "../state/store";
 import { wentFrom, type Went } from "../state/wentTo";
@@ -24,13 +24,6 @@ export function wentRows(h: CrossHit | null | undefined, close: () => void): Row
   return wentFrom(h.appId, h.workspace ?? activeWorkspaceId.peek(), [h.ref], true).filter(here).slice(0, 3).map((w, i) => ({
     id: `went:${i}`, title: says(w), icon: "beside", section: "went", run: () => { close(); open(w); },
   }));
-}
-
-/** The way back to a found thing, sent along so the app that gets it can say where it is from and open it (CONTRACT § 3.8). */
-export function hitBack(h: CrossHit): { view: string; params: Record<string, unknown> } | null {
-  if (!h.ref || !NAMED.has(h.kind) || !appById.peek().get(h.appId)?.manifest.views?.some((v) => v.id === "main")) return null;
-  const at = hitTarget(h, () => false);
-  return at?.appId === h.appId ? { view: "main", params: at.params } : null;
 }
 
 /** How often one pane is answered: an app asks when an item opens, not in a loop. */

@@ -10,7 +10,6 @@ import type { CrossHit } from "../../state/crossSearch";
 import { contexts, failToast, toast } from "../../state/store";
 import type { ActionInfo } from "@mini/types";
 import { focusFrontView } from "../focusReturn";
-import { hitBack } from "../wentToOpen";
 import { sendIntent, sendOwn } from "../IntentChooser";
 import type { RowAction } from "../picker/Actions";
 import type { BarSelection } from "./barRows";
@@ -75,8 +74,7 @@ export async function send(source: SendSource, actions: readonly ActionInfo[]): 
   if (showsLock(protection.peek())) return; // locked while its app was answering: nothing is shown or sent
   if (!got.ok) { toast(got.message, { icon: "warn" }); return; }
   const from = source.kind === "hit" ? source.hit.appId : source.appId;
-  const back = source.kind === "hit" ? hitBack(source.hit) : null;
-  if (from) { await sendIntent(from, got.intent, { ...got.data, ...(back ? { back } : {}) }, true); return; }
+  if (from) { await sendIntent(from, got.intent, { ...got.data }, true); return; }
   const r = await sendOwn(source.kind === "words" ? source.from : "", got.intent, { ...got.data });
   if (r.ok) focusFrontView();
 }

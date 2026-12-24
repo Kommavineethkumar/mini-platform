@@ -7,13 +7,13 @@ import type { FrameCtx } from "./bridge";
 
 const openView = vi.hoisted(() => vi.fn(() => "x"));
 vi.mock("../state/store", async (orig) => ({ ...(await orig<typeof import("../state/store")>()), openView }));
-const { appById, apps, contexts } = await import("../state/store");
+const { apps, contexts } = await import("../state/store");
 const { labWentTo } = await import("../state/labSignals");
 const { parseAppMessage } = await import("../state/bridgeMsg");
 const from = {};
 const parse = (data: unknown) => parseAppMessage({ data, source: from, origin: "null" } as never, from);
 const { sendIntent } = await import("./IntentChooser");
-const { hitBack, onLinkOpen, onLinksOf, wentRows } = await import("./wentToOpen");
+const { onLinkOpen, onLinksOf, wentRows } = await import("./wentToOpen");
 
 const app = (id: string, name: string, enabled = true) => ({ id, enabled, scope: { kind: "local" }, manifest: { name, capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
 const editor: IntentHandler = { id: "dev.mini.editor/view:main", appId: "dev.mini.editor", appName: "Editor", title: "Edit", intent: "share.text", kind: "view", view: "main", icon: "/i.svg" };
@@ -93,12 +93,5 @@ describe("the launcher", () => {
     expect(wentRows({ ...note, kind: "file" } as never, close)).toEqual([]);
     labWentTo.value = false;
     expect(wentRows(note as never, close)).toEqual([]);
-  });
-
-  it("sends the way back along, so the receiver can say where it is from", () => {
-    expect(appById.value.has("dev.mini.notes")).toBe(true);
-    expect(hitBack(note as never)).toEqual({ view: "main", params: { noteId: "n1" } });
-    expect(hitBack({ ...note, kind: "file" } as never)).toBeNull();
-    expect(hitBack({ ...note, appId: "acme.gone" } as never)).toBeNull();
   });
 });
