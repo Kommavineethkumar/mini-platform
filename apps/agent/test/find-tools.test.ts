@@ -146,6 +146,14 @@ describe("find_tools", () => {
     expect(ids("I am allergic to peanuts, leave them out")).toContain("cookbook.avoid.change.v1");
   });
 
+  it("keeps what takes a change back out of the way until that is asked for, and brings one tool for its name", () => {
+    const top = (q: string) => findTools(offered, q).map((a) => a.id);
+    expect(top("add a line to a note").filter((id) => /\.(undo|restore)\./.test(id))).toEqual([]);
+    expect(top("undo what was added to a note")).toContain("notes.append.undo.v1");
+    expect(top("restore a deleted note").some((id) => /^notes\..*restore/.test(id))).toBe(true);
+    expect(top("notes.append.v1")).toEqual(["notes.append.v1"]);
+    expect(top("notes__append__v1")).toEqual(["notes.append.v1"]);
+  });
   it("loads only what it found, and says what the model has already", () => {
     const allTools = buildTools(all, { mode: "ask" });
     const { tools, activeActionIds } = initialActiveTools(offered, allTools, [], true);
