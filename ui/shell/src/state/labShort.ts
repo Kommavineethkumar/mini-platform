@@ -134,6 +134,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   copilot: "Suggests how to finish a command, and warns before risky ones.",
   termdrop: "Drop files on Terminal to paste where they are.",
   capitalwords: "Tells you in plain sentences how your hours changed from last week.",
+  plandayhours: "Tick what today is for and get it laid into your free hours, ready to plan at once.",
   river: "See your day as a flowing line, with free time in between.",
   findtime: "Offers times when nobody on an event is busy on this schedule, and says who is.",
   holdfocus: "Shows the open stretches in your week, and holds one for you with a press.",

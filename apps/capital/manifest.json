@@ -38,7 +38,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Promote a follow-up when you choose"
+      "reason": "Share a follow-up to the Board when you choose, and, with its Labs switch on, read your Board tasks to plan the day"
     },
     {
       "id": "shell.views",
@@ -51,6 +51,13 @@
       "type": "boolean",
       "title": "Labs: Capital in plain sentences",
       "description": "Above the numbers on 7-day patterns, a few plain sentences say what changed since the week before and what stands out, each number one tap from the figure it rests on and each sentence one tap from the rows it was built from. Show both, the sentences alone or the numbers alone; in a narrow pane the numbers fold under the sentences. Worked out on this device from the hours Capital already keeps; it only reads, and gives no advice. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPlanDayHours",
+      "type": "boolean",
+      "title": "Labs: Plan the day in one go",
+      "description": "Adds “Plan the day” to Today. Tick what the day is for, from your Board tasks for today, your open backlog, yesterday or the same weekday last week, and Capital lays it into the free hours between 8 AM and 6 PM, one hour each. Shift the hours, change a category, then plan them all with one press; one Undo takes them back. The Board is only read. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],
