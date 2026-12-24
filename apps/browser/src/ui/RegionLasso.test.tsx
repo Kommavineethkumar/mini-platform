@@ -25,7 +25,7 @@ const page = { mediaType: "image/png", data: "UEFHRQ==" };
 let root: HTMLDivElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); for (const f of [finishRegion, askAboutRegion, copyRegion, saveRegionText, cancelRegionLasso, dropStaleRegion, occlude]) f.mockClear(); activeTab.value = { id: "t1" }; });
 afterEach(() => { render(null, root); root.remove(); regionLasso.value = null; });
-const show = async () => { await act(async () => { render(h(RegionLasso, {}), root); }); };
+const show = async () => { await act(async () => { render(h(RegionLasso, { onMarkUp: undefined }), root); }); };
 const pointer = (type: string, x: number, y: number) => new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 1 });
 
 describe("Lasso a region layer (BRW-22)", () => {
@@ -93,6 +93,19 @@ describe("Lasso a region layer (BRW-22)", () => {
     await press("Save text to Notes");
     expect(saveRegionText).toHaveBeenCalled();
     expect(card.querySelector("[role=status]")).toBeNull();
+  });
+
+  it("offers Mark it up only where Main hands it the way there (Labs, Mark up a page)", async () => {
+    const rect = { x: 120, y: 308, w: 620, h: 204 };
+    regionLasso.value = { phase: "picked", tabId: "t1", url: "https://h.example/", bounds, page, rect, share: "62×34%", picture: page };
+    await show();
+    const button = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Mark it up");
+    expect(button()).toBeUndefined();
+    const onMarkUp = vi.fn();
+    await act(async () => { render(h(RegionLasso, { onMarkUp }), root); });
+    await act(async () => { button()?.click(); });
+    expect(onMarkUp).toHaveBeenCalledWith("t1", { rect, bounds });
+    expect(cancelRegionLasso).toHaveBeenCalled();
   });
 
   it("says plainly when the region has no text for Notes", async () => {

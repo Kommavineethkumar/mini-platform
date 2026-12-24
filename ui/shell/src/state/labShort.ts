@@ -34,6 +34,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   xray: "Lists the other sites a page contacts, and shows what each one added.",
   exthole: "On an extension's store page, see what it does and what Mini can already do.",
   designpick: "Pick part of a page and tell the Agent what to change.",
+  pagemarkup: "Picture a page, number what you mean and cover what is private.",
   practice: "Build and test an action for a website on a safe copy of the page.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
   enginesites: "Lists the sites you always open in one engine, so you can remove any.",

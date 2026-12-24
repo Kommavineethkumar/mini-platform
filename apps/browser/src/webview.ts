@@ -196,7 +196,7 @@ export const wv = {
   find: (id: string, text: string, backwards?: boolean) => call<{ found: boolean; count?: number; index?: number }>("find", { id, text, backwards }),
   eval: async <T = any>(id: string, script: string): Promise<T> => (await call<{ result: T }>("eval", { id, script })).result,
   /** The page as an image. Without options the host answers a PNG; `format`/`quality` ask for a smaller JPEG (CONTRACT § 3.1.1). */
-  capture: (id: string, a: { format?: "png" | "jpeg"; quality?: number; thumbnail?: boolean } = {}) => call<CaptureResult>("capture", { id, ...a }),
+  capture: (id: string, a: { area?: "viewport" | "fullPage"; format?: "png" | "jpeg"; quality?: number; thumbnail?: boolean } = {}) => call<CaptureResult>("capture", { id, ...a }),
   /** Off-screen engines: acknowledge a `webview.frame` so the host sends the next (CONTRACT § 3.6). */
   frameAck: (id: string, seq: number, generation?: number) => {
     if ((mini as { ackFrame?: (id: string, seq: number, generation?: number) => boolean }).ackFrame?.(id, seq, generation)) return Promise.resolve({});

@@ -1,0 +1,84 @@
+/* Mark up a page (Labs, labsMarkup). The picture is a web page, not Mini's theme, so its marks take the light tokens in both themes
+   (`.mini` on .mkp-paper and .mkp-num) and carry a halo: they read on a light page and on a dark one. */
+.mkp { position: absolute; inset: 0; z-index: 5; /* style-ok: over the page area, under its toasts */ display: flex; flex-direction: column; min-height: 0; background: var(--ground-solid); color: var(--ink); outline: none; animation: mini-fade var(--dur-fast) var(--ease); }
+.mkp-bar { flex: none; display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
+.mkp-taking { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); }
+.mkp-tools { display: flex; gap: var(--sp-05); }
+.mkp-tool { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.mkp-tool:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.mkp-tool[aria-pressed="true"] { background: var(--sel-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sel-strong-line); }
+.mkp-tool:disabled { opacity: var(--op-disabled); }
+.mkp-tool:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mkp-steps { display: flex; gap: var(--sp-05); margin-right: auto; }
+
+.mkp-main { flex: 1; min-height: 0; display: flex; }
+.mkp-stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; padding: var(--sp-4); background: var(--wash); }
+.mkp-paper { position: relative; flex: none; margin: auto; overflow: hidden; background: var(--raised); box-shadow: 0 0 0 1px var(--hair2); }
+.mkp-paper > img { position: absolute; max-width: none; pointer-events: none; user-select: none; }
+.mkp-svg { position: absolute; inset: 0; display: block; touch-action: none; user-select: none; }
+.mkp-svg:not([data-tool="none"]) { cursor: crosshair; }
+
+/* The colours of the marks, also read for the picture that is sent (live.ts `inks`): the mark, its halo, a cover. */
+.mkp-inks { color: var(--peer-7); background-color: var(--raised); border: 0 solid var(--ink-fill); font-family: var(--sans); }
+.mkp-line { fill: none; stroke: var(--peer-7); stroke-linecap: round; stroke-linejoin: round; }
+.mkp-halo { fill: none; stroke: var(--raised); stroke-linecap: round; stroke-linejoin: round; }
+.mkp-head { fill: var(--peer-7); }
+.mkp-head-halo { fill: var(--raised); stroke: var(--raised); stroke-linejoin: round; }
+.mkp-cover { fill: var(--ink-fill); shape-rendering: crispEdges; }
+.mkp-cover-edge { fill: none; stroke: var(--raised); stroke-opacity: .35; } /* so a cover is seen on a dark page too */
+.mkp-grip { fill: none; stroke: transparent; pointer-events: stroke; stroke-linecap: round; }
+.mkp-grip[data-solid] { pointer-events: all; }
+.mkp-mark { cursor: move; outline: none; }
+.mkp-badge circle { fill: var(--peer-7); }
+.mkp-badge .ring { fill: var(--raised); }
+.mkp-badge text { fill: var(--on-peer); font-family: var(--sans); font-size: 13px; /* style-ok: drawn in the sent picture at this size too */ font-weight: var(--fw-bold); text-anchor: middle; pointer-events: none; }
+.mkp-frame { fill: none; stroke: var(--guide); stroke-width: 1; stroke-dasharray: 4 3; pointer-events: none; }
+.mkp-mark:focus-visible .mkp-grip { stroke: color-mix(in srgb, var(--guide) 30%, transparent); }
+.mkp-handle { cursor: grab; }
+.mkp-handle circle { fill: var(--raised); stroke: var(--guide); stroke-width: 1.5; }
+.mkp-handle .ring { fill: none; stroke-width: 2; }
+.mkp-handle .hit { fill: transparent; stroke: none; }
+.mkp-dim { fill: var(--scrim-lightbox); fill-opacity: .8; pointer-events: none; }
+.mkp-cut { fill: none; stroke: var(--raised); stroke-width: 2; pointer-events: none; }
+.mkp-bin { position: absolute; border-radius: var(--r-sm); background: var(--pop); box-shadow: var(--card-lift); }
+.mkp-hint { position: absolute; left: 0; right: 0; bottom: var(--sp-6); display: flex; justify-content: center; align-items: center; gap: var(--sp-2); pointer-events: none; }
+.mkp-hint > .chip { height: auto; padding: var(--sp-15) var(--sp-3); background: var(--ink-fill); color: var(--on-ink); box-shadow: var(--pop-shadow); }
+.mkp-hint > .btn { pointer-events: auto; }
+
+.mkp-side { flex: none; width: 288px; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; overflow: auto; padding: var(--sp-3); border-left: 1px solid var(--hair); }
+.mkp-offer { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); }
+.mkp-offer p, .mkp-empty p, .mkp-facts p { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+.mkp-empty h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.mkp-offer p, .mkp-empty p, .mkp-facts p, .mkp-words .inp { text-wrap: wrap; }
+.mkp-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); }
+.mkp-row { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.mkp-num { flex: none; width: var(--sp-5); height: var(--sp-5); margin-top: calc((var(--field-h) - var(--sp-5)) / 2); border-radius: var(--r-round); display: grid; place-items: center; background: var(--peer-7); color: var(--on-peer); font-size: var(--fs-meta); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
+.mkp-row[data-picked] .mkp-num { outline: 2px solid var(--peer-7); outline-offset: 2px; }
+.mkp-words { flex: 1; min-width: 0; }
+.mkp-words .inp { display: block; width: 100%; height: auto; min-height: var(--field-h); padding: var(--sp-15) var(--sp-2); overflow: hidden auto; }
+.mkp-at { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mkp-row > .ib { margin-top: calc((var(--field-h) - var(--icon-hit)) / 2); }
+.mkp-facts { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: auto; }
+.mkp-facts p { display: flex; gap: var(--sp-15); }
+.mkp-facts svg { flex: none; margin-top: var(--icon-top-14); }
+
+.mkp-foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-3); border-top: 1px solid var(--hair); }
+.mkp-said { flex: 1; min-width: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+.mkp-said[data-kind="problem"] { color: var(--danger-ink); }
+.mkp-acts { flex: none; display: flex; align-items: center; gap: var(--sp-2); }
+.mkp-ask { margin: 0; }
+
+.mkp[data-narrow] .mkp-bar { flex-wrap: wrap; padding: var(--sp-2); }
+.mkp[data-narrow] .mkp-bar > .mini-seg { order: -2; }
+.mkp[data-narrow] .mkp-tools { order: 1; flex: 1 0 100%; justify-content: space-between; }
+.mkp[data-narrow] .mkp-tool { flex: 1; justify-content: center; padding: 0 var(--sp-1); }
+.mkp[data-narrow] .mkp-steps { margin: 0 auto 0 0; }
+.mkp[data-narrow] .mkp-main { flex-direction: column; }
+.mkp[data-narrow] .mkp-stage { flex: 1 1 58%; padding: var(--sp-2); }
+.mkp[data-narrow] .mkp-side { flex: 0 1 auto; width: auto; max-height: 38%; border-left: 0; border-top: 1px solid var(--hair); }
+.mkp[data-narrow] .mkp-foot { flex-wrap: wrap; padding: var(--sp-2); }
+.mkp[data-narrow] .mkp-said { flex: 1 0 100%; }
+.mkp[data-narrow] .mkp-said:empty { display: none; }
+.mkp[data-narrow] .mkp-acts { flex: 1; flex-wrap: wrap; }
+.mkp[data-narrow] .mkp-acts > .btn { flex: 1 1 auto; }
+.mkp[data-narrow] .mkp-acts > .btn.primary { flex-basis: 100%; }
