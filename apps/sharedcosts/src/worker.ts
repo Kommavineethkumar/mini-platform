@@ -8,9 +8,11 @@ import { guessCurrency, isCurrency } from "./currencies";
 import { dayInWords, dayOf } from "./days";
 import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, tally } from "./group";
 import { toDecimal } from "./money";
+import { comingUp, nextOf } from "./monthly";
 import { owed, type OwedOut } from "./owed";
 import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
 import { change, create, type Draft, keepMyName, listGroups, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
+import { settle } from "./split";
 import { countWord } from "./words";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
@@ -30,13 +32,14 @@ export type Actions = {
   "sharedcosts.export.v1": { input: InGroup; output: { name: string; csv: string; rows: number } };
   "sharedcosts.cost.add.v1": { input: InGroup & CostFields; output: Saved };
   "sharedcosts.cost.update.v1": { input: { id: string } & CostFields; output: Saved };
+  "sharedcosts.cost.again.v1": { input: { id: string }; output: Saved };
   "sharedcosts.cost.question.v1": { input: { id: string; text?: string; open?: boolean }; output: Saved };
   "sharedcosts.cost.answer.v1": { input: { id: string; right?: boolean }; output: Saved };
-  "sharedcosts.payment.add.v1": { input: InGroup & PaymentFields; output: Saved };
+  "sharedcosts.payment.add.v1": { input: InGroup & PaymentFields & { /** Only when just this is owed now. */ owed?: boolean }; output: Saved };
   "sharedcosts.payment.update.v1": { input: { id: string } & PaymentFields; output: Saved };
   "sharedcosts.payment.confirm.v1": { input: { id: string; came?: boolean }; output: Saved };
   "sharedcosts.entry.delete.v1": { input: { id: string }; output: Saved };
-  "sharedcosts.entry.restore.v1": { input: { id: string }; output: Saved };
+  "sharedcosts.entry.restore.v1": { input: { id: string; /** False: its share was not in Spending when it was deleted. */ share?: boolean }; output: Saved };
   "sharedcosts.group.add.v1": { input: { name: string; people: string[]; currency?: string; trip?: string }; output: GroupSaved };
   "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; trip?: string }; output: GroupSaved };
   "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
@@ -58,6 +61,10 @@ const SCREEN_GROUPS = 20;
 const today = (): string => dayOf(new Date());
 const random = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 12);
 /** An entry's id starts with its group's, so the id alone is enough to find it. */
+/** Two people who press “Paid” on the same line at the same moment make one payment: its id follows from what is paid. */
+function owedId(group: string, { from, to, amount }: Payment, entries: readonly Entry[]): string {
+  for (let n = 1; ; n++) { const id = `${group}.${from}-${to}-${amount}-${n}`; if (!entries.some((e) => e.id === id)) return id; }
+}
 const newEntry = (group: string): { id: string; at: number } => ({ id: `${group}.${random()}`, at: Date.now() });
 function groupOfEntry(id: unknown): string {
   const [group, rest] = typeof id === "string" ? id.trim().split(".") : [];
@@ -158,9 +165,9 @@ export default defineWorker<Actions>({
   },
 
   async "sharedcosts.costs.list.v1"(input, ctx) {
-    const d = await look(ctx, input?.group), entries = d.entries;
+    const d = await look(ctx, input?.group), entries = d.entries, coming = comingUp(entries);
     const limit = typeof input?.limit === "number" && input.limit >= 1 ? Math.floor(input.limit) : LIST_USUAL;
-    return { ...groupOut(d.group, entries), entries: entries.slice(0, limit).map((e) => entryOut(e, d.group)), more: Math.max(0, entries.length - limit), lastPayer: d.group.people.find((p) => p.id === d.group.last)?.name ?? null };
+    return { ...groupOut(d.group, entries), entries: entries.slice(0, limit).map((e) => { const next = coming.get(e.id); return { ...entryOut(e, d.group), ...(next ? { next } : {}) }; }), more: Math.max(0, entries.length - limit), lastPayer: d.group.people.find((p) => p.id === d.group.last)?.name ?? null };
   },
 
   async "sharedcosts.explain.v1"(input, ctx) {
@@ -200,10 +207,23 @@ export default defineWorker<Actions>({
       const was = d.entry(id);
       if (isPayment(was)) throw refuse("That is a payment. Change it with sharedcosts.payment.update.v1.");
       const before = fieldsOf(was, d.group.currency);
-      const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}), ...(was.spent ? { spent: was.spent } : {}) }));
+      const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}), ...(was.spent ? { spent: was.spent } : {}), ...(was.monthly ? { monthly: was.monthly } : {}) }));
       d.take(was);
       d.put(cost);
       return saved(d, cost, "Saved", { action: "sharedcosts.cost.update.v1", input: { id, ...before }, title: `Put ${was.what} back as it was` });
+    }));
+  },
+
+  async "sharedcosts.cost.again.v1"(input, ctx) {
+    const id = input?.id, at = Date.now();
+    return withSpending(ctx, await change(ctx, groupOfEntry(id), (d) => {
+      inUse(d);
+      const was = d.entry(id), next = isPayment(was) ? null : nextOf(was);
+      if (!next) throw refuse("That does not come every month.");
+      if (d.entries.some((e) => e.id === next.id)) throw refuse(`${next.what} is there already for that month.`, "conflict");
+      const cost: Cost = { ...next, at };
+      d.put(cost);
+      return saved(d, cost, "Added", deleting(cost, cost.what));
     }));
   },
 
@@ -238,10 +258,15 @@ export default defineWorker<Actions>({
   },
 
   async "sharedcosts.payment.add.v1"(input, ctx) {
-    const { group, ...fields } = input ?? {}, { id } = await whichGroup(ctx, group), kept = newEntry(id);
+    const { group, owed: isOwed, ...fields } = input ?? {}, { id } = await whichGroup(ctx, group), kept = newEntry(id);
     return change(ctx, id, (d) => {
       inUse(d);
-      const payment = heard(must(paymentFrom(fields, d.group, today(), kept)), d);
+      let payment = heard(must(paymentFrom(fields, d.group, today(), kept)), d);
+      if (isOwed) {
+        const { people } = d.group, { from, to, amount } = payment;
+        if (!settle(tally(d.group, d.entries).balances).some((m) => people[m.from]?.id === from && people[m.to]?.id === to && m.amount === amount)) throw refuse("That is not owed any more, so nothing was written down. Look at who pays whom again.", "conflict");
+        payment = { ...payment, id: owedId(id, payment, d.entries) };
+      }
       d.put(payment);
       return saved(d, payment, "Wrote down:", deleting(payment, "the payment"));
     });
@@ -284,8 +309,9 @@ export default defineWorker<Actions>({
       const out = entryOut(e, d.group);
       return saved(d, e, "Deleted", { action: "sharedcosts.entry.restore.v1", input: { id }, title: `Bring back ${out.what}` });
     });
-    const spending = r.entry.inSpending ? await takeAway(ctx, id) : undefined;
-    return spending ? { ...r, spending, message: `${r.message} ${spending}` } : r;
+    if (!r.entry.inSpending) return r;
+    const { removed, said } = await takeAway(ctx, id);
+    return { ...r, undo: { ...r.undo, input: { id, ...(removed ? {} : { share: false }) } }, ...(said ? { spending: said, message: `${r.message} ${said}` } : {}) };
   },
 
   async "sharedcosts.entry.restore.v1"(input, ctx) {
@@ -296,7 +322,8 @@ export default defineWorker<Actions>({
       return saved(d, e, "Brought back", deleting(e, entryOut(e, d.group).what));
     });
     if (!r.entry.inSpending) return withSpending(ctx, r);
-    // Its share was taken out with it, and comes back with it.
+    // Its share comes back when it was taken out with it, and not when the person had taken it out before.
+    if (input.share === false) return r;
     const d = await open(ctx, group), e = d.entry(id);
     try { if (!isPayment(e)) await putThere(ctx, e, d.group); return r; } catch (err) { const spending = `Your share did not come back into Spending. ${(err as Error).message}`; return { ...r, spending, message: `${r.message} ${spending}` }; }
   },

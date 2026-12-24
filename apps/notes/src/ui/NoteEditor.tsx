@@ -37,12 +37,15 @@ import { useLabSwitch } from "../labSwitch";
 import { Markdown } from "../markdown";
 import { OutlineButton, OutlineColumn } from "../outline/NoteOutline";
 import { useOutline } from "../outline/useOutline";
+import type { LiveWindowState } from "../liveWindows";
+import { liveWindowBlock, LiveWindowsContext } from "./LiveWindowBlock";
 import { wordsLine } from "../readingTime";
 import { useFolds } from "../parts/useFolds";
 import { useParts } from "../parts/useParts";
 import { useNotePictures } from "../pictures/useNotePictures";
 import { RelatedNotes } from "../related/RelatedNotes";
-import { sendNote } from "../sendTo";
+import { answerSelection, selectedMarkdown } from "@mini/sdk/sendTo";
+import { noteShare, sendNote } from "../sendTo";
 import { useFollowUp } from "../followup/useFollowUp";
 import { useBoardSend } from "../board/useBoardSend";
 import type { Todos } from "../todos/useTodos";
@@ -64,9 +67,11 @@ import { EditorMore, StartFromMenu, focusMore } from "./EditorMenus";
 import type { NoteFiles } from "./NoteFiles";
 import { FirstNote } from "./FirstNote";
 import { KindMenu } from "./KindMenu";
+import { CameFrom } from "./CameFrom";
 import { OnTasks } from "./OnTasks";
 import { RunBlock } from "../runs/RunBlock";
 import { useRecipeThis } from "../runs/recipeThis";
+import { aboutNote, startSession, useCreativeHere } from "../sessionAbout";
 import { runKindOf } from "../runs/starters";
 import { MODES, type Announce, type Mode, type NoteConflict, type NoteJump, type NotesRefs, type PurgeChoice, type Ref, type SaveState, type Sel } from "./types";
 
@@ -123,10 +128,14 @@ export interface NoteEditorProps {
   rewindLook?: RewindLook; onHideRewind: () => void;
   /** Stain (labs): the Agent's values from web pages in this note, as a line above the text and as marks in the preview. */
   stainHere?: string; stainMarks?: readonly StainMark[];
+  /** Live windows (Labs): each Creative session linked on a line of its own, as last seen. Absent while the lab is off. */
+  liveWindows?: ReadonlyMap<string, LiveWindowState>;
 }
 
 /** `ago` inside a sentence: "just now" and "yesterday" lose their capital, a date ("Dec 3") keeps it. */
 const agoLow = (ms: number): string => ago(ms).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
+
+const NO_WINDOWS: ReadonlyMap<string, LiveWindowState> = new Map();
 
 /** Which note the editor shows, as a key that stays the same while the same note is shown. */
 function selKey(sel: Sel): string {
@@ -159,7 +168,7 @@ export function NoteEditor({
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
   whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, files,
   surface, baton, history, actionItems, handOff, changeTicked, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
-  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, refresh, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
+  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, liveWindows, backlinks, openNote, refresh, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer } = refs;
   const { historyOpen, previewing, toggleHistory } = history;
@@ -219,7 +228,7 @@ export function NoteEditor({
   // Asking to read, and who has: about the note they were opened on.
   const [readsOpen, setReadsOpen] = useState<"ask" | "who" | null>(null);
   useEffect(() => { setReadsOpen(null); }, [key]);
-  const boardSend = useBoardSend({ sel, draft, count: actionItems.length, readOnly, workspace, flush, tick: tickTodo });
+  const boardSend = useBoardSend({ sel, note: current, draft, text: previewDraft, count: actionItems.length, readOnly, workspace, flush, tick: tickTodo });
   const pictures = useNotePictures({ on: useLabSwitch("labsPictures"), editor, taRef, previewRef, composition, draft, text: previewDraft, visit: shown.current.visit, mode, fixed: !writable || !!previewing || locked || readOnly || !!conflict, shared: team, onInput, announce });
   const noteParts = useLabSwitch("labsNoteParts") && writable && !previewing;
   const parts = useParts({ on: noteParts, sel, draft, text: previewDraft, mode, notes, fixed: locked || readOnly || !!conflict, refs, composition, onInput, flush, openNote, refresh, announce });
@@ -233,6 +242,16 @@ export function NoteEditor({
   const again = useAgainWeekly({ noteId: sel.kind === "note" && current && writable && !conflict && !previewing ? sel.id : null, draft, shared: !!room || (team && !personalCopy), taRef });
   const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
   const selected = () => { const ta = taRef.current; return showWrite && ta && ta.value === draft ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : ""; };
+  // "Send to…" on the shell's card beside words selected in the note: as the note has them, a picked checklist with its boxes in Preview
+  // too, and with the way back to it.
+  const selectedShare = useRef<() => ReturnType<typeof noteShare>>(() => null);
+  selectedShare.current = () => {
+    if (sel.kind !== "note" && sel.kind !== "new") return null;
+    const s = document.getSelection(), at = s?.rangeCount && !s.isCollapsed ? s.getRangeAt(0).commonAncestorContainer : null;
+    const picked = at && previewRef.current?.contains(at) ? selectedMarkdown(previewDraft, s?.toString() ?? "") : selected();
+    return picked.trim() ? noteShare({ id: sel.kind === "note" ? sel.id : undefined, title: draftTitle, text: draft }, picked) : null;
+  };
+  useEffect(() => answerSelection(mini, () => selectedShare.current()), []);
   /** Send to…: the note is saved first, so that a new one can be opened again from where it was sent. */
   const sendTo = async (words: string) => {
     const text = draft, title = draftTitle, ws = workspace.current;
@@ -241,6 +260,7 @@ export function NoteEditor({
     const now = selRef.current;
     await sendNote({ id: now.kind === "note" && (sel.kind === "new" || (sel.kind === "note" && sel.id === now.id)) ? now.id : undefined, title, text }, words);
   };
+  const canSession = useCreativeHere(!!current, workspace.current);
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
       {sel.kind === "trash" ? (
@@ -290,7 +310,8 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined} onArrange={parts.start} selected={selected} sendTo={(words) => void sendTo(words)} />
+                surface={surface} copy={copy} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} boardWords={boardSend.words} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined}
+                onSession={canSession && current ? () => void startSession(aboutNote({ id: current.id, text: draft })) : undefined} onArrange={parts.start} selected={selected} sendTo={(words) => void sendTo(words)} />
               {followUp.sheet}
               {boardSend.sheet}
               {cited.sheet}
@@ -355,7 +376,9 @@ export function NoteEditor({
               {showWrite && <SourceBar taRef={taRef} text={draft} noteId={sel.kind === "note" ? sel.id : null} onOpen={openCited} />}
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
-                  <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} table={tableCard} pictures={pictures.draw} folds={folds.view} />
+                  <LiveWindowsContext.Provider value={liveWindows ?? NO_WINDOWS}>
+                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={openCited} readOnly={locked || readOnly} stain={stainMarks?.length ? stainMarks : undefined} table={tableCard} pictures={pictures.draw} folds={folds.view} block={liveWindows ? liveWindowBlock : undefined} />
+                  </LiveWindowsContext.Provider>
                 </div>
               )}
               {templates.line}
@@ -401,7 +424,8 @@ export function NoteEditor({
             {save === "unsaved" && <>Unsaved changes</>}
             {save === "stored" && <>Stored text matches your draft</>}
             {!previewing && save === "idle" && current && <span class="edited">Edited {agoLow(current.updatedAt)}</span>}
-            {!previewing && <OnTasks noteId={onAddToTask && sel.kind === "note" ? sel.id : null} />}
+            {!previewing && !room && !team && sel.kind === "note" && <CameFrom noteId={sel.id} />}
+            {!previewing && <OnTasks noteId={onAddToTask && sel.kind === "note" ? sel.id : null} draft={draft} tick={writable && !locked && !readOnly && !conflict ? async (t, done) => (await flush() ? tickTodo(t, done) : "What you typed could not be saved first, so nothing was ticked.") : undefined} />}
             <span style={{ flex: 1 }} />
             {folds.count > 0 && <button type="button" class="btn sm ghost" onClick={() => { folds.openAll(); previewRef.current?.focus({ preventScroll: true }); }}>{folds.count === 1 ? "1 folded part" : `${folds.count} folded parts`}: unfold all</button>}
             {agentsOnlyRead(current) && <span class="agents-read" title="Agents can only read. Only you can change this note. Change this under More."><Icon name="lock" size={11} /><span class="agents-words">Agents can only read</span></span>}

@@ -376,7 +376,7 @@ describe("into a note", () => {
     await run("cookbook.week.plan.v1", { text: "Leftovers" }); await run("cookbook.shopping.add.v1", { text: "milk" });
     for (const apps of [[], [{ id: "dev.mini.notes", enabled: false }], null]) {
       h.apps = apps;
-      await open({ tab: "week" }); expect(has("More")).toBe(false);
+      await open({ tab: "week" }); await press("More"); expect(has("Put this week in a note")).toBe(false);
       await emit("params", { tab: "shopping" }); await press("More"); expect(has("Put the list in a note")).toBe(false);
       await act(async () => { render(null, root); });
     }

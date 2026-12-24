@@ -116,3 +116,62 @@ it("another way of choosing what to do lets go of it", async () => {
   expect(input().value).toBe("Spec");
   expect(line()).toBeNull();
 });
+
+const small = () => [...root.querySelectorAll<HTMLElement>(".from-line.small .from-open")];
+it("a recent block keeps where it came from, and Again brings it back with the title", async () => {
+  await mount();
+  await handOver();
+  await press("Start");
+  await press("Finish early");
+  await type("");
+  await type("Something else");
+  await press("Start");
+  await press("Finish early");
+  expect(small().map((x) => x.textContent)).toEqual(["From Notes"]);
+  await act(async () => { small()[0]?.click(); });
+  expect(host.state.opened).toEqual([{ app: "dev.mini.notes", view: "main", params: { noteId: "n_1" } }]);
+  await press("Set up Launch plan again");
+  expect(input().value).toBe("Launch plan");
+  expect(root.querySelector(".intention + .from-line, .from-line:not(.small)")?.textContent).toContain("From Notes");
+  await press("Start");
+  expect(line()?.textContent).toBe("From Notes");
+  // Another app, or an agent, that asks for the digest is not told.
+  host.state.actor = { kind: "app", appId: "dev.mini.checkin" };
+  expect(JSON.stringify(await host.mini.call("focus.session.digest.v1", {}))).not.toContain("n_1");
+});
+
+it("a block that came from a note offers one line for it, written only on Add", async () => {
+  const added: unknown[] = [];
+  host.state.actions.set("notes.append.v1", (i) => { added.push(i); if (added.length === 1) throw new Error("That note is gone."); return { id: "n_1", created: false }; });
+  await mount();
+  await handOver();
+  await press("Start");
+  expect(find("Add a line to the note")).toBeUndefined();
+  await press("Finish early");
+  await press("Add a line to the note");
+  const field = () => root.querySelector<HTMLInputElement>(".line-note input");
+  expect(document.activeElement).toBe(field());
+  const write = async (text: string) => { await act(async () => { const f = field(); if (f) { f.value = text; f.dispatchEvent(new Event("input", { bubbles: true })); } }); await flush(); };
+  await write("  Sections 2 and 3  are done ");
+  await press("Add");
+  expect(root.textContent).toContain("It was not added. That note is gone.");
+  expect(field()?.value).toContain("Sections 2");
+  await press("Add");
+  expect(added).toHaveLength(2);
+  expect(added[1]).toEqual({ id: "n_1", text: "Sections 2 and 3 are done", expectedWorkspace: "local:one" });
+  expect(root.querySelector(".line-note-said")?.textContent).toBe("Added to the end of the note.");
+  expect(document.activeElement?.className).toBe("line-note-said");
+});
+
+it("offers no line without Notes, nor for a page", async () => {
+  await mount();
+  await handOver();
+  await press("Start");
+  await press("Finish early");
+  expect(find("Add a line to the note")).toBeUndefined();
+  host.state.actions.set("notes.append.v1", () => ({}));
+  await handOver({ intent: "share.url", from: "dev.mini.browser", data: { title: "A page", url: "https://example.com/a" } });
+  await press("Start");
+  await press("Finish early");
+  expect(find("Add a line to the note")).toBeUndefined();
+});

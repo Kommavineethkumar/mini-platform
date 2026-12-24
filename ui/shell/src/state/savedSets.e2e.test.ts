@@ -17,14 +17,16 @@ vi.mock("../api/client", async (orig) => {
   return { ...m, req, api: { ...m.api, portal: (account: string, method: string, path: string, body?: unknown) => req(method, `/api/v1/portal/${account}/${path}`, body) } };
 });
 
+import { keepSteps, readSteps } from "./firstStepsStore";
 import { activeTeamScope } from "./itemDiscussions";
 import { newSetId, readShape, removeSet, saveSet, savedSets } from "./savedSets";
 import { lastDay, setFrom } from "./shapeOf";
-import { makeStarter } from "./starterMake";
-import { STARTER_SETS, dayKey, planStarter } from "./starterSets";
+import { makeStarter, takeBack } from "./starterMake";
+import { STARTER_SETS, dayKey, planLists, planStarter } from "./starterSets";
 import { resetStartersForTests } from "./starters";
 import { apps, connection, contexts } from "./store";
 import { resetShelfForTests } from "./teamShelf";
+import { keepAsk, readAsk } from "./whoToAskStore";
 
 const APPS = ["dev.mini.teamboard", "dev.mini.notes", "dev.mini.schedule", "dev.mini.canvas"];
 
@@ -44,7 +46,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a project's shape saved by one person s
     // Atlas, as it ends up: a launch, with a note somebody wrote in.
     let scope = await be(asha);
     const date = dayKey(Date.now() + 40 * 864e5);
-    await makeStarter(scope, STARTER_SETS[0], "Atlas", planStarter(STARTER_SETS[0], { name: "Atlas", date, now: Date.now() }) ?? []);
+    const first = await makeStarter(scope, STARTER_SETS[0], "Atlas", planStarter(STARTER_SETS[0], { name: "Atlas", date, now: Date.now() }) ?? []);
+    const brief = first.rooms.find((r) => r.kind === "note" && r.title === "Atlas launch brief")?.id ?? "";
+    await keepSteps(scope, [{ id: "a", text: "Read the Atlas brief", item: { app: "dev.mini.notes", view: "main", key: brief, title: "Atlas launch brief" } }, { id: "b", text: "Say hello" }], null);
+    await keepAsk(scope, [{ id: "x", topic: "Billing", note: "Invoices", who: { id: asha.id, name: "Asha" } }], null);
     const shape = await readShape(scope);
     expect(shape.items.filter((i) => i.kind === "task")).toHaveLength(8);
     expect(shape.items.filter((i) => i.kind === "note").map((i) => i.title)).toEqual(["Atlas launch brief", "Atlas launch day"]);
@@ -64,12 +69,21 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a project's shape saved by one person s
     scope = await be(ben);
     expect(scope.label.project).toBe("Orion");
     const [saved] = await savedSets(scope);
-    expect(saved).toMatchObject({ by: { id: asha.id, name: "Asha" }, set: { name: "Like Atlas", blurb: "8 tasks, 2 notes, 3 events, 3 columns" } });
+    expect(saved).toMatchObject({ by: { id: asha.id, name: "Asha" }, set: { name: "Like Atlas", blurb: "8 tasks, 2 notes, 3 events, 3 columns, 2 first steps, 1 topic to ask about" } });
+    expect(JSON.stringify(saved.value).replace('"byName":"Asha"', "")).not.toContain("Asha");
     const plan = planStarter(saved.set, { name: "Orion", date: dayKey(Date.now() + 90 * 864e5), now: Date.now() }) ?? [];
-    const made = await makeStarter(scope, saved.set, "Orion", plan);
-    expect(made.count).toBe(14);
+    const lists = planLists(saved.set, { name: "Orion" }, plan);
+    const made = await makeStarter(scope, saved.set, "Orion", plan, { steps: lists.steps, topics: lists.topics.map((x) => ({ ...x, who: { id: ben.id, name: "Ben" } })) });
+    expect(made.count).toBe(17);
+    const orion = made.rooms.find((r) => r.kind === "note" && r.title === "Orion launch brief")?.id;
+    expect((await readSteps(scope)).list).toMatchObject({ by: { id: ben.id }, steps: [{ text: "Read the Orion brief", item: { key: orion } }, { text: "Say hello" }] });
+    expect(await readAsk(scope)).toMatchObject({ topics: [{ topic: "Billing", note: "Invoices", who: { id: ben.id, name: "Ben" } }] });
     const next = await readShape(scope);
     expect(next.items.map((i) => i.title)).toEqual(shape.items.map((i) => i.title.replace("Atlas", "Orion")));
+
+    // Taken out again: nothing of it is left, the two lists included.
+    expect(await takeBack(scope, made)).toMatchObject({ taken: 17, left: [], failed: [] });
+    expect([(await readSteps(scope)).list, await readAsk(scope)]).toEqual([null, null]);
 
     // Someone who may only look sees the set and can neither save nor take one out.
     scope = await be(vic);

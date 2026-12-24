@@ -101,6 +101,8 @@ export class ReaderSession {
   /** The workspace PDF opened while the folder was taken: nothing was read for it. Cleared once the folder is back. */
   heldOpen: HeldOpen | null = null;
   doc: PdfDocument | null = null;
+  /** What opened a protected PDF, held in memory while it is open so a filled copy can be locked the same way (fill/save.ts). */
+  password = "";
   private whole: Uint8Array | null = null;
   /** Every document being destroyed, and the load before the current one: pdf.js refuses a new document while a worker is being destroyed. */
   private closing: Promise<void> = Promise.resolve();
@@ -437,6 +439,7 @@ export class ReaderSession {
   async submitPassword(password: string): Promise<DocState> {
     if (this.state.status !== "password" || (!this.whole && !this.source)) return this.state;
     this.set({ status: "loading", error: "" });
+    this.password = password;
     return this.load(password);
   }
 
@@ -448,7 +451,7 @@ export class ReaderSession {
     this.saveTo = null;
     this.filePlace = null; this.bytesId = null;
     this.release(this.doc);
-    this.doc = null; this.whole = null; this.source = null;
+    this.doc = null; this.whole = null; this.source = null; this.password = "";
     this.pageItems = new Map(); this.findMemo = null; this.stamp = null;
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });
@@ -600,8 +603,13 @@ export class ReaderSession {
    * the path at each read, so the same one would then be another file.
    */
   async readAside(from: { path: string } | { file: File }, opts: { isCancelled?: () => boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<ReadingModel | null> {
+    const model = await this.aside(from, (doc, stale) => extractModel(doc, { isCancelled: stale, onProgress: opts.onProgress }), opts.isCancelled);
+    return model && model.textLength >= 20 ? model : null;
+  }
+  /** What `use` makes of another PDF, opened and closed again as `readAside` says. `use` stops when `stale` says so; what it made then is not given. */
+  async aside<T>(from: { path: string } | { file: File }, use: (doc: PdfDocument, stale: () => boolean) => Promise<T>, isCancelled?: () => boolean): Promise<T> {
     const ask = this.askedOf(), context = activeContext();
-    const stale = () => { try { ask.check(); } catch { return true; } return ("path" in from && !sameWorkspace(context, activeContext())) || opts.isCancelled?.() === true; };
+    const stale = () => { try { ask.check(); } catch { return true; } return ("path" in from && !sameWorkspace(context, activeContext())) || isCancelled?.() === true; };
     const check = () => { if (stale()) throw Object.assign(new Error("The PDF was put away."), { name: "AbortError" }); };
     let input: Uint8Array | RangeSource;
     if ("file" in from) input = new Uint8Array(await from.file.arrayBuffer());
@@ -625,9 +633,9 @@ export class ReaderSession {
       catch (e) { throw e instanceof PdfPasswordError ? e : new Error(NOT_A_PDF); }
       try {
         check();
-        const model = await extractModel(doc, { isCancelled: stale, onProgress: opts.onProgress });
+        const made = await use(doc, stale);
         check();
-        return model && model.textLength >= 20 ? model : null;
+        return made;
       } finally {
         this.release(doc);
         await this.within(this.closing, "close");

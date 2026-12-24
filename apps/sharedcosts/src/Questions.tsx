@@ -1,5 +1,5 @@
-// The questions for the person, above the group until they are answered: did a payment reach you, and is a cost right that a teammate asks
-// to check. The balances count both from the start, so nothing waits for the answer; it is there so that everyone knows.
+// The questions for the person, above the group until they are answered: did a payment reach you, is a cost right that a teammate asks to
+// check, and did a monthly cost come again. The balances count the first two from the start, so nothing waits for the answer.
 import { BusyButton, Button, Chip, ChipGroup, Dialog, ErrorNote, Field, useKeepFocus, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -63,6 +63,17 @@ export function IsItRight(p: Props) {
   return (
     <Asked id="right" title={rows.length === 1 ? "Can you check this cost?" : "Can you check these costs?"} one="more cost" rows={rows} open="Look at it and change it" answer={{ label: "It is right", title: "Say that it is right as it is" }} onAnswer={p.onAnswer} onOpen={p.onOpen}>
       {({ entry, words }) => <>{words} <b class="num">{amountIn(p, entry)}</b> <span class="muted">{entry.question && questionWords(entry.question)}</span></>}
+    </Asked>
+  );
+}
+
+/** To everyone who can add costs, once the day of a monthly one has come again. */
+export function CameAgain(p: Props) {
+  const { desk, group: g } = p;
+  const rows = g.archived ? [] : g.entries.filter((e) => e.next && e.next <= desk.today).map((e): Row => ({ entry: e, words: e.what, more: `${e.what} ${amountIn(p, e)}` }));
+  return (
+    <Asked id="again" title={rows.length === 1 ? "Did this cost come again?" : "Did these costs come again?"} one="more cost" rows={rows} open="Look at the last one, or say that it no longer comes every month" answer={{ label: "Add it", title: "Add the next one, paid and split like the last" }} onAnswer={p.onAnswer} onOpen={p.onOpen}>
+      {({ entry, words }) => <>{words} <b class="num">{amountIn(p, entry)}</b> <span class="muted">{entry.next && `for ${dayInWords(entry.next, desk.today)}`}</span></>}
     </Asked>
   );
 }

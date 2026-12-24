@@ -35,9 +35,10 @@ export function WeekBlocksPanel({ choice, events, onlyMe, day, hour12, busy, onC
       <div class="wb-foot">
         <Segmented kind="choice" label="How often" value={choice.weekly ? "weekly" : "once"} onChange={(v) => onChange({ ...choice, weekly: v === "weekly" })}
           items={[{ value: "weekly", label: "Every week" }, { value: "once", label: "This week only" }]} />
-        <span class="grow" />
-        <Button size="sm" kind="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
-        <Button size="sm" kind="primary" disabled={busy || events.length === 0} onClick={onAdd}>{busy ? "Adding…" : n === 1 ? "Add 1 block" : `Add ${n} blocks`}</Button>
+        <span class="wb-do">
+          <Button size="sm" kind="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button size="sm" kind="primary" disabled={busy || events.length === 0} onClick={onAdd}>{busy ? "Adding…" : n === 1 ? "Add 1 block" : `Add ${n} blocks`}</Button>
+        </span>
       </div>
     </section>
   );
