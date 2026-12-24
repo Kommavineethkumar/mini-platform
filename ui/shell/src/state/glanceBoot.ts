@@ -16,7 +16,7 @@ import { atWork, buildGlance, GLANCE_TEXT_MAX, type GlanceAudience, type GlanceK
 import { BOTS_LIST, readBots } from "./glanceBots";
 import { recentFrom, workFrom } from "./glanceRows";
 import { createGlancePublisher, createSteady, performGlanceAct, type GlanceEnv } from "./glanceWire";
-import { activityNow, activityState, buildPresented, routeAct } from "./islandActivities";
+import { activityNow, activityState, buildPresented, routeAct, withoutShellActivities } from "./islandActivities";
 import { wireIsland } from "./islandWire";
 import { hasMenubarWidget, menubarChoices, menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
 import { dnd, dndEnds, dndNow, setDnd, setDndUntil } from "./proactive";
@@ -109,7 +109,7 @@ export const glanceAudience = computed<GlanceAudience>(() => (lockedNow.value ? 
 const activitiesNow = computed(() => {
   const hidden = menubarPrefs.value.hideActivities;
   // A pending request is already listed under "Needs you"; the old-style island entry for it would say the same thing twice.
-  return buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value)
+  return buildPresented(withoutShellActivities(activityState.value), islandEntries.value, nameOf, activityNow.value, audienceContext.value)
     .filter((a) => !a.legacy?.requestId && a.legacy?.state !== "needs" && !hidden.includes(a.appId));
 });
 const work = computed(() => workFrom(rows.value, nameOf));

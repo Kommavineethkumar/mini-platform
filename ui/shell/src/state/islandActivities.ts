@@ -76,6 +76,17 @@ export interface RouteEnv {
   invoke?(appId: string, action: string, input: unknown): Promise<unknown>;
 }
 
+/** Activities the shell made itself, by owner name: what the person does with one is answered here and reaches no app. */
+export const shellActivities = new Map<string, (op: "open" | "dismiss" | "action", action?: string) => void>();
+/** The registry without them, for whatever leaves this window: a paired device, the menu bar's popover. */
+export function withoutShellActivities(st: ActivityState): ActivityState {
+  const own = Object.values(st.items).filter((a) => shellActivities.has(a.appId));
+  if (!own.length) return st;
+  const items = { ...st.items };
+  for (const a of own) delete items[a.key];
+  return { ...st, items };
+}
+
 /** What a presenter reports. Unknown keys and actions the activity did not declare are ignored: the owner only hears real ones. */
 export function routeAct(env: RouteEnv, op: string, key: string, action?: string, st = activityState.value, legacy: readonly IslandEntry[] = [], ctx: AudienceContext = CALM): "ok" | "ignored" {
   const a = st.items[key];
@@ -87,6 +98,12 @@ export function routeAct(env: RouteEnv, op: string, key: string, action?: string
     if (op === "open") { if (e.requestId) env.openRequest(e.requestId); else if (e.appId.startsWith("core")) env.openRequests(); else env.openApp(e.appId); return "ok"; }
     if (op === "dismiss") { if (!e.appId.startsWith("core")) env.dropLegacy(e.appId); return "ok"; }
     return "ignored";
+  }
+  const own = shellActivities.get(a.appId);
+  if (own) {
+    if (op !== "open" && op !== "dismiss" && !(op === "action" && a.actions?.some((x) => x.id === action))) return "ignored";
+    own(op, action);
+    return "ok";
   }
   if (op === "action") {
     const def = action ? a.actions?.find((x) => x.id === action) : undefined;

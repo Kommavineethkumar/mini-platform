@@ -12,6 +12,7 @@ import { api } from "../../api/client";
 import { labLeash, labTouch, resetLabsForTest } from "../../state/labs";
 import { layout } from "../../state/store";
 import { CORE } from "../../state/layout";
+import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { RequestsPage } from "../requests";
 
 const NOW = Date.now();
@@ -66,7 +67,9 @@ afterEach(() => {
 });
 
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const mount = async (params?: Record<string, unknown>) => { act(() => { render(h(RequestsPage, { params, navigate() {}, openApp() {}, toast }), root); }); await flush(); };
+/** Past the click-through guard: a button that allows waits this long once its request comes into view. */
+const guard = () => act(async () => { await new Promise((r) => setTimeout(r, CLICK_GUARD_MS + 30)); });
+const mount = async (params?: Record<string, unknown>) => { act(() => { render(h(RequestsPage, { params, navigate() {}, openApp() {}, toast }), root); }); await flush(); await guard(); };
 const button = (t: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
 const press = async (t: string) => {
   const b = button(t);

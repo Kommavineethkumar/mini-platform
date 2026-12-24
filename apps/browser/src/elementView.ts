@@ -15,3 +15,21 @@ export function validSelector(v: unknown): v is string {
   if (typeof v !== "string" || !v || v.length > MAX_SELECTOR) return false;
   return v.split(" > ").every((step) => ID_PATH_STEP.test(step) || /^(?:[\w-]|\\[^\n])+:nth-of-type\(\d{1,6}\)$/.test(step));
 }
+
+/** `path(el)`, for the page scripts: where an element is, as a selector `validSelector` accepts. */
+export const PATH_FN = `function path(el){
+    var parts = [];
+    while (el && el.nodeType === 1 && el !== document.documentElement) {
+      if (el.id) {
+        var byId = "#" + CSS.escape(el.id);
+        if (byId.length <= ${MAX_SELECTOR} && ${ID_PATH_STEP}.test(byId)) {
+          try { if (document.querySelectorAll(byId).length === 1) { parts.unshift(byId); break; } } catch (e) {}
+        }
+      }
+      var tag = el.localName, n = 1, s = el;
+      while ((s = s.previousElementSibling)) if (s.localName === tag) n++;
+      parts.unshift(CSS.escape(tag) + ":nth-of-type(" + n + ")");
+      el = el.parentElement;
+    }
+    return parts.join(" > ");
+  }`;

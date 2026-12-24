@@ -65,14 +65,18 @@ export function headLine(o: { locked: boolean; pausedUntil: number | null; now: 
 export const runningOf = (m: GlanceModel): number => menubarActivities(m).going + Math.max(m.work?.length ?? 0, m.chat?.busy ? 1 : 0);
 
 /** Tells the desktop how tall the window should be: everything but the scrolling part, and the whole of what scrolls. */
-function useFit(root: { current: HTMLDivElement | null }, on: boolean) {
+function useFit(root: { current: HTMLDivElement | null }, on: boolean, opening: { current: boolean }, phase?: string) {
+  const again = useRef(() => {});
+  // The window opened: what arrived on the way is fitted now.
+  useLayoutEffect(() => { if (!opening.current) again.current(); }, [phase]);
   useLayoutEffect(() => {
     const el = root.current;
     if (!el || !on || typeof ResizeObserver === "undefined") return;
     let last = 0;
     const measure = () => {
       const body = el.querySelector<HTMLElement>(".mb-body"), flow = el.querySelector<HTMLElement>(".mb-flow");
-      if (!body || !flow) return;
+      // It keeps its size while it can be seen to open.
+      if (!body || !flow || opening.current) return;
       // `scrollHeight`: something tall just arrived (a picture in the box) and does not fit the window as it is.
       const h = Math.ceil(Math.max(el.offsetHeight, el.scrollHeight) - body.clientHeight + flow.offsetHeight);
       if (Math.abs(h - last) < 2) return;
@@ -83,8 +87,9 @@ function useFit(root: { current: HTMLDivElement | null }, on: boolean) {
     const watch = () => { for (const x of el.querySelectorAll(".mb-flow, .mb-ask, .mb-head")) ro.observe(x); };
     const mo = new MutationObserver(() => { watch(); measure(); });
     watch(); measure();
+    again.current = measure;
     mo.observe(el, { childList: true, subtree: true });
-    return () => { ro.disconnect(); mo.disconnect(); };
+    return () => { ro.disconnect(); mo.disconnect(); again.current = () => {}; };
   }, [on]);
 }
 
@@ -184,9 +189,9 @@ export function MenuBarPopover() {
   useEffect(() => { if (view !== "chat") setHeldFromHome(false); }, [view]);
   const inPanel = view === "panel" && !!model && !locked;
   const now = modes.includes(mode) ? mode : modes[0] ?? "agent";
-  useFit(root, shown);
-  useHeadDrag(root);
   const unfold = useMenubarUnfold(root);
+  useFit(root, shown, unfold.opening, unfold.phase);
+  useHeadDrag(root);
 
   const kept = model?.keep;
   useEffect(() => {
