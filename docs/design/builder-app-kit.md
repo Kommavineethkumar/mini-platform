@@ -75,7 +75,7 @@ in `look.ts`; the `board` and `dashboard` structures show where each goes.
 - **Where they are.** Not in the app's html. `preview.ts` `appPage` adds the ones the script calls after the script's own
   lines, for the preview, the smoke run and the installed page alike. So they cost none of the app's size, are never sent back
   to the model with a change, and an app gets the current ones each time it is published. All six with the pieces they share are
-  about 34 KB in that page, one alone 3 to 11 KB. The prompts for a change and for the review say these functions are Mini's.
+  about 35 KB in that page, one alone 3 to 11 KB. The prompts for a change and for the review say these functions are Mini's.
 - **Drawing again** is calling again: the block redraws in place, and `miniKeep` puts the focus (by `data-k`) and the sideways
   scroll back. `fields` is the exception in meaning: a call starts the form again from its values, so an app calls it when the
   form opens.
