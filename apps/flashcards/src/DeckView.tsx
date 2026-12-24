@@ -17,7 +17,7 @@ import { More, type MoreItem, Top, Words } from "./parts";
 import { CHOICES, LATE_MS } from "./round";
 import { OwnRounds, OwnUntil } from "./OwnRound";
 import { PlanRound, RoundPlans } from "./RoundPlans";
-import { moveRows, useRowStops } from "./rowStops";
+import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import { comesBack } from "./schedule";
 import { kindWord, sourceTitle } from "./source";
 import type { SourceState } from "./suggestRun";
@@ -115,7 +115,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
   const removeDeck = () => run(async () => {
     await call("flashcards.deck.delete.v1", { deck: id });
     onBack();
-    tell(deck.team ? `Deleted ${deck.name} from your decks. ${where} still has it.` : `Deleted ${deck.name} and its ${counted(deck.cards, "card")}.`, () => call("flashcards.deck.restore.v1", { deck: id }));
+    tell(deck.team ? `Deleted ${deck.name} from your decks. ${where} still has it.` : deck.cards ? `Deleted ${deck.name} and its ${counted(deck.cards, "card")}.` : `Deleted ${deck.name}.`, () => call("flashcards.deck.restore.v1", { deck: id }));
   });
   const leave = () => run(async () => {
     await team?.leave(deck);

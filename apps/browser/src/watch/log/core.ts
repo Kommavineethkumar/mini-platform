@@ -52,6 +52,8 @@ export function rowValue(watch: Pick<Watch, "rule">, check: Check, lines: readon
   // A short page is its own value, also when it is a bare figure, which is no "change" by itself for the watch.
   if (lines && isValue(lines)) return tidy(lines.join(" · "));
   const { rule } = watch, matched = check.result === "match";
+  // The answer itself: the page's line it stands on, or that there is none.
+  if (rule.kind === "answer") return !matched && when === "changes" && check.result !== "first" ? null : check.result === "unsure" ? "Not sure" : tidy(check.quote ?? "Not on the page");
   // A price or stock: each one it had, so the log is the price over time.
   if (rule.kind === "price" || rule.kind === "stock") return tidy([check.price && priceWords(check.price), check.out && "Sold out"].filter(Boolean).join(" · ") || (check.result === "unsure" ? "Not sure" : "In stock"));
   if (goesOn(rule)) {
@@ -109,7 +111,7 @@ export const cellsOf = (r: LogRow, zone: string, url: string): string[] => [stam
  * A page's words as plain text of a note: no link, tag, code or bold of theirs. Notes has no mark that takes the meaning from the next
  * one (a backslash would be shown), so what begins one is parted or left out.
  */
-export const plainWords = (s: string): string => s.replace(/`/g, "'").replace(/\*{2,}|~~+|__+/g, "").replace(/\[(?=\[)|\](?=\()/g, "$& ").replace(/#(?=[\p{L}\p{N}_])/gu, "# ");
+export const plainWords = (s: string): string => s.replace(/`/g, "'").replace(/\*{2,}|~~+|__+/g, "").replace(/\[(?=\[)|\](?=\()/g, "$& ").replace(/#(?=[\p{L}\p{N}_])/gu, "# ").replace(/\b(https?:)(?=\/\/)/gi, "$1 ");
 export const lineOf = (r: LogRow, zone: string): string => `- ${stamp(r.at, zone)}: ${plainWords(r.value)}`;
 
 /** What the log is called: the page's name, as plain words that fit a file, a title and a heading. */

@@ -46,23 +46,23 @@ Lets your agents use what Mini itself can do: read a web address, run a program,
 | [Ask an AI model](#ask-an-ai-model) | Sends one self-contained prompt to one of the person's own models and returns its answer. | Sends |
 | [Shorten a text](#shorten-a-text) | Shortens one long text with the person's own AI model and returns the shorter version: about a fifth of the words (short) or one sentence (line). | Sends |
 | [Join an item's discussion](#join-an-items-discussion) | Joins the discussion of one item as the person, the way opening it in Mini does, so it can be read. | Sends |
-| [Comment on](#comment-on) | Writes a comment in one item's discussion as the person, with your name beside theirs. | Sends |
-| [Mark as decided on](#mark-as-decided-on) | Marks what was decided about one item, for the person: it stands at the top of the item's discussion for everyone in the workspace or project, with your name beside theirs. | Sends |
+| [Comment on a team item](#comment-on-a-team-item) | Writes a comment in one item's discussion as the person, with your name beside theirs. | Sends |
+| [Note a decision on a team item](#note-a-decision-on-a-team-item) | Marks what was decided about one item, for the person: it stands at the top of the item's discussion for everyone in the workspace or project, with your name beside theirs. | Sends |
 | [Take a decision off](#take-a-decision-off) | Takes the mark off a comment that was marked as decided, for everyone. | Sends |
-| [Ask the team about](#ask-the-team-about) | Asks a question with two to five answers in one item's discussion as the person, with your name beside theirs. | Sends |
-| [Answer a question on](#answer-a-question-on) | Picks an answer to a teammate's question for the person, or changes the one they gave: everyone in the workspace or project sees it as theirs, with your name beside it. | Sends |
-| [Close the question on](#close-the-question-on) | Closes a question the person asked, so that nobody can answer it any more, and tells the result. | Sends |
-| [Give more time to the question on](#give-more-time-to-the-question-on) | Sets when a question the person asked closes by itself, or opens one that is closed again until then. | Sends |
+| [Ask the team a question](#ask-the-team-a-question) | Asks a question with two to five answers in one item's discussion as the person, with your name beside theirs. | Sends |
+| [Answer a team question](#answer-a-team-question) | Picks an answer to a teammate's question for the person, or changes the one they gave: everyone in the workspace or project sees it as theirs, with your name beside it. | Sends |
+| [Close a team question](#close-a-team-question) | Closes a question the person asked, so that nobody can answer it any more, and tells the result. | Sends |
+| [Give a team question more time](#give-a-team-question-more-time) | Sets when a question the person asked closes by itself, or opens one that is closed again until then. | Sends |
 | [Send a message](#send-a-message) | Sends a direct message to a teammate for the person, or writes in a conversation they are in when conversation is given. | Sends |
 | [Correct a message](#correct-a-message) | Gives a message, or a comment beside an item, that an agent wrote for the person other words, for a mistake in it. | Sends |
 | [Take a message back](#take-a-message-back) | Takes back a message the person sent, or a comment of theirs beside an item, or one an agent wrote for them, when they ask for that. | Sends |
 | [Ask about a task](#ask-about-a-task) | Asks the teammate who has a task that the person gave them how it is going, or anything else about it: a comment on the task that names them, so they are told. | Sends |
-| [Resolve the discussion of](#resolve-the-discussion-of) | Closes the discussion of one item for everyone, for the person: it leaves the open ones, and nothing is deleted. | Sends |
-| [Hand over](#hand-over) | Hands one item to a teammate for the person: the teammate is told, and everyone sees who has it. | Sends |
-| [Mark as done](#mark-as-done) | Says that one item handed to the person, or by them, is done, so it is with nobody any more. | Sends |
-| [Keep on the team shelf](#keep-on-the-team-shelf) | Puts one item on the team shelf, where everyone in the workspace or project finds and opens it, with your name beside the person's. | Sends |
-| [Take off the team shelf](#take-off-the-team-shelf) | Takes one item off the team shelf for everyone. | Sends |
-| [Explain to your team](#explain-to-your-team) | Writes down what one of the team's words means, for everyone in the workspace, marked as sent through you: a new word, or one that a teammate asked about, who is then told. | Sends |
+| [Resolve a discussion](#resolve-a-discussion) | Closes the discussion of one item for everyone, for the person: it leaves the open ones, and nothing is deleted. | Sends |
+| [Hand over a team item](#hand-over-a-team-item) | Hands one item to a teammate for the person: the teammate is told, and everyone sees who has it. | Sends |
+| [Mark a team item as done](#mark-a-team-item-as-done) | Says that one item handed to the person, or by them, is done, so it is with nobody any more. | Sends |
+| [Keep an item on the team shelf](#keep-an-item-on-the-team-shelf) | Puts one item on the team shelf, where everyone in the workspace or project finds and opens it, with your name beside the person's. | Sends |
+| [Take an item off the team shelf](#take-an-item-off-the-team-shelf) | Takes one item off the team shelf for everyone. | Sends |
+| [Explain a word to your team](#explain-a-word-to-your-team) | Writes down what one of the team's words means, for everyone in the workspace, marked as sent through you: a new word, or one that a teammate asked about, who is then told. | Sends |
 | [Set your status for your team](#set-your-status-for-your-team) | Says in a few words how things are with the person, like "Out today" or "Back on Monday". | Sends |
 | [Clear your status for your team](#clear-your-status-for-your-team) | Takes away what the person said of how things are with them, in the workspace they are in and in their other workspaces of the organization. | Sends |
 | [Keep a note for whoever is away](#keep-a-note-for-whoever-is-away) | Adds to what the person keeps for a teammate whose work they look after, for when that teammate is back: what came up, what was decided, what still waits. | Sends |
@@ -227,6 +227,7 @@ It takes nothing.
 | `reminders[].repeats` | string |  |
 | `reminders[].day` | integer |  |
 | `reminders[].timeZone` | string |  |
+| `reminders[].skipped` | boolean |  |
 | `reminders[].about` | object |  |
 | `reminders[].about.app` | string |  |
 | `reminders[].about.view` | string |  |
@@ -1544,6 +1545,7 @@ const out = await ctx.invoke("platform.reminder.set.v1", { text: "Call the plumb
 | `repeats` | "month", "year" | With at, the first time: again every month or every year, on the same day at the same time. |
 | `day` | integer | With repeats: the day of the month, when the first month is too short for it. 31 is the last day of every month. Leave out for the day of at. 1 to 31. |
 | `timeZone` | string | With repeats: the person's time zone, such as "Asia/Kolkata", so the time stays when the clocks change. At most 64 characters. |
+| `skip` | boolean | With every, daily or repeats month: leave out only its next time and go on as before after it. To skip one that is set, give its id and what it has now, with this. Set again without it, the next time is back. |
 | `about` | object | What it is about, which the reminder can open again: a view of an app by its params, or a web page by its address. |
 | `about.app` | string | The id of the app that shows it. At most 100 characters. |
 | `about.view` | string | At most 128 characters. |
@@ -1566,6 +1568,7 @@ const out = await ctx.invoke("platform.reminder.set.v1", { text: "Call the plumb
 | `repeats` | string |  |
 | `day` | integer |  |
 | `timeZone` | string |  |
+| `skipped` | boolean |  |
 | `about` | object |  |
 | `about.app` | string |  |
 | `about.view` | string |  |
@@ -1905,7 +1908,7 @@ const out = await ctx.invoke("platform.team.discussion.join.v1", { app: "…", k
 | --- | --- | --- |
 | `joined` | boolean | false when the person was in it already. |
 
-## Comment on
+## Comment on a team item
 
 `platform.team.discussion.reply.v1`
 
@@ -1939,7 +1942,7 @@ const out = await ctx.invoke("platform.team.discussion.reply.v1", { app: "…", 
 | `notReached` | list of strings | People you mentioned who cannot open this workspace or project, so they were not told. |
 | `note` | string |  |
 
-## Mark as decided on
+## Note a decision on a team item
 
 `platform.team.discussion.decide.v1`
 
@@ -1999,7 +2002,7 @@ const out = await ctx.invoke("platform.team.discussion.undecide.v1", { app: "…
 | `changed` | boolean | false when it was not marked. |
 | `note` | string |  |
 
-## Ask the team about
+## Ask the team a question
 
 `platform.team.question.ask.v1`
 
@@ -2032,7 +2035,7 @@ const out = await ctx.invoke("platform.team.question.ask.v1", { app: "…", key:
 | `seq` | integer | The question's number in the discussion. |
 | `note` | string |  |
 
-## Answer a question on
+## Answer a team question
 
 `platform.team.question.answer.v1`
 
@@ -2071,7 +2074,7 @@ const out = await ctx.invoke("platform.team.question.answer.v1", { app: "…", k
 | `question.people` | integer | How many people picked something. |
 | `note` | string |  |
 
-## Close the question on
+## Close a team question
 
 `platform.team.question.close.v1`
 
@@ -2109,7 +2112,7 @@ const out = await ctx.invoke("platform.team.question.close.v1", { app: "…", ke
 | `question.people` | integer | How many people picked something. |
 | `note` | string |  |
 
-## Give more time to the question on
+## Give a team question more time
 
 `platform.team.question.reopen.v1`
 
@@ -2271,7 +2274,7 @@ const out = await ctx.invoke("platform.team.task.ask.v1", { task: "…", title: 
 | `to` | string |  |
 | `after` | integer | Pass as after to platform.team.wait.v1 to wait for the answer. |
 
-## Resolve the discussion of
+## Resolve a discussion
 
 `platform.team.discussion.resolve.v1`
 
@@ -2299,7 +2302,7 @@ const out = await ctx.invoke("platform.team.discussion.resolve.v1", { app: "…"
 | `changed` | boolean | false when it stood that way already. |
 | `note` | string |  |
 
-## Hand over
+## Hand over a team item
 
 `platform.team.item.handover.v1`
 
@@ -2330,7 +2333,7 @@ const out = await ctx.invoke("platform.team.item.handover.v1", { app: "…", key
 | `told` | boolean | false when they cannot open this workspace or project. |
 | `note` | string |  |
 
-## Mark as done
+## Mark a team item as done
 
 `platform.team.item.done.v1`
 
@@ -2358,7 +2361,7 @@ const out = await ctx.invoke("platform.team.item.done.v1", { app: "…", key: "�
 | `changed` | boolean | false when it stood that way already. |
 | `note` | string |  |
 
-## Keep on the team shelf
+## Keep an item on the team shelf
 
 `platform.team.shelf.keep.v1`
 
@@ -2387,7 +2390,7 @@ const out = await ctx.invoke("platform.team.shelf.keep.v1", { app: "…", key: "
 | `kept` | boolean | false when it was on the shelf already. |
 | `note` | string |  |
 
-## Take off the team shelf
+## Take an item off the team shelf
 
 `platform.team.shelf.remove.v1`
 
@@ -2413,7 +2416,7 @@ const out = await ctx.invoke("platform.team.shelf.remove.v1", { app: "…", key:
 | --- | --- | --- |
 | `removed` | boolean | false when it was not on the shelf. |
 
-## Explain to your team
+## Explain a word to your team
 
 `platform.team.words.explain.v1`
 

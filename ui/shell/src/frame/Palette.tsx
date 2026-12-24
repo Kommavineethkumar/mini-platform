@@ -88,7 +88,7 @@ import { AGENT_APP, CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, hit
 import { activeTeamScope } from "../state/itemDiscussions";
 import { titleOfLink } from "../state/itemLinks";
 import { openLink, openUrl } from "../state/openUrl";
-import { ADDRESS_GROUP_KEY, ADDRESS_ID, WATCH_PLAN, isLinkRow, linkMade, linkMore, linkOf, linkRows, linkVerb, pickForm, readLink, rowFromPick, snoozeRows, watchForm, watchFromForm, watchQuestion, watchRows, type WatchPlan, type WatchRow } from "./palette/linkChoices";
+import { ADDRESS_GROUP_KEY, ADDRESS_ID, WATCH_PLAN, getFromForm, getQuestion, isLinkRow, linkMade, linkMore, linkOf, linkRows, linkVerb, pickForm, readLink, rowFromPick, snoozeRows, wantForm, wantRows, watchForm, watchFromForm, watchQuestion, watchRows, type WatchPlan, type WatchRow } from "./palette/linkChoices";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
 import { readSetting, paletteScoped, peerWindows } from "../state/store";
 import { orderedWorkspaces } from "../state/workspaceStepModel";
@@ -100,6 +100,7 @@ import { forgetOpened, liftOpened, noteOpened, openedIn, openedList, reloadOpene
 import { checkOpened } from "../state/openedCheck";
 import { pickUpItems, pickUpOf, placePickUp } from "./palette/pickUp";
 import { RECIPES_HERE_ID, namesRecipes, placeRecipesHere, useRecipesHere } from "./palette/recipesHere";
+import { currentRecipes, placeSaid, withoutSaid } from "./palette/recipeRows";
 import { PlaceChip, usePlaceFilter } from "./palette/PlaceFilter";
 import { PLACES_GROUP_KEY, PLACE_ROWS, WIDEN_ID, offerRows, offeredBy, offeredPlaces, placeSays, widenRow } from "./palette/typedPlace";
 import { liveAppOn } from "../state/liveSessions";
@@ -134,12 +135,13 @@ import { isDesktop } from "../state/popWindows";
 import { changeLauncherSettings, forgetLauncherRow, launcherSettings, loadLauncherSettings, wireLauncherSettings } from "../state/launcherSettings";
 import { foundWords, reloadFoundWords } from "../state/foundWords";
 import { checkWord, foundByWord, hitOfRow, hitWordActions, OWN_WORD_TITLE, wordHitOf, wordOfRow, type WordMenu } from "./palette/ownWords";
-import { asksSheet, exampleOf, examplesNow, fittingExample, placeSheet, SHEET_COMMAND, SHEET_KEY, SHEET_LINE, type Example } from "./palette/typeSheet";
+import { exampleOf, examplesNow, fittingExample, LEAD_ID, placeSheet, SHEET_COMMAND, SHEET_KEY, SHEET_LINE, showsSheet, type Example } from "./palette/typeSheet";
 import { ExampleDetail, TryHint } from "./palette/SheetBits";
 import { openViews } from "./palette/openNowLive";
 import { ActionsMenu, type RowAction } from "./picker/Actions";
 import { useHeldHeight } from "./palette/heldHeight";
-import { LayersContext, composing, heldOn, keyIs, moveBy, type Layers } from "./picker/keys";
+import { LayersContext, composing, heldOn, keyIs, type Layers } from "./picker/keys";
+import { groupStarts, listJump } from "./picker/listKeys";
 import { kindWord, needsNoHeading } from "./picker/kind";
 import { LOOK_ID, isElsewhere, isElsewhereGroup, useElsewhere } from "./palette/elsewhere";
 import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
@@ -263,7 +265,7 @@ const CROSS_ICON: Record<CrossKind, string> = { ...MORE_ICON, tab: "globe", book
 const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file", "task", "notebook", "recipe"]);
 /** Rows that are a web page. */
 const WEB_KINDS: ReadonlySet<string> = new Set(["tab", "bookmark", "teampage", "history"]);
-const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "refresh", base: "code", tz: "clock", date: "cal" };
+const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "refresh", base: "code", tz: "clock", date: "cal", share: "split", span: "clock" };
 /** How long after the last key an answer may still change which row is first and selected. Later, the selected row stays selected. */
 const SETTLED_MS = 700;
 /** Rows for when nothing is found: something found takes their place whenever it comes. */
@@ -661,7 +663,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const pop = () => setPlaces((l) => l.slice(0, -1));
   const inFront = stepped.length > 0 || !!rowActions;
   const wasInFront = useRef(false);
-  useEffect(() => { if (wasInFront.current && !inFront) input.current?.focus(); wasInFront.current = inFront; }, [inFront]);
+  const cameFrom = useRef<HTMLElement | null>(null);
+  useEffect(() => { if (wasInFront.current && !inFront) { (cameFrom.current?.isConnected ? cameFrom.current : input.current)?.focus(); cameFrom.current = null; } wasInFront.current = inFront; }, [inFront]);
   const custom = launcherSettings.value;
   const mine = foundWords.value;
   useEffect(() => { reloadFoundWords(); }, [session.seq]);
@@ -977,7 +980,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const linkHits = useMemo(() => (scope === "all" && !locked ? matchQuicklinks(links, q) : []), [links, q, scope, locked]);
 
   // The people of this workspace, and of Keep in touch, by name (palette/people.ts); "task for Sam: …" is one of the rows below.
-  const people = usePeople({ on: scope === "all" && !only && !locked && !scopedOn && !reelFocus && !pasted, standalone, q, actions, context: contexts.value?.active, session: session.seq, before: keepSelected });
+  const people = usePeople({ on: scope === "all" && !only && !locked && !showsLock(protection.value) && !scopedOn && !reelFocus && !pasted, standalone, q, actions, context: contexts.value?.active, session: session.seq, before: keepSelected });
   // A web link in the field, alone or after what to do with it ("snooze https://… friday").
   const webLink = useMemo(() => (scope === "all" && !locked && !reelFocus ? readLink(q) : null), [q, scope, locked, reelFocus]);
   // A sentence that asks to make something ("lunch with Sam tomorrow 1pm"), read on this device; rows of their own (palette/quickAdd.ts).
@@ -1130,7 +1133,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           id: `sysapp:${sys.path}`,
           kind: "sysapp",
           title: sys.name,
-          sub: sys.about ?? sys.path,
+          // What the system says the app is; where it is kept is beside the list, once.
+          sub: sys.about,
           keywords: ["app", "application", sys.bundleId ?? "", ...(sys.keywords ?? [])],
           icon: "laptop",
           data: sys,
@@ -1167,9 +1171,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // own command found of the same item stands behind it.
     const theirs = team ? teamRows(team, teamFound, Date.now(), (i) => { const row = shelfRowOf(i); return alias?.item.id === row || pinned.some((p) => p.id === row); }) : [];
     const ownWord = hitOfRow(alias?.item);
+    const said = currentRecipes(things.rows, query); // recipes by typing them (palette/recipeRows.ts)
     const { rows: teamShown, hits: crossShown } = foldFound(theirs, crossFound, crossItems);
     const standard = kinOneRowsCapped(withoutShelfRows(standardRows, teamShown));
-    const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(crossShown), ...withoutThings(things.rows, teamShown), ...teamShown.filter((t) => !(ownWord && sameItem(ownWord, (t.data as TeamRowData).team)))];
+    const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(withoutSaid(crossShown, said)), ...withoutThings(said, teamShown), ...teamShown.filter((t) => !(ownWord && sameItem(ownWord, (t.data as TeamRowData).team)))];
     // What takes any words: commands that say so, and the apps that are looked in only when asked to. One of them that does what
     // a quick row of Mini's does stands in for it.
     const typed = everything ? typedRows({ query, rows: all, listed: [...pinned, ...standard], aliases: custom.aliases, searches, actions, usage }) : [];
@@ -1237,7 +1242,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     if ("skills" in ranked && ranked.skills?.length) gs = placeSkills(gs, { kind: "agent", key: SKILLS_GROUP_KEY, title: focusedAgent ? `Skills in ${paneApp || "Agent"}` : skillPane ? "Skills in Agent" : "Skills", items: ranked.skills }, q);
     // An open tab, file, note or chat named by what was typed is one of the first rows, not under every command that matches a little.
-    if (!reelFocus) gs = liftNamed(gs, instead ?? q, named);
+    if (!reelFocus) gs = placeSaid(liftNamed(gs, instead ?? q, named), q);
     if ("again" in ranked && ranked.again?.length) gs = placePickUp(gs, ranked.again);
     if ("goals" in ranked && ranked.goals?.length) gs = withGoals(gs, ranked.goals, q);
     // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
@@ -1285,10 +1290,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     on: !standalone && !locked && scope === "all" && !only && !reelFocus && !calc && !pasted && !linkItem, answered: !actions.length || cross.q === q.trim(), q, workspace: ws, say: setSaid,
     arrived: (first) => { const at = searchSelection.current ?? onReturn.current; follow.current = at === LOOK_ID ? first ?? at : at; },
   });
-  // "What you can type", for "?" and "help", and one of its examples where nothing is found (palette/typeSheet.ts).
+  // "What you can type", for "?" or a question for it, and one of its examples where nothing is found (palette/typeSheet.ts).
   const sheetOn = scope === "all" && !locked && !scopedOn && !only && !reelFocus && !!q.trim();
-  const examples = useMemo(() => (sheetOn ? examplesNow({ actions, now: Date.now(), agent: !!agent, standalone, team: byTeam.here, open: !standalone && openNowItems(openViews.peek(), GO_TO_WORDS).length > 0 }) : []), [sheetOn, actions, agent, standalone, byTeam.here]);
-  const sheet = examples.length ? asksSheet(q) : null;
+  const canUndo = changesIn(changes, ws, (id) => appById.value.get(id)?.enabled === true).length > 0;
+  const examples = useMemo(() => (sheetOn ? examplesNow({ actions, now: Date.now(), agent: !!agent, standalone, team: byTeam.here, undo: canUndo, open: !standalone && openNowItems(openViews.peek(), GO_TO_WORDS).length > 0 }) : []), [sheetOn, actions, agent, standalone, byTeam.here, canUndo]);
+  const sheet = showsSheet(q, examples);
   const placeHere = (gs: PaletteGroup[]) => (recipesHere && !q.trim() && scope === "all" && !scopedOn && !only && !reelFocus ? placeRecipesHere(gs, all.find((i) => i.id === RECIPES_HERE_ID), paneApp) : gs);
   // Apps found by what they are for, and the ones to add from the Library (palette/getApps.ts).
   const withApps = useFoundApps({ on: (scope === "all" || scope === "apps") && !locked && !scopedOn && !only && !reelFocus && !calc && !pasted && !linkItem && !alias, q, all, before: keepSelected });
@@ -1434,6 +1440,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!was || was === ws) return;
     if (confirm || ask) input.current?.focus();
     setConfirm(null); setAsk(null);
+    // Nor a form or a question in front of the list (a thing to add, filled in): what it makes would land in the other workspace.
+    setPlaces((l) => { const at = l.findIndex((p) => p.kind === "form" || p.kind === "ask"); return at < 0 ? l : l.slice(0, at); });
   }, [ws]);
   useEffect(() => { setConfirm(null); setAsk(null); setSaid(""); setRefusedLong(false); setRowMenu(null); }, [q]);
   // The confirm step takes focus on its Run button, so a second Return (or Space) is the press that runs it. A
@@ -1575,11 +1583,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
   const pillShown = source === "themes" || phase === "searching" || (reelFocus && (phase === "found" || phase === "none"));
   const pillText = source === "themes" ? themePillText(triedRow, skipped) : reelStop ? reelPillText(phase, reelStop, ranked.found) : "";
-  // The list's scroll padding (palette.css) keeps the row clear of the faded edges; the first row brings its heading along.
+  // The list's scroll padding (palette.css) keeps the row clear of the faded edges; the first row of a group brings its heading along.
   useEffect(() => {
     if (!cur) return;
     if (cur === flat[0] && listRef.current) { listRef.current.scrollTop = 0; return; }
-    document.getElementById(optionId(cur.id))?.scrollIntoView?.({ block: "nearest" });
+    const row = document.getElementById(optionId(cur.id)), above = row?.previousElementSibling;
+    if (above?.classList.contains("pal-sec")) above.scrollIntoView?.({ block: "nearest" });
+    row?.scrollIntoView?.({ block: "nearest" });
   }, [cur?.id]);
 
   const installed = (id: string) => appById.value.get(id)?.enabled === true;
@@ -1739,11 +1749,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // Snippets and symbols (SRC-11): where the text goes. Into the field the person was typing in when the palette opened (not
   // once Tab moved the bar to another pane, and never from the floating palette), else onto the clipboard as before.
   const whereTextGoes = (): CaretSpot | null => (standalone || tabbed.current ? null : typingSpot.current);
-  const deliver = (text: string, said: Said, spot = whereTextGoes(), keep?: TextInsertKeep) => {
+  const deliver = (text: string, said: Said, spot = whereTextGoes(), keep?: TextInsertKeep, was?: string) => {
     setFilling(null);
     close();
     // After the palette has gone and handed focus back, so the field takes the text as typing.
-    void holdFloating(new Promise<void>((done) => { setTimeout(() => { void deliverText(spot, text, said, { copy: (t) => navigator.clipboard.writeText(t), toast }, false, keep).then(() => done()); }, 0); }));
+    void holdFloating(new Promise<void>((done) => { setTimeout(() => { void deliverText(spot, text, said, { copy: (t) => navigator.clipboard.writeText(t), toast }, false, keep, was).then(() => done()); }, 0); }));
   };
   const finishSnippet = (snippet: Snippet, values: Record<string, string> = {}) => {
     const text = expandSnippet(snippet.text, new Date(), latestClipboard(clipEntries) ?? "", values);
@@ -1864,7 +1874,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {
     if (mention.offering || mention.verb(it) === "add") return [{ id: "main", title: mainLabel(), icon: "plus", run: () => run(it) }];
-    if (changeOf(it) || undoOfItem(it)) return [{ id: "main", title: mainLabel(), icon: "history", run: () => run(it) }];
+    if (changeOf(it) || undoOfItem(it)) return [{ id: "main", title: mainLabel(), icon: "undo", run: () => run(it) }];
     const out: RowAction[] = [{ id: "main", title: hits.openTitle(it) ?? mainLabel(), icon: it.icon ?? (it.kind === "app" || it.kind === "view" ? "window" : "zap"), run: () => run(it, { fromList: true }) }];
     const found = locked ? [] : [...teamActions(it, { close, run: pressCommand }), ...hits.rows(foundOf(it))];
     const ownWord = locked ? [] : hitWordActions(it, ws, wordMenu);
@@ -1899,7 +1909,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** A command by its name, in this window or, from the floating launcher, in the main one. */
   const pressCommand = (command: string) => { if (standalone) dispatchPalettePayload({ kind: "command", command }); else runCommand(command); };
   /** The menu keeps the row it was opened on: results that come in later never put another row under it. */
-  const openRowActions = () => { if (picks.on) group.open(); else if (cur) setRowActions({ title: cur.title, actions: actionsFor(cur) }); };
+  const openRowActions = () => { cameFrom.current = document.activeElement?.closest<HTMLElement>(".pal-detail :is(input, textarea, select, button)") ?? null; if (picks.on) group.open(); else if (cur) setRowActions({ title: cur.title, actions: actionsFor(cur) }); };
   const answerHere = (it: PaletteItem | undefined) => here.open(it, { host, actions, push, caret: !!whereTextGoes() });
   const askTyped = () => {
     if (mention.ask({ close, tooLong })) return;
@@ -1930,10 +1940,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const own = linkOf(it), url = own?.url ?? (it.id === ADDRESS_ID ? (it.data as { url: string }).url : null);
     if (!url || own?.do === "say") return [];
     const act = (r: PaletteItem): RowAction => ({ id: r.id, title: r.title, icon: r.icon, run: () => run(r, { fromList: true }) });
-    const times = snoozeRows(url, actions, Date.now()), watch = watchRows(url, actions)[0], w = own?.do === "watch" ? own : linkOf(watch);
+    const times = snoozeRows(url, actions, Date.now()), watch = watchRows(url, actions)[0], w = own?.do === "watch" ? own : linkOf(watch), want = wantRows(url, actions)[0];
     return [
       ...(watch && own?.do !== "watch" ? [act(watch)] : []),
       ...(w?.do === "watch" ? [{ id: "watch-for", title: "Watch for something on it…", icon: "eye", keywords: ["tell me when", "notify", "how often", "daily", "weekly"], ...(own?.do === "watch" ? { key: "Tab" } : {}), run: () => watchFor(w) }] : []),
+      ...(want && own?.do !== "get" && own?.do !== "want" ? [act(want)] : []),
       ...(times[0] && own?.do !== "snooze" ? [act(times[0])] : []),
       ...(times.length ? [{ id: "snooze-other", title: "Snooze until another time…", icon: "cal", keywords: ["tonight", "weekend", "next week", "later", "date"], ...(own?.do === "snooze" ? { key: "Tab" } : {}), run: () => setRowActions({ title: "Snooze until", find: "Find a time", actions: times.map((r) => ({ ...act(r), title: r.title.replace(/^Snooze until (.)/, (_m, c: string) => c.toUpperCase()) })) }) }] : []),
     ];
@@ -1956,8 +1967,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     return null;
   };
   const watchFor = (r: WatchRow) => push({ kind: "form", title: "Watch a page", icon: "eye", appId: r.action.appId, note: shortAddress(r.url), ...watchForm(r), submit: "Go on", done: (given) => askWatch(linkOf(watchFromForm(r, given)) as WatchRow) });
+  /** What the person wants from the page. The form says what Mini will do, so its press is the yes. */
+  const wantFrom = (r: { url: string; action: ActionInfo; ask?: string }) => push({ kind: "form", title: "Get one thing from a page", icon: "search", appId: r.action.appId, note: shortAddress(r.url), ...wantForm(r.ask), submit: "Get it", done: (given) => {
+    const next = getFromForm(r, given);
+    if (typeof next === "string") return next;
+    run(next, { asked: true });
+  } });
   /** Tab on a link's row: its time, or what to look for. */
-  const linkDetails = (it: PaletteItem | undefined) => { const r = linkOf(it); if (r?.do === "watch") watchFor(r); else if (r && r.do !== "say") pickLinkTime(r); };
+  const linkDetails = (it: PaletteItem | undefined) => { const r = linkOf(it); if (r?.do === "watch") watchFor(r); else if (r?.do === "get" || r?.do === "want") wantFrom(r); else if (r && r.do !== "say") pickLinkTime(r); };
 
   /** Put an example of "What you can type" in the field, as if it had been typed. */
   const tryExample = (e: Example) => { setSel(0); placeFilter.typed(e.text); setSaid(`${e.text} is in the field.`); input.current?.focus(); };
@@ -2039,8 +2056,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (item.id === PASTED_MISS_ID) { setSaid("Nothing runs from that line."); return; }
     // A web link's own rows: one that needs a time asks for it, and one that says why it cannot be done does nothing.
     const ofLink = linkOf(item);
-    if (ofLink?.do === "say") { setSaid(`Nothing was snoozed. ${ofLink.says}`); return; }
+    if (ofLink?.do === "say") { setSaid(`Nothing was done. ${ofLink.says}`); return; }
     if (ofLink?.do === "pick") { pickLinkTime(ofLink); return; }
+    if (ofLink?.do === "want") { wantFrom(ofLink); return; }
+    if (ofLink?.do === "get" && !opts.asked) { push({ kind: "ask", title: "Get one thing from a page", icon: "search", appId: ofLink.action.appId, sentence: getQuestion(ofLink), submit: "Get it", done: () => run(item, { asked: true }) }); return; }
     if (ofLink?.do === "watch" && !opts.asked) { void askWatch(ofLink).then((no) => { if (no) toast(no, { icon: "warn" }); }); return; }
     // A Mini link: open what it names (the main window does the opening), or nothing when Mini cannot use it.
     if (item.id === LINK_MISS_ID) { setSaid("Nothing opens from that link."); return; }
@@ -2360,9 +2379,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); openRowActions(); return; }
     if (here.items[0] && keyIs(ANSWER_KEY, e)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) answerHere(here.items[0]); return; }
     if (keyIs(SEND_TO_KEY, e)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) sendTo(cur)?.run(); return; }
-    if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.max(0, Math.min(flat.length - 1, s + 1))); }
+    const jump = listJump(e, { at: Math.max(0, Math.min(sel, flat.length - 1)), count: flat.length, starts: groupStarts(groups.map((g) => g.items.length)), list: listRef.current });
+    if (jump !== null) { e.preventDefault(); e.stopPropagation(); setSel(jump); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.max(0, Math.min(flat.length - 1, s + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
-    else if ((e.key === "PageDown" || e.key === "PageUp") && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) { e.preventDefault(); setSel((s) => moveBy(e.key, Math.min(s, flat.length - 1), flat.length) ?? s); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       askTyped();
@@ -2387,7 +2407,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const settingCur = settingOf(cur);
   const exampleCur = exampleOf(cur);
   const reminderVerb = reminders.verb(cur, reminderDeps);
-  const footVerb = mention.verb(cur) ?? sortVerb(cur) ?? lines.verb(cur) ?? (exampleCur ? "try it" : quickCur ? quickVerb(quickCur) : linkCur ? linkVerb(linkCur) : reminderVerb ? reminderVerb : dayCur ? glanceVerb(dayCur) : whenCur ? byTimeVerb(whenCur) : teamCur ? byTeamVerb(teamCur) : settingCur ? settings.verb(cur) ?? "open" : isAnswerRow(cur) ? "answer" : isFoundApp(cur) ? "open" : needs.verb(cur) ?? people.verb(cur) ?? elsewhere.verb(cur) ?? thing.verb(cur) ?? nowNewVerb(cur) ?? inProjectVerb(cur) ?? textVerb(cur, tools, whereTextGoes()) ??
+  const footVerb = mention.verb(cur) ?? sortVerb(cur) ?? lines.verb(cur) ?? (exampleCur ? (exampleCur.id === LEAD_ID ? "show it" : "try it") : quickCur ? quickVerb(quickCur) : linkCur ? linkVerb(linkCur) : reminderVerb ? reminderVerb : dayCur ? glanceVerb(dayCur) : whenCur ? byTimeVerb(whenCur) : teamCur ? byTeamVerb(teamCur) : settingCur ? settings.verb(cur) ?? "open" : isAnswerRow(cur) ? "answer" : isFoundApp(cur) ? "open" : needs.verb(cur) ?? people.verb(cur) ?? elsewhere.verb(cur) ?? thing.verb(cur) ?? nowNewVerb(cur) ?? inProjectVerb(cur) ?? textVerb(cur, tools, whereTextGoes()) ??
     (
     (cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")) && whereTextGoes() ? "put it in"
     : answerOfItem(cur) || cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
@@ -2616,7 +2636,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       <ThingDetail it={cur} />
       {(() => { const s = sortOf(cur); return s ? <SortDetail item={s} find={(id) => actions.find((a) => a.id === id)} /> : null; })()}
       <InProjectDetail it={cur} />
-      {linkCur && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{linkCur.url}</div>{linkCur.do !== "say" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{linkCur.do === "watch" ? "Mini looks at the page for you and tells you when it is different. It asks once before it starts." : linkCur.do === "snooze" && linkCur.repeat ? "The page is not opened now. Close it when you are done, and it comes back next time." : `The page is not opened now. It comes back as a tab, and nothing happens until you press ${enterWord()}.`}</div>}</>}
+      {linkCur && <><div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{linkCur.url}</div>{linkCur.do !== "say" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{linkCur.do === "watch" ? "Mini looks at the page for you and tells you when it is different. It asks once before it starts." : linkCur.do === "get" || linkCur.do === "want" ? "Mini reads the page for you and brings back only that. The page is not opened." : linkCur.do === "snooze" && linkCur.repeat ? "The page is not opened now. Close it when you are done, and it comes back next time." : `The page is not opened now. It comes back as a tab, and nothing happens until you press ${enterWord()}.`}</div>}</>}
       {cur.kind === "verb" && !quickCur && !linkCur && !sortOf(cur) && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : cityOfferOf(cur) ? "Its time then shows in the World clock widget, which you can add to the sidebar." : "Runs as you, with the text you typed."}</div>}
       {(() => {
         const ans = barOn ? answerOfItem(cur) : null;
@@ -2685,7 +2705,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </div>
       )}
       {canNarrow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} thing={isRecallThingRow(cur)} workspace={scopedOn ? wsName || "this workspace" : undefined} />}
-      {changeOf(cur) && <div><Button kind="primary" size="sm" icon="history" onClick={() => run(cur)}>Undo</Button></div>}
+      {changeOf(cur) && <div><Button kind="primary" size="sm" icon="undo" onClick={() => run(cur)}>Undo</Button></div>}
       {(() => { const t = recallRowNotIt(cur); return t ? <RecallNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallThingRowNotIt(cur); return t ? <RecallThingNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallRowForget(cur); return t ? <RecallRowForgetButton target={t} onForget={() => forgetRecallRow(cur)} /> : null; })()}
@@ -2708,7 +2728,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // polite region at the foot reads the same sentence, so nothing is announced twice.
   // Until the apps have answered for these words, nothing is said to be missing.
   const looking = !locked && actions.length > 0 && source !== "themes" && q.trim().length >= CROSS_MIN_CHARS && (cross.q !== q.trim() || cross.place !== only?.word);
-  const noMatchText = walk.says || mention.on ? null : only ? (placeMiss && !cross.failed.length ? placeSays(only, lines.phrase ?? q, false) : null) : lines.says ? (flat.length ? lines.says : null) : "noMatch" in ranked && ranked.noMatch && !alias && !sheet && !isLinkRow(flat[0]) && !isFoundApp(flat[0]) ? (looking ? `Looking for “${quoted(q)}” in your apps…` : `Nothing in Mini matches “${quoted(q)}”.`) : null;
+  const noMatchText = walk.says || mention.on ? null : only ? (placeMiss && !cross.failed.length ? placeSays(only, lines.phrase ?? q, false) : null) : lines.says ? (flat.length ? lines.says : null) : "noMatch" in ranked && ranked.noMatch && !alias && !exampleOf(flat[0]) && !isLinkRow(flat[0]) && !isFoundApp(flat[0]) ? (looking ? `Looking for “${quoted(q)}” in your apps…` : `Nothing in Mini matches “${quoted(q)}”.`) : null;
   // Nothing of Mini's for these words, only what is offered for any: one example to try instead.
   const tryThis = sheetOn && !lines.says && !mention.on && !sheet && !looking && !isLinkRow(flat[0]) && flat.every((i) => LAST_RESORT.has(i.kind) && !quickOf(i) && !sortOf(i) && !isSkillRow(i)) ? fittingExample(q, examples) : null;
   const scopeName = scope === "all" ? "" : SCOPES.find((s) => s.value === scope)?.label ?? "";

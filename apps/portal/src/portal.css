@@ -614,6 +614,8 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .portal-rolehelp dt { font-weight: var(--fw-semibold); color: var(--ink); }
 .portal-rolehelp dd { margin: 0; color: var(--muted); }
 .portal-rolecards { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-top: var(--sp-1); }
+.portal-invite-acts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1); }
+.portal-invite-more { display: flex; flex-direction: column; gap: var(--sp-35); }
 .portal-rolecards .portal-cardbtn { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--pt-fs-sm); }
 .portal-rolecards .portal-cardbtn b { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 /* Narrow: only the chosen role spells out what it can do; the info button under the member filters lists them all. */
@@ -650,7 +652,8 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 @media (forced-colors: active) {
   .portal-page .card, .portal-stats > *, .portal-cardbtn, .portal-table, .portal-roadmap, .portal-chip, .portal-callout { border: 1px solid CanvasText; box-shadow: none; }
   .portal-shell > nav .row[aria-current="page"] { outline: 1px solid CanvasText; box-shadow: none; }
-  .portal-cardbtn[aria-pressed="true"], .portal-cardbtn[aria-current="true"], .portal-rowbtn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .portal-gate, .pt-secret, .portal-pre { border: 1px solid CanvasText; }
+  .portal-choice[aria-checked="true"], .portal-cardbtn[aria-pressed="true"], .portal-cardbtn[aria-current="true"], .portal-rowbtn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   /* Drawn fills carry the data here, so they keep a system colour (a meter's level) or their own (the roadmap's legend). */
   .portal-meter { border: 1px solid CanvasText; }
   .portal-meter > span { forced-color-adjust: none; background: Highlight; }
@@ -1197,6 +1200,9 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .pt-gave-ask { display: flex; flex-direction: column; gap: var(--sp-2); padding-block: var(--sp-1) var(--sp-15); }
 .pt-gave-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
 .pt-gave-acts .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* Waiting for others (sections/WaitingForOthers.tsx): while it has nothing to say it only tells whether it is in view, and takes no gap of the page. */
+.pt-wait:empty { margin-block-start: -18px; }
 
 /* What a team is working from (sections/TeamItems.tsx): an app's icon, two lines, and when on the right. */
 .pt-team-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }

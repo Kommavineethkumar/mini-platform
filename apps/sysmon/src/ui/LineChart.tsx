@@ -35,6 +35,9 @@ interface Props {
 const MIN_LEFT = 44;
 const BOX = (w: number, h: number, left = MIN_LEFT): Box => ({ w, h, left, right: 14, top: 10, bottom: 24 });
 
+/** A mark on the axis is a round number: "5%" beside "10%", not "5.0%". */
+const tick = (text: string): string => text.replace(/\.0(?=\D|$)/, "");
+
 export function LineChart({ times, series, format, floor, axisEnd = niceMax, label, height = 180 }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const rectRef = useRef<{ left: number; width: number } | null>(null);
@@ -129,7 +132,7 @@ export function LineChart({ times, series, format, floor, axisEnd = niceMax, lab
         {grid.map((g, i) => (
           <g key={i}>
             <line class="grid" x1={b.left} x2={w - b.right} y1={yAt(b, g, top)} y2={yAt(b, g, top)} />
-            <text class="axis y" x={b.left - 8} y={yAt(b, g, top) + 3.5} text-anchor="end">{format(g)}</text>
+            <text class="axis y" x={b.left - 8} y={yAt(b, g, top) + 3.5} text-anchor="end">{tick(format(g))}</text>
           </g>
         ))}
         {xTicks.map((i, k) => (

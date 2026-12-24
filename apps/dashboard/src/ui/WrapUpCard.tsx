@@ -27,16 +27,17 @@ function veiled(i: WrapInput): WrapInput {
   return { ...i, runs: veil(i.runs), focus: veil(i.focus), notes: veil(i.notes), board: veil(i.board), schedule: veil(i.schedule) };
 }
 
-export function WrapUpCard({ store, setupOn }: { store: Store; setupOn: boolean }) {
+export function WrapUpCard({ store, setupOn, behind = false, onAsk }: { store: Store; setupOn: boolean; /** Your week in review stands above it. */ behind?: boolean; onAsk?: () => void }) {
   const wrap = useMemo(() => new WrapUp(store), [store]);
   useEffect(() => () => wrap.dispose(), [wrap]);
   const [anyway, setAnyway] = useState(false); // opened by hand while the setup checklist shows
+  useEffect(() => { setAnyway(false); }, [behind]);
   void audience.value; // subscribe: `redact` reads the current audience
   const now = store.minute.value, scope = store.boardScope();
   const record = wrap.record.value;
   const seen = full("private");
   const phase = record ? phaseOf(record, now) : "not-yet";
-  const waits = setupOn && !anyway;
+  const waits = (setupOn || behind) && !anyway;
   const open = seen && phase === "open" && !waits;
   // The morning's line gives way to the evening's card: what is still open by then stands there again.
   const morning = record && seen && phase === "not-yet" && !setupOn ? morningOf(wrap.carried.value, wrap.morningBoard.value, now) : null;
@@ -58,7 +59,7 @@ export function WrapUpCard({ store, setupOn }: { store: Store; setupOn: boolean 
   return (
     <div ref={back} class="wu" data-mini-region="wrapup" data-mini-region-label="Wrap up the day">
       <Morning store={store} wrap={wrap} now={now} carried={carried} />
-      {phase === "open" && waits && <Button size="sm" kind="ghost" onClick={() => setAnyway(true)}>Wrap up the day</Button>}
+      {phase === "open" && waits && <Button size="sm" kind="ghost" onClick={() => { setAnyway(true); onAsk?.(); }}>Wrap up the day</Button>}
       {open && <Card store={store} wrap={wrap} now={now} from={record.from} onDone={() => fold(true)} />}
       {phase === "folded" && !waits && (
         <div class="wu-folded"><Icon name="check" size={13} /><span>Done for today</span>
@@ -140,7 +141,7 @@ function Card({ store, wrap, now, from, onDone }: { store: Store; wrap: WrapUp; 
           <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="More for Wrap up the day" onClose={() => setMenu(null)}>
             <MenuItem icon="refresh" onClick={pick(() => void wrap.read(true))}>Check again</MenuItem>
             <MenuSep />
-            {HOURS.map((h) => <MenuItem key={h} check={h === from} onClick={pick(() => { wrap.from(h); if (new Date().getHours() < h) store.say(`It shows from ${hourWord(h)}.`); })}>{`Show from ${hourWord(h)}`}</MenuItem>)}
+            {HOURS.map((h) => <MenuItem key={h} icon="clock" check={h === from} onClick={pick(() => { wrap.from(h); if (new Date().getHours() < h) store.say(`It shows from ${hourWord(h)}.`); })}>{`Show from ${hourWord(h)}`}</MenuItem>)}
           </Popover>
         )}
       </div>
@@ -307,7 +308,7 @@ function StillOpen({ store, go, wrap, w, team, today, days, steps, chosen, setCh
         <Popover x={menu.x} y={menu.y} width={PICK_WIDTH} label={`What happens to ${menu.item.title}`} onClose={() => closeMenu(false)}>
           {(menu.item.canMove ? days : []).map((d) => <MenuItem key={d.id} check={choiceOf(menu.item, chosen, days) === d.id} sub={d.sub} onClick={() => { choose(menu.item, d.id); closeMenu(true); }}>{d.label}</MenuItem>)}
           <MenuItem check={choiceOf(menu.item, chosen, days) === "leave"} onClick={() => { choose(menu.item, "leave"); closeMenu(true); }}>Leave as it is</MenuItem>
-          {menu.item.passed && <><MenuSep /><MenuItem icon="cal" sub="in Schedule" onClick={() => { const { item } = menu; const c = choiceOf(item, chosen, days), day = days.find((d) => d.id === c) ?? days[0]; closeMenu(false); if (item.passed && day) go(planAgain(item, item.passed, day.day, Date.now(), w.board?.project)); }}>Plan again</MenuItem></>}
+          {menu.item.passed && <><MenuSep /><MenuItem sub="in Schedule" onClick={() => { const { item } = menu; const c = choiceOf(item, chosen, days), day = days.find((d) => d.id === c) ?? days[0]; closeMenu(false); if (item.passed && day) go(planAgain(item, item.passed, day.day, Date.now(), w.board?.project)); }}>Plan again</MenuItem></>}
           {menu.item.canDone && <><MenuSep /><MenuItem check={choiceOf(menu.item, chosen, days) === "done"} onClick={() => { choose(menu.item, "done"); closeMenu(true); }}>It is done</MenuItem></>}
         </Popover>
       )}

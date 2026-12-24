@@ -99,7 +99,8 @@ export function usePeople({ on, standalone, q, actions, context, session, before
   const [board, setBoard] = useState<{ ws: string; out: unknown } | null>(null);
   const [kept, setKept] = useState<{ ws: string; name: string; list: FoundPerson[] }>({ ws, name: "", list: [] });
 
-  useEffect(() => { setBoard(null); forgetPeople(); return forgetPeople; }, [ws, session, on]);
+  const [cards, setCards] = useState<{ name: string; list: Contact[] }>({ name: "", list: [] });
+  useEffect(() => { setBoard(null); setKept({ ws, name: "", list: [] }); setCards({ name: "", list: [] }); forgetPeople(); return forgetPeople; }, [ws, session, on]);
   // Who is in the workspace: once, at the first words. A personal workspace has nobody else in it, so nothing is asked there.
   const wanted = team && !!ask && canList(actions);
   useEffect(() => {
@@ -126,10 +127,8 @@ export function usePeople({ on, standalone, q, actions, context, session, before
     return () => { live = false; clearTimeout(t); asked.stop(); };
   }, [name, theirMail, ws, actions]);
 
-  // Contacts are the same in every workspace.
+  // Contacts are the same in every workspace, but what was read of them goes with the rest, so they are asked again.
   const called = ask && ask.want !== "tasks" && ask.want !== "assign" && canList(actions, CARD_NAMES) ? ask.name : "";
-  const [cards, setCards] = useState<{ name: string; list: Contact[] }>({ name: "", list: [] });
-  useEffect(() => { setCards({ name: "", list: [] }); }, [session, on]);
   useEffect(() => {
     if (!called) return;
     let live = true;
@@ -138,7 +137,7 @@ export function usePeople({ on, standalone, q, actions, context, session, before
       void read(actions, CARD_NAMES, { query: called, ...(theirMail ? { emails: theirMail.split("\n") } : {}) }, context, asked.invoke).then((out) => { if (live) { before(); setCards({ name: called, list: contactsOf(out) }); } });
     }, AFTER_MS);
     return () => { live = false; clearTimeout(t); asked.stop(); };
-  }, [called, theirMail, actions]);
+  }, [called, theirMail, ws, actions]);
   const list = useMemo(() => withContacts(withKept(mates, kept.ws === ws && name ? kept.list : []), called ? cards.list : []), [mates, kept, ws, name, called, cards]);
   const meant = useMemo(() => whoIsMeant(ask, list), [ask, list]);
   const tasks = useMemo(() => { order ??= dateOrder(); return taskFor(meant, actions, Date.now(), order); }, [meant, actions]);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionInfo } from "@mini/types";
-import { ADDRESS_ID, SNOOZE_LINK, WATCH_LINK, type WatchRow, isLinkRow, linkOf, linkRows, linkVerb, pickForm, readLink, readUntil, readWatch, rowFromPick, snoozeRows, watchForm, watchFromForm, watchQuestion, watchRows } from "./linkChoices";
+import { ADDRESS_ID, GET_LINK, SNOOZE_LINK, WATCH_LINK, type WatchRow, getFromForm, getQuestion, isLinkRow, linkOf, linkRows, linkVerb, pickForm, readLink, readUntil, readWatch, rowFromPick, snoozeRows, watchForm, watchFromForm, watchQuestion, watchRows } from "./linkChoices";
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 /** A Thursday. */
@@ -107,12 +107,12 @@ describe("watching a link", () => {
     expect(readWatch("daily")).toEqual({ ask: "", every: "day" });
     expect(readWatch("when it says “Book now” every week")).toEqual({ ask: "when it says “Book now”", every: "week" });
     expect(readWatch("when every seat is sold")).toEqual({ ask: "when every seat is sold", every: "hour" });
-    expect(of(`watch ${URL_} when it says "Sold out" every day`).input).toEqual({ url: URL_, ask: 'when it says "Sold out"', every: "day" });
+    expect(of(`watch ${URL_} when it says "Sold out" every day`).input).toEqual({ url: URL_, ask: 'when it says "Sold out"', tell: "notice", every: "day" });
     expect(of(`watch ${URL_}`).input).toEqual({ url: URL_, every: "hour" });
   });
   it("says what will happen before it starts, and asks for the AI service only where it is needed", () => {
     const plain = watchQuestion(of(`watch ${URL_}`), null);
-    expect(plain).toEqual({ sentence: "Mini looks at this page on example.com every hour, as a visitor who is not signed in, for 90 days or until you stop it. It tells you when something on it changes.", input: { url: URL_, every: "hour" } });
+    expect(plain).toEqual({ sentence: "Mini looks at this page on example.com every hour, as a visitor who is not signed in, for 90 days or until you stop it in Watched pages. It tells you of anything new in the daily summary.", input: { url: URL_, every: "hour" } });
     const words = of(`watch ${URL_} when tickets go on sale`);
     expect(watchQuestion(words, { means: "Tells you when the page says “x”.", needsModel: false, modelReady: null })).toMatchObject({ input: words.input });
     const model = watchQuestion(words, { means: "Reads the page for “x”, with your AI service.", needsModel: true, modelReady: true });
@@ -123,7 +123,7 @@ describe("watching a link", () => {
   it("takes both from the form too", () => {
     const r = of(`watch ${URL_}`);
     expect(watchForm(r).values).toEqual({ ask: "", every: "hour" });
-    expect(linkOf(watchFromForm(r, { ask: " any news ", every: "month" }))).toMatchObject({ ask: "any news", every: "month", input: { url: URL_, ask: "any news", every: "month" } });
+    expect(linkOf(watchFromForm(r, { ask: " any news ", every: "month" }))).toMatchObject({ ask: "any news", every: "month", input: { url: URL_, ask: "any news", tell: "notice", every: "month" } });
   });
   it("never keeps a link that may sign someone in", () => {
     expect(watchRows(`${URL_}?token=abc`, both)).toEqual([]);
@@ -148,6 +148,33 @@ describe("the time in plain words", () => {
   });
   it("reads nothing out of other words", () => {
     for (const w of ["", "when it changes", "friday if it rains"]) expect(on(w), w).toBeNull();
+  });
+});
+
+describe("one thing from a page", () => {
+  const GET = { id: GET_LINK, appId: "dev.mini.browser", appName: "Browser", title: "Get one thing from a page", sideEffect: "external" } as unknown as ActionInfo;
+  const all = [SNOOZE, WATCH, GET];
+  it("is asked with “get”, a link and what is wanted", () => {
+    const [first] = rows(`get ${URL_} price of a day pass`, all);
+    expect(first).toMatchObject({ title: "Get from this page: price of a day pass", kind: "verb" });
+    expect(linkOf(first)).toMatchObject({ do: "get", input: { url: URL_, ask: "price of a day pass" }, made: { made: "price of a day pass", kind: "answer", url: URL_ } });
+    expect(getQuestion({ url: URL_ })).toBe("Mini reads this page on example.com once, as a visitor who is not signed in, and tells you only what you asked for.");
+  });
+  it("asks what is wanted when it was not said, and what it was given cannot be empty or endless", () => {
+    expect(titles(`get ${URL_}`, all)).toEqual(["Get one thing from this page…", "Open example.com/plans"]);
+    expect([linkOf(rows(`get ${URL_}`, all)[0])?.do, rows(`get ${URL_}`, all)[0]?.kind]).toEqual(["want", "view"]);
+    const from = (ask: string) => getFromForm({ url: URL_, action: GET }, { ask });
+    expect([from(" "), from("x".repeat(301))]).toEqual(["Say what you want from the page.", "Use fewer words."]);
+    expect(from(" opening hours ")).toMatchObject({ title: "Get from this page: opening hours" });
+  });
+  it("adds no third row to a pasted link; it is there first for who uses it most", () => {
+    expect(titles(URL_, all)).toEqual(["Open example.com/plans", "Watch this page for changes"]);
+    const ask = readLink(URL_);
+    expect(ask && linkRows(ask, all, NOW, new Map([[`action:${GET_LINK}`, 2]])).map((r) => r.title)).toEqual(["Open example.com/plans", "Get one thing from this page…"]);
+  });
+  it("is not offered before the Browser can do it, nor for a link that may sign someone in", () => {
+    expect(titles(`get ${URL_} hours`, [SNOOZE])).toEqual(["Open example.com/plans"]);
+    expect(titles(`get ${URL_}?token=abc123 hours`, all)[0]).toBe("Mini only opens this link");
   });
 });
 

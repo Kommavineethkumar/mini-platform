@@ -5,6 +5,7 @@
 // preview and leaves out what it cannot use. So a wrong guess costs a press, and when the content does not settle it the answer says
 // so (`sure: false`) and names the likely apps. Column names and shapes are written from memory of each tool's export.
 import { columnKey, parseCsv } from "./csv";
+import { clippingsIn, hypothesisRows, isClippings, readingTable, referenceFile, referencesIn, savedPagesPage } from "./readings";
 
 export const APPS = {
   notes: "dev.mini.notes", board: "dev.mini.teamboard", vault: "dev.mini.vault", schedule: "dev.mini.schedule", spending: "dev.mini.spending",
@@ -40,7 +41,9 @@ export const PASSWORD_NOTE = "Anyone who opens this file can read the passwords 
 const passwords = (n: number | null): Kind => kind("Saved passwords", "vault", { secret: true, note: PASSWORD_NOTE, ...(n === null ? {} : { amount: word(n, "entry", "entries") }) });
 const stuck = (what: string, note: string, to: Taker[] = []): Kind => ({ what, to, sure: true, note });
 
-export const NOTES_TOGETHER = "notes", CALENDARS_TOGETHER = "calendars", PICTURES_TOGETHER = "pictures", RECIPES_TOGETHER = "recipes", OTHER_TOGETHER = "other";
+export const NOTES_TOGETHER = "notes", CALENDARS_TOGETHER = "calendars", PICTURES_TOGETHER = "pictures", RECIPES_TOGETHER = "recipes", OTHER_TOGETHER = "other", HIGHLIGHTS_TOGETHER = "highlights", REFERENCES_TOGETHER = "references";
+
+const TOOL = { readwise: "Readwise", hypothesis: "Hypothesis", instapaper: "Instapaper", pocket: "Pocket" } as const;
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Rec) : null);
@@ -92,6 +95,8 @@ function kindOfJson(v: unknown, name: string): Kind | null {
     if (own(r, "sidebar") !== undefined && own(r, "sidebarSyncState") !== undefined) return kind("Tabs from Arc", "browser");
     if ((own(r, "textContent") !== undefined || own(r, "listContent") !== undefined || own(r, "attachments") !== undefined) && (own(r, "isTrashed") !== undefined || own(r, "userEditedTimestampUsec") !== undefined)) return kind("Google Keep notes", "notes", { together: NOTES_TOGETHER });
   }
+  const marked = hypothesisRows(v);
+  if (marked) return kind("Highlights from Hypothesis", "notes", { amount: word(marked.length, "annotation"), together: HIGHLIGHTS_TOGETHER });
   const recipes = recipesIn(v);
   if (recipes) return kind(recipes === 1 ? "Recipe" : "Recipes", "cookbook", { ...(recipes > 1 ? { amount: word(recipes, "recipe") } : {}), together: RECIPES_TOGETHER });
   if (first && typeof own(first, "number") === "number" && typeof own(first, "state") === "string" && typeof own(first, "title") === "string") return kind("GitHub issues", "board", { amount: word((v as unknown[]).length, "issue") });
@@ -130,10 +135,14 @@ function kindOfTable(rows: string[][]): Kind | null {
     return { ...stuck("Passwords", "Vault can’t read this list. Export the passwords as CSV from the app they are in, then bring that file."), secret: true };
   }
 
+  // What was read elsewhere: highlights go to Notes, a list of pages to the Browser. Instapaper's list can hold both.
+  const read = readingTable(keys, (c) => rows.slice(at + 1).some((r) => r[c]?.trim()));
+  if (read?.pages) return kind(`Saved pages${read.highlights ? " and highlights" : ""} from ${TOOL[read.pages]}`, read.highlights ? ["browser", "notes"] : "browser", rowsOf("page"));
+  if (read?.highlights) return kind(`Highlights from ${TOOL[read.highlights]}`, "notes", { ...rowsOf("highlight"), together: HIGHLIGHTS_TOGETHER });
+
   // Mini's own files next, then tools by columns that only they have.
   if (all("title", "status", "boardtask")) return kind("Tasks from Board", "board", rowsOf("task"));
   if (keys.length === 2 && all("content", "createdby")) return kind("Sticky notes from FigJam", "canvas", rowsOf("note"));
-  if (all("highlight", "booktitle")) return kind("Highlights from Readwise", "notes", rowsOf("highlight"));
   if (all("deck", "front", "back")) return kind("Flashcards", "flashcards", rowsOf("card"));
   if (all("name", "howoften", "nextpayment")) return kind("Bills", "bills", rowsOf("bill"));
   if (all("name", "howoften", "lastdone")) return kind("Chores", "chores", rowsOf("chore"));
@@ -195,6 +204,10 @@ export function kindOfText(path: string, text: string, whole = true): Kind {
   if (start.includes("<!doctype netscape-bookmark-file")) return kind("Browser bookmarks", "browser", many(/<a\s[^>]*href/gi, "bookmark"));
   if (/<en-export[\s>]/.test(start) || (ends(name, "enex") && start.startsWith("<"))) return kind("Evernote notebook", "notes", { ...many(/<note>/g, "note"), together: NOTES_TOGETHER });
 
+  if (isClippings(head)) return kind("Highlights from Kindle", "notes", { ...(whole ? { amount: word(clippingsIn(text), "entry", "entries") } : {}), together: HIGHLIGHTS_TOGETHER });
+  const refs = referenceFile(head, name);
+  if (refs) return kind(refs === "bibtex" ? "References in BibTeX" : "References in RIS", "reader", { ...(whole ? { amount: word(referencesIn(text, refs), "reference") } : {}), together: REFERENCES_TOGETHER });
+
   if (head.startsWith("{") || head.startsWith("[{") || /^\[\s*\{/.test(head)) {
     let v: unknown;
     try { v = whole ? JSON.parse(text.replace(/^\ufeff/, "")) : undefined; } catch { v = undefined; }
@@ -205,13 +218,14 @@ export function kindOfText(path: string, text: string, whole = true): Kind {
     if (ends(name, "json")) return kind("Data file", "files", { sure: false, together: OTHER_TOGETHER });
   }
   if (/^(<\?xml[^>]*\?>\s*)?(<!--[^>]*-->\s*)?<(mxfile|mxgraphmodel)[\s>]/.test(start)) return kind("draw.io diagram", "canvas");
+  const pages = savedPagesPage(start);
+  if (pages) return kind(`Saved pages from ${pages}`, "browser", many(/<a\s[^>]*href/gi, "page"));
   if (/^\s*<(!doctype html|html|\?xml|head|body|meta)/i.test(start) || ends(name, "html", "htm")) {
     if (/application\/ld\+json/i.test(text) && /"@type"\s*:\s*(\[[^\]]*)?"Recipe"/.test(text)) return kind("Recipe page", ["cookbook", "notes"], { together: RECIPES_TOGETHER });
     if (!start.includes("<?xml") || start.includes("<html")) return kind("Web page", "notes", { sure: false, together: NOTES_TOGETHER });
     return kind("Data file", "files", { sure: false, together: OTHER_TOGETHER });
   }
   if (/^#(separator|html|deck|notetype|tags)( column)?:/im.test(head.slice(0, 200))) return kind("Anki deck", "flashcards", whole ? { amount: word(text.split(/\r\n?|\n/).filter((l) => l.trim() && !l.startsWith("#")).length, "card") } : {});
-  if (/^={10}\s*$/m.test(head) && /^[^\n]+\r?\n\s*-\s[^\n]*\|/.test(head)) return kind("Highlights from a Kindle", "notes", whole ? { amount: word(count(text, /^={10}\s*$/gm), "highlight") } : {});
   if (ends(name, "mmd", "mermaid")) return kind("Mermaid diagram", "canvas");
   if (ends(name, "md", "markdown", "mdown")) return kind("Notes in Markdown", ["notes", "cookbook"], { together: NOTES_TOGETHER });
 

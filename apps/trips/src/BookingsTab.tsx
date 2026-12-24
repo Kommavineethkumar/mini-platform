@@ -1,5 +1,6 @@
 // The bookings, with what is needed at a counter: the code large, and one press to copy it, the address or the phone number.
 import { Avatar, Button, Chip, Disclosure, EmptyPanel, Icon, IconButton, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookingForm, PasteBooking } from "./BookingForm";
 import { CopyButton, dots, TypeIcon } from "./parts";
@@ -15,12 +16,14 @@ import { seatsText } from "./seats";
 import { attempt, trips, under, type Desk } from "./shared";
 import { StillToBook } from "./StillToBook";
 import { typeOf } from "./paste";
+import { telOf } from "./phone";
 import type { BookingOut, TripOut } from "./worker";
 
 const MENU = 190, FACES = 3;
 
 function BookingCard({ b, people = [], desk, page, pages, onEdit, onMenu }: { b: BookingOut; page?: PageOut; pages: Pages; /** Opens its form with what its page says. */ onEdit?: () => void; /** On a shared trip. */ people?: readonly Someone[]; desk: Desk; /** Left out where the bookings can only be read. */ onMenu?: (e: MouseEvent) => void }) {
-  const line = (text: string | undefined, what: string) => text && <div class="tr-copy"><span class="tr-pick">{text}</span><CopyButton text={text} what={`the ${what} of ${b.title}`} onFail={desk.fail} /></div>;
+  const call = b.phone && telOf(b.phone);
+  const line = (text: string | undefined, what: string, words: ComponentChildren = text) => text && <div class="tr-copy"><span class="tr-pick">{words}</span><CopyButton text={text} what={`the ${what} of ${b.title}`} onFail={desk.fail} /></div>;
   const by = people.find((p) => p.id === b.who), hasCode = !!by && !by.you && b.codeWith === by.name;
   const its = b.for && people.filter((p) => b.for?.includes(p.id));
   return (
@@ -32,7 +35,7 @@ function BookingCard({ b, people = [], desk, page, pages, onEdit, onMenu }: { b:
       </header>
       {page && <PageLine b={b} page={page} shared={people.length > 0} desk={desk} pages={pages} onEdit={onEdit} />}
       {b.code && <div class="tr-copy"><span class="tr-code tr-pick">{b.code}</span><CopyButton text={b.code} what={`the code of ${b.title}`} onFail={desk.fail} /></div>}
-      {line(b.place, "address")}{line(b.phone, "phone number")}
+      {line(b.place, "address")}{line(b.phone, "phone number", call && <a class="tr-call num" href={call} target="_blank" rel="noopener noreferrer" aria-label={`Call ${b.title}, ${b.phone}`}>{b.phone}</a>)}
       {by && <p class="tr-who"><Avatar name={by.name} size={20} /><span>{`${by.you ? "You" : by.name} booked it${hasCode ? " and has the code" : ""}`}</span></p>}
       {!!its?.length && <p class="tr-who"><span class="tr-faces" aria-hidden="true">{its.slice(0, FACES).map((p) => <span key={p.id}><Avatar name={p.name} size={20} /></span>)}</span><span>{dots(`For ${names(its.map((p) => (p.you ? "you" : p.name)))}`, b.freeSeats !== undefined && seatsText(b.freeSeats))}</span></p>}
       {(b.onlyYou || (b.codeWith && !hasCode)) && <p class="muted tr-small tr-shared"><Icon name="lock" size={13} /><span>{b.onlyYou ? `Only you see the ${b.onlyYours === "code" ? "code" : b.onlyYours === "phone" ? "phone number" : "code and phone number"}` : `${b.codeWith} has the code`}</span></p>}
@@ -135,7 +138,7 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
     {menu && at && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${at.title}`} onClose={() => setMenu(null)}>
       <MenuItem icon="edit" onClick={() => { setMenu(null); edit(at); }}>Edit…</MenuItem>
       {at.open && !!trip.shared && (at.taker === me ? <MenuItem icon="x" onClick={() => { setMenu(null); void take(at, ""); }}>I can’t book it</MenuItem> : <>
-        <MenuItem icon="users" onClick={() => { setMenu(null); void take(at, me, !!at.taker); }}>{at.taker ? "I’ll book it instead" : "I’ll book it"}</MenuItem>
+        <MenuItem icon="user" onClick={() => { setMenu(null); void take(at, me, !!at.taker); }}>{at.taker ? "I’ll book it instead" : "I’ll book it"}</MenuItem>
         <MenuItem icon="check" onClick={() => { setMenu(null); edit(at, true); }}>I booked it…</MenuItem>
       </>)}
       {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}

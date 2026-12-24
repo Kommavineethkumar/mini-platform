@@ -101,6 +101,15 @@ describe("the Rooms sidebar", () => {
     expect(focusedId.value).toBe("e");
   });
 
+  it("marks a page of Mini with the page's own icon, not an app picture it does not have", () => {
+    layout.value = { mode: 2, items: [{ ...v("r", "core"), viewId: "reminders" }, v("e", "editor")] } as typeof layout.value;
+    draw();
+    const [page, app] = [...root.querySelectorAll<HTMLElement>(".rm-cell")];
+    expect(page!.querySelector("img")).toBeNull();
+    expect(page!.querySelector("svg")).not.toBeNull();
+    expect(page!.querySelector("svg")!.innerHTML).not.toBe(app!.querySelector("svg")?.innerHTML);
+  });
+
   it("lists the other rooms as options with what they hold, and enters one on Enter", () => {
     saveAsRoom({ name: "Write" });
     leaveRoom();

@@ -50,6 +50,28 @@ what a board shared with a team may hold: no people, comments, chat or history, 
 Excalidraw, draw.io (packed pages too), Mermaid, outlines and tables of notes. Each reader draws through `making.ts`, which holds the
 limits for all of them. The person picks a new board, or beside what is on the open one; both can be taken back.
 
+## What a person read
+
+Highlights, saved pages and references come in through the same sheet; which file is which is told in `ui/bring/src/readings.ts`.
+
+* **Highlights go to Notes** (`apps/notes/src/highlights/`): Kindle's "My Clippings.txt" in ten languages, Readwise's CSV, Instapaper's
+  "Selection" column, Hypothesis as CSV or JSON. One note for each book or page, each highlight a quote with its source line
+  ([sources.md](sources.md), "In Notes"), the person's own words under theirs. "Import notes…" in Notes opens the same window for such a file.
+  * Kindle only ever adds to its file. The last version of a highlight stands for the ones before it, and a note goes to the highlight
+    that ends where the note is. Bookmarks, highlights past the publisher's limit and entries that cannot be read are named with their line.
+  * **The same file again adds only what is new**, at the end of the note the book has, before its list of sources. What came is remembered by
+    a short mark of each highlight (`bring:read:<book>`, never words), so one the person took out of the note stays out. A book is the same
+    one whichever tool names it. A book whose note is in Trash starts again.
+  * This is the one import that adds to something that is there. It only puts words in, and "Take them back" takes exactly those out
+    again: the text before is known by its mark, and a note changed since stays as it is.
+* **References go to Reader** (`apps/reader/src/refsfile/`): BibTeX and RIS from Zotero, Mendeley, EndNote or JabRef. A reference is one of the
+  person's PDFs by DOI or arXiv id, by the name of the file it had in that program, or by its whole title when that says enough.
+  That PDF gets the details for its citation, before what Reader found in the file and never before what the person typed. The others can
+  open in Notes as a reading list with boxes to tick, in the style they choose; they save it there. Which works were listed is
+  remembered by a mark. An entry that never closes is named by its line and the next one is still read.
+* **Saved pages go to the Browser** (`apps/browser/src/core/savedPages.ts`): lists from Pocket, Instapaper and Readwise Reader become bookmarks,
+  in a folder named after the tool or the one they were in.
+
 ## Shared parts
 
 | Need | Use |

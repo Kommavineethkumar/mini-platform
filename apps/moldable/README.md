@@ -26,7 +26,7 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
 
 - **No `eval`.** Mini forbids string evaluation (the worker prelude deletes `eval`, the CSP has no `unsafe-eval`), so scripts run
   in **MoldScript**, a JavaScript subset (no classes, getters, labels, generators, modules) with its own interpreter in
-  `src/core/lang/`. It is generator-based: `await`, a step budget (5 M steps), cancellation and debugger frames come from the same
+  `ui/moldscript` (the Agent's scripts run on it too). It is generator-based: `await`, a step budget (5 M steps), cancellation and debugger frames come from the same
   evaluator. A stop stays a stop, also where something of the app's caught it, and what promises or an opened drawing call after a run
   shares one budget for each turn of the event loop, so no script can keep the window from its turn for good. Property access to `constructor`, `__proto__` and `prototype` is refused, `Object` is a facade, and scripts see no
   `Function`, `Reflect`, `Symbol` or timers.
@@ -37,7 +37,8 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   drawing the script returned (`bars(...)` as the last line), the table of a list of records or the chart of named numbers.
 - **A data file is a value, not a permission.** A CSV, JSON or JSON lines file the person picks or drops on Play is read in the
   view (`src/core/dataFile.ts`), opens in the inspector and becomes a variable named after the file until Moldable closes. A CSV
-  cell is a number only when nothing is lost by it: "00501" and "+44 20" stay text.
+  cell is a number only when nothing is lost by it: "00501" and "+44 20" stay text. Cells copied from a spreadsheet and a JSON list of records open the same way when
+  pasted, with "Paste as text instead"; JSON pasted where the script waits for a value (`const rows = `) stays in the script.
 - **Built-ins are frozen copies.** Scripts run in the host's JS realm, so `Array`, `JSON`, `Error`... are sealed stand-ins:
   a script cannot change what host code sees. A function it did not make itself (`[].slice`) takes no properties either, whichever way
   they are put there: host code calls `slice.call(...)` on its own objects, and every script shares them.

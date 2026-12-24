@@ -4,6 +4,8 @@ Mini is a small desktop app with a browser, an AI agent, a terminal and notes, a
 
 Mini is in beta for macOS, Windows and Linux. [Install Mini](#install), then [try the demo](#try-the-demo).
 
+**New to Mini?** Read [a simple guide to Mini](docs/GETTING_STARTED.md). It takes a few minutes and needs no technical knowledge.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/shell-dark.png">
   <img src="docs/assets/readme/shell-home.png" alt="The Mini window: a sidebar of apps on the left and the Notes app open on the right">
@@ -70,7 +72,11 @@ When you are done, press Ctrl-C in the portal terminal to stop it.
 * **With the keyboard.** Press ⌘K (Ctrl+K on Windows and Linux) and type "widget", or a widget's name.
 * **All at once.** Turn on Widgets at a glance in Settings › Advanced › Labs, then press ⇧⌘' (Ctrl+Shift+').
 
+**The launcher: find and do anything.** Press ⌘K (Ctrl+K on Windows and Linux) and type a name, a sentence or a question. Type `?` to see examples. The [launcher guide](docs/apps/launcher.md) shows everything it does.
+
 **Library and apps.** Every app ships inside the `mini` binary. You find them in the Library and install or turn them on there.
+
+**What's new.** [docs/WHATS_NEW.md](docs/WHATS_NEW.md) lists what you can now do in each app, and which features are in Labs.
 
 ![The Library, where you find and install apps](docs/assets/readme/library.png)
 

@@ -40,6 +40,10 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
   One to three short sentences, about 220 characters, 320 when it needs them (`labs.ui.test.ts`). A word worth finding that no longer fits
   goes in `ui/shell/src/state/labMoreWords.ts`.
 
+* A lab that took the place of older switches names their keys in `was` (Reader extras, Check your website). It reads on while any of
+  them is on, until the person moves it, and the app reads them the same way (`apps/browser/src/core/joinedSwitches.ts`). The new key
+  has no default in the manifest, and the old keys stay there so that what a person had set still counts.
+
 ## The switch for all of Labs
 
 * **All Labs features** is the first thing on the page (`pages/settings/LabsAll.tsx`, `state/labsAll.ts`). One press turns on every lab
@@ -70,7 +74,7 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
   | Set | What is in it | Apps |
   | --- | --- | --- |
   | Papers and files | see files, photos to a PDF, arrange pages, fill in and sign, look inside a zip, pictures ready to send, clear out copies | Files, Reader |
-  | Pages on the web | translate, compare, save what is on a page, what's playing, dark websites, cookie notices | Browser |
+  | Pages on the web | translate, compare, what's playing, dark websites, cookie notices | Browser |
   | Plan my day | plan today, fit my tasks, start what you planned, sites that wait, wrap up the day | Board, Schedule, Focus, Dashboard |
   | Notes and lists | templates, lists you keep, pictures, ask a table, ask your notes, reword | Notes |
   | Team | write a note together, comments, reading marks, shared files, everyone's day | Notes, Files, Editor, Reader, Schedule |

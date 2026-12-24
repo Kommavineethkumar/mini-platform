@@ -22,7 +22,7 @@ function words({ pages, passages }: typeof teamNews.value, groups: readonly { na
   // What somebody waits for comes before all other news.
   if (due) {
     const more = pages.length - 1 + passages.length + groups.length + late, day = neededWords(due.needed, now);
-    return `“${cut(teamPageName(due))}” from ${due.by.name || "a teammate"}, ${day[0]!.toLowerCase()}${day.slice(1)}${more ? `, and ${more} more from the team` : ""}`;
+    return `“${cut(teamPageName(due))}” from ${due.by.name || "a teammate"}, ${day.charAt(0).toLowerCase()}${day.slice(1)}${more ? `, and ${more} more from the team` : ""}`;
   }
   const [g] = groups, [p] = passages;
   if (!g && !pages.length && !passages.length) return addedToWords(added);

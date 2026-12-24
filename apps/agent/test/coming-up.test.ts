@@ -18,8 +18,9 @@ const EMPTY: Record<string, unknown> = {
   "trips.list.v1": { today: "2026-12-24", trips: [] }, "platform.reminder.list.v1": { reminders: [] }, "teamboard.tasks.list.v1": { board: { workspace: null, columns: [] }, tasks: [] },
   "notes.todos.dated.v1": { todos: [] }, "bills.upcoming.v1": { payments: [], decisions: [] }, "keepintouch.coming.v1": { coming: [], hello: [] }, "belongings.coming.v1": { coming: [] },
   "chores.list.v1": { chores: [] }, "cookbook.week.get.v1": { days: [] }, "habits.list.v1": { habits: [] },
+  "sharedcosts.coming.v1": { today: "2026-12-24", coming: [] }, "bills.team.v1": { summary: "There is no team in a personal workspace, so there are no team subscriptions here.", subscriptions: [], count: 0 }, "chores.team.v1": { summary: "There is no team in a personal workspace, so there are no shared chores here.", chores: [], count: 0 },
 };
-const ALL = ["schedule", "trips", "platform", "teamboard", "notes", "bills", "keepintouch", "belongings", "chores", "cookbook", "habits"];
+const ALL = ["schedule", "trips", "platform", "teamboard", "notes", "bills", "keepintouch", "belongings", "chores", "cookbook", "habits", "sharedcosts"];
 type Answer = unknown | ((input: Record<string, unknown>) => unknown);
 function ask(answers: Record<string, Answer>, input: ComingInput = {}, apps = ALL, waitMs?: number) {
   const call = vi.fn(async (action: string, given: Record<string, unknown>) => { const a = answers[action] ?? EMPTY[action]; return typeof a === "function" ? (a as (i: unknown) => unknown)(given) : a; });
@@ -144,7 +145,7 @@ describe("whose and how private", () => {
     expect(call.mock.calls.find(([a]) => a === "schedule.events.list.v1")?.[1]).toMatchObject({ unattended: false });
   });
   it("names an app that gives its dates to Schedule alone", async () => {
-    expect((await ask({}, {}, ["schedule", "bills", "sharedcosts"]).out).onlyInSchedule).toEqual(["Shared costs"]);
+    expect((await ask({}, {}, ["schedule", "bills", "portal"]).out).onlyInSchedule).toEqual(["Portal"]);
   });
 });
 
@@ -195,6 +196,75 @@ describe("the clock", () => {
     expect(clockFor(NOW, 840).at(Date.UTC(2026, 11, 24, 10, 0)).day).toBe("2026-12-25");
     expect(clockFor(NOW, OFFSET).zone).toBeUndefined();
   });
+});
+
+describe("the clock of a named time zone", () => {
+  // As Schedule says it: on this computer's clock.
+  const here = (utc: string): string => { const d = new Date(utc), p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const near = Date.parse("2027-03-11T15:00:00Z"), zone = ["America/New_York", "Asia/Tokyo"].find((z) => z !== Intl.DateTimeFormat().resolvedOptions().timeZone) as string;
+  it("is right on both sides of a change of the clocks there", () => {
+    // New York goes from five to four hours behind on 14 March 2027.
+    const c = clockFor(near, -300, "America/New_York");
+    if (c.zone) expect(c.zone).toBe("America/New_York");
+    expect(c.from(here("2027-03-12T15:00:00Z"))).toMatchObject({ day: "2027-03-12", time: "10:00" });
+    expect(c.from(here("2027-03-16T14:00:00Z"))).toMatchObject({ day: "2027-03-16", time: "10:00" });
+    expect(c.at(Date.parse("2027-03-16T03:30:00Z"))).toEqual({ day: "2027-03-15", time: "23:30" });
+  });
+  it("needs no word when it is this computer's, under any name, and falls back on the distance when there is no such zone", async () => {
+    expect(clockFor(near, undefined, Intl.DateTimeFormat().resolvedOptions().timeZone).zone).toBeUndefined();
+    expect(clockFor(near, OFFSET, "Nowhere/At_All").zone).toBeUndefined();
+    expect((await ask({}, { timeZone: zone }).out).timeZone).toBe(zone);
+  });
+  it("is not this computer's when the two only agree today", () => {
+    // Phoenix never changes its clocks: with Denver it agrees in winter alone. One of them is not where this test runs.
+    const said = ["America/Denver", "America/Phoenix"].map((z) => clockFor(near, undefined, z).zone);
+    expect(said.filter(Boolean).length).toBeGreaterThan(0);
+  });
+});
+
+describe("what a team shares", () => {
+  const TEAM = { place: "Studio", readOn: "2026-12-24", count: 1, summary: "", untrusted: { source: "teammates", notice: "x" } };
+  it("lists the chores that are mine to do or nobody's, my next turn when it is another's now, and only counts the rest", async () => {
+    const c = (name: string, more: object) => ({ key: name, name, status: "due", when: "", howOften: "every week", due: "2026-12-25", ...more });
+    const got = await ask({
+      "chores.list.v1": { chores: [{ id: "own", name: "Change the filter", due: "2026-12-26", rhythm: "every 3 months", status: "later" }] },
+      "chores.team.v1": { ...TEAM, chores: [
+        c("Bins", { turn: "You", due: "2026-12-22" }), c("Plants", { turn: "Asha", next: [{ day: "2026-12-25", who: "Asha" }, { day: "2026-12-28", who: "You" }] }), c("Fridge", { turn: "Asha" }),
+        c("Kitchen", {}), c("Bell", { turn: "You", onItNow: "Asha" }), c("Far", { turn: "Asha", due: "2027-02-01" }), c("Off", { turn: "You", status: "paused" }),
+      ] },
+    }).out;
+    expect(got.late?.map((i) => [i.day, i.what, i.detail])).toEqual([["2026-12-22", "Bins", "Your turn, Shared in Studio"]]);
+    expect(said(got)).toEqual(["2026-12-25: Kitchen", "2026-12-26: Change the filter", "2026-12-28: Plants"]);
+    expect(got.forOthers).toBe(2);
+    expect(got.untrusted).toBeTruthy();
+    expect(openOf(got.late?.[0] as never)).toEqual({ app: "dev.mini.chores", view: "main", params: { shared: "Bins" } });
+  });
+  it("lists the subscriptions I look after once, says how old the copy is, and one to be cancelled is not also to be paid", async () => {
+    const s = (name: string, more: object) => ({ key: `s:${name}`, name, now: "", cost: 1200, currency: "INR", howOften: "every month", costChanges: false, lookedAfterBy: "You", state: "running", renewsOn: "2026-12-28", ...more });
+    const got = await ask({
+      "bills.upcoming.v1": { currency: "INR", payments: [{ id: "music", name: "Music", date: "2026-12-26", amount: 99 }], decisions: [] },
+      "bills.team.v1": { ...TEAM, readOn: "2026-12-20", subscriptions: [s("music", { renewsOn: "2026-12-26" }), s("Figma", {}), s("Zoom", { state: "to cancel", cancelBy: "2026-12-27" }), s("Slack", { state: "to decide", cancelBy: "2026-12-26" }), s("Theirs", { lookedAfterBy: "Asha" }), s("Gone", { state: "cancelled", renewsOn: undefined })] },
+    }).out;
+    expect(said(got)).toEqual(["2026-12-26: Last day to cancel Slack, Music", "2026-12-27: Cancel Zoom", "2026-12-28: Figma, Slack"]);
+    expect(got.days.flatMap((d) => d.items).find((i) => i.what === "Figma")?.detail).toBe("1,200 INR, Shared in Studio, as read on 2026-12-20");
+    expect(got.forOthers).toBe(1);
+  });
+  it("is quiet in a personal workspace, and says apart when a list was not opened here lately or could not be read", async () => {
+    const quiet = await ask({}).out;
+    expect(quiet.teamListNotOpened ?? quiet.couldNotRead).toBeUndefined();
+    const got = await ask({ "chores.team.v1": { summary: "The shared chores were not opened on this computer lately. Open Chores here once, then ask again.", chores: [], count: 0 }, "bills.team.v1": () => { throw Object.assign(new Error("secret"), { code: "forbidden" }); } }).out;
+    expect(got.teamListNotOpened).toEqual(["Chores"]);
+    expect(got.couldNotRead).toEqual([{ app: "Bills", why: "The team's subscriptions could not be read" }]);
+    expect(got.read).toContain("Bills");
+  });
+});
+
+it("lists shared costs that come every month and the day to settle up", async () => {
+  const c = (kind: string, name: string, date: string) => ({ kind, id: name, name, group: "flat", groupName: "Flat 12", date });
+  const got = await ask({ "sharedcosts.coming.v1": { today: "2026-12-24", coming: [c("monthly", "Water", "2026-12-20"), c("monthly", "Rent", "2026-12-28"), c("settle", "Settle up", "2026-12-30")] } }).out;
+  expect(got.late?.map((i) => [i.what, i.detail])).toEqual([["Water, Flat 12", "To write down"]]);
+  expect(said(got)).toEqual(["2026-12-28: Rent, Flat 12", "2026-12-30: Settle up, Flat 12"]);
+  expect(openOf(got.days[0]?.items[0] as never)).toEqual({ app: "dev.mini.sharedcosts", view: "main", params: { group: "flat" } });
 });
 
 describe("the days asked for", () => {

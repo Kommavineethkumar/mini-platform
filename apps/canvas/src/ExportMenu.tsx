@@ -9,12 +9,12 @@ import { IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { TeamLook } from "@mini/types";
 import type { CanvasRoom } from "./collab";
 import { copyPng, downloadPng, downloadSlides, downloadSvg, pngSizeWords, type ExportResult } from "./exportImage";
-import { slidesIn } from "./exportSlides";
 import { boardText } from "./copyText";
 import { useRestInPlace } from "./boardMenus";
 import { exportName, scopeIds, type ExportScope } from "./exportScope";
 import { buildTree, textOf, type Doc, type ShapeId } from "./model";
 import type { Palette } from "./render";
+import { slidesIn } from "./slides";
 import { FRAME_LABEL } from "./textLayout";
 import { keepChoice, readChoice } from "./deviceChoices";
 import type { ThingsNow } from "./thingDraw";
@@ -203,8 +203,8 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
     };
     const done = what === "pptx" ? downloadSlides(d, scope, pal, scope.kind === "frame" ? named : "Canvas", name, team?.(), current)
       : what === "png" ? downloadPng(d, scope, opts, name, current)
-      : what === "svg" ? downloadSvg(d, scope, opts, name) : copyPng(d, scope, opts, current);
-    // An SVG is written at once: there is nothing to wait for, so the menu simply closes.
+      : what === "svg" ? downloadSvg(d, scope, opts, name, current) : copyPng(d, scope, opts, current);
+    // Written at once: there is nothing to wait for, so the menu simply closes.
     if (typeof done === "string") { close(id); finish(done); return; }
     setBusy({ what, id });
     void done.then((result) => {
