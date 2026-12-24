@@ -121,7 +121,8 @@ export function backTo(was: Shopping, made: Shopping, now: Shopping): Shopping {
   for (const id of new Set([...Object.keys(was.lines), ...Object.keys(made.lines)])) {
     const before = was.lines[id], after = made.lines[id], cur = now.lines[id];
     if (same(before, after) || !same(after && lineValue(after), cur && lineValue(cur))) continue;
-    if (before) lines[id] = before; else delete lines[id];
+    // Someone ticked it, or took their tick back, since: that stays.
+    if (before) lines[id] = after && cur && isLeft(after) !== isLeft(cur) ? { ...before, ticked: cur.ticked } : before; else delete lines[id];
   }
   return { ...now, lines };
 }
