@@ -13,10 +13,10 @@ import { EventTrigger } from "./parts";
 
 type On = When["on"];
 const KINDS: { on: On; icon: string; label: string; sub: string }[] = [
-  { on: "file", icon: "folder", label: "A file arrives in a folder", sub: "In a folder of this workspace" },
-  { on: "meeting", icon: "cal", label: "An event is about to start", sub: "On your Schedule" },
+  { on: "file", icon: "folder", label: "A file arrives", sub: "In a folder of this workspace" },
+  { on: "meeting", icon: "cal", label: "An event starts soon", sub: "On your Schedule" },
   { on: "download", icon: "download", label: "A download finishes", sub: "In the Browser" },
-  { on: "app", icon: "zap", label: "Something happens in an app", sub: "Like a task given to a bot on the Board" },
+  { on: "app", icon: "zap", label: "Something in an app", sub: "Like a task given to a bot" },
 ];
 const iconOf = (on: On) => KINDS.find((k) => k.on === on)?.icon ?? "zap";
 /** A finished download has a card of its own. */

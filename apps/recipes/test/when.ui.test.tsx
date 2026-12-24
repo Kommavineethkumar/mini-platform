@@ -128,7 +128,7 @@ it("a filled input is cleared with its button, and the cursor stays there", asyn
 it("an event: how long before, what it offers, and back to a time lets go of it", async () => {
   await sheet();
   await press("When something happens");
-  await pick("An event is about to start");
+  await pick("An event starts soon");
   expect(sentence()).toContain("an event starts in 10 minutes");
   // a file's path means nothing here
   expect(document.querySelector(".wh-filled")).toBeNull();
@@ -148,7 +148,7 @@ it("a download says private tabs are left out; an app's event comes from the pic
   await press("When something happens");
   await pick("A download finishes");
   expect(dialog()).toContain("Never for private tabs.");
-  await pick("Something happens in an app");
+  await pick("Something in an app");
   expect(dialog()).toContain("Nothing chosen yet");
   expect(dialog()).not.toContain("browser.download.finished");
   await press("A task is given to a botteamboard.task.assigned");

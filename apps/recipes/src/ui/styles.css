@@ -572,12 +572,12 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rc-why { display: block; color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 
 /* Labs: a routine that starts when something happens (ui/When.tsx). */
-.wh-kinds { display: flex; flex-direction: column; gap: var(--sp-15); }
+.wh-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-15); }
 .wh-kind { border-radius: var(--r-md); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
 .wh-kind > .mini-radio { padding: var(--sp-2) var(--sp-25); border-radius: inherit; }
 .wh-kind:hover { background: var(--hover); }
 .wh-kind[data-on] { background: var(--sel); box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
-.wh-kind-l { display: inline-flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-medium); }
+.wh-kind-l { display: inline-flex; align-items: baseline; gap: var(--sp-15); font-weight: var(--fw-medium); }
 .wh-place { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .wh-folders { display: flex; flex-direction: column; gap: var(--sp-05); max-height: 220px; /* style-ok: about seven folders, then it scrolls */ overflow: auto; outline: none; }
 .wh-folder { flex: none; align-items: center; justify-content: flex-start; min-height: var(--row); }
@@ -599,6 +599,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .wh-what { font-weight: var(--fw-medium); color: var(--ink); }
 .wh-line { flex: none; align-self: center; width: var(--sp-5); height: var(--bw-md); background: var(--hair2); }
 @media (max-width: 420px) {
+  .wh-kinds { grid-template-columns: 1fr; }
   .wh-pair { flex-direction: column; }
   .wh-tile { flex: none; }
   .wh-line { align-self: flex-start; width: var(--bw-md); height: var(--sp-3); margin-left: calc(var(--sp-25) + 14px); /* style-ok: under the middle of the tile's icon */ }

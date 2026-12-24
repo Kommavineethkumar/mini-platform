@@ -181,7 +181,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
         {!needsEvent && <Button icon="play" title="Saves, then runs once now" onClick={() => save(true)} disabled={busy !== null}>Run now</Button>}
         <Button kind="primary" onClick={() => save(false)} disabled={busy !== null}>{busy === "save" ? "Saving…" : "Save"}</Button>
       </>}>
-      <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={28} />
+      {canWait ? <WhenDo w={wait} time={formError ? "at a time you choose" : describeSchedule(form)} recipe={recipe} /> : <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={28} />}
       <Field label="Name" value={label} onInput={setLabel}
         onCompositionStart={() => { composingName.current = true; }}
         onCompositionEnd={text => { setLabel(text); composingName.current = false; }} />
@@ -231,7 +231,6 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
           <div class="rc-sub">Routines run in the background, with no window, while Mini is open. Each run is recorded in Activity.</div>
         </div>
       </details>
-      {canWait && <WhenDo w={wait} time={formError ? "at a time you choose" : describeSchedule(form)} recipe={recipe} />}
       {byEvent && <div class="rc-sub">{whenNote(wait.on, values)}</div>}
       {error && <div class="rc-err" role="alert">{error}</div>}
       {runNote && <p role="status">{runNote}</p>}
