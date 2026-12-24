@@ -890,6 +890,30 @@ describe("a thread", () => {
     expect(world.calls.filter(([k]) => k === "send" || k === "mail.send" || k === "create" || k === "markRead")).toEqual([]);
   });
 
+  it("lets a guest read what they are in, and offers them nothing to write, start or answer with", async () => {
+    await mount(session({ conversation: "c1" }, "guest"));
+    expect(items().join(" ")).toContain("@Amy can you look? cc @Cal");
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(root.querySelector(".msg-readonly")?.textContent).toBe("You can read this conversation, but not write in it.");
+    expect(root.querySelector(".msg-body button")).toBeNull();
+    for (const name of [/^New$/, /^Reply to/, /^Start a conversation/, /^New conversation/]) expect(button(name)).toBeUndefined();
+    // What they read still counts as read.
+    expect(world.calls.some((c) => c[0] === "markRead" && c[1] === "c1")).toBe(true);
+  });
+  it("does not open a new message for a guest from a link to somebody", async () => {
+    await mount(session({ to: "Bea Lund" }, "guest"));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(root.textContent).toContain("Choose one from the list to read it.");
+  });
+  it("lets a viewer of the workspace read its channel and still write to a person", async () => {
+    const s = session({ conversation: "c1" });
+    for (const w of s.org.workspaces) w.role = "viewer";
+    await mount(s);
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(button(/^New$/)).toBeDefined();
+    await open(/^Direct message/);
+    expect(root.querySelector("textarea")).not.toBeNull();
+  });
   it("shows mail only the reader's bot is in as read-only, and leaves the bot's read mark alone", async () => {
     world.convs.push({ id: "c5", org: "org1", kind: "mail", title: "Invoice", scope: { kind: "org", id: "org1" }, members: ["bot:amy/helper", "user:bea"], createdBy: "bea", createdAt: 1, head: 2, lastAt: 500,
       mine: [{ address: "bot:amy/helper", readSeq: 0, unread: 2 }], unread: 2, last: { id: "c5-m2", seq: 2, from: "user:bea", at: 500, preview: "Second", subject: "Invoice" } });
