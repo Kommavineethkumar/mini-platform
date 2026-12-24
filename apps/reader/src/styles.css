@@ -513,7 +513,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .review .side-head .presence-stack { flex: none; }
 .readers { display: flex; flex-direction: column; gap: var(--sp-1); }
 .readers .notes-h { margin-top: 0; }
-.readers ul { list-style: none; margin: 0; padding: 0; }
+.readers-list { list-style: none; margin: 0; padding: 0; }
 .reader-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
 .readers .peer-chip { flex: none; box-shadow: none; /* style-ok: the ring is for chips that overlap, these do not */ }
 .reader-at { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-15); padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; text-align: left; }
@@ -529,7 +529,7 @@ button.reader-at:hover { background: var(--hover); }
 .note-new::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: var(--sp-1); border-radius: var(--r-pill); background: var(--accent); vertical-align: 1px; }
 
 .follow-strip { position: absolute; z-index: 16; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-25); width: max-content; max-width: min(460px, calc(100% - 24px)); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); /* style-ok: over the pages and, in a narrow pane, over the panel that covers them; under notices */ }
-.follow-strip p { margin: 0; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.follow-text { margin: 0; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
 .follow-name { font-weight: var(--fw-medium); }
 .follow-wait { color: var(--muted); }
 .follow-strip .btn { flex: none; }
