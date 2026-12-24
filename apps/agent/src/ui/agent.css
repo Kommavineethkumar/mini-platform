@@ -145,10 +145,14 @@ body { background: var(--ground); overflow: hidden; }
 .req.mini-approval .mini-approval-cell > dd:not(.cap) { font-size: var(--fs-body); font-weight: var(--fw-regular); }
 /* The thread's compact card: the labels are one column and the values another (each line a subgrid of the list), so
    every value starts on one edge, a leading glyph included (Undo's), however long the label beside it. */
-.req.mini-approval[data-variant="compact"] .mini-approval-cells { grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); }
-/* The undo mark stands in the middle of its line. Moved, not given a margin: the row's label lines up with this mark's lower edge. */
-.req.mini-approval .mini-approval-cell dd > svg { position: relative; top: var(--sp-05); }
+.req.mini-approval[data-variant="compact"] .mini-approval-cells { grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); overflow: visible; }
 .req.mini-approval[data-variant="compact"] .mini-approval-cell { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+/* The label stands on the value's line of text, not on the undo mark's lower edge. The mark, first in its flex row, would
+   give the row its baseline: it is centred on the line and left out of that. */
+.req.mini-approval .mini-approval-cell dd > .mini-approval-val { align-self: baseline; }
+.req.mini-approval .mini-approval-cell dd > svg { margin-top: 0; align-self: center; }
+/* "Can't be undone" is a band with room around its words; its words keep the other lines' edges. */
+.req.mini-approval[data-variant="compact"] .mini-approval-cell[data-undo="no"] { margin-inline: calc(var(--sp-2) * -1); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); }
 /* Review, when it leads the row, is pulled back by its side padding: its icon stands on the labels' edge. */
 .req.mini-approval .mini-approval-verbs > .btn.ghost[data-action="review"]:first-child { margin-inline-start: calc(var(--sp-2) * -1); padding-inline: var(--sp-2); }
 /* A request in the thread (TRUST-SPEC 5.11): the compact card, then what it would change (diff, stained values, preview). */
