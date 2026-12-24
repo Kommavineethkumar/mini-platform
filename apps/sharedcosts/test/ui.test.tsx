@@ -942,7 +942,7 @@ describe("bringing in a file", () => {
   it("asks who is who of our own file too, since somebody else may have saved it", async () => {
     await run("group.add", { name: "Lake", people: ["Ana"], currency: "EUR" });
     await run("cost.add", { what: "Boat", amount: 10 });
-    const file = (await run("export", {})).csv;
+    const file = (await run("export", {}) as { csv: string }).csv;
     await open();
     await press("More"); await press("Import costs", "[role=menuitem],button");
     await choose(file);
