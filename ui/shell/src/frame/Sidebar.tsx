@@ -501,7 +501,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
                 onKeyDown={(e) => {
                   if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); tabSearch.show(); }
                 }}>
-                <Icon name="search" size={18} />
+                <Icon name="search" size={15} />
               </button>}
             </ThreadHeader>
           ) : <ThreadHeader />)}
