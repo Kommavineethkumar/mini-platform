@@ -1,6 +1,7 @@
 // CSV files, out and in. Out: one table a spreadsheet opens, safe from cells that would run as formulas. In: a file this app
 // made, or a simple one from a bank (a date, a description and an amount), read into rows with a reason for every row that is
 // left out. What the file means is decided here; matching it with what is already kept is importPlan.ts. Pure.
+import { otherMoney } from "@mini/bring/columns";
 import { NOTE_MAX, type Book, categoryName, type Entry, signed } from "./book";
 import { currencyOf, isCurrency } from "./currencies";
 import { makeDay, monthFromWord } from "./days";
@@ -155,12 +156,12 @@ function readSigned(cell: string, cash: Cash): { minor: number; minus: boolean; 
   return minor === null ? null : { minor, minus, ...(way ? { way } : {}) };
 }
 
-/** Whether an amount, or the name of its column, says that it is in other money than the app's: "€5.00", "USD 5.00", "Amount (USD)". */
-function inOtherMoney(cell: string, cash: Cash, column = false): boolean {
+/** Whether an amount says that it is in other money than the app's: "€5.00", "USD 5.00". */
+function inOtherMoney(cell: string, cash: Cash): boolean {
   const text = cell.normalize("NFKC"), sign = /\p{Sc}/u.exec(text)?.[0], { symbol } = currencyOf(cash.code);
-  const code = (column ? /[([] ?([A-Z]{3}) ?[)\]]/ : /(?:^|[\s\d])([A-Z]{3})(?=$|[\s\d(-])/).exec(text)?.[1];
+  const code = /(?:^|[\s\d])([A-Z]{3})(?=$|[\s\d(-])/.exec(text)?.[1];
   // "A$5" and "US$5" name one of the dollars.
-  const dollars = column ? undefined : /([A-Z]{1,2})\$/.exec(text)?.[0];
+  const dollars = /([A-Z]{1,2})\$/.exec(text)?.[0];
   return (sign !== undefined && !symbol.includes(sign)) || (isCurrency(code) && code !== cash.code) || (dollars !== undefined && dollars !== symbol && !cash.code.startsWith(dollars.slice(0, -1)));
 }
 
@@ -236,7 +237,7 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
   const spentHasMinus = signsMixed ? choices.spentHasMinus ?? minus >= plus : minus > 0;
 
   const money = split ? ["debit", "credit"] as const : ["amount"] as const, header = lines[at]?.cells ?? [];
-  const otherMoney = !own && money.some((c) => inOtherMoney(header[col[c] ?? -1] ?? "", cash, true));
+  const otherHead = !own && money.some((c) => otherMoney(header[col[c] ?? -1] ?? "", cash.code, currencyOf(cash.code).symbol, isCurrency));
 
   const rows: FileRow[] = [], left: LeftRow[] = [];
   for (const l of data) {
@@ -245,7 +246,7 @@ export function readFile(text: string, cash: Cash, choices: FileChoices = {}): F
     const date = dayFrom(dateParts(cell(l, "date")));
     if (!date) { drop("date", cell(l, "date") || what); continue; }
     const currency = cell(l, "currency").toUpperCase();
-    if ((isCurrency(currency) && currency !== cash.code) || otherMoney || (!own && money.some((c) => inOtherMoney(cell(l, c), cash)))) { drop("currency", what); continue; }
+    if ((isCurrency(currency) && currency !== cash.code) || otherHead || (!own && money.some((c) => inOtherMoney(cell(l, c), cash)))) { drop("currency", what); continue; }
     let amount: number, spent: boolean;
     if (split) {
       const out = read(cell(l, "debit")), into = read(cell(l, "credit"));
