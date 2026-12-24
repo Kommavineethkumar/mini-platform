@@ -33,10 +33,8 @@ describe("agent.css and the approval card", () => {
     const val = rule(/\.req\.mini-approval \.mini-approval-cell > dd:not\(\.cap\)/);
     expect(val).toMatch(/font-weight:\s*var\(--fw-regular\)/);
     expect(val).toMatch(/font-size:\s*var\(--fs-body\)/);
-    // Review leading the row stands on the labels' edge: pulled back by exactly its own side padding.
-    const review = rule(/\.req\.mini-approval \.mini-approval-verbs > \.btn\.ghost\[data-action="review"\]:first-child/);
-    expect(review).toMatch(/margin-inline-start:\s*calc\(var\(--sp-2\) \* -1\)/);
-    expect(review).toMatch(/padding-inline:\s*var\(--sp-2\)/);
+    // Review is the primary button: its own edge stands on the labels' edge, so it is not pulled back like a ghost one.
+    expect(css).not.toContain('[data-action="review"]:first-child');
     // Nothing in the Agent's sheet restyles the kit's card for everyone.
     const selectors = [...css.matchAll(/([^{}]+)\{/g)].flatMap((m) => (m[1] ?? "").replace(/\/\*[\s\S]*?\*\//g, "").split(",")).map((x) => x.trim()).filter((x) => x.includes(".mini-approval"));
     expect(selectors.length).toBeGreaterThan(0);

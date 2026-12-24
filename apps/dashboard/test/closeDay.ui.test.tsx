@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-// Closing the day from the wrap-up card on the real App: a task moved to the next working day and back, all of them at once, refusals, planning again, and Check-ins.
+// Closing the day from the wrap-up card on the real App: the whole press against a board that keeps what it is told, refusals, a time planned again, and Check-ins.
+// The choices themselves, Undo's limits and the morning are in wrapup.ui.test.tsx.
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -25,7 +26,7 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: at(17) }); });
 afterEach(() => { render(null, root); store?.dispose(); store = undefined; audience.value = {}; cards.value = []; vi.useRealTimers(); });
 
 const action = (id: string, appId: string): ActionDef => ({ id, appId, title: id, sideEffect: "none" });
-const ALL = [action("teamboard.tasks.list.v1", "dev.mini.teamboard"), action("teamboard.task.update.v1", "dev.mini.teamboard"), action("schedule.about.today.v1", "dev.mini.schedule"), action("checkin.post.v1", "dev.mini.checkin")];
+const ALL = [action("teamboard.tasks.list.v1", "dev.mini.teamboard"), action("teamboard.task.update.v1", "dev.mini.teamboard"), action("teamboard.today.pick.v1", "dev.mini.teamboard"), action("schedule.about.today.v1", "dev.mini.schedule"), action("checkin.post.v1", "dev.mini.checkin")];
 type Row = { id: string; title: string; columnId: string; due: string | null; updatedAt: number };
 const row = (id: string, title: string, due: string | null = "2026-01-14"): Row => ({ id, title, columnId: "a", due, updatedAt: 1 });
 
@@ -34,7 +35,12 @@ function host(rows: Row[], o: { actions?: ActionDef[]; planned?: unknown; person
   const sent: { action: string; input: unknown }[] = [];
   const h = labHost([decl("dev.mini.teamboard", "due-soon"), decl("dev.mini.schedule", "next")], { async actions() { return o.actions ?? ALL; } });
   const apply = (input: unknown) => { const { id, due } = input as { id: string; due: string }; const t = rows.find((r) => r.id === id); if (t) t.due = due; };
-  h.invokePerson = async (a, input, asked) => { sent.push({ action: a, input }); if (o.person) await o.person(a, input, asked); apply(input); return { task: {} }; };
+  h.invokePerson = async (a, input, asked) => {
+    sent.push({ action: a, input });
+    if (o.person) await o.person(a, input, asked);
+    if (a === "teamboard.today.pick.v1") { const { add = [], remove = [] } = input as { add?: string[]; remove?: string[] }; return { added: add, removed: remove }; }
+    apply(input); return { task: {} };
+  };
   h.invokeRead = async (a, input) => {
     h.reads.push({ action: a, input });
     if (a === "teamboard.tasks.list.v1") return structuredClone({ board: { columns: [{ id: "a", name: "To do" }, { id: "z", name: "Done" }] }, tasks: rows });
@@ -46,127 +52,102 @@ function host(rows: Row[], o: { actions?: ActionDef[]; planned?: unknown; person
 }
 const mount = async (h: HostApi, more: { workspace?: () => string } = {}) => { store = (await mountLab(root, { host: h, settings: { labsWrapup: true }, ...more })).store; return store; };
 const says = () => root.querySelector('[data-testid="wrapup"]')?.textContent ?? "";
-const spoken = () => root.querySelector('.wu-card .sr[role="status"]:last-child')?.textContent;
 
-it("Tomorrow moves only the date, says the day, keeps the keyboard, and Undo puts it back", async () => {
-  const { h, sent } = host([row("t1", "Send the invoice", "2026-01-12"), row("t2", "Book the room")]);
+it("one press moves only the dates, says the day, keeps the keyboard, and Undo puts them back", async () => {
+  const { h, sent, rows } = host([row("t1", "Send the invoice", "2026-01-12"), row("t2", "Book the room")]);
   await mount(h);
-  await press("Tomorrow: move “Send the invoice” on Board");
-  expect(sent).toEqual([{ action: "teamboard.task.update.v1", input: { id: "t1", due: "2026-01-15" } }]);
-  expect(says()).toMatch(/Send the invoiceMoved to Thu.*15/);
-  expect(document.activeElement?.getAttribute("aria-label")).toBe("Undo, and move “Send the invoice” back");
-  await press("Undo, and move “Send the invoice” back");
-  expect(sent.at(-1)).toEqual({ action: "teamboard.task.update.v1", input: { id: "t1", due: "2026-01-12" } });
-  expect(says()).toContain("Send the invoiceOverdueTomorrow");
-  expect(document.activeElement?.getAttribute("aria-label")).toBe("Tomorrow: move “Send the invoice” on Board");
+  await press("Move 2 to tomorrow");
+  expect(sent).toEqual([{ action: "teamboard.task.update.v1", input: { id: "t2", due: "2026-01-15" } }, { action: "teamboard.task.update.v1", input: { id: "t1", due: "2026-01-15" } }]);
+  expect(says()).toContain("2 moved to tomorrow. Nothing else is open for today. Enjoy the rest of your day.");
+  expect(document.activeElement?.textContent).toBe("Undo");
+  await press("Undo");
+  expect(rows.map((r) => r.due)).toEqual(["2026-01-12", "2026-01-14"]);
+  expect(document.activeElement?.textContent).toBe("Move 2 to tomorrow");
 });
 
 it("on a Friday the button says Monday", async () => {
   vi.setSystemTime(at(17, 16));
   const { h, sent } = host([row("t1", "Send the invoice", "2026-01-16")]);
   await mount(h);
-  await press("Monday: move “Send the invoice” on Board");
+  await press("Move to Monday");
   expect(sent[0]?.input).toEqual({ id: "t1", due: "2026-01-19" });
 });
 
 it("two presses move it once", async () => {
-  const { h, sent } = host([row("t1", "Send the invoice"), row("t2", "Book the room")]);
+  const { h, sent } = host([row("t1", "Send the invoice")]);
   await mount(h);
-  const b = button("Tomorrow: move “Send the invoice” on Board");
+  const b = button("Move to tomorrow");
   await act(async () => { b?.click(); b?.click(); });
   await settle();
   expect(sent.length).toBe(1);
 });
 
-it("a task that changed on Board since is left alone, and that is said", async () => {
+it("a task with another date or another name on Board by now is left alone, and that is said", async () => {
   const { h, sent, rows } = host([row("t1", "Send the invoice"), row("t2", "Book the room"), row("t3", "Order paper")]);
   await mount(h);
   rows[0] = row("t1", "Send the invoice", "2026-01-20");
-  await press("Tomorrow: move “Send the invoice” on Board");
-  expect(sent).toEqual([]);
-  expect(says()).toContain("It changed on Board, so it was not moved.");
-  // The same for the way back.
-  await press("Tomorrow: move “Book the room” on Board");
-  rows[1] = row("t2", "Book the room", "2026-01-22");
-  await press("Undo, and move “Book the room” back");
-  expect(sent.length).toBe(1);
-  expect(says()).toContain("Its date changed on Board since, so it was left there.");
-  expect(spoken()).toContain("Its date changed on Board since");
-  // And for what the folded card moves back in one go.
-  await press("Tomorrow: move “Order paper” on Board");
-  expect(root.querySelector(".wu-closed")).not.toBeNull();
-  rows[2] = row("t3", "Order paper", "2026-01-23");
-  await press("Undo, and move it back");
-  expect(sent.length).toBe(2);
-  expect(root.querySelector('.wu-closed [role="alert"]')?.textContent).toBe("One had changed on Board, so it was left as it is.");
+  rows[1] = row("t2", "Book the small room");
+  await press("Move 3 to tomorrow");
+  expect(sent.map((x) => (x.input as Row).id)).toEqual(["t3"]);
+  expect(says()).toContain("“Send the invoice” has a new due date by now, so it was left as it is.");
+  expect(says()).toContain("“Book the room” is called “Book the small room” by now, so it was left as it is.");
 });
 
 it("waits for the person's yes, and a no is said plainly with the button back", async () => {
   let answer = (_ok: boolean) => {};
-  const { h } = host([row("t1", "Send the invoice")], { person: (_a, _i, asked) => { asked?.(); return new Promise((ok, no) => { answer = (yes) => (yes ? ok({}) : no(new DashError("request_denied", "You said no to that."))); }); } });
+  const { h } = host([row("t1", "Send the invoice")], { person: (_a, _i, o) => { o?.onPending?.(); return new Promise((ok, no) => { answer = (yes) => (yes ? ok({}) : no(new DashError("request_denied", "You said no to that."))); }); } });
   await mount(h);
-  await press("Tomorrow: move “Send the invoice” on Board");
-  expect(says()).toContain("Waiting for your answer in Requests.");
+  await press("Move to tomorrow");
+  expect(says()).toContain("Mini asks you first. Your answer goes in Requests.");
   await act(async () => { answer(false); });
   await settle();
-  expect(root.querySelector('.wu-row [role="alert"]')?.textContent).toBe("Not moved. You did not allow it.");
-  expect(button("Tomorrow: move “Send the invoice” on Board")?.disabled).toBe(false);
+  expect(says()).toContain("You did not allow it, so nothing was changed.");
+  expect(button("Move to tomorrow")?.disabled).toBe(false);
 });
 
 it("an answer lost on the way is looked up on the board instead of called a failure", async () => {
   const { h, rows } = host([row("t1", "Send the invoice"), row("t2", "Book the room")], { person: async (_a, input) => { const t = rows.find((r) => r.id === (input as Row).id); if (t) t.due = (input as Row).due; throw new DashError("network_error", "gone"); } });
   await mount(h);
-  await press("Tomorrow: move “Send the invoice” on Board");
-  expect(says()).toMatch(/Send the invoiceMoved to Thu/);
+  await press("Move 2 to tomorrow");
+  expect(says()).toContain("2 moved to tomorrow.");
 });
 
-it("Move all: every due task goes, the day is called done and folds, and one Undo brings them all back", async () => {
-  const { h, sent, rows } = host([row("t1", "Send the invoice"), row("t2", "Book the room"), row("t3", "Order paper"), row("t4", "Call the bank")]);
-  await mount(h);
-  expect(says()).toContain("1 more task due");
-  await press("Move all 4 to tomorrow");
-  expect(sent.length).toBe(4);
-  expect(says()).toContain("Everything due today is done or moved. Enjoy the rest of your day.");
-  expect(says()).toMatch(/4 tasks moved to Thu.*15\. Undo/);
-  expect(root.querySelector(".wu-parts")).toBeNull();
-  expect(document.activeElement?.getAttribute("aria-label")).toBe("Undo, and move all 4 back");
-  await press("Show the day");
-  expect(root.querySelector(".wu-parts")?.textContent).toContain("4 tasks due tomorrow");
-  await press("Undo, and move all 4 back");
-  expect(rows.map((r) => r.due)).toEqual(Array(4).fill("2026-01-14"));
-  expect(button("Move all 4 to tomorrow")).toBeDefined();
-});
-
-it("Move all stops at a refusal the next one would meet too, and says how far it came", async () => {
+it("stops at a refusal the next one would meet too, and says what went", async () => {
   let n = 0;
   const { h, sent } = host([row("t1", "Send the invoice"), row("t2", "Book the room"), row("t3", "Order paper")], { person: async () => { if (++n === 2) throw new DashError("denied_by_rule", "A rule blocks that."); return {}; } });
   await mount(h);
-  await press("Move all 3 to tomorrow");
+  await press("Move 3 to tomorrow");
   expect(sent.length).toBe(2);
-  expect(root.querySelector('.wu-card [role="alert"]')?.textContent).toBe("1 of 3 moved. A rule in Mini does not let the Dashboard change your board.");
-  expect(says()).toContain("Book the roomDue today");
-  expect(button(/Move all/)).toBeUndefined();
+  expect(says()).toContain("1 moved to tomorrow.");
+  expect(says()).toContain("A rule in Mini does not let the Dashboard change your board.");
+  expect(button("Move 2 to tomorrow")).toBeDefined();
 });
 
-it("two due tasks get no Move all, and a day with nothing open keeps its parts", async () => {
-  const { h } = host([row("t1", "Send the invoice"), row("t2", "Book the room")]);
+const TIMES = [{ task: "t1", start: "2026-01-14T11:00", end: "2026-01-14T11:45" }, { task: "t2", start: "2026-01-14T13:00", end: "2026-01-14T14:00" }];
+it("a task whose time passed today can be planned again from its choices, on the day chosen for it", async () => {
+  const { h, sent } = host([row("t1", "Draft the talk", null), row("t2", "Book the room")], { planned: TIMES });
   await mount(h);
-  expect(button(/Move all/)).toBeUndefined();
-  render(null, root); store?.dispose();
-  await mount(host([]).h);
-  expect(root.querySelector(".wu-parts")?.textContent).toContain("Nothing due or waiting for you.");
-});
-
-it("a task whose time passed today can be planned again in Schedule; moved, it still can", async () => {
-  const times = [{ task: "t1", start: "2026-01-14T11:00", end: "2026-01-14T11:45" }, { task: "t2", start: "2026-01-14T13:00", end: "2026-01-14T14:00" }];
-  const { h } = host([row("t1", "Draft the talk", null), row("t2", "Book the room")], { planned: times });
-  await mount(h);
-  expect(says()).toContain("Draft the talkPlanned todayPlan again");
-  await press("Plan again: “Draft the talk”");
+  expect(says()).toMatch(/Draft the talkPlanned for 11:00.* today/);
+  await press("Draft the talk: Tomorrow. Change");
+  await press(/^Plan again, in Schedule/);
   expect(h.opened.at(-1)).toEqual({ app: "dev.mini.schedule", view: "main", params: { planFor: { app: "dev.mini.teamboard", task: "t1", title: "Draft the talk", minutes: 45, start: "2026-01-15T11:00" }, at: at(17).getTime() } });
-  await press("Tomorrow: move “Book the room” on Board");
-  await press("Plan again: “Book the room” in Schedule");
-  expect(h.opened.at(-1)).toMatchObject({ params: { planFor: { task: "t2", minutes: 60 } } });
+  await press("Draft the talk: Tomorrow. Change");
+  await press(/^Next week/);
+  await press("Draft the talk: Next week. Change");
+  await press(/^Plan again, in Schedule/);
+  expect(h.opened.at(-1)).toMatchObject({ params: { planFor: { start: "2026-01-19T11:00" } } });
+  expect(sent).toEqual([]);
+});
+
+it("moved, its time can still be planned again, and a task without one is not asked about", async () => {
+  const { h } = host([row("t1", "Draft the talk", null), row("t2", "Book the room"), row("t3", "Order paper")], { planned: TIMES });
+  await mount(h);
+  expect(button(/^Plan again/)).toBeUndefined();
+  await press("Move 3 to tomorrow");
+  expect(button("Plan again: Order paper")).toBeUndefined();
+  await press("Plan again: Book the room");
+  expect(h.opened.at(-1)).toMatchObject({ params: { planFor: { task: "t2", minutes: 60, start: "2026-01-15T13:00" } } });
+  expect(button("Plan again: Draft the talk")).toBeDefined();
 });
 
 it("Write a check-in hands over the date and nothing else", async () => {
@@ -180,19 +161,31 @@ it("apps that cannot do it get no control and no request", async () => {
   const { h } = host([row("t1", "Send the invoice"), row("t2", "Book the room"), row("t3", "Order paper")], { actions: [action("teamboard.tasks.list.v1", "dev.mini.teamboard")] });
   await mount(h);
   expect(says()).toContain("Send the invoice");
-  for (const name of [/^Tomorrow/, /Move all/, "Write a check-in", /Plan again/]) expect(button(name), String(name)).toBeUndefined();
+  for (const name of [/^Move/, /Change$/, "Write a check-in", /Plan/]) expect(button(name), String(name)).toBeUndefined();
   expect(h.reads.some((r) => r.action === "schedule.about.today.v1")).toBe(false);
 });
 
 it("on a team's board it says that others see it, and in a personal one it does not", async () => {
   const { h } = host([row("t1", "Send the invoice")]);
   await mount(h);
-  expect(says()).not.toContain("Others on this board");
+  expect(says()).not.toContain("Your team sees");
   render(null, root); store?.dispose();
   const { Store: S } = await import("../src/store");
   const org = vi.spyOn(S.prototype, "orgWorkspace").mockReturnValue(true);
   try {
     await mount(host([row("t1", "Send the invoice")]).h, { workspace: () => "acct/ws_1" });
-    expect(says()).toContain("Others on this board see a changed date.");
+    expect(says()).toContain("Your team sees new due dates.");
   } finally { org.mockRestore(); }
+});
+
+it("back from another app the board is read again", async () => {
+  const { h, rows } = host([row("t1", "Send the invoice"), row("t2", "Book the room")]);
+  const s = await mount(h);
+  await press(/^Send the invoice/);
+  rows[0] = row("t1", "Send the invoice", "2026-01-20");
+  await act(async () => { s.hiddenSince.value = Date.now(); });
+  await act(async () => { s.hiddenSince.value = null; });
+  await settle();
+  expect(says()).not.toContain("Send the invoice");
+  expect(says()).toContain("Book the room");
 });

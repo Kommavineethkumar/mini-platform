@@ -86,7 +86,7 @@ export function ListingTouch({ listing, previous: given }: { listing: MapListing
       {hasDropped && previous && <p class="muted pt-touch-foot">Tiles marked No longer asks were asked for by {previous.version} and are out of reach in this version.</p>}
       {caps.length > 0 && (
         <details class="pt-touch-ids">
-          <summary>What the manifest asks for</summary>
+          <summary>Technical details of what it asks for</summary>
           <div class="pt-facts-caps">
             {caps.map((c) => <Chip key={c.id} size="sm" class="mono" title={c.reason}>{c.id}{Array.isArray(c.hosts) && c.hosts.length ? `: ${c.hosts.join(", ")}` : ""}{c.mode ? ` (${String(c.mode)})` : ""}</Chip>)}
           </div>

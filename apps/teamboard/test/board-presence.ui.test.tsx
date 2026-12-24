@@ -108,12 +108,12 @@ it("redraws only the card concerned, and nothing at all for a heartbeat that cha
   const before = options.diffed;
   options.diffed = (v: VNode) => { if (typeof v.type === "function" && /^(Card|CardFaces|ColumnView|Board|TaskSheet)$/.test(v.type.name)) drawn.push(v.type.name); before?.(v); };
   try {
-    await asha.see({ selection: ["t150"] });
-    expect(faces("t150")).toBeTruthy();
+    await asha.see({ selection: ["t10"] });
+    expect(faces("t10")).toBeTruthy();
     expect(new Set(drawn)).toEqual(new Set(["CardFaces"]));
     expect(drawn.length).toBeLessThanOrEqual(3);
     drawn.length = 0;
-    for (let x = 0; x < 3; x++) await asha.see({ selection: ["t150"], cursor: { x } });
+    for (let x = 0; x < 3; x++) await asha.see({ selection: ["t10"], cursor: { x } });
     expect(drawn).toEqual([]);
   } finally { options.diffed = before; }
 });

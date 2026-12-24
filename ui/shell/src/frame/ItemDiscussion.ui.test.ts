@@ -644,6 +644,20 @@ describe("a task from a comment", () => {
   });
 });
 
+describe("an item whose app has its own place to talk", () => {
+  it("offers no button, count, command to talk or hand-over, only the link, also where a discussion was started before", async () => {
+    talk("launch", ["Hi"]);
+    await show();
+    expect(button("Discuss Launch plan") ?? root.querySelector("button")).toBeTruthy();
+    expect(discussionPaletteCommands().length).toBeGreaterThan(0);
+    await act(async () => { sharedSaid("p", { appId: CANVAS, viewId: "main", key: "launch", title: "Launch plan", bound: team as never, discussion: false }); });
+    await flush();
+    expect(sharedInfoOf(view())).toEqual({ available: false, comments: 0, unread: 0, resolved: false });
+    expect(root.querySelector("button")).toBeNull();
+    expect(discussionPaletteCommands().map((c) => c.name)).toEqual(["discuss.copyLink"]);
+  });
+});
+
 describe("who may only look", () => {
   it("is offered no discussion on an item without one, only the link to it", async () => {
     portal.viewer = true;

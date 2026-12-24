@@ -98,10 +98,13 @@
 .bd-start-ideas { display: flex; flex-direction: column; gap: var(--sp-2); container: bd-start-ideas / inline-size; }
 .bd-start-col > .bd-start-ideas { max-width: none; }
 .bd-start-ideas > :is(.bd-start-ideas-head, .bd-start-chips) { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box; }
+/* A narrow window: with apps of the person's own under them, two ideas are enough, and More ideas shows the rest. */
+@media (max-width: 720px) { .bd-start-col:has(> .bd-apps) > .bd-start-ideas:not([data-more]) .bd-start-cards > li:nth-child(n + 3) { display: none; } }
 .bd-start-ideas-head { display: flex; align-items: center; gap: var(--sp-1); }
 .bd-start-cap { flex: 1; min-width: 0; margin: 0; padding-left: var(--sp-1); font-weight: var(--fw-regular); }
 .bd-start-ideas-head > .btn:not(:hover) { color: var(--muted); }
 .bd-start-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.bd-start-col > .bd-start-model { margin: var(--sp-2) 0 calc(-1 * var(--sp-15)); padding-inline: var(--sp-1); }
 .bd-start-col > .bd-start-continue { width: auto; max-width: 100%; }
 /* The quiet foot of the page: the template picker (the developer studio's) and the keys. */
 .bd-start-end { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-3); }
@@ -142,7 +145,7 @@
 .bd-app-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 /* The second line: what is worth knowing first (it is open, or it is new), then when it was changed. */
 .bd-app-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); }
-.bd-app-new, .bd-app-in { color: var(--ink); }
+.bd-app-new, .bd-app-in, .bd-app-unmade { color: var(--ink); }
 .bd-app-now { padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); }
 /* While its name is edited a card keeps its mark where it was, so it still looks like the same app. */
 /* Thread (build plan §2): the chat beside the app. The log scrolls; the composer stays at the bottom. */
