@@ -49,7 +49,7 @@ export function TodoPart({ data, desk, asked, onAsked }: { data: TripOut; desk: 
   const read = (typed: string) => parseTodoLine(typed, today, trip.to);
   const add = async (typed: string) => { await trips.call("trips.todo.add.v1", { trip: trip.id, ...read(typed) }); await desk.reload(); };
   const give = (t: TodoOut, say: string, change: { who?: string; done?: boolean; instead?: boolean }) => attempt(desk, async () => {
-    try { const r = await trips.call("trips.todo.update.v1", { trip: trip.id, item: t.id, ...change }); desk.tell(`${say}: ${t.text}`, r.undo); } finally { await desk.reload(); }
+    try { const r = await trips.call("trips.todo.update.v1", { trip: trip.id, item: t.id, ...change }, change.instead ? trips.reading(`j.${t.id}`, t) : undefined); desk.tell(`${say}: ${t.text}`, r.undo); } finally { await desk.reload(); }
   });
   const remove = (t: TodoOut) => attempt(desk, async () => {
     const r = await trips.call("trips.remove.v1", { trip: trip.id, items: [t.id] });

@@ -13,6 +13,7 @@ questions in the order a person asks them: what do I want to do, what needs me, 
 | Kept on Home | Only with its lab on. What the person keeps here, from any app and any of their workspaces, in their own order: its name, then the line they wrote or its app, and the workspace when it is not the one in front. Five, then "Show 2 more". Under them, up to three widgets as cards of one height | The person's own list on this computer, and the widgets' data as the sidebar has it | The lab is off, nothing is kept, the page is a project's, or someone else may be looking |
 | Right now | Requests waiting for an answer, rows that wait on the person, what is on now or starts within 15 minutes (a live session), runs that stopped early, chats and sessions that finished and were not looked at since, then what is at work, with the step it is on. Four, then "Show more" | `pendingRequests` and the sidebar's rows | Nothing is going on |
 | With your team | What teammates did in this workspace or project since the person last looked: who has a shared item open now, discussions with new messages, unread inbox rows of this place, a changed team layout. Four, then "Show more". Last, one line for the items teammates changed that no row above names: "Priya and Sam changed 5 things since you were here", which opens "What changed" | Who is here, the discussions' index, the inbox, the team layout and the list of what changed, which Mini keeps already | A personal workspace, or no news |
+| Goals | What this workspace or project is working toward, three at most: its name, how far it is by the work it is linked to ("3 of 7 done"), the day it is due, and a bar. A press opens the goal with its work (`project-starters.md`, "Goals") | The room `core/goals`, and the board and milestones once there is a goal | A personal workspace, or no goal |
 | Your projects | Only with Projects on (a Labs switch). The projects of this workspace with something for the person since they were last in each: its tile and name, a band in the colours of the apps it is in, one line ("Waiting on you: Approve the budget · 1 changed", "3 changed: Launch notes, Pricing") and when the newest was. Four, then "Show more". A press goes into the project, where the cards say which things changed | The person's projects and the sidebar's rows, with a mark for each project on this computer | No project has news, the window is in a project (one line there), or someone else may be looking |
 | Team shelf | The first three things on the shelf of this workspace or project, one line each: its name, then the line a teammate wrote, or its app and who kept it. "See the shelf" when it has more | The team shelf (`shelfRows`), which Mini keeps already | A personal workspace, an empty shelf, or nothing on it that opens here and is not on the page already |
 | Today | The day's list, only with The desk at this hour on | See `docs/design/mini-vision/SHELL-IDEAS-BUILT.md` | The lab is off, or the day is clear |
@@ -63,7 +64,7 @@ The sidebar turns into the project the person is in (`projects.md`), and so does
    app says so, and a press does what the project's row in the sidebar does. What was news when the person came in is first in its card
    and always in sight. Such a row says "Changed 2 h ago", or "New", in stronger ink beside a dot, and the head of the card says "7 · 2
    changed".
-8. **With your team and the team shelf** only in a team's project while the window is in the team's own space for it, since they describe
+8. **With your team, the goals and the team shelf** only in a team's project while the window is in the team's own space for it, since they describe
    that place, and the cards that welcome someone there or hand work over. "Pick up where you left off", the suggestions of other labs and the day's list are not on this page.
 
 An empty project has one calm line in place of the cards. A thing whose row is private or hidden is neither shown nor counted, and while
@@ -74,7 +75,7 @@ quickly, and not at all with reduced motion. What is in Right now can also be on
 ## Rules
 
 * **Nothing is made up and nothing is fetched for it.** Every row is something Mini already lists; a section with nothing in it
-  is not drawn, so first use is the greeting, the question and the apps. There are two exceptions, the next two rules.
+  is not drawn, so first use is the greeting, the question and the apps. The exceptions are the next two rules and the goals.
 * **Today across your workspaces reads, and only with its lab on** (`labs.acrossDay`). It asks Schedule for today's events and Board
   for the person's tasks, through their own read-only actions, as the person, in each workspace they have. It asks when the page
   comes up, when the window comes back to the front and on a workspace switch, and otherwise at most every five minutes while the
@@ -94,6 +95,8 @@ quickly, and not at all with reduced motion. What is in Right now can also be on
   today and says "Couldn't be read just now".
 * **A clash is between two workspaces, for five minutes or more,** and is shown with a sign, an edge and words. A private event Schedule gives
   as busy is "Busy". An event that Schedule says is not the person's is left out, and so is a task whose column Board does not name.
+* **Goals read one small room** when the page comes up, and the board and its milestones only where there is a goal, at most every five minutes and when
+  something there changes.
 * **An event opens in its own workspace:** in this pane for the one in front, else in a pane beside, or by going there when there
   is no room for one. A lane's name goes to that workspace, and its tasks open Board there.
 * **In a narrow pane the lanes are one list,** six rows and then "Show 3 more". Larger text gets the list sooner, so this section

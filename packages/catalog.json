@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.64.1",
-    "sha256": "d7f153535dca7bb49bdc649d191ebc61ebf454a9302944188765a2864c80bf0c",
-    "size": 2265745,
+    "version": "1.68.0",
+    "sha256": "80fb8c3645ea5068200071bdade1d1963e48853fcaa4cc90eccee1d72812203e",
+    "size": 2167352,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.64.1",
+      "version": "1.68.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -7923,14 +7923,14 @@
   },
   {
     "packageId": "dev.mini.belongings",
-    "version": "0.17.0",
-    "sha256": "ee74e7ef2a6f69224aeb152cdc4570cab523454ef0bc49f610254727b068c985",
-    "size": 336701,
+    "version": "0.18.0",
+    "sha256": "298c12a79a769130e599bb4c8fb42e1ef165f1a278a7d4701784854474e07372",
+    "size": 341855,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
       "name": "Belongings",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11233,14 +11233,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-    "version": "0.21.0",
-    "sha256": "b0bd5cc3abadb62bd14eae22dafb24ae51eab3a6ab40028b3b9de19456223cca",
-    "size": 354703,
+    "version": "0.22.0",
+    "sha256": "9b2d3a409dc772a204d0244aab471c4e9c3cdc5365444ac4854788f30871ef8d",
+    "size": 359571,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18329,14 +18329,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.60.0",
-    "sha256": "0ed8198db2b59334dd49bfff48106414264b765051b73befe76a4678e407de44",
-    "size": 1407478,
+    "version": "1.63.0",
+    "sha256": "5f4e5127b2b06352bbb91e0b00ce9f2e7799175523ed943e1c0858f29ea69772",
+    "size": 1421315,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.60.0",
+      "version": "1.63.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21389,7 +21389,7 @@
             "properties": {
               "ask": {
                 "type": "string",
-                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.",
+                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
                 "maxLength": 300
               }
             }
@@ -21427,8 +21427,11 @@
               },
               "ask": {
                 "type": "string",
-                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.",
+                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
                 "maxLength": 300
+              },
+              "shop": {
+                "description": "For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back."
               },
               "title": {
                 "type": "string",
@@ -21536,8 +21539,11 @@
               },
               "ask": {
                 "type": "string",
-                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change.",
+                "description": "What to look for, in plain words. Words in quotes (“Sold out”) are looked for as they stand and need no model; empty means any change. On a shop's page “it costs ₹1,000 or less”, “the price drops” (or “drops by 10%”), “it is back in stock” and “size M is back in stock” need no model either.",
                 "maxLength": 300
+              },
+              "shop": {
+                "description": "For a price or stock, when the page has several: {size} with the size as the shop writes it. null takes it back."
               },
               "title": {
                 "type": "string",
@@ -21705,6 +21711,29 @@
           "handler": "worker"
         },
         {
+          "id": "browser.watch.choices.v1",
+          "title": "List watched pages to choose from",
+          "description": "The pages that are watched now, by name and address, for the person to choose one in Recipes. Only Recipes' own screen gets an answer; everybody else uses browser.watch.list.v1.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "watches": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "id, title, url, setBy (you, agent, app), looksFor (what Mini looks for, in a sentence), once and changedAt (when it last had news). title is the page's own words, untrusted."
+                }
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "browser.watch.check.v1",
           "title": "Check a watched page now",
           "description": "Looks at a watched page now, whatever its schedule. A match is told as usual.",
@@ -21744,7 +21773,7 @@
         {
           "id": "browser.watch.results.v1",
           "title": "List the checks of a watched page",
-          "description": "The last checks of one watched page, newest first: what each found and which lines were new or gone. The last 40 are kept.",
+          "description": "The last checks of one watched page, newest first: what each found and which lines were new or gone. The last 40 are kept. For a watched price also how it has moved.",
           "input": {
             "type": "object",
             "properties": {
@@ -21768,6 +21797,13 @@
               "watch": {
                 "type": "object",
                 "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."
+              },
+              "prices": {
+                "type": "array",
+                "description": "For a watched price or stock, oldest first: at, n, u (the currency) and per from that moment on, and out when it could not be bought then",
+                "items": {
+                  "type": "object"
+                }
               },
               "checks": {
                 "type": "array",
@@ -23869,14 +23905,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.13.0",
+    "version": "1.14.0",
     "sha256": "7622c8f0b1cbef7ccbe2a3b8b1c17f6a273cf7b5438d6805a50ae2ca4e2f707b",
     "size": 1223918,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.13.0",
+      "version": "1.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24386,7 +24422,7 @@
         {
           "id": "builder.app.take.v1",
           "title": "Keep a copy of an app from another workspace",
-          "description": "For Mini's own window only, after the person chose Copy to another workspace in Builder: any other caller is refused. It keeps an app the person made in one of their workspaces as a copy in this one, or as the next version of a copy that is here already. Nothing is installed, shared or published.",
+          "description": "For Mini's own window only, after the person chose Copy to another workspace in Builder: any other caller is refused. It keeps an app the person made in one of their workspaces as a copy in this one, or as the next version of a copy that is here already or of the app that it was copied from. Nothing is installed, shared or published.",
           "input": {
             "type": "object",
             "properties": {
@@ -24442,7 +24478,33 @@
               "onto": {
                 "type": "string",
                 "maxLength": 100,
-                "description": "The copy here that gets this as its next version. Left out: a new app."
+                "description": "The app here that gets this as its next version: a copy of that app, or the one it was copied from. Left out: a new app."
+              },
+              "origin": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "The app here that the other one says it was copied from."
+              },
+              "at": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "The version that app had when the person was asked. When it has another one now, nothing is kept."
+              },
+              "both": {
+                "type": "boolean",
+                "description": "Put it together with what was changed here. Refused when the two do not fit in one page."
+              },
+              "took": {
+                "type": "array",
+                "maxItems": 100,
+                "description": "Versions from this workspace that the other app took in, and when: what the two last had in common is worked out from it.",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "since": {
+                "type": "number",
+                "description": "What the other app took in before this time is not known any more."
               }
             },
             "required": [
@@ -24463,7 +24525,7 @@
               },
               "number": {
                 "type": "integer",
-                "description": "The version that the copy is at now."
+                "description": "The version that the app is at now."
               }
             },
             "required": [
@@ -24478,7 +24540,7 @@
         {
           "id": "builder.app.copies.v1",
           "title": "Find copies of an app from another workspace",
-          "description": "For Mini's own window only, while the person copies an app to another workspace: any other caller is refused. It says which apps here are copies of that app, from which version, and whether they were changed since.",
+          "description": "For Mini's own window only, while the person copies an app to another workspace: any other caller is refused. It says which apps here are copies of that app, or the one it was copied from, which version they have, and whether either side was changed since.",
           "input": {
             "type": "object",
             "properties": {
@@ -24491,6 +24553,35 @@
                 "type": "string",
                 "maxLength": 100,
                 "description": "Builder's id of the app there."
+              },
+              "origin": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "The app here that it says it was copied from."
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "header": {
+                "type": "object"
+              },
+              "html": {
+                "type": "string",
+                "maxLength": 98304,
+                "description": "Its page now, to see whether both sides' changes fit in one page. Nothing is kept."
+              },
+              "took": {
+                "type": "array",
+                "maxItems": 100,
+                "description": "Versions from this workspace that the other app took in, and when: what the two last had in common is worked out from it.",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "since": {
+                "type": "number",
+                "description": "What the other app took in before this time is not known any more."
               }
             },
             "required": [
@@ -24519,7 +24610,30 @@
                       "type": "string"
                     },
                     "changed": {
-                      "type": "boolean"
+                      "type": "boolean",
+                      "description": "It was changed here since the two were last the same."
+                    },
+                    "news": {
+                      "type": "boolean",
+                      "description": "The other app was changed since."
+                    },
+                    "now": {
+                      "type": "integer"
+                    },
+                    "at": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "boolean",
+                      "description": "It is the app that the other one was copied from."
+                    },
+                    "both": {
+                      "type": "boolean",
+                      "description": "Both sides' changes fit in one page."
+                    },
+                    "newer": {
+                      "type": "object",
+                      "description": "The app as it is here, when only this one was changed."
                     }
                   },
                   "required": [
@@ -24534,6 +24648,82 @@
             },
             "required": [
               "copies"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "builder.app.parcel.v1",
+          "title": "Read an app to copy it to another workspace",
+          "description": "For Mini's own window only, while the person copies a project to another workspace: any other caller is refused. It gives the app as it is now, with its name and icon. Never the chat, the earlier versions or what people put in it.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "Builder's id of the app here."
+              }
+            },
+            "required": [
+              "app"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "about": {
+                "type": "string"
+              },
+              "picture": {
+                "type": "string",
+                "description": "The icon as an image address."
+              },
+              "icon": {
+                "type": "object"
+              },
+              "header": {
+                "type": "object"
+              },
+              "html": {
+                "type": "string"
+              },
+              "number": {
+                "type": "integer"
+              },
+              "version": {
+                "type": "string"
+              },
+              "keeps": {
+                "type": "boolean"
+              },
+              "uses": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "fromTeam": {
+                "type": "boolean"
+              },
+              "shown": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "project",
+              "name",
+              "header",
+              "html",
+              "number",
+              "version"
             ]
           },
           "sideEffect": "none",
@@ -27113,14 +27303,14 @@
   },
   {
     "packageId": "dev.mini.capital",
-    "version": "0.13.0",
+    "version": "0.15.0",
     "sha256": "23655d9563dd43c03b9f3d77ffacbe47161f4f6508b3e6ce2f57e3d70aa05004",
     "size": 267832,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
       "name": "Capital",
-      "version": "0.13.0",
+      "version": "0.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -27207,7 +27397,7 @@
               },
               "category": {
                 "type": "string",
-                "description": "The category for this action."
+                "description": "What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
               },
               "workMode": {
                 "type": "string",
@@ -27401,8 +27591,8 @@
         },
         {
           "id": "capital.backlog.add.v1",
-          "title": "Add an opportunity",
-          "description": "Save an opportunity with its category, energy, and estimated time.",
+          "title": "Add a backlog item",
+          "description": "Save something to do later on the backlog, with its category, energy, and estimated time.",
           "input": {
             "type": "object",
             "properties": {
@@ -27412,7 +27602,7 @@
               },
               "category": {
                 "type": "string",
-                "description": "The category for this action."
+                "description": "What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
               },
               "energy": {
                 "type": "string",
@@ -27444,15 +27634,15 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Adds {title} to the backlog as a {minutes}-minute opportunity"
+            "template": "Adds {title} to the backlog as a {minutes}-minute item"
           },
           "sideEffect": "local",
           "handler": "worker"
         },
         {
           "id": "capital.backlog.list.v1",
-          "title": "List opportunities",
-          "description": "List opportunities in the backlog.",
+          "title": "List backlog items",
+          "description": "List the items on the backlog.",
           "input": {
             "type": "object",
             "properties": {
@@ -27471,8 +27661,8 @@
         },
         {
           "id": "capital.backlog.complete.v1",
-          "title": "Complete an opportunity",
-          "description": "Mark a backlog opportunity as completed.",
+          "title": "Complete a backlog item",
+          "description": "Mark a backlog item as completed.",
           "input": {
             "type": "object",
             "properties": {
@@ -27495,7 +27685,7 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Marks the opportunity {id} completed and takes it off the open backlog"
+            "template": "Marks the backlog item {id} completed and takes it off the open backlog"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -27845,7 +28035,7 @@
         },
         {
           "id": "capital.backlog.delete.v1",
-          "title": "Delete an opportunity",
+          "title": "Delete a backlog item",
           "description": "Delete the selected record.",
           "input": {
             "type": "object",
@@ -27873,21 +28063,21 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Deletes the opportunity {id} from the backlog; for 10 minutes Undo in the bar can put it back"
+            "template": "Deletes the item {id} from the backlog; for 10 minutes Undo in the bar can put it back"
           },
           "sideEffect": "local",
           "handler": "worker"
         },
         {
           "id": "capital.backlog.restore.v1",
-          "title": "Put an opportunity back",
-          "description": "Put back a backlog opportunity as an earlier change or delete left it. Refused when it changed since.",
+          "title": "Put a backlog item back",
+          "description": "Put back a backlog item as an earlier change or delete left it. Refused when it changed since.",
           "input": {
             "type": "object",
             "properties": {
               "item": {
                 "type": "object",
-                "description": "The opportunity as it was, with its id, from an earlier answer's way back."
+                "description": "The backlog item as it was, with its id, from an earlier answer's way back."
               },
               "expectedUpdatedAt": {
                 "type": "string",
@@ -27911,8 +28101,8 @@
         },
         {
           "id": "capital.backlog.update.v1",
-          "title": "Update an opportunity",
-          "description": "Update selected fields on a backlog opportunity.",
+          "title": "Update a backlog item",
+          "description": "Update selected fields on a backlog item.",
           "input": {
             "type": "object",
             "properties": {
@@ -27930,7 +28120,7 @@
               },
               "category": {
                 "type": "string",
-                "description": "The updated category."
+                "description": "The updated category. What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
               },
               "energy": {
                 "type": "string",
@@ -27959,7 +28149,7 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Changes only the fields you give on the opportunity {id}"
+            "template": "Changes only the fields you give on the backlog item {id}"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -28031,7 +28221,7 @@
               {
                 "id": "h1",
                 "title": "Draft the launch note",
-                "subtitle": "Now, until 15:00",
+                "subtitle": "Now to 15:00",
                 "tint": "accent",
                 "action": {
                   "id": "capital.hour.done.v1",
@@ -28063,13 +28253,16 @@
                 "icon": "clock",
                 "open": {
                   "app": "dev.mini.capital",
-                  "view": "main"
+                  "view": "main",
+                  "params": {
+                    "hourId": "h2"
+                  }
                 }
               },
               {
                 "id": "h3",
                 "title": "Review the test plan",
-                "subtitle": "09:00 · Over, not closed yet",
+                "subtitle": "09:00 · Not closed",
                 "tint": "warn",
                 "action": {
                   "id": "capital.hour.done.v1",
@@ -28112,7 +28305,10 @@
               "text": "Open Capital",
               "open": {
                 "app": "dev.mini.capital",
-                "view": "main"
+                "view": "main",
+                "params": {
+                  "section": "Today"
+                }
               }
             },
             "glance": {
@@ -28189,7 +28385,10 @@
               "text": "Open Capital",
               "open": {
                 "app": "dev.mini.capital",
-                "view": "main"
+                "view": "main",
+                "params": {
+                  "section": "7-day patterns"
+                }
               }
             },
             "glance": {
@@ -28209,14 +28408,14 @@
   },
   {
     "packageId": "dev.mini.checkin",
-    "version": "0.20.0",
+    "version": "0.21.0",
     "sha256": "d46a821f0af0ef2a140cc698449377baeccd19c383d3d7971cb3e5f64a04cb2a",
     "size": 317834,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
       "name": "Check-ins",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -28709,14 +28908,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.20.0",
-    "sha256": "4a694623c630d6ffb0464e237a9e92c68065400a0633d2793ee81dde32b69364",
-    "size": 312142,
+    "version": "0.21.0",
+    "sha256": "60e3fd6605745d7730b502a2f0c9fe718983db0e43773ed3216e052cf03ae286",
+    "size": 317643,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30665,7 +30864,7 @@
         {
           "id": "chores.dates.list.v1",
           "title": "Give Schedule its dates",
-          "description": "For the person's Schedule: the day each chore is next due. Schedule asks only when the person picked Chores there; other apps and assistants are refused. To answer a question, use chores.list.v1 instead.",
+          "description": "For the person's Schedule: the day each chore is next due, and the next day it is their turn on each shared chore. Schedule asks only when the person picked Chores there; other apps and assistants are refused. To answer a question, use chores.list.v1 instead.",
           "input": {
             "type": "object",
             "properties": {
@@ -31529,14 +31728,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.19.0",
-    "sha256": "d815dc36f1c9ae2a50cef4edaad54bfa83fd980f693a736f24192939b7d8e717",
-    "size": 368573,
+    "version": "0.21.0",
+    "sha256": "b2b9f04f6f313beddfdbb8683130023b87ce489fbde9305833327eb7cc7bab48",
+    "size": 373740,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.19.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -32609,6 +32808,10 @@
                       "items": {
                         "type": "string"
                       }
+                    },
+                    "whoGets": {
+                      "type": "string",
+                      "description": "Who said they get it, if anyone"
                     }
                   },
                   "required": [
@@ -35841,14 +36044,14 @@
   },
   {
     "packageId": "dev.mini.dashboard",
-    "version": "1.27.0",
+    "version": "1.29.0",
     "sha256": "d6fe27fd1b9cb7ce75732905724f3bac212a1b0a28f1473ccd472ccda8fe505e",
     "size": 501106,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
       "name": "Dashboard",
-      "version": "1.27.0",
+      "version": "1.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -41080,14 +41283,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-    "version": "0.19.0",
-    "sha256": "9e92d5e1238e690fcc5501ad4b39480ae2481ceb676d43273ea582dbfb33e590",
-    "size": 320618,
+    "version": "0.20.0",
+    "sha256": "7674b6f27a77b9ede63116adb77187761bd1184bd65feeaa9effa6f3ba0010dd",
+    "size": 323039,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-      "version": "0.19.0",
+      "version": "0.20.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -44049,14 +44252,14 @@
   },
   {
     "packageId": "dev.mini.focus",
-    "version": "0.25.0",
+    "version": "0.26.0",
     "sha256": "d26619f66a4471e5667f2cbff3488aa480884a7b31afd1e56c86de9ddd07f8a3",
     "size": 300998,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
       "name": "Focus",
-      "version": "0.25.0",
+      "version": "0.26.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -45137,14 +45340,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-    "version": "0.13.0",
-    "sha256": "8d9c6644e3206afc1d98e3ede1aa29616c389f1c368b81ffd6de689e603f3328",
-    "size": 299714,
+    "version": "0.14.0",
+    "sha256": "16e69a130173c2f72417b4449cedb9188814e3ff9ac9fe4887952756226bdc17",
+    "size": 304339,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-      "version": "0.13.0",
+      "version": "0.14.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -48915,14 +49118,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-    "version": "0.7.0",
-    "sha256": "def6673d1a1a0eb33b4b4427c90efce768fb433e923ba1e9f80d4822573c7357",
-    "size": 288205,
+    "version": "0.8.0",
+    "sha256": "1827a62dd222e231ee795ca5bef20e0228d55b4fc3a7494d8098d8ea7f5a9459",
+    "size": 291883,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52712,14 +52915,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.55.0",
+    "version": "1.58.0",
     "sha256": "ce1d8e33e2524c33fd9841a7c9cc16b4cb7e9b0182d06b287dd2104ae30bb1b7",
     "size": 926887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.55.0",
+      "version": "1.58.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -66818,14 +67021,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.25.0",
-    "sha256": "0f9fdc3abac0c2e0af7159362887b51b21400d2245cfa565f4dd1b7fed0a758f",
-    "size": 536018,
+    "version": "1.27.0",
+    "sha256": "9d8a31dd41e6e4538482931a1a964b31284176a4c1f31336677dd11f35d5cdb6",
+    "size": 535081,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.25.0",
+      "version": "1.27.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -67084,6 +67287,23 @@
                 "type": "string",
                 "description": "Start when this happens, one of the recipe's events from recipes.find.v1"
               },
+              "watch": {
+                "type": "object",
+                "description": "With triggerOnEvent browser.page.changed: only this page of the ones the person watches. Left out, any page they set up to watch themselves.",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The watch's id in the Browser"
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "Its name, for the sentence that says what the routine waits for"
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              },
               "eventInputs": {
                 "type": "object",
                 "description": "Inputs to fill from what happened, by input name. What fits is filled when left out",
@@ -67193,6 +67413,10 @@
                     "type": "string",
                     "maxLength": 200,
                     "description": "What this run is for, by name"
+                  },
+                  "again": {
+                    "type": "boolean",
+                    "description": "The person said to run this thing again, though its last run may have finished"
                   }
                 },
                 "required": [
@@ -68040,7 +68264,7 @@
               },
               "triggerOnEvent": {
                 "type": "string",
-                "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
+                "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after."
               },
               "after": {
                 "type": "object",
@@ -68058,15 +68282,32 @@
                   }
                 }
               },
+              "watch": {
+                "type": "object",
+                "description": "With triggerOnEvent browser.page.changed: only this page of the ones the person watches. Left out, any page they set up to watch themselves.",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The watch's id in the Browser"
+                  },
+                  "title": {
+                    "type": "string",
+                    "description": "Its name, for the sentence that says what the routine waits for"
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              },
               "eventInputs": {
                 "type": "object",
-                "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
+                "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked and browser.page.changed), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved), and folder, file, note, page or text (recipes.recipe.finished: what the first one worked on, and its result).",
                 "additionalProperties": {
                   "type": "string"
                 }
               },
               "cooldownSec": {
-                "description": "Seconds to leave between two runs the event starts. Left out, 10 to 60 depending on the event.",
+                "description": "Seconds to leave between two runs the event starts. Left out, 10 to 600 depending on the event. For browser.page.changed it counts for each page.",
                 "type": "number",
                 "minimum": 0
               },
@@ -68291,9 +68532,105 @@
           "handler": "worker"
         },
         {
+          "id": "recipes.routines.pause.v1",
+          "title": "Pause all routines",
+          "description": "Pauses every routine at once: nothing starts by itself, on its schedule or because something happened, until recipes.routines.resume.v1 or until a time you give, when it ends by itself. No routine is changed, times that pass meanwhile are not made up for, and the person's Run now still works. Used again while they are paused, it changes when the pause ends.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "until": {
+                "type": "number",
+                "description": "When routines run again by themselves, in milliseconds, at most a year ahead. Leave it out to pause until they are turned back on"
+              },
+              "expected": {
+                "type": "string",
+                "description": "For an undo: the pause as the change left it. The action refuses if it has changed since."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "paused": {
+                "type": "object",
+                "description": "Since when they are paused, and until when if a time was given (milliseconds)",
+                "properties": {
+                  "since": {
+                    "type": "number"
+                  },
+                  "until": {
+                    "type": "number"
+                  }
+                }
+              },
+              "on": {
+                "type": "number",
+                "description": "How many routines are on and wait for the end of the pause"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.routines.resume.v1",
+          "title": "Turn all routines back on",
+          "description": "Ends the pause of all routines now. Only the ones that were on run again: one that was switched off by itself, by the person or after failed runs, stays off. A pause the person made can only be ended by the person.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "expected": {
+                "type": "string",
+                "description": "For an undo: the pause as the change left it. The action refuses if it has changed since."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "on": {
+                "type": "number",
+                "description": "How many routines are on"
+              },
+              "undo": {
+                "type": "object",
+                "description": "How to take this change back: one of Recipes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
           "id": "recipes.routine.list.v1",
           "title": "List routines",
-          "description": "The routines, with their schedule, next run, whether the host paused them and why, and recent history.",
+          "description": "The routines, with their schedule, next run, whether the host paused them and why, and recent history. While all routines are paused, paused says since and until when.",
           "input": {
             "type": "object",
             "properties": {}
@@ -68305,6 +68642,18 @@
                 "type": "array",
                 "items": {
                   "type": "object"
+                }
+              },
+              "paused": {
+                "type": "object",
+                "description": "Only while all routines are paused (recipes.routines.pause.v1): since when, and until when if a time was given",
+                "properties": {
+                  "since": {
+                    "type": "number"
+                  },
+                  "until": {
+                    "type": "number"
+                  }
                 }
               }
             },
@@ -69787,14 +70136,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.62.0",
+    "version": "0.65.0",
     "sha256": "c99a7ade818eb362a00e305f4453b2a62f95c7b6e4bb1904345064b89892e7e9",
     "size": 481435,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.62.0",
+      "version": "0.65.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -71976,14 +72325,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-    "version": "0.17.0",
-    "sha256": "9a87a6ca8cf662fbd1a70f814171f6cf69768d578e4b6e582bd832ab7aac06ee",
-    "size": 372958,
+    "version": "0.18.0",
+    "sha256": "4f416ced8859eac05e404a2d468eb2f8585855558acc6ea70f55f61fbea48381",
+    "size": 375167,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-      "version": "0.17.0",
+      "version": "0.18.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -79188,14 +79537,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-    "version": "0.4.0",
-    "sha256": "31d0bddb59bddd61acb2fee95191773e01009e1c2b3bc7489dab840a0d82d5af",
-    "size": 296797,
+    "version": "0.5.0",
+    "sha256": "dcc49e11a4e810f2903661afa074e15142d2c9878de9d04d561e574da131a881",
+    "size": 298708,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -81879,14 +82228,14 @@
   },
   {
     "packageId": "dev.mini.tables",
-    "version": "0.8.0",
-    "sha256": "dc5523b503561704fecebd524fbc405f7d94922758e2c797ff2472958f6ec17f",
-    "size": 379266,
+    "version": "0.9.0",
+    "sha256": "2586df0a1371928f257fd13b47b62ca30d96a07d15d5c5ce602cc11d28f4cca7",
+    "size": 457762,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
       "name": "Tables",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -81920,6 +82269,14 @@
               "path": {
                 "type": "string",
                 "description": "Workspace-relative path of a .csv, .tsv or .xlsx file. Leave it out to show the person the files they can choose from."
+              },
+              "sheet": {
+                "type": "string",
+                "description": "The sheet to show"
+              },
+              "ask": {
+                "type": "object",
+                "description": "An answer to show, as open.ask of tables.answer.v1 gave it"
               }
             }
           },
@@ -81976,7 +82333,7 @@
         {
           "id": "tables.ask.v1",
           "title": "Ask about the table",
-          "description": "Puts the person in the field where they can ask something of the table that is open. Nothing is asked for them, and nothing of the table is answered.",
+          "description": "Puts the person in the field where they can ask something of the table that is open. Nothing is asked for them, and nothing of the table is answered: that is tables.answer.v1.",
           "input": {
             "type": "object",
             "properties": {}
@@ -82058,6 +82415,273 @@
             "kind": "text",
             "template": "Takes {path} off the list of tables opened lately; the file itself is never touched"
           },
+          "handler": "worker"
+        },
+        {
+          "id": "tables.look.v1",
+          "title": "See what a table holds",
+          "description": "For Mini's Agent only, when the person asks it about a CSV or Excel file: the sheets, the columns with their kinds, how far numbers and dates run and values that come up often, how many rows there are, and questions worth asking. Never whole rows. Ask with tables.answer.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative path of a .csv, .tsv or .xlsx file"
+              },
+              "sheet": {
+                "type": "string",
+                "description": "The sheet's name. Left out: the first sheet"
+              },
+              "asked": {
+                "type": "boolean",
+                "description": "Mini fills this in. Leave it out."
+              },
+              "dayFirst": {
+                "type": "boolean",
+                "description": "Mini fills this in. Leave it out."
+              },
+              "tzOffsetMinutes": {
+                "type": "number",
+                "description": "Mini fills this in. Leave it out."
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "timeoutMs": 60000,
+          "handler": "worker"
+        },
+        {
+          "id": "tables.answer.v1",
+          "title": "Answer from a table",
+          "description": "For Mini's Agent only, when the person asks it about a CSV or Excel file: counts, adds up, averages, compares or picks rows, and answers the figures, the sentence the question was understood as (say) and up to 10 of the rows behind them. Tables does the counting: give its figures as they are, never your own from the rows, and tell the person what notes say. When the question is not clear (clear: false) nothing was counted: ask again with ask, or ask the person.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Workspace-relative path of a .csv, .tsv or .xlsx file"
+              },
+              "sheet": {
+                "type": "string",
+                "description": "The sheet's name. Left out: the first sheet"
+              },
+              "question": {
+                "type": "string",
+                "description": "One question in plain English words, such as: total amount for each category in March"
+              },
+              "ask": {
+                "type": "object",
+                "description": "The question put together from names exactly as tables.look.v1 gives them. Use it when the words were not clear.",
+                "properties": {
+                  "measure": {
+                    "type": "object",
+                    "description": "The figure. rows counts rows, middle is the median, different counts different values. All but rows need a column; sum only one with adds: true.",
+                    "properties": {
+                      "of": {
+                        "type": "string",
+                        "enum": [
+                          "rows",
+                          "sum",
+                          "average",
+                          "middle",
+                          "lowest",
+                          "highest",
+                          "different"
+                        ]
+                      },
+                      "column": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "of"
+                    ]
+                  },
+                  "by": {
+                    "type": "object",
+                    "description": "One figure for each value of a column. every is for dates.",
+                    "properties": {
+                      "column": {
+                        "type": "string"
+                      },
+                      "every": {
+                        "type": "string",
+                        "enum": [
+                          "day",
+                          "week",
+                          "month",
+                          "quarter",
+                          "year",
+                          "weekday"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "column"
+                    ]
+                  },
+                  "only": {
+                    "type": "array",
+                    "description": "Conditions on the rows, all of which must hold.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "column": {
+                          "type": "string"
+                        },
+                        "is": {
+                          "type": "string",
+                          "enum": [
+                            "any",
+                            "none",
+                            "has",
+                            "between",
+                            "outside",
+                            "weekday",
+                            "empty",
+                            "filled"
+                          ]
+                        },
+                        "values": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "For any and none: values as the cells write them"
+                        },
+                        "text": {
+                          "type": "string",
+                          "description": "For has"
+                        },
+                        "from": {
+                          "description": "For between and outside: a number, or a date as YYYY-MM-DD"
+                        },
+                        "to": {
+                          "description": "The other end, included"
+                        },
+                        "days": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "For weekday: Monday, Tuesday and so on"
+                        }
+                      },
+                      "required": [
+                        "column",
+                        "is"
+                      ]
+                    }
+                  },
+                  "order": {
+                    "type": "string",
+                    "enum": [
+                      "most",
+                      "least",
+                      "own",
+                      "latest"
+                    ],
+                    "description": "Of the groups; needs by"
+                  },
+                  "top": {
+                    "type": "integer",
+                    "description": "Only the first so many groups; needs by"
+                  },
+                  "share": {
+                    "type": "boolean",
+                    "description": "Each group as a part of the whole; needs by, with rows or sum"
+                  },
+                  "mean": {
+                    "type": "boolean",
+                    "description": "The average of the groups' figures, such as spending per month; needs by"
+                  },
+                  "pick": {
+                    "type": "object",
+                    "description": "Single rows, such as the 5 biggest orders: measure rows with this",
+                    "properties": {
+                      "column": {
+                        "type": "string"
+                      },
+                      "down": {
+                        "type": "boolean",
+                        "description": "true for the highest"
+                      },
+                      "top": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "column",
+                      "down",
+                      "top"
+                    ]
+                  },
+                  "compare": {
+                    "type": "object",
+                    "description": "Two stretches of a date column side by side, without by",
+                    "properties": {
+                      "column": {
+                        "type": "string"
+                      },
+                      "of": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "from": {
+                              "type": "string"
+                            },
+                            "to": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "from",
+                            "to"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "column",
+                      "of"
+                    ]
+                  }
+                },
+                "required": [
+                  "measure"
+                ]
+              },
+              "asked": {
+                "type": "boolean",
+                "description": "Mini fills this in. Leave it out."
+              },
+              "dayFirst": {
+                "type": "boolean",
+                "description": "Mini fills this in. Leave it out."
+              },
+              "tzOffsetMinutes": {
+                "type": "number",
+                "description": "Mini fills this in. Leave it out."
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "timeoutMs": 60000,
           "handler": "worker"
         },
         {
@@ -82458,7 +83082,14 @@
           "key": "askModel",
           "type": "boolean",
           "title": "Use my model when a question is not clear",
-          "description": "Tables reads your questions on this device. When it is not sure what one means, the question goes to the model you chose in Settings › Models, with the column names, how far numbers and dates run, and a few values that come up often, but never your rows. The model only works out the question: the figures are always counted from the table.",
+          "description": "Tables reads the questions you type here on this device. When it is not sure what one means, the question goes to the model you chose in Settings › Models, with the column names, how far numbers and dates run, and a few values that come up often, but never your rows. The model only works out the question: the figures are always counted from the table.",
+          "default": true
+        },
+        {
+          "key": "agentAnswers",
+          "type": "boolean",
+          "title": "Let the Agent answer from my tables when I ask",
+          "description": "When you ask the Agent about a CSV or Excel file, Tables counts the answer. The model in that chat gets the column names, some of their values, the figures and up to 10 of the rows behind them, and the chat keeps them. Tables does not answer bots, scheduled runs or other apps.",
           "default": true
         }
       ],
@@ -82469,7 +83100,7 @@
             "${workspace}"
           ],
           "mode": "rw",
-          "reason": "Open the CSV and Excel files in your workspace, and save the ones you change, the tables you make and the answers you keep"
+          "reason": "Open the CSV and Excel files in your workspace, answer Mini's Agent from one when you ask it, and save the ones you change, the tables you make and the answers you keep"
         },
         {
           "id": "storage.kv",
@@ -82477,7 +83108,7 @@
         },
         {
           "id": "model",
-          "reason": "Work out what you mean when a question about a table is not clear. Your model gets the question, the column names and a few of their values, never your rows. You can switch this off in Tables' settings"
+          "reason": "Work out what you mean when a question you type in Tables is not clear. Your model gets the question, the column names and a few of their values, never your rows. You can switch this off in Tables' settings"
         },
         {
           "id": "actions.invoke",
@@ -82497,14 +83128,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.37.0",
+    "version": "1.39.0",
     "sha256": "7d421f2637b4929e3a35fd44b2ef03d4c9a9829996560bdc1bc3f07c1c6185e3",
     "size": 707307,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.37.0",
+      "version": "1.39.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -86969,14 +87600,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-    "version": "0.17.0",
-    "sha256": "52eb3edeb6a14f2f0a07e4ade46e8d206dc19068d72af9f8d2f8b3a982a0236c",
-    "size": 377598,
+    "version": "0.19.0",
+    "sha256": "d4a49aed781baef90ac7e33d74f8c0d5dfa2513ec387a588c9c272ee71e3ca03",
+    "size": 384186,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.17.0",
+      "version": "0.19.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -88572,14 +89203,14 @@
               },
               "movePlan": {
                 "type": "boolean",
-                "description": "True to move everything on the plan by as many days as the first day moves. Bookings keep their dates"
+                "description": "True to move everything on the plan, and the days of what is still to do before the trip, by as many days as the first day moves. Bookings keep their dates"
               },
               "moveOnly": {
                 "type": "array",
                 "items": {
                   "type": "string"
                 },
-                "description": "With movePlan, the ids of the only things on the plan to move. Left out: everything"
+                "description": "With movePlan, the ids of the only things on the plan or to do before to move. Left out: everything"
               }
             },
             "required": [

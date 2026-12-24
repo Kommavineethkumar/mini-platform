@@ -26,7 +26,7 @@
 // Whoever begins can say so, so that two people do not do the same thing. It is about now, not about the line: it moves no turn, and it
 // counts no more once the chore is done or the day is over, so nobody has to take it back.
 import { compareRows, problem, readChore, rowOf, type Chore, type ChoreRow, type PutOff } from "./core";
-import { addDays, agoText, daysBetween, isDay } from "./days";
+import { addDays, agoText, daysBetween, isDay, localDay } from "./days";
 
 export const ROOM = "chores";
 /** With DONES_KEPT entries each this stays under the 2,000 a room holds. */
@@ -221,8 +221,9 @@ export function readShared(entries: readonly SharedEntry[], me: string | undefin
     // Two may offer in the same moment: the Portal's clock says who was first.
     const helper = asked && own.filter((x) => x.key.kind === "y" && x.key.who !== holder?.id && (x.e.value as HandValue).for === holder?.id && (x.e.value as HandValue).round === round).sort((a, b) => a.e.at - b.e.at || (a.key.who < b.key.who ? -1 : 1))[0];
     const turn = helper ? person(helper) : holder;
-    // Of two who began in the same moment, the Portal's clock says who was first. A clock ahead of this one may say tomorrow.
-    const on = own.filter((x) => x.key.kind === "o" && (x.e.value as OnItValue).round === round && (x.e.value as OnItValue).day >= today).sort((a, b) => a.e.at - b.e.at || (a.key.who < b.key.who ? -1 : 1))[0];
+    // Of two who began in the same moment, the Portal's clock says who was first. Further east it is tomorrow already, and further west still
+    // yesterday: it holds for as long as it is the same day here as when it was said.
+    const on = own.filter((x) => x.key.kind === "o" && (x.e.value as OnItValue).round === round && ((x.e.value as OnItValue).day >= today || localDay(x.e.at) >= today)).sort((a, b) => a.e.at - b.e.at || (a.key.who < b.key.who ? -1 : 1))[0];
     const ticked = own.filter((x) => x.key.kind === "p" && (x.e.value as PartsValue).round === round).sort((a, b) => a.e.at - b.e.at);
     const parts = [...new Set((f.parts ?? []).filter((n) => n.trim()).map(cleanName))].map((name) => ({ name, by: ticked.filter((x) => (x.e.value as PartsValue).parts.includes(name)).map(person) }));
     const doneSince = (x: { key: Key; e: SharedEntry }, day: string) => dones.some((d) => d.key.day > day || (d.key.day === day && d.key.who !== x.key.who && d.e.at > x.e.at));

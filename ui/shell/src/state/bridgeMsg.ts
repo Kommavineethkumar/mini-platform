@@ -24,6 +24,7 @@ import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseShownItem, type SharedAsk, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
+import { pickTitle } from "@mini/types/sharedPick";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
@@ -69,6 +70,8 @@ export type AppMessage =
   | { type: "shared.ask"; act: SharedAsk }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
   | { type: "shared.open"; app: string; key: string; context?: Context }
+  /** The person chooses one of the team's items for the app: opens the shell's own list (frame/itemPickFrames.ts). */
+  | { type: "shared.pick"; id: string; title?: string }
   /** What this view shows takes Browser tabs dropped on it, as a board, a note or a chat, or nothing (state/pageTakers.ts). */
   | { type: "pages.into"; into: PagesInto | null }
   /** What the paired phone shows while this view presents, or null (state/phonePadStore.ts). */
@@ -269,7 +272,7 @@ export interface QuestionAnswerMsg { type: "question.answer"; id?: string; reque
 
 export interface CollabStatusPeer { id: string; name: string; role: CollabRole; hue: number; editing?: string }
 /** What a room tells the shell about itself (`collab.status`). */
-export interface CollabStatusReport { room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; peers: CollabStatusPeer[] }
+export interface CollabStatusReport { room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; peers: CollabStatusPeer[]; /** Changes kept on this computer until the Portal takes them. */ waiting?: number }
 /** `collab.local`: the serialised payload the shell relays at most; `announce`: the longest sentence; the most peers a pill lists. */
 export const COLLAB_LOCAL_MAX = 64 * 1024;
 export const ANNOUNCE_MAX = 200;
@@ -437,6 +440,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "shared.open": {
       const app = str(d.app, LIMITS.id), key = parseSharedKey(d.key), context = parseOpenContext(d.context);
       return app && app !== "core" && key && context !== null ? { type: "shared.open", app, key, ...(context ? { context } : {}) } : null;
+    }
+    case "shared.pick": { // needs an id (the answer is `shared.picked {re}`); words that cannot be shown read as none
+      const title = pickTitle(d.title);
+      return id ? { type: "shared.pick", id, ...(title ? { title } : {}) } : null;
     }
     case "shared.did": {
       // Words that cannot be shown read as none: the change still happened.
@@ -868,7 +875,9 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         if (!pid || name === undefined || !role || !(COLLAB_ROLES as readonly string[]).includes(role) || hue === undefined || editing === null) return null;
         peers.push({ id: pid, name, role: role as CollabRole, hue, ...(editing ? { editing } : {}) });
       }
-      return { type: "collab.status", room, status: status as CollabStatusReport["status"], readOnly: d.readOnly, peers };
+      const waiting = d.waiting === undefined ? 0 : num(d.waiting);
+      if (waiting === undefined || waiting < 0 || !Number.isInteger(waiting)) return null;
+      return { type: "collab.status", room, status: status as CollabStatusReport["status"], readOnly: d.readOnly, peers, ...(waiting ? { waiting } : {}) };
     }
     case "collab.mode":
       return d.mode === "personal" || d.mode === "team" ? { type: "collab.mode", mode: d.mode } : null;

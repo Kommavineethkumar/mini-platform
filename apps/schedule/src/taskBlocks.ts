@@ -2,7 +2,7 @@
 // Notes ("Fit my tasks"): what each one is for, and what has become of it. Pure. A block is an ordinary Only me event whose `about`
 // names the task (model.ts); the Board, or Notes, says whether it is done. What neither says is never guessed: a task that is not
 // in their answers has no state at all.
-import { BOARD_APP, thingsOf, todoKey, todoWords, type Ref, type Thing } from "./about";
+import { BOARD_APP, projectIn, thingsOf, todoKey, todoWords, type Ref, type Thing } from "./about";
 import { NOTES_APP } from "./meetingNotes";
 import { FIT_DAYS, deadlineOf } from "./fitTasks";
 import { MINUTE, addDays, dayFromKey, daysBetween, eventProblem, expandEvents, isAbout, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
@@ -21,7 +21,7 @@ export interface PlanTask extends Omit<BoardRow, "assignee" | "column"> {
 }
 export interface NoteLine { id: string; title: string; /** Where in the note, as Notes' own view param `todo` ("line:words"); left out for one that is ticked. */ at?: string }
 /** A task of the Board. */
-export type BoardTask = PlanTask & Pick<BoardRow, "column">;
+export type BoardTask = PlanTask & Pick<BoardRow, "column"> & { /** In a team, who else has it, as a person says it; left out for the person's own and one nobody has. */ with?: string };
 
 /**
  * The tasks in the Board's answers. `all` is the whole board; `mine` the same question for the person's own, asked only in a team
@@ -37,7 +37,8 @@ export function boardTasks(all: unknown, mine: unknown | null): BoardTask[] | nu
   return [...(own ?? []), ...rows].flatMap(({ assignee, ...t }) => {
     if (seen.has(t.id)) return [];
     seen.add(t.id);
-    return [{ ...t, mine: ids ? ids.has(t.id) : !/^(?:bot|agent):/.test(assignee) }];
+    const bot = /^(?:bot|agent):/.test(assignee), others = ids && !ids.has(t.id) && assignee ? (bot ? "An agent" : assignee.slice(0, 60)) : "";
+    return [{ ...t, mine: ids ? ids.has(t.id) : !bot, ...(others ? { with: others } : {}) }];
   });
 }
 
@@ -67,7 +68,7 @@ export function tickedTasks(answer: unknown): PlanTask[] {
 }
 
 /** What a block says it is for. */
-export const refOf = (t: PlanTask): Ref => (t.note ? { app: NOTES_APP, task: t.note.id, title: t.title } : { app: BOARD_APP, task: t.id, title: t.title });
+export const refOf = (t: PlanTask): Ref => (t.note ? { app: NOTES_APP, task: t.note.id, title: t.title } : { app: BOARD_APP, task: t.id, title: t.title, ...projectIn(t.project) });
 
 export interface TaskBlock {
   id: string; /** What it is for: one task, or a few quick to-dos. */ of: Thing[]; value: ScheduleEvent; private: boolean;
@@ -112,7 +113,7 @@ export function keeping(b: TaskBlock, left: Thing[]): ScheduleEvent {
   if (!first || left.length === of.length || !value.about) return value;
   return {
     ...value, end: endWith(value, of.length, left.length), title: value.title === quickTitle(of.length) ? titleOf(left) : value.title,
-    about: { app: first.app, task: first.task, title: first.title, ...(rest.length ? { also: rest.map(({ task, title }) => ({ task, title })) } : {}) },
+    about: { app: first.app, task: first.task, title: first.title, ...projectIn(value.about.project), ...(rest.length ? { also: rest.map(({ task, title }) => ({ task, title })) } : {}) },
   };
 }
 
@@ -202,7 +203,7 @@ export const titleOf = (of: Pick<Ref, "title">[]): string => (of.length > 1 ? qu
 export function fitBlock(o: { of: Ref[]; me: Person; at: Span }): ScheduleEvent | null {
   const [first, ...rest] = o.of;
   if (!first) return null;
-  const about = { app: first.app, task: first.task, title: titleOf([first]), ...(rest.length ? { also: rest.map(({ task, title }) => ({ task, title })) } : {}) };
+  const about = { app: first.app, task: first.task, title: titleOf([first]), ...projectIn(first.project), ...(rest.length ? { also: rest.map(({ task, title }) => ({ task, title })) } : {}) };
   const value: ScheduleEvent = { title: titleOf(o.of), kind: "build", start: o.at.start, end: o.at.end, host: o.me, attendees: [], notes: noteOf(o.of), about };
   return eventProblem(value) === null ? value : null;
 }
