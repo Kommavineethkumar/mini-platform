@@ -393,6 +393,23 @@ describe("agent.ask.v1 runId (following a run)", () => {
     expect(await read({ live: true })).not.toHaveProperty("soFar");
   });
 
+  it("takes words sent while it writes, and answers them", async () => {
+    const runId = "run_0123456789abcdef";
+    const h = fakeCtx([]);
+    let n = 0;
+    const words = async function* () {
+      if (n++) { yield { type: "text", text: "Short." }; yield done("end_turn"); return; }
+      yield { type: "text", text: "A long " };
+      await worker["agent.run.steer.v1"]({ task: runId, text: "Shorter" } as never, h.ctx as never);
+      yield { type: "text", text: "story." };
+      yield done("end_turn");
+    };
+    const out = await worker["agent.ask.v1"]({ prompt: "Tell me", runId, live: true } as never, Object.assign(h.ctx, { capStream: () => words() }) as never);
+    expect(n).toBe(2);
+    expect(out).toMatchObject({ status: "done", text: "Short." });
+    expect(await worker["agent.run.get.v1"]({ task: runId }, h.ctx as never)).toMatchObject({ text: "A long story.\n\nShort." });
+  });
+
   it("takes the reply whole for an app that asks live, and where the host has no streams for workers", async () => {
     const app = fakeCtx([answer("fine")], { actor: { kind: "app", appId: "dev.mini.recipes" } });
     const capStream = vi.fn();

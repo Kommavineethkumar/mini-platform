@@ -43,7 +43,8 @@ export function addressSuggestions(text: string, tab: Tab | null, source: Pick<S
       kind: "tab", tabId: t.id, title: t.name || t.title || displayUrl(t.url), url: t.url, sub: displayHost(t.url), label: "Switch to tab", score: 0,
     }));
   }
-  if (text.trim()) return suggest(text, { ...source, tabs, currentTab: tab?.id });
+  // An empty new tab is no destination: without this, typing in one lists the very tab the person is typing in ("mini://newtab").
+  if (text.trim()) return suggest(text, { ...source, tabs: tabs.filter(t => t.url && t.url !== "mini://newtab"), currentTab: tab?.id });
   if (tab?.agent) return [];
 
   const limit = 6;

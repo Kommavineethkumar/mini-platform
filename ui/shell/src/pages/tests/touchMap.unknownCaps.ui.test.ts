@@ -68,7 +68,7 @@ it("confirms an unknown capability only while its tile stays lit", async () => {
   const confirm = vi.spyOn(api, "confirmInstall").mockResolvedValue({ status: "installed", app: { id: "dev.test.helper", scope: { kind: "user" }, manifest: { name: "Helper Buddy", capabilities: [] } } } as never);
   await openReview();
   act(() => document.body.querySelector<HTMLButtonElement>('[data-cap="teleport.beam"]')?.click());
-  await act(async () => { button("Install for Just me")?.click(); });
+  await act(async () => { button("Install for just me")?.click(); });
   await flush();
   expect(confirm).toHaveBeenCalledWith("rev_u", ["storage.kv", "host.service", "storage.person"]);
 });

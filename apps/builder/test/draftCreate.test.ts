@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import { checkManifest } from "@mini/sdk/vite";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
-import { DRAFT_CREATE, MAX_BLOCKS, MAX_BLOCK_TEXT, MAX_NAME, MAX_SENTENCE, PAGE_BLOCKS, draftFromRequest, sentencePrefill } from "../src/core/draftCreate";
+import { DRAFT_CREATE, MAX_BLOCKS, MAX_BLOCK_TEXT, MAX_NAME, MAX_SENTENCE, PAGE_BLOCKS, askedArrival, draftFromRequest, sentencePrefill } from "../src/core/draftCreate";
+import { draftOf } from "../src/core/blueprints";
+import { revive } from "../src/core/edit";
 import { Store, addDraft, type KvLike } from "../src/core/persist";
 import { applyPlan, planFromPrompt } from "../src/core/scaffold";
 import { validateDraft } from "../src/core/validate";
@@ -73,10 +75,26 @@ describe("the manifest's action", () => {
 describe("a draft from a request", () => {
   it("makes the draft Draft with Agent makes from the same sentence", () => {
     const { draft, output } = draftFromRequest({ sentence: SENTENCE }, "p1");
-    expect({ ...draft, projectId: undefined }).toEqual({ ...applyPlan(planFromPrompt(SENTENCE), { publisherId: "", publisherName: "" }), projectId: undefined });
+    expect({ ...draft, projectId: undefined, asked: undefined }).toEqual({ ...applyPlan(planFromPrompt(SENTENCE), { publisherId: "", publisherName: "" }), projectId: undefined, asked: undefined });
     expect(draft.projectId).toBe("p1");
     expect(output.draftId).toBe("p1");
     expect(output.name).toBe(draft.name);
+  });
+
+  it("keeps the words as they were given, for Start to offer", () => {
+    const brief = "An equipment log for our office.\n- what, who has it, due back\n\n\n\nMini should be able to ask what is late.";
+    const { draft } = draftFromRequest({ sentence: brief }, "p1");
+    expect(draft.asked).toBe(brief.replace("\n\n\n\n", "\n\n"));
+    expect(askedArrival(revive(JSON.parse(JSON.stringify(draft)), "tracker"))).toEqual({ id: "asked-p1", from: "agent", title: draft.name, prefill: draft.asked, project: "p1" });
+  });
+
+  it("offers nothing for a page laid out with blocks, a plain draft or an app already built", () => {
+    const { draft } = draftFromRequest({ sentence: SENTENCE, blocks: [{ kind: "Hero" }] }, "p1");
+    expect(draft.asked).toBeUndefined();
+    expect(askedArrival(draft)).toBeNull();
+    expect(askedArrival(draftOf("tracker"))).toBeNull();
+    const asked = draftFromRequest({ sentence: SENTENCE }, "p1").draft;
+    expect(askedArrival({ ...asked, app: { html: "<p></p>" } as never })).toBeNull();
   });
 
   it("says which words made what", () => {

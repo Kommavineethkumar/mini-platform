@@ -24,6 +24,6 @@ describe("Team board release layout", () => {
   });
   it("lifts a card on hover only where motion is welcome and a pointer can hover", () => {
     const block = css.slice(css.indexOf("@media (hover: hover) and (prefers-reduced-motion: no-preference) {"));
-    expect(block.slice(0, block.indexOf("\n}\n"))).toContain(".task-wrap:not(.dragging):hover { transform: translateY(-2px); }");
+    expect(block.slice(0, block.indexOf("\n}\n"))).toContain(".task-wrap:not(.dragging, [data-flying]):hover { translate: 0 -2px; }");
   });
 });

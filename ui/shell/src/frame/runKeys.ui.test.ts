@@ -14,7 +14,7 @@ import { LAST_APP, EMPTY_PREFS, WORKSPACE_JUMPS, assign, workspaceGoCommand } fr
 import { visibleFrames } from "../state/frames";
 import { paletteOpen } from "../state/store";
 import { markReady, registerFrame } from "./bridge";
-import { runRunKey, RUN_KEYS_KEEP, runChordsFor, runKeyCommand, runKeysFor, wireRunKeys } from "./runKeys";
+import { runPageRunKey, RUN_KEYS_KEEP, runChordsFor, runKeyCommand, runKeysFor, wireRunKeys } from "./runKeys";
 
 const run = vi.hoisted(() => vi.fn((_name: string) => true));
 vi.mock("./commandsLoader", async (orig) => ({ ...(await orig<Record<string, unknown>>()), runCommandSoon: run }));
@@ -186,10 +186,18 @@ describe("a forwarded run key", () => {
   });
 
   it("goes back to the last app from a native web page, by the name the page gives the key, until the key is moved", () => {
-    expect(runRunKey("Ctrl+`")).toBe(true);
+    const posted: string[] = [];
+    vi.stubGlobal("ipc", { postMessage: (m: string) => { posted.push(m); } });
+    (window as Desktop).__MINI__ = { desktop: true, platform: "linux" };
+    expect(runPageRunKey("Ctrl+`")).toBe(true);
     expect(run.mock.calls.map((c) => c[0])).toEqual([LAST_APP]);
+    // The page is hidden now: the window takes the keyboard from it. Make a stack stays on the page.
+    expect(posted.map((m) => JSON.parse(m))).toEqual([{ type: "runtime.focus", windowId: "main" }]);
+    expect(runPageRunKey(STACK)).toBe(true);
+    expect(posted).toHaveLength(1);
+    vi.unstubAllGlobals();
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, LAST_APP, "key", "Mod+Shift+Y", { os: shortcutOs, hyper: false }) };
-    expect(runRunKey("Ctrl+`")).toBe(false);
+    expect(runPageRunKey("Ctrl+`")).toBe(false);
   });
 
   it("runs the command, as the shell's own key does", () => {

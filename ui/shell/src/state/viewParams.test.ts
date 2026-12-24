@@ -61,8 +61,8 @@ describe("opening a view that is already open", () => {
     expect(third).toBe(first);
     expect(f.posted).toHaveLength(2); // an identical second hand-off still arrives
     expect(f.posted[0]).toEqual([{ mini: 1, type: "command", name: "view.params", args: { prompt: "two", send: true, params: { prompt: "two", send: true } } }, "*"]);
-    // The layout item now holds the latest params too, so a reload of the frame would start with them.
-    expect(s.layout.value.items.find((i) => i.id === first)?.params).toEqual({ prompt: "two", send: true });
+    // The frame has it, so the pane does not keep it: a reload would ask the same question again (state/agentHandoff.ts).
+    expect(s.layout.value.items.find((i) => i.id === first)?.params).toBeUndefined();
     f.reg.unregister();
   });
 

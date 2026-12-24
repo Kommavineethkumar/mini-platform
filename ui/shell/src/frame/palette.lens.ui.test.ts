@@ -111,7 +111,7 @@ describe("switch off", () => {
     act(() => render(h(Palette, {}), root)); await flush();
     expect(scrim().className).toBe("pal-scrim");
     expect(dims()).toEqual([]);
-    expect(foot()).toContain("edit fields");
+    expect(foot()).not.toContain("fill in"); // the selected row has no fields, so Tab is not offered for them
     expect(foot()).not.toContain("next pane");
     expect(await press("Tab")).toBe(false);
     expect(focusedId.value).toBe("n1");
@@ -191,7 +191,7 @@ describe("switch on: Tab moves the bar", () => {
     twoPanes();
     act(() => render(h(Palette, {}), root)); await flush();
     await type("find");
-    expect(foot()).toContain("edit fields");
+    expect(foot()).not.toContain("next pane");
     await press("Tab");
     expect(focusedId.value).toBe("n1");
     expect(barAnchorPane.value).toBe("n1");

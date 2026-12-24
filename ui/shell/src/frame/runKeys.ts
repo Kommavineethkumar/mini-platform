@@ -18,7 +18,8 @@ import { activeBindings, recordingChord, shortcutOs, tapKeyRun } from "../state/
 import { LAST_APP, NEXT_APP, PREV_APP, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
 import { shellStageMode } from "../state/stageMode";
 import { visibleFrames } from "../state/frames";
-import { paletteOpen, windowAttended } from "../state/store";
+import { postDesktop } from "../state/occlusion";
+import { paletteOpen, windowAttended, windowMode } from "../state/store";
 import { allFrames, handleCentrally, onFrameReady, post, type FrameCtx } from "./bridge";
 import { runCommandSoon } from "./commandsLoader";
 
@@ -142,6 +143,17 @@ export function runRunKey(key: string): boolean {
   if (!cmd) return false;
   runCommandSoon(cmd);
   tapKeyRun(cmd);
+  return true;
+}
+
+/**
+ * A run key pressed in a native web page, by the name the page gave it. Going to another app or workspace hides the page, and on Linux
+ * the hidden page kept the keyboard: the next press went nowhere. So this window's shell takes it.
+ */
+export function runPageRunKey(key: string): boolean {
+  const cmd = commandOfName(key);
+  if (!runRunKey(key)) return false;
+  if (windowMode.kind === "main" && cmd !== "toggleFullScreen" && cmd !== "makeStack") postDesktop({ type: "runtime.focus", windowId: "main" });
   return true;
 }
 

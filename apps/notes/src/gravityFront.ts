@@ -11,7 +11,10 @@
 import { useEffect, useRef } from "preact/hooks";
 import { createLabSwitch, type LabCommandSource } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { pageOf, postGravityToShell } from "@mini/sdk/gravity";
 import { titleOf, type Note } from "./core";
+
+export { pageOf };
 
 /** The command the shell sends (the same name as `GRAVITY_COMMAND` in ui/shell/src/frame/gravityBrowser.ts). */
 export const GRAVITY_COMMAND = "labs.gravity";
@@ -29,18 +32,6 @@ export const gravityLab = createLabSwitch(GRAVITY_COMMAND);
 
 /** Follow the shell's `labs.gravity` command; returns a function that stops it. Safe to call before the handshake. */
 export const watchGravity = (m: LabCommandSource = mini): (() => void) => gravityLab.watch(m);
-
-/** A web address as the shell compares it with a tab: origin and path, no query or fragment, no trailing slash. */
-export function pageOf(url: string): string | null {
-  try {
-    const u = new URL(url);
-    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
-    const path = u.pathname.length > 1 ? u.pathname.replace(/\/+$/, "") : "";
-    return `${u.protocol}//${u.host.toLowerCase().replace(/^www\./, "")}${path}`;
-  } catch {
-    return null;
-  }
-}
 
 const LINK = /https?:\/\/[^\s<>"'`\][]+/gi;
 
@@ -80,10 +71,9 @@ export function frontOf(note: Pick<Note, "id" | "trashedAt" | "source"> | null |
 }
 
 type Post = (msg: { type: string; note: FrontNote | null }) => void;
-const postToShell: Post = (msg) => { try { window.parent?.postMessage({ mini: 1, ...msg }, "*"); } catch { /* the shell is gone */ } };
 
 /** Tells the shell only when what it would be told changed. */
-export function frontTeller(post: Post = postToShell): (front: FrontNote | null) => void {
+export function frontTeller(post: Post = postGravityToShell): (front: FrontNote | null) => void {
   let last = "null";
   return (front) => {
     const key = JSON.stringify(front);

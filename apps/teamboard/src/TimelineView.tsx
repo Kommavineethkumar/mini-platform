@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon, Pill, Segmented } from "@mini/kit";
+import { EmptyPanel, Icon, Pill, Segmented, useListMotion } from "@mini/kit";
 import { dueInfo } from "./core";
 import type { Column, Milestone, Task } from "./core";
 import { addDays, buildAgenda, buildTimeline, dragDays, isDay, milestoneProgress, shortDay } from "./plan";
@@ -56,7 +56,7 @@ export function TimelineView(p: {
   /** Forces the narrow (list) or wide (grid) layout; by default the pane's width decides. */
   narrow?: boolean; group?: TimelineGroup; onGroup?: (g: TimelineGroup) => void;
   /** Drag a bar along the days to move its due date; absent on a board you can only view. */
-  onReschedule?: (t: Task, due: string) => void;
+  onReschedule?: (t: Task, due: string) => void | Promise<void>;
   onRescheduleSuperseded?: () => void;
 }) {
   const [ownGroup, setOwnGroup] = useState<TimelineGroup>("milestone");
@@ -126,7 +126,7 @@ export function TimelineView(p: {
 
 function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selected, onOpen, onOpenMilestone, onReschedule, onRescheduleSuperseded }: {
   tl: ReturnType<typeof buildTimeline>; alsoOn: (taskId: string) => string; group: TimelineGroup; milestones: Milestone[]; tasks: Task[]; doneColumn: string | undefined; today: string; selected: string | null;
-  onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void; onReschedule?: (t: Task, due: string) => void;
+  onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void; onReschedule?: (t: Task, due: string) => void | Promise<void>;
   onRescheduleSuperseded?: () => void;
 }) {
   // The pointer and task that began a drag own it until release or cancellation.
@@ -162,15 +162,18 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
     liveDrag.current = null;
     releasedDrag.current = release;
     setDrag(release);
+    let saving: void | Promise<void>;
     // Do not apply a gesture that was based on the day a teammate just moved.
     if (release.days !== 0 && onReschedule) {
-      if (t.due === release.due) onReschedule(t, addDays(release.due, release.days));
+      if (t.due === release.due) saving = onReschedule(t, addDays(release.due, release.days));
       else onRescheduleSuperseded?.();
     }
     // Keep the visual drag through the click that ends it, without clearing a newer drag.
     window.setTimeout(() => {
       if (releasedDrag.current === release) releasedDrag.current = null;
-      setDrag(current => current === release ? null : current);
+      const letGo = () => setDrag(current => current === release ? null : current);
+      // While the new date is being saved the task stays on the day it was left at, and does not jump back and forth.
+      if (saving) void saving.then(letGo, letGo); else letGo();
     }, 0);
   };
   // The schedule scrolls sideways; the edge that hides more days fades (CSS), as the board's columns do.
@@ -186,6 +189,10 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
     const head = el?.querySelector<HTMLElement>(".tl-head");
     if (el && head) el.scrollLeft = scrollToToday({ todayOffset: tl.todayOffset, dayPx: head.offsetWidth / Math.max(1, tl.days), room: el.clientWidth - head.offsetLeft });
   }, []);
+  // A task given another day, or made room for in its row, slides there. Other dates across the top, or another grouping, is another grid.
+  const gridRef = useRef<HTMLDivElement>(null);
+  const items = tl.rows.flatMap((r) => r.items.map((it) => ({ id: it.task.id, at: `${r.key}:${it.offset}:${it.lane}` })));
+  useListMotion(gridRef, items.map((it) => it.id), { view: `${group}|${tl.start}|${tl.days}`, layout: items.map((it) => it.at).join("|") });
   const cue = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -202,7 +209,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
   }, [tl.days]);
   return (
     <div class="tl-scroll" ref={scrollRef} onScroll={cue}>
-      <div class="tl-grid" style={{ "--days": tl.days } as never} role="group" aria-label={`Schedule from ${shortDay(tl.start)} to ${shortDay(tl.end)}`}>
+      <div class="tl-grid" ref={gridRef} style={{ "--days": tl.days } as never} role="group" aria-label={`Schedule from ${shortDay(tl.start)} to ${shortDay(tl.end)}`}>
         <div class="tl-row tl-head-row">
           <div class="tl-label tl-corner" />
           <div class="tl-track tl-head">
@@ -242,7 +249,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
                   const also = alsoOn(it.task.id);
                   const said = `${it.task.title}${due ? `, ${due.label}` : ""}${also ? `. ${also}` : ""}`;
                   return (
-                    <button key={it.task.id} type="button" data-task={it.task.id}
+                    <button key={it.task.id} type="button" data-task={it.task.id} data-flip-key={it.task.id}
                       class={`tl-pill${it.done ? " done" : ""}${it.overdue ? " overdue" : ""}${selected === it.task.id ? " sel" : ""}${blockedByServer(it.task) ? " blocked" : ""}${onReschedule ? " can-move" : ""}${dragged?.moved ? " dragging" : ""}`}
                       style={{ left: `calc(${it.offset + (dragged?.days ?? 0)} * var(--day))`, top: `calc(${it.lane} * var(--lane))` }}
                       title={dragged?.days && it.task.due ? `${shortDay(it.task.due)} → ${shortDay(addDays(it.task.due, dragged.days))}` : `${it.task.title}${due ? `. ${due.label}` : ""}${also ? `. ${also}` : ""}`}
