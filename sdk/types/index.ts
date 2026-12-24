@@ -292,6 +292,15 @@ export interface WidgetAdd {
    * words with a press. An older Mini sends the words as they are.
    */
   day?: string;
+  /**
+   * The field of the action's input that takes a time and how it repeats, as a `WidgetWhen` (`./widgetWhen`), for a box whose lines all have
+   * one ("Call mum at 6", "Water plants every Thursday"). It is read on this device and said in the box before anything is sent; the words
+   * without it go to `field`. Words that say no time get the next full hour, which the box says too. Not with `day`. An older Mini sends the
+   * words as they are.
+   */
+  when?: string;
+  /** The field of the action's input that takes a length in whole minutes, 1 to 1440 ("Pasta 9 min"), read and said the same way. Not with `day` or `when`. */
+  minutes?: string;
   placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
@@ -317,6 +326,11 @@ export interface WidgetDays {
   bars?: number[];
   /** Which one is today, counted from 0. Without it the last one is; for days ahead it is 0. */
   today?: number;
+  /**
+   * Beside `bars`: each day's value as you write it ("45 min", "€12.50"), one for each bar. Pointing at a day says it ("Tuesday: 45 min").
+   * "" says only the day, for one that has not come yet. Without it the bare number is said, and marks are always said by Mini.
+   */
+  values?: string[];
 }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
@@ -326,6 +340,13 @@ export interface WidgetItem {
    * first row is a clock its time is also the `value` (where you gave a text) and the glance. Still write them as of now for an older Mini.
    */
   clock?: string;
+  /**
+   * When this row comes or ends (ms). Mini then keeps how long until then in `badge` ("12 min", "2 h 5 min", "3 days", "Now") and says the
+   * time itself before the `subtitle` ("Tomorrow 9:00 AM"), without running your action again. Still write `badge` as of now for an older Mini.
+   */
+  endsAt?: number;
+  /** Since when this row counts up (ms), like a stopwatch: Mini keeps the time passed in `badge` ("3:05"). Leave it out while paused. */
+  since?: number;
   /**
    * Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked
    * `private` loses it when the widget is redacted.

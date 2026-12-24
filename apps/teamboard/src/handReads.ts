@@ -10,7 +10,7 @@ import { factsOf, MOST, MOST_BOARDS, placeCtx, placeOf, type BoardFacts } from "
 import type { BoardApi } from "./portal";
 
 /** Runs `one` over `all`, at most `width` at a time, until `live` says to stop. */
-async function few<T>(all: readonly T[], width: number, live: () => boolean, one: (x: T) => Promise<void>): Promise<void> {
+export async function few<T>(all: readonly T[], width: number, live: () => boolean, one: (x: T) => Promise<void>): Promise<void> {
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(width, all.length) }, async () => { while (live() && next < all.length) await one(all[next++] as T); }));
 }

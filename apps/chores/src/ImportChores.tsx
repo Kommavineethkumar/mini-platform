@@ -1,7 +1,7 @@
 // Bringing in a list of chores: the shared import window with the questions a list of chores can need.
 import { type ColumnMap, ColumnChoices, DayOrder, ImportWindow } from "@mini/bring/importWindow";
 import type { BroughtFile } from "@mini/bring/drop";
-import { readText } from "@mini/bring/text";
+import { readTableText, TABLE_ACCEPT } from "@mini/bring/sheet";
 import { useEffect, useState } from "preact/hooks";
 import { fullDate, dateText, localDay } from "./days";
 import type { LastImport } from "./fileActions";
@@ -23,9 +23,9 @@ export function ImportChores({ brought, onDone, onFail, onClose }: { /** Files c
     try { await onDone((await chores.call("chores.import.undo.v1", { id })).message); } catch (e) { onFail(e); }
   }
   return (
-    <ImportWindow brought={brought} title="Import chores" sub="A CSV file that Chores exported, or any list with a name and how often. You see what it would add before anything changes."
-      label="File with chores" accept=".csv,.txt,.tsv,text/csv,text/plain" explain={explain} onClose={onClose} first={{} as Choices}
-      read={async ([f]) => ({ name: f?.file.name ?? "", text: f ? await readText(f.file, BYTES_MAX) : "" })}
+    <ImportWindow brought={brought} title="Import chores" sub="A file that Chores exported, or any list from a spreadsheet (CSV or .xlsx) with a name and how often. You see what it would add before anything changes."
+      label="File with chores" accept={TABLE_ACCEPT} explain={explain} onClose={onClose} first={{} as Choices}
+      read={async ([f]) => ({ name: f?.file.name ?? "", text: f ? await readTableText(f.file, BYTES_MAX) : "" })}
       look={(file, choices) => chores.call("chores.import.preview.v1", { text: file.text, ...choices })}
       choose={(found, choices, set) => found.dayExample && <DayOrder dayFirst={found.dayFirst} example={`${found.dayExample.text} is read as ${fullDate(found.dayExample.date)}.`} onChange={(dayFirst) => set({ ...choices, dayFirst })} />}
       adjust={(found, choices, set) => <ColumnChoices columns={found.columns} fields={FIELDS} value={found.used} onChange={(columns) => set({ ...choices, columns })} />}

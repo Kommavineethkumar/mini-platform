@@ -295,6 +295,10 @@
         "properties": {
           "changed": {
             "type": "boolean"
+          },
+          "undo": {
+            "type": "null",
+            "description": "Nothing changed, so there is nothing to take back."
           }
         }
       },

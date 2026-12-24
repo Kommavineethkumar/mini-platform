@@ -4,7 +4,7 @@ import {
 } from "../src/core";
 import { addDays, dateText, daysBetween, isDay, localDay, monthsOn, whenText } from "../src/days";
 import { guessKind } from "../src/kinds";
-import { type Cash, plainMoney, readMoney } from "../src/money";
+import { type Cash, plainMoney, readMoney } from "@mini/sdk/money";
 import { asText, billOut, billPage, costs, decisions, groups, overview, type Say, stillToCome, year } from "../src/outlook";
 
 const INR: Cash = { code: "INR", scale: 2 }, JPY: Cash = { code: "JPY", scale: 0 };

@@ -41,7 +41,7 @@ export const scenarios: Scenario[] = [
     const { p, runId } = await crash(e, "dispatched", true);
     p.answerWith(() => ({ status: "answered", choiceId: "skip" }));
     e.record(await resumeRun(p, runId));
-    expect(p.asked).toHaveLength(1); expect(p.asked[0].q.choices?.map(c => c.id)).toEqual(["retry", "skip", "done"]);
+    expect(p.asked).toHaveLength(1); expect(p.asked[0].q.choices?.map(c => c.id)).toEqual(["retry", "done", "skip"]);
     expect(p.invocations).toHaveLength(0); expect(JSON.stringify(p.requests[0].messages)).toContain("Outcome unknown");
   } },
   { name: "resume / dispatched read reruns without asking", run: async e => {

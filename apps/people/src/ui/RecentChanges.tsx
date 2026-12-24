@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ago, Button, ErrorNote, Sheet, Skeleton } from "@mini/kit";
 import { call, explain } from "../client";
 import { type Change, LIMITS } from "../types";
-import { moveRows, useRowStops } from "./rowStops";
+import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 
 export function RecentChanges({ onUndo, onClose }: { onUndo: (change: Change) => Promise<void>; onClose: () => void }) {
   const [changes, setChanges] = useState<Change[] | null>(null);

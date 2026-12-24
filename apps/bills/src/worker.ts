@@ -14,7 +14,7 @@ import { type FileActions, fileActions } from "./fileActions";
 import { paymentsText } from "./forNote";
 import { findScreen, upcomingScreen, upcomingWidget } from "./glances";
 import { billDates } from "./forSchedule";
-import { type Cash, plainMoney, toDecimal } from "./money";
+import { type Cash, plainMoney, toDecimal } from "@mini/sdk/money";
 import { swap, TRIES, values } from "./kv";
 import { add, averageText, type BillOut, billOut, type BillPage, billPage, capital, type CurrencyOut, currencyOut, type Decision, type MonthOut, nextText, type Overview, overview, paymentsWord, priceChanges, reminderText, type Say, toComeText, year } from "./outlook";
 import { lookAtPages, pageChanged } from "./pageWatch";
