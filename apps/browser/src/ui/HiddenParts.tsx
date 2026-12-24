@@ -32,10 +32,12 @@ export function HiddenList({ tab, onMore }: { tab: Here; onMore?: () => void }) 
   if (!parts.length) return null;
   // Those of this page first.
   const rows = [...parts.filter((p) => here.has(p.id)), ...parts.filter((p) => !here.has(p.id))];
+  // One more row takes no more room than the button that would show it.
+  const some = !all && rows.length > ROWS + 1;
   const again = (ids: string[], what: string) => void showAgain(tab, ids).then((undo) => quietToast(what, { label: "Undo", run: undo }));
   return <>
     <ul ref={list} class="hp-list" aria-label="Hidden parts">
-      {(all ? rows : rows.slice(0, ROWS)).map((p) => {
+      {(some ? rows.slice(0, ROWS) : rows).map((p) => {
         const name = partName(p), state = stateWords(told?.[p.id], here.has(p.id), paused);
         return (
           <li key={p.id}>
@@ -46,7 +48,7 @@ export function HiddenList({ tab, onMore }: { tab: Here; onMore?: () => void }) 
         );
       })}
     </ul>
-    {!all && rows.length > ROWS && <Button size="sm" kind="ghost" class="hp-all" onClick={() => setAll(true)}>{`Show all ${rows.length}`}</Button>}
+    {some && <Button size="sm" kind="ghost" class="hp-all" onClick={() => setAll(true)}>{`Show all ${rows.length}`}</Button>}
     <div class="hp-pause"><span>Pause for now</span><Toggle on={paused} label={`Show the hidden parts of ${hostOf(tab.url)} for now`} onChange={(v) => setPaused(tab, v)} /></div>
     {(onMore || parts.length > 1) && <div class="hp-foot">
       {onMore && <Button size="sm" onClick={onMore}>Hide more parts…</Button>}

@@ -182,7 +182,7 @@ export const NO_WORDS: Record<TakeNo, string> = {
   asks: "This part asks you to subscribe or sign in, so it stays.",
   closed: "Mini can't read what this part asks, so it stays.",
   big: "That is most of the page, so it stays. Pick a smaller part.",
-  unsure: "Mini can't tell this part from others like it. Try Wider: press ↑ first.",
+  unsure: "Mini can't tell this part from others like it. Press ↑ and take a wider one.",
   gone: "The page changed. Pick the part again.",
 };
 const KEPT_WORDS: Record<KeepWhy, string> = {

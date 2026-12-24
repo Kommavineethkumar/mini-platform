@@ -52,7 +52,7 @@ export function partsPickerScript(o: { max: number; tip: string; at?: { x: numbe
   over.style.cssText = LINE + "border:2px dashed #3b82f6;background:rgba(59,130,246,.10);display:none"; /* style-ok: drawn inside a website, which has none of the tokens */
   var tip = document.createElement("div");
   tip.textContent = o.tip;
-  tip.style.cssText = "position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:90vw;padding:6px 12px;border-radius:999px;background:rgba(17,24,39,.92);color:#fff;font:12px/1.4 system-ui,sans-serif;pointer-events:none"; /* style-ok: drawn inside a website, which has none of the tokens */
+  tip.style.cssText = "position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:max-content;max-width:90vw;box-sizing:border-box;padding:6px 12px;border-radius:999px;background:rgba(17,24,39,.92);color:#fff;font:12px/1.4 system-ui,sans-serif;pointer-events:none"; /* style-ok: drawn inside a website, which has none of the tokens */
   top.appendChild(over); top.appendChild(tip); root.appendChild(host);
   var st = window.__miniParts = { asked: Date.now() }, picks = [], cur = null, raf = 0, ended = "", refused = null, no = 0;
   var veil = null, inner = [], hand = null, over1 = "";
