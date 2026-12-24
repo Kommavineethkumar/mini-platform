@@ -84,7 +84,7 @@ export { orderKey } from "./cardOrder";
 import { undoTogetherLab } from "./history";
 import { useHistory } from "./useHistory";
 import { HISTORY_TITLE, HistoryPanel } from "./ChangesPanel";
-import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
+import { appCardTimes, letCardGo, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { sessionDid } from "./sharedSession";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
@@ -3221,6 +3221,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => (room ? onSessionTold((t) => {
     if (t.session === opening.session && rawRoom(t.room as object) === rawRoom(room)) offerUndo(room, { text: t.said, items: [], restore: t.undo });
   }) : undefined), [room, opening.session, offerUndo]);
+  // Once this person takes up Builder's card in a way older versions cannot see (a task, a sticker, a link), those leave it alone too.
+  const letGoOf = useRef(0);
+  useEffect(() => {
+    const w = room && !rs.readOnly ? letCardGo(room, me.id) : null;
+    if (!w || w.ifSeq === letGoOf.current) return;
+    // Tried once for each time the outline was written: a refused write would else be tried again and again.
+    letGoOf.current = w.ifSeq;
+    room?.batch([{ op: "set", ...w }]).catch(() => { /* someone wrote it first: looked at again then */ });
+  }, [room, rs.entries, rs.readOnly, me.id]);
   const renameNow = useRef(rename);
   renameNow.current = rename;
   const renameTo = useMemo(() => rename && ((title: string, base: string) => track(rename(title, base)).then((done) => {
