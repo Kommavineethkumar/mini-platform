@@ -1,0 +1,29 @@
+/* The project's tray over the top folder (ProjectTray.tsx): papers that lie together, each with a corner folded in the project's
+   colour. The paper is drawn behind the button, cut at the corner, so the focus ring keeps its whole shape. */
+.ptray { --ptray: var(--faint); --ptray-fold: 9px; flex: none; max-height: 45%; overflow-y: auto; padding: var(--sp-1) var(--sp-2) var(--sp-2); border-bottom: 1px solid var(--hair); background: var(--wash); }
+.ptray-head { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); }
+.ptray-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); white-space: nowrap; text-overflow: ellipsis; }
+.ptray-all { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-xs); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.ptray-all:hover { color: var(--ink); text-decoration: underline; }
+.ptray ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.ptray li { min-width: 0; }
+.ptray-paper { position: relative; display: flex; align-items: center; gap: var(--sp-15); width: 100%; min-height: max(34px, var(--hit)); padding: var(--sp-05) var(--sp-3) var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-xs); background: transparent; color: var(--ink); text-align: left; cursor: pointer; transition: transform var(--dur-fast) var(--ease); }
+.ptray-paper::before { content: ""; position: absolute; inset: 0; border: 1px solid var(--hair2); border-radius: var(--r-xs); background: var(--field); clip-path: polygon(0 0, calc(100% - var(--ptray-fold)) 0, 100% var(--ptray-fold), 100% 100%, 0 100%); }
+.ptray-paper > span { position: relative; } /* over the paper */
+.ptray-paper::after { content: ""; position: absolute; top: 0; right: 0; width: var(--ptray-fold); height: var(--ptray-fold); border-bottom-left-radius: var(--r-2xs); background: linear-gradient(to top right, var(--ptray) 50%, transparent 50%); }
+.ptray-paper:hover { transform: translateY(-1px); }
+.ptray-paper:active { transform: none; }
+.ptray-paper:hover::before { border-color: var(--hair3); }
+.ptray-paper[aria-current]::before { border-color: var(--ink2); }
+.ptray :is(.ptray-paper, .ptray-all):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ptray-words { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.ptray-name, .ptray-where { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ptray-name { font-size: var(--fs-sm); }
+.ptray-where { color: var(--muted); font-size: var(--fs-micro); }
+.ptray-paper[aria-current] .ptray-name { font-weight: var(--fw-semibold); }
+.ptray-paper.lost .ptray-name { color: var(--muted); }
+.ptray-paper.lost::after { opacity: .4; }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .ptray { animation: mini-fade var(--dur-enter) var(--ease); } }
+@media (prefers-reduced-motion: reduce) { .ptray-paper:hover { transform: none; } }
+:root[data-motion="reduced"] .ptray-paper:hover { transform: none; }
+@media (forced-colors: active) { .ptray-paper { border: 1px solid ButtonText; } .ptray-paper[aria-current] { border-color: Highlight; } }
