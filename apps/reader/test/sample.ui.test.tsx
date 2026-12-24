@@ -74,7 +74,7 @@ it("opens it from a hand-off, and beside a PDF that is already open", async () =
   expect(fx.opened).toEqual([{ view: "main", newInstance: true, params: { startWith: "sample" } }]);
 });
 
-it("lists the workspace folder's PDFs only while there is nothing to go on reading", async () => {
+it("lists the workspace folder's PDFs before there is anything to go on reading", async () => {
   await mount();
   await settle(); // the folder is looked at once the recent PDFs are known
   await vi.waitFor(() => expect(host.querySelector('[aria-label="In your workspace folder"]')).not.toBeNull(), { timeout: 5000 });
@@ -83,11 +83,12 @@ it("lists the workspace folder's PDFs only while there is nothing to go on readi
   await vi.waitFor(() => expect(label()).toBe("lease, pages"), { timeout: 5000 });
 });
 
-it("shows neither to someone with PDFs to go on reading, and keeps the sample under More options", async () => {
+it("keeps the folder's other PDFs in reach of someone with PDFs to go on reading, and the sample under More options", async () => {
   fx.library = [{ path: "a.pdf", title: "A", page: 1, pages: 3, progress: 0.3 }];
   await mount();
+  await settle();
   expect(button("Try the sample document")).toBeUndefined();
-  expect(fx.listed).toEqual([]);
+  await vi.waitFor(() => expect(host.querySelector('[aria-label="In your workspace folder"]')?.textContent).toBe("Also in your folderlease"), { timeout: 5000 });
   expect(host.querySelector("details.more-opts")?.textContent).toContain("Open the sample document");
 });
 

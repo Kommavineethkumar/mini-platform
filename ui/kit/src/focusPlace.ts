@@ -121,6 +121,71 @@ export function focusNear(place: FocusPlace | null, within?: Element | null): bo
   return !!within?.isConnected && within instanceof HTMLElement && focusFirst([...within.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(isTabStop));
 }
 
+const afterEffects = (f: () => void): void => {
+  let over = false;
+  const go = () => { if (!over) { over = true; f(); } };
+  // A window in the back gets no frames.
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(go, 0));
+  setTimeout(go, 100);
+};
+
+/**
+ * Watches `root` and keeps the keyboard in it (`useKeepFocus`). `wait`: a control that is only turned off, as Save is while it saves,
+ * keeps its place and has the keyboard back once it is on again. In a dialog the next control is Cancel, and a second press must not
+ * land there. Returns the function that stops.
+ */
+export function keepFocusIn(root: HTMLElement, { wait = false }: { wait?: boolean } = {}): () => void {
+  if (typeof MutationObserver === "undefined") return () => {};
+  let place: FocusPlace | null = null;
+  /** The control in `place` was turned off with the keyboard on it. */
+  let off = false;
+  const at = (el: Element | null) => { place = focusPlace(el, root); off = false; };
+  const onIn = (e: FocusEvent) => { if (e.target !== root) at(e.target as Element); else place = null; };
+  // Leaving on purpose (another control, a click on empty ground) forgets the place. A control that is being removed or
+  // disabled can lose focus the same way, and that one is still wanted.
+  const onOut = (e: FocusEvent) => {
+    const was = place?.el;
+    const to = e.relatedTarget as Node | null;
+    queueMicrotask(() => { if (was && place?.el === was && was.isConnected && canFocus(was) && (to || focusFree())) place = null; });
+  };
+  // Enter that ends a name typed in place takes its box away, and the browser gives the rest of that same press to whatever has
+  // the keyboard next: moved at once, it would press the button beside the name too. The move waits until the press is over.
+  let pressing = false;
+  const soon = (fn: () => void) => { if (pressing) setTimeout(fn, 0); else queueMicrotask(fn); };
+  const watch = new MutationObserver(() => {
+    if (!place) return;
+    const there = place.el.isConnected, on = there && canFocus(place.el);
+    if (on && !off) return;
+    if (!focusFree() && document.activeElement !== place.el) { place = null; return; }
+    if (wait && there && !place.el.closest("[hidden]") && !on) { off = true; return; }
+    const was = place;
+    // What is inside may look after the keyboard itself, and knows better where it goes: it has its turn first. Around a whole
+    // dialog that is until the effects of what was drawn have run, which Preact does just after the next frame.
+    (wait ? afterEffects : soon)(() => {
+      if (place !== was || !root.isConnected) return;
+      place = null;
+      // The person is elsewhere, in another window or in Mini beside this app: focus given here would take the keyboard from them.
+      if (!document.hasFocus()) return;
+      if (!focusFree() && document.activeElement !== was.el) return;
+      if (focusNear(was, root) && document.activeElement !== was.el) moved = true;
+      const now = document.activeElement;
+      if (now && now !== root && root.contains(now)) at(now);
+    });
+  });
+  // Moved under a key that is still held down: its repeats must not press what it landed on.
+  let moved = false;
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Enter") { pressing = true; setTimeout(() => { pressing = false; }, 0); }
+    if (!e.repeat) moved = false; else if (moved && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); }
+  };
+  root.addEventListener("keydown", onKey, true);
+  root.addEventListener("focusin", onIn);
+  root.addEventListener("focusout", onOut);
+  if (root !== document.activeElement && root.contains(document.activeElement)) at(document.activeElement);
+  watch.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden", "inert"] });
+  return () => { root.removeEventListener("focusin", onIn); root.removeEventListener("focusout", onOut); root.removeEventListener("keydown", onKey, true); watch.disconnect(); };
+}
+
 /**
  * Keeps the keyboard in a list whose rows come and go. While `ref` is on screen: when the control inside it that has focus is
  * removed or becomes disabled (a row deleted, a notice put away, a button that turns itself off), focus moves to the same
@@ -128,41 +193,7 @@ export function focusNear(place: FocusPlace | null, within?: Element | null): bo
  * is left alone, and so is a control that comes back in the same moment.
  */
 export function useKeepFocus(ref: RefObject<HTMLElement>): void {
-  useEffect(() => {
-    const root = ref.current;
-    if (!root || typeof MutationObserver === "undefined") return;
-    let place: FocusPlace | null = null;
-    const onIn = (e: FocusEvent) => { place = focusPlace(e.target as Element, root); };
-    // Enter that ends a name typed in place takes its box away, and the browser gives the rest of that same press to whatever has
-    // the keyboard next: moved at once, it would press the button beside the name too. The move waits until the press is over.
-    let pressing = false;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Enter") { pressing = true; setTimeout(() => { pressing = false; }, 0); } };
-    const soon = (fn: () => void) => { if (pressing) setTimeout(fn, 0); else queueMicrotask(fn); };
-    // Leaving on purpose (another control, a click on empty ground) forgets the place. A control that is being removed or
-    // disabled can lose focus the same way, and that one is still wanted.
-    const onOut = (e: FocusEvent) => {
-      const was = place?.el;
-      const to = e.relatedTarget as Node | null;
-      queueMicrotask(() => { if (was && place?.el === was && was.isConnected && canFocus(was) && (to || focusFree())) place = null; });
-    };
-    const watch = new MutationObserver(() => {
-      if (!place || (place.el.isConnected && canFocus(place.el))) return;
-      if (!focusFree() && document.activeElement !== place.el) { place = null; return; }
-      const was = place;
-      // What is inside may look after the keyboard itself, and knows better where it goes: it has its turn first.
-      soon(() => {
-        if (place !== was) return;
-        place = null;
-        if (focusFree() || document.activeElement === was.el) focusNear(was, root);
-      });
-    });
-    root.addEventListener("focusin", onIn);
-    root.addEventListener("focusout", onOut);
-    root.addEventListener("keydown", onKey, true);
-    if (root.contains(document.activeElement)) place = focusPlace(document.activeElement, root);
-    watch.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled", "hidden", "inert"] });
-    return () => { root.removeEventListener("focusin", onIn); root.removeEventListener("focusout", onOut); root.removeEventListener("keydown", onKey, true); watch.disconnect(); };
-  }, []);
+  useEffect(() => (ref.current ? keepFocusIn(ref.current) : undefined), []);
 }
 
 /** How long after an overlay closed its opener may still leave (the delete the overlay asked for has to reach the server first). */

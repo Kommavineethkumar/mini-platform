@@ -77,12 +77,16 @@ export function wordsFor(f: Found & { count?: number; unreadable?: true }): File
 
 /** What stands in the way of a place now. An app that is not here comes before a folder that is not chosen. */
 export type Needs = { app: AppKey } | { folder: true } | null;
-export function needsOf(p: Place | undefined, has: { app: (id: string) => boolean; folder: boolean | null }): Needs {
+export function needsOf(p: Place | undefined, has: { app: (id: string) => boolean; folder: boolean | null; makes?: boolean }): Needs {
   if (!p) return null;
   if (p.app && !has.app(APP[p.app].id)) return { app: p.app };
   // `null`: not known yet (nothing has asked the host), which is no reason to stop anyone.
-  return p.id === "keep" && has.folder === false ? { folder: true } : null;
+  // Where Mini can make the folder, bringing the file in makes it, and the row says so (`madeWords`).
+  return p.id === "keep" && has.folder === false && !has.makes ? { folder: true } : null;
 }
+
+/** Said with where a file goes when the press also makes the workspace's folder. */
+export const madeWords = (place: string | null): string => `Mini makes that folder first${place ? `, at ${place}` : ""}, with two short notes in it.`;
 
 /** "a.csv", "a 2.csv", "a 3.csv": the names tried when one is taken, so a file already there is never written over. */
 export function freeName(name: string, tries: number): string {
