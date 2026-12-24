@@ -113,6 +113,38 @@ describe("several cards on the board", () => {
     expect(bar()).toBeNull();
   });
 
+  it("selects the whole lane with Ctrl+A on a card, and leaves Ctrl+A in a field alone", async () => {
+    await open(rows());
+    await key("d", "x");
+    await key("b", "a", { ctrlKey: true });
+    expect(picked()).toEqual(["a", "b", "c", "d"]);
+    const field = root.querySelector("textarea") as HTMLTextAreaElement;
+    const e = new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true, cancelable: true });
+    await act(async () => { field.dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("undoes with Ctrl+Z while the notice shows, never from a field", async () => {
+    await open(rows());
+    const z = async (on: Element, o: KeyboardEventInit = {}) => {
+      const e = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true, ...o });
+      await act(async () => { on.dispatchEvent(e); });
+      await flush();
+      return e.defaultPrevented;
+    };
+    expect(await z(document.body)).toBe(false);
+    await key("a", "3");
+    await flush();
+    expect(lane("a")).toBe("Decided");
+    expect(await z(root.querySelector("textarea") as Element)).toBe(false);
+    expect(await z(document.body, { shiftKey: true })).toBe(false);
+    expect(lane("a")).toBe("Decided");
+    expect(await z(document.body)).toBe(true);
+    expect(lane("a")).toBe("Ideas");
+    expect(root.querySelector(".creative-undo")).toBeNull();
+    expect(await z(document.body)).toBe(false);
+  });
+
   it("moves them together, and Undo puts each back where it was", async () => {
     await open(rows());
     for (const id of ["a", "b", "d"]) await key(id, "x");
