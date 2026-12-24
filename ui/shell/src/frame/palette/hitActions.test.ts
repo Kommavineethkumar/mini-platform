@@ -107,6 +107,8 @@ describe("a file, a chat, a recipe and a bot", () => {
     expect(titles(hit("recent"), ctx(EVERY, ["dev.mini.editor"]))).toEqual(["Copy its path"]);
     expect(openTitle({ kind: "file" }, () => true)).toBe("Open in the Editor");
     expect(openTitle({ kind: "file" }, () => false)).toBe("Show in Files");
+    // A picture has nothing to show in the Editor.
+    expect([openTitle({ kind: "file", ref: "a.png" }, () => true), titles(hit("file", { ref: "a.png" }))]).toEqual(["Show in Files", ["Copy its path"]]);
     expect(openTitle({ kind: "note" }, () => true)).toBeNull();
   });
   it("a chat gives its newest answer, and says when it is only the start of it", () => {

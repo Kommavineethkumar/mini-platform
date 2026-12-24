@@ -995,6 +995,14 @@ A full inbox refuses the new delivery and keeps the old ones: the sender is told
 
 Creating and deleting an inbox are audited (`webhook_inbox.create`, `webhook_inbox.delete`, no detail). Deliveries are not: a delivery's body, headers, verify token and address are never written to the log, an audit row, an event or an error message.
 
+## Search messages
+
+`GET /orgs/{org}/conversations/search?q=&kind=&workspace=&project=&by=&limit=` → `{org, matches, names, more, partial}`: the messages that hold every word of `q` (1 – 200 characters, words split at spaces, any order and case), newest first. It finds nothing that opening each conversation would not show: only conversations the caller is in and can still see the scope of, and only what was said after they joined. A conversation they are not in is not mentioned, not even as a count. Reading moves no read mark.
+
+* `kind` is one kind of conversation. `workspace` leaves only that workspace's own conversations (not its projects'), `project` only that project's. `by` is a user's id: what they, or a bot of theirs, wrote. `limit` is 20 by default, 50 at most.
+* A match is `{conversation, title, id, seq, from, at, text, via?, subject?, cutBefore?, cutAfter?}`. `title` is the conversation's. `text` is the message, or about 600 characters of it around the first word found, cut between words; `cutBefore` and `cutAfter` say where something was left out. An id inside a mention (`@{user:…}`) is never matched, since nobody wrote it. `names` gives what to call the local people in `from` and in the mentions, by address.
+* `more`: more messages matched than `limit`. `partial`: not everything was looked at. A search reads at most 20 000 messages, of the 500 conversations with the newest messages first, and of each its newest messages first.
+
 ## Recover a committed message receipt
 
 `GET /orgs/{org}/conversations/{id}/messages/receipts/{clientId}` returns `{receipt: {messageId, conversationId, clientId, from, seq, at}}` for the signed-in person's own matching committed message, only while it remains visible in that conversation. The host forwards the same read as `GET /api/v1/messages/conversations/{id}/messages/receipts/{clientId}?account=&org=` under the usual messaging grant. Use an opaque ASCII ID (letters, digits, hyphen and underscore, up to 128 bytes). The receipt has no message content, does not move the read marker and cannot send a message. A missing receipt is not proof that an earlier request will never arrive.
