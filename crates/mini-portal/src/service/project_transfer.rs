@@ -615,7 +615,7 @@ fn collect(
         ex("Credentials, tokens, keys, gateway and webhook settings", None, "Never part of a project export."),
         ex("Audit log, activity, notifications and read state", None, "Personal and operational history stays on the source portal."),
         ex("Email addresses", None, "People are listed by display name only, for the identity map."),
-        ex("Other projects, workspace and organization data", None, "Only the selected project moves."),
+        ex("Other projects, workspace and organisation data", None, "Only the selected project moves."),
         ex("Decision reviews of work that does not move", Some(reviews_left), "A review only means something next to the work it reviewed."),
         ex("Document reviews (revisions, notes and replies)", Some(doc_reviews), "Each note is tied to the exact revision it was written on, so a review stays whole on the source portal."),
         ex("External review sources", Some(review_sources), "A source's signing secret and provider access never travel; a project manager connects the scope again at the destination."),
@@ -805,7 +805,7 @@ pub fn import(
         if tx.org_member(&ws.org_id, dest)?.is_none() {
             return Err(invalid(
                 "identity_map",
-                format!("'{dest}' is not a member of the destination organization."),
+                format!("'{dest}' is not a member of the destination organisation."),
             ));
         }
     }
@@ -1182,7 +1182,7 @@ fn access(tx: &mut Tx<'_>, project_id: &str) -> MiniResult<Value> {
         .map(|m| json!({"userId": m.user_id, "name": m.name, "role": m.role}))
         .collect();
     Ok(
-        json!({"projectMembers": members, "inherited": "Destination workspace and organization admins, by their own roles."}),
+        json!({"projectMembers": members, "inherited": "Destination workspace and organisation admins, by their own roles."}),
     )
 }
 

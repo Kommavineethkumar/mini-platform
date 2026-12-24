@@ -14,7 +14,7 @@ const TOO_MANY: RunFailureWords = { text: "The AI service is getting too many re
 
 /** In order: an account out of credit is often reported as a rate limit, so it is looked for first. */
 const KNOWN: readonly [RegExp, RunFailureWords][] = [
-  [new RegExp(`${OUT_OF_CREDIT.source}|\\b402\\b`, "i"),
+  [new RegExp(`${OUT_OF_CREDIT.source}|\\b402\\b|\\b(?:spend(?:ing)?|usage|budget) (?:limit|cap)\\b.{0,20}\\b(?:reached|exceeded)`, "i"),
     { text: "Your account with the AI service has no credit left, or has reached its limit. Add credit there, or choose another model, then try again.", help: "settings" }],
   [/(?:incorrect|invalid|expired|missing|revoked)[_\s-]+(?:x-)?api[_\s-]?key|api[_\s-]?key (?:is |was |has )?(?:not valid|invalid|incorrect|missing|expired|been revoked)|authentication[_\s-]?error|unauthori[sz]ed|\b401\b/i,
     { text: "The AI service did not accept your key. Check the key in Settings, then try again.", help: "settings" }],

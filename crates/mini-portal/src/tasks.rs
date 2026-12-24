@@ -381,7 +381,7 @@ pub fn decide_approval(tx: &mut Tx<'_>, user: &User, id: &str, input: ApprovalIn
         return Err(MiniError::forbidden("A person decides an approval; an agent or app writing for them cannot."));
     }
     if !can_decide(tx, user, &t)? {
-        return Err(MiniError::forbidden("Only an organization owner, admin or approver, workspace admin, or project manager can decide task approval."));
+        return Err(MiniError::forbidden("Only an organisation owner, admin or approver, workspace admin, or project manager can decide task approval."));
     }
     if t.risk != Risk::High || t.approval_status != "pending" {
         return Err(MiniError::invalid("This task has no pending high-risk approval."));
@@ -3375,7 +3375,7 @@ pub fn add_dependency(
     require(tx, user, Perm::ReadTasks, &blocker_scope)?;
     if blocker.org_id != task.org_id {
         return Err(MiniError::invalid(
-            "Both tasks must belong to the same organization.",
+            "Both tasks must belong to the same organisation.",
         ));
     }
     // First slice: a dependency stays on one board (one project, or one workspace's own tasks); no cross-project graph.
@@ -4105,7 +4105,7 @@ fn validate_assignee(
     // Someone else's bot is theirs alone unless the org shares bots (docs/design/company-and-federation.md § 2, Decisions).
     // Said the same whether it is registered or not, so the refusal tells nothing about another person's bots.
     if a.owner() != user.id && current != Some(&a) && !crate::service::bots::shared_in(tx, &sc.org_id)? {
-        return Err(MiniError::invalid("Bots are not shared in this organization: only their owner gives them work.").with_detail(json!({"code": "bot_not_shared"})));
+        return Err(MiniError::invalid("Bots are not shared in this organisation: only their owner gives them work.").with_detail(json!({"code": "bot_not_shared"})));
     }
     let member = tx.bot_member(&sc.org_id, &a)?.ok_or_else(|| {
         MiniError::invalid(format!("That bot of {} is not registered to take work: its owner turns on \"Can take work\" in Bot Studio.", u.name))

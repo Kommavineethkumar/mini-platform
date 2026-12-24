@@ -33,7 +33,7 @@ export function ContentsPage(props: PageProps) {
     return (
       <Page><Body max={760}>
         <PageHead icon="book" title="Contents" />
-        <Empty level={2} icon="book" title="Projects is a lab" sub="Turn it on in Settings, Labs, to see what is in a project."
+        <Empty level={2} icon="book" title="Projects is a lab" sub="Turn it on in Settings › Advanced › Labs, to see what is in a project."
           action={<Button onClick={() => props.navigate("settings", { section: "labs" })}>Open Labs</Button>} />
       </Body></Page>
     );

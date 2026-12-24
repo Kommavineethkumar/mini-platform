@@ -254,11 +254,11 @@ export function resultView(e: ActivityEvent): { text: string; kind: "ok" | "dang
   if (d === "allow_task") return { text: "Allowed for the task", kind: "ok" };
   if (d === "allow_task_site") return { text: "Allowed on the site for the task", kind: "ok" };
   if (d === "answer") return { text: "Answered", kind: "ok" };
-  if (d === "allow_always") return { text: "Always allowed", kind: "ok" };
-  if (d === "deny") return { text: "Denied", kind: "danger" };
+  if (d === "allow_always") return { text: typeof e.detail?.endsAt === "number" ? "Allowed for a while" : "Always allowed", kind: "ok" };
+  if (d === "deny") return { text: "Not allowed", kind: "danger" };
   switch (e.result) {
     case "ok": return { text: "Done", kind: "ok" };
-    case "denied": return { text: "Denied", kind: "danger" };
+    case "denied": return { text: "Not allowed", kind: "danger" };
     // The log says what happened then: a request was asked. Whether it still waits is the Requests page's to say.
     case "pending": return e.kind === "request.created" ? { text: "Asked", kind: "neutral" } : { text: "Waiting", kind: "progress" };
     default: return { text: "Failed", kind: "danger" };
@@ -365,7 +365,7 @@ export function exportPayload(events: ActivityEvent[], apps: AppNames, now = Dat
 
 /** Rule suggestion for "Make a rule..." from an event. */
 export function ruleFromEvent(e: ActivityEvent): { actionPattern: string; actorKind: "user" | "agent" | "external" | "any"; where: string } {
-  const pattern = e.action ?? (e.detail?.capability ? `cap:${e.detail.capability}${e.detail.op ? "." + e.detail.op : ""}` : "*");
+  const pattern = e.action ?? (e.detail?.capability ? `cap:${e.detail.capability}${e.detail.op ? `.${e.detail.op}` : ""}` : "*");
   const kind = e.actor.kind === "agent" ? "agent" : e.actor.kind === "external" ? "external" : e.actor.kind === "user" ? "user" : "any";
   const where = typeof e.detail?.site === "string" ? e.detail.site : typeof e.detail?.host === "string" ? e.detail.host : "*";
   return { actionPattern: pattern, actorKind: kind, where };

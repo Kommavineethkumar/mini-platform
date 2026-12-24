@@ -20,7 +20,7 @@ export const inkGeometry = {
     if (!view) return [];
     const cs = view.getComputedStyle(ta);
     const m = doc.createElement("div");
-    for (const p of ["boxSizing", "width", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "tabSize", "wordSpacing", "textIndent"] as const) {
+    for (const p of ["boxSizing", "width", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "tabSize", "wordSpacing", "textIndent", "textAlign", "unicodeBidi"] as const) {
       (m.style as unknown as Record<string, string>)[p] = (cs as unknown as Record<string, string>)[p] ?? "";
     }
     Object.assign(m.style, { position: "absolute", visibility: "hidden", top: "0", left: "-9999px", whiteSpace: "pre-wrap", overflowWrap: "break-word", height: "auto" });

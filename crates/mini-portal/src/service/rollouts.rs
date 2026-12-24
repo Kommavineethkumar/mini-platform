@@ -166,7 +166,7 @@ pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: CreateIn) -> M
     // place before approval opens it up)
     let listed = listings.iter().any(|l| live(l) && l.org_id.as_deref() == Some(org.id.as_str()));
     if !listed {
-        return Err(MiniError::invalid("That version is not listed for this organization."));
+        return Err(MiniError::invalid("That version is not listed for this organisation."));
     }
     if let Some(from) = &input.from_version {
         if semver(from, "fromVersion")? >= to {
@@ -178,7 +178,7 @@ pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: CreateIn) -> M
     for w in &input.pilot_workspaces {
         let ws = orgs::find_ws(tx, w)?;
         if ws.org_id != org.id {
-            return Err(MiniError::invalid("Every pilot workspace must be in this organization."));
+            return Err(MiniError::invalid("Every pilot workspace must be in this organisation."));
         }
         if !pilots.contains(&ws.id) {
             pilots.push(ws.id);

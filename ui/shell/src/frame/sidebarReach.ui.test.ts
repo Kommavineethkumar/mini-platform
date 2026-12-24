@@ -151,7 +151,7 @@ describe("the footer", () => {
   it("finds the Library in the All apps launcher's footer", () => {
     act(() => { launcher.show(); });
     act(() => render(h(Launcher, {}), root));
-    const foot = must(root.querySelector<HTMLElement>('[role="dialog"][aria-label="All apps"] .lc-foot'), "the launcher footer");
+    const foot = must(root.querySelector<HTMLElement>('[role="dialog"][aria-label="All apps"] .lc-foot'), "the command bar footer");
     expect([...foot.querySelectorAll("button")].some((b) => b.textContent === "Library")).toBe(true);
   });
 });

@@ -319,7 +319,7 @@ describe("one invoice", () => {
     expect(saved).toEqual(["2026-001 Tern.html"]);
     expect(told()).toContain("Open the file in a browser to print it or save a PDF.");
   });
-  it("copies the text for an e-mail", async () => {
+  it("copies the text for an email", async () => {
     const id = await sent("Tern", "2026-12-20", 1500), copied: string[] = [];
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { copied.push(t); } } });
     await open({ invoice: id });

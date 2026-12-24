@@ -75,6 +75,8 @@ export interface TeamHost {
   finish: (part: Part, text: string, note: string) => Promise<void>;
   /** Whom a chat's owner asked for a line, or who said they can't, by the line's words. */
   want: (chat: SharedChat, text: string) => Want | undefined;
+  /** Lines of a chat this person is on. */
+  onMe: (chat: SharedChat) => number;
   /** What this person is asked to do, the oldest first. */
   asked: readonly { chat: SharedChat; id: string; at: number }[];
   /** Lines of a chat that someone who was asked can't do. */
@@ -336,6 +338,7 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
       if (chat) tellLater(c, scope, chat.by, "finished", chat.id);
     },
     want: (chat, text) => wants.get(wantId(chat.id, text)),
+    onMe: (chat) => partsIn([...parts.values()].filter((p) => p.is === "on" && p.by.id === me?.id), chat.id).length,
     asked: asked.flatMap((w) => { const chat = rows.find((r) => r.id === chatOfWant(w.id)); return chat ? [{ chat, id: w.id, at: w.at }] : []; }),
     turnedDown: (chat) => downs.filter((id) => id === chat.id).length,
     wantsLive: wantsReady,
@@ -410,9 +413,10 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
         if (!replaces) return await shareChat(desk(stop.signal), parcel);
         const done = await updateChat(desk(stop.signal), replaces.id, parcel);
         setNoted((n) => n + 1);
-        // Whoever was asked for a line that is done, gone or worded another way by now has nothing left to answer.
+        // Whoever was asked for a line that is done, gone or worded another way by now has nothing left to answer, and nobody is on it.
         const left = new Set((parcel.stands ?? []).flatMap((i) => i.state === "done" ? [] : [wantId(replaces.id, i.text)]));
         if (done && wantsReady) void hush(wantDesk(), partsIn(wantDesk().entries(), replaces.id).filter((id) => !left.has(id))).catch(() => {});
+        if (done && partsReady) void hush(partDesk(), partsIn([...parts.values()].filter((p) => p.is === "on"), replaces.id).filter((id) => !left.has(id))).catch(() => {});
         // Another name or note is no news to read. Nobody waits for this: the update is saved.
         if (done && done.copy !== replaces.copy) void (async () => {
           const people = watchReady ? watchers.get(done.id) : watchersOf(await rowsNow(open, WATCH_ROOM, checkWatch, scopeKey, ends) ?? [], [done]).get(done.id);

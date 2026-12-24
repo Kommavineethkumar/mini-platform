@@ -185,11 +185,11 @@ function SidePanel() {
     return canDrop ? <div class={`zone zone-side${dropHoverSignal.value === "side" ? " hot" : ""}`} data-drop="side" style={{ position: "relative" }} aria-hidden="true">Sidebar panel</div> : null;
   }
   return (
-    <div class="sb-panel" data-pane={it.id} role="region" aria-label="Sidebar panel">
+    <section class="sb-panel" data-pane={it.id} aria-label="Sidebar panel">
       <PaneHeader item={it} compact />
       <div class="pbody"><ViewBody item={it} /></div>
       {canDrop && <div class={`zone${dropHoverSignal.value === "side" ? " hot" : ""}`} data-drop="side" style={{ position: "absolute", inset: 0 }} aria-hidden="true">Sidebar panel</div>}
-    </div>
+    </section>
   );
 }
 

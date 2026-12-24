@@ -44,7 +44,7 @@ describe("Needs you follows the inline approvals choice", () => {
     draw(s);
     expect(buttons()).toContain("Review");
     expect(buttons()).not.toContain("Allow once");
-    expect(root.textContent).toContain("Your organization asks you to decide requests in Requests");
+    expect(root.textContent).toContain("Your organisation asks you to decide requests in Requests");
     [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Review")!.click();
     expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "requests", params: { request: "r1", decision: undefined } }));
     s.dispose();
@@ -156,13 +156,13 @@ describe("the toolbar", () => {
     await s.load();
     render(<App store={s} />, root);
     expect(buttons()).not.toContain("Edit");
-    expect(root.textContent).toContain("Your organization sets this dashboard");
+    expect(root.textContent).toContain("Your organisation sets this dashboard");
     s.dispose();
     const open = new Store({ host: host({ policy: async () => ({ org: "o", policy: { dashboard: { startPage: "dashboard" } } }) }), kv });
     await open.load();
     render(<App store={open} />, root);
     expect(buttons()).toContain("Edit");
-    expect(root.textContent).toContain("Your organization opens Mini here");
+    expect(root.textContent).toContain("Your organisation opens Mini here");
     open.dispose();
   });
 });
