@@ -10,9 +10,9 @@ const of = (place: string) => LABS.filter((l) => labPlaceOf(l) === place);
 describe("the parts of a long group", () => {
   // Somebody who opens a group looks through names, not forty rows. A few new labs may wait under More.
   it("are there for every mini app with more than fifteen labs, with little left under More", () => {
-    for (const place of new Set(LABS.map(labPlaceOf))) {
+    for (const place of new Set(LABS.map((l) => labPlaceOf(l) ?? "").filter((p) => p.includes(".")))) {
       const labs = of(place);
-      if (!place.includes(".") || labs.length <= 15) continue;
+      if (labs.length <= 15) continue;
       const more = labShelves(place, labs).find((s) => !s.name || s.name === "More")?.labs.map((l) => l.id) ?? [];
       expect(more.length, `${place} needs parts in labShelves.ts for ${more.join(", ")}`).toBeLessThanOrEqual(6);
     }
