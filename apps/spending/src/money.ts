@@ -1,7 +1,7 @@
 // Amounts of money. An amount is a whole number of the smallest parts ("minor units"), so sums are exact: 12.50 is 1250.
 // Reading an amount a person typed, and writing one, live here; the view writes amounts with the full `Intl` of the browser
 // (viewMoney.ts) and falls back to `plainMoney`, which the worker always uses. Pure.
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 
 /**
  * How amounts are kept: the currency, and how many decimals a kept amount has. `scale` is the currency's own number of
