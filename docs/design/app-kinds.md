@@ -336,7 +336,7 @@ Each app has its own **set of widgets**, declared in the manifest (`widgets[]`, 
 | Placement | Where | Shape | Typical sizes |
 | --- | --- | --- | --- |
 | `topbar` | the top bar, as a compact chip or a small popover (data drawn by the shell) | `glance` text plus optional `s` body | glance, `s` |
-| `sidebar` | a widget block in the sidebar (below the app list, or in a "Widgets" section) | `s` and `m` cards | `s`, `m` |
+| `sidebar` | a widget block in the sidebar (below the app list, in a "Widgets" section that folds under its heading) | `s` and `m` cards | `s`, `m` |
 | `dashboard` | the Dashboard canvas, personal or team layout (D4) | any size | `s m l xl` |
 | lock screen / island | existing levels (§ 7.4): `glance` only | one string of at most 24 characters | glance |
 
@@ -348,7 +348,7 @@ One **Widget Gallery** lists every widget of every installed app, and of apps in
 
 | Part | Behaviour |
 | --- | --- |
-| Entry points | Dashboard edit mode > Add widget; the sidebar's "Add widget" row; Library > app detail > "Widgets"; Settings > Apps > the app > "Where it appears" (§ 6.2) |
+| Entry points | Dashboard edit mode > Add widget; the "Add widget" button on the sidebar's Widgets heading (a row of its own while the sidebar has no widget); Library > app detail > "Widgets"; Settings > Apps > the app > "Where it appears" (§ 6.2) |
 | Content | Every `widgets[]` entry of every installed app, grouped by app, searchable, filterable by placement (top bar, sidebar, Dashboard), size and kind; custom widgets (built from any `none` action) at the end. Each card shows a **preview** at each supported size, the title and the description |
 | Preview data | `widgets[].preview`: a sample `WidgetData` (static, in the manifest) drawn by the shell. Never fetched, never real, so the gallery costs no worker and no data call (WidgetKit shows sample data in its gallery the same way) |
 | Adding | "Add to sidebar" or "Add to Dashboard" (and "Add to team dashboard" when the person may edit one); a size picker limited to the sizes the widget declares for that placement; the existing `input` schema form after placing. An uninstalled widget's button reads "Install Finance to use" and opens the Library install dialog, then places the widget |

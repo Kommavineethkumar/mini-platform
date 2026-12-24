@@ -266,10 +266,10 @@ function applySidebarToggle() {
   batch(() => {
     const style = sidebarToggleStyle.peek();
     if (style === "overlay") {
-      if (sidebarMode.value !== "hidden") {
-        sidebarHidden.value = true;
-        sidebarCollapsed.value = false;
-        sidebarSheet.value = false;
+      // Out of the way as the person chose (gone, or a strip of icons). From there it floats: only its own "Keep sidebar
+      // open" (or Focus mode's key) gives it back its place, so the page is never resized by this key.
+      if (sidebarMode.value === "full") {
+        setSidebarCollapsed(true);
       } else {
         sidebarSheet.value = !sidebarSheet.value;
       }
