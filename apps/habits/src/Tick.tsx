@@ -1,7 +1,8 @@
 // The one big press of a habit: a tick, or one more of an amount with a small minus beside it to correct it.
-import { Icon, IconButton, useBump } from "@mini/kit";
+import { Icon, IconButton } from "@mini/kit";
 import { useRef } from "preact/hooks";
 import type { HabitView } from "./core";
+import { usePop } from "./motion";
 
 /** What a press sends, and how much the day will then hold. */
 export type OnTick = (h: HabitView, input: { done?: boolean; add?: number }, amount: number) => void;
@@ -9,7 +10,7 @@ export type OnTick = (h: HabitView, input: { done?: boolean; add?: number }, amo
 export function Tick({ habit, onTick }: { habit: HabitView; onTick: OnTick }) {
   const { state, amount } = habit.today, done = state === "done", counts = habit.amount > 1;
   const mark = useRef<HTMLSpanElement>(null);
-  useBump(mark, done);
+  usePop(mark, `${state} ${amount}`);
   const ofAll = `${amount} of ${habit.amount}${habit.unit ? ` ${habit.unit}` : ""}`;
   const label = counts ? `Add one to ${habit.name}, ${ofAll}` : `${habit.name}, done today`;
   const press = () => (counts ? onTick(habit, { add: 1 }, amount + 1) : onTick(habit, { done: !done }, done ? 0 : 1));

@@ -229,7 +229,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </div>
 <ul role="list" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers" class="layers">
 <li data-flip-key="me1:2" style="padding-left: 8px;">
-<button type="button" data-layer-id="*" aria-pressed="false">
+<button type="button" tabindex="-1" data-layer-id="*" aria-pressed="false">
 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" class="tool-ico">
 <rect x="2.5" y="4" width="11" height="8" rx="1.5">
 </rect>
@@ -238,7 +238,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </button>
 </li>
 <li data-flip-key="me1:1" style="padding-left: 8px;">
-<button type="button" data-layer-id="*" aria-pressed="true">
+<button type="button" tabindex="0" data-layer-id="*" aria-pressed="true">
 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" class="tool-ico">
 <rect x="2.5" y="4" width="11" height="8" rx="1.5">
 </rect>

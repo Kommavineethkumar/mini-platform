@@ -9,6 +9,7 @@
 // Calm on purpose: quiet sine and triangle tones under a fifth of a second, at most one cue every 90 ms, nothing while
 // the window is hidden. Synthesised, so there is no audio file to ship; silent, never an error, where there is no audio.
 import type { LiveReactionLike } from "@mini/kit";
+import { onDevice } from "./kept";
 
 /** Where the choice is kept on this device. */
 export const SOUND_STORE = "mini.creative.playSound";
@@ -76,20 +77,18 @@ export function sayCue(hue: number | null): Tone[] {
 // ---------------------------------------------------------------- on or off, on this device
 
 const subs = new Set<() => void>();
-let cached: boolean | null = null;
+const tell = () => { for (const f of [...subs]) f(); };
+onDevice.onArrive(tell);
 
-/** Whether sounds are on, on this device. Off when nothing was chosen or storage cannot be read. */
+/** Whether sounds are on, on this device. Off when nothing was chosen. */
 export function soundOn(): boolean {
-  if (cached !== null) return cached;
-  try { cached = globalThis.localStorage?.getItem(SOUND_STORE) === "on"; } catch { cached = false; }
-  return cached;
+  return onDevice.getItem(SOUND_STORE) === "on";
 }
 
 /** Turn sounds on or off on this device. Turning them on plays one small hello, so you hear what you chose. */
 export function setSoundOn(on: boolean): void {
-  cached = on;
-  try { if (on) globalThis.localStorage?.setItem(SOUND_STORE, "on"); else globalThis.localStorage?.removeItem(SOUND_STORE); } catch { /* kept for this visit only */ }
-  for (const f of [...subs]) f();
+  if (on) onDevice.setItem(SOUND_STORE, "on"); else onDevice.removeItem(SOUND_STORE);
+  tell();
   if (on) play(waveCue(null));
 }
 

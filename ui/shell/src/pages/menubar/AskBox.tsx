@@ -35,7 +35,8 @@ export interface AskBoxProps {
   onGone?: () => void;
   busy?: boolean;
   voice?: boolean;
-  onVoice?: () => void;
+  /** Answers with why it could not begin, or nothing. */
+  onVoice?: () => Promise<string | undefined> | void;
   hint?: string;
   /** What Up brings back into an empty box: the last message sent. */
   recall?: string;
@@ -179,7 +180,7 @@ export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, gone
         )}
         <span class="mb-ask-gap" />
         {chat && <AddMenu disabled={reading} onCopied={() => { void add(() => attachCopied()); }} />}
-        {voice && onVoice && <IconButton icon="mic" label="Start voice" onClick={onVoice} />}
+        {voice && onVoice && <IconButton icon="mic" label="Talk" onClick={() => { setError(""); void Promise.resolve(onVoice()).then((why) => { if (why) setError(why); }); }} />}
         {held && <><span class="mb-held" role="status">Sends when Mini is done</span>{nowToo && <Button size="sm" kind="ghost" title="Mini takes it into account in what it is doing now" onClick={() => { void sendNow(); }}>Send now</Button>}</>}
         {busy && (hold || onBusy)
           ? <button type="submit" class="mb-send" disabled={!text.trim() || !!problem} aria-pressed={held} aria-label="Send when Mini is done" title="Send when Mini is done"><Icon name={held ? "clock" : "send"} size={15} /></button>
