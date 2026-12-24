@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { awayId, doneId, factsId, handId, noteId, partsId, thanksId, turnId } from "../src/shared";
+import { awayId, doneId, factsId, handId, noteId, onItId, partsId, thanksId, turnId } from "../src/shared";
 import worker from "../src/worker";
 import { fakeSchedule } from "./schedule";
 import { createTeam } from "./teamRoom";
@@ -362,6 +362,27 @@ describe("a shared chore", () => {
     expect(dialog()).toContain("Your turn");
     await press("Leave the turns");
     expect(ids()).not.toContain(turnId("bins1", "me1"));
+  });
+  it("says who is on it, so that nobody else begins, until it is done", async () => {
+    await put("asha", factsId("bins1"), bins()); await put("asha", turnId("bins1", "asha"), { name: "Asha", since: 1 }); await put("me1", turnId("bins1", "me1"), { name: "Ben", since: 2 });
+    await mount(); expect(row("bins1")).toContain("Asha's turn");
+    await press("More for Take out the bins"); await press("I’m on it");
+    expect(row("bins1")).toContain("You are on it"); expect(row("bins1")).not.toContain("Asha's turn");
+    expect(shell.did.mock.calls.at(-1)?.[0]).toBe("is on a chore");
+    expect(document.body.textContent).toContain("You are on it: Take out the bins");
+    await press("Undo"); expect(row("bins1")).toContain("Asha's turn"); expect(ids()).not.toContain(onItId("bins1", "me1"));
+    // From the chore's own page, and back.
+    await press("Take out the bins"); await press("I’m on it"); expect(document.querySelector(".ch-state")?.textContent).toContain("You are on it");
+    await press("I’m not on it"); expect(document.querySelector(".ch-state")?.textContent).toContain("Asha's turn");
+    await press("I’m on it"); await press("Done"); expect(row("bins1")).not.toContain("on it");
+  });
+  it("offers nothing while a teammate is on it, and says so to whoever presses a moment too late", async () => {
+    await put("asha", factsId("bins1"), bins()); await mount();
+    await press("More for Take out the bins");
+    team.put("chores", "asha", onItId("bins1", "asha"), { name: "Asha", day: TODAY, round: "2026-12-10" });
+    await press("I’m on it"); expect(document.body.textContent).toContain("Asha is on it already."); expect(ids()).not.toContain(onItId("bins1", "me1"));
+    await settle(); expect(row("bins1")).toContain("Asha is on it");
+    await press("More for Take out the bins"); expect(has("I’m on it")).toBe(false); expect(has("I’m not on it")).toBe(false);
   });
   it("leaves a note for next time once it is done, which the others read until someone does it again", async () => {
     await put("asha", factsId("bins1"), bins());
