@@ -5,6 +5,9 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Run, Step } from "../src/core/types";
+import { AgentsPanel } from "../src/ui/agents/AgentsPanel";
+import { forgetPlanChoices } from "../src/ui/agents/planChoice";
 import { SaveBar } from "../src/ui/bots/SaveBar";
 import { keepFocus } from "../src/ui/keyFocus";
 import { SkillsSheet } from "../src/ui/SkillsSheet";
@@ -138,5 +141,50 @@ describe("a bot's save bar", () => {
     dropIfOff();
     await act(async () => put({ busy: false, waiting: false }));
     expect(at()).toBe(changed);
+  });
+});
+
+describe("Agents", () => {
+  const run = (id: string, o: Partial<Run> = {}): Run => ({ id, conversationId: "chat", title: id, prompt: id, status: "done", startedAt: 1, endedAt: 2, mode: "ask", research: false, maxSteps: 25, steps: [], segments: [], tokens: { inputTokens: 1, outputTokens: 1 }, ...o } as Run);
+  const step = (id: string, o: object = {}): Step => ({ id, kind: "tool", title: `Step ${id}`, status: "ok", startedAt: 1, endedAt: 2, action: "files.read.v1", ...o } as unknown as Step);
+  async function agents(s1: Partial<Run>, focus: string | undefined, lab: boolean) {
+    forgetPlanChoices();
+    const lead = run("lead", { status: s1.status ?? "done", steps: [step("d1", { virtual: "delegate", subRunId: "s1", subRole: "planner", input: { task: "Plan" }, ...(s1.status === "running" ? { status: "running", endedAt: undefined } : {}) })] });
+    const state = { runs: { lead, s1: run("s1", { conversationId: "c1", parentRunId: "lead", ...s1 }) }, convs: [], conv: { id: "chat" }, sessions: { chat: { running: s1.status === "running", runId: "lead" } }, session: { running: false }, agentFocus: { runId: "lead", id: focus } };
+    const c = {
+      state, mini: { settings: { labsHelperStory: lab }, context: { workspace: "w" }, activeInterval: () => () => {} }, init: {}, store: { kv: { get: async () => undefined } }, loadRun: async () => undefined,
+      set: (p: object) => { Object.assign(state, p); void paint(); }, requestStop: async () => {
+        state.runs.s1 = { ...state.runs.s1, status: "stopped", endedAt: 3 } as Run;
+        state.runs.lead = { ...lead, status: "stopped", steps: lead.steps.map((x) => ({ ...x, status: "error", endedAt: 3 })) } as Run;
+        void paint();
+      },
+    };
+    const paint = () => act(async () => { render(<AgentsPanel c={c as never} s={{ ...state } as never} run={state.runs.lead} />, root); });
+    await paint();
+    await settle(60);
+  }
+  const PLAN = "Here it is.\n\n## Move the reports\n\n1. Save the settings\n2. Move them\n3. Post the savings";
+
+  it("Stop hands the keyboard to what its row still has, in the list and in the opened one", async () => {
+    await agents({ status: "running", endedAt: undefined }, undefined, false);
+    const stop = must([...document.querySelectorAll<HTMLElement>('.ag-agent-acts button')][0], "Stop on the row");
+    expect(name(stop)).toMatch(/^Stop /);
+    await press(stop);
+    expect(at().closest(".ag-agent-row")).toBeTruthy();
+    await act(() => render(null, root));
+    await agents({ status: "running", endedAt: undefined }, "d1", false);
+    await press(button("Stop"));
+    expect(name(at())).toMatch(/^See steps of/);
+  });
+
+  it("a helper's story: \"+2 more\", Set aside and Show them keep the keyboard on what they brought", async () => {
+    const steps = Array.from({ length: 8 }, (_, i) => step(`r${i}`, { title: `Read a file · f${i}.csv`, input: { path: `f${i}.csv` }, output: "x" }));
+    await agents({ steps, segments: [...steps.map((x) => ({ type: "step", stepId: x.id })), { type: "text", text: PLAN }] as never }, "d1", true);
+    await press(must(document.querySelector<HTMLElement>(".hs-src-more"), "more"));
+    expect(at().textContent).toContain("f6.csv");
+    await press(button("Set aside"));
+    expect(name(at())).toBe("Show them");
+    await press(button("Show them"));
+    expect(at().closest(".hs-plan-foot")).toBeTruthy();
   });
 });
