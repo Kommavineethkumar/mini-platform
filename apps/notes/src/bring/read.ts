@@ -7,6 +7,7 @@ import { openZip } from "@mini/bring/unzip";
 import { MAX_TEXT, titleOf } from "../core";
 import { declaresEntities, isEvernote, noteParts, notePictures, readEvernote } from "./enex";
 import { readFrontMatter } from "./frontMatter";
+import { isClippings, readClippings, readReadwise, type BookNote } from "./highlights";
 import { pageNote, PAGE_MOST } from "./html";
 import { readKeep } from "./keep";
 import { finder, mapLinks, PICTURE, pictureWords, type Mentions } from "./links";
@@ -159,6 +160,11 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
     }
   };
 
+  /** One note for each book, with its own name as the title. */
+  const books = (tool: Tool, p: Piece, all: readonly BookNote[]): void => {
+    for (const [i, b] of all.entries()) put(tool, { path: `${p.path}/${i}`, group: p.group, rawFolders: foldersOf(p), name: b.title, title: b.title, body: b.text, links: false, note: b.at ? { createdAt: b.at, updatedAt: b.at } : dates(p) });
+  };
+
   let turn = 0;
   for (const p of pieces) {
     // The window stays alive while thousands of files are read.
@@ -174,6 +180,11 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
       if (own) { put("mini", { path: p.path, group: p.group, rawFolders: foldersOf(p), name, body: own.text, title: titleOf(own.text), links: false, note: own, exact: true }); continue; }
       if (TEXT.test(p.name)) {
         if (!raw.trim()) { refuse(p, "It is empty"); continue; }
+        if (isClippings(raw)) {
+          const { books: kindle } = readClippings(raw);
+          if (kindle.length) books("kindle", p, kindle); else refuse(p, "There are no highlights in it");
+          continue;
+        }
         put("files", { path: p.path, group: p.group, rawFolders: foldersOf(p), name, body: raw.trimEnd(), title: bare(name), links: false, note: dates(p) });
         continue;
       }
@@ -238,7 +249,12 @@ export async function readNotes(chosen: readonly BroughtFile[], opts: ReadOption
       if (kept.archived) behind.archived++;
       put("keep", { path: p.path, group: p.group, rawFolders: [], name: kept.title, title: kept.title || (/^- \[/.test(kept.text) ? "Untitled list" : ""), body: alone ? shown : kept.text, ...(alone || !shown ? {} : { tail: shown }), links: false, tags: kept.tags, note: { createdAt: kept.createdAt, updatedAt: kept.updatedAt, ...(kept.pinned ? { pinned: true } : {}) } });
     } else if (/\.csv$/i.test(p.name)) {
-      if (!notion || !isNotionPath(p.path)) { if (p.chosen) refuse(p, "Notes can bring in a table only from a Notion export"); else behind.files++; continue; }
+      if (!notion || !isNotionPath(p.path)) {
+        if (!p.chosen) { behind.files++; continue; }
+        const raw = await textIn(p, TEXT_BYTES * 3), readwise = raw === null ? null : readReadwise(raw);
+        if (readwise?.length) books("readwise", p, readwise); else if (raw !== null) refuse(p, "Notes can bring in a table only from a Notion or Readwise export");
+        continue;
+      }
       // Notion writes the database as it was shown, and whole as `_all`: the whole one is enough.
       if (!/_all\.csv$/i.test(p.name) && paths.has(p.path.replace(/\.csv$/i, "_all.csv"))) continue;
       const raw = await textIn(p, TEXT_BYTES);

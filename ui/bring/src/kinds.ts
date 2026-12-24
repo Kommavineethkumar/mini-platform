@@ -133,6 +133,7 @@ function kindOfTable(rows: string[][]): Kind | null {
   // Mini's own files next, then tools by columns that only they have.
   if (all("title", "status", "boardtask")) return kind("Tasks from Board", "board", rowsOf("task"));
   if (keys.length === 2 && all("content", "createdby")) return kind("Sticky notes from FigJam", "canvas", rowsOf("note"));
+  if (all("highlight", "booktitle")) return kind("Highlights from Readwise", "notes", rowsOf("highlight"));
   if (all("deck", "front", "back")) return kind("Flashcards", "flashcards", rowsOf("card"));
   if (all("name", "howoften", "nextpayment")) return kind("Bills", "bills", rowsOf("bill"));
   if (all("name", "howoften", "lastdone")) return kind("Chores", "chores", rowsOf("chore"));
@@ -210,6 +211,7 @@ export function kindOfText(path: string, text: string, whole = true): Kind {
     return kind("Data file", "files", { sure: false, together: OTHER_TOGETHER });
   }
   if (/^#(separator|html|deck|notetype|tags)( column)?:/im.test(head.slice(0, 200))) return kind("Anki deck", "flashcards", whole ? { amount: word(text.split(/\r\n?|\n/).filter((l) => l.trim() && !l.startsWith("#")).length, "card") } : {});
+  if (/^={10}\s*$/m.test(head) && /^[^\n]+\r?\n\s*-\s[^\n]*\|/.test(head)) return kind("Highlights from a Kindle", "notes", whole ? { amount: word(count(text, /^={10}\s*$/gm), "highlight") } : {});
   if (ends(name, "mmd", "mermaid")) return kind("Mermaid diagram", "canvas");
   if (ends(name, "md", "markdown", "mdown")) return kind("Notes in Markdown", ["notes", "cookbook"], { together: NOTES_TOGETHER });
 

@@ -116,6 +116,11 @@ describe("names and bytes", () => {
   });
 });
 
+it("highlights from books go to Notes", () => {
+  expect(says(kindOfText("My Clippings.txt", "\ufeffThe Sea (Ann Lee)\r\n- Your Highlight on page 3 | Location 40-41 | Added on Sunday, 5 January 2025 10:11:12\r\n\r\nWaves.\r\n==========\r\n"))).toBe("Highlights from a Kindle, 1 highlight -> notes");
+  expect(says(kindOfText("readwise-data.csv", csv("Highlight,Book Title,Book Author,Amazon Book ID,Note,Color,Tags,Location Type,Location,Highlighted at,Document tags", "Waves.,The Sea,Ann Lee,,,yellow,,page,3,2025-01-05 10:11:12+00:00,")))).toBe("Highlights from Readwise, 1 highlight -> notes");
+});
+
 describe("boards", () => {
   it("go to Canvas, told by what is in them", () => {
     expect(says(kindOfText("a.miniboard", '{"format":"mini.canvas.board","v":1,"title":"x","shapes":[["a:1",{}],["a:2",{}]]}'))).toBe("Board from Canvas, 2 shapes -> canvas");

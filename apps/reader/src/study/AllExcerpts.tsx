@@ -95,6 +95,7 @@ export function AllFoot({ all, share }: { all: AllApi; share: ShareApi }) {
           {share.session && <MenuItem icon="users" onClick={() => { close(); share.session?.(docs()); }}>Talk about these in a session</MenuItem>}
           <MenuItem icon="copy" onClick={() => { close(); share.copy(docs()); }}>Copy excerpts</MenuItem>
           <MenuItem icon="download" onClick={() => { close(); share.save(docs()); }}>Save as a file</MenuItem>
+          <MenuItem icon="columns" onClick={() => { close(); share.saveTable(docs()); }}>Save as a table</MenuItem>
           <MenuItem icon="send" onClick={() => { close(); share.send(docs()); }}>{SEND_TO}</MenuItem>
           <MenuSep />
           {rest && <MenuItem icon="check" onClick={() => { close(); all.pick(found, true); }}>{selectAll}</MenuItem>}

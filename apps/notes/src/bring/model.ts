@@ -3,7 +3,7 @@
 import { MAX_TEXT, isTrashed, type Note, type NoteKind } from "../core";
 
 /** Where notes can come from. `files` is any plain folder or pile of files. */
-export const TOOLS = { obsidian: "Obsidian", notion: "Notion", evernote: "Evernote", keep: "Google Keep", mini: "Mini", files: "your files" } as const;
+export const TOOLS = { obsidian: "Obsidian", notion: "Notion", evernote: "Evernote", keep: "Google Keep", kindle: "Kindle", readwise: "Readwise", mini: "Mini", files: "your files" } as const;
 export type Tool = keyof typeof TOOLS;
 export const isTool = (v: unknown): v is Tool => typeof v === "string" && Object.hasOwn(TOOLS, v);
 

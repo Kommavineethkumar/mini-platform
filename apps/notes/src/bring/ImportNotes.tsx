@@ -132,7 +132,7 @@ export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, o
       <div class="bring" ref={box}>
         <BringFiles label="Files from another notes app" accept={withPictures ? `${ACCEPT},${ACCEPT_PICTURES}` : ACCEPT} multiple disabled={busy} fileNames={chosen} buttonLabel={chosen.length ? "Choose other files" : "Choose files"} onFiles={(f) => void choose(f, true)}
           hint={<>
-            Obsidian, Notion, Evernote, Google Keep or Apple Notes: ZIP, Markdown, ENEX, text or web page files. <LinkButton size="inline" disabled={busy} onClick={() => folder.current?.click()}>Choose a folder</LinkButton>
+            Obsidian, Notion, Evernote, Google Keep or Apple Notes, and highlights from Kindle or Readwise: ZIP, Markdown, ENEX, text, table or web page files. <LinkButton size="inline" disabled={busy} onClick={() => folder.current?.click()}>Choose a folder</LinkButton>
             <input ref={folder} type="file" hidden tabIndex={-1} aria-hidden="true" {...{ webkitdirectory: true }} data-notes-folder
               onChange={(e) => { const el = e.currentTarget, files = Array.from(el.files ?? [], (file) => ({ file, path: file.webkitRelativePath || file.name })); el.value = ""; void choose(files); }} />
           </>} />
