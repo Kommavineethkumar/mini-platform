@@ -76,7 +76,7 @@ try {
     await frame.locator(".col").first().waitFor();
     assert.equal(await frame.locator(".off-hours").count(), 3);
     await snap(page, "day-light");
-    await frame.getByRole("tab", { name: "River", exact: true }).click();
+    await frame.getByRole("tab", { name: "At a glance", exact: true }).click();
     await frame.locator(".river-pool").first().waitFor();
     await snap(page, "river-light");
     await frame.getByRole("tab", { name: "Agenda", exact: true }).click();
