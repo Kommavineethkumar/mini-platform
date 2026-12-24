@@ -6,7 +6,7 @@ import { isRecord } from "./protocol";
 export const VOICE_SESSION_LINK = "voice.session";
 export const VOICE_SESSION_VERSION = "1.0.0";
 /** What an Island can count on from Voice 1.x. Optional features are added to Voice's `features` and asked for in `consume`. */
-export const VOICE_SESSION_FEATURES = ["level-signal", "controls", "history"] as const;
+export const VOICE_SESSION_FEATURES = ["level-signal", "controls", "history", "calls", "messages"] as const;
 
 export type VoicePhase = "off" | "starting" | "ready" | "listening" | "thinking" | "answering" | "error";
 export type VoiceFace = VoicePhase | "muted";
@@ -50,12 +50,14 @@ export interface VoiceSessionState {
    * counts down to it ("Closing in N s") and offers the `keep` call. An older Voice never sets it.
    */
   closesAt: number | null;
+  /** The session is a call (feature `calls`): with whom, and since when (epoch ms, 0 while it rings). An older Voice never sets it. */
+  call: { title: string; kind: "agent" | "bot" | "chat"; since: number } | null;
 }
 
 export const emptyVoiceSession = (): VoiceSessionState => ({
   v: 1, n: 0, phase: "off", face: "off", muted: false, mode: null, engine: null, interim: "", heard: "", reply: "", replyKind: null, agent: null, error: null,
   speaking: false, status: "", text: "", soft: true, action: null, muteLabel: "Mute", wake: "listen", engineLabel: "", history: [],
-  shortcut: { accelerator: "", supported: true, registered: false }, closesAt: null,
+  shortcut: { accelerator: "", supported: true, registered: false }, closesAt: null, call: null,
 });
 
 const str = (v: unknown, max: number, d = "") => (typeof v === "string" ? v.slice(0, max) : d);
@@ -80,10 +82,12 @@ export function parseVoiceSession(d: unknown): VoiceSessionState | null {
     wake: d.wake === "tap" ? "tap" : "listen", engineLabel: str(d.engineLabel, 80),
     history: Array.isArray(d.history) ? d.history.slice(0, 5).filter(isRecord).map((h) => ({ id: str(h.id, 40), text: str(h.text, 200), at: typeof h.at === "number" && Number.isFinite(h.at) ? h.at : 0, agent: typeof h.agent === "string" ? h.agent.slice(0, 24) : null, reply: str(h.reply, 300) })) : [],
     shortcut: sc, closesAt: typeof d.closesAt === "number" && Number.isFinite(d.closesAt) && d.closesAt > 0 ? d.closesAt : null,
+    call: isRecord(d.call) && (d.call.kind === "agent" || d.call.kind === "bot" || d.call.kind === "chat") ? { title: str(d.call.title, 60), kind: d.call.kind, since: typeof d.call.since === "number" && Number.isFinite(d.call.since) && d.call.since > 0 ? d.call.since : 0 } : null,
   };
 }
 
 /** The calls a consumer may make with `link.call`. Voice answers `{ok:true}` (or, for `say`, `{spoken, reason?}`). */
+/** `start` may carry `{call: {id, title, kind: "bot" | "chat"}}` to call that bot or chat, or `{call: {}}` for the main Agent (feature `calls`). `{message: ...}`, named the same way, leaves a voice message instead (feature `messages`). */
 /** `keep`: the person wants the open session to stay (the "Keep listening" of the closing countdown); it starts the silence clock again. */
 export const VOICE_CALLS = ["start", "press", "release", "orb", "done", "mute", "retry", "end", "stopSpeaking", "say", "keep"] as const;
 export type VoiceCall = (typeof VOICE_CALLS)[number];

@@ -245,7 +245,7 @@ impl Relay {
             "supportsSse":config.mode == "named"
         },"capabilities":{
             "cloudflaredAvailable": true,
-            "keepAwakeSupported":cfg!(target_os = "macos"),
+            "keepAwakeSupported":power::SUPPORTED,
             // Named tunnels run inside a process network sandbox that exists only on macOS.
             "namedSupported":cfg!(target_os = "macos"),
             "dnsProtocols":["auto","udp","tcp","doh","http3"],"tunnelProtocols":["auto","quic","http2"],
@@ -464,8 +464,7 @@ impl Relay {
                     *self.awake_error.lock().unwrap() = None;
                 }
                 Err(_) => {
-                    *self.awake_error.lock().unwrap() =
-                        Some("Could not hold the Mac idle-sleep assertion.".into());
+                    *self.awake_error.lock().unwrap() = Some(power::REFUSED.into());
                 }
             }
         }
