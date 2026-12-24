@@ -796,7 +796,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
           <span class="grow" />
           {ask && !ask.answering && !running && text.trim() && (
             <Button kind="ghost" size="sm" class="bd-ask-btn" onClick={question}
-              title="Ask about your app without changing it">Ask</Button>
+              title="Ask about your app without changing it">Ask a question</Button>
           )}
           {running && lineUp && text.trim() && (
             <Button kind="ghost" size="sm" class="bd-ask-btn" onClick={send} disabled={lineFull} title="Start this change when the one running is done">Line up</Button>
