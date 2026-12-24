@@ -95149,8 +95149,8 @@
   {
     "packageId": "dev.mini.tables",
     "version": "0.14.0",
-    "sha256": "52db9b9565380466dc4ae9e07e3fa83d9888eff34cb347a9154df6d0d42c699e",
-    "size": 596165,
+    "sha256": "ca29228bc0c456ab69baffd0e045670ede6662f825004e95c216b195022d1962",
+    "size": 596185,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.tables",
