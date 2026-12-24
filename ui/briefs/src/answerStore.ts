@@ -18,12 +18,14 @@ export interface Answer {
   attempt?: Attempt | undefined;
   /** Portal: a recorded decision whose reason is still to be told. */
   decided?: "approved" | "rejected" | undefined;
+  /** The due date is changed already (going.ts); these words, which say so, are still to be told. */
+  moved?: string | undefined;
   /** When the answer was recorded, on the Portal's clock. */
   doneAt: number;
   /** Done a moment ago: its row stays where it is and says so. */
   fresh: boolean;
 }
-const NEW: Answer = { open: "", text: "", phase: "idle", notice: "", doneAt: 0, fresh: false };
+const NEW: Answer = { open: "", text: "", phase: "idle", notice: "", moved: undefined, doneAt: 0, fresh: false };
 /** How long a row keeps its place after it was answered. */
 export const MOMENT_MS = 2500;
 
