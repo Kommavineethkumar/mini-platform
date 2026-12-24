@@ -143,7 +143,7 @@ it("lists the Journal layout only while its lab is on, and falls back to the def
     act(() => { sidebarLayout.value = "journal"; });
     act(() => render(h(Sidebar, { sheet: true }), root));
     expect(root.querySelector(".jr-body")).toBeNull();
-    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Thread");
+    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Tabs and items");
     // The layouts wait behind the menu's "Layout: …" row, which shows them in place.
     // In a browser the menu's backdrop takes the click that closes it; here the click reaches the button and keeps the same
     // menu open, so the row is only there the first time.
