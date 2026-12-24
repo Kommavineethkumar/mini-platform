@@ -1,5 +1,5 @@
 // Command bar actions for the Browser's tab menus: Close unpinned tabs, Tidy inactive tabs, Mute or unmute this site, Let agents only read this page, Copy page
-// link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read this page later, Pause or resume playing tabs. They are
+// link as Markdown, Back to the pinned page, New tab in this group, Reopen closed tabs, Switch to your last tab, Bookmark all tabs, Bookmark this group, Read page later, Pause or resume playing tabs. They are
 // manifest actions answered by the Browser view (ui/Main.tsx) and run what the menu rows run, so the Undo and Bring back toasts, the
 // planner's refusals for private and agent tabs, and the double-press guards are the same. Nothing here reads or names a page.
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";

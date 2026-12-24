@@ -3,7 +3,7 @@ import { InputQueue, SCROLL_END_MS, ScrollGesture, agentStorageShortcut, backToP
 
 const mods = (o: Partial<Record<"altKey" | "ctrlKey" | "metaKey" | "shiftKey", boolean>> = {}) => ({ altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...o });
 
-describe("Read this page later (⇧⌘B)", () => {
+describe("Read page later (⇧⌘B)", () => {
   const press = (key: string, code: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "shiftKey" | "altKey", boolean>>) => ({ key, code, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods });
   it("is the Browser's, by the letter typed, and ⌘B and Ctrl+Alt+Shift+B stay the page's", () => {
     for (const mods of [{ metaKey: true, shiftKey: true }, { ctrlKey: true, shiftKey: true }]) {

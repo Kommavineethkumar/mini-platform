@@ -2735,7 +2735,7 @@
     },
     {
       "id": "browser.page.readLater.v1",
-      "title": "Read this page later",
+      "title": "Read page later",
       "description": "Saves the page in the front tab to the person's Read later list. It reads nothing back. Private tabs and pages that are not on the web are refused. Only a person can run this, from the command bar.",
       "input": {
         "type": "object",

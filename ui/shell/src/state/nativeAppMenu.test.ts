@@ -101,7 +101,7 @@ describe("the Browser's App menu", () => {
   });
   it("lists Read Page Later on ⇧⌘B, and not a second time as an app action", () => {
     const id = "dev.mini.browser";
-    const { items } = buildNativeAppMenu(view(id), app(id, "Browser"), [action(id, "browser.page.readLater.v1", "Read this page later")]);
+    const { items } = buildNativeAppMenu(view(id), app(id, "Browser"), [action(id, "browser.page.readLater.v1", "Read page later")]);
     expect(items).toContainEqual({ id: "browser.readLater", label: "Read Page Later", shortcut: "Shift+b" });
     expect("browser.readLater").toMatch(DESKTOP_MENU_ID);
     expect(items.some((i) => "id" in i && i.id === "action:browser.page.readLater.v1")).toBe(false);

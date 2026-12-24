@@ -75,7 +75,7 @@ describe("the page", () => {
   it("marks a page as read, moves focus to the next one, and takes it back with Undo", async () => {
     await seed(item(0), item(1), item(2));
     await show();
-    await press("Mark Story 0 as read");
+    await press("Mark as read: Story 0");
     expect(titles()).toEqual(["Story 1", "Story 2"]);
     expect(need(root.querySelector('.rl-said[role="status"]')).textContent).toContain("Marked “Story 0” as read.");
     expect((await stored())[0]?.readAt).toBeGreaterThan(0);
@@ -92,10 +92,10 @@ describe("the page", () => {
   it("says when nothing waits, and still shows what was read", async () => {
     await seed(item(0));
     await show();
-    await press("Mark Story 0 as read");
+    await press("Mark as read: Story 0");
     expect(root.textContent).toContain("Nothing is waiting. These are the pages you have read.");
     expect(titles()).toEqual(["Story 0"]);
-    await press("Mark Story 0 as not read");
+    await press("Mark as unread: Story 0");
     expect((await stored())[0]).not.toHaveProperty("readAt");
   });
 

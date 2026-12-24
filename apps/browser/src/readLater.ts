@@ -3,7 +3,7 @@
 //
 // One press puts the page in front on the list and leaves its tab open: the toast offers "Close tab" beside the good news, so the
 // person decides with the page still there. Who always wants the tab gone ticks "Close the tab when I save a page" once on the Read
-// later page; then the press closes it too, and the toast's Undo brings the tab back as it was and takes the page off the list.
+// later page; then the press closes it too, and "Reopen tab" brings the tab back as it was and takes the page off the list.
 //
 // Only a person's press ends up here (a menu, a key, the command bar). No agent action reads or writes the list, no other app is
 // told of it, and a private tab is refused in words: its address would outlive it.
@@ -13,8 +13,7 @@ import { knownTitle } from "./core/knownTitle";
 import { isReadable } from "./core/reader";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { KV, type Tab } from "./core/types";
-import { isWebUrl } from "./core/url";
-import { quietToast } from "./live";
+import { isWebUrl, pageTitle } from "./core/url";
 import { mini } from "./mini";
 import { fetchArticle, pages } from "./pages";
 import { allHistory, bookmarks, tabs, uid } from "./state";
@@ -31,8 +30,6 @@ export const PRIVATE_REFUSED = "Pages in private tabs are not saved to Read late
 const NO_PAGE = "Open a web page first.";
 const FULL = `Read later is full (${LATER_MAX} pages). Mark some as read, or remove some, then save this one.`;
 const UNCONFIRMED = "Couldn’t save that to Read later. Check the list before trying again.";
-/** How long the toast with a button stays: as long as a closed tab's Undo. */
-const TOAST_MS = 10_000;
 /** The longest a close waits for the page's own text, to say how long it takes to read. */
 const COUNT_MS = 800;
 
@@ -92,7 +89,7 @@ export function setLaterPrefs(patch: Partial<LaterPrefs>): void {
   const next = { ...laterPrefs.peek(), ...patch };
   laterPrefs.value = next;
   const ws = workspaceNow();
-  void serial(() => mini.kv.set(KV.readLaterPrefs, next, ws)).catch(() => { quietToast("Couldn’t keep that choice. It holds until you close Mini."); });
+  void serial(() => mini.kv.set(KV.readLaterPrefs, next, ws)).catch(() => { fail("Couldn’t keep that choice. It holds until you close Mini."); });
 }
 
 /** Read the list now, and again when another view changes it or the workspace switches. */
@@ -109,35 +106,55 @@ export function startReadLater(): () => void {
       else if (e.key === KV.readLaterPrefs) void loadPrefs();
     }),
     mini.on?.("command", (c: { name: string; args?: unknown }) => {
-      if (c?.name === "toast.action" && (c.args as { action?: unknown } | undefined)?.action === REOPEN_TAB) shellUndos.pop()?.();
+      if (c?.name === "toast.action") pressed((c.args as { action?: unknown } | undefined)?.action);
     }),
   ];
   load();
   void loadPrefs();
-  return () => { for (const stop of stops) stop?.(); shellUndos = []; };
+  return () => { for (const stop of stops) stop?.(); offers = []; };
 }
 
 // ---------------------------------------------------------------- saying it
 
-type Action = { label: string; run(): void };
-type Say = (text: string, action?: Action) => void;
-/** In the Browser's own view: a quiet toast on the page. */
-const sayHere: Say = (text, action) => { quietToast(text, action, action ? TOAST_MS : undefined); };
-
-/** The button of the shell's toast after the sidebar's "Read later" closed the tab. Its own words: other toasts listen for "Undo". */
-export const REOPEN_TAB = "Reopen tab";
-let shellUndos: (() => void)[] = [];
 /**
- * From the sidebar, where the Browser may be behind another app: the shell's own toast. Its button sends back only its words, so
- * the press takes back the save made last; "Close tab" is left out there, as a press could then close another tab than it named
- * (Close is in the same menu).
+ * A toast's button sends back only its words, to every listener there is. So each thing that can be taken back here has words of its
+ * own ("Undo" belongs to the toasts of pinned places), and while another toast with the same button may still be up the new one
+ * names its page: `Reopen “Tide tables”`. A press then always means the page on the toast that was pressed.
  */
-export const sayInShell: Say = (text, action) => {
-  if (action?.label !== "Undo") { mini.ui.toast(text); return; }
-  shellUndos = [...shellUndos.slice(-4), action.run];
-  mini.ui.toast(text, REOPEN_TAB);
-};
+export const BUTTONS = {
+  close: (page?: string) => (page ? `Close “${page}”` : "Close tab"),
+  reopen: (page?: string) => (page ? `Reopen “${page}”` : "Reopen tab"),
+  unsave: (page?: string) => (page ? `Take off “${page}”` : "Take it off the list"),
+  unread: (page?: string) => (page ? `Keep “${page}” unread` : "Mark as unread"),
+} as const;
+interface Offer { label: string; at: number; run(): void }
+let offers: Offer[] = [];
+/** Longer than a toast stays up by itself (seven seconds), with room for one the pointer rests on. */
+const OFFER_MS = 60_000;
+/** Room for the words beside the toast's own. */
+const PAGE_WORDS_MAX = 9;
+const short = (name: string) => (name.length > PAGE_WORDS_MAX ? `${name.slice(0, PAGE_WORDS_MAX - 1).trimEnd()}…` : name);
+/** Said by the shell, not in the page's own corner: a native page would cover that, and the sidebar's row works with the Browser out of sight. */
+function say(text: string, button?: { words: (page?: string) => string; page: string; run(): void }) {
+  if (!button) { mini.ui.toast(text); return; }
+  const at = Date.now();
+  offers = offers.filter((o) => at - o.at < OFFER_MS);
+  const taken = (l: string) => offers.some((o) => o.label === l);
+  let label = button.words();
+  // Two pages can begin alike, so a name already up gets a number.
+  for (let n = 1; taken(label); n++) label = button.words(short(button.page)) + (n > 1 ? ` (${n})` : "");
+  offers = [...offers, { label, at, run: button.run }];
+  mini.ui.toast(text, label);
+}
+function pressed(label: unknown) {
+  const offer = offers.find((o) => o.label === label);
+  if (!offer) return;
+  offers = offers.filter((o) => o !== offer);
+  offer.run();
+}
 const fail = (text: string) => { mini.ui.toastError(text); };
+/** Close a tab as ⌘W does, with the way back on a toast that can be seen. */
+const closeSaid = (id: string, page: string) => closeTabWithUndo(id, { toast: (text, action) => { say(text, action && { words: BUTTONS.reopen, page, run: action.run }); return 0; } });
 
 // ---------------------------------------------------------------- saving
 
@@ -191,14 +208,14 @@ const savedText = (done: LaterAdded) => (wasWaiting(done) ? "Already on Read lat
 const saving = new Set<string>();
 
 /** Save the page of tab `id` for later, and close its tab when the person chose that. Says what happened. Answers whether it was saved. */
-export async function saveTabForLater(id: string | null | undefined, say: Say = sayHere): Promise<boolean> {
+export async function saveTabForLater(id: string | null | undefined): Promise<boolean> {
   const t = tabs.peek().tabs.find((x) => x.id === id);
   if (t?.private) { say(PRIVATE_REFUSED); return false; }
   if (!t || !canReadLater(t)) { say(NO_PAGE); return false; }
   if (saving.has(t.id)) return false;
   saving.add(t.id);
   try {
-    const { url } = t;
+    const { url } = t, page = pageTitle(t);
     // A page an agent is working in is left alone: its text is not asked for.
     const count = t.agent ? Promise.resolve(undefined) : countMinutes(t.id, url);
     const done = await put(url, t.title, t.profile);
@@ -207,7 +224,7 @@ export async function saveTabForLater(id: string | null | undefined, say: Say = 
     const still = () => tabs.peek().tabs.find((x) => x.id === t.id && x.url === url);
     if (!mayClose(still())) { say(savedText(done)); return true; }
     if (!laterPrefs.peek().closeTab) {
-      say(savedText(done), { label: "Close tab", run: () => { if (mayClose(still())) void closeTabWithUndo(t.id); else quietToast("That tab has moved on, so it stays open."); } });
+      say(savedText(done), { words: BUTTONS.close, page, run: () => { if (mayClose(still())) void closeSaid(t.id, page); else say("That tab shows another page now, so it stays open."); } });
       return true;
     }
     await Promise.race([learned, new Promise((go) => setTimeout(go, COUNT_MS))]);
@@ -215,7 +232,7 @@ export async function saveTabForLater(id: string | null | undefined, say: Say = 
     const closed = await closeTabOutcome(t.id);
     const words = wasWaiting(done) ? "Moved to the top of Read later and closed the tab." : "Saved to Read later and closed the tab.";
     if (closed !== "remembered") { say(words); return true; }
-    say(words, { label: "Undo", run: () => { void undoSaveAndClose(t.id, done); } });
+    say(words, { words: BUTTONS.reopen, page, run: () => { void undoSaveAndClose(t.id, done); } });
     return true;
   } finally { saving.delete(t.id); }
 }
@@ -228,22 +245,24 @@ async function undoSaveAndClose(tabId: string, done: Exclude<LaterAdded, { kind:
 }
 
 /** Save a link of the page in tab `from` without opening it. */
-export async function saveLinkForLater(url: string, from: Pick<Tab, "private" | "agent" | "profile"> | undefined, say: Say = sayHere): Promise<boolean> {
+export async function saveLinkForLater(url: string, from: Pick<Tab, "private" | "agent" | "profile"> | undefined): Promise<boolean> {
   if (!from || from.private) { say(PRIVATE_REFUSED); return false; }
   if (!isWebUrl(url)) { say("Only links to web pages can be saved."); return false; }
   const done = await put(url, "", from.agent ? undefined : from.profile);
   if (!done) return false;
-  say(wasWaiting(done) ? savedText(done) : "Saved the link to Read later.", {
-    label: "Undo", run: () => { void changeReadLater((s) => undoAddLater(s, done)).catch(() => fail("Couldn’t take that link off Read later. Check the list.")); },
+  if (wasWaiting(done)) { say(savedText(done)); return true; }
+  say("Saved the link to Read later.", {
+    words: BUTTONS.unsave, page: laterName(done.item),
+    run: () => { void changeReadLater((s) => undoAddLater(s, done)).then(() => say("Taken off Read later."), () => fail("Couldn’t take that link off Read later. Check the list.")); },
   });
   return true;
 }
 
 /** "Mark as read" on the page in front, once the person is through with it. */
-export async function markTabRead(t: Pick<Tab, "private" | "url"> | null | undefined, say: Say = sayHere): Promise<void> {
+export async function markTabRead(t: Pick<Tab, "private" | "url"> | null | undefined): Promise<void> {
   const row = waitingRow(t);
   if (!row) return;
   const mark = (at: number | null) => changeReadLater((s) => setLaterRead(s, row.id, at));
   try { await mark(Date.now()); } catch { fail("Couldn’t mark that as read. Check Read later before trying again."); return; }
-  say(`Marked “${shownName(row).slice(0, 50)}” as read.`, { label: "Undo", run: () => { void mark(null).catch(() => fail("Couldn’t undo that. Check Read later.")); } });
+  say(`Marked “${shownName(row).slice(0, 50)}” as read.`, { words: BUTTONS.unread, page: shownName(row), run: () => { void mark(null).then(() => say("It waits on Read later again."), () => fail("Couldn’t undo that. Check Read later.")); } });
 }

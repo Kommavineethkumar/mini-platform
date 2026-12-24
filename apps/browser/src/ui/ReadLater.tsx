@@ -84,7 +84,7 @@ export function ReadLaterPage({ viewerId, onOpen, onOpenBackground, onOpenBeside
   const mark = (x: LaterItem) => {
     const to = isWaiting(x) ? Date.now() : null;
     void act(x, "done", (s) => setLaterRead(s, x.id, to), () => ({
-      text: `Marked “${cut(x)}” as ${to === null ? "not read" : "read"}.`, workspace: mini.context?.workspace,
+      text: `Marked “${cut(x)}” as ${to === null ? "unread" : "read"}.`, workspace: mini.context?.workspace,
       undo: (s) => setLaterRead(s, x.id, x.readAt ?? null), undone: (s) => s.items.some((o) => o.id === x.id),
     }), "Couldn’t save that. Check the list before trying again.");
   };
@@ -143,7 +143,7 @@ export function ReadLaterPage({ viewerId, onOpen, onOpenBackground, onOpenBeside
       {status === "ready" && !rows.length && (isSearching
         ? <Empty icon="search" title="No matching pages" sub={view === "unread" ? "Only pages you haven’t read were searched." : "Try fewer words."}
             action={<Button size="sm" onClick={() => { if (view === "unread") setPicked("all"); else setSearch(""); }}>{view === "unread" ? "Search all pages" : "Show all pages"}</Button>} />
-        : <Empty icon="book" title="Nothing to read later yet" sub={`Press ${formatShortcut(SAVE_LATER_KEY)} on a page, or choose “Read this page later” in More. Then its tab need not stay open.`} />)}
+        : <Empty icon="book" title="Nothing to read later yet" sub={`Press ${formatShortcut(SAVE_LATER_KEY)} on a page, or choose “Read page later” in More. Then its tab need not stay open.`} />)}
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
           {onOpenBackground && <MenuItem icon="plus" onClick={() => { closeMenu(); onOpenBackground(menuRow); }}>Open in new tab</MenuItem>}
@@ -171,7 +171,7 @@ export function ReadLaterPage({ viewerId, onOpen, onOpenBackground, onOpenBeside
                     onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu(menu?.id === x.id ? null : { id: x.id, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} />
                   <span class="rl-trash" data-later="trash"><IconButton icon="trash" label={`Remove ${name}`} size={13} onClick={() => remove(x)} /></span>
                 </span>
-                <span class="row-acts rl-done" data-later="done"><IconButton icon="check" label={read ? `Mark ${name} as not read` : `Mark ${name} as read`} active={read} size={15} onClick={() => mark(x)} /></span>
+                <span class="row-acts rl-done" data-later="done"><Button size="sm" kind="ghost" icon={read ? "rotate-left" : "check"} label={`${read ? "Mark as unread" : "Mark as read"}: ${name}`} title={read ? "Mark as unread" : "Mark as read"} onClick={() => mark(x)}><span class="rl-word">{read ? "Mark as unread" : "Mark as read"}</span></Button></span>
               </li>
             );
           })}

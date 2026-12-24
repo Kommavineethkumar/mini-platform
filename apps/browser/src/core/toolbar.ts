@@ -173,7 +173,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (!i.web) bookmark.disabled = true;
   list.push(bookmark);
   // A page item, so it is in More at rest and can be put in the bar with Customize toolbar. Its place never holds a private tab's page.
-  const later: ToolbarItem = { id: "readLater", name: "Read later", title: i.waitsToBeRead ? "Mark as read" : "Read this page later", icon: i.waitsToBeRead ? "check" : "book", default: "menu", shortcut: SAVE_LATER_KEY };
+  const later: ToolbarItem = { id: "readLater", name: "Read later", title: i.waitsToBeRead ? "Mark as read" : "Read page later", icon: i.waitsToBeRead ? "check" : "book", default: "menu", shortcut: SAVE_LATER_KEY };
   if (i.waitsToBeRead) delete later.shortcut;
   if (!i.web || i.isPrivate) later.disabled = true;
   list.push(later);

@@ -14,6 +14,7 @@
 /* Marking a page as read is what the list is for, so its button is always there; the others wait for the pointer or the keyboard. */
 .rl-row .row-acts.rl-done { opacity: 1; }
 @container read-later (max-width: 520px) {
+  .rl-word { display: none; } /* the check mark keeps the button's name and its hover words */
   .rl-row .rl-trash { display: none; } /* Remove is in the row's More menu too */
   .rl-tools .lff { max-width: none; }
   .rl-order { margin-inline-start: 0; }

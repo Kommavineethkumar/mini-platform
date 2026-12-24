@@ -44,7 +44,7 @@ export function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string |
   if (k === "n" && e.shiftKey) return "browser.newPrivateTab";
   // Pin or unpin the tab (⇧⌘P). The physical key only on non-Latin layouts, so Dvorak's ⇧⌘L (its P key) stays the Look panel's.
   if (e.shiftKey && (k === "p" || (!/^[a-z]$/.test(k) && code === "KeyP"))) return "browser.pinTab";
-  // Read this page later (⇧⌘B), by the same rule. ⌘B alone stays the page's.
+  // Read page later (⇧⌘B), by the same rule. ⌘B alone stays the page's.
   if (e.shiftKey && (k === "b" || (!/^[a-z]$/.test(k) && code === "KeyB"))) return "browser.readLater";
   if (k === "l" && !e.shiftKey) return "browser.focusAddress";
   if (k === "f" && !e.shiftKey) return "browser.find";

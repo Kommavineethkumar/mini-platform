@@ -14,13 +14,12 @@ vi.mock("./pages", async (orig) => ({ ...(await orig<typeof import("./pages")>()
 import { Main } from "./ui/Main";
 import { ready as init, mini } from "./mini";
 import { activeTab, boot, bookmarks, dispatch, tabs } from "./state";
-import { toasts } from "./live";
 import { owners, pages } from "./pages";
 import { closedList, loadClosed } from "./tabActions";
 import { handleSidebarCommand } from "./sidebar";
 import { LATER_MAX, type LaterList } from "./core/readLater";
 import { KV } from "./core/types";
-import { PRIVATE_REFUSED, REOPEN_TAB, laterPrefs, learnMinutes, loadReadLater, readLater, readLaterStatus, saveLinkForLater, saveTabForLater, setLaterPrefs, waitingRow } from "./readLater";
+import { BUTTONS, PRIVATE_REFUSED, laterPrefs, learnMinutes, loadReadLater, readLater, readLaterStatus, saveLinkForLater, saveTabForLater, setLaterPrefs, waitingRow } from "./readLater";
 
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const settle = (ms = 100) => act(async () => { await wait(ms); });
@@ -35,8 +34,13 @@ let toast: ReturnType<typeof vi.fn>, toastError: ReturnType<typeof vi.fn>;
 const open = (id: string, extra: Record<string, unknown> = {}) =>
   dispatch({ type: "open", id, url: `https://${id}.example/story`, title: `Story ${id}`, now: Date.now(), ...extra } as Parameters<typeof dispatch>[0]);
 const stored = () => mini.kv.get<LaterList>(KV.readLater);
-const words = () => toasts.value.map((t) => t.text);
-const pressToast = async (label: string) => { await act(async () => { need(toasts.value.flatMap((t) => (t.action?.label === label ? [t.action] : [])).at(-1), `a toast with ${label}`).run(); await wait(120); }); };
+const words = () => toast.mock.calls.map((c) => String(c[0]));
+const commands = new Set<(c: { name: string; args?: unknown }) => void>();
+/** Press a toast's button: the shell sends its words back. */
+const pressToast = async (label: string) => {
+  expect(toast.mock.calls.map((c) => c[1])).toContain(label);
+  await act(async () => { for (const hear of [...commands]) hear({ name: "toast.action", args: { action: label } }); await wait(150); });
+};
 const isOpen = (id: string) => tabs.peek().tabs.some((t) => t.id === id);
 const item = async (id: string) => { await act(async () => { await need(handlers.get("toolbar.item"), "the band's handler")({ id } as never, {} as never); await wait(); }); };
 const band = () => {
@@ -48,7 +52,7 @@ const rows = () => [...document.querySelectorAll<HTMLElement>('[aria-label="More
 const article = (minutes: number, words = 900) => ({ url: "https://a.example/story", minutes, words, title: "", text: "", blocks: [{ t: "p" }, { t: "p" }, { t: "p" }] });
 
 beforeEach(async () => {
-  posted.length = 0; handlers.clear(); toasts.value = []; fetchArticle.mockReset().mockRejectedValue(new Error("no text"));
+  posted.length = 0; handlers.clear(); fetchArticle.mockReset().mockRejectedValue(new Error("no text"));
   await init(); await boot({ wipePrivate: false });
   await dispatch(...tabs.peek().tabs.map((t) => ({ type: "close", id: t.id }) as const));
   await mini.kv.set(KV.closed, []); await loadClosed();
@@ -56,14 +60,19 @@ beforeEach(async () => {
   owners.value = {}; pages.value = {};
   toast = vi.fn(); toastError = vi.fn();
   const handle = mini.handle.bind(mini);
-  spies = [vi.spyOn(mini, "handle").mockImplementation((name: string, fn: Handler) => { handlers.set(name, fn); return handle(name, fn); })];
+  const on = mini.on.bind(mini) as (ev: string, fn: (c: never) => void) => () => void;
+  spies = [vi.spyOn(mini, "on").mockImplementation(((ev: string, fn: (c: never) => void) => {
+    if (ev !== "command") return on(ev, fn);
+    commands.add(fn as never);
+    return () => { commands.delete(fn as never); };
+  }) as never), vi.spyOn(mini, "handle").mockImplementation((name: string, fn: Handler) => { handlers.set(name, fn); return handle(name, fn); })];
   Object.defineProperty(mini, "ui", { value: new Proxy(originalUi, { get: (t, f) => (f === "toast" ? toast : f === "toastError" ? toastError : Reflect.get(t, f)) }) });
   root = document.body.appendChild(document.createElement("div"));
   await act(async () => { render(h(Main, {}), root); await wait(); });
   await open("a");
   await settle();
 });
-afterEach(() => { render(null, root); root.remove(); for (const s of spies) s.mockRestore(); Object.defineProperty(mini, "ui", { value: originalUi }); document.body.innerHTML = ""; toasts.value = []; pages.value = {}; });
+afterEach(() => { render(null, root); root.remove(); for (const s of spies) s.mockRestore(); Object.defineProperty(mini, "ui", { value: originalUi }); document.body.innerHTML = ""; pages.value = {}; });
 
 describe("saving the page in front", () => {
   it("saves with the shortcut, leaves the tab open, and offers to close it with a way back", async () => {
@@ -71,9 +80,10 @@ describe("saving the page in front", () => {
     expect(await stored()).toMatchObject({ v: 1, items: [{ url: "https://a.example/story", title: "Story a" }] });
     expect(words()).toEqual(["Saved to Read later."]);
     expect(isOpen("a")).toBe(true);
-    await pressToast("Close tab");
+    await pressToast(BUTTONS.close());
     expect(isOpen("a")).toBe(false);
-    await pressToast("Undo");
+    expect(words().at(-1)).toBe("Closed “Story a”.");
+    await pressToast(BUTTONS.reopen());
     expect(isOpen("a")).toBe(true);
     expect((await stored())?.items).toHaveLength(1);
   });
@@ -98,7 +108,7 @@ describe("saving the page in front", () => {
     expect(isOpen("a")).toBe(false);
     expect(closedList.value.map((e) => e.tabId)).toEqual(["a"]);
     expect(words()).toEqual(["Saved to Read later and closed the tab."]);
-    await pressToast("Undo");
+    await pressToast(BUTTONS.reopen());
     expect(isOpen("a")).toBe(true);
     expect((await stored())?.items).toEqual([]);
   });
@@ -108,14 +118,15 @@ describe("saving the page in front", () => {
     await dispatch({ type: "pin", id: "a", pinned: true });
     await act(async () => { await saveTabForLater("a"); });
     expect(isOpen("a")).toBe(true);
-    expect(toasts.value.at(-1)).toMatchObject({ text: "Saved to Read later.", action: undefined });
+    expect(toast).toHaveBeenLastCalledWith("Saved to Read later.");
   });
 
   it("does not close a tab that has gone to another page since", async () => {
     await act(async () => { await saveTabForLater("a"); });
     await dispatch({ type: "update", id: "a", patch: { url: "https://a.example/other" } });
-    await pressToast("Close tab");
+    await pressToast(BUTTONS.close());
     expect(isOpen("a")).toBe(true);
+    expect(words().at(-1)).toBe("That tab shows another page now, so it stays open.");
   });
 
   it("counts how long the page takes from its own text, and keeps only the number", async () => {
@@ -174,6 +185,19 @@ describe("saving the page in front", () => {
   });
 });
 
+it("names the page on a second toast with the same button, so a press never means another page", async () => {
+  await open("b"); await open("c");
+  for (const id of ["a", "b"]) await act(async () => { await saveTabForLater(id); });
+  expect(toast.mock.calls.map((c) => c[1])).toEqual(["Close tab", "Close “Story b”"]);
+  await pressToast("Close tab");
+  expect([isOpen("a"), isOpen("b"), isOpen("c")]).toEqual([false, true, true]);
+  await pressToast("Close “Story b”");
+  expect(isOpen("b")).toBe(false);
+  expect(toast.mock.calls.slice(2).map((c) => c[1])).toEqual(["Reopen tab", "Reopen “Story b”"]);
+  await pressToast("Reopen tab");
+  expect([isOpen("a"), isOpen("b")]).toEqual([true, false]);
+});
+
 describe("where it is offered", () => {
   it("in More: the list beside Bookmarks and the save among the page's rows, inside the budget; a page that waits offers Mark as read", async () => {
     const more = () => act(() => { need(root.querySelector<HTMLButtonElement>('.br-bar button[aria-label="More"]'), "More").click(); });
@@ -181,22 +205,22 @@ describe("where it is offered", () => {
     await more();
     const at = rows();
     expect(at.indexOf("Read later")).toBe(at.indexOf("Bookmarks") + 1);
-    expect(at).toContain("Read this page later");
+    expect(at).toContain("Read page later");
     // The zoom strip is a row of its own small buttons; the rows with words keep to about ten.
     expect(at.filter((l) => l && !["Zoom out", "Zoom in", "", "100%"].includes(l)).length).toBeLessThanOrEqual(10);
-    await press("Read this page later");
+    await press("Read page later");
     expect((await stored())?.items).toHaveLength(1);
     await more();
-    expect(rows()).not.toContain("Read this page later");
+    expect(rows()).not.toContain("Read page later");
     await press("Mark as read");
     expect((await stored())?.items[0]?.readAt).toBeGreaterThan(0);
     expect(words().at(-1)).toBe("Marked “Story a” as read.");
-    await pressToast("Undo");
+    await pressToast(BUTTONS.unread());
     expect((await stored())?.items[0]).not.toHaveProperty("readAt");
   });
 
   it("in the band's menu, which also opens the list as a page of the Browser", async () => {
-    expect(band()).toMatchObject({ item: { title: "Read this page later" }, row: { label: "Read later" } });
+    expect(band()).toMatchObject({ item: { title: "Read page later" }, row: { label: "Read later" } });
     await item("readLater");
     await settle();
     expect((await stored())?.items).toHaveLength(1);
@@ -208,13 +232,13 @@ describe("where it is offered", () => {
     expect(root.textContent).toContain("Story a");
   });
 
-  it("in a tab's own menu, for a tab that is not in front, with the shell's toast", async () => {
+  it("in a tab's own menu, for a tab that is not in front", async () => {
     await open("b");
     setLaterPrefs({ closeTab: true });
     await act(async () => { await handleSidebarCommand("sidebar.action", { id: "a", action: "readLater" }); await wait(); });
     expect((await stored())?.items[0]?.url).toBe("https://a.example/story");
     expect(isOpen("a")).toBe(false);
-    expect(toast).toHaveBeenCalledWith("Saved to Read later and closed the tab.", REOPEN_TAB);
+    expect(toast).toHaveBeenCalledWith("Saved to Read later and closed the tab.", BUTTONS.reopen());
     expect(activeTab.value?.id).toBe("b");
     await open("p", { private: true });
     await expect(handleSidebarCommand("sidebar.action", { id: "p", action: "readLater" })).rejects.toThrow("Pages in private tabs are not saved to Read later.");
@@ -225,7 +249,7 @@ describe("where it is offered", () => {
     await act(async () => { await saveLinkForLater("https://harbour.example/tides", from); });
     expect(tabs.peek().tabs.filter((t) => t.url.includes("harbour"))).toEqual([]);
     expect(words()).toEqual(["Saved the link to Read later."]);
-    await pressToast("Undo");
+    await pressToast(BUTTONS.unsave());
     expect((await stored())?.items).toEqual([]);
     expect(await saveLinkForLater("https://harbour.example/tides", { ...from, private: true })).toBe(false);
     expect(await saveLinkForLater("mailto:ada@harbour.example", from)).toBe(false);

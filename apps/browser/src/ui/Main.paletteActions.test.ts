@@ -136,7 +136,7 @@ describe("the manifest and the registration", () => {
     expect(entry(IDS.mute)?.sideEffect).toBe("local");
     expect(entry(IDS.mute)?.output.properties).toEqual({ muted: { type: "boolean" } });
     expect(entry(IDS.agentsRead)?.sideEffect).toBe("local");
-    expect(entry(IDS.readLater)?.title).toBe("Read this page later");
+    expect(entry(IDS.readLater)?.title).toBe("Read page later");
     expect(entry(IDS.agentsRead)?.output.properties).toEqual({ readOnly: { type: "boolean" } });
     expect(entry(IDS.markdown)?.sideEffect).toBe("local");
     expect(entry(IDS.reopen)?.sideEffect).toBe("local");
@@ -249,7 +249,7 @@ describe("Let agents only read this page", () => {
   });
 });
 
-describe("Read this page later", () => {
+describe("Read page later", () => {
   it("saves the page in front and leaves its tab open", async () => {
     await fresh(() => open("news"));
     expect(await run(IDS.readLater, ctxOf(user))).toEqual({ ok: true });
