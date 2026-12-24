@@ -258,6 +258,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       i++;
       const code = body.join("\n");
       blocks.push(
+        // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
         <div key={k++} class="md-pre-wrap" role="group" aria-label={lang ? `${lang.slice(0, 24)} code` : "Code"}>
           <pre class="md-pre" data-lang={lang || undefined}><code>{code}</code></pre>
           <div class="md-pre-tools">

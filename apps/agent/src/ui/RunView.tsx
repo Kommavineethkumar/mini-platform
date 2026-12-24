@@ -1,3 +1,4 @@
+import { RunAnnouncer } from "./RunAnnouncer";
 import { costLabel } from "../core/pricing";
 // A4 · Run inspector (AGT-08): big step count with where the steps reached, step list, trace on a shared time axis, what
 // it can touch, and the receipt (Reversible or not, a short table, then the Activity rows).
@@ -617,7 +618,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     cost: costLabel(run.cost, run.costBudgetUsd), tokens: `${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens`, t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
 
   return (
-    <div class="run"><div class="run-body">
+    <div class="run"><RunAnnouncer s={s} conv={undefined} run={run} name={bot?.title.trim() || undefined} /><div class="run-body">
       <div class="run-main" data-mini-region="run" data-mini-region-label="Run details">
         <div class="run-head">
           {bot ? <BotFace s={s} bot={bot} size="lg" /> : <Tile icon="agent" size={36} radius={10} color="var(--agent)" />}

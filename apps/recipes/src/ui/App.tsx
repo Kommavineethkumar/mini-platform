@@ -460,6 +460,7 @@ function Routines({ rows, error, recipes, open, setOpen, historyVersion, tz, ref
               </section>
             )}
             {expanded && (
+              // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
               <div class="rc-hist" role="group" aria-label={`History of ${r.label}`}>
                 {(runs > 0 || createdBy) && <div class="rc-sub">{[runs > 0 ? plural(runs, "run") : "", createdBy].filter(Boolean).join(" · ")}</div>}
                 {r.history.length === 0 ? <div class="rc-sub">No runs yet.</div> : r.history.map((h) => (

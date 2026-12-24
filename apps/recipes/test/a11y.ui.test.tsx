@@ -14,7 +14,8 @@ vi.mock("../src/ui/parts", async (load) => {
   const actual = await load<typeof import("../src/ui/parts")>();
   return { ...actual, useData: () => ({ recipes: data.recipes, routines: data.routines, actions: [], installed: new Set(), error: null, routineError: null, refresh: async () => {} }) };
 });
-const oldUi = Object.getOwnPropertyDescriptor(mini, "ui")!;
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("Missing"); return x; };
+const oldUi = must(Object.getOwnPropertyDescriptor(mini, "ui"));
 beforeEach(() => {
   vi.spyOn(mini, "view", "get").mockReturnValue({ id: "main", instance: "test", slot: "full-page", params: {} } as never);
   vi.spyOn(mini, "on").mockImplementation((() => () => {}) as never);
@@ -38,9 +39,9 @@ it("says how many recipes a search found, once the typing rests", async () => {
   data.recipes = BUILTIN; data.routines = [];
   await act(() => render(<App />, root));
   expect(status()).toBe("");
-  const box = root.querySelector<HTMLInputElement>('input[aria-label="Search recipes"]')!;
+  const box = must(root.querySelector<HTMLInputElement>('input[aria-label="Search recipes"]'));
   const type = (v: string) => act(() => { box.value = v; box.dispatchEvent(new Event("input", { bubbles: true })); });
-  await type("s"); await type(BUILTIN[0]!.title);
+  await type("s"); await type(must(BUILTIN[0]).title);
   expect(status()).toBe("");
   await act(() => { vi.advanceTimersByTime(500); });
   expect(status()).toBe("1 recipe found");
@@ -51,12 +52,12 @@ it("says how many recipes a search found, once the typing rests", async () => {
 
 it("reads a routine's schedule with its row, and names its switch by what on means", async () => {
   data.recipes = BUILTIN;
-  data.routines = [{ id: "rt_a", recipeId: BUILTIN[0]!.id, label: "Daily build", inputs: {}, schedule: { kind: "daily", at: "09:00" }, tzOffsetMinutes: 0, notify: "toast", allow: [], enabled: true, createdAt: 1, updatedAt: 1, history: [] } as unknown as RoutineRow];
+  data.routines = [{ id: "rt_a", recipeId: must(BUILTIN[0]).id, label: "Daily build", inputs: {}, schedule: { kind: "daily", at: "09:00" }, tzOffsetMinutes: 0, notify: "toast", allow: [], enabled: true, createdAt: 1, updatedAt: 1, history: [] } as unknown as RoutineRow];
   await act(() => render(<App />, root));
-  await act(() => { [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.startsWith("Routines"))!.click(); });
-  const row = root.querySelector('[aria-label="Show history of Daily build"]')!;
-  expect(document.getElementById(row.getAttribute("aria-describedby")!)?.textContent).toContain("09:00");
-  const sw = root.querySelector('[role="switch"]')!;
+  await act(() => { must([...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.startsWith("Routines"))).click(); });
+  const row = must(root.querySelector('[aria-label="Show history of Daily build"]'));
+  expect(document.getElementById(must(row.getAttribute("aria-describedby")))?.textContent).toContain("09:00");
+  const sw = must(root.querySelector('[role="switch"]'));
   expect(sw.getAttribute("aria-label")).toBe("Run Daily build on its schedule");
   expect(sw.getAttribute("aria-checked")).toBe("true");
 });

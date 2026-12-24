@@ -13,6 +13,7 @@ import { NoModels, RunBody, Sources, ThreadNote } from "../src/ui/parts";
 import { SideChat, type SideAsker } from "../src/ui/SideChat";
 import { PanelThread } from "../src/ui/panel/Thread";
 
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("Missing"); return x; };
 let root: HTMLElement;
 beforeEach(() => { vi.useFakeTimers(); root = document.createElement("div"); document.body.appendChild(root); });
 afterEach(() => { void act(() => render(null, root)); root.remove(); vi.useRealTimers(); });
@@ -83,6 +84,9 @@ describe("what is spoken about a run", () => {
     await show(undefined, conv("old"));
     await show(run({ status: "error", error: "x" }), conv("old"));
     expect(said()).toBe("");
+    // One so quick that it was over before anything was drawn is news all the same.
+    await show(run({ id: "r8", status: "done", endedAt: Date.now(), segments: [text("Yes.")] }), conv("quick"));
+    expect(said()).toBe("The agent answered: Yes.");
     await show(run({ id: "r9", status: "waiting", steps: [step("s", { status: "waiting", title: "Send a mail", request: "q" })] }), conv("other"));
     expect(said()).toBe("The agent needs your approval: Send a mail.");
   });
@@ -143,11 +147,11 @@ describe("answers", () => {
     let done: ((v: unknown) => void) | undefined;
     const c = { askAside: (_q: string, o?: { onText?: (t: string) => void }) => { stream = o?.onText; return new Promise((r) => { done = r; }); } } as unknown as SideAsker;
     await act(() => render(<SideChat c={c as never} onClose={() => {}} />, root));
-    const box = root.querySelector("textarea")!;
-    const status = root.querySelector('[role="dialog"] > [role="status"]')!;
+    const box = must(root.querySelector("textarea"));
+    const status = must(root.querySelector('[role="dialog"] > [role="status"]'));
     expect(status.textContent).toBe("");
     await act(() => { box.value = "Why?"; box.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(() => { root.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await act(() => { must(root.querySelector("form")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(status.textContent).toBe("Thinking…");
     await act(() => { stream?.("Because"); });
     expect(status.textContent).toBe("Thinking…");
@@ -165,7 +169,7 @@ describe("starting", () => {
 
   it("gives each suggestion the id the message box points at", async () => {
     await act(() => render(<MentionMenu s={{} as UiState} items={[{ kind: "file", id: "a", label: "a.md", icon: "doc" }, { kind: "file", id: "b", label: "b.md", icon: "doc" }] as never} active={1} onPick={() => {}} />, root));
-    const list = root.querySelector('[role="listbox"]')!;
+    const list = must(root.querySelector('[role="listbox"]'));
     expect(list.id).toBe("ag-suggestions");
     expect(root.querySelector("#ag-suggestions-1")?.getAttribute("aria-selected")).toBe("true");
   });

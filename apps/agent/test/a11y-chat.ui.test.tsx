@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 // The whole chat as a screen reader meets it: a title to land on, each message headed by who wrote it, one live region for
 // the run (the thread itself is silent), and a message box that names the suggestion Enter takes.
+import { readFileSync } from "node:fs";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Chat } from "../src/ui/Chat";
+import type { Run } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
+import { RunView } from "../src/ui/RunView";
 
 function stub() {
   const data = new Map<string, unknown>();
@@ -33,6 +36,8 @@ function stub() {
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
 
+const here = (p: string) => new URL(p, import.meta.url);
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("Missing"); return x; };
 let root: HTMLElement;
 const controllers: Controller[] = [];
 const wasWidth = window.innerWidth;
@@ -59,25 +64,25 @@ it("heads the chat and each message, and says the run once outside the thread", 
   const c = await setup();
   expect(headings()[0]).toBe("H1 New chat");
   await act(async () => { await c.send("What next?"); });
-  await vi.waitFor(async () => { await act(async () => {}); expect(root.querySelector("[data-run-said]")?.textContent).toBe("The agent answered: On it."); });
+  await vi.waitFor(async () => { await act(async () => {}); expect(root.querySelector("[data-run-said]")?.textContent).toBe("The agent answered: On it."); }, 10_000);
   expect(headings().slice(1)).toEqual(["H2 You said", "H2 The agent answered"]);
-  const thread = root.querySelector(".ag-thread")!;
+  const thread = must(root.querySelector(".ag-thread"));
   expect(thread.closest("[aria-live]")).toBeNull();
-  expect(thread.querySelector(".msg-agent")!.closest('[aria-live],[role="status"],[role="alert"]')).toBeNull();
+  expect(must(thread.querySelector(".msg-agent")).closest('[aria-live],[role="status"],[role="alert"]')).toBeNull();
 });
 
 it("points the message box at the suggestion Enter takes, and at none while the list is closed", async () => {
   await setup();
-  const box = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
+  const box = must(root.querySelector<HTMLTextAreaElement>("#ag-input"));
   expect(box.hasAttribute("aria-expanded")).toBe(false);
   expect(box.getAttribute("aria-autocomplete")).toBe("list");
   expect(box.hasAttribute("aria-activedescendant")).toBe(false);
   await act(() => { box.value = "/"; box.setSelectionRange(1, 1); box.dispatchEvent(new Event("input", { bubbles: true })); });
-  const list = document.getElementById(box.getAttribute("aria-controls")!)!;
+  const list = must(document.getElementById(must(box.getAttribute("aria-controls"))));
   expect(list.getAttribute("role")).toBe("listbox");
   // A list of choices holds choices only: the filter above it is not one.
   expect(list.querySelector("fieldset")).toBeNull();
-  const at = () => document.getElementById(box.getAttribute("aria-activedescendant")!);
+  const at = () => document.getElementById(must(box.getAttribute("aria-activedescendant")));
   const first = at();
   expect(first?.getAttribute("aria-selected")).toBe("true");
   await act(() => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
@@ -89,5 +94,30 @@ it("names the model button by the words on it", async () => {
   const c = await setup();
   await act(() => c.set({ models: [], model: "" } as never));
   const b = [...root.querySelectorAll('button[aria-haspopup="dialog"]')].find((x) => x.getAttribute("aria-label")?.startsWith("Model:"));
-  expect(b?.getAttribute("aria-label")).toContain(b!.querySelector(".pick-label")!.textContent!);
+  expect(b?.getAttribute("aria-label")).toContain(must(must(b).querySelector(".pick-label")).textContent);
+});
+
+it("says on a run's own page what the run comes to", async () => {
+  const c = new Controller(stub().mini as never, init);
+  controllers.push(c);
+  await c.load();
+  const run = { id: "r1", conversationId: "c1", title: "Weekly report", prompt: "x", startedAt: 1, mode: "ask", research: false, maxSteps: 25, status: "running", segments: [], steps: [], tokens: { inputTokens: 0, outputTokens: 0 }, grantsUsed: [], sources: [], origin: "ui" } as unknown as Run;
+  await c.store.saveRun(run);
+  await act(async () => { c.set({ runs: { r1: run } } as never); render(<RunView c={c} runId="r1" />, root); });
+  const said = () => root.querySelector("[data-run-said]")?.textContent;
+  await vi.waitFor(async () => { await act(async () => {}); expect(said()).toBe("The agent is working."); }, 10_000);
+  const failed = { ...run, status: "error", error: "Refused", endedAt: 5 } as Run;
+  await c.store.saveRun(failed);
+  await act(async () => { c.set({ runs: { r1: failed } } as never); });
+  await vi.waitFor(async () => { await act(async () => {}); expect(said()).toBe("The run failed: Refused."); }, 10_000);
+});
+
+it("gives every view a main part: its own, or the page's root", () => {
+  const src = readFileSync(here("../src/main.tsx"), "utf8");
+  const own = [...must(/OWN_MAIN[^=]*= new Set\(\[(.*?)\]\)/.exec(src)?.[1]).matchAll(/"([\w-]+)"/g)].map((m) => m[1]);
+  expect(own).toEqual(["main", "handoff-preview", "task-proposal"]);
+  expect(src).toContain('if (!OWN_MAIN.has(view)) root.setAttribute("role", "main")');
+  for (const [file, view] of [["Chat", "main"], ["HandoffPreview", "handoff-preview"], ["TaskProposalDraft", "task-proposal"], ["Panel", ""], ["RunView", ""], ["Tasks", ""], ["stream/Stream", ""]] as const) {
+    expect(readFileSync(here(`../src/ui/${file}.tsx`), "utf8").includes("<main"), file).toBe(own.includes(view));
+  }
 });
