@@ -358,6 +358,18 @@ describe("undo by typing", () => {
     expect(sections()).not.toContain("Take back");
   });
 
+  it("says which change was taken back when the app does not", async () => {
+    const said = OUTPUT["notes.unarchive.v1"];
+    OUTPUT["notes.unarchive.v1"] = {};
+    await runFromBar("Archive old notes");
+    await mount();
+    await type("undo archived");
+    await press("Enter");
+    await flush();
+    OUTPUT["notes.unarchive.v1"] = said;
+    expect(toasts.value.at(-1)?.text).toBe("Taken back: Archived 4 notes.");
+  });
+
   it("shows nothing in the floating launcher or before anything is typed", async () => {
     await runFromBar("Archive old notes");
     await mount();

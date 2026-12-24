@@ -5,8 +5,6 @@
 import { LAUNCHER_ALIAS_MAX, launcherAliasOk, type LauncherChange } from "@mini/types/launcherSettings";
 import type { CheckDeps, CheckedHit, CrossHit } from "../../state/crossSearch";
 import { canHaveWord, foundWords, hitOfWord, setFoundWord, wordOfHit, type FoundWord } from "../../state/foundWords";
-import { takesBack } from "../../state/launcherUndo";
-import { launcherSettings } from "../../state/launcherSettings";
 import { checkOpened } from "../../state/openedCheck";
 import { placeOf } from "../../state/openedLately";
 import type { PaletteItem } from "../../state/rank";
@@ -67,16 +65,17 @@ export async function checkWord(h: CrossHit, deps: CheckDeps): Promise<CheckedHi
 
 // ---------------------------------------------------------------- the Actions menu
 
-export interface WordMenu { words: Words; change: (c: LauncherChange) => Promise<string | null>; push: (p: Place) => void; pop: () => void; say: (text: string) => void; notice: (text: string) => void }
+export interface WordMenu { words: Words; change: (c: LauncherChange) => Promise<string | null>; push: (p: Place) => void; pop: () => void; say: (text: string) => void; notice: (text: string) => void;
+  /** The word a row of the launcher has now. */ aliasNow: (row: string) => string | undefined; /** Keep a change with its way back (state/launcherUndo.ts). */ changed: (said: string, back: () => unknown, o: { done: string }) => unknown }
 
 /** "Give it your own word…", and once it has one, a way to change it and one to take it off. */
 export function wordActions(title: string, f: WordFor, d: WordMenu): RowAction[] {
   const section = "Your launcher", now = "row" in f ? d.words.aliases[f.row] : wordOfHit(d.words.found, f.hit, f.ws);
   const put = async (word: string | null): Promise<string | null> => ("row" in f ? d.change({ do: "alias", row: f.row, alias: word }) : setFoundWord(f.hit, f.ws, word));
-  const wordNow = () => ("row" in f ? launcherSettings.peek().aliases[f.row] : wordOfHit(foundWords.peek(), f.hit, f.ws)) ?? null;
+  const wordNow = () => ("row" in f ? d.aliasNow(f.row) : wordOfHit(foundWords.peek(), f.hit, f.ws)) ?? null;
   const keep = async (word: string | null): Promise<string | null> => {
     const was = now ?? null, no = await put(word);
-    if (!no && was !== word) takesBack(word ? `Gave ${title} your word ${word}` : `Took your word ${was} off ${title}`, async () => {
+    if (!no && was !== word) d.changed(word ? `Gave ${title} your word ${word}` : `Took your word ${was} off ${title}`, async () => {
       const why = wordNow() === word ? await put(was) : `Your word for ${title} was changed since, so it stays as it is.`;
       if (why) d.notice(why);
       return !why;

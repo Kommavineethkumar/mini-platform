@@ -27,7 +27,7 @@ import { noteProjectBarMove } from "./projectMoves";
 import { noteStainBarRename } from "./stainRenames";
 import { barUndo, barUndoAsk, forgetBarUndo, keepUndo, undoAction, type BarUndo } from "./palette/barUndo";
 import { isRisky, riskSentence } from "./palette/barRows";
-import { appUndoOf, forgetChange, keepAppChange, takesBack } from "../state/launcherUndo";
+import { appUndoOf, forgetChange, keepAppChange, lineOfChange, takesBack } from "../state/launcherUndo";
 import { madeNotice, type QuickMade } from "./palette/quickAddMade";
 import { showForAction } from "./showForAction";
 
@@ -117,9 +117,10 @@ effect(() => {
  *  run that counts as use of labs.bar, and only once the host accepted it (the phone shell and others run actions too).
  *  `said`: what the toast says once it is done, in place of the action's own words; it may name the person's things. `back`: the
  *  toast's Undo when the app's answer names none. `made`: a quick-add row ran it, so the toast says what was made, in the row's words. `takesBack`: this run is itself a way back, so it
- *  is not one more change to take back. */
-export async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string; asked?: boolean; viaBar?: boolean; said?: string | ((output: unknown) => string); back?: () => unknown; made?: QuickMade; takesBack?: boolean } = {}): Promise<string | undefined> {
+ *  is not one more change to take back. `what`: what was pressed and on which thing, said when the app's answer has no words. */
+export async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string; asked?: boolean; viaBar?: boolean; said?: string | ((output: unknown) => string); back?: () => unknown; made?: QuickMade; takesBack?: boolean; what?: string } = {}): Promise<string | undefined> {
   const ws = activeWorkspaceId.peek(); // where it was asked: a slow action may answer after the person has changed workspace
+  let undoing = "";
   if (opts.undoId) {
     // Checked again on the press itself: the row or confirm step may have been up since before the workspace changed, or the
     // change was taken back another way. A second press while the first
@@ -131,6 +132,7 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
       return undefined;
     }
     undoRunning = opts.undoId;
+    undoing = lineOfChange(opts.undoId) ?? u.from;
   }
   try {
     // Before the call, so the person sees the app at once and its page there is the one that answers.
@@ -154,20 +156,20 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
       noteStainBarRename(a, r.output, ws);
       const made = opts.made ? madeNotice(opts.made, r.output) : null;
       const said = typeof opts.said === "function" ? opts.said(r.output) : opts.said;
-      const msg = made ? made.text : said ?? (hasMessage(r.output) ? r.output.message : `${a.title} done.`);
+      const msg = made ? made.text : said ?? (hasMessage(r.output) ? r.output.message : undoing ? `Taken back: ${undoing}.` : opts.what ? `${opts.what}.` : `${a.title} done.`);
       // A change the app can take back keeps its undo in this window's memory, for the toast and for "undo" typed in the
       // launcher (state/launcherUndo.ts); the bar (labs.bar) lists the newest for 10 minutes. Only the person's press runs it.
       // A way back that came with the press says better what it did, so the app's own stands in for it only in the bar.
       const wayBack = !!opts.undoId || !!opts.takesBack;
       const kept = labBar.peek() || (!opts.back && !wayBack) ? keepUndo(null, a, r.output, { workspace: ws, now: Date.now(), id: `app-${++undoSeq}` }) : null;
       if (kept && labBar.peek()) barUndo.value = kept;
-      const own = made ? made.text : opts.said !== undefined || hasMessage(r.output) ? msg : a.title;
+      const own = made ? made.line ?? made.text : opts.said !== undefined || hasMessage(r.output) ? msg : opts.what ?? a.title;
       if (kept && !wayBack) keepAppChange(own, kept);
       const back = kept ? () => void undoFromToast(kept) : opts.back && (wayBack ? () => void opts.back?.() : takesBack(own, opts.back, { appId: a.appId }));
-      const told = { icon: "check", ...(opts.said !== undefined || made ? { private: true } : {}) };
+      const told = { icon: "check", ...(opts.said !== undefined || opts.what || made ? { private: true } : {}) };
       const open = made?.more.action && made.more.onAction && !made.more.undo ? { second: { label: made.more.action, run: () => void made.more.onAction?.() } } : {};
       if (back) toast(msg, { ...told, action: "Undo", undo: true, onAction: back, ...open });
-      else if (made?.more.undo && made.more.onAction) toast(msg, { ...made.more, onAction: takesBack(made.text, made.more.onAction, { appId: a.appId }) });
+      else if (made?.more.undo && made.more.onAction) toast(msg, { ...made.more, onAction: takesBack(own, made.more.onAction, { appId: a.appId }) });
       else toast(msg, made ? { ...made.more, onAction: () => void made.more.onAction?.() } : told);
     } else if (r.status === "pending") {
       void refreshRequests().catch(() => {});

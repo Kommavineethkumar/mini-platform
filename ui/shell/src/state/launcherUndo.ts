@@ -60,6 +60,7 @@ export function keepAppChange(said: string, undo: BarUndo): void {
   add({ id: undo.id, line: lineOf(said), at: undo.at, workspace: undo.workspace, appId: undo.appId, undo });
 }
 export const appUndoOf = (id: string): BarUndo | null => launcherChanges.peek().find((c) => c.id === id)?.undo ?? null;
+export const lineOfChange = (id: string): string | null => launcherChanges.peek().find((c) => c.id === id)?.line ?? null;
 
 /** Those of `workspace` whose app is still here, newest first. */
 export const changesIn = (all: readonly LauncherChange[], workspace: string, installed: (appId: string) => boolean): LauncherChange[] =>

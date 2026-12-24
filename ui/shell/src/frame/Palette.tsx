@@ -1686,8 +1686,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       const a = actions.find((x) => x.appId === appId && x.id === id);
       return a && fetched === null ? fullAction(a, fullList.current) : a ?? null;
     },
-    run: async (a, payload, asked) => {
-      if (!standalone) return (await runAction(a, payload, asked ? { asked: true, viaBar: true } : { viaBar: true })) === "ok";
+    run: async (a, payload, asked, what) => {
+      if (!standalone) return (await runAction(a, payload, { ...(asked ? { asked: true } : {}), ...(what ? { what } : {}), viaBar: true })) === "ok";
       const pick = { kind: "action", actionId: a.id, title: a.title, input: payload, ...(asked ? { asked: true } : {}) };
       if (!tooLong(pick)) dispatchPalettePayload(pick);
       return true;
@@ -1726,7 +1726,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** A person's own word for a row or a found thing (palette/ownWords.ts). */
   const wordMenu: WordMenu = {
     words: { aliases: custom.aliases, found: mine, name: (row) => every.find((i) => i.id === row)?.title ?? "another row" },
-    change: changeLauncherSettings, push, pop, say: setSaid, notice: (text) => toast(text, { icon: "warn" }),
+    change: changeLauncherSettings, push, pop, say: setSaid, notice: (text) => toast(text, { icon: "warn" }), aliasNow: (row) => launcherSettings.peek().aliases[row], changed: takesBack,
   };
   useShownList(!standalone, { host, settings: custom, actions, launch: commands.launch, push, pop, change: changeLauncherSettings, say: (text, icon) => toast(text, { icon }) },
     (p) => { setRowActions(null); setPlaces((l) => overList(l, p)); });
@@ -1764,6 +1764,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   /** Everything that can be done with a row: what Return does first, then what the person may set on it. */
   const actionsFor = (it: PaletteItem): RowAction[] => {
     if (mention.offering) return [{ id: "main", title: mainLabel(), icon: "plus", run: () => run(it) }];
+    if (changeOf(it) || undoOfItem(it)) return [{ id: "main", title: mainLabel(), icon: "history", run: () => run(it) }];
     const out: RowAction[] = [{ id: "main", title: hits.openTitle(it) ?? mainLabel(), icon: it.icon ?? "zap", run: () => run(it, { fromList: true }) }];
     const found = locked ? [] : [...teamActions(it, { close, run: pressCommand }), ...hits.rows(foundOf(it))];
     const ownWord = locked ? [] : hitWordActions(it, ws, wordMenu);
@@ -2486,7 +2487,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         return (
           <div class="pal-answer">
             <div class="muted" style={{ fontSize: textPx(12.5) }}>
-              Takes back what {u.undo.from} changed in {u.undo.appName}, by running its {a.title}{u.undo.line ? `: ${u.undo.line}` : ""}. Kept in this window only and never saved.
+              {u.undo.line ?? a.title}, in {u.undo.appName}. Kept in this window only and never saved.
             </div>
             {undoShownLine && <div class="pal-app-preview-pane" data-undo-pane="shown">{undoShownLine}</div>}
             {asking ? (
@@ -2527,6 +2528,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </div>
       )}
       {canNarrow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} thing={isRecallThingRow(cur)} workspace={scopedOn ? wsName || "this workspace" : undefined} />}
+      {changeOf(cur) && <div><Button kind="primary" size="sm" icon="history" onClick={() => run(cur)}>Undo</Button></div>}
       {(() => { const t = recallRowNotIt(cur); return t ? <RecallNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallThingRowNotIt(cur); return t ? <RecallThingNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallRowForget(cur); return t ? <RecallRowForgetButton target={t} onForget={() => forgetRecallRow(cur)} /> : null; })()}
