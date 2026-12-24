@@ -3,6 +3,7 @@ import { Button, Chip, ChipGroup, Disclosure, Empty, IconButton, LinkButton, Men
 import { useState } from "preact/hooks";
 import { type HabitView, isLeft, STARTERS, tally } from "./core";
 import { longDate, parseDate, shortWeekday, weekdayOf } from "./days";
+import { changedNote } from "./changed";
 import { type OnDay, WeekStrip } from "./DayMarks";
 import { HabitMenu, type OnCommand } from "./HabitMenu";
 import { Counted } from "./motion";
@@ -20,7 +21,7 @@ interface RowsProps { habits: HabitView[]; label: string; today: number; now: nu
 
 /** `folded`: the rows are not on screen, so nothing travels to them (App.tsx moves the rows). */
 function Rows({ habits, label, folded, today, now, together, onTick, onDay, onCommand, onOpen }: RowsProps & { folded?: boolean }) {
-  const withOthers = (h: HabitView) => { const group = together?.of.get(h.id)?.group, note = group && noteWith(group, today, now); return note ? <> · {note}</> : null; };
+  const withOthers = (h: HabitView) => { const at = together?.of.get(h.id), note = at?.group && noteWith(at.group, today, now, at.changed && changedNote(at.changed)); return note ? <> · {note}</> : null; };
   return (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
     <ul class="rows" role="list" aria-label={label} onKeyDown={moveRows}>
