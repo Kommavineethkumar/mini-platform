@@ -22,11 +22,11 @@ export function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-/** Hands out abort signals; every one still handed out is aborted when the component unmounts. */
+/** Hands out abort signals; every one is aborted when the component unmounts, and one handed out later starts aborted. */
 export function useSignals(): () => Signal {
-  const all = useRef<Signal[]>([]);
-  useEffect(() => () => { for (const s of all.current) s.aborted = true; }, []);
-  return () => { const s = { aborted: false }; all.current.push(s); return s; };
+  const all = useRef<Signal[]>([]), left = useRef(false);
+  useEffect(() => () => { left.current = true; for (const s of all.current) s.aborted = true; }, []);
+  return () => { const s = { aborted: left.current }; all.current.push(s); return s; };
 }
 
 /**

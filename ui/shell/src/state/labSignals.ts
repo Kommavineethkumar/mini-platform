@@ -152,6 +152,9 @@ export const labIslandControls = signal(false);
 /** The run on the phone (labs.runcard): the Mac publishes a card for each running Agent run to the paired phone, with Stop and Steer chips (state/runCardStore.ts). */
 export const labRunCard = signal(false);
 
+/** Today on your phone (labs.phonetoday): the computer gives the paired phone the next events and what is due today, to tick there (state/phoneTodayStore.ts). */
+export const labPhoneToday = signal(false);
+
 /** A street, not a store (labs.street): Library › Apps as a street of shopfronts, approved apps on the high street (pages/library/Street.tsx). */
 export const labStreet = signal(false);
 

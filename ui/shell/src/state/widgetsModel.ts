@@ -191,11 +191,11 @@ export function targetsFor(w: GalleryWidget, o: { teamLayout: boolean; canEditTe
   return out;
 }
 
-/** What to do before a widget of this app can be placed: nothing, turn the app on, or install it ("Install X to use"). */
+/** What adding a widget of this app does first: nothing, turn the app on, or install it, in words the card shows. */
 export function prerequisite(w: GalleryWidget): { kind: "none" } | { kind: "enable"; label: string } | { kind: "install"; label: string } {
   if (w.availability === "installed") return { kind: "none" };
-  if (w.availability === "disabled") return { kind: "enable", label: `Turn on ${w.appName} to use` };
-  return { kind: "install", label: `Install ${w.appName} to use` };
+  if (w.availability === "disabled") return { kind: "enable", label: `Adding this also turns on ${w.appName}.` };
+  return { kind: "install", label: `Adding this also installs ${w.appName}.` };
 }
 
 /** An id for a Dashboard team-layout row: `app:<appId>:<widgetId>`. */

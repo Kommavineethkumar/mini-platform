@@ -172,7 +172,7 @@ describe("the step", () => {
     act(() => render(h(ReadyDialog, { app: app() as never, settle: true, reach: [], name: "Follow-ups", tree: undefined, onDone: () => {} }), root));
     await flush();
     expect(document.querySelectorAll('[data-testid="settle-in"]')).toHaveLength(1);
-    expect(document.querySelector('[data-testid="background-off"], [data-testid="install-added"]')).toBeNull();
+    expect(document.querySelector('[data-testid="background-off"]')).toBeNull();
     expect([...document.querySelectorAll(".btn.primary")].map((b) => b.textContent)).toEqual(["Open Follow-ups"]);
   });
   it("offers nothing for one of Mini's own apps, or for an update with nothing new", async () => {

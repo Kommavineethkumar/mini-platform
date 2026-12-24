@@ -199,12 +199,6 @@ export function AppDetail(props: {
           </ul>
         </div>
       )}
-      {(e.widgets?.length ?? 0) > 0 && (
-        <div data-testid="app-widgets">
-          <Cap>Widgets</Cap>
-          <div style={{ marginTop: "var(--sp-15)" }}><AppWidgets appId={e.packageId} tree={props.tree} /></div>
-        </div>
-      )}
       {lab ? (
         <div data-testid="listing-touch" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
           {diff.length > 0 && <p class="muted" data-testid="listing-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
@@ -228,6 +222,13 @@ export function AppDetail(props: {
                 {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: "var(--fw-semibold)" }}>{c.id}</span><span class="muted"> · {hereWords(i.sentence)}</span></li>; })}
               </ul>
             </>}
+        </div>
+      )}
+      {/* After what it can reach: a preview is as tall as the sheet, and nobody should have to pass it to read the rest. */}
+      {(e.widgets?.length ?? 0) > 0 && (
+        <div data-testid="app-widgets">
+          <Cap>Widgets</Cap>
+          <div style={{ marginTop: "var(--sp-15)" }}><AppWidgets appId={e.packageId} tree={props.tree} /></div>
         </div>
       )}
       {e.slots && e.slots.length > 0 && <div><Cap>Where it can appear</Cap><Chips items={e.slots} /></div>}
