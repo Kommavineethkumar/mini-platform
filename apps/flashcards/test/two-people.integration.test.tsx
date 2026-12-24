@@ -110,6 +110,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await has("Ben", [...many.slice(1), "from Asha", "tres"]); await has("Vic", [...many.slice(1), "from Asha", "tres"]);
     await a2.press("All decks");
 
+    // Asha knows only the front of a card. Ben writes its back, and it is a card for everyone; Vic only sees that one is asked for.
+    const write = async (field: () => HTMLTextAreaElement | null | undefined, value: string) => { const f = await until("the field", field); f.value = value; f.dispatchEvent(new Event("input", { bubbles: true })); };
+    await vic.press("All decks"); await vic.press("Spanish");
+    await a2.press("Spanish"); await a2.press("Add cards"); await write(() => a2.root.querySelectorAll("textarea")[0], "cuatro"); await a2.press("Ask "); await a2.says("is asked.");
+    await b2.press("Spanish"); await b2.says("Asha asks for the answer to a card."); await vic.says("Asha asks for the answer to a card."); expect(vic.button("Answer it")).toBeUndefined();
+    await b2.press("Answer it"); await write(() => document.querySelector<HTMLTextAreaElement>("[role=dialog] textarea"), "four"); await b2.confirm("Add card");
+    for (const who of ["Asha", "Ben", "Vic"]) await until(`the answer at ${who}`, async () => (await cards(who)).some((c) => c.front === "cuatro" && c.back === "four"));
+    await until("nothing asked for", () => !ways.entries().some((e) => e.id.startsWith("n:")));
+    await a2.press("Go back"); await a2.press("All decks"); await b2.press("All decks");
+
     // What is in the rooms: the words of this deck, and nothing of the other one or of anyone's reviews.
     expect(JSON.stringify([...room.entries(), ...list.entries(), ...was.entries()].map((e) => e.value))).not.toMatch(/secret|Private|plan|paused|reps/);
 
@@ -117,7 +127,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("fill a deck together in a team workspac
     await a2.press("Spanish"); await a2.press("More"); await a2.menu("Stop sharing"); await a2.confirm("Stop sharing");
     await until("empty rooms", () => room.entries().length === 0 && list.entries().length === 0 && ways.entries().length === 0 && was.entries().length === 0);
     await b2.says("Spanish is no longer shared with"); await vic.says("Spanish is no longer shared with");
-    for (const who of ["Asha", "Ben", "Vic"]) expect(await cards(who), who).toHaveLength(261);
+    for (const who of ["Asha", "Ben", "Vic"]) expect(await cards(who), who).toHaveLength(262);
     room.close(); list.close(); ways.close(); was.close();
     for (const p of [a2, b2, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
