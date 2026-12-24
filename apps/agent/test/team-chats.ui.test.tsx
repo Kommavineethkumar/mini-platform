@@ -439,6 +439,50 @@ describe("suggesting a message", () => {
   });
 });
 
+describe("what a team keeps at the top", () => {
+  it("lets Ben put an older chat over the newer ones for everyone, and Amy take it off", async () => {
+    const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    await amy.c.store.saveConversation(chatOf([said("u-v", "The hall is booked")], { id: "c2", title: "Venue" }));
+    await act(async () => { await amy.c.load(); await amy.c.open("c2"); });
+    await amyShares(amy);
+    await amy.hide();
+    const heads = () => [...document.querySelectorAll(".tc-rows-head")].map((e) => e.textContent);
+    const pin = () => button("Keep at the top for Design", pane());
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    await pickMore("Shared chats");
+    await until(() => names().join() === "Venue,Launch plan");
+    expect(heads()).toEqual([]);
+    await act(async () => { [...document.querySelectorAll<HTMLElement>(".tc-row")].at(-1)?.click(); });
+    await until(() => pin()?.disabled === false);
+    expect(pin()?.getAttribute("aria-pressed")).toBe("false");
+    pin()?.focus();
+    await act(async () => { pin()?.click(); });
+    await until(() => names().join() === "Launch plan,Venue");
+    expect(heads()).toEqual(["At the top", "Chats"]);
+    expect(pane()?.textContent).toContain("kept at the top by you");
+    expect(pin()?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(pin());
+    await ben.hide();
+    // Zoe can only look: she sees it there, and has nothing to press.
+    const zoe = await agent(team.person("usr_zoe", "Zoe", "viewer"));
+    await pickMore("Shared chats");
+    await until(() => heads().length === 2);
+    await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
+    await until(() => pane()?.textContent?.includes("kept at the top by Ben"));
+    expect(pin()).toBeUndefined();
+    await zoe.hide();
+    await amy.show();
+    await pickMore("Shared chats");
+    await until(() => heads().length === 2);
+    await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
+    await until(() => pin()?.disabled === false);
+    await act(async () => { pin()?.click(); });
+    await until(() => names().join() === "Venue,Launch plan");
+    expect(heads()).toEqual([]);
+    expect(list()).toHaveLength(2);
+  });
+});
+
 describe("how far a team can read in the owner's own chat", () => {
   const line = () => document.querySelector<HTMLElement>(".tc-reach");
   const order = () => [...document.querySelectorAll<HTMLElement>("[data-item], .tc-reach")].map((e) => e.dataset.item ?? "line");
