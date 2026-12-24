@@ -157,7 +157,8 @@ export function App() {
     say(gone ? `Marked sold or gone: ${thing.name}.${stays(row)}` : `Back in your list: ${thing.name}`, undo);
   });
   const remove = (row: ThingRow) => attempt(async () => {
-    const at = shown.findIndex((r) => r.id === row.id), next = (shown[at + 1] ?? shown[at - 1])?.id;
+    // Its neighbour in the group it is in: what is sold or gone is folded away below the rest.
+    const group = shown.filter((r) => !r.gone === !row.gone), at = group.findIndex((r) => r.id === row.id), next = (group[at + 1] ?? group[at - 1])?.id;
     const { undo } = await belongings.call("belongings.delete.v1", { id: row.id });
     setOpenId(null);
     await reload();
