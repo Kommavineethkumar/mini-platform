@@ -40,6 +40,16 @@ describe("opened at an event", () => {
     expect(root.querySelector('[data-event="standup"]')).not.toBeNull();
     expect(root.textContent).toMatch(/Feb 18\s*–\s*24/);
   });
+  it("tells Mini which event is open, by its id, its day and its title", async () => {
+    await handOver({ eventId: "standup", day: "2024-02-21" });
+    expect(lab.besideItems.at(-1)).toEqual({ kind: "event", id: "standup", day: "2024-02-21", title: "Standup" });
+  });
+  it("tells Mini nothing of an Only me event", async () => {
+    await act(async () => { lab.mine.rows = [row("mine", { title: "Dentist", start: on(8, 10), end: on(8, 11) })]; lab.mine.tell(); });
+    await handOver({ eventId: "mine", day: "2024-02-08" });
+    expect(field("Title").value).toBe("Dentist");
+    expect(lab.besideItems.filter(Boolean)).toEqual([]);
+  });
   it("says so when the event is no longer on that day, and opens nothing", async () => {
     await handOver({ eventId: "standup", day: "2024-02-27" });
     await handOver({ eventId: "gone", day: "2024-02-28" });

@@ -19,6 +19,7 @@ const fx = vi.hoisted(() => ({
   rows: new Map<string, Map<string, SidebarEntry>>(),
   commands: new Map<string, Set<(args: { id: string; action?: string }) => unknown>>(),
   params: {} as Record<string, unknown>,
+  beside: [] as unknown[],
   library: [] as { path: string; title: string; page: number; pages: number; progress: number }[],
 }));
 const bar = (ws = fx.workspace) => { const b = fx.rows.get(ws) ?? new Map<string, SidebarEntry>(); fx.rows.set(ws, b); return b; };
@@ -35,7 +36,7 @@ vi.mock("@mini/sdk", () => {
       get context() { return { workspace: fx.workspace }; }, theme: "light",
       get view() { return { params: fx.params, slot: "full-page", instance: "v1" }; },
       on: (name: string, fn: (data: never) => void) => listen(fx.listeners, name, fn),
-      handle: () => () => {}, ui: { setTitle: () => {}, toast: (t: string) => { fx.toasts.push(t); } }, intents: { initial: () => null },
+      handle: () => () => {}, ui: { setTitle: () => {}, toast: (t: string) => { fx.toasts.push(t); }, besideItem: (item: unknown) => { fx.beside.push(item); return () => {}; } }, intents: { initial: () => null },
       typed: () => ({ call: async (id: string) => (id === "reader.library.list.v1" ? { documents: fx.library } : id === "reader.prefs.get.v1" ? { prefs: { view: "page" } } : {}) }),
       fs: {
         stat: async (p: string) => { file(p); return { kind: "file", size: 4, mtime: 1 }; },
@@ -214,4 +215,11 @@ it("keeps rows in the workspace they were made in", async () => {
   await settle();
   expect(said("ws-a")).toEqual([["open:papers/a.pdf", "-"]]);
   expect(said("ws-b")).toEqual([["open:c.pdf", "v1"]]);
+});
+
+it("tells Mini which PDF is open, by its path and title, and none once it is closed", async () => {
+  await open("papers/a.pdf");
+  expect(fx.beside.at(-1)).toEqual({ kind: "document", path: "papers/a.pdf", title: "a" });
+  await menu("Close PDF");
+  expect(fx.beside.at(-1)).toBeNull();
 });

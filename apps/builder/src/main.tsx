@@ -164,6 +164,7 @@ async function boot() {
       ...((mini as { shared?: MiniShared }).shared ? { shared: mini.shared } : {}),
     } : {}),
     setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },
+    ...(inside && mini.ui?.besideItem ? { besideItem: mini.ui.besideItem } : {}),
     embedded: inShell(),
     loadWorkshop,
     // Builder's own Labs switches (manifest `settings`). Outside Mini there are none, so every lab is off.

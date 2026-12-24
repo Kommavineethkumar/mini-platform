@@ -252,6 +252,8 @@ export interface Host extends TeamHost {
   theme: () => "light" | "dark";
   onTheme: (f: (t: "light" | "dark") => void) => void;
   setTitle: (t: string, sub?: string) => void;
+  /** Says which app is open, by its id and name, to an Agent beside Builder (CONTRACT § 5, `beside.item`). Absent outside Mini. */
+  besideItem?: (item: { kind: "app"; id: string; title: string } | null) => () => void;
   /** Canvas's board kits (Labs). Absent outside Mini. */
   kits?: KitShelf | null;
   /** The kits that the workspace or project Builder is open in shares; null in a person's own copy. */
@@ -833,6 +835,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // Start is not one app's screen, so it does not carry the name of the last one.
   const shownTitle = useSettled(atStart ? "Your apps" : activeTitle, 300, () => false);
   useEffect(() => { host.setTitle(shownTitle, "Builder"); }, [shownTitle]);
+  const besideId = atStart ? undefined : draft.projectId;
+  useEffect(() => host.besideItem?.(besideId ? { kind: "app", id: besideId, title: shownTitle } : null), [besideId, shownTitle]);
 
   const problems = useMemo(() => issues.filter((i) => i.severity !== "hint").length, [issues]);
   const step = (dir: "undo" | "redo") => { switchSeq.current += 1; const d = history.current[dir](); currentDraft.current = d; edited.current = true; setDraft(d); };

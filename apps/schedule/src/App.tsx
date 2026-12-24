@@ -952,6 +952,12 @@ export function App() {
     },
   });
 
+  // An Agent beside the schedule can offer the open event (CONTRACT § 5, `beside.item`): its id, day and title, never an Only me event's.
+  const besideDay = openShared && open?.mode === "edit" ? open.day : null;
+  useEffect(() => {
+    try { return mini.ui?.besideItem?.(openShared && besideDay ? { kind: "event", id: openShared.id, day: besideDay, title: openShared.value.title } : null); } catch { return undefined; /* not hosted */ }
+  }, [openShared?.id, openShared?.value.title, besideDay]);
+
   // The shell's list of things to start: `{ startWith: "week" }` opens "Block out my week" once the events are read.
   const [weekAsked, setWeekAsked] = useState(false);
   useEffect(() => { try { return mini.onViewParams((p) => { if ((p as { startWith?: unknown } | null)?.startWith === "week") setWeekAsked(true); }); } catch { return undefined; } }, []);

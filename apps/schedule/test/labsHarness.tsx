@@ -110,6 +110,8 @@ export const lab = {
   privateError: undefined as Error | undefined,
   /** The item the view names for the team, each time it said another, and whoever opens a teammate's key. */
   sharedItems: [] as ({ key: string; title: string } | null)[],
+  /** The event the view says it has open, for an Agent beside it, each time it said another. */
+  besideItems: [] as unknown[],
   onShared: undefined as ((key: string) => void) | undefined,
   kv: new Map<string, unknown>(),
   kvFails: false,
@@ -178,7 +180,7 @@ export const sdkMock = (real: object) => ({
       onScope: () => () => {},
       scope: () => lab.shared.scope,
     },
-    get ui() { return { setTitle: () => {}, openView: lab.openView, ...(lab.toast ? { toast: lab.toast, toastError: lab.toast } : {}) }; },
+    get ui() { return { setTitle: () => {}, openView: lab.openView, besideItem: (item: unknown) => { lab.besideItems.push(item); return () => {}; }, ...(lab.toast ? { toast: lab.toast, toastError: lab.toast } : {}) }; },
     shared: {
       show: (item: { key: string; title: string } | null) => { lab.sharedItems.push(item); },
       onOpen: (fn: (key: string) => void) => { lab.onShared = fn; return () => { lab.onShared = undefined; }; },
@@ -235,6 +237,7 @@ export function setUp(now: number, width = 1200) {
   lab.openedWith = {};
   lab.privateError = undefined;
   lab.sharedItems = [];
+  lab.besideItems = [];
   lab.onShared = undefined;
   lab.kv.clear();
   lab.kvFails = false;

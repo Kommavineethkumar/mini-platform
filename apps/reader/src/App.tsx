@@ -628,6 +628,8 @@ export function App() {
     };
   }, [flushPrefs]);
   useEffect(() => { try { mini.ui?.setTitle?.(...readerTitle(ready, s.title, s.page, s.pages)); } catch { /* not hosted */ } }, [ready, s.title, s.page, s.pages]);
+  // An Agent beside the PDF can offer it (CONTRACT § 5, `beside.item`): its path and title, never its words. One from outside the workspace has no path.
+  useEffect(() => { try { return mini.ui?.besideItem?.(ready && s.path ? { kind: "document", path: s.path, title: s.title || s.name } : null); } catch { return undefined; /* not hosted */ } }, [ready, s.path, s.title, s.name]);
   const announceTimer = useRef<{ timer: ReturnType<typeof setTimeout>; actionGeneration?: number }>();
   const say = useCallback((text: string, position?: PageCue) => {
     clearTimeout(announceTimer.current?.timer);

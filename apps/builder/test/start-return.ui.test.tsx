@@ -36,7 +36,7 @@ const openCard = async (name: string) => {
 };
 
 /** Builder in Mini with four apps, on Start. `mem` is Builder's storage, which a second window shares. */
-async function builder(mem = new Map<string, unknown>()) {
+async function builder(mem = new Map<string, unknown>(), more: Partial<Host> = {}) {
   const kv = { get: async (k: string) => mem.get(k), set: async (k: string, v: unknown) => { mem.set(k, structuredClone(v)); } };
   const store = new Store(kv);
   if (mem.size === 0) {
@@ -50,6 +50,7 @@ async function builder(mem = new Map<string, unknown>()) {
     model: { complete: async function* () { yield { type: "done" as const }; }, catalog: async () => ({ access: "ready" as const, model: "Qwen" }) },
     settings: () => ({}),
     startPrefs: { get: () => kv.get("prefs"), set: (v) => kv.set("prefs", v) },
+    ...more,
   };
   await act(async () => { render(h(App, { initial: await store.open(), host }), root); });
   await wait();
@@ -59,6 +60,15 @@ async function builder(mem = new Map<string, unknown>()) {
 const restart = () => act(async () => { render(null, root); });
 
 describe("Your apps keeps its order and pins", () => {
+  it("tells Mini which app is open, by its id and name, and none on Start", async () => {
+    const besideItem = vi.fn(() => () => {}), { mem } = await builder(new Map(), { besideItem });
+    expect(besideItem).toHaveBeenLastCalledWith(null);
+    await openCard("Delta");
+    await wait(350);
+    const delta = need((mem.get("builder:projects:v2") as { id: string; name: string }[]).find((p) => p.name === "Delta"), "Delta");
+    expect(besideItem).toHaveBeenLastCalledWith({ kind: "app", id: delta.id, title: "Delta" });
+  });
+
   it("after an app was opened, and after Builder was closed", async () => {
     const { mem } = await builder();
     await click("A–Z");
