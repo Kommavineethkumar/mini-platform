@@ -523,6 +523,13 @@
       "default": false
     },
     {
+      "key": "labsShareFree",
+      "type": "boolean",
+      "title": "Labs: Share when you are free",
+      "description": "Adds “Copy my free times” to the More menu. It lists your open times in working hours (weekdays, 8 AM to 6 PM) over the next 3, 5 or 10 working days, lets you leave some out, shows the text they make and copies it for you to paste. With the Second clock experiment on and set, each time is also given in that place's time. The text has no event titles or people, and nothing is sent. It goes by the events you are on in this schedule and your Only me events; other calendars are not visible to it. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "meetingReminders",
       "type": "boolean",
       "title": "Remind me before my events",

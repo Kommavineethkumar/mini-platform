@@ -21,6 +21,8 @@ import { TypeEventLine } from "./TypeEventLine";
 import { NO_LABS, labsOf } from "./labs";
 import { spanIn } from "./secondClock";
 import { useSecondClock } from "./SecondClockView";
+import { ShareFreeDialog } from "./ShareFreeDialog";
+import type { OnlyMeRead } from "./shareFree";
 import { ImportDialog } from "./ImportDialog";
 import { MonthGrid } from "./MonthGrid";
 import { downloadText, eventsSaid } from "./calendarFile";
@@ -211,6 +213,8 @@ export function App() {
   }, [view]);
   const [open, setOpen] = useState<Open | null>(null);
   const [importReview, setImportReview] = useState<ImportReview | null>(null);
+  /** "Share when you are free" (Labs): its panel is open. */
+  const [sharing, setSharing] = useState(false);
   const filePicker = useRef<HTMLInputElement>(null);
   const createAttempts = useRef(new WeakMap<NewEvent, Room>());
   const [hour12] = useState(localeHour12);
@@ -294,6 +298,7 @@ export function App() {
       setGathered(null);
       setOpen(null);
       setImportReview(null);
+      setSharing(false);
       setPlanned(null);
       setOpenFailure(null);
       setPrivateRecovery(null);
@@ -375,6 +380,7 @@ export function App() {
   useEffect(() => { if (!river) { setPlanned(null); setView((v) => (v === "river" ? "day" : v)); } }, [river]);
 
   useEffect(() => { if (!labs.typeEvent) setOpen((o) => (o?.mode === "line" ? null : o)); }, [labs.typeEvent]);
+  useEffect(() => { if (!labs.shareFree) setSharing(false); }, [labs.shareFree]);
 
   // Meeting reminders (opt-in): the `meetingReminders` setting, followed live. The worker arms or removes its one-minute
   // check to match. Nothing is asked while it is off, unless it was on earlier in this session and must now be taken away.
@@ -659,7 +665,7 @@ export function App() {
     portfolio.close();
     setAnchor((current) => (view === "month" ? addMonths(current, direction) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
   };
-  onShortcut.current = open || importReview ? null : (s) => {
+  onShortcut.current = open || importReview || sharing ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
     else if (s === "today") goToday();
     else stepBy(s === "previous" ? -1 : 1);
@@ -1092,7 +1098,7 @@ export function App() {
     const left = review.read.skipped.length + review.plan.same + review.plan.changed.length;
     setInfo(`Imported ${eventsSaid(done)}${review.private ? " as Only me events" : ""}.${left > 0 ? ` ${left} in the file ${left === 1 ? "was" : "were"} left out.` : ""}`);
   };
-  const hasMore = offered.length > 0 || portfolio.applies || canExport || importTo !== null;
+  const hasMore = offered.length > 0 || portfolio.applies || canExport || importTo !== null || labs.shareFree;
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -1128,6 +1134,8 @@ export function App() {
 
   // Both rooms have been read, so a day without events is one (Labs: an open time is never offered or said before that).
   const eventsRead = rs.status !== "loading" && (privateRoom === null || ps.status !== "loading");
+  const onlyMeRead: OnlyMeRead = scope.kind === "personal" ? "none" : privateRoom ? (ps.status === "loading" ? "opening" : "counted")
+    : privateRecovery && privateRecovery !== "loading" ? "missing" : "opening";
   // "How full each day is" (Labs, dayLoad.ts), whatever the search shows. The line of Hold focus time already speaks of the open
   // time of the week, so with both on there is still one line.
   const holdShown = labs.holdFocus && planWhere !== null && eventsRead;
@@ -1200,6 +1208,10 @@ export function App() {
             {(offered.length > 0 || portfolio.applies) && <MenuSep />}
             {canExport && <MenuItem icon="download" onClick={() => moreRow(exportEvents)}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => filePicker.current?.click())}>Import a calendar file</MenuItem>}
+          </>}
+          {labs.shareFree && <>
+            {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
+            <MenuItem icon="copy" onClick={() => moreRow(() => setSharing(true))}>Copy my free times</MenuItem>
           </>}
         </Popover>
       )}
@@ -1371,6 +1383,10 @@ export function App() {
       )}
 
       {clockDialog}
+      {sharing && labs.shareFree && (
+        <ShareFreeDialog stored={stored} me={me} ready={rs.status !== "loading"} onlyMe={onlyMeRead} offline={rs.status === "offline"}
+          now={now} hour12={hour12} otherZone={otherZone?.zone} onClose={() => setSharing(false)} />
+      )}
       {importReview && (
         <ImportDialog fileName={importReview.fileName} read={importReview.read} plan={importReview.plan} onlyMe={importReview.private}
           onImport={() => runImport(importReview)} onClose={() => setImportReview(null)} />

@@ -448,3 +448,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- end a little early (Labs: labsEndEarly), under the form's times */
 .event-form .early-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); margin: calc(-1 * var(--sp-15)) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+
+/* ---------------------------------------------------------------- share when you are free (Labs: labsShareFree), a panel from More */
+.share-free { display: flex; flex-direction: column; gap: var(--sp-2); }
+.share-free .share-choose { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-bottom: var(--sp-1); }
+.share-free h3.lbl { margin: 0; }
+/* The list scrolls in itself, so the text it makes stays in sight below it. */
+.share-free .share-times { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 28vh; margin: 0; padding: var(--sp-05) var(--sp-1); overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.share-free .share-time { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); font-variant-numeric: tabular-nums; }
+.share-free .share-long { color: var(--muted); }
+.share-free .share-text { display: block; width: 100%; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; resize: none; }
+.share-free .share-by { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.share-said { color: var(--muted); font-size: var(--fs-sm); }
