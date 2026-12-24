@@ -11,7 +11,7 @@ import { useAction, useLoad, useWatch } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { ErrorState } from "../common/ui";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
-import { agoText, nextText, offNote, pauseBanner, resultText, rowButtons, sortRows, STATE_LABEL, stateKind, summaryLine, usageText } from "./runningModel";
+import { agoText, offNote, pauseBanner, pillText, resultText, rowButtons, rowNext, sortRows, stateKind, summaryLine, usageText } from "./runningModel";
 
 export function Running(props: { toast: PageProps["toast"] }) {
   const load = useLoad(() => api.running(), []);
@@ -44,10 +44,17 @@ export function Running(props: { toast: PageProps["toast"] }) {
     void load.reload();
   };
 
+  const resumeAll = async () => {
+    const ok = await act.run(async () => { await api.backgroundResume(); return true; });
+    if (ok) props.toast("Background work is on again.");
+    void load.reload();
+  };
+
   return (
     <>
       <SectionHead title="Background tasks" sub="Services and tasks that run in the background, and what they use." />
-      {banner && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-paused" }}>{banner}</Banner>}
+      {banner && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-paused" }}
+        action={<Button size="sm" disabled={act.busy} onClick={() => void resumeAll()}>Resume now</Button>}>{banner}</Banner>}
       {list && !list.policy.allowThirdParty && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-blocked" }}>Your organization does not allow services from outside Mini.</Banner>}
       {/* With nothing in the list, the empty note below says so; the line above the table would only say it twice. */}
       <SettingGroup id="running-list" title="Services and tasks" sub={list?.items.length ? summaryLine(list) : undefined}>
@@ -77,19 +84,22 @@ function Row(props: { r: RunningRow; now: number; paused: boolean; busy: boolean
           <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b>
           <span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{r.publisher}{r.firstParty ? "" : " (not from Mini)"}</span>
         </div>
-        <Pill kind={stateKind(r.state)}>{r.state === "paused" || r.state === "error" ? r.stateText : STATE_LABEL[r.state]}</Pill>
+        <Pill kind={stateKind(r.state)}>{pillText(r)}</Pill>
         {buttons.map((b) => <Button key={b.id} size="sm" kind={b.id === "enable" ? "primary" : undefined} disabled={props.busy} onClick={() => props.onPress(b.id)}>{b.label}</Button>)}
       </div>
       {note && <div class="muted" style={{ fontSize: textPx(12.5) }}>{note}</div>}
       {r.state === "paused" && r.pausedDetail && <div style={{ fontSize: textPx(12.5) }}>{r.pausedDetail} Press Resume to let it try again.</div>}
       <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "var(--sp-1) var(--sp-35)", margin: 0, fontSize: textPx(12.5) }}>
         <dt class="muted">Last run</dt><dd data-testid="last-run" style={{ margin: 0 }}>{agoText(r.lastAt, now)}{r.lastAt ? `, ${resultText(r)}` : ""}</dd>
-        <dt class="muted">Next run</dt><dd data-testid="next-run" style={{ margin: 0 }}>{r.state === "enabled" || r.state === "running" ? nextText(r.nextAt, now) : "Not scheduled"}</dd>
+        <dt class="muted">Next run</dt><dd data-testid="next-run" style={{ margin: 0 }}>{rowNext(r, props.paused, now)}</dd>
         <dt class="muted">Runs when</dt>
         <dd style={{ margin: 0 }}>{r.triggers.map((t) => t.describe).join(" · ")}</dd>
-        <dt class="muted">Last run used</dt><dd style={{ margin: 0 }}>{u.last}</dd>
-        <dt class="muted">Limits</dt><dd class="muted" style={{ margin: 0 }}>{u.limits}</dd>
       </dl>
+      <details class="muted" style={{ fontSize: textPx(12.5) }}>
+        <summary>What it uses</summary>
+        <div>Last run: {u.last}.</div>
+        <div>{u.limits}</div>
+      </details>
       {r.usage.throttled && r.state !== "paused" && <div style={{ fontSize: textPx(12.5) }}>Slowed down: the last run {r.usage.overrunReason}.</div>}
     </div>
   );
