@@ -237,7 +237,9 @@ export function Grid(props: GridProps) {
   const measure = useCallback(() => {
     const el = root.current;
     if (!el) return;
-    const next = { w: el.clientWidth, h: el.clientHeight, row: Math.round(probe.current?.offsetHeight || 28), left: el.scrollLeft }, was = box.current;
+    // Never more than the window can show: before the styles are there, or in a parent with no height of its own, the box is as
+    // tall as everything in it, and a million rows would be drawn at once.
+    const next = { w: Math.min(el.clientWidth, window.innerWidth || 4_000), h: Math.min(el.clientHeight, window.innerHeight || 2_000), row: Math.round(probe.current?.offsetHeight || 28), left: el.scrollLeft }, was = box.current;
     if (next.w === was.w && next.h === was.h && next.row === was.row) return;
     box.current = next;
     // The reader opened under the table, or the pane got smaller: the cell the person is on stays in sight.

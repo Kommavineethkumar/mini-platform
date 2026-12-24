@@ -45,6 +45,13 @@ it("draws only the cells in sight of a very large table, and says how large it i
   expect(root.querySelector('[data-v="150000"]')?.getAttribute("aria-rowindex")).toBe("150002");
 });
 
+it("still draws only a screenful when nothing holds its height, as before its styles have come", () => {
+  size.h = 28 * 200_000; size.w = 24_000;
+  show({ sheet: huge(200_000, 200) });
+  expect(root.querySelectorAll(".tb-row").length).toBeLessThan(80);
+  expect(root.querySelectorAll(".tb-cell").length).toBeLessThan(2_000);
+});
+
 it("keeps the first column in sight when a wide enough pane scrolls sideways, and not in a narrow one", () => {
   show({ sheet: huge(50, 60) });
   grid().scrollLeft = 2_000;
