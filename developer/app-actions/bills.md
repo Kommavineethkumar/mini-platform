@@ -31,6 +31,7 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [Take back the last change to a bill](#take-back-the-last-change-to-a-bill) | Puts a bill back as it was before its last change, or brings back one that was deleted. | Changes |
 | [Change the currency](#change-the-currency) | Changes the currency all amounts are in. | Changes |
 | [Put a payment into Spending](#put-a-payment-into-spending) | Writes payments of a bill that are paid into the Spending app, each once, or takes them out again. | Changes |
+| [Turn the morning reminder for bills on or off](#turn-the-morning-reminder-for-bills-on-or-off) | Turns Bills' own morning reminder on or off, and sets its time. | Changes |
 | [Import a list of bills](#import-a-list-of-bills) | Adds the bills of a CSV file that Bills made, or of any list with a name and an amount, and a day and how often when it has them. | Changes |
 | [Take back an import](#take-back-an-import) | Removes the bills one import added. | Changes |
 
@@ -1358,6 +1359,34 @@ const out = await ctx.invoke("bills.spending.set.v1", {});
 | `dates` | list of strings |  |
 | `message` | string |  |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
+
+## Turn the morning reminder for bills on or off
+
+`bills.reminder.set.v1`
+
+Turns Bills' own morning reminder on or off, and sets its time. It says how many bills are to pay and when a free trial or a last day to cancel is near. Use this when the person asks to be told about their bills each morning. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("bills.reminder.set.v1", { on: true });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` (needed) | boolean | true turns the reminder on, false turns it off. |
+| `time` | string | When it comes, on a 24-hour clock, like 09:00. Leave it out to keep the time as it is. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
+| `time` | string | The time it is set to, like 09:00, also while it is off. |
+| `message` | string |  |
+| `undo` | object or null | How to take this change back: one of Bills' own actions and its input, with what it does. Null when it was so already. |
 
 ## Import a list of bills
 
