@@ -11,7 +11,7 @@ import { copilotView, type CopilotView } from "./copilot";
 import { dragLabel, readDropped, type Dropped } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { isSecretPrompt } from "./history";
-import { shortcutFor, type Shortcut } from "./keys";
+import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
 import { LineTracker } from "./linetrack";
 import { needsPasteConfirm, sanitizePaste } from "./paste";
 import { attachRenderer, probeGl, type GlProbe, type RendererDeps, type RendererHandle, type RendererKind } from "./renderer";
@@ -358,6 +358,8 @@ export class LiveSession {
     this.term.unicode.activeVersion = "11";
     this.term.loadAddon(new WebLinksAddon((e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); }));
     this.term.open(this.el);
+    // Tab goes to the shell, so the way out is said where a screen reader reads the terminal's own field.
+    this.term.textarea?.setAttribute("aria-description", `Tab goes to the shell. ${shortcutLabel("leave", o.os)} leaves the terminal.`);
     this.copilotUi = new CopilotOverlay(this.el);
     this.askPill = new AskPill(this.el, () => o.hooks.onAskAgent());
     this.shellIntegration();
