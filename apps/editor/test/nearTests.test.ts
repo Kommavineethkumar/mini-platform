@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { codeNamed, testsNamed } from "../src/neartests/byName";
 import { changedTests, countLine, withoutLine } from "../src/neartests/changedTests";
+import { runsOf } from "../src/neartests/near";
 import { codeOf, testsOf } from "../src/neartests/find";
 import { acrossOwn, codeFor, namesAt, testFor } from "../src/neartests/land";
 import { makeProject, MAX_READ } from "../src/neartests/uses";
@@ -114,10 +115,11 @@ describe("the tests for what changed", () => {
   it("two projects in one folder: each its own runner, from its own folder", async () => {
     const two: Files = {
       "web/package.json": '{"devDependencies":{"vitest":"3"}}', "web/pnpm-lock.yaml": "", "web/src/a.ts": "", "web/src/a.test.ts": 'import { it } from "vitest";\nit("a", () => {});', "web/src/b.ts": "", "web/src/b.test.ts": 'import { it } from "vitest";\nit("b", () => {});',
-      "api/pyproject.toml": "[tool.pytest.ini_options]\n", "api/shop/tax.py": "", "api/tests/test_tax.py": "def test_tax():\n    pass\n",
+      "web/src/c.ts": "", "api/pyproject.toml": "[tool.pytest.ini_options]\n", "api/shop/tax.py": "", "api/tests/test_tax.py": "def test_tax():\n    pass\n",
     };
-    const c = await changedTests(changed("web/src/a.ts", "web/src/b.ts", "api/shop/tax.py"), project(two), io(two));
+    const c = await changedTests(changed("web/src/a.ts", "web/src/b.ts", "web/src/c.ts", "api/shop/tax.py"), project(two), io(two));
     expect(c.sets.map((s) => [s.folder, s.command])).toEqual([["web", "pnpm exec vitest run src/a.test.ts src/b.test.ts"], ["api", expect.stringMatching(/python3? -m pytest tests\/test_tax\.py$/)]]);
+    expect(runsOf(c).map((r) => [r.folder, r.count, r.does])).toEqual([["web", "2 test files for 3 changed files", "No test found for c.ts."], ["api", "1 test file for 1 changed file", undefined]]);
   });
   it("Go by folder, Rust by crate, jest by path", async () => {
     const GO = "package cart\n\nfunc TestA(t *testing.T) {\n}\n";
@@ -157,7 +159,7 @@ describe("asking for tests", () => {
     const files: Files = { "web/package.json": '{"scripts":{"test":"node --test"}}', "web/src/cart.js": "", "web/test/cart.test.js": `${NODE}test("a", () => {});`, "web/src/tax.js": "export const tax = 2;\n" };
     const a = await writeAsk(["web/src/tax.js"], project(files), io(files));
     expect(a?.intent).toBe("ask.agent");
-    expect(a?.data.prompt).toContain("Write tests for `web/src/tax.js`. Put them in `web/test/tax.test.js`, the way `web/test/cart.test.js` is kept. They run with `node --test test/tax.test.js` in `web`.");
+    expect(a?.data.prompt).toContain("Write tests for `web/src/tax.js`. Put them in `web/test/tax.test.js`, written like `web/test/cart.test.js`. They run with `node --test test/tax.test.js` in `web`.");
     expect(a?.data.attachments).toEqual([{ kind: "file", title: "web/src/tax.js", text: "```js\nexport const tax = 2;\n```" }]);
   });
   it("says when the place is only the usual one, and when the runner is not known", async () => {

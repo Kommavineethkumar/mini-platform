@@ -48,7 +48,7 @@ export function nearness(code: string, test: string): number {
 }
 
 const best = (found: readonly { path: string; near: number }[], least: number): string[] => {
-  const top = Math.max(0, ...found.map((f) => f.near)), from = top >= least ? least : top;
+  const top = Math.max(0, ...found.map((f) => f.near)), from = Math.min(top, least);
   return top ? found.filter((f) => f.near >= from).sort((a, b) => b.near - a.near || a.path.length - b.path.length || (a.path < b.path ? -1 : 1)).map((f) => f.path) : [];
 };
 

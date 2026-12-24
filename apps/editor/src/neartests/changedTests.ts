@@ -88,7 +88,8 @@ export function together(wholes: readonly Whole[], quote?: Quote): { command: st
 
 const count = (n: number, one: string, many: string): string => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 /** "3 test files for 5 changed files"; "2 changed test files" when nothing else was changed. */
-export function countLine(c: Pick<ChangedTests, "code" | "tests">, tests = c.tests.length): string {
+export function countLine(c: Pick<ChangedTests, "code" | "tests">): string {
+  const tests = c.tests.length;
   return c.code.length ? `${count(tests, "test file", "test files")} for ${count(c.code.length, "changed file", "changed files")}` : count(tests, "changed test file", "changed test files");
 }
 /** "No test found for tax.ts and money.ts." Three by name, the rest counted. Empty when all have one. */

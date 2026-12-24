@@ -80,7 +80,8 @@ export function RunPicker({ run, desk, held, onLibrary, changed = async () => []
                 {r.folder && <span class="w">{r.folder}</span>}
                 {r.count && <span class="w">{r.count}</span>}
                 {(again || (first && !run.at)) && <span class="w last">{first && !run.at ? "At the cursor" : "Last run"}</span>}
-                <span class="c">{r.command}{r.does && r.does !== r.command && <span class="does">{r.does}</span>}</span>
+                <span class="c">{r.command}{r.does && r.does !== r.command && !r.count && <span class="does">{r.does}</span>}</span>
+                {r.count && r.does && <span class="w note">{r.does}</span>}
               </div>
             );
           })}

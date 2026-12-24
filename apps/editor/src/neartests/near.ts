@@ -100,13 +100,16 @@ export function makeNear(host: NearHost) {
 }
 export type Near = ReturnType<typeof makeNear>;
 
-/** The rows for the Run… list: one for each project. */
+/** The rows for the Run… list: one for each project, each with the changed files of its own folder. */
 export function runsOf(c: ChangedTests): Runnable[] {
-  return c.sets.map((s) => ({ name: CHANGED_RUN, command: s.command, folder: s.folder, kind: "test", count: setLine(c, s), ...(c.without.length || c.unsure.length ? { does: [withoutLine(c), unsureLine(c)].filter(Boolean).join(" ") } : {}) }));
-}
-/** What one command runs, in words. With several projects each says its own part. */
-export function setLine(c: ChangedTests, s: ChangedTests["sets"][number]): string {
-  const line = c.sets.length > 1 ? (s.tests.length === 1 ? "1 test file" : `${s.tests.length.toLocaleString("en-US")} test files`) : countLine(c, s.tests.length);
-  return s.every ? `${line}, run with all the others` : line;
+  const under = (folder: string, path: string) => !folder || path.startsWith(`${folder}/`);
+  /** The project a changed file is of: the deepest one around it, the first of those that run in one folder. */
+  const home = (path: string) => c.sets.filter((s) => under(s.folder, path)).sort((a, b) => b.folder.length - a.folder.length)[0] ?? c.sets[0];
+  return c.sets.map((s, n) => {
+    const mine = (path: string) => c.sets.length === 1 || home(path) === s, without = withoutLine({ ...c, without: c.without.filter(mine) }), does = [without, n ? "" : unsureLine(c)].filter(Boolean).join(" ");
+    const code = c.code.filter((p) => c.sets.length === 1 || home(p)?.folder === s.folder), changed = code.length || c.sets.length === 1;
+    const line = changed ? countLine({ code, tests: s.tests }) : s.tests.length === 1 ? "1 test file" : `${s.tests.length.toLocaleString("en-US")} test files`;
+    return { name: CHANGED_RUN, command: s.command, folder: s.folder, kind: "test", count: s.every ? `${line}, run with all the others` : line, ...(does ? { does } : {}) };
+  });
 }
 export const unsureLine = (c: Pick<ChangedTests, "unsure">): string => (c.unsure.length ? `Mini can't tell how ${c.unsure.length === 1 ? basename(c.unsure[0] ?? "") : `${c.unsure.length.toLocaleString("en-US")} more test files`} ${c.unsure.length === 1 ? "is" : "are"} run.` : "");

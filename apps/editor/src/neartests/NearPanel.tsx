@@ -45,7 +45,6 @@ export function NearPanel({ near }: { near: NearTests }) {
     <div ref={root} class="qo near-pick" role="dialog" aria-label={title} onKeyDown={key}>
       {some ? <>
         <div class="qo-in"><h2>{title}</h2></div>
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the list takes the keys for its rows */}
         <div ref={list} class="qo-list" role="listbox" tabIndex={0} aria-label={title} aria-activedescendant={`${id}-${i}`}>
           {rows.map((r, n) => (
             <div key={r.path} id={`${id}-${n}`} class="res" role="option" aria-selected={n === i} title={r.path} onMouseMove={() => setI(n)} onClick={() => pick(n)}>
