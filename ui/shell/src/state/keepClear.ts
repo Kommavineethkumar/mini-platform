@@ -39,13 +39,20 @@ export function keepClearShown(item: string): void { if (held.has(item)) keepCle
 /** The frames on screen that keep something clear (to follow their size). */
 export const keepClearFrames = (): HTMLElement[] => [...held.values()].filter((h) => h.shown()).map((h) => h.frame);
 
-/** Every box to keep clear now, in the shell's viewport. */
-export function keepClearBoxes(): ClearRect[] {
-  return [...held.values()].flatMap((h) => {
-    const box = h.shown() ? h.box() : null;
-    return box ? placeAppRects(h.rects.map((r) => ({ ...r, r: 0 })), box) : [];
-  });
-}
+/** A box this much of a view, each way, is the view itself: a slide show, not a message box. */
+const WHOLE = 0.98;
+const placed = (h: Held): { boxes: ClearRect[]; whole: boolean } => {
+  const box = h.shown() ? h.box() : null;
+  if (!box) return { boxes: [], whole: false };
+  const boxes = placeAppRects(h.rects.map((r) => ({ ...r, r: 0 })), box);
+  return { boxes, whole: boxes.some((b) => b.w >= box.width * WHOLE && b.h >= box.height * WHOLE) };
+};
+
+/** Every box to keep clear now, in the shell's viewport. A view that asks for all of itself has no corner to leave to a notice: it is not here. */
+export const keepClearBoxes = (): ClearRect[] => [...held.values()].map(placed).flatMap((p) => (p.whole ? [] : p.boxes));
+
+/** A view on screen asks to be left clear whole (a slide show): what the person keeps on screen goes away meanwhile (state/keptWidgets.ts). */
+export const keepClearWhole = (): boolean => [...held.values()].some((h) => placed(h).whole);
 
 /** The space between a toast and what it stays clear of. */
 export const CLEAR_GAP = 8;

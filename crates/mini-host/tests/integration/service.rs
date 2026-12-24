@@ -835,3 +835,84 @@ http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_foreve
     }
     panic!("the app's data is still there");
 }
+
+/// An app's own server gets a share of the computer: too much memory or too many programs end it, with the reason in what the app
+/// is told, and data at its limit can be read and deleted but not added to.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_apps_own_server_keeps_to_its_share_of_the_computer() {
+    const APP: &str = "dev.test.greedy";
+    // The path says what to take: /memory, /programs, /disk, or nothing.
+    const SERVER: &str = r#"
+import http.server, os, subprocess, sys
+kept = []
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/memory": kept.append(bytearray(os.urandom(1 << 20)) * 90); kept.append(subprocess.Popen([sys.executable, "-c", "import os,time;b=bytearray(os.urandom(1<<20))*90;time.sleep(60)"]))
+        if self.path == "/programs": kept.extend(subprocess.Popen(["sleep", "60"]) for _ in range(12))
+        self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"ok")
+    def do_POST(self):
+        with open("big", "wb") as f: f.write(b"x" * (5 << 20))
+        self.do_GET()
+    def do_DELETE(self):
+        os.remove("big"); self.do_GET()
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+"#;
+    let t = start().await;
+    t.host.set_service_room(mini_host::service::Room { memory: 150 << 20, disk: 4 << 20, programs: 8, look: Duration::from_millis(200) });
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": APP, "name": "Greedy", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
+        "entry": {"ui": "ui/index.html"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+        "capabilities": [{"id": "host.service", "commands": ["python3"], "confined": true, "reason": "Run its server"}]
+    });
+    let out = t.dir.join("greedy.minipkg");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&out).unwrap());
+    for (p, c) in [("manifest.json", manifest.to_string()), ("ui/index.html", "<!doctype html>".into()), ("icon.svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".into()), ("server/app.py", SERVER.to_string())] {
+        zip.start_file(p, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(c.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+    let r = t.post("/api/v1/apps/install", &t.shell, json!({ "source": { "kind": "file", "path": out }, "scope": { "kind": "user" } })).await;
+    let r = t.post("/api/v1/apps/install/confirm", &t.shell, json!({ "reviewId": r.body["review"]["id"], "grants": ["host.service"] })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let tok = t.app_token(APP).await;
+    let up = async || {
+        let r = t.svc(&tok, "start", json!({ "id": "s", "command": "python3", "args": ["${appDir}/server/app.py", "${port}"] })).await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        format!("{}{}", t.host.url(), r.body["service"]["proxy"].as_str().unwrap())
+    };
+    let state = async || t.svc(&tok, "status", json!({ "id": "s" })).await.body["service"].clone();
+
+    for (take, why) in [("memory", "150 MB of memory"), ("programs", "8 programs")] {
+        let url = up().await;
+        assert_eq!(call("GET", format!("{url}/look"), Some(tok.clone()), None).await.status, 200);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(state().await["running"], true, "a modest one is left alone");
+        let _ = call("GET", format!("{url}/{take}"), Some(tok.clone()), None).await;
+        let mut now = Value::Null;
+        for _ in 0..100 {
+            now = state().await;
+            if now["running"] == false {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(now["exit"]["over"].as_str().is_some_and(|w| w.contains(why)), "{take}: {now}");
+        assert!(now["logTail"].as_str().unwrap().contains("Mini stopped this server"), "{now}");
+    }
+
+    // 4 MB is the limit of each file too, so the write stops there.
+    let url = up().await;
+    let _ = call("POST", format!("{url}/disk"), Some(tok.clone()), None).await;
+    let mut last = 0;
+    for _ in 0..100 {
+        last = call("POST", format!("{url}/disk"), Some(tok.clone()), None).await.status;
+        if last == 409 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(last, 409, "a full one takes nothing more");
+    assert_eq!(call("GET", format!("{url}/look"), Some(tok.clone()), None).await.status, 200, "but it can be read");
+    assert_eq!(call("DELETE", format!("{url}/big"), Some(tok.clone()), None).await.status, 200, "and cleared");
+}
