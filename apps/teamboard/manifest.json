@@ -900,6 +900,10 @@
           "mine": {
             "type": "boolean",
             "description": "Only open tasks assigned to you"
+          },
+          "filter": {
+            "type": "string",
+            "description": "What was chosen in the screen's filter: all, or column: and a column's id"
           }
         }
       },
@@ -994,7 +998,8 @@
               }
             ]
           }
-        ]
+        ],
+        "fallback": true
       }
     ]
   },
