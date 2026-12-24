@@ -150,7 +150,7 @@ describe("before it renews", () => {
     team.put("me", "s:1", hosting); team.put("me", "s:2", mail); team.put("u1", "s:3", { ...hosting, name: "Fonts", amount: 1200, currency: "USD", unit: "month", owner: asha });
     await mount();
     await press("Studio");
-    expect(text()).toContain("The next 12 months" + "January 2027 costs the most, ₹18,499, because of Hosting, in Indian rupee");
+    expect(text()).toContain("The next 12 monthsIn Indian rupees, January 2027 costs the most, ₹18,499, because of Hosting");
     await press("The next 12 months");
     expect(text()).toContain("December still to come");
     await press("January 2027");
