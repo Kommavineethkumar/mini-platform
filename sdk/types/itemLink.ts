@@ -97,9 +97,18 @@ export function itemLinkParts(text: string): ItemLinkPart[] {
   return out;
 }
 
-/** What a link is called: the item's name and its app, or only the app where nobody here knows the name. `label` is for a button. */
-export function itemLinkWords(title: string | null | undefined, app: string): { words: string; label: string } {
-  return title ? { words: `${title} · ${app}`, label: `Open ${title} in ${app}` } : { words: `An item in ${app}`, label: `Open an item in ${app}` };
+/** What an item is where its app puts that at the front of the key (`task:`, `project:`, `message:`): the same word for everyone, whoever may open it. */
+const KIND: Readonly<Record<string, string>> = { task: "task", project: "project", message: "message" };
+const kindOf = (key: string | undefined): string => { const k = key?.slice(0, key.indexOf(":")) ?? ""; return (Object.hasOwn(KIND, k) && KIND[k]) || "item"; };
+
+/**
+ * What a link is called: the item's name and its app, or only what it is and the app where nobody here knows the name. `label` is for
+ * a button. `key` is the link's own, for "A task in Board" in place of "An item in Board".
+ */
+export function itemLinkWords(title: string | null | undefined, app: string, key?: string): { words: string; label: string } {
+  if (title) return { words: `${title} · ${app}`, label: `Open ${title} in ${app}` };
+  const kind = kindOf(key), a = kind === "item" ? "an" : "a";
+  return { words: `${a === "an" ? "An" : "A"} ${kind} in ${app}`, label: `Open ${a} ${kind} in ${app}` };
 }
 
 /** Text with its links to items in words, for one line that cannot be pressed. */

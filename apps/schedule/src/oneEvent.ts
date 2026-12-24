@@ -2,14 +2,14 @@
 // as plain values and as a text to paste. Pure.
 //
 // Privacy as in the list (agentEvents.ts): an event only the person can see is read out to the person, and to anybody else only
-// when they let Chat read those. Otherwise the answer is the same as for an event that is not there.
+// when the setting for it lets them (Chat, or recipes and routines). Otherwise the answer is the same as for an event that is not there.
 import { localStamp, UNTRUSTED_NOTICE } from "./agentEvents";
 import { dayWords } from "./eventsText";
 import { DAY_MINUTES, LIMITS, MINUTE, addDays, dayFromKey, expandEvents, isJoinLink, startOfDay, type Occurrence, type Stored } from "./model";
 import { clean } from "./reminders";
 
 export const BEFORE = { "1 hour": 60, "2 hours": 120, "1 day": DAY_MINUTES, "2 days": 2 * DAY_MINUTES, "1 week": 7 * DAY_MINUTES } as const;
-export interface EventAsk { id: string; before?: keyof typeof BEFORE }
+export interface EventAsk { id: string; before?: keyof typeof BEFORE; /** The Agent says so of a run nobody is in. */ unattended?: boolean }
 
 export interface OneEvent {
   id: string; title: string; day: string; /** "Fri 25 Dec". */ date: string; start: string; end: string; when: string;
@@ -19,7 +19,7 @@ export interface OneEvent {
   text: string; count: number;
 }
 
-export const NO_EVENT = "This event can’t be read here. It may be gone, or only you can see it. To let recipes and Chat read events only you can see, turn on “Let Chat read my Only me events” in Schedule’s settings.";
+export const NO_EVENT = "This event can’t be read here. It may be gone, or only you can see it. To let recipes read events only you can see, turn on “Let recipes and routines read my Only me events” in Schedule’s settings. Chat has a setting of its own there.";
 const LOOK = 366; // days either way for a repeating event's next or last time
 const ID = /^(me:)?([^@\s]{1,120})(?:@(\d{4}-\d{2}-\d{2}))?$/;
 
