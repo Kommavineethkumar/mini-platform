@@ -4,7 +4,7 @@
 // shows how the first lines would read; Enter does it to the document as one Undo step. Escape changes nothing.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { EditorView } from "@codemirror/view";
-import { EmptyPanel, Icon, Kbd } from "@mini/kit";
+import { EmptyPanel, Icon, Kbd, useExit } from "@mini/kit";
 import { applyLines, linesAt, wordsFor } from "./apply";
 import { doLines, LINE_JOBS, type LineJob } from "./model";
 
@@ -17,6 +17,8 @@ export function LinesPanel({ view, onDone, onClose }: { view: EditorView; onDone
   const [run, setRun] = useState(() => linesAt(view));
   const [i, setI] = useState(() => Math.max(0, LINE_JOBS.findIndex((j) => j.id === last)));
   const list = useRef<HTMLDivElement>(null), done = useRef(false), id = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  useExit(panel);
   const [home] = useState(() => document.activeElement as HTMLElement | null);
   const job = LINE_JOBS[i] ?? LINE_JOBS[0], result = useMemo(() => (job ? doLines(job.id, run.lines, run.whole) : null), [job, run]);
 
@@ -57,7 +59,7 @@ export function LinesPanel({ view, onDone, onClose }: { view: EditorView; onDone
   return (
     <>
       <div class="qo-scrim" aria-hidden="true" onClick={close} />
-      <div class="qo lines" role="dialog" aria-label="Sort and tidy lines" onKeyDown={key}>
+      <div ref={panel} class="qo lines" role="dialog" aria-label="Sort and tidy lines" onKeyDown={key}>
         <div class="qo-in"><Icon name="list" size={14} /><span class="lines-t">Sort and tidy</span><span class="lines-of">{run.whole ? `The whole file, ${run.lines.length.toLocaleString("en-US")} lines` : run.first === run.last ? `Line ${run.first.toLocaleString("en-US")}` : `Lines ${run.first.toLocaleString("en-US")} to ${run.last.toLocaleString("en-US")}`}</span></div>
         <div class="lines-in">
           <div ref={list} class="qo-list" id={id} role="listbox" aria-label="What to do with the lines" tabIndex={0} aria-activedescendant={`${id}-${i}`} aria-describedby={`${id}-says`}>

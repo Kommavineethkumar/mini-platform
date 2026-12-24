@@ -1,4 +1,4 @@
-import { Button, Icon, Sheet } from "@mini/kit";
+import { BusyButton, Button, Icon, Sheet } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SmokeResult } from "../core/app/smoke";
@@ -7,6 +7,7 @@ import { inMini, keptThings, reachOf, screensOf, whatItDoes } from "../core/appD
 import type { AppDraft } from "../core/types";
 import { FaceTile } from "./AppFace";
 import { useFolds } from "./motion";
+import type { DownloadSaid } from "./useDownload";
 
 // More › About this app (docs/design/builder-no-code.md, part 2): one sheet that answers what the app does, what it keeps, what
 // it does in Mini and what it can use, with the few things a person may want to do about it. It takes the place of four studio
@@ -29,8 +30,11 @@ export interface AppDetailsProps {
   check: (html: string, signal: AbortSignal) => Promise<SmokeResult>;
   /** Write this in the chat box. Nothing is sent. */
   onAsk: (ask: string) => void;
-  /** Save the app as a file. Rejects with a sentence for the person when it cannot. */
-  onDownload: () => Promise<void>;
+  /** Save the app as a file. */
+  onDownload: () => void;
+  /** The file is being made, or how that went. The message itself shows over the working screen (ui/useDownload.tsx). */
+  downloading?: boolean;
+  downloaded?: DownloadSaid | null;
   /** Opens Name and icon. */
   onName?: () => void;
   onClose: () => void;
@@ -54,11 +58,10 @@ function Part({ name, about, act, title, onPress }: { name: string; about: strin
 }
 
 /** What the app is, what it keeps, what it does in Mini, what it can use, a check and a copy to keep. */
-export function AppDetails({ name, face, version, description, app, check, onAsk, onDownload, onName, onClose }: AppDetailsProps) {
+export function AppDetails({ name, face, version, description, app, check, onAsk, onDownload, downloading = false, downloaded, onName, onClose }: AppDetailsProps) {
   const [state, setState] = useState<Check>({ kind: "idle" });
   const [all, setAll] = useState(false);
   const fold = useFolds();
-  const [saveNote, setSaveNote] = useState<string | null>(null);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
 
@@ -152,9 +155,11 @@ export function AppDetails({ name, face, version, description, app, check, onAsk
           <div class="bd-about-act">
             <div>
               <b>Download a copy</b>
-              <span class="muted" role={saveNote ? "alert" : undefined}>{saveNote ?? "A file you can keep, or add to another Mini."}</span>
+              <span class="muted">A file you can keep, or add to another Mini.</span>
+              {/* The sheet is modal, so a screen reader hears how it went from here and not from the message beside the sheet. */}
+              <span class="sr-only" role="status">{downloaded ? `${downloaded.text}. ${downloaded.sub}` : ""}</span>
             </div>
-            <Button size="sm" onClick={() => { setSaveNote(null); onDownload().catch((e: unknown) => setSaveNote(e instanceof Error ? e.message : String(e))); }}>Download</Button>
+            <BusyButton size="sm" busy={downloading} busyLabel="Making the file…" onClick={onDownload}>Download</BusyButton>
           </div>
         </Section>
       </div>

@@ -5,7 +5,8 @@ import { manifestJson, slugify } from "../core/generate";
 import { toggleSurface } from "../core/edit";
 import { previewTabs } from "../core/preview";
 import { applyFix, validateDraft } from "../core/validate";
-import type { Fix, FileKey, Draft } from "../core/types";
+import type { Fix, FileKey, Draft, SentTo } from "../core/types";
+import { keptAfter, liveLine, liveVersion, markedOut, putBack } from "../core/published";
 import { History, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
@@ -34,8 +35,8 @@ import { aboutScreen, screenLinks, type Views } from "../core/screens";
 import "./AppFirst.css";
 import { ScreenMap, ScreenRail, useScreenPictures } from "./ScreenPictures";
 import { type Direction, anotherDraft, anotherOn, canBranch } from "../core/another";
-import { AnotherDialog } from "./AnotherDialog";
-import { MAX_NOTES, cleanNotes, hasNote, notesLine, notesOn, standingNote } from "../core/appnotes";
+import { AnotherDialog, type TypedAnother } from "./AnotherDialog";
+import { MAX_NOTES, type TypedNotes, cleanNotes, hasNote, notesLine, notesOn, standingNote } from "../core/appnotes";
 import { NotesDialog } from "./NotesDialog";
 import { waysOn } from "../core/ways";
 import { versionsOf, versionsOn } from "../core/versions";
@@ -50,10 +51,14 @@ import type { FsApi, FsState } from "./Ship";
 import { readCatalog, usesSentence } from "../core/app/crossApp";
 import type { HostModel, ModelStatus } from "../core/app/model";
 import { previewAnswerWith } from "../core/app/reach";
+import { StorageNote } from "./StorageNote";
 import { StartScreen, duplicateName, hasRecentWork } from "./StartScreen";
 import { useScreens } from "./motion";
 import { useNaming } from "./useNaming";
 import { type PrefsStore, useStartPrefs } from "./useStartPrefs";
+import { THREAD_WIDTH } from "../core/chatWidth";
+import { type ChatWidthStore, useChatWidth } from "./useChatWidth";
+import { DownloadToast, useDownload } from "./useDownload";
 import { useSideRows, type SideHost } from "./useSideRows";
 import { Thread, type ThreadRun } from "./Thread";
 import { useFeedbackHome, type FeedbackHost } from "./FeedbackHome";
@@ -70,7 +75,7 @@ import { withAnswer } from "../core/app/planread";
 import { BuildStage, EmptyStage, FailedStage, StageBusy, stepOf } from "./BuildProgress";
 import { ChangesSheet, KeysDialog } from "./WorkingSheets";
 import { Header, type MoreTarget } from "./Header";
-import { PublishMenu, type InstalledApp } from "./PublishMenu";
+import { forLocalInstall, PublishMenu, type InstalledApp, randomHex } from "./PublishMenu";
 import { ShareButton, type SharePackage } from "./ShareButton";
 import { useShortcuts } from "./useShortcuts";
 import type { SmokeResult } from "../core/app/smoke";
@@ -79,7 +84,7 @@ import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from 
 import { partsOf } from "../core/app/changes";
 import { askedArrival } from "../core/draftCreate";
 import {
-  APP_NAME, addSeen, handoffId, nameAppParam, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
+  APP_NAME, addSeen, changeAppParam, handoffId, nameAppParam, projectParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, type Back, type PromptArrival,
 } from "../core/handoff";
 import { promptTrail, readBook, trailOn } from "../core/trail";
 import type { SketchRecord } from "../core/arrivedSketch";
@@ -152,8 +157,6 @@ function useLazy<T>(load: () => Promise<T>, active: boolean): T | null {
 
 /** Below this width the working screen is one column: the app on top, the chat under it (plan §2 Working screen). */
 const NARROW_PX = 720;
-/** The chat column's width on the working screen: where it starts, its limits and one arrow-key step. */
-export const THREAD_WIDTH = { start: 360, min: 300, max: 480, step: 20 } as const;
 
 /** What a narrow working screen shows above the box: the app or the chat. */
 type WorkSide = "app" | "chat";
@@ -178,6 +181,11 @@ function useNarrow(): boolean {
     return () => window.removeEventListener("resize", measure);
   }, []);
   return narrow;
+}
+
+/** Keeps what was typed for an app, or lets it go. */
+function keepTyped<T>(all: Map<string, T>, key: string, typed: T | undefined) {
+  if (typed === undefined) all.delete(key); else all.set(key, typed);
 }
 
 /** A part of the studio that is still loading: the kit's spinner and the words, as one polite status line. */
@@ -256,11 +264,13 @@ export interface Host {
   /** Open another view of Builder in Mini, so a build here goes on. Absent outside Mini. */
   another?: (params: Record<string, unknown>) => void;
   /** Send an app package (base64) to Mini's own install review, the shell's, never one Builder draws. Absent outside Mini. */
-  install?: (name: string, base64: string, how?: { naming: true }) => void;
+  install?: (name: string, base64: string, how?: { appId?: string; naming?: true }) => void;
   /** Mini's installed apps (`GET /api/v1/apps`), to see when the person added the app. Absent outside Mini. */
   installed?: () => Promise<InstalledApp[]>;
   /** Hands the app to Mini's Share window, which asks who gets it. Absent outside Mini. */
   share?: (pkg: SharePackage) => void;
+  /** Mini says where a version went once the person pressed there: shared, or saved as a file. Returns a way to stop listening. */
+  onSent?: (f: (appId: string, version: string, to: SentTo) => void) => () => void;
   /** Builder is open in an organisation project, whose apps are reviewed in the Workshop. */
   inProject?: boolean;
   /** The view params Builder is opened with, now and later (`mini.onViewParams`): hand-offs and `{ project }`. Absent outside Mini. */
@@ -269,6 +279,8 @@ export interface Host {
   handoffsSeen?: { get(): Promise<unknown>; set(ids: string[]): Promise<void> };
   /** The order and the pins of Start's "Your apps" (core/startPrefs.ts). Absent outside Mini. */
   startPrefs?: PrefsStore;
+  /** How wide the person made the chat (core/chatWidth.ts). Absent outside Mini, where it lasts as long as Builder is open. */
+  chatWidth?: ChatWidthStore;
   /** Trail (Labs, core/trail.ts): the trails this device keeps of the apps made from a hand-off. Absent outside Mini. */
   trails?: { get(): Promise<unknown>; set(book: TrailEntry[]): Promise<void> };
   /**
@@ -326,7 +338,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [stageData, setStageData] = useState<StageData>("empty");
   const [stageWidth, setStageWidth] = useState<StageWidth>("wide");
   const [sample, setSample] = useState<Record<string, string> | undefined>(undefined);
-  const [threadWidth, setThreadWidth] = useState<number>(THREAD_WIDTH.start);
+  const chatWidth = useChatWidth(host.chatWidth);
   // Start's "Your apps" (null while read), a problem with that list, the turn whose changes are open, and the shortcuts dialog.
   const [apps, setApps] = useState<ProjectInfo[] | null>(null);
   const [appsNotice, setAppsNotice] = useState<string | undefined>(undefined);
@@ -338,6 +350,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [keysOpen, setKeysOpen] = useState(false);
   // More › About this app.
   const [aboutOpen, setAboutOpen] = useState(false);
+  // Its Download a copy: how it went is said over the screen, so it is still said when the sheet is closed meanwhile.
+  const copyFile = useDownload();
   // Everything laid over the working screen is about one app: opening another (a row in the sidebar, Start) closes it.
   useEffect(() => { setAboutOpen(false); setChangesAt(null); setAnotherAt(null); setNotesOpen(false); }, [draft.projectId, atStart]);
   // A prompt another app sent (Make an app from this, core/handoff.ts): it fills Start's box with a note of where it came
@@ -371,6 +385,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [storage, setStorage] = useState(() => ({
     durable: host.store.durable,
     error: host.store.persistenceError,
+    unsaved: host.store.unsaved,
   }));
   const [workshopStore, setWorkshopStore] = useState<WorkshopStore | null>(null);
   const history = useRef(new History(initial));
@@ -602,16 +617,16 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (cameBack(prev, c, FOLDER_CAP)) recheckFolder(false);
     });
     // Allowed again some way that sends no word (the lab off): looked at again only when Builder is shown and it is taken.
-    const offShown = host.onShown?.(() => { seen.current(); if (takenRef.current.includes(FOLDER_CAP)) recheckFolder(true); });
+    const offShown = host.onShown?.(() => { seen.current(); void catchUp.current().then(() => lookForChange.current()); if (takenRef.current.includes(FOLDER_CAP)) recheckFolder(true); });
     return () => { offAccess?.(); offShown?.(); };
   }, [host, takeFolder, recheckFolder]);
   const openLibrary = useMemo(() => (host.openView ? () => host.openView?.(libraryTarget()) : undefined), [host]);
   useEffect(() => {
     const sync = () =>
       setStorage((prev) =>
-        prev.durable === host.store.durable && prev.error === host.store.persistenceError
+        prev.durable === host.store.durable && prev.error === host.store.persistenceError && prev.unsaved === host.store.unsaved
           ? prev
-          : { durable: host.store.durable, error: host.store.persistenceError },
+          : { durable: host.store.durable, error: host.store.persistenceError, unsaved: host.store.unsaved },
       );
     sync();
     return host.store.subscribe(sync);
@@ -827,11 +842,39 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   };
   /** What Publish made of the app: its id, its version and what was sent. Only those are kept, whatever else changed meanwhile. */
   const keepPublished = async (d: Draft) => {
-    const only = (now: Draft): Draft => ({ ...now, id: d.id, version: d.version, ...(d.sent ? { sent: d.sent } : {}) });
+    const only = (now: Draft): Draft => keptAfter(now, d);
     const now = currentDraft.current;
     if (now && now.projectId === d.projectId) { update(only(now)); save(); return; }
     if (!d.projectId) return;
     try { await keepElsewhere(only(await host.store.project(d.projectId))); } catch { /* deleted meanwhile: nothing to keep it with */ }
+  };
+  /** A version is known to have gone out: Mini has it, or the person shared it or saved it as a file. */
+  const keepOut = async (appId: string, version: string, to: SentTo) => {
+    await catchUp.current();
+    const now = currentDraft.current;
+    if (now?.id === appId) {
+      const next = markedOut(now, version, to);
+      if (next !== now) { update(next); save(); }
+      return;
+    }
+    const id = await host.store.projectOf(appId).catch(() => null);
+    const d = id ? await host.store.project(id).catch(() => null) : null;
+    const next = d && markedOut(d, version, to);
+    if (next && next !== d) await keepElsewhere(next).catch(() => {});
+  };
+  const outNow = useRef(keepOut);
+  outNow.current = keepOut;
+  useEffect(() => host.onSent?.((appId, version, to) => { void outNow.current(appId, version, to); }), [host]);
+  /** A published version on screen again (core/published.ts), as a step of its own. Nothing is sent. */
+  const putBackVersion = async (version: string) => {
+    const base = currentDraft.current;
+    if (!base?.app || runCtl.current) return;
+    try {
+      const next = await putBack(base, version);
+      if (next === base || currentDraft.current !== base) return;
+      update(next); save();
+      setProblem(undefined);
+    } catch (e) { setProblem(e instanceof Error ? e.message : String(e)); }
   };
   // One turn of the html app engine (plan §1.12): send → runTurn → the smoke run → commit. Its result is dropped when the turn
   // was stopped or another one started meanwhile.
@@ -1205,7 +1248,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
    * Try another way (Labs): copy the open app from turn `at` into a new project and open it, then send `ask` there when one was
    * given. What was open is saved first and not changed. The copy keeps the turns up to `at`, so its own Undo still works.
    */
-  const makeAnother = async (at: number, ask: string, direction?: Direction) => {
+  /** Answers true once the copy is made and open. */
+  const makeAnother = async (at: number, ask: string, direction?: Direction): Promise<true | undefined> => {
     const from = currentDraft.current;
     setAnotherAt(null);
     setChangesAt(null);
@@ -1225,6 +1269,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setPins([]);
       setSendNote(null);
       if (ask) void runAsk(ask, copy);
+      return true;
     } catch {
       if (switchSeq.current === seq) setSendNote("Builder couldn't make the copy, so nothing changed. Try again in a moment.");
     }
@@ -1262,6 +1307,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     );
   }, [host.store]);
   useEffect(() => { if (atStart) refreshApps(); }, [atStart, refreshApps]);
+  // Storage failed: Start and the working screen say so, since what was made since is only in this window.
+  const storageNote = storage.error !== null
+    ? <StorageNote error={storage.error} unsaved={storage.unsaved} onRetry={async () => { await host.store.retry(); if (atStart) refreshApps(); }} />
+    : null;
   // Each app on Start shows its own icon, and with App pictures (Labs) its first screen, drawn small in a sealed frame.
   // Both come from the kept app, which is read again only when it has changed since (the list's `updatedAt`).
   const [marks, setMarks] = useState<Record<string, AppMark>>({});
@@ -1346,6 +1395,24 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     ...(!atStart && draft.projectId ? { project: draft.projectId } : {}), name: named ? activeTitle : (running?.ask.trim().split("\n")[0] || activeTitle), ...(draft.app ? { mark: markOf(draft) } : {}), building: Boolean(running), asks: Boolean(running?.approval || running?.uses),
     apps, open: (id) => { void openApp(id); }, start: () => { if (host.model) toStart(); },
   });
+  // Another Builder view may have changed this app while this one was out of sight: it goes on from what is kept, not from its old
+  // copy. A view with something not saved yet keeps its own.
+  const catchUp = useRef(async () => {});
+  catchUp.current = async () => {
+    const mine = currentDraft.current;
+    if (!mine?.projectId || runCtl.current || saveTimer.current !== null || stored.current !== mine) return;
+    const seq = switchSeq.current;
+    const kept = await host.store.newerThan(mine).catch(() => null);
+    if (!kept || switchSeq.current !== seq || currentDraft.current !== mine || runCtl.current) return;
+    history.current.reset(kept);
+    stored.current = kept; currentDraft.current = kept; edited.current = false;
+    setDraft(kept);
+  };
+  useEffect(() => {
+    const look = () => { void catchUp.current(); };
+    window.addEventListener("focus", look);
+    return () => window.removeEventListener("focus", look);
+  }, []);
   // Hand-offs (core/handoff.ts). Make an app from this in Canvas or Creative opens Start with its words in the box, focused,
   // and a note of where they came from; nothing is made until the person presses Make it. `{ project }` opens one of the
   // person's apps (the way back from a board or a session it was sent to). A hand-off is offered once: its id is kept.
@@ -1363,6 +1430,18 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       if (await naming.openInstalled(asked)) return;
       if (host.model) { setWorking(false); setAtStart(true); }
       setAppsNotice("That app isn't kept in this Builder, so its name and icon can't be changed here.");
+      return;
+    }
+    // Mini's own menu for an installed app: Change in Builder. It opens where the app is made, on the version last worked on.
+    const change = changeAppParam(params);
+    if (change) {
+      await catchUp.current();
+      if (currentDraft.current?.id === change && currentDraft.current.projectId) { if (atStart) await openApp(currentDraft.current.projectId); else if (!working && currentDraft.current.app) setWorking(true); return; }
+      if (runCtl.current && host.another) { host.another({ changeApp: change }); return; }
+      const id = await host.store.projectOf(change).catch(() => null);
+      if (id) { await openApp(id); return; }
+      if (host.model) { setWorking(false); setAtStart(true); }
+      setAppsNotice("That app isn't among your apps here. It was made in another workspace or on another computer, or it was deleted from Builder.");
       return;
     }
     const project = projectParam(params);
@@ -1543,7 +1622,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const naming = useNaming({
     current: () => currentDraft.current,
     load: (id) => host.store.project(id),
-    projects: () => host.store.projects(),
+    projectOf: (appId) => host.store.projectOf(appId),
     keep: async (d) => {
       if (currentDraft.current && currentDraft.current.projectId === d.projectId) { update(d); save(); setProblem(undefined); }
       else await keepElsewhere(d);
@@ -1632,28 +1711,6 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     smokeRun(appHtml, ctl.signal).then((r) => { if (!ctl.signal.aborted) setSample(r.sample); }, () => { if (!ctl.signal.aborted) setSampleFailed(appHtml); });
     return () => ctl.abort();
   }, [working, stageData, samplePictures, sample, appHtml, smokeRun]);
-  const resizeThread = (to: number) => setThreadWidth(Math.min(THREAD_WIDTH.max, Math.max(THREAD_WIDTH.min, Math.round(to))));
-  const onSplitKey = (e: KeyboardEvent) => {
-    const by = e.key === "ArrowLeft" ? -THREAD_WIDTH.step : e.key === "ArrowRight" ? THREAD_WIDTH.step : 0;
-    if (!by) return;
-    e.preventDefault();
-    resizeThread(threadWidth + by);
-  };
-  const onSplitDown = (e: PointerEvent) => {
-    const handle = e.currentTarget as HTMLElement;
-    const from = e.clientX;
-    const width = threadWidth;
-    handle.setPointerCapture?.(e.pointerId);
-    const move = (m: PointerEvent) => resizeThread(width + m.clientX - from);
-    const up = () => {
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", up);
-      handle.removeEventListener("pointercancel", up);
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", up);
-    handle.addEventListener("pointercancel", up);
-  };
 
   /** Trail (Labs): the chips of a path, each earlier stop opening the work there again by that app's own way back. */
   const trailView = (stops: readonly TrailStop[], here: string, people: readonly (TrailHere | undefined)[] = [], open?: TrailHereOpen) => (
@@ -1684,12 +1741,29 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     feedbackHome.hasBoard);
   const [fillAsk, setFillAsk] = useState<{ ask: string; key: number; project?: string }>();
   const fillBox = (ask: string) => setFillAsk((f) => ({ ask, key: (f?.key ?? 0) + 1, ...(currentDraft.current?.projectId ? { project: currentDraft.current.projectId } : {}) }));
+  // A change an agent wrote for this app (core/appChange.ts) waits in the box for the person to read and send. Looked for when
+  // the app opens and when Builder is shown again; not while a change runs, when the box is for lining up the next one.
+  const [changeNote, setChangeNote] = useState<string | null>(null);
+  useEffect(() => { if (running) setChangeNote(null); }, [running]);
+  const lookForChange = useRef(() => {});
+  lookForChange.current = () => {
+    const id = draft.projectId;
+    if (!id || !working || atStart || !draft.app || running) return;
+    void host.store.takeChange(id).then((text) => {
+      if (!text || currentDraft.current?.projectId !== id) return;
+      setSide("chat"); fillBox(text); setChangeNote(id);
+    });
+  };
+  useEffect(() => { lookForChange.current(); }, [draft.projectId, working, atStart, Boolean(running)]);
   // The last words the box took, so coming back to the chat does not put them in again.
   const filledKey = useRef(0);
   // The chat of an app being started exists a moment before the app does, and stays the same chat once it has one.
   const chatKey = newChat && (!newChat.project || newChat.project === draft.projectId) ? newChat.id : (draft.projectId ?? "");
   // What is typed and not sent yet, by app: it waits in that app's box, never in another's.
   const typed = useRef(new Map<string, string>());
+  // And for the Notes and Try another way dialogs, closed by Escape or a press outside.
+  const notesTyped = useRef(new Map<string, TypedNotes>());
+  const anotherTyped = useRef(new Map<string, TypedAnother>());
   // The same for Start's box: a look at another app does not cost the person their description. Words another app sent (an
   // arrival) have a place of their own, so what was typed before they came is there again once they are used.
   const startTyped = useRef(new Map<string, string>());
@@ -1785,7 +1859,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onOpenPermissions={openLibrary}
           apps={apps} marks={marks} inMini={inMini} {...(host.openView ? { onOpenInMini: (id: string) => { const app = appIds[id]; if (app) host.openView?.({ app, view: "main" }); } } : {})} notice={appsNotice} {...(picturesLab ? { pictures } : {})} {...(waysLab ? { ways: true } : {})} onOpenApp={(id) => { if (runCtl.current && host.another) host.another({ project: id }); else void openApp(id); }}
           onNameApp={(id) => { void naming.open(id); }} onDuplicateApp={(id) => { void duplicateApp(id); }} onDeleteApp={(id) => { void deleteApp(id); }}
-          prefs={startPrefs} onPrefs={changeStartPrefs} onTemplate={openTemplates} />
+          {...(storageNote ? { trouble: storageNote } : {})} prefs={startPrefs} onPrefs={changeStartPrefs} onTemplate={openTemplates} />
         {/* Arrive where you were sent (Labs, Trail; ui/trailArrive.ts): the prompt settles into Start's box, saying where it came from. */}
         <TrailArrive arrival={!arrival || arrival.from === "agent" ? null : promptArrived({ ...arrival, from: arrival.from }, trailLab)} target={promptBox} />
         {naming.view}
@@ -1807,23 +1881,26 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
 
   if (working) {
     const versionNow = (draft.app?.head ?? -1) + 1;
+    const live = liveLine(draft);
+    const askInBox = (ask: string) => { setSide("chat"); fillBox(ask); };
     const versions = draft.app?.turns.length ?? 0;
     const askFor = (words: string) => { fillBox(words); };
     const showScreen = (name: string) => { setMapOn(false); setOpenView((o) => ({ key: (o?.key ?? 0) + 1, name })); };
     const view = host.openView;
     const access = modelStatus?.access;
-    const style = { "--bd-thread-w": `${threadWidth}px` };
+    const style = { "--bd-thread-w": `${chatWidth.width}px` };
     return (
       <div ref={screenRef} class={`bd bd-working${embedded ? " embedded" : ""}${narrow ? " bd-narrow" : ""}`} style={appFirst ? { ...style, "--bd-tint": faceOf(draft).colour } : style}
         {...(narrow ? { "data-side": side } : {})} {...(appFirst ? { "data-room": chatOpen ? "chat" : "app" } : {})}>
-        <Header name={activeTitle} {...(appFirst && draft.app ? { middle: setModeSlot } : {})} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
+        <Header name={activeTitle} {...(appFirst && draft.app ? { middle: setModeSlot } : {})} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(live ? { live } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
           scope={{ visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), app: Boolean(draft.app) && !draft.visual, empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }}
-          {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} /> } : {})}
+          {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} /> } : {})}
           publish={<PublishMenu draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
-            install={host.install} installed={host.installed} onFix={send} onName={() => { void naming.open(); }}
+            install={host.install} installed={host.installed} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}
+            onOut={(version, to) => { void keepOut(draft.id, version, to); }} onName={() => { void naming.open(); }}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Build together (Labs, work.together 1.1): who made this app, when a Creative session finished it here. */}
         {togetherLab && madeBy && madeBy.project === draft.projectId && <MadeTogether names={madeBy.names} />}
@@ -1840,7 +1917,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           questions={askSession.questions} asked={askSession.said} notesFrom={notesFrom?.project === draft.projectId ? notesFrom : null} />}
         {whereIs.sheet}
         {/* One banner at a time. An ask that came to nothing is said in the chat, where its words are. */}
-        {access === "none" ? (
+        {storageNote ? storageNote : access === "none" ? (
           <Banner tone="info" role="status" title="Builder needs a model to write apps."
             action={view && <Button size="sm" onClick={() => view({ app: "core", view: "settings", params: { section: "models" } })}>Choose a model</Button>} />
         ) : access === "denied" ? (
@@ -1851,6 +1928,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         ) : sendNote ? (
           <Banner tone="warn" role="status" title={sendNote}
             action={<Button size="sm" onClick={() => setSendNote(null)}>Dismiss</Button>} />
+        ) : changeNote && changeNote === draft.projectId ? (
+          <Banner tone="info" role="status" title="An agent wrote this change for you. Read it in the box, then send it."
+            action={<Button size="sm" onClick={() => setChangeNote(null)}>Dismiss</Button>} />
         ) : null}
         {narrow && (
           <div class="bd-work-side">
@@ -1869,7 +1949,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             {...(unsent && !running ? { unsent: { ask: unsent.ask, message: unsent.message, ...(draft.app ? { onRetry: () => send(unsent.ask) } : {}) } } : {})}
             onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
-            canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
+            published={liveVersion(draft)?.turn} canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
             onAllow={() => answer.current?.(true)} onNotNow={() => { declined.current = true; answer.current?.(false); }}
             {...(lineLab && (draft.app || running) ? { lineUp: {
               waiting: lined, ...(lineHold ? { hold: lineHold } : {}), lifted,
@@ -1899,8 +1979,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           {!narrow && !(appFirst && !chatOpen) && (
             // biome-ignore lint/a11y/useSemanticElements: a focusable, valued separator is the ARIA window-splitter pattern; <hr> cannot be one
             <div class="bd-work-split" role="separator" aria-orientation="vertical" aria-label="Chat width" tabIndex={0}
-              aria-valuemin={THREAD_WIDTH.min} aria-valuemax={THREAD_WIDTH.max} aria-valuenow={threadWidth}
-              onKeyDown={onSplitKey} onPointerDown={onSplitDown} />
+              aria-valuemin={THREAD_WIDTH.min} aria-valuemax={chatWidth.max} aria-valuenow={chatWidth.width} aria-valuetext={`${chatWidth.width} pixels wide`}
+              title="Drag to change the chat's width. Double-click for the usual width."
+              onKeyDown={chatWidth.onKeyDown} onPointerDown={chatWidth.onPointerDown} onDblClick={chatWidth.reset} />
           )}
           <div class="bd-work-stage">
             {draft.app
@@ -1959,24 +2040,34 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {anotherAt !== null && draft.app?.turns[anotherAt] && (
           <AnotherDialog name={draft.name} busy={Boolean(running)}
             {...(anotherAt !== draft.app.turns.length - 1 ? { from: splitPointed(draft.app.turns[anotherAt].ask).said } : {})}
-            onClose={() => setAnotherAt(null)} onMake={(ask, direction) => { void makeAnother(anotherAt, ask, direction); }} />
+            typed={{ get: () => anotherTyped.current.get(chatKey), set: (t) => keepTyped(anotherTyped.current, chatKey, t) }}
+            onClose={() => setAnotherAt(null)} onMake={(ask, direction) => {
+              // The words are done with once there is a copy; when it could not be made, they are still in the dialog.
+              void makeAnother(anotherAt, ask, direction).then((made) => { if (made) anotherTyped.current.delete(chatKey); });
+            }} />
         )}
         {notesLab && notesOpen && (
-          <NotesDialog name={draft.name} notes={draft.notes ?? []} onClose={() => setNotesOpen(false)}
+          <NotesDialog name={draft.name} notes={draft.notes ?? []} typed={{ get: () => notesTyped.current.get(chatKey), set: (t) => keepTyped(notesTyped.current, chatKey, t) }} onClose={() => setNotesOpen(false)}
             onSave={(notes) => { keepNotes(notes); setNotesOpen(false); }} />
         )}
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
         {aboutOpen && draft.app && (
           <AppDetails name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce}
             onAsk={(ask) => { setSide("chat"); fillBox(ask); }}
-            onDownload={async () => {
+            // A copy to give away is a version like one that is shared: its own number, and kept, so a later one is an update to it.
+            onDownload={() => {
               const d = currentDraft.current;
-              if (!d) return;
-              const [{ download }, { installPackage }] = await Promise.all([loadShip(), import("../core/package")]);
-              download(`${slugify(d.name)}.minipkg`, installPackage(d));
+              if (d) void copyFile.start(`${slugify(d.name)}.minipkg`, async () => {
+                const { sendingOf } = await import("../core/sending");
+                const out = await sendingOf(d, forLocalInstall(d, randomHex()));
+                await keepPublished(markedOut(out.draft, out.draft.version, "file"));
+                return Uint8Array.from(atob(out.base64), (c) => c.charCodeAt(0));
+              });
             }}
+            downloading={copyFile.busy} downloaded={copyFile.said}
             onClose={() => setAboutOpen(false)} />
         )}
+        <DownloadToast said={copyFile.said} quiet={aboutOpen} onGone={copyFile.clear} />
         {naming.view}
         {/* Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back arrives at the app's screen, saying where it came from. */}
         <TrailArrive arrival={trailLab ? backArrival : null} target={workScreen} edge />

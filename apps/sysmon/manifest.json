@@ -32,6 +32,28 @@
       "handler": "worker"
     },
     {
+      "id": "sysmon.check.v1",
+      "title": "Check what Mini takes up",
+      "description": "Says whether Mini takes more disk space, memory or room for caches than the limits you give, in words and as a count to test. Only Mini is measured: free disk space, free memory and the battery are not known here, so a limit for one of those is answered with \"could not be checked\" and is never counted.",
+      "input": { "type": "object", "properties": {
+        "diskGb": { "type": "number", "description": "Most disk space Mini may take, in GB. Default 10." },
+        "memoryPercent": { "type": "number", "description": "Most of this computer's memory Mini may take, in percent. Default 50." },
+        "cachesGb": { "type": "number", "description": "Most room for caches Mini can clear, in GB. Default 2." },
+        "diskFreeGb": { "type": "number", "description": "Not measured: comes back in notChecked." },
+        "memoryFreePercent": { "type": "number", "description": "Not measured: comes back in notChecked." },
+        "batteryPercent": { "type": "number", "description": "Not measured: comes back in notChecked." }
+      } },
+      "output": { "type": "object", "properties": {
+        "ok": { "type": "boolean", "description": "Mini was measured and is within every limit" },
+        "over": { "type": "array", "items": { "type": "object", "properties": { "what": { "type": "string", "enum": ["disk", "memory", "caches"] }, "text": { "type": "string" } } } },
+        "count": { "type": "number", "description": "how many limits Mini is over" },
+        "notChecked": { "type": "array", "items": { "type": "string" } },
+        "text": { "type": "string" }
+      }, "required": ["ok", "over", "count", "notChecked", "text"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "sysmon.cache.open.v1",
       "title": "Open Mini's cache folder",
       "description": "Shows the folder that holds Mini's caches in your file manager.",

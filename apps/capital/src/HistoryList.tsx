@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Chip, ChipGroup, Icon, LinkButton } from "@mini/kit";
 import type { Row } from "./core";
 import { categoryCounts, filterHours, groupByDay, highlight, isoDay, weekSummary } from "./history";
+import { clockWord } from "./planTimes";
 import "./history.css";
 
 function typing(target: EventTarget | null): boolean {
@@ -59,10 +60,10 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport }: { h
     {groups.map((g, i) => {
       const expanded = open[g.day] ?? (filtering || i === 0 || groups.length <= 3);
       const listId = `ch-hist-day-${g.day}`;
-      return <section key={g.day} aria-label={g.label}>
+      return <section key={g.day} class="ch-hist-group" aria-label={g.label}>
       <h3 class="ch-hist-day">{g.label}<span class="ch-hist-day-count"><span class="sr-only">, </span>{g.hours.length}<span class="sr-only">{g.hours.length === 1 ? " hour" : " hours"}</span></span>
         <button type="button" class="ch-hist-toggle" aria-expanded={expanded} aria-controls={listId} aria-label={`${expanded ? "Collapse" : "Expand"} ${g.label}`} onClick={() => setOpen({ ...open, [g.day]: !expanded })}>{expanded ? "Collapse" : "Expand"}</button></h3>
-      <div id={listId} hidden={!expanded}>{g.hours.map((h) => <article key={String(h.id)}><strong>{String(h.startTime ?? "")} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{h.category}</span> : null}{h.output ? <p><Marked text={String(h.output)} query={query} /></p> : null}</article>)}</div>
+      <div id={listId} hidden={!expanded}>{g.hours.map((h) => <article key={String(h.id)}><strong>{clockWord(h.startTime)} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{h.category}</span> : null}{h.status === "planned" ? <span class="ch-hist-cat">{g.day < today ? "Not closed out" : "Planned"}</span> : null}{h.output ? <p><Marked text={String(h.output)} query={query} /></p> : null}</article>)}</div>
     </section>;
     })}
   </>;

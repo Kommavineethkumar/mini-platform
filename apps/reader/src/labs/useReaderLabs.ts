@@ -7,7 +7,7 @@ import type { PageScrollerHandle, ScrollerFind } from "../view/PageScroller";
 import type { CompareMemory } from "./ComparePanel";
 import type { RenderQueue } from "../view/renderQueue";
 import { useBeside, type BesideApi } from "./useBeside";
-import { nthOnPage, type Passage } from "./passage";
+import { nthOnPage } from "./passage";
 import { useTables, type TablesApi } from "./useTables";
 import type { TermIndex } from "./terms";
 import { useCardIndex, useReferences } from "./useReferences";
@@ -15,7 +15,11 @@ import { useTerms, type TermsState } from "./useTerms";
 import { useLabSwitches, type LabKind, type LabSwitches } from "./settings";
 
 /** A passage to go to: its page and block, its words as they stand in the block, and the parts of them that matter most. */
-export interface Target { page: number; blockId: string; text: string; marks?: readonly (readonly [number, number])[] }
+export interface Target { page: number; blockId: string; text: string; marks?: readonly (readonly [number, number])[];
+  /** The words of it that run on to the next page. */
+  tail?: { page: number; text: string };
+  /** Lit for someone who came to see these words (useArrival.ts): their next press on the page, or Escape, puts it out. */
+  brief?: boolean }
 
 export interface LabDeps {
   session: ReaderSession;
@@ -51,6 +55,8 @@ export interface LabsApi {
   find: ScrollerFind | null;
   /** The block the reading view lights. */
   lit: string | null;
+  /** What is lit goes with the person's next press (`Target.brief`). */
+  brief: boolean;
   /** The terms this PDF defines, while that tool is on. */
   terms: TermsState;
   /** What rests, focus and presses explain on the page: those terms, what references point to, or both. */
@@ -73,7 +79,7 @@ const NO_OPTIONS = { matchCase: false, wholeWord: false };
 export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolean; close(): void }): LabsApi {
   const on = useLabSwitches();
   const [opened, setOpened] = useState<{ kind: LabKind; generation: number } | null>(null);
-  const [lit, setLit] = useState<{ generation: number; page: number; block: string; passage: Passage & { page: number } } | null>(null);
+  const [lit, setLit] = useState<{ generation: number; page: number; block: string; brief: boolean; passage: NonNullable<ScrollerFind["passage"]> } | null>(null);
   const compared = useRef<CompareMemory | null>(null);
   const depsRef = useRef(deps);
   depsRef.current = deps;
@@ -105,7 +111,7 @@ export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolea
     if (state.status !== "ready") return;
     depsRef.current.closeFind();
     const blocks = state.model?.pages[at.page - 1]?.blocks ?? [];
-    setLit({ generation: state.generation, page: at.page, block: at.blockId, passage: { page: at.page, text: at.text, marks: at.marks, nth: nthOnPage(blocks, at.blockId, at.text) } });
+    setLit({ generation: state.generation, page: at.page, block: at.blockId, brief: at.brief === true, passage: { page: at.page, text: at.text, marks: at.marks, nth: at.blockId ? nthOnPage(blocks, at.blockId, at.text) : 0, ...(at.tail ? { tail: at.tail } : {}) } });
   }, []);
   // After the light is drawn, so the page view can bring the lit words themselves to the middle.
   useEffect(() => {
@@ -145,5 +151,5 @@ export function useReaderLabs(deps: LabDeps, s: DocState, others: { open: boolea
 
   const showing = lit && lit.generation === generation ? lit : null;
   const find = useMemo<ScrollerFind | null>(() => (showing ? { query: "", opts: NO_OPTIONS, hit: null, passage: showing.passage } : null), [showing]);
-  return { on, deps, panel, open, close, go, unlight, find, lit: showing?.block ?? null, terms, cards, visit, back: back?.generation === generation ? back : null, goBack, forgetBack, beside, tables, compared };
+  return { on, deps, panel, open, close, go, unlight, find, lit: showing?.block || null, brief: !!showing?.brief, terms, cards, visit, back: back?.generation === generation ? back : null, goBack, forgetBack, beside, tables, compared };
 }

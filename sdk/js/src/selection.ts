@@ -21,7 +21,18 @@ export interface SelectionUi {
    * cleared. With `private: true` the text is never sent. Selections in this document's own DOM are reported for you.
    */
   reportSelection(sel: SelectionReport | null): void;
+  /**
+   * Say where text selected in this document's own DOM is from: a page or document the app shows again as its own (a reading
+   * mode). `fn` is asked when a selection is reported; its `url` and `title` go with the text, `null` adds nothing, and
+   * `{ private: true }` keeps the text here (only the fact is reported). When `fn` throws the selection counts as private.
+   * One per app; returns a function that stops it.
+   */
+  selectionFrom(fn: SelectionFrom): () => void;
 }
+
+/** Where a selection in the app's own DOM is from. */
+export interface SelectionOrigin { url?: string; title?: string; private?: boolean }
+export type SelectionFrom = (sel: { editable: boolean }) => SelectionOrigin | null | undefined;
 
 /** The most text a report carries. */
 export const SELECTION_MAX = 4000;
@@ -69,6 +80,19 @@ function withPlace(bridge: Bridge, payload: Record<string, unknown>): Record<str
   return place ? { ...payload, place } : payload;
 }
 
+const origins = new WeakMap<Bridge, SelectionFrom>();
+
+/** A DOM selection with what the app says about where it is from. Fails closed: an app that cannot say keeps its text. */
+function withOrigin(bridge: Bridge, sel: SelectionReport): SelectionReport {
+  const from = origins.get(bridge);
+  if (!from || !sel.text) return sel;
+  try {
+    const o = from({ editable: sel.editable === true });
+    if (!o) return sel;
+    return o.private === true ? { ...sel, private: true } : { ...sel, ...(o.url ? { url: o.url } : {}), ...(o.title ? { title: o.title } : {}) };
+  } catch { return { ...sel, private: true }; }
+}
+
 const EMPTY_KEY = '{"text":""}';
 
 /** One reporter per bridge, so the DOM listener and `reportSelection` share the "same as last time" check. */
@@ -98,7 +122,13 @@ function reporterFor(bridge: Bridge): (sel: SelectionReport | null) => void {
 }
 
 export function makeSelection(bridge: Bridge): SelectionUi {
-  return { reportSelection: (sel) => reporterFor(bridge)(sel) };
+  return {
+    reportSelection: (sel) => reporterFor(bridge)(sel),
+    selectionFrom: (fn) => {
+      origins.set(bridge, fn);
+      return () => { if (origins.get(bridge) === fn) origins.delete(bridge); };
+    },
+  };
 }
 
 const isTextField = (el: Element | null): el is HTMLInputElement | HTMLTextAreaElement => !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA");
@@ -167,7 +197,7 @@ export function installSelection(bridge: Bridge, doc: Document | undefined | nul
       if (gone && sel.text) report(null);
       gone = false;
       hadSelection = !!sel.text;
-      report(sel);
+      report(withOrigin(bridge, sel));
     } catch { /* a selection that cannot be read is not reported */ }
   };
   const later = () => { clearTimeout(timer); timer = setTimeout(now, DEBOUNCE_MS); };
