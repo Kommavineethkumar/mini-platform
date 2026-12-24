@@ -123,3 +123,8 @@ it("leave out what a teammate is on already, and say who", async () => {
   expect((await screen())[0]?.items[0]).toMatchObject({ title: "Water the plants", subtitle: "Due 2 days ago · Asha is on it", icon: "users" });
   expect(await ask()).toMatchObject({ chores: expect.arrayContaining([expect.objectContaining({ name: "Water the plants", turn: "You", onItNow: "Asha" })]) });
 });
+it("does not say there are no chores where the team has some that wait for somebody else", async () => {
+  kv.set(`me:${SCOPE}`, { v: 1, id: "u9", on: "2026-12-20", in: "Studio" });
+  expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "None of the team's chores wait for you." }, glance: { text: "Nothing due" } });
+  expect((await widget(HOME)).empty?.text).toContain("No chores yet");
+});

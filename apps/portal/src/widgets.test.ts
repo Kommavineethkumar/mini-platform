@@ -149,7 +149,7 @@ describe("worker: portal.widget.approvals.v1", () => {
     for (const context of [{ workspace: "local:one" }, { account: "a", workspace: "local:x", org: "a/o" }]) {
       const f = fake({}, context);
       const w = await run({}, f.ctx);
-      expect(w.empty?.text).toBe("Connect an account in Mini to see this.");
+      expect(w.empty?.text).toBe("Open a team workspace to see this, or connect an account.");
       expect(f.calls).toEqual([]);
     }
   });
@@ -189,7 +189,7 @@ describe("worker: portal.widget.organisation.v1", () => {
     expect((await run({}, a.ctx)).kind).toBe("list");
   });
   it("is the connect message with no account and an error when the org itself cannot be read", async () => {
-    expect((await run({}, fake({}, { workspace: "local:x" }).ctx)).empty?.text).toBe("Connect an account in Mini to see this.");
+    expect((await run({}, fake({}, { workspace: "local:x" }).ctx)).empty?.text).toBe("Open a team workspace to see this, or connect an account.");
     await expect(run({}, fake({ "orgs/org_9": { status: 500 } }).ctx)).rejects.toThrow();
   });
 });

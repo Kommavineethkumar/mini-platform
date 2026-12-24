@@ -36,6 +36,9 @@ export function teamSection(c: TeamCopy, today: string, max: number): LauncherSe
   return { title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: rows.slice(0, max).map((r) => item(r, me, today)) };
 }
 
+/** Whether the team shares a subscription here that still runs. */
+export const teamHas = (c: TeamCopy, today: string): boolean => rowsOf(c.entries, today).some((r) => r.where !== "over");
+
 /** What waits for this person: to be decided about, or to be cancelled. `own`: ids of their own bills, which say it themselves. */
 export function teamWaiting(c: TeamCopy, own: ReadonlySet<string>, today: string): WidgetItem[] {
   const me = meOf(c);

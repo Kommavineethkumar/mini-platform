@@ -58,7 +58,7 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 /** No signed-in portal account (a local workspace), or no organisation in the context. */
 export function notConnected(title: string, reason: "account" | "org", now = Date.now()): PortalWidget {
   return {
-    kind: "empty", title, updatedAt: now, empty: { text: reason === "account" ? "Connect an account in Mini to see this." : "Open a team workspace in Mini to see this.", icon: reason === "account" ? "user" : "org" },
+    kind: "empty", title, updatedAt: now, empty: { text: reason === "account" ? "Open a team workspace to see this, or connect an account." : "Open a team workspace in Mini to see this.", icon: reason === "account" ? "user" : "org" },
     ...(reason === "account" ? { footer: { text: "Connect an account", open: { app: "core", view: "settings", params: { section: "accounts" } } } } : {}),
   };
 }

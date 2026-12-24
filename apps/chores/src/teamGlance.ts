@@ -39,6 +39,9 @@ export const teamWaiting = (c: TeamCopy, today: string): WidgetItem[] => ((all) 
   id: `team:${row.id}`, title: row.name, subtitle: [turnText(x, c.me) ?? "Your turn", row.when, asOf(c, today)].filter(Boolean).join(" · "), icon: "bell", open: { app: APP, view: "main", params: { shared: row.id } },
 }));
 
+/** Whether the team shares any chore here. */
+export const teamHas = (c: TeamCopy, today: string): boolean => listOf(c, today).length > 0;
+
 /** For Schedule: the next day it is this person's turn on each shared chore, in the four weeks to come. Whoever else has a turn is nobody's calendar. */
 export const teamDates = (c: TeamCopy, today: string): DateItem[] => listOf(c, today).flatMap((x): DateItem[] => {
   const { row } = x, next = turnsAhead(c.entries, row.id, c.me, today, addDays(today, AHEAD)).find((t) => t.who?.id === c.me);

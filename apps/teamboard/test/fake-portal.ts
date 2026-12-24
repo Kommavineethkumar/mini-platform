@@ -124,6 +124,8 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; /** 
       const t = tasks.find((x) => x.id === m[1]);
       if (!t) return err(404, "not_found", "Task not found.");
       if (method === "PATCH") {
+        // As mini-portal's `check_base`: a field that is neither what the writer saw nor what they ask for was changed by a teammate.
+        for (const k of ["column", "due"] as const) if (body.base && k in body && k in body.base && t[k] !== body.base[k] && t[k] !== body[k]) return err(409, "conflict", `A teammate changed ${k}. Review the latest task before saving.`);
         for (const k of ["title", "notes", "column", "due", "labels"] as const) if (k in body) (t as any)[k] = body[k];
         if ("assignee" in body) Object.assign(t, toAssignee(body.assignee, body.assigneeLabel));
         if (body.fields) { const bad = applyFields(t, body.fields, false); if (bad) return bad; }
