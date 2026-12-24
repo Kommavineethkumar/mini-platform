@@ -4,7 +4,7 @@
 import type { Outline } from "@mini/boardkit";
 import { cableOf, ringsOf, runCables, type CableGroup } from "./cards";
 import { NO_CLIP, clipOf, cornersOf, inClips, sharedClips, shownBounds, type Clip } from "./clip";
-import { boxesOf, connectorPath, distanceTo, type BoxAt, type ConnectorPath } from "./connector";
+import { boxesOf, connectorPath, distanceTo, labelAim, pointAlong, type BoxAt, type ConnectorPath } from "./connector";
 import { buildTree, isBox, isConnector, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
 import { isLocked, offBoard } from "./layerFlags";
 import { mindForest } from "./mindTree";
@@ -353,7 +353,10 @@ export class Layout implements World {
   /** Where a shape's text is typed: its box, or for a connector a field centred on its label. */
   textRect(id: ShapeId): Rect | undefined {
     const line = this.lines.get(id);
-    return line ? { x: line.mid.x - LABEL.w / 2, y: line.mid.y - LABEL.h / 2, ...LABEL } : this.rectOf(id);
+    if (!line) return this.rectOf(id);
+    // A label being put somewhere along its line is typed there.
+    const aim = labelAim(id), at = aim === undefined ? line.mid : pointAlong(line.points, aim);
+    return { x: at.x - LABEL.w / 2, y: at.y - LABEL.h / 2, ...LABEL };
   }
   readonly boxAt: BoxAt = (id) => boxesOf(this.doc, (i) => this.world.get(i))(id);
 
