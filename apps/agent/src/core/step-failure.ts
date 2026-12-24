@@ -151,7 +151,7 @@ function next({ action, input, failure, offered, retried }: FailedCall): string 
     case "refused": return ` This is a refusal, not a fault. Do not retry ${action.id} or reach the same thing another way; continue without it or tell the person what you could not do.`;
     case "locked": return " This holds for every app, so do not try others. Stop and ask the person to unlock Mini.";
     case "passing": return mayHaveLanded(action, failure)
-      ? " It may still have gone through. Read back whether it did before you call it again."
+      ? " It may have gone through all the same. Check whether it did before you call it again."
       : ` ${retried ? "Mini already tried this twice. " : ""}This kind of failure is often temporary${reads ? " and the call changes nothing" : ""}: go on with what does not need it, then make the same call once more before you report it.`;
     case "busy": return `${failure.retryAfterMs ? ` It can be asked again in ${Math.ceil(failure.retryAfterMs / 1000)} s.` : ""} Go on with what does not need it, and make fewer calls.`;
     case "here": return " It cannot work on this device or without Mini's window, so do not retry it. Use another way you have, or tell the person.";

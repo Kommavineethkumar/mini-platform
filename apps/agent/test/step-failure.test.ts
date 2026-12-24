@@ -122,7 +122,7 @@ describe("a run in which something fails", () => {
   it("has a change that was cut off looked into before it is made again", async () => {
     const { p } = await run([[SAVE, { text: "a" }], [SAVE, { text: "a" }], [GET, { text: "a" }], [SAVE, { text: "a" }]], (id, _i, n) => (n === 1 ? fail("timeout") : { status: "ok", output: { id } }));
     expect(p.invocations.map((i) => i.action)).toEqual(["notes.save.v1", "notes.get.v1", "notes.save.v1"]);
-    expect(said(p)[0]).toContain("may still have gone through");
+    expect(said(p)[0]).toContain("may have gone through all the same");
     expect(said(p)[1]).toContain("unknown outcome");
   });
 
