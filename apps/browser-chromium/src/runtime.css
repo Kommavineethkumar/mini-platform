@@ -4,7 +4,7 @@ body { margin: 0; font-family: var(--font); }
 .runtime h1 { font-size: calc(clamp(19px, 3vw, 27px) * var(--text-scale)); letter-spacing: -.025em; margin: 5px 0; }
 .runtime h2 { font-size: var(--fs-lead); margin: 0; }
 .runtime p { color: var(--muted); font-size: var(--fs-sm); line-height: 1.6; margin: 5px 0; }
-.runtime-card { padding: var(--sp-5); border-radius: var(--c-card-r, var(--r-xl)); display: grid; gap: var(--sp-35); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
+.runtime-card { padding: var(--sp-5); border-radius: var(--c-card-r, var(--r-xl)); display: grid; gap: var(--sp-35); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .runtime-heading, .runtime-progress-copy { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-25); flex-wrap: wrap; }
 .runtime-heading { justify-content: flex-start; flex-wrap: nowrap; }
 .runtime-heading h2 { flex: 1; min-width: 0; }
@@ -12,6 +12,12 @@ body { margin: 0; font-family: var(--font); }
 .runtime-dot[data-tone="ok"] { background: var(--ok); }
 .runtime-dot[data-tone="progress"] { background: var(--accent); }
 .runtime-dot[data-tone="danger"] { background: var(--danger); }
+/* The card spaces its own lines: what the engine is doing stands under its name, and the quiet buttons and Details start where the
+   words above them start. */
+.runtime-card > p, .runtime-confirm > p { margin: 0; }
+.runtime-heading + .runtime-status { margin-top: calc(-1 * var(--sp-2)); }
+.runtime-actions > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
+.runtime-details { margin-inline: calc(-1 * var(--sp-2)); }
 .runtime-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .runtime-progress { width: 100%; height: 7px; accent-color: var(--accent); }
 .runtime-progress-copy { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }

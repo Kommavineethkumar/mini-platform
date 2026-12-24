@@ -100,7 +100,8 @@ had. A Stop or a refusal from the host ends the turn as on any request.
 ## How large an app may be, and a reply that is cut off
 
 The planner and the builder are both told that the file stays well under 90 KB (`FILE_LIMIT_KB`): about what a reply of
-28,000 tokens holds, and a little under the 96 KB the checks refuse. A model that is not told learns it only from the cut.
+28,000 tokens holds, and under what the checks refuse (96 KB, or 160 KB with a
+roomy model, so that an app has room to grow by later changes). A model that is not told learns it only from the cut.
 
 A writing reply that stops before its end is gone on with (`goOn` in `engine.ts`), at most twice: the model gets what it
 wrote and is asked for the exact next character, and `joinReply` (`format.ts`) puts the parts together, taking lines said

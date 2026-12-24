@@ -6,7 +6,7 @@ import { runTurn } from "../src/core/loop";
 import { Control } from "../src/core/control";
 import type { Run, Step } from "../src/core/types";
 import worker from "../src/worker";
-import { action, done, FakePlatform, opts, text, tool, type Script } from "./fake";
+import { answersReminder, action, done, FakePlatform, opts, text, tool, type Script } from "./fake";
 import { call, fakeCtx, ON, runIn, say } from "./liveboardHost";
 
 const run = (patch: Partial<Run> = {}): Run => ({ id: "run_1", conversationId: "c1", title: "Move orders", status: "running", steps: [], segments: [], startedAt: 1, ...patch }) as Run;
@@ -63,7 +63,7 @@ const TODO = { items: [{ text: "Read", status: "done" }, { text: "Copy", status:
 function platform(script: Script[]) {
   const p = new FakePlatform({ actions: [action("notes.create.v1", "local")], script });
   p.invokeImpl = (a) => ({ status: "ok", output: a === APPLY_ACTION ? { applied: true, frame: "f" } : { ok: true } });
-  return p;
+  return answersReminder(p);
 }
 const docs = (p: FakePlatform): LiveBoardDoc[] => p.invocations.filter((i) => i.action === APPLY_ACTION).map((i) => (i.input as ApplyInput).doc);
 

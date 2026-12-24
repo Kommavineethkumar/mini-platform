@@ -1,0 +1,116 @@
+/* Launch cards (Labs, launchCard.ts, LaunchView.tsx, LaunchSheet.tsx, LaunchShelf.tsx). Colours, spacing and time come
+   from the kit's tokens, so a theme and Mini's Reduce Motion setting reach every part. Only opacity and transform move. */
+
+/* ---------------------------------------------------------------- the card's colour */
+
+.creative-app .launch-card, .creative-app .launch-swatch { --lc: var(--k); --lc-wash: var(--k-wash); --lc-ink: var(--k-ink); }
+.creative-app .tone-progress { --lc: var(--progress); --lc-wash: var(--progress-wash); --lc-ink: var(--progress-ink); }
+.creative-app .tone-agent { --lc: var(--agent); --lc-wash: var(--agent-wash); --lc-ink: var(--agent-ink); }
+.creative-app .tone-ok { --lc: var(--ok); --lc-wash: var(--ok-wash); --lc-ink: var(--ok-ink); }
+.creative-app .tone-warn { --lc: var(--warn-ink); --lc-wash: var(--warn-wash); --lc-ink: var(--warn-ink); }
+.creative-app .tone-danger { --lc: var(--danger); --lc-wash: var(--danger-wash); --lc-ink: var(--danger-ink); }
+
+/* ---------------------------------------------------------------- the card */
+
+.creative-app .launch-card { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--pill-shadow)); color: var(--ink); }
+.creative-app .launch-cover { position: relative; min-height: 112px; padding: var(--sp-25) var(--sp-25) var(--sp-3); background: var(--lc-wash); border-bottom: 1px solid var(--hair); }
+.creative-app .launch-lanes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.creative-app .launch-lane { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.creative-app .launch-lane-name { overflow: hidden; color: var(--lc-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .02em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+.creative-app .launch-tiles { display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--sp-05); }
+/* A card of the session: dark without votes, brighter the more votes it got. */
+.creative-app .launch-tile { width: 18px; height: 12px; border-radius: var(--r-xs, var(--r-sm)); background: var(--ground); box-shadow: inset 0 0 0 1px var(--hair); animation: creative-launch-tile var(--dur-enter) var(--ease-pop) both; animation-delay: calc(var(--i, 0) * var(--t-stagger)); }
+.creative-app .launch-tile.h1 { background: color-mix(in oklab, var(--lc) 35%, var(--ground)); }
+.creative-app .launch-tile.h2 { background: color-mix(in oklab, var(--lc) 65%, var(--ground)); }
+.creative-app .launch-tile.h3 { background: var(--lc); }
+.creative-app .launch-tile.top { transform: scale(1.12); box-shadow: inset 0 0 0 1px var(--lc-ink); }
+.creative-app .launch-tiles-more { color: var(--lc-ink); font-size: var(--fs-micro); line-height: 12px; }
+/* The room's top pick, lifted off the board as a sticker. */
+.creative-app .launch-sticker { position: absolute; inset-inline-end: var(--sp-25); bottom: calc(-1 * var(--sp-25)); z-index: 1; /* style-ok: local stacking, the sticker overlaps the cover's edge */ display: flex; align-items: center; gap: var(--sp-15); max-width: 64%; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--lc); color: var(--ground); box-shadow: var(--hover-shadow); transform: rotate(-2.5deg); animation: creative-launch-sticker var(--dur-slow) var(--ease-pop) both; animation-delay: calc(var(--dur-enter) * 1.5); }
+.creative-app .launch-sticker-text { overflow: hidden; font-size: var(--fs-sm); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .launch-sticker-n { flex: none; min-width: 18px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--ground); color: var(--lc-ink); font-size: var(--fs-micro); font-weight: var(--fw-semibold); text-align: center; font-variant-numeric: tabular-nums; }
+.creative-app .launch-mark { position: absolute; top: var(--sp-2); inset-inline-end: var(--sp-2); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--ink); color: var(--ground); font-size: var(--fs-micro); font-weight: var(--fw-semibold); animation: creative-launch-sticker var(--dur-slow) var(--ease-pop) both; }
+
+.creative-app .launch-body { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-35) var(--sp-3) var(--sp-25); }
+.creative-app .launch-kicker { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--lc-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-app .launch-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.creative-app .launch-pitch { margin: 0; color: var(--ink2); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.creative-app .launch-credits { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-top: var(--sp-1); }
+.creative-app .launch-faces { display: flex; margin: 0; padding: 0; list-style: none; }
+.creative-app .launch-face { display: grid; place-items: center; width: 24px; height: 24px; margin-inline-start: calc(-1 * var(--sp-15)); border: 2px solid var(--raised); border-radius: var(--r-round); background: var(--peer, var(--fill2)); color: var(--on-peer, var(--ground)); font-size: var(--fs-micro); font-weight: var(--fw-semibold); animation: creative-launch-face var(--dur-enter) var(--ease-pop) both; animation-delay: calc(var(--dur-enter) + var(--i, 0) * var(--t-stagger) * 3); }
+.creative-app .launch-face:first-child { margin-inline-start: 0; }
+.creative-app .launch-face.me { box-shadow: 0 0 0 1px var(--ink); }
+.creative-app .launch-face.more { background: var(--fill2); color: var(--ink2); }
+.creative-app .launch-with { color: var(--ink2); font-size: var(--fs-sm); }
+.creative-app .launch-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); margin: var(--sp-05) 0 0; font-size: var(--fs-sm); }
+.creative-app .launch-you { display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--lc-ink); font-weight: var(--fw-semibold); }
+
+/* ---------------------------------------------------------------- the share sheet */
+
+.creative-app .launch-sheet { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-5); }
+.creative-app .launch-form { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.creative-app .launch-tones { margin: 0; padding: 0; border: 0; }
+.creative-app .launch-tones legend { margin-bottom: var(--sp-15); padding: 0; color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.creative-app .launch-swatches { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.creative-app .launch-swatch { width: 32px; height: 32px; border: 0; border-radius: var(--r-md); background: var(--lc); cursor: pointer; transition: transform var(--dur-fast) var(--ease); }
+.creative-app .launch-swatch:hover { transform: translateY(-1px); }
+.creative-app .launch-swatch:active { transform: scale(var(--press-scale)); }
+.creative-app .launch-swatch[aria-checked="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.creative-app .launch-swatch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.creative-app .launch-credit-list h4 { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.creative-app .launch-credit-list ul { display: grid; gap: var(--sp-05); max-height: 160px; margin: 0; padding: 0; overflow: auto; list-style: none; font-size: var(--fs-sm); }
+.creative-app .launch-credit-list li { display: flex; justify-content: space-between; gap: var(--sp-2); }
+.creative-app .launch-credit-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .launch-credit-note { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); }
+.creative-app .launch-preview { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.creative-app .launch-preview-head { margin: 0; color: var(--muted); font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .06em; text-transform: uppercase; }
+.creative-app .launch-where { margin: 0; font-size: var(--fs-sm); }
+.creative-app .launch-said { color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .launch-said.bad { color: var(--danger-ink); }
+
+/* Post: the card lifts off the sheet and goes, then lands back with the words saying where it went. */
+.creative-app .launch-stage.lifting .launch-card { animation: creative-launch-lift calc(var(--dur-slow) * 2 + var(--dur-enter)) var(--ease-in-out) both; }
+.creative-app .launch-stage.posted .launch-card { animation: creative-launch-land calc(var(--dur-slow) * 1.5) var(--ease-pop) both; }
+
+/* ---------------------------------------------------------------- the shelf on Home */
+
+.creative-app .launch-shelf { margin: var(--sp-4) var(--sp-3) 0; }
+.creative-app .launch-shelf h2 { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.creative-app .launch-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-4); margin: 0 0 var(--sp-2); padding: var(--sp-1); list-style: none; }
+.creative-app .launch-slot { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.creative-app .launch-slot .launch-card { transform: rotate(var(--lean, 0deg)); transition: transform var(--dur-base) var(--ease); }
+.creative-app .launch-slot:hover .launch-card, .creative-app .launch-slot:focus-within .launch-card { transform: translateY(-2px) rotate(0deg); }
+.creative-app .launch-slot.landing .launch-card { animation: creative-launch-drop calc(var(--dur-slow) * 2) var(--ease-pop) both; }
+.creative-app .launch-actions { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.creative-app .launch-shelf-note { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .launch-shelf-note.bad { color: var(--danger-ink); }
+
+@media (max-width: 640px) {
+  .creative-app .launch-sheet { grid-template-columns: minmax(0, 1fr); }
+  .creative-app .launch-preview { order: -1; }
+}
+
+@keyframes creative-launch-tile { from { opacity: 0; transform: translateY(3px) scale(.6); } }
+@keyframes creative-launch-sticker { from { opacity: 0; transform: translateY(-8px) rotate(-10deg) scale(.8); } }
+@keyframes creative-launch-face { from { opacity: 0; transform: translateX(-6px) scale(.7); } }
+@keyframes creative-launch-lift {
+  0% { transform: none; }
+  30% { transform: translateY(-6px) scale(1.03) rotate(-.6deg); }
+  45% { opacity: 1; transform: translateY(-10px) scale(1.03) rotate(-.6deg); }
+  100% { opacity: 0; transform: translateY(-120px) scale(.86) rotate(1.5deg); }
+}
+@keyframes creative-launch-land {
+  0% { opacity: 0; transform: translateY(18px) scale(.97); }
+  70% { opacity: 1; transform: translateY(-2px) scale(1.01); }
+  100% { transform: none; }
+}
+@keyframes creative-launch-drop {
+  0% { opacity: 0; transform: translateY(-28px) rotate(calc(var(--lean, 0deg) * -4)) scale(1.04); }
+  65% { opacity: 1; transform: translateY(3px) rotate(var(--lean, 0deg)); }
+  100% { transform: rotate(var(--lean, 0deg)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .creative-app .launch-tile, :root:not([data-motion="full"]) .creative-app .launch-sticker, :root:not([data-motion="full"]) .creative-app .launch-face, :root:not([data-motion="full"]) .creative-app .launch-mark, :root:not([data-motion="full"]) .creative-app .launch-slot.landing .launch-card, :root:not([data-motion="full"]) .creative-app .launch-stage .launch-card { animation: none; }
+}
+:root[data-motion="reduced"] .creative-app .launch-tile, :root[data-motion="reduced"] .creative-app .launch-sticker, :root[data-motion="reduced"] .creative-app .launch-face, :root[data-motion="reduced"] .creative-app .launch-mark, :root[data-motion="reduced"] .creative-app .launch-slot.landing .launch-card, :root[data-motion="reduced"] .creative-app .launch-stage .launch-card { animation: none; }

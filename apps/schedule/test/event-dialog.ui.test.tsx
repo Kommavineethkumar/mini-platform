@@ -2,6 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
+import { CHOOSE_CONTACT, watchContactPick } from "@mini/kit";
 import { EventDialog, type EventDialogProps } from "../src/EventDialog";
 import { draftOf, newDraft } from "../src/form";
 import type { ScheduleEvent } from "../src/model";
@@ -710,4 +711,28 @@ it("says what is wrong with every N next to the field and does not save", async 
   expect(root.querySelector('[role="alert"]')?.textContent).toBe("Use a whole number from 1 to 99.");
   await act(() => { button("Create event").click(); });
   expect(onSave).not.toHaveBeenCalled();
+});
+
+it("puts the contact picked in Mini's own list after the names typed, and offers none to a viewer", async () => {
+  let say: (cmd: { name: string; args?: unknown }) => void = () => {};
+  const off = watchContactPick({ on: (_e, f) => { const had = say; say = (c) => { had(c); f(c); }; return () => {}; } });
+  const post = vi.fn(), real = Object.getOwnPropertyDescriptor(window, "parent");
+  Object.defineProperty(window, "parent", { configurable: true, value: { postMessage: post } });
+  const pick = () => root.querySelector<HTMLButtonElement>(`[aria-label="${CHOOSE_CONTACT}"]`);
+  const people = () => root.querySelector<HTMLInputElement>('[name="schedule-people"]');
+  try {
+    await show({ initial: { ...newDraft(new Date(2026, 11, 8, 10).getTime()), title: "Tiles", people: "Ben" } });
+    expect(pick()).toBeNull();
+    await act(() => say({ name: "contact.pick.may", args: { on: true } }));
+    await act(() => pick()?.click());
+    await act(() => say({ name: "contact.picked", args: { id: post.mock.calls[0]?.[0].id, name: "Asha Rao" } }));
+    expect(people()?.value).toBe("Ben, Asha Rao");
+    expect(document.activeElement).toBe(people());
+    await show({ mode: "edit", initial: { ...newDraft(new Date(2030, 2, 9, 10).getTime()), title: "Review", people: "Ben" }, sharedEvent: true, readOnly: true }, "viewer");
+    expect(pick()).toBeNull();
+  } finally {
+    await act(() => say({ name: "contact.pick.may", args: { on: false } }));
+    if (real) Object.defineProperty(window, "parent", real);
+    off();
+  }
 });

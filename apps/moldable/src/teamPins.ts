@@ -5,7 +5,7 @@
 import type { CollabRoom, CollabStatus, MiniCollab } from "@mini/sdk";
 import { MINE_MOST, pinKey, PIN_MOST, pinProblem, pinsOf, type Pin, type PinEntry } from "./core/pins";
 import { isRunKey, RUN_MOST, runKey, runProblem, runsOf, type RunEntry, type TeamRun } from "./core/pageRuns";
-import { cleanLine } from "./core/teamPages";
+import { cleanLine, looksAfter } from "./core/teamPages";
 
 export const PINS_ROOM = "pinned-results";
 
@@ -51,6 +51,8 @@ export class TeamPins {
   /** What this person is called here. */
   get me(): string { return cleanLine(this.room.scope.self?.name ?? "", 60).trim() || "A teammate"; }
   get canWrite(): boolean { return !this.room.readOnly && this.room.status !== "closed" && this.room.status !== "access-removed"; }
+  /** May remove anyone's: who looks after the team, for when its owner has left. */
+  get manages(): boolean { return this.canWrite && looksAfter(this.room.scope.role); }
   of(page: string, part: string): Pin[] { return this.pins.filter((p) => p.page === page && p.part === part); }
   /** How a page ran for people, newest first. */
   ranOf(page: string): TeamRun[] { return this.runs.filter((r) => r.page === page); }
@@ -82,9 +84,9 @@ export class TeamPins {
     } catch (e) { throw said(e, what); }
   }
 
-  /** Takes one of this person's own away. */
+  /** Takes one of this person's own away, or anyone's for who looks after the team. */
   async remove(x: Pin | TeamRun): Promise<void> {
-    if (!x.mine) return;
+    if (!x.mine && !this.manages) return;
     try { await this.room.remove(x.key); } catch (e) { throw said(e, "part" in x ? "pin results" : "share how a page ran"); }
   }
 

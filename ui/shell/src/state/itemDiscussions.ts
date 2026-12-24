@@ -32,13 +32,13 @@ export const orgPath = (scope: CollabScope, path: string): string => `orgs/${enc
 // ---------------------------------------------------------------- the sheet
 
 export type DiscussionSheet =
-  /** One item's discussion. `hand`: with "Hand to a teammate" open. `back`: it was opened from the list. */
-  | { mode: "item"; item: DiscussedItem; hand?: boolean; back?: boolean }
+  /** One item's discussion. `hand`: with "Hand to a teammate" open. `back`: it was opened from the list. `mention`: this person is put into the comment being written. */
+  | { mode: "item"; item: DiscussedItem; hand?: boolean; back?: boolean; mention?: { id: string; name: string } }
   | { mode: "list"; scope: CollabScope };
 export const discussionSheet = signal<DiscussionSheet | null>(null);
 export const closeDiscussions = (): void => { discussionSheet.value = null; };
 
-export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; back?: boolean } = {}): void {
+export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; back?: boolean; mention?: { id: string; name: string } } = {}): void {
   discussionSheet.value = { mode: "item", item: { appId: v.appId, ...(v.viewId ? { viewId: v.viewId } : {}), key: v.key, title: v.title, scope: v.scope }, ...o };
 }
 
@@ -226,12 +226,18 @@ export async function openDiscussed(title: string, where: Context): Promise<bool
   return true;
 }
 
-/** Who the item a mention in a discussion is about is with now: null when with nobody, undefined when that cannot be read here. */
-export async function withNow({ account, org, note }: InboxItem): Promise<DiscussionEntry["with"] | null | undefined> {
+/** The workspace or project an inbox row comes from, as this person is in it. Null for one they are not in any more, or that has no team. */
+export function teamOfRow({ account, org, note }: Pick<InboxItem, "account" | "org" | "note">): CollabScope | null {
   const tree = contexts.peek(), at = bareId(note.workspaceId ?? "");
   const where = at ? resolveContext(tree, { account, org: bareId(org), workspace: `${account}/${at}`, ...(note.projectId ? { project: bareId(note.projectId) } : {}) }) : null;
   const scope = tree && where && (!note.projectId || where.project) ? scopeFor({ ...tree, active: where }, "team") : null;
-  if (!scope || scope.kind === "personal") return undefined;
+  return scope?.kind === "personal" ? null : scope;
+}
+
+/** Who the item a mention in a discussion is about is with now: null when with nobody, undefined when that cannot be read here. */
+export async function withNow(it: InboxItem): Promise<DiscussionEntry["with"] | null | undefined> {
+  const scope = teamOfRow(it), { note } = it;
+  if (!scope) return undefined;
   await loadIndex(scope);
   const index = untracked(() => indexOf(scope)), entry = index?.status === "ready" ? entryFor(index.entries, note.title ?? "") : undefined;
   return entry && (entry.with ?? null);

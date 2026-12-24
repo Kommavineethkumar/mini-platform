@@ -51,26 +51,31 @@
 .inbox-work .inbox-lead { grid-row: 1 / span 4; }
 .inbox-work .inbox-line, .inbox-work .inbox-title { grid-column: 2; }
 .inbox-work .inbox-actions { grid-area: 1 / 3 / span 2 / 4; align-self: start; }
-.inbox-work .inbox-said, .inbox-work .inbox-talk, .inbox-foot { grid-column: 2 / -1; }
+.inbox-work .inbox-said, .inbox-work .inbox-talk, .inbox-picks, .inbox-foot { grid-column: 2 / -1; }
 .inbox-row.unread .inbox-title, .inbox-row.agent-needs .inbox-title { font-weight: var(--fw-semibold); }
 .inbox-row.agent-needs .inbox-actions { flex-direction: column; align-items: stretch; }
 /* Answering where it is: the choices at the end of the last line, and the box a reply is written in under it. */
-.inbox-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: var(--sp-2); }
-.inbox-foot > .inbox-meta { flex: 1 1 0; min-width: min-content; }
-.inbox-answers { display: flex; flex: none; gap: var(--sp-1); }
+.inbox-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-05) var(--sp-2); }
+/* Three answers leave the line above to where and when, and keep to the same edge. */
+.inbox-foot > .inbox-meta { flex: 1 1 17ch; min-width: min-content; }
+.inbox-answers { display: flex; flex: none; gap: var(--sp-1); margin-inline-start: auto; }
 .inbox-say, .inbox-foot > .mini-error-note { flex: 1 0 100%; }
 .inbox-say { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-15); }
 .inbox-say textarea { width: 100%; padding: var(--sp-15) var(--sp-2); box-sizing: border-box; resize: none; field-sizing: content; min-height: 3.6lh; max-height: 9lh; }
 .inbox-reads { margin: 0; font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
 .inbox-send { display: flex; justify-content: flex-end; gap: var(--sp-1); }
 .inbox-done { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink2); }
+/* A question's answers, as many on a line as fit; a long one wraps in its button. */
+.inbox-picks { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-block: var(--sp-1); }
+.inbox-picks > .btn { max-width: 100%; padding-block: var(--sp-05); white-space: normal; overflow-wrap: anywhere; }
+.inbox-picks > .inbox-reads { flex: 1 0 100%; }
 /* While a reply is written the row's own buttons step aside, so there is one Send and nothing else to press by mistake. */
 .inbox-row:has(.inbox-say) .inbox-actions { visibility: hidden; }
 /* When to have it back and what to mute, offered in the row: a word, then its choices. */
-.inbox-more { flex: 1 0 100%; display: grid; row-gap: var(--sp-15); min-width: 0; margin: var(--sp-15) 0 var(--sp-1); padding: 0; border: 0; scroll-margin-bottom: var(--sp-5); }
+.inbox-more { flex: 1 0 100%; display: grid; row-gap: var(--sp-2); min-width: 0; margin: var(--sp-15) 0 var(--sp-1); padding: 0; border: 0; scroll-margin-bottom: var(--sp-5); }
 .inbox-more-line { display: grid; grid-template-columns: 4em minmax(0, 1fr); align-items: baseline; font-size: var(--fs-sm); }
 .inbox-more-name { color: var(--muted); }
-.inbox-more-set { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
+.inbox-more-set { display: flex; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; }
 /* What is snoozed and what is muted: a quiet line each at the end, and under it what is away. */
 .inbox-aside { margin: var(--sp-1) var(--sp-1) 0; }
 .inbox-aside .mini-disc-title { font-size: var(--fs-sm); color: var(--muted); }

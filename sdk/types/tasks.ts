@@ -27,9 +27,9 @@ export type OrgNotification = OrgNotificationBase & (
   | { kind: "task"; taskId: string; commentId: string }
   /**
    * Mentioned in a message; with `why`, told without being named: it answers a message of the reader's (`reply`), or it is the
-   * latest one of a direct message to them (`direct`, one row for each conversation).
+   * latest one of a direct message to them (`direct`, one row for each conversation). `question`: it has answers to pick, and `body` holds them all (itemQuestion.ts).
    */
-  | { kind: "message"; conversationId: string; messageId: string; why?: "reply" | "direct" }
+  | { kind: "message"; conversationId: string; messageId: string; why?: "reply" | "direct"; question?: true }
   /** A task was assigned to the reader, or to one of the reader's bots (`assignee`). */
   | { kind: "task_assigned"; taskId: string; assignee: Address }
   /**
@@ -88,6 +88,8 @@ export interface OrgNotificationBase {
   readAt: number | null;
   /** It gave the reader a task that is done or with somebody else now: read, and waiting on nobody. */
   settled?: true;
+  /** The date of the row's task (`YYYY-MM-DD`), when it has one. */
+  due?: string;
 }
 
 /**

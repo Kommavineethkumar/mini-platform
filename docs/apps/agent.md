@@ -75,9 +75,25 @@ Under `Last 7 days` on the Tasks page, a week over 200,000 tokens shows where mo
 
 The percentage in the message box is how full the chat's memory is. Press it to see what fills it, and to summarize older messages. `See details` (or ⌘K, Inspect context) lists everything with its size, and `Ways to save`: the same page kept twice, old results that go out again with every message, a chat read again at full price after a break, answers that failed. Each says whether its size was measured or estimated and has one button. `Shorten` makes an old result short in what the model is sent; the chat still shows it in full. No model is called to find any of this. More: [What fills a chat's memory](../design/agent-ways-to-save.md).
 
+## What a run sends, and what it costs
+
+Every step of a run sends the whole request again: the tools, the system prompt, the conversation. A provider reads the start that did not change from its cache at a fraction of the price, so the order is kept strictly:
+
+- **Nothing that changes stands before something that stays.** The checklist, a bot's notes, the goal, a reminder to check the work and the corrections go in `tail`, after the conversation and after the cache mark (`crates/mini-caps/src/model/wire.rs`). Put inside the last message they made the provider's cache useless for the whole history. The list of apps with more tools is part of the system prompt and always names every app.
+- **The tool list stays the same during a run.** `todo_update` and `read_output` are offered from the first step. A new tool of the loop should be too: one that joins later changes the start of every request that follows.
+- **Only the tools that fit are loaded.** With more than 48 actions installed, `find_tools` takes a few words ("add an event to the calendar") and loads up to five tools (`core/find-tools.ts`, on this device, no model call). `activate_tools` still loads all of an app's. A tool the model calls by name before it is loaded is loaded on the spot, and nothing runs until it calls again.
+- **Results are short to read.** A list has one line per item. A file's or note's text comes as it is, after the other fields, not as an escaped string. A web page's result stays JSON, which the marking of page text relies on.
+- **Nothing long is sent twice.** The same result word for word is answered with a line that points to the first. An older result that is cut to save room is kept whole (`core/old-results.ts`), and the cut says how to read it back with `read_output`, which is offered from the first step.
+
+`EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/cost-eval.test.ts` prices six jobs with the provider's published cache rules. Tests: `test/cheaper-runs.test.ts`, `test/find-tools.test.ts`.
+
 ## A bot that introduces itself
 
 When a task you type again and again also happens at about the same time on three different days, the card that offers a skill offers a bot too. `Meet the bot` shows its name, what it would be asked, when, which actions it would use and what each time has cost. `Add this bot` makes it; until then nothing exists. It may use only the actions those runs used, asking first, and it runs on its own only after `Turn on schedule` in its chat. If one of your bots already does this work, the card names that bot instead. No model call is made. The code is `apps/agent/src/core/bot-offer.ts`; the tests are `test/bot-offer.test.ts` and `test/bot-offer-card.test.tsx`.
+
+### A bot that looks around by itself
+
+A bot does nothing by itself until its person starts it. Then it compares what is in the apps they chose every 15 minutes inside their hours, which costs no AI. When something changed it asks one small model whether that is worth a closer look, and only then runs, reading only. What it finds comes as an update: one matter, why, and what it got ready. It is kept with the bot and shown once, never outside the hours or on Do Not Disturb. Every AI call fits the daily limit for background AI first, which all bots share. Nothing it does this way can send, change or delete anything. In a new bot's chat a card says what it would look at, when, and what it may cost; `Start` lets it, `Only when I ask` keeps it as it is, and nothing runs before that press. The line beside the bot's name opens `How <bot> works for you`: quiet it for an hour, until tomorrow or until you say, choose how far it goes, its apps and hours, and what you've told it. `More options` has the model, a number of times a day, and the one daily limit. What it found is at the end of its chat, with what it got ready, and under `For you` on the Bots page and in the Dashboard's Needs you. An answer button sends those words as your message, so anything that must ask still asks. The code is `apps/agent/src/core/bot-look*.ts`, `core/bot-updates.ts`, `src/ui/controllerLooks.ts` and `src/ui/bots/Looks.tsx`; the tests are `test/bot-looks.test.ts` and `test/bot-looks-ui.test.tsx`. Ask a started bot for something that takes days and it keeps the job (`keep_job`, `core/bot-jobs.ts`): its steps, whose turn each is, and the day it has to be finished. The steps are in its chat, with `Stop`. It goes on by itself when something changed, when the day it chose came, or when its own step is next (at most four times a day when nothing changed), inside the same hours and daily limit. A step that sends, pays or changes something is the person's: it gets it ready and asks. The tests are `test/bot-jobs.test.ts`. How it works: [the design](../superpowers/specs/2026-12-24-bots-come-to-you-design.md).
 
 ### A bot your team already has
 
@@ -88,6 +104,15 @@ The card never waits for this: a portal that is slow (5 seconds), refuses or is 
 ## Tests and outside agents
 
 A test changes nothing real: the Test Bench, `mini agent --dry-run` and a trigger's dry run only simulate what Mini's own tools would do. An outside agent (Claude Code, Codex) works with its own tools, which Mini cannot hold back, so no test starts one, neither as the bot's model nor as its fallback or the model its check-in hands over to. The Test Bench says so before you press anything; give the bot another model to test it. If Mini cannot read the list of models, the test does not start. Real runs are unchanged. The code is `apps/agent/src/core/rehearsal.ts`; the tests are `apps/agent/test/rehearsal.test.ts`.
+
+## Memory
+
+The Memory sheet (⌘⇧M, or Memory in the chat's menu) shows what the agent remembers. Its tabs are **Notes**, **To check** (only when something needs the person), **Past tasks** and **Not in use** (replaced, turned off, or not used for a long time); Files and History are under More memory views.
+
+- **Where a note came from** is one line under it: You added this, You said this in a chat, The agent saved this after reading a site or looking at your files, with the date. The chat's name opens the chat. The rest (what kind of note it is, where it applies, how often it was used) is under More › Show details.
+- **Changing a note:** Edit and Forget on the row; Pin, Stop using and where it applies under More. Each has Undo until the sheet closes.
+- **Forgetting** takes the words out of the notes, their change log, their history, the written summary and any suggestion that quoted them. A one-way mark stays so the agent does not save the same thing again on its own for a year. The chat it came from keeps its words; deleting the chat is separate.
+- **To check** gathers suggestions, notes that disagree, notes that are not the person's words (from a page, a file or an app) and notes that may be out of date. The rules are in D162 and `core/memory/upkeep.ts`.
 
 ## What the Agent lists in Notes
 

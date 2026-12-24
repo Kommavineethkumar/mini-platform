@@ -118,4 +118,21 @@ describe("Agent budget card", () => {
       f.noExecution();
     },
   );
+
+  it.each([
+    [{ used: 1.018, limit: 1, money: { raised: 2, about: true as const } }, "This run has cost about $1.02", "Your limit is $1.00. Continue up to $2.00, or stop here and keep what it found."],
+    [{ used: 0.4, limit: 1, money: { raised: 2 } }, "This run has cost $0.40", "The next step could go over your $1.00 limit. Continue up to $2.00, or stop here and keep what it found."],
+    [{ used: 0, limit: 0.05, money: { raised: 0.3 } }, "This run has cost almost nothing", "The next step could go over your $0.05 limit. Continue up to $0.30, or stop here and keep what it found."],
+  ])("says what a run at its spending limit cost and what Continue allows", async (q, lead, more) => {
+    const f = fixture();
+    f.active("run-a", "chat-a");
+    const a = f.hold({ runId: "run-a", ...q });
+    f.show();
+    const card = root.querySelector('[role="alertdialog"]');
+    expect(card?.getAttribute("aria-label")).toBe("Spending limit reached");
+    expect(card?.querySelector(".q")?.textContent).toBe(lead);
+    expect(card?.querySelector(".sub")?.textContent).toBe(more);
+    await act(async () => button("Continue").click());
+    await expect(a.result).resolves.toBe("continue");
+  });
 });

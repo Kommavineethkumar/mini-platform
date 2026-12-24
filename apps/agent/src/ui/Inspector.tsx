@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
+import { agoInline } from "./agoInline";
 import { FilesTree } from "./FilesTree";
 import { GraphHandoffOffer } from "./GraphHandoffOffer";
+import { easyWords } from "../core/easy-steps";
 import { costLabel } from "../core/pricing";
 import { runModeWords } from "../core/chat-mode";
 import { runTrace } from "./trace-export";
@@ -10,7 +12,8 @@ import { downloadText } from "./export";
 // and the open bot's health.
 import { Button, Dialog, EmptyPanel, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { guideCovers } from "../core/team/guide";
 import type { Conversation, Goal, PermissionDecision, RewindReviewedFile, Run, StepDiff } from "../core/types";
 import { runEnd } from "./run/summary";
 import { TodoList, dur, kTokens, openRun, openView } from "./common";
@@ -23,8 +26,10 @@ import type { Controller, GoalModelReview, InspectorTab, UiState } from "./contr
 import { BotFace } from "./BotFace";
 import { botHealth, botStanding } from "./bot";
 import { ChangesPane } from "./ChangesPane";
+import { KeptLines } from "./KeptLines";
 import { messageBox } from "./keyFocus";
 import { DiffView } from "./DiffView";
+import { PathName } from "./PathName";
 import { TimelinePane } from "./TimelinePane";
 import { PlanCard } from "./PlanReviewCards";
 import { ConsumedContextView } from "./ContextReviewPanel";
@@ -38,6 +43,7 @@ import { agentsTabLabel, agentsTabWaiting, familyCounts, runFamily } from "./age
 import { issuesTabLabel } from "./runHealth";
 import { GraphProgressSenderReview } from "./GraphProgressSenderReview";
 import { NumbersMasked, shownMasked } from "./numbersShown";
+import { TeamDoor } from "./team/door";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], interrupted: ["Interrupted", "neutral"], error: ["Failed", "danger"] };
@@ -73,7 +79,8 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
     ["Steps", `${tools.length} action${tools.length === 1 ? "" : "s"} of ${run.maxSteps} allowed`],
     ["Tokens", `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out`],
     ["Cost", costLabel(run.cost, run.costBudgetUsd)],
-    ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${ago(run.startedAt)}`],
+    ...(run.easy ? [["Easy steps", easyWords(run.easy)] as [string, string]] : []),
+    ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${agoInline(run.startedAt)}`],
   ];
   const cps = (conv?.checkpoints ?? []).slice().reverse();
   const restore = async (id: string) => {
@@ -128,7 +135,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
             {cps.map((cp) => (
               <li key={cp.id}>
                 <Icon name="history" size={12} />
-                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{cp.label} <span class="muted">· {cp.files.length} file{cp.files.length === 1 ? "" : "s"} · {ago(cp.createdAt)}</span></span>
+                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{cp.label} <span class="muted ag-row-sub">{cp.files.length} file{cp.files.length === 1 ? "" : "s"} · {agoInline(cp.createdAt)}</span></span>
                 {cp.files.length > 0 && <Button size="sm" kind="ghost" disabled={actions.busy || s.session.running} label={`Restore files of checkpoint ${cp.label}`} onClick={() => void restore(cp.id)}>{busy === cp.id ? "Restoring…" : "Restore files"}</Button>}
               </li>
             ))}
@@ -187,7 +194,7 @@ function GoalCard({ goal, c, chatId }: { goal: Goal; c: Controller; chatId: stri
       </div>
       {goal.successCriteria.length ? <ul aria-label="Success criteria" style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         {goal.successCriteria.map((criterion) => <li key={criterion.id} style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>
-          <span aria-label={criterion.met ? "Met" : "Not met"}>{criterion.met ? "☑" : "☐"}</span>
+          <span class="ag-goal-mark" data-met={criterion.met ? "" : undefined} role="img" aria-label={criterion.met ? "Met" : "Not met"}>{criterion.met && <Icon name="check" size={9} stroke={2} />}</span>
           <span style={{ flex: 1 }}>{criterion.text}</span>
           {criterion.evidence && <span class="muted" title={criterion.evidence} aria-label={`Evidence: ${criterion.evidence}`}>Evidence</span>}
         </li>)}
@@ -385,7 +392,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
   return (
     <>
       {head("This run's edits")}
-      <span>Net changes in this run</span>
+      <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Net changes in this run</span>
       {net.checking && empty("Checking saved snapshots…")}
       {net.retry && <div>
         {empty("Could not read all saved snapshots.")}
@@ -433,6 +440,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
 }
 
 function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiState; conv?: Conversation; scope: string; currentVisit: () => boolean }) {
+  const door = useContext(TeamDoor), guide = door && conv && guideCovers(conv, { project: door.scope.projectId }) ? door.kept : undefined;
   const [pin, setPin] = useState("");
   const pinEdit = useRef(0);
   const pinTarget = useMemo(() => ({}), [c, conv?.id, scope]);
@@ -478,10 +486,21 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
   return (
     <>
       <MemorySection c={c} s={s} />
+      {conv && <KeptLines key={conv.id} c={c} conv={conv} locked={locked || s.compacting} />}
       {conv && (
         <div>
           {head("Project instructions")}
-          {(conv.projectContext?.files.length ?? 0) === 0 ? (
+          {guide && (
+            <ul aria-label="Team guidelines" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0 }}>
+              <li class="ag-ctx-file">
+                <Icon name="users" size={12} />
+                <span style={{ flex: 1, minWidth: 0 }}>Team guidelines</span>
+                <span class="muted num">by {guide.by.name}</span>
+                <IconButton icon="popout" size={12} label="Open team guidelines" onClick={() => door?.guide()} />
+              </li>
+            </ul>
+          )}
+          {guide && !conv.projectContext?.files.length ? null : (conv.projectContext?.files.length ?? 0) === 0 ? (
             <>
               {empty("This chat has no project instructions.")}
               <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)" }}>They come from a file named AGENTS.md or .mini/AGENT.md in the project’s folder.</div>
@@ -491,8 +510,10 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
               {conv.projectContext!.files.map((f) => (
                 <li key={f.path} class="ag-ctx-file">
                   <Icon name="doc" size={12} />
-                  <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{f.path}</span>
-                  <span class="muted num">{f.bytes.toLocaleString("en-US")} bytes · loaded {ago(f.loadedAt)}</span>
+                  <span class="ag-ctx-file-text" title={f.path}>
+                    <PathName path={f.path} />
+                    <span class="muted num ag-ctx-file-meta">{f.bytes.toLocaleString("en-US")} bytes · loaded {agoInline(f.loadedAt)}</span>
+                  </span>
                   <IconButton icon="popout" size={12} label={`Open ${f.path} in Editor`} onClick={() => openFileAt(c, f.path, undefined, undefined, chatKinFrom(conv, s.runs))} />
                 </li>
               ))}
@@ -596,7 +617,7 @@ function RulesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
               <Pill kind={DECISION_PILL[m.rule.decision]}>{DECISION_WORDS[m.rule.decision]}</Pill>
               <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: "var(--fs-meta)" }}>
                 <code>{m.rule.actionPattern}{m.rule.inputPrefix ? ` (${m.rule.inputPrefix}…)` : ""}{m.rule.host ? ` @ ${m.rule.host}` : ""}</code>
-                <span class="muted"> · {m.steps.length} call{m.steps.length === 1 ? "" : "s"}: {m.actions.join(", ")} · {m.from === "workspace" ? "every chat" : conv?.bot ? "this bot" : "this chat"}</span>
+                <span class="muted ag-row-sub">{m.steps.length} call{m.steps.length === 1 ? "" : "s"}: {m.actions.join(", ")} · {m.from === "workspace" ? "every chat" : conv?.bot ? "this bot" : "this chat"}</span>
               </span>
             </li>
           ))}
@@ -623,7 +644,7 @@ function RulesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
             {[...lines.values()].map(({ mark, n }) => (
               <li key={mark.line} style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
                 <span style={{ flex: 1 }}>{markWords(mark)} · {n} call{n === 1 ? "" : "s"}</span>
-                <Button size="sm" kind="ghost" onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>Open in the Trust ledger</Button>
+                <Button size="sm" kind="ghost" onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>See what you've allowed</Button>
               </li>
             ))}
           </ul>

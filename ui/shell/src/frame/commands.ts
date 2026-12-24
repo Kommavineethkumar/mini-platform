@@ -113,6 +113,7 @@ import { DISCUSSION_COMMANDS, DISCUSSION_NAMES, DISCUSSION_PALETTE_COMMANDS, dis
 import { STARTER_COMMANDS, STARTER_PALETTE_COMMANDS, STARTER_PREFIX, runStarterCommand, starterPaletteCommands } from "./starterCommands";
 import { ACTIVITY_COMMANDS, ACTIVITY_PALETTE_COMMANDS } from "./activityCommands";
 import { SHELF_COMMANDS, SHELF_PALETTE_COMMANDS, SHELF_PREFIX, runShelfCommand, shelfPaletteCommands } from "./shelfCommands";
+import { TEAM_PREFIX, runTeamCommand } from "./teamFindCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
 
 /** Put the keyboard in the pane beside the one in focus, going round at the end. Does nothing with one pane. */
@@ -624,6 +625,8 @@ export function runCommand(name: string): boolean {
   if (DISCUSSION_NAMES.includes(name)) return runDiscussionCommand(name);
   // The team shelf (frame/shelfCommands.ts).
   if (name.startsWith(SHELF_PREFIX)) return runShelfCommand(name);
+  // A team's item found in the launcher (frame/teamFindCommands.ts).
+  if (name.startsWith(TEAM_PREFIX)) return runTeamCommand(name);
   // Sets of sidebar widgets (frame/widgetSetCommands.ts).
   if (name.startsWith(WIDGET_SET_PREFIX) || name === WIDGET_SET_KEEP) return runWidgetSetCommand(name);
   if (name.startsWith(STARTER_PREFIX)) return runStarterCommand(name);
@@ -731,10 +734,14 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
   }
   // "Send to…" pressed there: the chooser is in this window (palette/sendTo.ts).
   if (kind === "send") { void import("./palette/sendTo").then((m) => m.runSendPayload(payload), failToast); return; }
+  // A question with things of the person's own in it, asked there with "@" (palette/mentionRun.ts).
+  if (kind === "about") { void import("./palette/mentionRun").then((m) => m.runMentionPayload(payload), failToast); return; }
   // A command of the person's own that does several things (picker/steps.ts).
   if (kind === "steps") { void import("./picker/stepsRun").then((m) => m.runStepsPayload(payload), failToast); return; }
   // Something new to make (palette/make.ts), picked in the floating launcher.
   if (kind === "make") { void import("./palette/makeRun").then((m) => m.runMakePayload(payload), failToast); return; }
+  // Something done with a reminder there (palette/reminders.ts): the toast and its Undo are in this window.
+  if (kind === "reminder") { void import("./palette/reminderRun").then((m) => m.runReminderPayload(payload), failToast); return; }
   // The same for several picked at once (palette/groupActions.ts).
   if (kind === "hits") {
     void import("./palette/groupRun").then((m) => m.runGroupPayload(payload), failToast);

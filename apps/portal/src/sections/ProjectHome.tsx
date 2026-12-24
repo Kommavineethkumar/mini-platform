@@ -4,6 +4,7 @@
 // owns it: tasks and reviews in Team Board on the card, evidence in Shared. Personal boards, chats and
 // files never reach this view: the tasks and the team's items are the project's own and the server
 // only lists snapshots the caller may see in this project.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
@@ -11,7 +12,7 @@ import { toPortalError } from "../host";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
-import { dueText, type ProjectRow } from "../projects";
+import { dueText, isClosed, type ProjectRow } from "../projects";
 import { snapshotIcon, snapshotLabel } from "../collab";
 import { HOME_LIMIT, canPin, evidenceIsCurrent, ofProject, pinCandidates, projectHome, type NextItem, type ReviewItem } from "../projectHome";
 import type { OrgTask, SnapshotMeta } from "../types";
@@ -24,6 +25,8 @@ import { meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
 import { ProjectChanges } from "./ProjectChanges";
 import { ProjectItems } from "./TeamItems";
+import { ProjectApps } from "./ProjectApps";
+import { WriteUp } from "./WriteUp";
 
 export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onTab: (tab: "updates" | "milestones") => void }) {
   const s = useSession();
@@ -55,15 +58,20 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
   const decides = reviews.rows.some(r => r.kind === "approval" || reviews.keeps(r.key)) && mayDecideTask(meOf(s), row.workspaceId, row.projectId);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <HomeParts>
       {home.missing.length > 0 && (
         <Note icon="info">{home.missing.map((m) => <div key={m}>{m}</div>)}</Note>
       )}
 
-      <Section title="Next up" sub={more(home.nextTotal)} right={<Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>}>
+      <ProjectApps row={row} />
+
+      <Section title="Next up" sub={firstOf(home.nextTotal)} right={<>
+        {pid && !isClosed(row) && <WriteUp key={JSON.stringify([s.account, s.me.user.id, org, row.workspaceId, pid])} row={row} projectId={pid} tasks={tasks} today={today} />}
+        <Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>
+      </>}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
           ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No open tasks outside review. Add the next piece of work on the project board.</div>
-          : <ul class="portal-list" aria-label={`Next tasks in ${row.name}`}>{home.next.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={openTask} />)}</ul>}
+          : <NextTasks items={home.next} today={today} label={`Next tasks in ${row.name}`} onOpen={openTask} />}
       </Section>
 
       <ProjectItems row={row} />
@@ -88,9 +96,12 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
             checking={shared.loading} unavailable={!!shared.error} onChanged={shared.reload} />}
         </Async>
       </Section>
-    </div>
+    </HomeParts>
   );
 }
+
+/** The parts of a Home under each other, a project's and a workspace's alike. */
+export const HomeParts = ({ children }: { children: ComponentChildren }) => <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>{children}</div>;
 
 function AcrossProjects({ account, org, project, projectName }: { account: string; org: string; project: string; projectName: string }) {
   const [scope] = useState(() => new AbortController());
@@ -155,11 +166,17 @@ function LinkItemRow({ r }: { r: LinkRow }) {
   );
 }
 
-const more = (total: number) => total > HOME_LIMIT ? `${HOME_LIMIT} of ${total}` : undefined;
+/** Beside the title of a list that shows only its first few: "5 of 12". */
+export const firstOf = (total: number) => total > HOME_LIMIT ? `${HOME_LIMIT} of ${total}` : undefined;
 function reviewSub(total: number, mine: number): string | undefined {
   if (total === 0) return undefined;
-  const base = more(total) ?? `${total}`;
+  const base = firstOf(total) ?? `${total}`;
   return mine > 0 ? `${base} · ${mine} need${mine === 1 ? "s" : ""} you` : base;
+}
+
+/** The rows of "Next up", here and on a workspace's Home. */
+export function NextTasks({ items, today, label, onOpen }: { items: readonly NextItem[]; today: string; label: string; onOpen: (t: OrgTask) => void }) {
+  return <ul class="portal-list" aria-label={label}>{items.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={onOpen} />)}</ul>;
 }
 
 function NextRow({ n, today, onOpen }: { n: NextItem; today: string; onOpen: (t: OrgTask) => void }) {

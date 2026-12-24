@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.files",
   "name": "Files",
-  "version": "1.16.0",
+  "version": "1.19.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
   "icon": "icon.svg",
@@ -110,7 +110,7 @@
   "capabilities": [
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Browse, read and edit files inside the active workspace" },
     { "id": "host.git", "roots": ["${workspace}"], "mode": "r", "reason": "Show what changed in your workspace folder since your last commit. It only reads: it never commits or changes anything in git" },
-    { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from, which files Files wrote together and that it has offered to tidy every week, on this device" },
+    { "id": "storage.kv", "reason": "Keep your recent files, edits you have not saved yet, bounded file checkpoints, where a tidy moved files from, which files Files wrote together, that it has offered to tidy every week, the files you marked, the folder layouts you kept and when you last looked in a folder, on this device" },
     {
       "id": "actions.invoke",
       "reason": "Ask Mini's agent to answer a question from passages of your files, when Ask this folder is on in Labs and you press Answer from these. It sends only the passages you see and your question.",
@@ -280,6 +280,27 @@
       "type": "boolean",
       "title": "Labs: Keep a folder as it is now",
       "description": "Adds “Keep or put back this folder…” to the More menu in Files. It keeps a copy of the whole folder, pictures and subfolders too. Later it shows which files changed, are gone or are new, and puts back the ones you tick. What they replace goes to Trash, and one Undo takes it all back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFlags",
+      "type": "boolean",
+      "title": "Labs: Files to come back to",
+      "description": "Adds “Mark…” to a file or folder. Give it a colour with a name you choose, a few words on what it waits for, and a day if there is one. “Marked” in the More menu lists them all, the nearest day first, wherever they are kept. Marks follow a file that is renamed or moved in Files, and the file itself never changes. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFolderSetup",
+      "type": "boolean",
+      "title": "Labs: Start a folder the way you always do",
+      "description": "Adds “Keep this layout…” to a folder. It keeps the subfolders and the starter files you choose, and which words in their names change each time. “New from a layout…” then asks for those words, shows what will be made, and makes it. Nothing is replaced, and one Undo takes it away. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsNewHere",
+      "type": "boolean",
+      "title": "Labs: What is new here",
+      "description": "Marks files that are new or changed since you last opened a folder, and adds “What is new here…” to the More menu: added, changed, renamed and gone, by day, in this folder and the ones inside it. Files remembers only names, sizes and dates, on this device. Off by default; also in Settings › Labs.",
       "default": false
     }
   ]

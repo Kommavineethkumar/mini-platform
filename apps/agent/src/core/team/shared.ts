@@ -70,7 +70,7 @@ export const cleanText = (text: string): string => text.replace(/\r\n?/g, "\n").
 // ------------------------------------------------------------------ what may go
 
 type Told = Pick<Conversation, "projectId" | "projectWorkspace">;
-const bare = (id: string | undefined) => id?.split("/").at(-1);
+export const bare = (id: string | undefined) => id?.split("/").at(-1);
 /** Where a copy would go: the workspace, and the project when the person has one open. */
 export interface Place { workspaceId: string; projectId?: string | undefined }
 

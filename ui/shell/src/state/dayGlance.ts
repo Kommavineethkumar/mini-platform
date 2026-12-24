@@ -42,8 +42,12 @@ export interface Thing {
   who: string;
   /** A task's column, a to-do's note. */
   where: string;
+  /** An event's call at a web address, when it has one. */
+  link?: string;
   /** The found thing its row is, as a search would find it. A reminder has none: no app shows it. */
   hit?: CrossHit;
+  /** A reminder as its app gave it, for what can be done with it. */
+  row?: Record<string, unknown>;
 }
 export interface Span { start: number; end: number }
 
@@ -167,7 +171,7 @@ export function readEvents(out: unknown, appId: string, from: number, now: numbe
     known.things.push({
       kind: "event", ref, title, appId, day, late: false, over: end <= now,
       at: start < day || end >= addDays(startOfDay(start), 1) && start === startOfDay(start) ? null : start, end,
-      who: people.length > 3 ? `${people.slice(0, 2).join(", ")} and ${people.length - 2} more` : people.join(", "), where: "",
+      ...(/^https:\/\//i.test(str(e.link)) ? { link: str(e.link) } : {}), who: people.length > 3 ? `${people.slice(0, 2).join(", ")} and ${people.length - 2} more` : people.join(", "), where: "",
       hit: {
         id: `event:${appId}:${ref}`, kind: "event", title, appId, ref, params: { eventId: ref, day: begins },
         ...(e.private === true || call ? { facts: { ...(e.private === true ? { private: true as const } : {}), ...(call ? { call } : {}) } } : {}),
@@ -215,7 +219,7 @@ export function readReminders(out: unknown, appId: string, now: number): Known {
   const known = nothing();
   for (const r of rowsOf(out, "reminders")) {
     const at = num(r.nextAt), title = oneLine(r.text);
-    if (at !== null && at > now && str(r.id) && title) known.things.push({ kind: "reminder", ref: str(r.id), title, appId, day: startOfDay(at), at, end: null, late: false, over: false, who: "", where: "" });
+    if (at !== null && at > now && str(r.id) && title) known.things.push({ kind: "reminder", ref: str(r.id), title, appId, day: startOfDay(at), at, end: null, late: false, over: false, who: "", where: "", row: r });
   }
   return known;
 }
