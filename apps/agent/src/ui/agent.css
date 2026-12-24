@@ -583,14 +583,18 @@ button.bot-working-open:hover { background: var(--wash); }
 .bot-create-template-text .bot-create-brings, .bots-template-text .bots-template-brings { font-size: var(--fs-meta); color: var(--faint); }
 .bot-create-group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .bot-create-group legend { padding: 0; }
-.bot-create-inline { min-width: 52px; font-size: var(--fs-sm); color: var(--ink2); }
+.bot-create-inline { flex: none; width: 60px; font-size: var(--fs-sm); color: var(--ink2); }
 /* Wide enough for its placeholder ("A letter or emoji"), which 84px cut off after "A letter or e". */
-.bot-create-glyph { width: 136px; text-align: center; }
+.bot-create-glyph { width: 136px; }
 /* The picker's own button is the browser's grey box unless it is dressed as the kit's small button. */
 .bot-create-goal { flex: 1; min-width: 160px; }
 .bot-create-proposal { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); padding: var(--sp-25); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); }
 .bot-create-proposal-text { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink); }
-.bot-advanced-summary { cursor: pointer; min-height: var(--hit-sm, 24px); padding-block: var(--sp-1); box-sizing: border-box; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); border-radius: var(--c-btn-r, var(--r-sm)); }
+.bot-advanced-summary { display: flex; align-items: center; gap: var(--sp-1); width: fit-content; list-style: none; cursor: pointer; min-height: var(--hit-sm, 24px); padding-block: var(--sp-1); box-sizing: border-box; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); border-radius: var(--c-btn-r, var(--r-sm)); }
+.bot-advanced-summary::-webkit-details-marker { display: none; }
+.bot-advanced-summary:hover { color: var(--ink); }
+.bot-advanced-chev { display: inline-flex; color: var(--muted); }
+.bot-advanced[open] > summary .bot-advanced-chev { transform: rotate(90deg); }
 .bot-advanced-mark { font-weight: var(--fw-regular); font-size: var(--fs-meta); }
 .bot-advanced > :not(summary) { margin-top: var(--sp-3); }
 .bot-create-foot { display: flex; align-items: center; gap: var(--sp-2); padding-top: var(--sp-1); }
