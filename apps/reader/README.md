@@ -31,6 +31,7 @@ src/review.ts        document reviews: share plan, anchors, links, Portal client
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
+src/stage/           present from your phone (Labs): the pad on the paired phone, and the black screen
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
 vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
@@ -91,6 +92,11 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
   passages the person keeps in Study, and their notes, with teammates who have the same file. Theirs show on the pages, in the
   reading view and in the Study panel, with replies, and what came since the person last looked is marked New. PDFs only. Loaded only with the switch on and in a team; Study's own tools come with it. See
   [docs/design/reader-team-highlights.md](../../docs/design/reader-team-highlights.md).
+* **Present from your phone** (`labsPhonePresent`, `src/stage/`). While a PDF is presented, the paired phone has a pad (`mini.phone`): the
+  title, page and chapter, Back, Next, Black screen, First page and End, and as notes the person's own Study notes on this page, or the
+  next page's heading. The minutes since the start are read when the page changes; nothing ticks. None of it is drawn on the computer,
+  except the black itself, which B also turns on; any key or a click brings the page back, and Escape ends. The pad goes with the
+  presentation, and while the view is hidden. With no phone paired, only B is new.
 
 ## Open at a passage
 
