@@ -448,7 +448,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes" | "afterwards" | "during";
+  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -2564,6 +2564,13 @@ export const LABS: readonly Lab[] = [
     sentence: "While one of your meetings is on, its card in Up next says which point you are at, about how long each open one has, and what comes next. Tick it off, write down what came of it or add a next step right there. Near the end it says what is still open.",
     where: "Schedule, on the card of the meeting that is on, in Up next",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsDuring" },
+  },
+  {
+    id: "nextSteps",
+    name: "Your next steps",
+    sentence: "One list of what you said you would do, over all of your meetings: what is due first, then the rest. Tick a step off there or in the event, make it a task, or open the meeting it came from. What others took on in your meetings is below it.",
+    where: "Schedule, More, \"Your next steps…\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsNextSteps" },
   },
   {
     id: "todos",
