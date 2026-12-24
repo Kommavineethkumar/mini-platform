@@ -162,7 +162,7 @@
   display: flex; align-items: center; gap: var(--sp-2); min-width: 0; height: 44px; margin: -6px 0; padding: 0 13px; border: 0; border-radius: var(--r-3xl);
   background: none; color: inherit; font: inherit; font-size: var(--fs-body); font-weight: var(--fw-medium); cursor: default;
 }
-:root[data-frame="island"] .is-hit span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="island"] .is-hit > span:not(.frame-run) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The current pill is the selection: the accent as a fill with the accent's own ink on it. Pearl's accent is its ink, so this is
    the mock's dark pill; with an accent picked in Appearance the ink on it is that accent's, never --on-accent on --ink. */
 :root[data-frame="island"] .is-pl[data-on] { background: var(--accent-fill); color: var(--on-accent); }
