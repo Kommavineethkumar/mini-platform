@@ -20,6 +20,7 @@ it("adds exactly the person and role chosen just before clicking Add", async () 
   try {
     await act(() => render(h(MembershipEditor, { kind: "workspace", id: "fixture", editable: true }), root));
     await vi.waitFor(() => expect(root.querySelectorAll("select")).toHaveLength(2));
+    expect(root.textContent).toContain("No members yet. Choose the first person below.");
     const [person, role] = root.querySelectorAll("select");
     const submit = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Add");
     if (!person || !role || !submit) throw new Error("Missing membership selection or Add button");

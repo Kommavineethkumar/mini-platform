@@ -36,7 +36,7 @@ function RequestLog({ account, person, org, log, onRefresh }: { account: string;
       {log.canSeeEveryone && (
         <Section title="Who used the budget" sub={log.month}>
           {log.byMember.length === 0 ? (
-            <EmptyState icon="users" title="Nobody has used the organisation’s AI models this month" />
+            <EmptyState icon="users" title="Nobody has used the organisation’s AI models this month" sub="Each person’s share of the budget shows here once their agent asks a model." />
           ) : (
             <Table label="Budget used by person" rows={log.byMember.map((m, i) => ({ key: m.user?.id ?? `m${i}`, ...m }))} columns={[
               { key: "u", title: "Member", render: (m) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{m.user?.name ?? m.user?.email ?? "Former member"}</b> },

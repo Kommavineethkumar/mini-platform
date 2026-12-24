@@ -45,7 +45,7 @@ function JointRunsView({ account, person, org, reviewId }: { account: string; pe
         busy={proposal.busy} awaitingReceipt={!!proposal.pending}
         onSubmit={async body => { if (await proposal.send(body)) { setStarting(false); void res.reload(); } }} onCancel={() => setStarting(false)} />}
       {reviewMatches && !selectedRun && <p role="status">The run selected in Approvals is not in the current list.</p>}
-      <Async res={res} rows={3} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No runs with partners yet" sub="Only the teams involved in a run see it." />}>
+      <Async res={res} rows={3} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No runs with partners yet" sub="Work that your team and another share the cost of shows up here. Only the teams in it see it." />}>
         {(list) => <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           {(selectedRun ? [selectedRun, ...list.filter(r => r !== selectedRun)] : list).map(r =>
             <div key={JSON.stringify([r.id, r.roles.sponsor, r.roles.requester])} role={r === selectedRun ? "region" : undefined}
