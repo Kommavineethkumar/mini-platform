@@ -41,6 +41,7 @@ mod appdev_watch;
 mod apppublish;
 mod appsign;
 mod apptest;
+mod apptry;
 mod completions;
 mod datacmd;
 mod doctor;
@@ -928,7 +929,7 @@ fn export(mut p: lexopt::Parser) -> Result<()> {
 fn app(mut p: lexopt::Parser) -> Result<()> {
     let sub = match p.next()? {
         Some(Value(v)) => v.string()?,
-        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | check [<folder>] | test [<folder>] | schema | pack <folder> | sign <file.minipkg> --key FILE | publish <file.minipkg> --scope SCOPE | dev [<folder>]"),
+        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | check [<folder>] | test [<folder>] | try [<folder>] | call [<folder>] <action> | schema | pack <folder> | sign <file.minipkg> --key FILE | publish <file.minipkg> --scope SCOPE | dev [<folder>]"),
     };
     match sub.as_str() {
         "install" => app_install(p),
@@ -938,6 +939,8 @@ fn app(mut p: lexopt::Parser) -> Result<()> {
         "pack" => app_pack(p),
         "dev" => app_dev(p),
         "test" => apptest::run(p),
+        "try" => apptry::run_try(p),
+        "call" => apptry::run_call(p),
         "sign" => appsign::run(p),
         "publish" => apppublish::run(p),
         other => bail!("unknown app command `{other}`\n\n{USAGE}"),

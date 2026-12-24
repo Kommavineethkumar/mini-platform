@@ -105,6 +105,23 @@ export function projectRun(input: { folder?: unknown; command?: unknown; args?: 
   return { command: input.command as string, args: args as string[], cwd, timeoutMs: Math.min(Math.floor(t), MAX_TIMEOUT_MS) };
 }
 
+/** A trial: the built app in a throwaway Mini that holds nothing else, held to the project's folder with no network. */
+export function projectTry(input: { folder?: unknown; keep?: unknown }) {
+  return { command: "mini", args: ["app", "try", ".", ...(input.keep === true ? ["--keep"] : [])], cwd: projectFolder(input.folder), timeoutMs: 7_200_000 };
+}
+/** What `mini app try` says once the app can be opened; null while it starts. */
+export function trialReady(output: string): { url: string; version: string } | null {
+  for (const line of output.split("\n")) {
+    const at = line.indexOf('{"');
+    if (at < 0 || !line.includes('"ready":true')) continue;
+    try {
+      const r = JSON.parse(line.slice(at)) as { url?: unknown; version?: unknown };
+      if (typeof r.url === "string" && /^http:\/\/127\.0\.0\.1:\d+\//.test(r.url)) return { url: r.url, version: String(r.version ?? "") };
+    } catch { /* a line cut in the middle: the next read has the rest */ }
+  }
+  return null;
+}
+
 /** npm install with the network on. Packages' own install scripts never run. */
 export function projectPackages(input: { folder?: unknown; packages?: unknown }) {
   const cwd = projectFolder(input.folder);

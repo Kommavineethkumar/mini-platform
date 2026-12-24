@@ -683,7 +683,15 @@ async fn request(svcs: &Arc<Services>, app_id: &str, key: &str, args: &Value) ->
     Ok(json!({ "status": status, "contentType": ctype, "body": body }))
 }
 
+/// In a trial of an app (`mini app try`, crates/mini/src/apptry.rs) this whole Mini is held by the system to the project's folder
+/// and to a few ports, named here: its apps' servers get those.
+const TRIAL_PORTS: &str = "MINI_TRIAL_PORTS";
+
 fn free_port() -> MiniResult<u16> {
+    if let Ok(list) = std::env::var(TRIAL_PORTS) {
+        let free = list.split(',').filter_map(|p| p.trim().parse::<u16>().ok()).find(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok());
+        return free.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "This trial has no port left for another server."));
+    }
     let l = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| MiniError::internal(format!("no free port: {e}")))?;
     Ok(l.local_addr().map_err(|e| MiniError::internal(e.to_string()))?.port())
 }
@@ -782,9 +790,11 @@ async fn start(svcs: &Arc<Services>, app_id: &str, ctx: &mini_contract::Context,
         })
         .collect();
 
-    let mut cmd = if confined {
+    // macOS does not start a held program inside another one, and in a trial everything is held already.
+    let held_already = cfg!(target_os = "macos") && std::env::var_os(TRIAL_PORTS).is_some();
+    let mut cmd = if confined && !held_already {
         let data = std::fs::canonicalize(&data_dir).map_err(|e| MiniError::internal(e.to_string()))?;
-        let limits = mini_caps::confine::Confine { read: own_dir.clone().into_iter().collect(), write: vec![data], port, network: false };
+        let limits = mini_caps::confine::Confine { read: own_dir.clone().into_iter().collect(), write: vec![data], ports: port.into_iter().collect(), network: false };
         mini_caps::confine::command(&path, &limits)?
     } else {
         tokio::process::Command::new(&path)

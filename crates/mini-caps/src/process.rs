@@ -19,6 +19,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 pub const MAX_OUTPUT: usize = 1024 * 1024;
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const MAX_TIMEOUT_MS: u64 = 10 * 60_000;
+/// How many ports a confined program gets.
+const CONFINED_PORTS: usize = 4;
 const MAX_STDIN: usize = 10 * 1024 * 1024;
 pub use crate::util::PASS_ENV;
 
@@ -158,13 +160,13 @@ impl Capability for ProcessCap {
         "host.process"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["run", "start", "status", "read", "kill", "confined"]
+        &["run", "start", "status", "read", "kill", "confined", "confinedStart"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
             "status" | "read" => SideEffect::None,
             // Held to one folder with no network by the system (confine.rs): it changes that folder and nothing else.
-            "confined" => SideEffect::Local,
+            "confined" | "confinedStart" => SideEffect::Local,
             _ => SideEffect::External,
         }
     }
@@ -192,7 +194,7 @@ impl Capability for ProcessCap {
                     }
                 };
             }
-            if !matches!(call.op.as_str(), "run" | "start" | "confined") {
+            if !matches!(call.op.as_str(), "run" | "start" | "confined" | "confinedStart") {
                 return Err(unknown_op("host.process", &call.op));
             }
             let args = &call.args;
@@ -270,14 +272,16 @@ impl Capability for ProcessCap {
 
             // `confined`: only `cwd` can be changed, and no network unless `network: true`, which the caller must have asked
             // the person about (Platform tools does, with an action of its own).
-            let confined = call.op == "confined";
+            let confined = matches!(call.op.as_str(), "confined" | "confinedStart");
+            let background = matches!(call.op.as_str(), "start" | "confinedStart");
             let mut folders = None;
             let mut cmd = if confined {
                 if roots.is_none() || opt_str(args, "cwd").is_none_or(|c| c.trim().is_empty() || c == ".") {
                     return Err(MiniError::invalid("Name the project's own folder in `cwd`: a confined program can change only that folder."));
                 }
                 let network = args.get("network").and_then(Value::as_bool) == Some(true);
-                let port = crate::util::free_port()?;
+                // The first is the program's own; the others are for what it starts (`mini app try` runs an app with its server).
+                let ports = (0..CONFINED_PORTS).map(|_| crate::util::free_port()).collect::<MiniResult<Vec<u16>>>()?;
                 let own = cwd.join(".mini");
                 let (home, tmp) = (own.join("home"), own.join("tmp"));
                 for d in [&home, &tmp] {
@@ -288,8 +292,8 @@ impl Capability for ProcessCap {
                     .ok_or_else(|| MiniError::not_found(format!("`{command}` is not installed")))?;
                 // A company's own certificate, where the network needs one.
                 let certs = if network { ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"].iter().filter_map(std::env::var_os).map(PathBuf::from).filter(|p| p.is_file()).collect() } else { Vec::new() };
-                let c = crate::confine::command(&program, &crate::confine::Confine { read: certs, write: vec![cwd.clone()], port: Some(port), network })?;
-                folders = Some((home, tmp, port, network));
+                let c = crate::confine::command(&program, &crate::confine::Confine { read: certs, write: vec![cwd.clone()], ports: ports.clone(), network })?;
+                folders = Some((home, tmp, ports, network));
                 c
             } else if command == "mini" {
                 // This program itself: it may not be on PATH.
@@ -313,8 +317,10 @@ impl Capability for ProcessCap {
                     cmd.env(k, v);
                 }
             }
-            if let Some((home, tmp, port, network)) = &folders {
-                cmd.env("HOME", home).env("TMPDIR", tmp).env("PORT", port.to_string());
+            if let Some((home, tmp, ports, network)) = &folders {
+                cmd.env("HOME", home).env("TMPDIR", tmp).env("PORT", ports[0].to_string());
+                let more: Vec<String> = ports[1..].iter().map(u16::to_string).collect();
+                cmd.env("MINI_TRIAL_PORTS", more.join(","));
                 if *network {
                     for k in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"] {
                         if let Some(v) = std::env::var_os(k) {
@@ -328,13 +334,13 @@ impl Capability for ProcessCap {
             // A background start reserves its slot (a placeholder counted as running) under the lock, then spawns
             // without it: simultaneous starts still cannot exceed the cap, and a slow fork/exec does not stall
             // every other task's status/read/kill. The placeholder is finalized after the spawn or removed if it fails.
-            let lifetime = if call.op == "start" {
+            let lifetime = if background {
                 opt_u64(args, "timeoutMs")?.unwrap_or(7_200_000).clamp(1, 7_200_000)
             } else {
                 0
             };
             let (mut child, pid) = {
-                let reservation = if call.op == "start" {
+                let reservation = if background {
                     let mut table = lock(&tasks);
                     if table.values().filter(|t| t.owner == owner && t.state == "running").count() >= 8 {
                         return Err(MiniError::forbidden("At most 8 background tasks per app"));
@@ -390,7 +396,7 @@ impl Capability for ProcessCap {
                             t.state = state; t.code = status.and_then(|s| s.code()); t.ended = Some(now_ms()); t.kill = None;
                         }
                     });
-                    return json(json!({"taskId": task_id}));
+                    return json(json!({"taskId": task_id, "port": folders.as_ref().map(|f| f.2[0])}));
                 }
                 (child, pid)
             };

@@ -1,7 +1,7 @@
 // The platform's capabilities as plain actions, so an agent reaches them through the dispatcher (rules, approvals, activity log).
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CAPABILITY_GUIDE, capabilityGuide, type CapabilityGuide, type LauncherChange, type LauncherSettings } from "@mini/types";
-import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, webRequest } from "./core";
+import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, newProject, projectPackages, projectRun, projectTry, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen, shortenRequest, storeKey, storeValue, trialReady, webRequest } from "./core";
 import { logAnswer, logPlan, type LogAsk } from "./commits";
 
 type Empty = Record<string, never>;
@@ -22,6 +22,7 @@ export type Actions = {
   "platform.project.new.v1": { input: { name: string; title?: string; stack: string }; output: { folder: string; files: string; readme: string } };
   "platform.project.run.v1": { input: { folder: string; command: string; args?: string[]; timeoutMs?: number }; output: Ran };
   "platform.project.packages.v1": { input: { folder: string; packages?: string[] }; output: Ran };
+  "platform.project.try.v1": { input: { folder: string; keep?: boolean; stop?: boolean }; output: { running: boolean; url?: string; version?: string; note?: string } };
   "platform.git.status.v1": { input: Empty; output: Json };
   "platform.git.diff.v1": { input: { staged?: boolean; paths?: string[]; stat?: boolean }; output: Json };
   "platform.git.log.v1": { input: LogAsk; output: Json };
@@ -89,6 +90,28 @@ export default defineWorker<Actions>({
   },
   async "platform.project.packages.v1"(input, ctx) {
     return ran(await ctx.cap<Process>("host.process", "confined", projectPackages(input)));
+  },
+
+  async "platform.project.try.v1"(input, ctx) {
+    const start = projectTry(input), key = `trial:${start.cwd}`;
+    // One trial of a project at a time: the last one ends before the next starts, so it always shows the newest build.
+    const last = (await ctx.cap<{ value: unknown }>("storage.kv", "get", { key })).value;
+    if (typeof last === "string") {
+      await ctx.cap("host.process", "kill", { taskId: last }).catch(() => undefined);
+      await ctx.cap("storage.kv", "delete", { key });
+    }
+    if (input.stop === true) return { running: false };
+    const { taskId } = await ctx.cap<{ taskId: string }>("host.process", "confinedStart", start);
+    await ctx.cap("storage.kv", "set", { key, value: taskId });
+    for (let i = 0; i < 80; i++) {
+      const [{ data }, { state }] = await Promise.all([ctx.cap<{ data: string }>("host.process", "read", { taskId }), ctx.cap<{ state: string }>("host.process", "status", { taskId })]);
+      const ready = trialReady(data);
+      if (ready) return { running: true, ...ready, note: "Open it with browser.check_url.v1, then use it as a person would: click, type, and look at the picture after each step. It is empty, apart from the person's own Mini, and ends after two hours." };
+      if (state !== "running") throw coded("invalid_input", `The app did not start:\n${clip(data).text.trim()}`);
+      await new Promise((done) => setTimeout(done, 250));
+    }
+    await ctx.cap("host.process", "kill", { taskId });
+    throw coded("invalid_input", "The app did not start in 20 seconds.");
   },
 
   async "platform.git.status.v1"(_input, ctx) {

@@ -17,8 +17,8 @@ pub struct Confine {
     pub read: Vec<PathBuf>,
     /// Folders the program may read and change.
     pub write: Vec<PathBuf>,
-    /// The one port it may listen on, and reach on this computer. `None`: no port at all.
-    pub port: Option<u16>,
+    /// The ports it may listen on, and reach on this computer. None: no port at all.
+    pub ports: Vec<u16>,
     /// Lets it reach the network (fetching packages). Files stay limited.
     pub network: bool,
 }
@@ -114,7 +114,7 @@ fn mac_profile(c: &Confine, home: Option<&Path>) -> String {
     }
     if !c.network {
         s.push_str("(deny network*)\n");
-        if let Some(port) = c.port {
+        for port in &c.ports {
             s.push_str(&format!("(allow network-bind network-inbound (local ip \"localhost:{port}\"))\n(allow network-outbound (remote ip \"localhost:{port}\"))\n"));
         }
     }
@@ -219,8 +219,8 @@ mod linux {
         for p in &c.write {
             allow_path(&set, p, ALL_FS)?;
         }
-        if let (Some(port), false) = (c.port, c.network) {
-            let rule = PortRule { allowed: BIND_TCP | CONNECT_TCP, port: port as u64 };
+        for port in c.ports.iter().filter(|_| !c.network) {
+            let rule = PortRule { allowed: BIND_TCP | CONNECT_TCP, port: *port as u64 };
             // SAFETY: `rule` outlives the call; type 2 is LANDLOCK_RULE_NET_PORT.
             if unsafe { libc::syscall(ADD_RULE, set.as_raw_fd(), 2, &rule as *const PortRule, 0u32) } != 0 {
                 return Err(os("port"));
@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn the_mac_profile_names_the_folders_and_shuts_the_network() {
-        let p = mac_profile(&Confine { read: vec!["/Apps/x".into()], write: vec!["/data/\"q\"".into()], port: Some(4242), network: false }, Some(Path::new("/Users/ana")));
+        let p = mac_profile(&Confine { read: vec!["/Apps/x".into()], write: vec!["/data/\"q\"".into()], ports: vec![4242], network: false }, Some(Path::new("/Users/ana")));
         assert!(p.contains("(deny file-write*)") && p.contains("(allow file-read* file-write* (subpath \"/data/\\\"q\\\"\"))"), "{p}");
         assert!(p.contains("(deny network*)") && p.contains("localhost:4242"), "{p}");
         assert!(!mac_profile(&Confine { network: true, ..Confine::default() }, None).contains("network"));
@@ -370,7 +370,7 @@ mod tests {
         async fn its_own_port_works_and_nothing_else_does() {
             let port = crate::util::free_port().unwrap();
             let outside = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-            let c = Confine { port: Some(port), ..Confine::default() };
+            let c = Confine { ports: vec![port], ..Confine::default() };
             let (ok, out) = python(&format!("import socket;s=socket.create_server(('127.0.0.1',{port}));k=socket.create_connection(('127.0.0.1',{port}),2);print('mine')"), &c).await;
             assert!(ok && out.contains("mine"), "{out}");
             let elsewhere = outside.local_addr().unwrap().port();

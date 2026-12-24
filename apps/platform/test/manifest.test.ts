@@ -3,7 +3,7 @@ import { checkManifest } from "@mini/sdk/vite";
 import { CAPABILITY_GUIDE, LAUNCHER_PROMPT_MAX, LAUNCHER_ROW_MAX, PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION, launcherOwnProblem, type LauncherOwnCommand } from "@mini/types";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
-import { COMMANDS, MAX_TIMEOUT_MS, PROJECT_COMMANDS, REMINDER_ACTION, STACKS, newProject, projectPackages, projectRun } from "../src/core";
+import { COMMANDS, MAX_TIMEOUT_MS, PROJECT_COMMANDS, REMINDER_ACTION, STACKS, newProject, projectPackages, projectRun, projectTry, trialReady } from "../src/core";
 
 const ids = manifest.actions.map((a) => a.id);
 const sideEffect = (id: string) => manifest.actions.find((a) => a.id === id)?.sideEffect;
@@ -50,10 +50,17 @@ describe("manifest", () => {
   });
   it("asks before a project reaches the network, and not for work held to its folder", () => {
     expect(sideEffect("platform.project.packages.v1")).toBe("external");
-    for (const id of ["platform.project.new.v1", "platform.project.run.v1"]) expect(sideEffect(id), id).toBe("local");
+    for (const id of ["platform.project.new.v1", "platform.project.run.v1", "platform.project.try.v1"]) expect(sideEffect(id), id).toBe("local");
     const input = (id: string) => manifest.actions.find((a) => a.id === id)?.input as unknown as { properties: Record<string, { enum?: string[] }> };
     expect(input("platform.project.run.v1").properties.command?.enum).toEqual([...PROJECT_COMMANDS]);
     expect(input("platform.project.new.v1").properties.stack?.enum).toEqual([...STACKS]);
+  });
+  it("reads a trial's address only once it is ready, and only on this computer", () => {
+    expect(projectTry({ folder: "stock", keep: true })).toMatchObject({ command: "mini", args: ["app", "try", ".", "--keep"], cwd: "stock" });
+    expect(trialReady("[stdout] ok: checked\n")).toBeNull();
+    expect(trialReady('[stdout] {"app":"a","ready":true,"url":"http://127.0.0.1:4100/?pop=a%2Fmain","version":"0.2.0"}\n')).toEqual({ url: "http://127.0.0.1:4100/?pop=a%2Fmain", version: "0.2.0" });
+    expect(trialReady('{"ready":true,"url":"https://example.com/"}')).toBeNull();
+    expect(trialReady('[stdout] {"app":"a","ready":true,"url":"http://127')).toBeNull();
   });
   it("takes one plain folder and plain npm names for a project", () => {
     expect(projectRun({ folder: "stock", command: "npm", args: ["test"] })).toEqual({ command: "npm", args: ["test"], cwd: "stock", timeoutMs: 120_000 });

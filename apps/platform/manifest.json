@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -433,6 +433,56 @@
       "sideEffect": "external",
       "handler": "worker",
       "timeoutMs": 310000
+    },
+    {
+      "id": "platform.project.try.v1",
+      "title": "Try a project's app",
+      "description": "Opens the app you are building in a throwaway Mini that holds only that app and none of the person's data, and returns its address on this computer. Build first. Then look at it with browser.check_url.v1 and use it with browser.snapshot.v1, browser.click.v1 and browser.type.v1, as a person would. Call it again after each build. To run one of the app's actions instead, use platform.project.run.v1 with mini and app, call, ., the action's id and its input as JSON.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The project's folder in the workspace, for example stock."
+          },
+          "keep": {
+            "type": "boolean",
+            "description": "Go on with what the last trial saved. Without it the app starts empty."
+          },
+          "stop": {
+            "type": "boolean",
+            "description": "End the trial and start none."
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "running": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "running"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 40000
     },
     {
       "id": "platform.git.status.v1",
