@@ -38,7 +38,7 @@ The earlier grep found `dashboard` to have no widgets: that was wrong. It declar
 | `voice` (3) | | | `messages` | s m l (m) | sidebar, menubar, dashboard | private | list | Filled from kv `voice.messages`: what bots left or answered and the person has not heard, what was not sent today, and what is on its way (2026-12-24). A tick marks one heard, with Undo; the box leaves a typed message for the main Agent, which the Voice session hands over as it does a spoken one. Only the person may use those two actions. |
 | `voice-island` | 0 | 0 | none | | | | | **Retired, none by design.** Replaced by Voice and Island (`RETIRED` in `tools/pack-apps.mjs`); it is not packed or listed. |
 
-Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: browser 2, builder 1, canvas 1, editor 1, moldable 1, portal 2, vault 1, voice 1), and **32** with the Editor and Voice `recent` widgets of 2026-12-16. Apps with no widget by design: `browser-chromium`, `island`, `voice-island`.
+Total: 24 apps, 20 widgets before, **30** after the audit (10 added in 8 apps: browser 2, builder 1, canvas 1, editor 1, moldable 1, portal 2, vault 1, voice 1), and **32** with the Editor and Voice `recent` widgets of 2026-12-16, and **34** with the Browser's `read-later` and Voice's `messages` of 2026-12-24. Apps with no widget by design: `browser-chromium`, `island`, `voice-island`.
 
 ## What the new widgets read, and what they cannot
 
