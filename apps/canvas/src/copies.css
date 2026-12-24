@@ -18,7 +18,7 @@
 .copy-panel-acts > .btn.primary { justify-content: center; margin-bottom: var(--sp-05); }
 
 /* The sheet. Two papers fanned side by side, their feet behind the bar that says what goes where. */
-.copy-sheet .copy-papers { display: flex; justify-content: center; gap: var(--sp-5); height: 104px; margin-bottom: calc(var(--sp-4) * -1); overflow: hidden; padding-top: var(--sp-2); }
+.copy-sheet .copy-papers { flex: none; display: flex; justify-content: center; gap: var(--sp-5); height: 104px; margin-bottom: calc(var(--sp-4) * -1); overflow: hidden; padding-top: var(--sp-2); }
 .copy-sheet .copy-paper {
   flex: none; box-sizing: border-box; width: 172px; height: 148px; padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow);
   display: flex; flex-direction: column; gap: var(--sp-1); overflow: hidden; color: var(--muted); font-size: var(--fs-meta); line-height: 1.35; animation: copy-settle var(--dur-layout) var(--ease) backwards;
@@ -61,10 +61,9 @@
 .copy-sheet .copy-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
 .copy-sheet .copy-none { display: flex; align-items: center; gap: var(--sp-15); margin: 0; }
 
-/* Narrow: one column, smaller papers, and the bar with its one button stays at the foot, under the thumb. */
+/* Narrow: one column, no papers, and the bar with its one button stays at the foot, under the thumb. */
 @media (max-width: 520px) {
-  .copy-sheet .copy-papers { height: 76px; gap: var(--sp-2); margin-bottom: 0; }
-  .copy-sheet .copy-paper { width: 132px; padding: var(--sp-2); }
+  .copy-sheet .copy-papers { display: none; }
   .copy-sheet .copy-bar { order: 9; top: auto; bottom: 0; flex-direction: column; align-items: stretch; gap: var(--sp-2); }
   .copy-sheet .copy-kind { width: auto; }
   .copy-sheet .copy-line { flex-direction: column; gap: var(--sp-05); }

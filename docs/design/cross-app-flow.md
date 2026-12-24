@@ -161,6 +161,20 @@ private tabs out before it builds anything.
 | `apps/canvas/src/boardWords.ts` `notesParams`, `App.tsx` `sendWords` | Export, "Save to Notes" (selection, frame or whole board); command menu | `{ capture: { title, text, app: "Canvas", prefer: "page" } }`, `text` Markdown of at most 90,000 characters with a source line under what has one | Notes' `capture` view, saved only when the person presses Save there | who wrote what, comments, votes a session hides, shapes' and the board's ids, a note's or chat's id | `apps/canvas/test/boardWords.test.ts`, `shapeSource.ui.test.tsx` |
 | `apps/canvas/src/boardWords.ts` `agentParams`, `App.tsx` `sendWords` | More, "Ask the Agent about this" (with a selection only); command menu | `{ source: "canvas", attachments[] }`: first `{ kind: "text", title, text }`, the same Markdown of at most 30,000 characters; then at most five `{ kind: "page" \| "file" \| "text", title, text, url?, from }`, `from` a `SourceRef` | the Agent's `panel` view; nothing is sent to a model until the person sends | as above; no question is filled in | as above |
 
+### A board and its note, kept in step
+
+Canvas makes a note from a frame or a whole board and later brings either side up to date from the other
+([boards-out-and-back.md](boards-out-and-back.md)). Labs, `labsOutAndBack`, off by default. Every call is made by a person's press, except
+the reading of a note that a board already has, when that board opens or the person comes back to it.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/canvas/src/notesLink.ts` `makeNote`, `copyNote.ts` `writeNote` | Export or command menu, "Keep as a note"; "Make a new note" in the mark's panel | `notes.create.v1` `{ text, kind: "note", expectedWorkspace }`, `text` Markdown of at most 200,000 characters: the frame's or board's name, its words, and a source line under a passage | Notes | who wrote what, comments, votes, speaker notes, shape ids, the board's address | `apps/canvas/test/copyNote.test.ts`, `copies.ui.test.tsx`, `tools/e2e/canvas-copies.api.e2e.mjs` |
+| `notesLink.ts` `lookAtNote` | a board with a note opens, or is back in view; "Bring up to date" | `notes.get.v1` `{ id, expectedWorkspace }` | Notes | nothing of the board | the same |
+| `notesLink.ts` `changeNote` | "Bring up to date", and its Undo | `notes.update.v1` `{ id, text, expectedWorkspace, expectedUpdatedAt }`: the note's own text with only the chosen lines changed; Undo sends the way back that Notes answered with | Notes | what was not ticked | the same |
+| `useCopies.tsx` (coming in) | "Bring up to date" | the words of the ticked lines, as stickies or as new words on the shapes that had them; one step of Undo | the board, and everyone on it, which the sheet says first | the note's id and title, and every line that was not ticked; a view-only board takes nothing | `apps/canvas/test/copies.ui.test.tsx` |
+| `useCopies.tsx` `openNote` | the mark's panel, the notice, Export, command menu | `openView` `{ app: "dev.mini.notes", view: "main", slot: "pane", params: { noteId } }` | Notes | everything else | `copies.ui.test.tsx` |
+
 ### Run a recipe on this
 
 | Exit (file:line) | What is sent | To whom | What is left out | Test |

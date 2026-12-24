@@ -74,26 +74,74 @@ try {
     await snap(page, "mark-light-1300");
   });
 
+  const back = async () => { await page.waitForTimeout(3200); await frame.evaluate(() => window.dispatchEvent(new Event("focus"))); };
+  const pick = async (words) => {
+    await frame.getByRole("button", { name: "Layers", exact: true }).click();
+    await frame.locator("ul.layers li button").filter({ hasText: words }).first().click();
+    await frame.getByRole("button", { name: "Close layers" }).click();
+    await board(frame).focus();
+  };
+  const sheet = () => frame.getByRole("dialog", { name: "Bring both up to date" });
+
   await check("both sides changed: the mark counts, the sheet says what, and one press brings both up to date", async () => {
+    await pick("Print the badges");
+    await page.keyboard.press("Enter");
+    await frame.locator("textarea.text-edit").fill("Print the name badges");
+    await page.keyboard.press("Escape");
     const [note] = await notes();
-    await call("notes.update.v1", { id: note.id, text: "# Launch plan\n\nWe open the doors at nine.\n\n- [x] Book the big venue\n- Call the caterer\n- Print the badges\n- Hire a band\n\n```\nleave me alone\n```\n" });
-    await frame.evaluate(() => window.dispatchEvent(new Event("focus")));
-    // On the board: one sticky gets other words.
-    await page.waitForTimeout(3200);
-    await frame.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await frame.waitForFunction(() => /3 changes|4 changes/.test(document.querySelector(".copy-mark")?.textContent ?? ""));
+    const theirs = "# Launch plan\n\nWe open the doors at nine.\n\n- [x] Book the big venue\n- Call the caterer\n- Print the badges\n- Hire a band\n\n```\nleave me alone\n```\n";
+    await call("notes.update.v1", { id: note.id, text: theirs });
+    await back();
+    await frame.waitForFunction(() => /5 changes/.test(document.querySelector(".copy-mark")?.textContent ?? ""));
     await snap(page, "mark-changes-light-1300");
     await mark(frame).click();
-    await frame.getByRole("dialog").getByText("since both were the same").waitFor();
+    await frame.getByText("since both were the same", { exact: false }).first().waitFor();
     await snap(page, "panel-light-1300");
     await frame.getByRole("button", { name: "See the changes" }).click();
-    await frame.getByRole("dialog", { name: "Bring both up to date" }).waitFor();
+    await sheet().waitFor();
+    // What the note no longer has is offered and not ticked.
+    assert.equal(await sheet().getByRole("checkbox", { name: /Gone.*Ask about parking/ }).isChecked(), false);
     await snap(page, "sheet-light-1300");
-    await frame.getByRole("button", { name: "Bring up to date" }).click();
-    await frame.getByText(/Brought up to date|Both are up to date/).waitFor();
+    await sheet().getByRole("button", { name: "Bring up to date" }).click();
+    await frame.getByText("Brought up to date. 1 change was left as it is").waitFor();
     await snap(page, "done-light-1300");
-    console.log(await words(frame), (await notes())[0].text);
+    assert.equal((await notes())[0].text, theirs.replace("Print the badges", "Print the name badges"));
+    const on = (await words(frame)).join("\n");
+    for (const w of ["We open the doors at nine.", "Book the big venue", "Hire a band", "Print the name badges", "Ask about parking"]) assert.match(on, new RegExp(w));
   });
+
+  await check("a note in Trash says so", async () => {
+    await call("notes.delete.v1", { id: (await notes())[0].id });
+    await back();
+    await frame.waitForFunction(() => document.querySelector(".copy-mark")?.textContent?.trim() === "Note in Trash");
+    await mark(frame).click();
+    await frame.getByRole("button", { name: "Make a new note" }).waitFor();
+    await snap(page, "trash-light-1300");
+    await frame.getByRole("button", { name: "Make a new note" }).click();
+    await frame.waitForFunction(() => document.querySelector(".copy-mark")?.textContent?.trim() === "In Notes");
+  });
+
+  // The same three places in dark, and narrow.
+  await call("notes.update.v1", { id: (await notes())[0].id, text: (await notes())[0].text.replace("Hire a band", "Hire a choir").concat("- Order flowers\n") });
+  for (const theme of ["light", "dark"]) for (const w of [1300, 420]) {
+    if (theme === "light" && w === 1300) continue;
+    await check(`the mark, its panel and the sheet, ${theme}, ${w} wide`, async () => {
+      const v = await look({ theme, w });
+      await v.frame.waitForFunction(() => /2 changes/.test(document.querySelector(".copy-mark")?.textContent ?? ""));
+      await snap(v.page, `mark-${theme}-${w}`);
+      await mark(v.frame).focus();
+      await v.page.keyboard.press("Enter");
+      await snap(v.page, `panel-${theme}-${w}`);
+      await v.frame.getByRole("button", { name: "See the changes" }).click();
+      const d = v.frame.getByRole("dialog", { name: "Bring both up to date" });
+      await d.waitFor();
+      await snap(v.page, `sheet-${theme}-${w}`);
+      const [box, bar] = [await d.boundingBox(), await d.locator(".copy-bar").boundingBox()];
+      assert.ok(bar.x >= box.x && bar.x + bar.width <= box.x + box.width + 1, "the bar stands inside the sheet");
+      assert.equal(await d.locator(".db").evaluate((e) => e.scrollWidth > e.clientWidth + 1), false, "nothing scrolls sideways");
+      await v.page.close();
+    });
+  }
   await page.close();
 } finally {
   await t.close();

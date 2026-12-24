@@ -141,10 +141,19 @@ export function useCopies(host: CopiesHost): Copies {
     const h = live.current, layout = h.layout();
     return readBoardWords({ doc: layout.doc, tree: layout.tree, bounds: (id) => layout.bounds(id), sourceOf: h.sourceOf, frameName: h.frameName }, scope, was);
   };
+  // A note is read into lines once for each time it was fetched, not on every change to the board.
+  const parsed = useRef(new WeakMap<NoteNow, { title: string; read: NoteRead }>());
+  const linesOf = (now: NoteNow, title: string): NoteRead => {
+    const was = parsed.current.get(now);
+    if (was?.title === title) return was.read;
+    const read = readNote(now.text, { title });
+    parsed.current.set(now, { title, read });
+    return read;
+  };
   const know = (copy: BoardCopy, look: NoteLook | undefined): Known => {
     const read = readScope(copy.frame, copy.lines), layout = live.current.layout();
     if (look?.is !== "read") return { copy, read, look, note: null, step: null };
-    const note = readNote(look.note.text, { title: copy.frame ? copy.lines.find((l) => l.shape === copy.frame)?.words ?? copy.title : copy.title });
+    const note = linesOf(look.note, copy.frame ? copy.lines.find((l) => l.shape === copy.frame)?.words ?? copy.title : copy.title);
     return { copy, read, look, note, step: compare({ base: copy.lines, board: read.lines, other: noteSide(note), top: copy.frame, same: sameInNote, holds: (f) => holdsBesides(layout.doc, layout.tree, read.items, f) }) };
   };
   const doc = host.layout().doc;
