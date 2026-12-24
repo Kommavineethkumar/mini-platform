@@ -2431,6 +2431,7 @@ export function App() {
     if (seenKey) mini.cap("storage.kv", "set", { key: seenKey, value: { at } }).catch(() => { /* called new again next time */ });
   };
   const hasMore = offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours || restCan;
+  const fitRow = fitShown && !moreAt?.fitOnLine;
   const moreGroups = useMenuGroups("schedule-more");
   const moreRows = offered.length + [labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
     offersAway, teamAway.state === "failed", offersKept, meets.open.length > 0, meets.state === "failed" || (meets.state === "ready" && !meets.readOnly), offersBusy, labs.shareFree, labs.workHours].filter(Boolean).length;
@@ -2439,7 +2440,6 @@ export function App() {
     run();
     moreWrap.current?.querySelector("button")?.focus();
   };
-  const fitRow = fitShown && !moreAt?.fitOnLine;
 
   // One banner at a time, the most important first; "N more" steps to the next.
   type Notice = { key: string; tone?: "danger"; role: "status" | "alert"; body: ComponentChildren; action?: ComponentChildren; dismiss?: () => void };
