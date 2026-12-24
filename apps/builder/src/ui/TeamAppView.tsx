@@ -13,6 +13,7 @@ import { asksMore } from "../core/teamSuggest";
 import { FaceTile } from "./AppFace";
 import { StopShowing } from "./StopShowing";
 import { TeamAnswers, TeamComments, TeamPicked, unsent } from "./TeamComments";
+import { TeamGone } from "./TeamGone";
 import { TeamSuggested } from "./TeamSuggested";
 import { useTogether } from "./TeamTogether";
 import { type Open, TeamPreview } from "./TeamPreview";
@@ -73,6 +74,8 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
   const light = (ids: readonly string[]) => setLit((l) => ({ ids, key: (l?.key ?? 0) + 1 }));
   const [busy, setBusy] = useState<"copy" | "say" | "use" | null>(null);
   const [said, setSaid] = useState<string>(), [stopping, setStopping] = useState(false);
+  // The comment that the person just took back, and the way to put it back.
+  const [gone, setGone] = useState<{ c: TeamComment; back: () => Promise<void> }>();
   // The version that was on screen before this one, for someone who had it open when the maker showed another.
   const [earlier, setEarlier] = useState<Open>();
   const live = useRef(true), asked = useRef(0);
@@ -237,12 +240,13 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
             <TeamSuggested versions={team.suggested(app.key)} onTry={(a) => onOpen(a.key)} />
             <TeamPicked picks={picks} />
             <TeamAnswers answers={answers} version={open?.app.version ?? app.version} number={open?.app.number ?? app.number} />
+            {gone && <TeamGone key={gone.c.id} text={gone.c.text} busy={busy !== null} onBack={() => void run("say", async () => { await gone.back(); if (live.current) { setGone(undefined); setFocus((n) => n + 1); } })} />}
             <div class="bd-team-list">
               {comments.length
                 ? <TeamComments comments={comments} number={number} version={on?.app.version ?? app.version} spots={spots} {...(lit ? { lit } : {})} {...(app.mine && onChange ? { onChange } : {})} onPart={(c) => { if (c.part) light([c.id]); if (c.part) setGlow((g) => ({ path: c.part?.path ?? "", key: (g?.key ?? 0) + 1 })); }}
                   {...(seeable.size ? { onSee: see, seeable, ...(seen ? { seeing: seen.id } : {}) } : {})} {...(app.mine && onWords ? { onWords: (c) => void run("use", () => onWords(c)), ...(worded ? { worded } : {}) } : {})}
                   {...(!app.mine && !of && open && now && team.canWrite() ? { onDo: (c) => void run("copy", () => onDo(open.app, open.page, c)), onLeave: (c) => void run("say", () => team.leaveWork(c.id)) } : {})}
-                  {...(app.mine && team.canWrite() ? { onDone: (c, done) => void run("say", () => team.setDone(c.id, done)) } : {})} {...(team.canWrite() ? { onUnsay: (c) => void run("say", () => team.unsay(c.id)), ...(open && now ? { onReply: (c, text) => run("say", () => team.reply(open.app, c, text)) } : {}) } : {})} />
+                  {...(app.mine && team.canWrite() ? { onDone: (c, done) => void run("say", () => team.setDone(c.id, done)) } : {})} {...(team.canWrite() ? { onUnsay: (c) => void run("say", async () => { const back = await team.unsay(c.id); if (live.current) setGone(back && { c, back }); }), ...(open && now ? { onReply: (c, text) => run("say", () => team.reply(open.app, c, text)) } : {}) } : {})} />
                 : <p class="muted small">No comments yet. Try the app, then say what works and what doesn't.</p>}
             </div>
             {team.canWrite() && !app.mine && (

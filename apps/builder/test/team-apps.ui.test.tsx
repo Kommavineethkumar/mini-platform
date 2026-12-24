@@ -1109,6 +1109,33 @@ describe("where one of these meets another", () => {
     await until("Start", () => !asha.root.querySelector(".bd-team"));
     expect((await member(team, "ub", "Ben")).list()).toEqual([]);
   });
+  it("puts back a comment and an ask that the person took back, with the keyboard on the way back", async () => {
+    const team = fakeTeam(), ben = await builder(team, "ub", "Ben");
+    const hers = await openTeamApps(team.person("ua", "Asha")) as TeamApps, his = await openTeamApps(team.person("ub", "Ben")) as TeamApps;
+    await hers.show({ projectId: "ashas", name: "Habits", about: "", number: 1, page: { header, html: page("One") } });
+    const app = his.list()[0];
+    await his.say(app, "Bigger, please"); await his.ask("Who brings what");
+    await ben.start(draftOf("focus"));
+    await until("the ask", () => ben.button("Take back: Who brings what"));
+    await press(ben.button("Take back: Who brings what"));
+    await until("it to go", () => ben.root.textContent?.includes("Removed “Who brings what”."));
+    expect(document.activeElement?.textContent).toBe("Put it back");
+    await press(ben.button("Put it back"));
+    await until("it to be back", () => ben.button("Take back: Who brings what"));
+    expect(ben.button("Put it back")).toBeUndefined();
+
+    await press([...ben.root.querySelectorAll<HTMLElement>(".bd-team-card button")][0]);
+    await until("the comment", () => ben.button("Delete"));
+    await press(ben.button("Delete"));
+    await until("it to go", () => ben.root.textContent?.includes("Removed “Bigger, please”."));
+    expect(his.comments(app.key)).toEqual([]);
+    expect(document.activeElement?.textContent).toBe("Put it back");
+    await press(ben.button("Put it back"));
+    await until("it to be back", () => ben.button("Delete"));
+    expect(his.comments(app.key).map((c) => c.text)).toEqual(["Bigger, please"]);
+    expect(ben.button("Put it back")).toBeUndefined();
+    hers.close(); his.close();
+  });
   it("closes a teammate's app when Mini goes to one's own copy, where there is no team", async () => {
     const team = fakeTeam(), asha = await member(team, "ua", "Asha");
     await asha.show({ projectId: "0f0f", name: "Habits", about: "", number: 1, page: { header, html: page("One") } });

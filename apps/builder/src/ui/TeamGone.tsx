@@ -1,0 +1,18 @@
+// What the person just took away from the team, and the way to put it back: the same line for a comment, an ask and a rule.
+import { Button } from "@mini/kit";
+import { useEffect, useRef } from "preact/hooks";
+import "./TeamApps.css";
+
+const MAX = 60;
+/** Drawn with a `key` of its own for each thing that goes. */
+export function TeamGone({ text, busy = false, more, onBack }: { text: string; busy?: boolean; more?: string; onBack: () => void }) {
+  const line = useRef<HTMLDivElement>(null);
+  // The button that was pressed went with what it stood in: the keyboard goes to the way back.
+  useEffect(() => { line.current?.querySelector("button")?.focus(); }, []);
+  return (
+    <div class="bd-rules-gone small" role="status" ref={line}>
+      <span>Removed “{text.length > MAX ? `${text.slice(0, MAX - 1).trimEnd()}…` : text}”.{more ? ` ${more}` : ""}</span>
+      <Button size="sm" kind="ghost" disabled={busy} onClick={onBack}>Put it back</Button>
+    </div>
+  );
+}
