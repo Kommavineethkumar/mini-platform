@@ -4,12 +4,18 @@ import { practiceShop } from "../src/core/practice";
 import type { PageAnswer, PageCheck } from "../src/core/pages";
 import type { Cap } from "../src/core/store";
 import type { Wire, WireAnswer } from "../src/core/types";
-import type { Services } from "../src/host";
+import type { LabsOn, Services } from "../src/host";
 
 export function fakeKv() {
-  const kv = new Map<string, unknown>(), writes: string[] = [];
+  const kv = new Map<string, unknown>(), writes: string[] = [], times = new Map<string, { id: string; enabled: boolean; nextAt: number; spec: { minutes: number } }>();
   const cap: Cap = async <T,>(c: string, op: string, args: unknown): Promise<T> => {
     const a = (args ?? {}) as { key: string; value?: unknown; keys?: string[]; expected?: { present: boolean; value?: unknown }; replacement?: { present: boolean; value?: unknown } };
+    if (c === "schedule") {
+      const e = args as { id: string; every: number };
+      if (op === "set") times.set(e.id, { id: e.id, enabled: true, nextAt: Date.now() + e.every * 60_000, spec: { minutes: e.every } });
+      else if (op === "remove") times.delete(e.id);
+      return { schedules: [...times.values()] } as T;
+    }
     if (c !== "storage.kv") throw new Error(`Unexpected ${c}/${op}`);
     const put = (v: unknown) => { const t = JSON.stringify(v); writes.push(`${a.key} ${t}`); kv.set(a.key, JSON.parse(t)); };
     switch (op) {
@@ -25,12 +31,12 @@ export function fakeKv() {
       default: throw new Error(`Unexpected storage.kv/${op}`);
     }
   };
-  return { kv, writes, cap };
+  return { kv, writes, times, cap };
 }
 
 export const json = (body: unknown, status = 200, more: Partial<WireAnswer> = {}): WireAnswer => ({ status, url: "https://api.example.com/x", headers: { "content-type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body), elapsedMs: 42, size: 100, redirects: [], ...more });
 
-export function fakeHost(answer: (w: Wire) => WireAnswer | Promise<WireAnswer> = practiceShop()) {
+export function fakeHost(answer: (w: Wire) => WireAnswer | Promise<WireAnswer> = practiceShop(), labs: Partial<LabsOn> = {}) {
   const store = fakeKv(), sent: Wire[] = [], copied: string[] = [], files: { name: string; text: string }[] = [];
   const host: Services = {
     cap: store.cap,
@@ -43,6 +49,7 @@ export function fakeHost(answer: (w: Wire) => WireAnswer | Promise<WireAnswer> =
     vaultKeys: vi.fn(async () => ({ locked: false, keys: [{ id: "v1", label: "Live key", sub: "api.example.com", kind: "api_key" as const }, { id: "v2", label: "Ada", sub: "ada", kind: "login" as const }] })),
     keepInVault: vi.fn(async (_s, _site, label) => ({ id: "v9", label })),
     title: vi.fn(),
+    labs: () => ({ rows: false, compare: false, watch: false, ...labs }),
   };
   return { host, sent, copied, files, ...store };
 }

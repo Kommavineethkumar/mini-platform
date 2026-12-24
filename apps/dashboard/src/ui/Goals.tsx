@@ -1,10 +1,12 @@
 // Team goals: a card under Team today and Coming up with the few things the team works toward together. One press moves a goal on,
-// for everyone at once; its name opens it, with the number to type and its last steps (GoalPanel.tsx). A goal that is reached
+// for everyone at once; its name opens it, with the number to type and its last steps (GoalPanel.tsx). One that counts itself from
+// tasks on Board has nothing to press, and its name opens the tasks (GoalTasks.tsx). A goal that is reached
 // folds away after its day. Without a goal there is no card at all; the first one is added from Team today's menu (MoreMenu.tsx).
 // What counts is in core/goals.ts, the room in goalsState.ts, writing one in GoalDialog.tsx.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, MenuItem, useKeepFocus, useListMotion } from "@mini/kit";
 import { ONE_MORE } from "../core/amounts";
+import { lookWords } from "../core/goalTasks";
 import { foldsAway, movedWords, type Goal } from "../core/goals";
 import { teamGoals, type TeamGoals } from "../goalsState";
 import type { Store } from "../store";
@@ -86,12 +88,12 @@ function Row({ store, team, g, now, writes }: { store: Store; team: TeamGoals; g
       </div>
       <div class="gl-mid">
         <GoalWords g={g} now={now} id={`${id}-n`} />
-        {writes && (g.target === null
+        {writes && !g.tasks && (g.target === null
           ? <Checkbox checked={g.reached} label={<>Done<span class="sr">: {g.title}</span></>} onChange={(done) => void team.pressed(g, () => team.set(g, { done }))} />
           : <Button size="sm" icon={g.down ? "minus" : "plus"} describedBy={`${id}-t`} onClick={() => void team.pressed(g, () => team.add(g, g.down ? -ONE_MORE : ONE_MORE))}>{g.down ? "One less" : "One more"}</Button>)}
       </div>
       <GoalBar g={g} />
-      <p id={`${id}-m`} class="gl-meta"><span class="num" dir="auto">{movedWords(g, me, now)}</span>{waits && ", not sent yet"}{last?.note && <>: <span class="gl-note" dir="auto">{last.note}</span></>}</p>
+      <p id={`${id}-m`} class="gl-meta"><span class="num" dir="auto">{g.tasks && g.look ? lookWords(g.tasks, g.look, now) : movedWords(g, me, now)}</span>{waits && ", not sent yet"}{last?.note && <>: <span class="gl-note" dir="auto">{last.note}</span></>}</p>
       {why && <p class="tt-problem" role="alert">{why}</p>}
     </li>
   );

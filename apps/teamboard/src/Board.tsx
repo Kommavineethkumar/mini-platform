@@ -37,7 +37,8 @@ import { DEFAULT_PREFS, nextSort, nextView, parsePrefs, prefsKey } from "./table
 import type { Sort, ViewMode, ViewPrefs } from "./table";
 import { useBoardMotion } from "./boardMotion";
 import { UNDO_DELETE_MS, UNDO_MS, moveAnnouncement, planUndo, undoAnnouncement, undoFor, undoLive, undoMessage } from "./undo";
-import type { UndoDelete, UndoDue, UndoStep } from "./undo";
+import type { UndoDelete, UndoDue, UndoProject, UndoStep } from "./undo";
+import { onlySamples, untouchedSample, type ProjectPlan } from "./projectPlan";
 import type { ListItem, UnsureItem } from "./TasksFromList";
 import { BringTasks, exportTasks } from "./BringTasks";
 import { IMPORT_VIA } from "./bringBoard";
@@ -75,9 +76,14 @@ import type { Change } from "./severalTasks";
 import { TodayLine, useToday } from "./useToday";
 import { picksOn, planParam, todayKey, todayTasks } from "./todayPicks";
 import { LinkedCount, LinkedWork } from "./WorkLinks";
-import { ADD_WORK_SEEN_KEY, VIEW_ONLY, openWork, readAddWork, readSeen, usedWords, withSeen, workKey } from "./linkedWork";
-import type { AddWorkRead, Work } from "./linkedWork";
+import { ADD_WORK_SEEN_KEY, NO_LINKS, VIEW_ONLY, forTeam, readAddWork, readSeen, usedWords, withSeen } from "./linkedWork";
+import type { AddWorkRead } from "./linkedWork";
+import { allLinks, isPrivate, keyOf, openAny, privateKey } from "./privateWork";
+import type { AnyWork } from "./privateWork";
 import { useBoardWork } from "./useBoardWork";
+import { usePrivateWork } from "./usePrivateWork";
+import { useAppNames, useTaskLinks } from "./useTaskLinks";
+import { thingSent } from "./taskLinks";
 
 type LazyComponent<P extends object> = ComponentType<P> & { preload(): void };
 function lazyPanel<P extends object>(load: () => Promise<ComponentType<P>>): LazyComponent<P> {
@@ -106,6 +112,7 @@ const TimelineView = lazyPanel(() => import("./TimelineView").then((m) => m.Time
 const MilestoneManager = lazyPanel(() => import("./Milestones").then((m) => m.MilestoneManager));
 const WalkBoard = lazyPanel(() => import("./WalkBoard").then((m) => m.WalkBoard)); // Labs
 const WhoHasRoom = lazyPanel(() => import("./WhoHasRoom").then((m) => m.WhoHasRoom)); // Labs
+const ProjectSetup = lazyPanel(() => import("./ProjectSetup").then((m) => m.ProjectSetup));
 const TasksFromList = lazyPanel(() => import("./TasksFromList").then((m) => m.TasksFromList)); // Labs
 const PlanToday = lazyPanel(() => import("./PlanToday").then((m) => m.PlanToday)); // Labs
 const AddWork = lazyPanel(() => import("./AddWork").then((m) => m.AddWork));
@@ -211,6 +218,8 @@ export function taskParam(p: unknown): string | undefined {
   return v;
 }
 
+/** `{ startWith: "project" }` (the shell's list of things to start): the personal board's "Set up a project". */
+export const projectParam = (p: unknown): boolean => !!p && typeof p === "object" && (p as { startWith?: unknown }).startWith === "project";
 /** The task a shared item's key names (`task:<id>`), or undefined. Whether it is there, and the reader's to see, the board says. */
 export const taskOfKey = (key: string): string | undefined => /^task:([A-Za-z0-9_-]{1,100})$/.exec(key)?.[1];
 
@@ -303,6 +312,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const activeUndo = useRef<UndoStep | null>(null);
   const setUndo = (next: UndoStep | null) => { activeUndo.current = next; paintUndo(next); };
   const [helpOpen, setHelpOpen] = useState(false);
+  const [projectOpen, setProjectOpen] = useState(() => personal && projectParam(mini.view.params));
   const [shareOpen, setShareOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [mentionsOpen, setMentionsOpen] = useState(false);
@@ -656,15 +666,23 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const readWork = (params: unknown, pressed: boolean) => { const read = readAddWork(params, Date.now()); return read && { read, pressed }; };
   const [firstWork] = useState(() => readWork(mini.view.params, false));
   const wantWork = useRef<{ read: AddWorkRead; pressed: boolean } | null>(firstWork);
-  const [arrival, setArrival] = useState<{ id: string; work: Work } | null>(null);
+  const [arrival, setArrival] = useState<{ id: string; work: AnyWork } | null>(null);
+  // The same from any other app, by an intent (taskLinks.ts). What only this person will see needs no right to change the board.
+  const linksSent = useRef(0);
+  useTaskLinks(!!data, (read) => {
+    if (!read.ok) mini.ui.toastError(read.message);
+    else if (!isPrivate(read.work) && !data?.can.write) mini.ui.toast(VIEW_ONLY);
+    else setArrival({ id: `link${++linksSent.current}`, work: isPrivate(read.work) || personal ? read.work : forTeam(read.work) });
+  });
   useEffect(() => mini.on("command", (c) => {
     const args = (c as { args?: unknown }).args;
     if (planParam(args)) { wantPlan.current = true; setWantTick((n) => n + 1); return; }
     const t = taskParam(args);
     if (t) queueOpen(t);
     else if (newTaskParam(args)) queueNew();
+    else if (personal && projectParam(args)) setProjectOpen(true);
     else { const sent = readWork(args, (args as { redelivered?: unknown } | undefined)?.redelivered !== true); if (sent) { wantWork.current = sent; setWantTick((n) => n + 1); } }
-  }), []);
+  }), [personal]);
   // A task a teammate linked to: Mini opened this board where the link says the task is, and gives only its key.
   useEffect(() => mini.shared?.onOpen((key) => { const id = taskOfKey(key); if (id) queueOpen(id, "open"); else unfound(); }), []);
   const boardContext = (project: string | undefined) => ({ account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(project ? { project } : {}) });
@@ -1108,12 +1126,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
   });
   const finished = useFinishedOffer({ on: !personal && can.write, api, tasks, people, meId, doneColumn, reviewColumn: reviewColumnOf(data?.board, doneColumn), reviewer: (t) => whoReviews(t, data?.board, people, meId), say, onTold: () => void load(true) });
   // One surface (labs; BoardSurface.tsx): a card on the personal board can be the same object as a note and a sticky
-  // Linked work (linkedWork.ts): what was added to these tasks from Notes, Canvas and Creative
-  const linked = useBoardWork({ enabled: !!data, personal, ctx, tasks, canWrite: can.write,
-    isGone: (id) => api.task(id).then(() => false, (e: { code?: unknown; status?: unknown }) => e?.code === "not_found" || e?.status === 404) });
+  // Linked work: what was added to these tasks from other apps, shared with the board (linkedWork.ts) or only here (privateWork.ts)
+  const isGone = (id: string) => api.task(id).then(() => false, (e: { code?: unknown; status?: unknown }) => e?.code === "not_found" || e?.status === 404);
+  const linked = useBoardWork({ enabled: !!data, personal, ctx, tasks, canWrite: can.write, isGone });
+  const mine = usePrivateWork({ enabled: !!data, store: prefs, storeKey: privateKey(ctx), workspace: ctx.workspace, tasks, isGone });
+  const links = useMemo(() => allLinks(linked.links, mine.links), [linked.links, mine.links]);
+  const privateLinks = useMemo(() => allLinks(NO_LINKS, mine.links), [mine.links]);
+  const names = useAppNames(!!arrival || (!!openId && links.has(openId)));
   const canLink = can.write && linked.writable;
   const [freshWork, setFreshWork] = useState<string>();
-  const linkedCount = useCallback((id: string) => linked.links.get(id)?.length ?? 0, [linked.links]);
+  const linkedCount = useCallback((id: string) => links.get(id)?.length ?? 0, [links]);
   const surface = useBoardSurface({ scope: personal ? personalKey(ctx.workspace) : `org:${bare(ctx.workspace)}`, personal, data, setData, linkApi, openId, say });
   const currentChecks = (store: typeof checkStore) => !!store && liveBoardApi.current === api && checkScope.current === store;
   const forgetCheck = async (store: NonNullable<typeof checkStore>, entry: PendingCompletion) => {
@@ -1265,13 +1287,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
   };
   /** It is on the task: show it there, unless the person has gone on or something else on the board is still open. */
-  const workAdded = (work: Work, t: Task, shown: boolean) => {
+  const workAdded = (work: AnyWork, t: Task, shown: boolean) => {
     void sync(true);
     say(`${work.title} added to ${t.title}`);
     if (shown) setArrival(null);
     const covered = settingsOpen || shareOpen || helpOpen || !!msManager || !!held || !!completion || !!recoveredTaskDraft;
     if (!shown || covered || (sheetHeld() && openIdNow.current !== t.id)) { mini.ui.toast(`Added to “${t.title}”`); return; }
-    setFreshWork(workKey(t.id, work));
+    setFreshWork(keyOf(t.id, work));
     setOpenId(t.id);
   };
 
@@ -1484,6 +1506,29 @@ export function Board({ ctx }: { ctx: Ctx }) {
     void load(true); // what waits on it says so again, and milestones count it
     say(undoAnnouncement(u));
     cameBack.current = back.id;
+    mine.restore(back.id);
+  };
+  /** "Set up a project" (projectPlan.ts): the whole plan in one save, and one Undo for it. */
+  const setUpProject = async (plan: ProjectPlan): Promise<boolean> => {
+    const make = local?.api.setUpProject;
+    if (!make) return false;
+    const made = await write(() => make(plan));
+    if (!made || liveBoardApi.current !== api) return false;
+    await load(true);
+    for (const t of latestBoard.current?.tasks ?? []) if (made.added.includes(t.id)) since.own(undefined, t);
+    showAllTasks();
+    if (view !== "board") chooseView("board");
+    setUndo({ kind: "project", id: made.milestoneId, title: made.name, made, expires: Date.now() + UNDO_DELETE_MS });
+    say(`Added ${made.added.length} tasks for ${made.name}. Press Z to undo.`);
+    return true;
+  };
+  const undoProject = async (u: UndoProject) => {
+    const back = local?.api.undoProject;
+    const done = back && await write(() => back(u.made));
+    if (!done || liveBoardApi.current !== api) return;
+    await load(true);
+    if (done.kept) mini.ui.toast(`Kept ${done.kept} ${done.kept === 1 ? "task" : "tasks"} you have changed since.`);
+    say(undoAnnouncement(u));
   };
   const undoLast = () => {
     const u = undo;
@@ -1491,6 +1536,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     setUndo(null);
     if (!undoLive(u, Date.now())) return;
     if (u.kind === "delete") { void undoDelete(u); return; }
+    if (u.kind === "project") { void undoProject(u); return; }
     if (u.kind === "due") {
       const now = tasks.find((t) => t.id === u.id);
       if (now?.due !== u.to) mini.ui.toast("This task has a newer date. The earlier change was not undone.");
@@ -1781,6 +1827,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // Room in a column (Labs): the undo bar says when the card went into a column that now holds too many.
   const undoOver = undo && !undo.kind && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
   const arrived = arrivals.now;
+  const sentThing = arrived ? thingSent(arrived.arrival) : null;
+  // Words do not say whether the team has the note or the board they are from, so on a team's board only a page is shared this way.
+  const linkable = sentThing && (isPrivate(sentThing) || personal ? sentThing : "url" in sentThing.back ? forTeam(sentThing) : null);
   const openFrom = open ? origins.of(open.id) : undefined;
   // A list that was sent becomes several tasks through the form Labs' Tasks from a list uses: how many of its lines are still to do.
   const arrivedLines = arrived?.arrival.list ? parseList(arrived.arrival.list, { today, people, meId }).rows.filter((r) => r.include).length : 0;
@@ -1897,6 +1946,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {data && !personal && <MenuItem icon="send" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
           {data && <MenuItem icon="flag" onClick={() => { closeMore(); setMsManager({ focus: null }); }}>Milestones</MenuItem>}
           {labs.plan && data && <MenuItem icon="sun" shortcut="T" onClick={() => { closeMore(); labs.show("plan"); }}>Plan today</MenuItem>}
+          {data && personal && <MenuItem icon="layers" onClick={() => { closeMore(); setProjectOpen(true); }}>Set up a project</MenuItem>}
           {data && can.write && <MenuItem icon="download" onClick={() => { closeMore(); if (!keepPendingAdd()) setBringOpen(true); }}>Import tasks</MenuItem>}
           {data && tasks.length > 0 && <MenuItem icon="upload" onClick={() => { closeMore(); exportTasks(data, milestones); }}>Export tasks</MenuItem>}
           {labs.walk && data && tasks.length > 0 && <MenuItem icon="play" onClick={() => { closeMore(); labs.show("walk"); }}>Walk the board</MenuItem>}
@@ -1929,10 +1979,18 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {!personal && boardReadError
             ? <Empty icon="kanban" title="Current task list unavailable" sub="The last confirmed board was empty. Use Refresh board to check again." />
             : <Empty icon="kanban" title="No tasks yet" sub={personal ? "Your personal board is empty. Add a task: it stays on this device, and the Agent can pick it up." : can.write ? "Add the first task for your team. Anyone in this workspace can pick it up, and so can an agent." : "Nothing has been added to this board yet."}
-                action={can.write ? <><Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> <Button onClick={() => setBringOpen(true)}>Import tasks</Button></> : undefined} />}
+                action={can.write ? <><Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> <Button onClick={() => setBringOpen(true)}>Import tasks</Button>
+                  {personal && <Button kind="ghost" icon="layers" onClick={() => setProjectOpen(true)}>Set up a project</Button>}</> : undefined} />}
         </div>
       )}
 
+      {/* A board that holds its samples and nothing else: what they are, and the way to something real. */}
+      {data && personal && !filtering && notices.length === 0 && todays.length === 0 && onlySamples(tasks) && (
+        <div class="tb-samples">
+          <span>These are sample tasks to try things on.</span>
+          <Button size="sm" icon="layers" onClick={() => setProjectOpen(true)}>Set up a project</Button>
+        </div>
+      )}
       {/* One line at a time: this one waits while a notice is up, and speaks for the strip of days under it. */}
       {data && !empty && notices.length === 0 && <TodayLine list={todays} onOpen={() => labs.show("plan")} />}
       {data && !empty && <DueStrip due={due} part={filteringBy} quiet={todays.length > 0} />}
@@ -2004,6 +2062,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             say(`${t.title}. ${words}`); void sync(true); showCard(t.id);
           }}
           list={arrivedLines > 1 ? { count: arrivedLines, open: () => setArrivedMany({ id: arrived.id, many: true }) } : null}
+          onLink={linkable && tasks.length ? () => { arrivals.finish(arrived); setArrival({ id: `link${++linksSent.current}`, work: linkable }); } : null}
           onClose={() => arrivals.finish(arrived)} />
       )}
       {arrived && data && !can.write && <ArrivedNowhere key={arrived.id} arrival={arrived.arrival} why="You can view this board but not add tasks to it. Switch to a board you can change to add it there." onClose={() => arrivals.finish(arrived)} />}
@@ -2028,8 +2087,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} linked={<>{openFrom && <OriginLine from={openFrom} />}{surface.strip(open.id)}</>}
-          linkedWork={<LinkedWork key={open.id} links={linked.links.get(open.id) ?? []} canWrite={canLink} fresh={freshWork} onRemove={linked.remove} onPutBack={linked.putBack}
-            onOpen={(l) => openWork(l, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} />} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
+          linkedWork={<LinkedWork key={open.id} links={links.get(open.id) ?? []} canWrite={canLink} personal={personal} names={names} fresh={freshWork}
+            onRemove={(l) => (isPrivate(l) ? mine.remove(l) : linked.remove(l))} onPutBack={(l) => (isPrivate(l) ? mine.putBack(l) : linked.putBack(l))}
+            onOpen={(l) => openAny(l, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) })} />} deleteNote={surface.deleteNote(open.id)} meId={meId} api={api} today={today} agents={allAgents} milestones={milestones} canApprove={canApprove}
           onClose={() => setOpenId(null)} onSaved={afterSave} onStepSaved={afterStep} onMoveTo={(column) => void applyMove(open.id, column, undefined)} onMoved={(from, t) => { const words = finished.moved(from, t); if (words) say(words); }} onReviewCompletion={(column) => {
             if (reviewWorkflow?.doneColumn !== column || open.column === column) {
               mini.ui.toast("The task or its review workflow changed. Open the current task again.");
@@ -2050,13 +2110,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
             else if (activeUndo.current?.id === id) setUndo(null);
             // Undo brings the task back with what is linked to it; the links of one that stays deleted go on a later opening.
             if (!was || !local?.api.restoreTask) linked.forget(id);
+            mine.forget(id);
             if (!was || !local?.api.restoreTask || linkedElsewhere) mini.ui.toast(words);
             void sync(true);
           }} />
       )}
       {data && arrival && (
-        <AddWork key={arrival.id} work={arrival.work} links={linked.links} tasks={tasks} columns={columns} doneColumn={doneColumn} openTask={openId} column={firstAddColumn} required={requiredDefs}
-          people={people} agents={allAgents} meId={meId} personal={personal} onAdd={(id) => linked.add(id, arrival.work)} onMake={makeForWork} onDone={(t, shown) => workAdded(arrival.work, t, shown)} onLate={(why) => mini.ui.toastError(`“${arrival.work.title}” was not added. ${why}`)} onClose={() => setArrival(null)} />
+        <AddWork key={arrival.id} work={arrival.work} names={names} links={isPrivate(arrival.work) ? privateLinks : linked.links} canMake={can.write} tasks={tasks} columns={columns} doneColumn={doneColumn} openTask={openId} column={firstAddColumn} required={requiredDefs}
+          people={people} agents={allAgents} meId={meId} personal={personal} onAdd={(id) => (isPrivate(arrival.work) ? mine.add(id, arrival.work) : linked.add(id, arrival.work))} onMake={makeForWork} onDone={(t, shown) => workAdded(arrival.work, t, shown)} onLate={(why) => mini.ui.toastError(`“${arrival.work.title}” was not added. ${why}`)} onClose={() => setArrival(null)} />
       )}
       {recoveredTaskDraft?.api === api && <Dialog title={recoveredTaskDraft.draft.notes ? "Recover task draft" : "Recover comment draft"}
         footer={<Button onClick={() => setRecoveredTaskDraft(value => value === recoveredTaskDraft ? undefined : value)}>Discard draft</Button>}>
@@ -2068,6 +2129,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <textarea class="inp notes" rows={4} readOnly aria-label="Comment draft to copy" value={recoveredTaskDraft.draft.comment} />
         </label>}
       </Dialog>}
+      {data && personal && projectOpen && <ProjectSetup today={today} samples={tasks.filter(untouchedSample).length} onAdd={setUpProject} onClose={() => setProjectOpen(false)} />}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
       {msManager && data && (
         <MilestoneManager milestones={milestones} readError={milestoneError} retrying={retryingMilestones} onRetry={() => void retryMilestones()} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={can.write} focus={msManager.focus}
@@ -2235,7 +2297,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {data && <SelectBar several={several} board={data.board} people={people} meId={meId} personal={personal} />}
       {undo && (
-        <div class="tb-undo" role="group" aria-label={undo.kind === "delete" ? "Undo delete" : undo.kind === "due" ? "Undo date change" : "Undo move"} key={undo.expires} data-undo={undo.id}>
+        <div class="tb-undo" role="group" aria-label={undo.kind === "delete" ? "Undo delete" : undo.kind === "due" ? "Undo date change" : undo.kind === "project" ? "Undo project" : "Undo move"} key={undo.expires} data-undo={undo.id}>
           <span class="tb-undo-msg">{undoMessage(undo)}{undoOver > 0 && ` · ${undoOver} over`}<span class="muted"> · {undo.title}</span></span>
           <button type="button" class="tb-undo-btn" onClick={undoLast} aria-keyshortcuts="z">Undo <Kbd>Z</Kbd></button>
           <span class="tb-undo-bar" aria-hidden="true" style={{ animationDuration: `${undoFor(undo)}ms` }} />

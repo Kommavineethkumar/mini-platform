@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
@@ -55,15 +55,7 @@ beforeEach(() => {
 afterEach(() => render(null, host));
 const tick = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };
 const mount = async () => { await act(async () => { render(<App />, host); }); await tick(); };
-const type = async (text: string) => {
-  const ta = host.querySelector("textarea")!;
-  await act(async () => { ta.value = text; ta.dispatchEvent(new Event("input", { bubbles: true })); });
-};
-const save = async () => { await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true })); }); await tick(); };
 const rows = () => [...host.querySelectorAll<HTMLElement>(".list .item")];
-const rowWorkSince = (mark: [number, number]) => [rowWork.previewOf.mock.calls.length - mark[0], rowWork.ago.mock.calls.length - mark[1]];
-const mark = (): [number, number] => [rowWork.previewOf.mock.calls.length, rowWork.ago.mock.calls.length];
-
 
 it("lists the notes of the project the person is in first, under its name, and each only once", async () => {
   await mount();

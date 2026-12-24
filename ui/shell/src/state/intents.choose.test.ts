@@ -4,7 +4,7 @@ import type { IntentHandler } from "@mini/types";
 import { beforeEach, describe, expect, it } from "vitest";
 import { must } from "../testSupport";
 import { lastHandler, noteHandler, usedHandlers } from "./intentLast";
-import { copyable, eventWhen, filterHandlers, needsFacts, ranked, sentPreview, usable } from "./intents";
+import { copyable, eventWhen, filterHandlers, needsFacts, ranked, sentPreview, offered } from "./intents";
 
 const h = (id: string, appName: string, title: string): IntentHandler => ({ id, appId: id.split("/")[0] ?? "", appName, title, intent: "share.text", kind: "view", icon: "/i.svg" });
 const ALL = [h("a/view:m", "Agent", "Ask the Agent about it"), h("e/view:m", "Editor", "Edit as a draft"), h("n/view:c", "Notes", "Save to Notes")];
@@ -104,13 +104,21 @@ describe("an event or a focus block being sent", () => {
   });
 });
 
-describe("an app that cannot take it yet", () => {
-  it("is offered once what it needs is there, and only for the kinds that need it", () => {
-    const phone = h("dev.mini.remote/view:main", "Remote", "Send to my phone");
+describe("an app that needs a step first", () => {
+  const phone = h("dev.mini.remote/view:main", "Remote", "Send to my phone");
+  it("says which, only for the kinds that need it, and is left out where it cannot work", () => {
     expect(needsFacts(ALL)).toBe(false);
     expect(needsFacts([...ALL, phone])).toBe(true);
-    expect(usable([...ALL, phone], { phonePaired: false })).toEqual(ALL);
-    expect(usable([...ALL, phone], { phonePaired: true })).toEqual([...ALL, phone]);
-    expect(usable([{ ...phone, intent: "open.url" }], { phonePaired: false })).toHaveLength(1);
+    expect(offered([...ALL, phone], { phonePaired: "yes" })).toEqual([...ALL, phone]);
+    expect(offered([...ALL, phone], { phonePaired: "not-yet" })).toEqual([...ALL, { ...phone, first: "Pair a phone first" }]);
+    expect(offered([...ALL, phone], { phonePaired: "no" })).toEqual(ALL);
+    expect(offered([{ ...phone, intent: "open.url" }], { phonePaired: "no" })).toEqual([{ ...phone, intent: "open.url" }]);
+  });
+  it("stands last, however lately or often it was used, until the step is done", () => {
+    const list = [phone, ...ALL], used = { [phone.id]: 9 };
+    const wait = ranked(offered(list, { phonePaired: "not-yet" }), phone.id, used);
+    expect([wait.handlers.at(-1)?.id, wait.handlers.length, wait.known]).toEqual([phone.id, list.length, 0]);
+    const there = ranked(offered(list, { phonePaired: "yes" }), phone.id, used);
+    expect([there.handlers[0]?.id, there.known]).toEqual([phone.id, 1]);
   });
 });
