@@ -21,7 +21,6 @@ import { DONE_KEY, handoffKey, readDone, withDone } from "./sentIn";
 import { blocksOf, slippedBlocks, type PlanTask } from "./taskBlocks";
 import { useBoardTasks } from "./useBoardTasks";
 
-export const FOCUS_APP = "dev.mini.focus";
 const STATUS = "focus.session.status.v1";
 /** Focus is asked again this often while one of today's blocks is on or ahead, and Schedule is on screen. */
 const LOOK_MS = MINUTE;

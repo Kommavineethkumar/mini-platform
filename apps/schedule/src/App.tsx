@@ -29,7 +29,7 @@ import { DayTogether } from "./DayTogether";
 import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./FitPanel";
 import { write, type Written } from "./fitWrites";
 import { RestLineView, RestPanel } from "./RestPanel";
-import { FOCUS_APP, useRestOfDay } from "./useRestOfDay";
+import { useRestOfDay } from "./useRestOfDay";
 import { NoteTodos, todosSaid } from "./NoteTodos";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
 import { blockSaid } from "./taskBlocks";
