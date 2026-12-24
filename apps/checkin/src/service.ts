@@ -1,4 +1,4 @@
-import { runCandidates, noteCandidates, type Candidate, type SourceId, bare, markdown, personal, scopeKey, type Context, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
+import { runCandidates, noteCandidates, type Answered, type Candidate, type SourceId, bare, markdown, personal, scopeKey, type Context, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { dayString, plusDays } from "./days";
 import { dueCandidates, focusCandidates, meetingCandidates, meetingDays, tickedCandidates, lookFrom } from "./yourDay";
 import { sinceToday, withoutTaskTimes } from "./fromDay";
@@ -122,7 +122,7 @@ export async function updates(client: Client, c: Context): Promise<Update[]> {
   }
   return savedHistory((await client.get(key(c, "updates"))) ?? []);
 }
-export async function post(client: Client, c: Context, d: { done: string; next: string; blockers: string; health: Health }): Promise<Update> {
+export async function post(client: Client, c: Context, d: { done: string; next: string; blockers: string; health: Health; answers?: readonly Answered[] }): Promise<Update> {
   if (!healthValues.includes(d.health)) throw new Error("Choose a health status.");
   const body = markdown(d);
   if (!personal(c) && c.project) return (await client.request<{ update: Update }>("POST", `${base(c)}/updates`, { health: d.health, body, syncProjectHealth: false })).update;
