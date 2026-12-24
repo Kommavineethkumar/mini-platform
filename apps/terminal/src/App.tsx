@@ -29,6 +29,8 @@ import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readS
 import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, inTabOrder, linkData, orderSessions, promptJumpHint, rowState, rowTip, shellPrefix, sameAgent, sidebarEntries, subline, tabSaid, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
+import { SEND_TO, sendTo } from "@mini/sdk/sendTo";
+import { aroundSelection, outputRequest } from "./sendTo";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
@@ -764,6 +766,15 @@ export function App() {
     if (await copyToClipboard(text)) mini.ui.toast(`Copied ${n} ${n === 1 ? "line" : "lines"}`);
     else mini.ui.toastError("Could not copy");
     activeLive()?.focus();
+  };
+  /** "Send to…": the selection, else what the last finished command printed, to an app the person picks (sendTo.ts). */
+  const sendOutput = async () => {
+    const s = activeLive(), session = activeRef.current;
+    if (!s || !session) return;
+    const picked = s.term.getSelection(), view = sessionsRef.current.find((x) => x.id === session);
+    const req = outputRequest(picked.trim() ? { text: picked, around: aroundSelection(s.term), view, session } : { text: s.lastOutput() ?? "", view, session, exit: view?.lastExit });
+    if (!req) { mini.ui.toast("The last command printed nothing that is still on screen"); s.focus(); return; }
+    await sendTo(mini, req, () => activeLive()?.focus());
   };
   const runFind = (f: FindState, dir: 1 | -1 = 1, incremental = false) => {
     const s = activeLive();
@@ -1642,6 +1653,9 @@ export function App() {
   // One primary New session among the ended cards: the focused pane's if it ended, else the first ended pane.
   const leadEnded = tab ? (ended.has(tab.focus) ? tab.focus : panes(tab.layout).find((id) => ended.has(id))) : undefined;
 
+  // Send to… is there only while a menu is open over something to send.
+  const hasSelection = !!(moreMenu || menu) && !!activeLive()?.term.getSelection().trim();
+  const hasLastOutput = !!activeId && cmdRuns[activeId]?.took !== undefined;
   return (
     <div ref={rootRef} class="term mini-root" style={{ gap: 0 }}>
       <main class="main">
@@ -1801,6 +1815,10 @@ export function App() {
           <MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem>
           <MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem>
+          {(hasSelection || hasLastOutput) && <>
+            <MenuSep />
+            <MenuItem icon="send" onClick={() => { setMoreMenu(null); void sendOutput(); }} sub={hasSelection ? "Only the output you selected" : "What the last command printed"}>{SEND_TO}</MenuItem>
+          </>}
         </Popover>
       )}
 
@@ -1832,6 +1850,7 @@ export function App() {
           splitRight={() => { setMenu(null); void newSession({ split: "row" }); }}
           splitDown={() => { setMenu(null); void newSession({ split: "col" }); }}
           exportOutput={() => { setMenu(null); void exportSession(); }}
+          send={hasSelection || hasLastOutput ? () => { setMenu(null); void sendOutput(); } : undefined}
           leave={() => { setMenu(null); requestAnimationFrame(() => focusTab(activeTabRef.current)); }}
           closePane={activeId ? () => { setMenu(null); void close(activeId); } : undefined} />
       )}
@@ -1904,6 +1923,8 @@ function TerminalMenu(p: {
   clear: () => void; history: () => void; snippets: () => void; splitRight: () => void; splitDown: () => void; exportOutput: () => void;
   /** Out of the terminal to the row of tabs: Tab is the shell's, so the row shows the key that leaves. */
   leave: () => void;
+  /** The selection, or the last command's output, to an app the person picks. */
+  send?: () => void;
   closePane?: () => void;
 }) {
   const [more, setMore] = useState(false);
@@ -1930,7 +1951,9 @@ function TerminalMenu(p: {
         <MenuItem icon="download" onClick={p.exportOutput} shortcut={sk("export")}>Export output…</MenuItem>
       </>}
       <MenuItem icon="up" onClick={p.leave} shortcut={sk("leave")}>Go to the tabs</MenuItem>
-      {p.closePane && <><MenuSep /><MenuItem icon="x" onClick={p.closePane} shortcut={sk("closePane")}>Close this pane</MenuItem></>}
+      {(p.send || p.closePane) && <MenuSep />}
+      {p.send && <MenuItem icon="send" onClick={p.send}>{SEND_TO}</MenuItem>}
+      {p.closePane && <><MenuItem icon="x" onClick={p.closePane} shortcut={sk("closePane")}>Close this pane</MenuItem></>}
     </Popover>
   );
 }
