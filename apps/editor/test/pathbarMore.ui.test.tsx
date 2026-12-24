@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App } from "../src/App";
 import { placesKey } from "../src/place";
+import { morePages, moreRow } from "@mini/kit/src/testing/more";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const cap = vi.hoisted(() => vi.fn(async () => { throw new Error("the disk is full"); }));
@@ -36,7 +37,7 @@ const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { 
 const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
 /** The More menu's rows by their words (the menu opens over the page, outside the app's root). */
 const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-const rowNamed = (name: string) => rows().find((b) => b.querySelector(".t")?.textContent === name);
+const rowNamed = (name: string) => moreRow((w) => w === name);
 const pressRow = async (name: string) => { const row = rowNamed(name); expect(row).toBeTruthy(); await act(async () => { row?.click(); }); await flush(); };
 const openMore = () => click('.phead button[aria-label="More"]');
 async function openUtil() {
@@ -64,7 +65,11 @@ it("keeps the path bar to the everyday controls, with Find in files and Pin behi
   const more = root.querySelectorAll(".phead > button");
   expect(more[more.length - 1]?.getAttribute("aria-label")).toBe("More"); // More is the last control
   await openMore();
-  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in this file", "Find in files", "Go to line", "Rename file", "Copy path or name…", "Show in Files", "Open a terminal here", "Send to…", "Pin this file", "More…"]);
+  expect(morePages()).toEqual({
+    "": ["Find any action", "Find in files", "New file", "Go to…", "This file…", "Keyboard shortcuts"],
+    "Go to…": ["Go to line", "Find in this file"],
+    "This file…": ["Rename file", "Copy path", "Copy path with line", "Show in Files", "Open a terminal here", "Send to…", "Add to a task…", "Pin this file"],
+  });
 });
 
 it("opens Find in files, Go to line and New file from the More menu", async () => {
@@ -79,7 +84,6 @@ it("opens Find in files, Go to line and New file from the More menu", async () =
   await vi.waitFor(() => expect(root.querySelector(".cm-gotoLine, .cm-panel")).toBeTruthy());
 
   await openMore();
-  await pressRow("More…");
   await pressRow("New file");
   expect([...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes("New file"))).toBe(true);
 });
@@ -97,15 +101,8 @@ it("copies the file's path from the More menu", async () => {
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
   await openUtil();
   await openMore();
-  await pressRow("Copy path or name…");
   await pressRow("Copy path");
   expect(writeText).toHaveBeenCalledWith("util.ts");
-  expect(rows()).toHaveLength(0);
-  await openMore();
-  await pressRow("Copy path or name…");
-  expect(rows().length).toBeLessThanOrEqual(12); // opened in place, on the person's press
-  await pressRow("Copy file name");
-  expect(writeText).toHaveBeenLastCalledWith("util.ts");
   expect(rows()).toHaveLength(0);
 });
 

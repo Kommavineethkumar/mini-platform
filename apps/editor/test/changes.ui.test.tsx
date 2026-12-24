@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const mocks = vi.hoisted(() => ({
   write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), watch: vi.fn(),
@@ -112,7 +113,7 @@ it("starts again on Start again from here, and when the file is read again from 
   await mount(); await open("plan.txt"); await put("two", "TWO");
   await counts("1 change");
   await press(root.querySelector('[aria-label="More"]'));
-  await press([...document.querySelectorAll('[role="menuitem"]')].find((r) => r.textContent?.includes("Start again from here")));
+  await press(moreRow("Start again from here"));
   await counts(null);
   await put("TWO", "two");
   await counts("1 change");

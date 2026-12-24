@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { placesKey } from "../src/place";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
@@ -53,7 +54,7 @@ let disk: Record<string, string>;
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
 /** The Pin row in the path bar's More menu: "Pin this file", or "Unpin this file" with a check once pinned. */
-const pinRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => /^(Pin|Unpin) this file$/.test(b.querySelector(".t")?.textContent ?? "")) ?? null;
+const pinRow = () => moreRow(/^(Pin|Unpin) this file$/) ?? null;
 /** Pin or unpin the open file from the path bar's More menu. */
 const pinViaMore = async () => { await click('button[aria-label="More"]'); const row = pinRow(); expect(row).toBeTruthy(); await act(async () => { row?.click(); }); await flush(); };
 /** Whether the More menu shows the open file as pinned (its Pin row is checked); the menu is closed again after. */
@@ -87,7 +88,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); });
 /** Open util.ts and put the caret on "sum += n", then press Pin. */
 async function pinAtSum() {
   await click('.trow[title="util.ts"]');
-  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy()); // the editor chunk loads with the first file
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy(), { timeout: 15_000 }); // the editor chunk loads with the first file
   const pos = CODE.indexOf("sum += n");
   await act(async () => { view().dispatch({ selection: { anchor: pos } }); });
   await pinViaMore();
@@ -95,7 +96,7 @@ async function pinAtSum() {
 
 it("lists the open file as a row, and Close in its menu closes it but never gives edits up", async () => {
   await click('.trow[title="util.ts"]');
-  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy(), { timeout: 15_000 }); // the editor chunk loads with the first file
   await vi.waitFor(() => expect(sidebar.all.map((r) => [r.id, r.state?.active])).toEqual([["util.ts", true]]));
   const close = () => must(sidebar.handlers.get("action"))({ id: "util.ts", action: "closeFile" }) as Promise<unknown>;
   const v = view();
@@ -108,7 +109,7 @@ it("lists the open file as a row, and Close in its menu closes it but never give
 
 it("closes an open file from the × on its row, and keeps one with edits", async () => {
   await click('.trow[title="util.ts"]');
-  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy(), { timeout: 15_000 }); // the editor chunk loads with the first file
   await vi.waitFor(() => expect(sidebar.all.map((r) => r.actions.map((a) => a.id))).toEqual([["close"]]));
   const close = () => must(sidebar.handlers.get("close"))({ id: "util.ts" }) as Promise<unknown>;
   const v = view();
@@ -136,7 +137,7 @@ it("publishes no place until a file is pinned, then the pinned file as a place",
 
 it("pins a file only once on a fast double click and can then unpin it", async () => {
   await click('.trow[title="util.ts"]');
-  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy(), { timeout: 15_000 }); // the editor chunk loads with the first file
   await click('button[aria-label="More"]');
   const pin = must(pinRow());
   const writes = () => kvHost.set.mock.calls.filter(c => c[0] === placesKey("ws-a"));

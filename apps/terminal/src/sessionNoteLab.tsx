@@ -3,7 +3,6 @@
 //
 // What the dialog shows is kept in memory while it is open and nowhere else: Terminal stores and logs none of it.
 import { mini } from "@mini/sdk";
-import { MenuItem } from "@mini/kit";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { readLines, type CmdEntry } from "./cmdLog";
@@ -16,8 +15,8 @@ type Parts = typeof import("./SessionNoteDialog") & typeof import("./sessionNote
 export interface SessionNote {
   /** Settings may have changed. */
   refresh(): void;
-  /** The row of More, or null while the lab is off. */
-  row(close: () => void): JSX.Element | null;
+  /** Opens the dialog; null while the lab is off. */
+  show: (() => void) | null;
   dialog: JSX.Element | null;
 }
 
@@ -69,7 +68,7 @@ export function useSessionNote(d: { settings(): TermSettings; session(): LiveSes
   const P = parts.current;
   return {
     refresh,
-    row: (shut) => (on ? <MenuItem icon="note" onClick={() => { shut(); void open(); }}>Save this session as a note…</MenuItem> : null),
+    show: on ? () => void open() : null,
     // `shell.views` open, as `mini.ui.openView` does it, but asked by this view itself: a refusal comes back here, not as a toast alone,
     // and the dialog stays open with what the person chose.
     dialog: on && source && P ? <P.SessionNoteDialog source={source} onClose={close}

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { check, done, setup, snap } from "./lib.mjs";
+import { check, done, setup, snap, moreRow } from "./lib.mjs";
 
 const t = await setup();
 const put = (name, text) => { const to = join(t.host.workspace, name); mkdirSync(dirname(to), { recursive: true }); writeFileSync(to, text); };
@@ -64,7 +64,7 @@ await check("switch off: the keys and the menu are as they were", async () => {
   assert.equal(await panel(frame).count(), 0);
   await frame.getByRole("button", { name: "More", exact: true }).click();
   await frame.getByRole("menuitem", { name: "Find in files" }).waitFor();
-  assert.equal(await frame.getByRole("menuitem", { name: /Go to a part/ }).count(), 0);
+  assert.equal(await moreRow(frame, "Go to a part"), null);
   await page.close();
 });
 
@@ -107,9 +107,9 @@ await check("from the More menu: functions, classes and types of a TypeScript fi
   await frame.locator('.trow[title="src"]').click();
   await openFile(frame, "src/bookings.ts");
   await frame.getByRole("button", { name: "More", exact: true }).click();
-  await frame.getByRole("menuitem", { name: /Go to a part/ }).waitFor();
+  const part = await moreRow(frame, "Go to a part");
   await snap(page, "menu");
-  await frame.getByRole("menuitem", { name: /Go to a part/ }).click();
+  await part.click();
   await panel(frame).waitFor();
   assert.deepEqual(await names(frame), ["Booking", "Status", "Bookings", "constructor", "add", "fits", "taken", "onChange", "freeSeats", "label"]);
   await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown");

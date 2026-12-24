@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { menuRow } from "@mini/kit/src/testing/more";
 
 const f = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
@@ -111,14 +112,14 @@ it("off, there is no key, no row and no button, and nothing is read", async () =
   expect(root.querySelector(".say")).toBeNull();
   expect(by("button", "What went wrong?")).toBeUndefined();
   await press(by("button", "More"));
-  expect(by('[role="menuitem"]', "Say what you want")).toBeUndefined();
+  expect(menuRow("Say what you want")).toBeUndefined();
 });
 
 it("from More: words, the question before the first time, the answer, and the command at the prompt without Enter", async () => {
   f.models = [TEXT];
   await boot(LAB);
   await press(by("button", "More"));
-  await press(by('[role="menuitem"]', "Say what you want done"));
+  await press(menuRow("Say what you want done"));
   await vi.waitFor(() => expect(document.activeElement).toBe(field()));
   await askFor("how much room does this take");
   expect(f.asked).toHaveLength(0);

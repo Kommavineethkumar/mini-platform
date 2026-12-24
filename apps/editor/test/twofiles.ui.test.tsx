@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { toHostPath, WORKSPACE } from "../src/paths";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const mocks = vi.hoisted(() => ({
   stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), kvGet: vi.fn(), write: vi.fn(), watched: new Map<string, (c: unknown[]) => void>(),
@@ -47,8 +48,7 @@ const side = () => root.querySelector<HTMLElement>(".two-page");
 const sideText = () => viewIn(".two-page")?.state.doc.toString();
 const more = async (label: string | RegExp) => {
   await act(async () => { root.querySelector<HTMLElement>('[aria-label="More"]')?.click(); });
-  const items = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')];
-  const it = items.find((b) => (typeof label === "string" ? b.textContent?.includes(label) : label.test(b.textContent ?? "")));
+  const it = moreRow((w) => (typeof label === "string" ? w.includes(label) : label.test(w)));
   if (it) await act(async () => { it.click(); });
   else await act(async () => { root.querySelector<HTMLElement>('[aria-label="More"]')?.click(); });
   return !!it;

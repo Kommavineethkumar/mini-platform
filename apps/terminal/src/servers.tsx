@@ -34,6 +34,8 @@ export interface Servers {
   offers(site: Site): boolean;
   /** In place of the bar's status pill. */
   pill(now: ReturnType<typeof cmdPill> | null, show: () => void): JSX.Element | null;
+  /** The address, and what More and "Find any action" offer for it. */
+  site: { label: string; open(): void; copy(): void } | null;
   /** What can be done about it, after the pill. */
   buttons: JSX.Element | null;
   /** For a screen reader, once. */
@@ -82,6 +84,7 @@ export function useServers(d: ServersDeps): Servers {
         </button>
       );
     },
+    site: server ? { label: server.label, open: () => d.open(server.url), copy: () => void copy(server.url) } : null,
     buttons: server ? (
       <span class="server">
         <Button size="sm" kind="ghost" icon="globe" label={`Open ${server.label}`} title={`Open ${server.url} in the browser`} onClick={() => d.open(server.url)}>Open</Button>

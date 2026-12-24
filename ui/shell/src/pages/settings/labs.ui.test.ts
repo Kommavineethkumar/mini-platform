@@ -325,6 +325,14 @@ describe("Settings › Labs", () => {
     expect(toggle("paper").getAttribute("aria-checked")).toBe("true");
   });
 
+  it("shows the switch an app asks for by the key in its own settings", async () => {
+    await mount();
+    const stop = focusSettingSoon("lab-dev.mini.editor/labsCommit", root, { every: 5 });
+    await vi.waitFor(() => expect(row("commitfiles").classList.contains("set-flash")).toBe(true));
+    expect(must(row("commitfiles").closest("details"), "its group").open).toBe(true);
+    stop();
+  });
+
   it("gives a searched-for switch the keyboard once it can be used, unless the person has moved on", async () => {
     let answer: () => void = () => undefined;
     vi.mocked(api.coreSettings).mockImplementation(() => new Promise((done) => { answer = () => done({}); }));

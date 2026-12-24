@@ -10,6 +10,7 @@ import type { Mini, SharedItem } from "@mini/sdk";
 import { parseItemLink } from "@mini/types/itemLink";
 import { expect, it, vi } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const APP = "dev.mini.editor", FILE = "plan.ts";
 const words = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g, " ").trim() ?? "";
@@ -52,7 +53,7 @@ async function openEditor(mini: Mini, text: string) {
   (await until("the file in the list", () => root.querySelector<HTMLElement>(`.trow[title="${FILE}"]`))).click();
   await until("its text", () => page.body() === text);
   await page.press("More");
-  (await until("Comments in More", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => words(r).startsWith("Comments")))).click();
+  (await until("Comments in More", () => moreRow("Show the comments"))).click();
   await until("the comments", () => /No comments in this file|line \d/i.test(page.panel()));
   return page;
 }

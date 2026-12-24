@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { undo } from "@codemirror/commands";
 import { App } from "../src/App";
+import { moreRow, rowName } from "@mini/kit/src/testing/more";
 
 const host = vi.hoisted(() => ({ disk: {} as Record<string, string>, toasts: [] as string[] }));
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
@@ -30,7 +31,7 @@ const editor = () => EditorView.findFromDOM(root.querySelector(".cm-editor") as 
 const text = () => editor().state.doc.toString();
 const type = (at: number, insert: string) => act(async () => { editor().dispatch({ changes: { from: at, insert }, userEvent: "input.type" }); });
 const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-const rowNamed = (label: string) => rows().find((b) => b.querySelector(".t")?.textContent === label);
+const rowNamed = (label: string) => moreRow((w) => w === label);
 const openMore = () => click('.phead button[aria-label="More"]');
 const pressRow = async (label: string) => { const row = rowNamed(label); expect(row).toBeTruthy(); await act(async () => { row?.click(); }); await flush(); };
 /** The shortcut as the window hears it when the editor's own keymap has not taken it. */
@@ -58,7 +59,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); });
 it("formats a JSON file from the More menu, without saving it", async () => {
   await open("data.json");
   await openMore();
-  expect(rows().map((b) => b.querySelector(".t")?.textContent)).toEqual(["Find in this file", "Find in files", "Go to line", "Format document", "Rename file", "Copy path or name…", "Show in Files", "Open a terminal here", "Send to…", "More…"]);
+  expect(rows().map(rowName)).toEqual(["Find any action", "Find in files", "New file", "Go to…", "This file…", "Format document", "Keyboard shortcuts"]);
   expect(rows().length).toBeLessThanOrEqual(10); // the menu budget
   await pressRow("Format document");
   expect(rows()).toHaveLength(0); // the menu closes on a press

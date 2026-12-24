@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { everyRow, menuRow } from "@mini/kit/src/testing/more";
 
 const f = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
@@ -59,7 +60,7 @@ const pause = (ms: number) => act(async () => { await new Promise((r) => setTime
 const feed = async (s: string) => { const ws = FakeWs.all.at(-1); act(() => ws?.onmessage?.({ data: new TextEncoder().encode(s).buffer })); await pause(60); };
 const by = <T extends HTMLElement = HTMLElement>(sel: string, words: string) => [...document.querySelectorAll<T>(sel)].find((e) => e.getAttribute("aria-label") === words || e.textContent?.includes(words));
 const press = async (e: HTMLElement | null | undefined) => { if (!e) throw new Error("nothing to press"); await act(async () => { e.click(); }); await pause(20); };
-const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent?.trim() ?? "");
+const items = () => everyRow();
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const shown = () => dialog()?.querySelector("pre")?.textContent ?? null;
 const says = () => dialog()?.textContent ?? "";
@@ -67,7 +68,7 @@ const button = (words: string) => by<HTMLButtonElement>('[role="dialog"] button'
 const ticks = () => [...(dialog()?.querySelectorAll<HTMLInputElement>('li input[type="checkbox"]') ?? [])];
 const settings = async (next: Record<string, unknown>) => { f.settings = next; await act(async () => { f.on.get("settings")?.(); }); await pause(20); };
 const title = async (v: string) => { const i = dialog()?.querySelector<HTMLInputElement>("input.inp"); if (!i) throw new Error("no title"); await act(async () => { i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
-const open = async () => { await press(by("button", "More")); await press(by('[role="menuitem"]', "Save this session as a note")); await vi.waitFor(() => expect(dialog()).not.toBeNull()); await pause(20); };
+const open = async () => { await press(by("button", "More")); await press(menuRow("Save this session as a note")); await vi.waitFor(() => expect(dialog()).not.toBeNull()); await pause(20); };
 const boot = async (next: Record<string, unknown>) => {
   f.settings = next;
   document.body.append(root);

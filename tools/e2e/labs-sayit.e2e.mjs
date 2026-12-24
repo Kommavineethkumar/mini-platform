@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { check as plain, done, setup, snap } from "./lib.mjs";
+import { check as plain, done, setup, snap, moreRow } from "./lib.mjs";
 
 const APP = "dev.mini.terminal";
 const FIND = { command: "find . -type f -size +100M -exec ls -lh {} +", does: "Lists every file bigger than 100 MB in this folder and the ones below it, with its size.", parts: [{ text: "-type f", means: "files only, not folders" }, { text: "-size +100M", means: "bigger than 100 megabytes" }, { text: "-exec ls -lh {} +", means: "show the size of each one found" }] };
@@ -95,8 +95,7 @@ try {
     await o.page.waitForTimeout(300);
     assert.equal(await o.frame.locator(".say").count(), 0);
     assert.equal(await o.frame.getByRole("button", { name: "What went wrong?" }).count(), 0);
-    await o.frame.getByRole("button", { name: "More", exact: true }).click();
-    assert.equal(await o.frame.getByRole("menuitem", { name: /Say what/ }).count(), 0);
+    assert.equal(await moreRow(o.frame, "Say what"), null);
   });
 
   await check("with no model: own commands and everyday tasks, and the local answers", async () => {
@@ -123,7 +122,7 @@ try {
     await page.keyboard.press("Control+c");
     await frame.getByRole("button", { name: "More", exact: true }).click();
     await snap(page, "menu");
-    await frame.getByRole("menuitem", { name: /Say what you want done/ }).click();
+    await (await moreRow(frame, "Say what you want done")).click();
     await page.waitForTimeout(400);
     await page.keyboard.type("echo");
     assert.equal(await say(frame).locator("input").inputValue(), "echo", "opened from More, the field has the keyboard");

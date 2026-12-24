@@ -8,6 +8,7 @@ import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { gitHost, refusal } from "./gitHost";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const mocks = vi.hoisted(() => ({
   host: null as unknown as ReturnType<typeof import("./gitHost").gitHost>,
@@ -243,8 +244,8 @@ it("earlier versions: compares one with now, copies it, and puts it in the edito
   h.put("a.txt", TEXT.replace("line 3\n", "line three\n")); h.commit("Spell out three");
   h.put("a.txt", TEXT.replace("line 3\n", "line three\n").replace("line 9\n", "line nine\n"));
   await mount(); await open("a.txt");
-  await soon(async () => { if (!document.querySelector('[role="menu"]')) await more(); expect(named("Earlier versions")).toBeTruthy(); });
-  await press(named("Earlier versions"));
+  await soon(async () => { if (!document.querySelector('[role="menu"]')) await more(); expect(moreRow("Earlier versions")).toBeTruthy(); });
+  await press(moreRow("Earlier versions"));
   await soon(() => expect([...(panel()?.querySelectorAll(".ver .n") ?? [])].map((e) => e.textContent)).toEqual(["Spell out three", "Begin"]));
   await key("ArrowDown", panel()?.querySelector('[role="listbox"]'));
   await key("Enter", panel()?.querySelector('[role="listbox"]'));
@@ -265,8 +266,8 @@ it("earlier versions: says why one can't be shown, and that a new file has none"
   h.put("b.txt", "again\n"); h.commit("Bring b back");
   h.put("fresh.txt", "new\n");
   await mount(); await open("b.txt");
-  await soon(async () => { if (!document.querySelector('[role="menu"]')) await more(); expect(named("Earlier versions")).toBeTruthy(); });
-  await press(named("Earlier versions"));
+  await soon(async () => { if (!document.querySelector('[role="menu"]')) await more(); expect(moreRow("Earlier versions")).toBeTruthy(); });
+  await press(moreRow("Earlier versions"));
   await soon(() => expect(panel()?.querySelectorAll(".ver")).toHaveLength(3));
   await press(panel()?.querySelectorAll(".ver")[1]);
   await soon(() => expect(pane()?.textContent).toContain("The file was taken out in this version"));
@@ -275,6 +276,6 @@ it("earlier versions: says why one can't be shown, and that a new file has none"
   await press(panel()?.querySelectorAll(".ver")[0]);
   await soon(() => expect(pane()?.textContent).toContain("reads the same as the file now"));
   await key("Escape", pane()); await key("Escape", panel());
-  await open("fresh.txt"); await more(); await press(named("Earlier versions"));
+  await open("fresh.txt"); await more(); await press(moreRow("Earlier versions"));
   await soon(() => expect(panel()?.textContent).toContain("has not been committed yet"));
 });

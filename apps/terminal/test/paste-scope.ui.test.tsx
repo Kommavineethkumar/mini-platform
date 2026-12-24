@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { LiveHooks } from "../src/live";
+import { moreRow as rowInMore } from "@mini/kit/src/testing/more";
 
 const fixture = vi.hoisted(() => ({
   panes: new Map<string, LiveHooks>(),
@@ -97,7 +98,7 @@ const tab = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find(t
 /** Opens the bar's ⋯ More menu and returns its row whose text starts with `start`. */
 const moreRow = (start: string) => {
   act(() => root.querySelector<HTMLButtonElement>('button[aria-label="More"]')!.click());
-  const found = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.trim().startsWith(start));
+  const found = rowInMore(start);
   if (!found) throw new Error(`Missing ${start} in More`);
   return found;
 };

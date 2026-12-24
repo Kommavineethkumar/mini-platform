@@ -12,6 +12,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App } from "../src/App";
 import { placesKey, spotAt } from "../src/place";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 /** The host's folder prefix, as the Editor writes it (paths.ts WORKSPACE). */
 const W = vi.hoisted(() => `${"$"}{workspace}/`);
@@ -61,7 +62,7 @@ const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { 
 /** Press Pin in the path bar's More menu ("Pin this file"). */
 const pinViaMore = async () => {
   await act(async () => { need(root.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click(); });
-  const row = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.querySelector(".t")?.textContent === "Pin this file");
+  const row = moreRow("Pin this file");
   await act(async () => { need(row).click(); });
 };
 const say = async (lost: string[], back: string[] = []) => {
@@ -250,6 +251,8 @@ it("the pinned rows keep what each file was last found to be while taken, asking
 it("the pinned files' check begun before the word is dropped", async () => {
   await vi.waitFor(() => expect(subtitleOf("gone.md")).toBe("Not in the folder now · Workspace folder"));
   await openA();
+  // The rows the opened file brings are out before the check this is about begins.
+  for (let n = -1; n !== sidebar.set.mock.calls.length;) { n = sidebar.set.mock.calls.length; await act(async () => { await new Promise((r) => setTimeout(r, 250)); }); }
   disk.files.set("gone.md", "here now");
   let release: (() => void) | null = null;
   mocks.stat.mockImplementationOnce((p: string) => new Promise((done) => { release = () => done({ kind: "file", size: 8, mtime: 1, path: p }); }));

@@ -182,11 +182,11 @@ try {
     await page.waitForTimeout(200);
     await snap(page, "more-menu");
     await frame.click('[role="menuitem"]:has-text("Keyboard shortcuts")');
-    await frame.waitForSelector(".ed-keys");
+    await frame.waitForSelector(".act-shortcuts");
     await page.waitForTimeout(350);
     await snap(page, "keys-dialog");
     await page.keyboard.press("Escape");
-    await frame.waitForSelector(".ed-keys", { state: "detached" });
+    await frame.waitForSelector(".act-shortcuts", { state: "detached" });
   });
 
   await check("a file nobody edited is saved byte for byte, Windows endings, tabs and all", async () => {

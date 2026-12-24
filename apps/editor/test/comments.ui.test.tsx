@@ -8,6 +8,7 @@ import { App } from "../src/App";
 import { capture } from "../src/comments/anchor";
 import { problemWith } from "../src/comments/model";
 import { FakeRoom, Shared } from "./fakeComments";
+import { moreRow, morePages } from "@mini/kit/src/testing/more";
 
 const mocks = vi.hoisted(() => ({
   write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), toastError: vi.fn(), watch: vi.fn(),
@@ -55,7 +56,7 @@ const text = (el: Element | null | undefined) => el?.textContent?.replace(/\s+/g
 const button = (label: string, from: ParentNode = document) => [...from.querySelectorAll<HTMLButtonElement>("button")].find((b) => text(b) === label || b.getAttribute("aria-label") === label);
 const press = async (el: Element | null | undefined, what = "it") => { if (!el) throw new Error(`nothing to press for ${what}`); await act(async () => { (el as HTMLElement).click(); }); await settle(20); };
 const type = async (el: Element | null | undefined, words: string) => { if (!el) throw new Error("no box to type in"); await act(async () => { (el as HTMLTextAreaElement).value = words; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
-const more = async () => { await press(root.querySelector('[aria-label="More"]')); return [...document.querySelectorAll('[role="menuitem"]')].map((r) => r.querySelector(".t")?.textContent ?? ""); };
+const more = async () => { await press(root.querySelector('[aria-label="More"]')); return Object.values(morePages()).flat(); };
 const count = () => text(root.querySelector(".ed-comments-count"));
 const threads = () => [...root.querySelectorAll<HTMLElement>(".ed-cm-thread")];
 const marked = () => [...root.querySelectorAll(".cm-comment")];
@@ -153,8 +154,8 @@ describe("writing a comment", () => {
   });
   it("is in More and in the bar of selected lines", async () => {
     await mount(); await open("plan.txt");
-    expect(await more()).toEqual(expect.arrayContaining(["Comment on this line", "Comments"]));
-    await press([...document.querySelectorAll('[role="menuitem"]')].find((r) => text(r).startsWith("Comments")));
+    expect(await more()).toEqual(expect.arrayContaining(["Comment on this line", "Show the comments"]));
+    await press(moreRow("Show the comments"));
     await until(() => expect(text(panel())).toContain("No comments in this file"));
     await act(async () => { const v = editor(); v.dispatch({ selection: { anchor: 0, head: v.state.doc.line(3).from } }); });
     await press(button("Comment", root.querySelector('[role="toolbar"][aria-label="Selected lines"]') ?? document.createElement("i")));
@@ -314,7 +315,7 @@ describe("with a teammate", () => {
   it("lists other files, opens one at its comment, and says when this copy has no such file", async () => {
     wrote("w:ws-a", "other.txt", 2, "Over here"); wrote("w:ws-a", "src/gone.ts", 1, "You cannot open this", {}, "x marks\n");
     await mount(); await open("plan.txt"); await press([...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "More"));
-    await press([...document.querySelectorAll('[role="menuitem"]')].find((r) => text(r).startsWith("Comments")));
+    await press(moreRow("Show the comments"));
     await until(() => expect([...root.querySelectorAll(".ed-cm-file")].map(text)).toEqual(["other.txt1 comment", "gone.tssrc1 comment"]));
     await press(root.querySelectorAll(".ed-cm-file")[1]);
     await until(() => expect(text(panel())).toContain("gone.ts is not in your copy of this folder. These are its comments."));
@@ -445,7 +446,7 @@ describe("when it cannot be as usual", () => {
     const api = mocks.collab as { room: ReturnType<typeof vi.fn> };
     api.room.mockRejectedValueOnce(new Error("no network"));
     await mount(); await open("plan.txt");
-    await more(); await press([...document.querySelectorAll('[role="menuitem"]')].find((r) => text(r).startsWith("Comments")));
+    await more(); await press(moreRow("Show the comments"));
     await until(() => expect(text(panel())).toContain("Comments could not be opened"));
     await press(button("Try again"));
     await until(() => expect(text(panel())).toContain("No comments in this file"));
@@ -800,7 +801,7 @@ describe("what is new in every file", () => {
     disk["aa.txt"] = PLAN; disk["zz.txt"] = PLAN;
     wrote("w:ws-a", "aa.txt", 1, "Old");
     await mount(); await open("plan.txt"); await settle(20);
-    await more(); await press([...document.querySelectorAll('[role="menuitem"]')].find((x) => text(x).startsWith("Comments")));
+    await more(); await press(moreRow("Show the comments"));
     await until(() => expect(files()).toEqual(["aa.txt1 comment"]));
     expect(button("Next new comment")).toBeUndefined();
     fresh("zz.txt", 1, "New one"); fresh("zz.txt", 2, "New two"); await arrive();

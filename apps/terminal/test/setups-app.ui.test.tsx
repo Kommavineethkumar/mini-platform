@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { everyRow, menuRow } from "@mini/kit/src/testing/more";
 
 const f = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
@@ -76,12 +77,12 @@ const socket = (id: string) => { const s = FakeWs.all.filter((w) => w.url.endsWi
 const feed = async (s: string, id = "one") => { const ws = socket(id); act(() => ws.onmessage?.({ data: new TextEncoder().encode(s).buffer })); await pause(60); };
 const by = <T extends HTMLElement = HTMLElement>(sel: string, words: string) => [...document.querySelectorAll<T>(sel)].find((e) => e.getAttribute("aria-label") === words || e.textContent?.includes(words));
 const press = async (e: HTMLElement | null | undefined) => { if (!e) throw new Error("nothing to press"); await act(async () => { e.click(); }); await pause(20); };
-const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent?.trim() ?? "");
+const items = () => everyRow();
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const tabs = () => [...root.querySelectorAll('[role="tab"]')].map((t) => t.querySelector(".tlabel")?.textContent);
 const saved = () => f.stored["setups/v1"] as { id: string; name: string; tabs: { name: string; panes: unknown[] }[] }[] | undefined;
 const type = async (v: string) => { const i = dialog()?.querySelector<HTMLInputElement>("input.inp"); if (!i) throw new Error("no field"); await act(async () => { i.value = v; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
-const more = async (row: string) => { await press(by("button", "More")); await press(by('[role="menuitem"]', row)); await vi.waitFor(() => expect(dialog()).not.toBeNull()); await pause(20); };
+const more = async (row: string) => { await press(by("button", "More")); await press(menuRow(row)); await vi.waitFor(() => expect(dialog()).not.toBeNull()); await pause(20); };
 const save = () => more("Save these tabs as a set-up");
 const open = () => more("Open a set-up");
 const settings = async (next: Record<string, unknown>) => { f.settings = next; await act(async () => { f.on.get("settings")?.(); }); await pause(20); };
@@ -186,7 +187,7 @@ it("sends the command to its own pane only, also when the tab broadcasts, and a 
   await vi.waitFor(() => expect(f.spawned).toHaveLength(3));
   await pause(30);
   await press(by("button", "More"));
-  await press(by('[role="menuitem"]', "Broadcast input to all panes"));
+  await press(menuRow("Broadcast input to all panes"));
   await feed(`${ESC}[?2004h${prompt("/w/web")}`, "new1");
   await feed(prompt("/w/api"), "new2");
   await feed(prompt("/w/docs"), "new3");

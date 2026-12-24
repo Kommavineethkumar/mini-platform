@@ -140,3 +140,15 @@ it("the shortcut of Say what you want done exists only while that lab is on", ()
   expect([shortcutFor(mac, "mac", false, false, true), shortcutFor(other, "win", false, false, true)]).toEqual(["sayIt", "sayIt"]);
   expect(shortcutFor(k("i", { ctrlKey: true }), "linux", false, false, true)).toBeNull();
 });
+
+describe("find any action", () => {
+  it("is F1 alone and a chord, on every computer, and leaves F1 with a modifier to the program", () => {
+    for (const os of ["mac", "win", "linux"] as const) {
+      expect(shortcutFor(k("F1"), os, false)).toBe("actions");
+      expect(shortcutFor(k("F1", { ctrlKey: true }), os, false)).toBeNull(); expect(shortcutFor(k("F1", { shiftKey: true }), os, false)).toBeNull();
+    }
+    expect(shortcutFor(k("N", { metaKey: true, shiftKey: true }), "mac", false)).toBe("actions");
+    expect(shortcutFor(k("N", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("actions");
+    expect(shortcutFor(k("n", { ctrlKey: true }), "linux", false)).toBeNull(); // the next line of history, in the shell
+  });
+});

@@ -239,6 +239,26 @@ export async function setup({ packageDir, chrome = [] } = {}) {
 // Let overlay animations finish before shooting: a screenshot taken mid-animation of a backdrop-filter overlay makes headless Chrome drop later mouse input.
 export const snap = async (page, name) => { if (process.env.MINI_NOSNAP) return; await page.waitForTimeout(400); await page.screenshot({ path: join(shots, `${name}.png`) }); await page.waitForTimeout(100); };
 
+/**
+ * More in the Editor and in Terminal: its first page is short, and most rows are in a group that opens in the same place. Opens the
+ * menu if it is not open, goes to the page that has a row starting with `words`, and answers the row; null when there is none.
+ */
+const MENU = ".mini-menu:not([inert], [inert] *)"; // not one that is on its way out
+export async function moreRow(frame, words) {
+  const items = frame.locator(`${MENU} [role="menuitem"]`), all = () => items.evaluateAll((list) => list.map((r) => (r.closest(".act-back") ? "" : r.querySelector(".t")?.textContent ?? "")));
+  if (!(await items.count())) { await frame.click('[aria-label="More"]'); await items.first().waitFor(); }
+  const here = async () => { const i = (await all()).findIndex((w) => w.startsWith(words)); return i < 0 ? null : items.nth(i); };
+  const first = await here();
+  if (first) return first;
+  for (const id of await frame.locator(`${MENU} [data-group]`).evaluateAll((list) => list.map((g) => g.dataset.group))) {
+    await frame.click(`${MENU} [data-group="${id}"] [role="menuitem"]`);
+    const found = await here();
+    if (found) return found;
+    await frame.click(`${MENU} .act-back [role="menuitem"]`);
+  }
+  return null;
+}
+
 let failed = 0;
 export async function check(name, fn) {
   try { await fn(); console.log(`  ok   ${name}`); } catch (e) { failed++; console.log(`  FAIL ${name}\n       ${e.stack?.split("\n").slice(0, 4).join("\n       ") ?? e}`); }

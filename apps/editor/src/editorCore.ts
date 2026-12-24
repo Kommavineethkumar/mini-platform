@@ -18,5 +18,6 @@ export { conflictsSlot } from "./conflicts/slot";
 export { guidesSlot } from "./guides/slot";
 export { indentExtension } from "./indent/indentField";
 export { keepIndents } from "./indent/keep";
+export { runEdit } from "./keys/run";
 export { KindItems } from "./langs/KindItems";
 export { loadColours } from "./langs/load";

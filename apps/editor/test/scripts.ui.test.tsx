@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { WORKSPACE } from "../src/paths";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const mocks = vi.hoisted(() => ({ stat: vi.fn(), read: vi.fn(), list: vi.fn(), watch: vi.fn(), write: vi.fn(), send: vi.fn(), request: vi.fn(), toast: vi.fn(), call: vi.fn(async (_action: string, _input: unknown): Promise<unknown> => new Promise(() => {})), settings: {} as Record<string, unknown>, files: {} as Record<string, string> }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
@@ -33,9 +34,7 @@ const open = async (...path: string[]) => {
 const caret = async (words: string) => { const v = view(); v.contentDOM.blur(); await act(async () => { v.dispatch({ selection: { anchor: v.state.doc.toString().indexOf(words) } }); }); };
 const more = async (words = "Put this script in Terminal") => {
   await act(async () => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
-  // With more rows than fit, the rarer ones wait behind More….
-  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.startsWith("More…"))?.click(); });
-  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.includes(words));
+  return moreRow(words);
 };
 const shut = async () => { await act(async () => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); }); };
 const PKG = '{\n  "name": "web",\n  "scripts": {\n    "dev": "vite",\n    "test": "vitest"\n  }\n}\n';

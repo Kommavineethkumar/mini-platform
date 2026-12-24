@@ -1,16 +1,21 @@
 // @vitest-environment happy-dom
 // Every key in "Keyboard shortcuts" does what the list says, through CodeMirror's own key handling, on a Mac and elsewhere.
 import { EditorView, runScopeHandlers } from "@codemirror/view";
-import { EditorState } from "@codemirror/state";
+import { forceParsing } from "@codemirror/language";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { undo } from "@codemirror/commands";
 import { afterEach, expect, it, vi } from "vitest";
 import { shellKeyOf } from "@mini/types/shellKeys";
 import { baseExtensions, langCompartment } from "../src/cm";
 import { indentExtension } from "../src/indent/indentField";
 import { EDIT_KEYS } from "../src/keys/list";
+import { runEdit } from "../src/keys/run";
 import { loadColours } from "../src/langs/load";
 import type { Lang } from "../src/paths";
 
+// happy-dom fires "selectionchange" synchronously while CodeMirror writes the DOM selection (see reopen.test.tsx).
+const dispatchEvent = document.dispatchEvent.bind(document);
+document.dispatchEvent = (e: Event) => (e.type === "selectionchange" ? true : dispatchEvent(e));
 const views: EditorView[] = [];
 const calls = { onChange: vi.fn(), onSelection: vi.fn(), onSave: vi.fn(), onQuickOpen: vi.fn(), onNoComment: vi.fn(), onTabOut: vi.fn(), onFilled: vi.fn(), onTurned: vi.fn() };
 afterEach(() => { for (const v of views.splice(0)) v.destroy(); document.body.innerHTML = ""; for (const f of Object.values(calls)) f.mockClear(); });
@@ -77,10 +82,10 @@ it("goes to the matching bracket", async () => {
 });
 
 it("no key in the list is one that only Mini's window would get", async () => {
-  const text = "x\nf({\n  a\n})\nx\nx\n", v = await make(text, "javascript", 4), own = new Set(["Mod+Shift+F", "Mod+Alt+Up", "Mod+Alt+Down", "Alt+Left", "Alt+Right", "Alt+F8", "Shift+Alt+F8", "F8", "Shift+F8"]);
-  for (const [, rows] of EDIT_KEYS) for (const r of rows) for (const chord of r.keys.split(" ")) if (!own.has(chord) && chord !== "Esc") {
-    if (!chord.endsWith("]") && r.does !== "Redo") v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, selection: { anchor: 4 } });
-    expect(press(v, chord).taken, `${r.does}: ${chord}`).toBe(true);
+  const text = "x\nf({\n  a\n})\nx\nx\n", v = await make(text, "javascript", 4), own = new Set(["Mod+Shift+F", "Mod+Alt+Up", "Mod+Alt+Down", "Alt+Left", "Alt+Right"]);
+  for (const a of EDIT_KEYS) for (const chord of a.keys.split(" ")) if (!own.has(chord) && chord !== "Esc") {
+    if (!chord.endsWith("]") && a.name !== "Redo") v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text }, selection: { anchor: 4 } });
+    expect(press(v, chord).taken, `${a.name}: ${chord}`).toBe(true);
   }
 });
 
@@ -89,4 +94,24 @@ it("Tab and Enter write the file's own indentation", async () => {
   press(go, "Tab"); expect(go.state.doc.toString()).toBe("func f() {\n\t");
   const py = await make("def f():", "python", 8, false, 4);
   press(py, "Enter"); expect(py.state.doc.toString()).toBe("def f():\n    ");
+});
+
+it("an action does what its key does, picked by name instead", async () => {
+  const text = "one\none two\n  three(one)\n";
+  for (const a of EDIT_KEYS) {
+    // Find opens a panel whose field takes the text's own; Undo and Redo need something done first.
+    if (["edit.find", "edit.undo", "edit.redo"].includes(a.id)) continue;
+    const byKey = await make(text, "javascript", 12), byName = await make(text, "javascript", 12), chord = a.keys.split(" ")[0]!;
+    for (const v of [byKey, byName]) forceParsing(v, text.length, 5000); // how deep a new line stands is read from the parsed text
+    if (a.id === "edit.one") for (const v of [byKey, byName]) v.dispatch({ selection: EditorSelection.create([EditorSelection.range(0, 3), EditorSelection.range(4, 7)]) });
+    if (a.id === "edit.out") for (const v of [byKey, byName]) v.dispatch({ selection: { anchor: 18 } });
+    press(byKey, chord); runEdit(byName, a.id);
+    const now = (v: EditorView) => ({ doc: v.state.doc.toString(), at: v.state.selection.toJSON() });
+    expect(now(byName), a.name).toEqual(now(byKey));
+  }
+  const v = await make(text, "javascript", 0);
+  v.dispatch({ changes: { from: 0, insert: "x" }, userEvent: "input" });
+  expect(runEdit(v, "edit.undo")).toBe(true); expect(v.state.doc.toString()).toBe(text);
+  expect(runEdit(v, "edit.redo")).toBe(true); expect(v.state.doc.toString()).toBe(`x${text}`);
+  expect(runEdit(v, "edit.nothing")).toBe(false);
 });

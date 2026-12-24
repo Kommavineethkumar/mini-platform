@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Edit together, with nothing pretended: a real Portal, a real Mini for each person, and the Editor's own page as Asha, whose file it
 // is, as Ben, who types in it with her, and as Vic, who may only view. Skips itself without MINI_E2E_BINARY (tools/e2e/two-people.ts).
+import { moreRow } from "@mini/kit/src/testing/more";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -48,7 +49,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha lets the team into her file, Ben t
     await asha.open();
     await until("her text", () => asha.body() === TEXT);
     await asha.press("More");
-    (await until("Edit together in More", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => words(r).startsWith("Edit together")))).click();
+    (await until("Edit together in More", () => moreRow("Edit together"))).click();
     await asha.press("Start", document);
     await until("the bar", () => asha.bar().includes("Nobody else is here yet"));
 
@@ -98,7 +99,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a text that was pasted over many times 
     await asha.open();
     await until("her text", () => asha.body() === TEXT);
     await asha.press("More");
-    (await until("Edit together in More", () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => words(r).startsWith("Edit together")))).click();
+    (await until("Edit together in More", () => moreRow("Edit together"))).click();
     await asha.press("Start", document);
     await until("the bar", () => asha.bar().includes("Nobody else is here yet"));
     const ben = await open("Ben");

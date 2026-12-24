@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { check, done, setup, snap } from "./lib.mjs";
+import { check, done, setup, snap, moreRow } from "./lib.mjs";
 
 const t = await setup();
 const put = (name, text) => { const to = join(t.host.workspace, name); mkdirSync(dirname(to), { recursive: true }); writeFileSync(to, text); };
@@ -89,7 +89,7 @@ await check("switch off: the keys, the menu and a press with the key held are as
   assert.equal(await frame.locator(".ed-name-card, .qo").count(), 0);
   await frame.getByRole("button", { name: "More", exact: true }).click();
   await frame.getByRole("menuitem", { name: "Find in files" }).waitFor();
-  assert.equal(await frame.getByRole("menuitem", { name: /Find a name/ }).count(), 0);
+  assert.equal(await moreRow(frame, "Find a name"), null);
   assert.equal(asked.length, 1, asked.join());
   await page.close();
 });

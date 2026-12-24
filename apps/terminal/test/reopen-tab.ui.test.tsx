@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { reopenTab, type Tab } from "../src/layout";
+import { menuRow } from "@mini/kit/src/testing/more";
 
 interface Listed { id: string; status: string; cwd?: string; customName?: string }
 const fixture = vi.hoisted(() => ({ sessions: [] as Listed[], stored: {} as Record<string, unknown>, spawn: vi.fn<(args: Record<string, unknown>) => Promise<{ id: string }>>(), toast: vi.fn() }));
@@ -39,7 +40,7 @@ afterEach(async () => { await act(async () => { render(null, root); }); root.rem
 const pair: Tab = { key: "b", name: "Server", focus: "b1", layout: { kind: "split", dir: "row", ratio: 0.7, a: { kind: "pane", id: "b1" }, b: { kind: "pane", id: "b2" } } };
 const tabs = () => [...root.querySelectorAll('[role="tablist"] [role="tab"]')].map((t) => t.textContent);
 const press = async (label: string) => {
-  const b = [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.startsWith(label));
+  const b = [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((x) => x.getAttribute("aria-label") === label || x.textContent?.startsWith(label)) ?? menuRow(label);
   if (!b) throw new Error(`no "${label}"`);
   await act(async () => { b.click(); });
 };

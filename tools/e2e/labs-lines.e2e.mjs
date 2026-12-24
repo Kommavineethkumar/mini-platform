@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { check, done, setup, snap } from "./lib.mjs";
+import { check, done, setup, snap, moreRow } from "./lib.mjs";
 
 const t = await setup();
 const ws = t.host.workspace, APP = "dev.mini.editor", on = { labsLines: true }, FILE = "helpers.md";
@@ -31,15 +31,14 @@ const select = async (page, frame) => {
   for (let i = 0; i < 7; i++) await page.keyboard.press("Shift+ArrowDown");
   await page.keyboard.press("Shift+End");
 };
-const show = async (frame) => { await frame.click('[aria-label="More"]'); await frame.click('[role="menuitem"]:has-text("Sort and tidy lines")'); await frame.waitForSelector(".qo.lines"); };
+const show = async (frame) => { await (await moreRow(frame, "Sort and tidy lines")).click(); await frame.waitForSelector(".qo.lines"); };
 const says = (frame, words) => frame.waitForSelector(`.lines-says:text-is("${words}")`);
 const to = async (page, frame, label) => { for (let i = 0; i < 12; i++) { if (await frame.locator(`.lines [aria-selected="true"]:has-text("${label}")`).count()) return; await page.keyboard.press("ArrowDown"); } throw new Error(`never reached ${label}`); };
 
 try {
   await check("switch off: More as before", async () => {
     const { page, frame } = await openIt();
-    await frame.click('[aria-label="More"]');
-    assert.equal(await frame.locator('[role="menuitem"]:has-text("lines")').count(), 0);
+    assert.equal(await moreRow(frame, "Sort and tidy lines"), null);
     await page.close();
   });
 

@@ -792,7 +792,8 @@ export class LiveSession {
   private key(e: KeyboardEvent): boolean {
     if (pasteChord(e, this.o.os)) return false; // the webview's own paste follows, and `onPaste` takes it
     const sc = shortcutFor(e, this.o.os, this.term.hasSelection(), this.settings.labsCommandList, this.settings.labsSayIt, this.settings.labsScripts);
-    if (!sc) return true;
+    // F1 is help in a program that fills the screen (htop, mc, an editor), and stays that.
+    if (!sc || (sc === "actions" && e.key === "F1" && this.term.buffer.active.type === "alternate")) return true;
     e.preventDefault();
     const h = this.o.hooks;
     switch (sc) {

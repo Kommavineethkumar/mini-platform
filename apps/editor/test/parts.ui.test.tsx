@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const TEXT = "# Spring fair\n\nHello\n\n## Rooms\n\nTwo halls\n\n## Food and drink\n\n### Coffee\n\nEnd\n";
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), listeners: new Set<(s: Record<string, unknown>) => void>(), settings: {} as Record<string, unknown> }));
@@ -35,7 +36,7 @@ const at = () => panel()?.querySelector('[aria-selected="true"] .n')?.textConten
 const menuRow = async () => {
   await act(async () => { must(root.querySelector<HTMLElement>('.phead [aria-label="More"]')).click(); });
   await vi.waitFor(() => expect(document.querySelector('[role="menuitem"]')).not.toBeNull());
-  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith("Go to a part"));
+  return moreRow("Go to a part");
 };
 
 beforeEach(async () => {

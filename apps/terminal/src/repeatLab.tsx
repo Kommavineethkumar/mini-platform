@@ -3,6 +3,7 @@
 // save is heard repeatSaves.ts. Off, nothing is offered, heard or followed; on, nothing is until the person presses the row.
 import { mini } from "@mini/sdk";
 import { Button, Icon, MenuItem, Pill } from "@mini/kit";
+import type { IconName } from "@mini/kit/src/icons";
 import type { JSX } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { shortCommand } from "./cmdLog";
@@ -33,6 +34,7 @@ export interface RepeatDeps {
   taken(): boolean;
 }
 
+export interface RepeatOffer { name: string; icon: IconName; sub: string; run(): void }
 export interface RepeatLab {
   refresh(): void;
   began(id: string): void;
@@ -40,7 +42,9 @@ export interface RepeatLab {
   input(data: string, id: string): void;
   moved(id: string, cwd: string): void;
   stopAll(): void;
-  /** The row of More and of the right-click menu for the session in front, or null where it is not offered. */
+  /** What More, "Find any action" and the right-click menu offer for the session in front, or null where it is not offered. */
+  offer(): RepeatOffer | null;
+  /** That, as a row of the right-click menu. */
   row(close: () => void): JSX.Element | null;
   /** In place of the bar's status pill while the session in front repeats. */
   pill(now: ReturnType<typeof cmdPill> | null, show: () => void): JSX.Element | null;
@@ -149,6 +153,16 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
   }), [all]);
 
   const words = (r: Repeat, s: LiveSession | undefined) => (s?.covering ? maskedText(r.command) : r.command);
+  const offer = (): RepeatOffer | null => {
+    const id = d.activeId;
+    if (!on || !id) return null;
+    const r = all.get(id), s = d.live(id), run = () => press(id);
+    if (r) return { name: "Stop running this when files are saved", icon: "stop", sub: `${words(r, s)} repeats now`, run };
+    const e = s?.last?.entry;
+    if (!e || refusal(id)) return null;
+    const command = shortCommand(e);
+    return { name: "Run this again when files are saved", icon: "sync", sub: `${s?.covering ? maskedText(command) : command}, until you stop it`, run };
+  };
   return {
     refresh,
     began: (id) => all.began(id),
@@ -157,16 +171,8 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
     moved: (id, cwd) => all.moved(id, cwd),
     stopAll: () => all.stopAll(),
     repeats: (ids) => ids.some((id) => !!all.get(id)),
-    row: (close) => {
-      const id = d.activeId;
-      if (!on || !id) return null;
-      const r = all.get(id), s = d.live(id);
-      if (r) return <MenuItem icon="stop" sub={`${words(r, s)} repeats now`} onClick={() => { close(); press(id); }}>Stop running this when files are saved</MenuItem>;
-      const e = s?.last?.entry;
-      if (!e || refusal(id)) return null;
-      const command = shortCommand(e);
-      return <MenuItem icon="sync" sub={`${s?.covering ? maskedText(command) : command}, until you stop it`} onClick={() => { close(); press(id); }}>Run this again when files are saved</MenuItem>;
-    },
+    offer,
+    row: (close) => { const o = offer(); return o && <MenuItem icon={o.icon} sub={o.sub} onClick={() => { close(); o.run(); }}>{o.name}</MenuItem>; },
     pill: (run, show) => {
       const id = d.activeId, r = all.get(id);
       if (!id || !r) return null;

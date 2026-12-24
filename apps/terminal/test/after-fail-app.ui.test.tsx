@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { menuRow, morePages } from "@mini/kit/src/testing/more";
 
 const f = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
@@ -88,7 +89,7 @@ afterEach(async () => {
 const bar = () => root.querySelector<HTMLElement>(".pane-term:not(.hidden) .after-line");
 const lastToast = () => f.toast.mock.lastCall?.[0];
 const typed = (id = "one") => socket(id).typed();
-const more = async (item: string) => { await press(by("button", "More")); await press(by('[role="menuitem"]', item)); };
+const more = async (item: string) => { await press(by("button", "More")); await press(menuRow(item)); };
 interface Asked { intent: string; data: { prompt: string; attachments: { kind: string; title: string; text: string }[] } }
 const asked = async (): Promise<Asked> => { await vi.waitFor(() => expect(f.sent).toHaveBeenCalled()); return f.sent.mock.lastCall?.[0] as Asked; };
 const ERRORS = (n: number) => Array.from({ length: n }, (_, i) => `a.c:${i + 1}:5: error: e${i + 1}\r\n`).join("");
@@ -96,7 +97,7 @@ const ERRORS = (n: number) => Array.from({ length: n }, (_, i) => `a.c:${i + 1}:
 it("runs the last command again from More, only once a command has finished, with every lab off", async () => {
   await boot();
   await press(by("button", "More"));
-  expect(by('[role="menuitem"]', "Run the last command again")).toBeUndefined();
+  expect(menuRow("Run the last command again")).toBeUndefined();
   await press(by("button", "More"));
   await feed(ran("npm test", "no\r\n", 1));
   await more("Run the last command again");
@@ -201,8 +202,8 @@ it("asks to explain one that passed, from the right-click menu, where a selectio
   await feed(ran("ls", "x\r\n"));
   const pane = root.querySelector(".pane-term:not(.hidden)");
   await act(async () => { pane?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })); });
-  expect(by('[role="menuitem"]', "Run the last command again")).toBeDefined();
-  await press(by('[role="menuitem"]', "Ask the Agent about it"));
+  expect(menuRow("Run the last command again")).toBeDefined();
+  await press(menuRow("Ask the Agent about it"));
   expect((await asked()).data.prompt).toBe("Explain this output.");
 });
 
@@ -417,10 +418,7 @@ it("keeps More to ten rows, and everything else one press away in it", async () 
   await boot({ labsAfterFail: true, labsScripts: true, labsRepeat: true, labsCommandList: true, labsOutputFilter: true, labsSetups: true, labsSayIt: true });
   await feed(ran("npm test", "no\r\n", 1));
   await press(by("button", "More"));
-  const rows = () => [...document.querySelectorAll('[role="menuitem"]')].map((r) => r.textContent ?? "");
-  expect(rows()).toHaveLength(10);
-  expect(rows().at(-1)).toBe("More…");
-  for (const kept of ["Run a script…", "Run the last command again"]) expect(rows().some((r) => r.startsWith(kept))).toBe(true);
-  await press(by('[role="menuitem"]', "More…"));
-  for (const waited of ["Terminal profiles…", "Agent commands…", "Export output…", "Copy last command's output"]) expect(rows().some((r) => r.startsWith(waited))).toBe(true);
+  const pages = morePages();
+  for (const page of Object.values(pages)) expect(page.length).toBeLessThanOrEqual(10);
+  expect(Object.values(pages).flat()).toEqual(expect.arrayContaining(["Run a script…", "Run the last command again", "Terminal profiles…", "Agent commands…", "Export output…", "Copy last command's output"]));
 });

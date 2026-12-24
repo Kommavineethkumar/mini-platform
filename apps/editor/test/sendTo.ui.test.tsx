@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { moreRow } from "@mini/kit/src/testing/more";
 import { App } from "../src/App";
 import { fileRequest } from "../src/sendTo";
 
@@ -36,7 +37,7 @@ describe("fileRequest", () => {
 let root: HTMLDivElement;
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const click = async (el: HTMLElement | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
-const row = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.querySelector(".t")?.textContent?.startsWith("Send to…"));
+const row = () => moreRow(/^Send to…/);
 const more = () => click(root.querySelector<HTMLElement>('.phead button[aria-label="More"]'));
 beforeEach(async () => {
   localStorage.clear(); vi.clearAllMocks();
@@ -52,7 +53,7 @@ beforeEach(async () => {
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 const openUtil = async () => {
   await click(root.querySelector<HTMLElement>('.trow[title="util.ts"]'));
-  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy());
+  await vi.waitFor(() => expect(root.querySelector(".cm-editor")).toBeTruthy(), { timeout: 15_000 });
   return EditorView.findFromDOM(root.querySelector(".cm-editor") as HTMLElement) as EditorView;
 };
 
@@ -66,7 +67,7 @@ it("sends the file with what was typed, then only the selection, from the More m
   const v = await openUtil();
   await act(async () => { v.dispatch({ changes: { from: 0, insert: "// new\n" } }); });
   await more();
-  expect(row()?.previousElementSibling?.textContent).toBe("Open a terminal here");
+  expect(row()?.closest("[data-row]")?.previousElementSibling?.textContent).toBe("Open a terminal here");
   await click(row());
   expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: {
     text: "```ts\n// new\nexport const one = 1;\nexport const two = 2;\n```", title: "util.ts", back: { view: "main", params: { path: "util.ts", line: 1 } } } });
@@ -110,22 +111,18 @@ it("gives the shell's card the lines selected in the code, and words picked in P
   document.getSelection()?.removeAllRanges();
 });
 
-const taskRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.querySelector(".t")?.textContent === "Add to a task…");
-const foldRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => /^More/.test(b.querySelector(".t")?.textContent ?? ""));
+const taskRow = () => moreRow("Add to a task…");
 
-it("adds the file to a task by its place and name, never what is in it, from behind More", async () => {
+it("adds the file to a task by its place and name, never what is in it, from More", async () => {
   await more();
   expect(taskRow()).toBeUndefined();
   await more();
   await openUtil();
   await more();
-  expect(taskRow()).toBeUndefined();
-  await click(foldRow());
   await click(taskRow());
   expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "task.link", data: { title: "util.ts", back: { view: "main", params: { path: "util.ts" } } } });
   send.mockRejectedValueOnce(new Error("bridge"));
   await more();
-  await click(foldRow());
   await click(taskRow());
   expect(toastError).toHaveBeenLastCalledWith("The Editor could not hand this file over. Try again.");
 });

@@ -1,0 +1,4 @@
+/* More (ActionMenu.tsx): it opens in a portal, and shows with an app's first press, so it is small and on its own. */
+.act-more .mi .t { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.act-more .mi .t svg { color: var(--muted); }
+.act-back .mi { font-weight: var(--fw-semibold); }

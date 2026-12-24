@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { check, done, setup, snap } from "./lib.mjs";
+import { check, done, setup, snap, moreRow } from "./lib.mjs";
 
 const t = await setup();
 const ws = t.host.workspace, APP = "dev.mini.editor", on = { labsChanges: true };
@@ -65,8 +65,7 @@ try {
     const { page, frame } = await openIt(FILE, { fresh: true });
     await line(frame, "const TABLES").click(); await page.keyboard.press("End"); await page.keyboard.type(" "); await page.waitForTimeout(400);
     assert.equal(await frame.locator(".cm-changes, .cm-change, .ed-changes-count").count(), 0);
-    await frame.click('[aria-label="More"]');
-    assert.equal(await frame.locator('[role="menuitem"]:has-text("change")').count(), 0);
+    assert.equal(await moreRow(frame, "Next change"), null);
     await page.keyboard.press("Escape"); await page.keyboard.press("ControlOrMeta+z"); await page.waitForTimeout(700);
     await page.close();
   });
@@ -126,7 +125,7 @@ try {
     await frame.click('[aria-label="More"]');
     await page.waitForTimeout(200);
     await snap(page, "changes-light-more");
-    await frame.click('[role="menuitem"]:has-text("Start again from here")');
+    await (await moreRow(frame, "Start again from here")).click();
     await counted(frame, null);
     assert.equal(await frame.locator(".cm-change").count(), 0);
   });

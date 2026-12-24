@@ -41,7 +41,10 @@ beforeEach(async () => {
   root = document.createElement("div"); document.body.appendChild(root);
   await act(async () => { render(<App />, root); });
   await vi.waitFor(() => expect(root.querySelector('.trow[title="a.txt"]')).toBeTruthy());
-  await click('.trow[title="a.txt"]'); await click('.trow[title="b.txt"]');
+  await click('.trow[title="a.txt"]');
+  // The first file waits for the text editor to load; a press on another in between takes its place.
+  await vi.waitFor(() => expect(root.querySelector('.tab[title="a.txt"]')).toBeTruthy(), { timeout: 10_000 });
+  await click('.trow[title="b.txt"]');
   await click('.trow[title="d1"]'); await click('.trow[title="d2"]');
   await vi.waitFor(() => {
     expect(root.querySelector('.tab[title="a.txt"]')).toBeTruthy();

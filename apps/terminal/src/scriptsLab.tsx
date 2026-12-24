@@ -51,8 +51,8 @@ export interface ScriptsLab {
   refresh(): void;
   /** A command of session `id` ended. */
   finished(id: string): void;
-  /** The row of More, or null while the lab is off. */
-  row(close: () => void): JSX.Element | null;
+  /** The lab is on. */
+  on: boolean;
   picker: JSX.Element | null;
 }
 
@@ -174,7 +174,7 @@ export function useScripts(d: ScriptsDeps): ScriptsLab {
   const Picker = code.current?.Picker;
   return {
     open: !!open, show: () => { void show(); }, leave: () => setOpen(null), refresh, finished,
-    row: (shut) => !on ? null : <MenuItem icon="play" shortcut={shortcutLabel("scripts", d.os)} onClick={() => { shut(); void show(); }}>Run a script…</MenuItem>,
+    on,
     picker: !on || !open || !Picker || open.id !== d.activeId ? null : (
       <Picker key={open.id} found={open.found} ran={(row) => ran(row, open.found)} inPlace={inPlace} onPick={(row, run) => void pick(row, run)}
         onRetry={() => { setOpen({ id: open.id }); void read(open.id); }} onLibrary={() => { setOpen(null); now.current.library(); }} onClose={close} />

@@ -1,7 +1,6 @@
 import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
-import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, textPx, useListMotion } from "@mini/kit";
 import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
@@ -25,7 +24,7 @@ import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, sn
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
-import { CoverItem, useCommandLabs, type CommandLabs } from "./commandLabs";
+import { useCommandLabs, type CommandLabs } from "./commandLabs";
 import { textLines } from "./barPreview";
 import { KIN_STARTED_KEY, dropStarted, isStartedChange, keepStartedListed, readStarted, sameStarted, startedLinkOf, starterOf, updateStarted, withStarted, type StartedBy } from "./kinStarted";
 import { byPerson, lastActions } from "./lastActions";
@@ -42,6 +41,9 @@ import { EditorFolderRow } from "./editorFolder";
 import { findSend, findable } from "./findInFiles";
 import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
 import { resolvePath, type FileLink } from "./shellint";
+import { ActionMenu } from "@mini/kit/src/actions/ActionMenu";
+import type { Action } from "@mini/kit/src/actions/model";
+import { BREAKS, GROUPS } from "./actionGroups";
 import { RepeatMark, useRepeat, type RepeatLab } from "./repeatLab";
 import { useServers, type Servers } from "./servers";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
@@ -78,6 +80,9 @@ const FindBar = lazyComponent(() => import("./FindBar").then((m) => m.FindBar));
 const HistoryPicker = lazyComponent(() => import("./HistoryPicker").then((m) => m.HistoryPicker));
 const SnippetPicker = lazyComponent(() => import("./SnippetPicker").then((m) => m.SnippetPicker));
 const ProfileDialog = lazyComponent(() => import("./ProfileDialog").then((m) => m.ProfileDialog));
+/** Everything Terminal can do now, by name (F1), and its keys: `everyAction` below is the list, which More reads too. */
+const FindAction = lazyComponent(() => import("./FindAction").then((m) => m.FindAction));
+const Shortcuts = lazyComponent(() => import("./FindAction").then((m) => m.Shortcuts));
 const AgentCommandsDialog = lazyComponent(() => import("./AgentCommandsDialog").then((m) => m.AgentCommandsDialog));
 
 const ChatView = lazyComponent(() => import("./ChatView").then((m) => m.ChatView));
@@ -988,6 +993,14 @@ export function App() {
       || review.epoch !== pasteScope.current || !lookingRef.current || endedRef.current.has(review.pane)) return;
     return review.target;
   };
+  /** Find any action (F1), in place of whatever list was open over the pane; the list of keys. */
+  const [finding, setFinding] = useState(false), [keysOpen, setKeysOpen] = useState(false);
+  const findAction = () => {
+    if (document.querySelector('[aria-modal="true"]')) return;
+    if (findRef.current.open) closeFind();
+    setHistOpen(null); setSnipOpen(null); setMoreMenu(null); setTabMenu(null); setMenu(null); scripts.current?.leave();
+    setFinding(true);
+  };
   const openHistory = () => {
     const target = capturePickerTarget();
     if (!target) return;
@@ -1189,6 +1202,7 @@ export function App() {
       case "export": void exportSession(); break;
       case "snippets": openSnippets(); break;
       case "leave": focusTab(activeTabRef.current); break;
+      case "actions": findAction(); break;
       case "commands": commandLabs.current?.toggleCommands(); break;
       case "scripts": scripts.current?.show(); break;
       case "runAgain": void runAgain(); break;
@@ -1795,6 +1809,74 @@ export function App() {
   const showLast = () => showStart(activeLive());
   const noteLab = useSessionNote({ settings: () => settingsRef.current, session: activeLive });
   sessionNote.current = noteLab;
+  const broadcastable = !!tab && (panes(tab.layout).length > 1 || tab.broadcast);
+  /**
+   * Everything Terminal can do now, once: More, "Find any action" (F1) and "Keyboard shortcuts" read it, and only while one of them
+   * is open. A feature adds a line: `why` is why it can't be done now (`soon`: only for a moment), `menu` puts it in More under its
+   * group (actionGroups.ts), and a feature that is off adds none. `words` are the other names people know it by.
+   */
+  const everyAction = (): Action[] => {
+    const live0 = activeLive(), id = activeId, ran = !!id && cmdRuns[id]?.took !== undefined, chat = !!id && chatPanes.has(id), split = !!tab && panes(tab.layout).length > 1;
+    const none = !id && "Open a terminal first", start = takenBanner ? "Terminal's access was taken back" : busy && "A terminal is starting", soon = !takenBanner, last = none || (!ran && "Run a command first");
+    const one = none || (!split && "This tab has one pane"), closedOne = closedName(), stopped = ended.size, again = repeats.offer(), picked = !!live0?.term.getSelection().trim();
+    const key = (sc: Shortcut) => sk(sc) || undefined, set = (patch: Record<string, unknown>) => void mini.updateSettings(patch).catch(() => {}), cfg = settingsRef.current;
+    const list: (Action | false | null | undefined)[] = [
+      { id: "find.action", group: "open", menu: "first", name: "Find any action", keys: `F1 ${sk("actions")}`, icon: "zap", words: "command palette commands all", run: findAction },
+      { id: "split.right", group: "open", menu: "first", name: "Split right", keys: key("splitRight"), icon: "split", words: "pane side by side vertical", why: none || start, soon: soon && !none, run: () => void newSession({ split: "row" }) },
+      { id: "split.down", group: "open", menu: "first", name: "Split down", keys: key("splitDown"), icon: "dock", words: "pane below horizontal", why: none || start, soon: soon && !none, run: () => void newSession({ split: "col" }) },
+      { id: "tab.new", group: "open", name: "New tab", keys: key("newTab"), icon: "plus", words: "open terminal session shell window", why: start, run: () => void newSession() },
+      ...(profiles.length > 1 ? profiles.map((p): Action => ({ id: `tab.profile.${p.id}`, group: "open", name: `New tab with ${p.name}`, icon: "plus", words: "profile shell open", why: start, run: () => void newSession({ profile: p.id }) })) : []),
+      { id: "find.text", group: "open", name: "Find in this session", keys: key("find"), icon: "search", words: "search output text", why: none || (chat && "Show the terminal first"), run: openFind },
+      { id: "cmd.history", group: "bring", menu: "first", name: "Command history…", keys: "Ctrl+Alt+R", icon: "history", words: "past reverse search recall previous", why: none, run: openHistory },
+      { id: "cmd.snippets", group: "bring", menu: "first", name: "Snippets…", keys: key("snippets"), icon: "zap", words: "saved commands alias bookmark", why: none, run: () => openSnippets() },
+      scriptsLab.on && { id: "cmd.scripts", group: "bring", menu: true, name: "Run a script…", keys: key("scripts"), icon: "play", words: "npm make task test build package.json", why: none, run: () => scriptsLab.show() },
+      say.on && { id: "cmd.say", group: "bring", menu: true, name: "Say what you want done…", keys: key("sayIt"), icon: "agent", agent: true, words: "ai ask plain words english natural language", why: none, run: say.toggle },
+      { id: "last.again", group: "last", menu: true, name: "Run the last command again", keys: key("runAgain"), icon: "refresh", words: "rerun repeat retry", why: last, run: () => void runAgain() },
+      !!serving.site && { id: "last.site", group: "last", menu: true, name: `Open ${serving.site.label}`, icon: "globe", words: "browser localhost server port preview web", run: serving.site.open },
+      !!serving.site && { id: "last.siteCopy", group: "last", name: "Copy the server's address", icon: "copy", words: "url localhost port link", run: serving.site.copy },
+      { id: "last.copy", group: "last", menu: true, name: "Copy last command's output", icon: "copy", words: "clipboard result", why: last, run: () => void copyLastOutput() },
+      { id: "last.ask", group: "last", agent: true, name: "Ask the Agent about the output", keys: key("askAgent"), icon: "agent", words: "ai explain error selection", why: none, run: askAgent },
+      lists.canFilter && { id: "last.filter", group: "last", menu: true, name: "Filter the last output…", icon: "filter", words: "grep lines match", why: none, run: lists.filterLast },
+      !!team.canShare && { id: "last.share", group: "last", name: "Share the last command…", icon: "users", words: "team send", why: none || (!live0?.last?.entry && "Run a command first"), run: team.shareLast },
+      !!team.canShare && { id: "last.runbook", group: "last", name: "Make a runbook from commands…", icon: "list", words: "steps checklist team guide", why: none || (!live0?.last?.entry && "Run a command first"), run: team.bookOfCommands },
+      { id: "last.send", group: "last", menu: true, name: SEND_TO, icon: "send", sub: picked ? "Only the output you selected" : ran ? "What the last command printed" : undefined, words: "share export hand over another app agent output selection", why: !picked && last, run: () => void sendOutput() },
+      !!again && { id: "last.repeat", group: "last", menu: true, words: "watch on save repeat rerun loop", ...again },
+      !!changes.see && { id: "last.changes", group: "last", menu: true, name: "See what changed", icon: "branch", words: "git diff files agent", run: changes.see },
+      { id: "last.top", group: "last", name: "Go to the command before", keys: key("prevPrompt"), icon: "up", words: "previous prompt jump scroll", why: none, run: () => shortcut("prevPrompt") },
+      { id: "last.next", group: "last", name: "Go to the command after", keys: key("nextPrompt"), icon: "down", words: "next prompt jump scroll", why: none, run: () => shortcut("nextPrompt") },
+      { id: "session.chat", group: "session", menu: true, name: chat ? "Show as terminal" : "Show as chat", keys: key("chatView"), icon: chat ? "term" : "chat", words: "view agent conversation", why: none, run: () => { if (id) setChat(id, !chat); } },
+      lists.list && { id: "session.commands", group: "session", menu: true, name: "Commands in this session", keys: key("commands"), icon: "list", on: lists.open && !!lists.panel, words: "log list history", why: none, run: lists.toggleCommands },
+      { id: "session.export", group: "session", menu: true, name: "Export output…", keys: key("export"), icon: "download", words: "save file text log", why: none, run: () => void exportSession() },
+      noteLab.show && { id: "session.note", group: "session", menu: true, name: "Save this session as a note…", icon: "note", words: "notes keep write down export", why: none, run: noteLab.show },
+      { id: "session.folder", group: "session", name: "Copy the folder's path", icon: "copy", words: "cwd pwd directory clipboard", why: none || (!folderOf(id ?? "") && "This session's folder isn't known"), run: () => { if (id) void copyFolder(id); } },
+      lists.cover && { id: "session.cover", group: "session", menu: true, name: live0?.covering ? "Secrets covered" : "Cover secrets in this session", icon: live0?.covering ? "eyeoff" : "eye", on: !!live0?.covering, sub: live0?.covering ? "It can miss some. Press to stop in this session" : undefined, words: "hide tokens passwords keys screen share", why: none, run: () => { live0?.coverSecrets(!live0.covering); live0?.focus(); } },
+      { id: "session.clear", group: "session", name: "Clear output", keys: key("clear"), icon: "x", words: "clean reset screen cls", why: none, run: () => { live0?.clear(); live0?.focus(); } },
+      { id: "pane.fill", group: "panes", name: tab && isFilled(tab) ? "Show every pane" : "Fill the tab with this pane", keys: key("fillPane"), icon: "lay1", words: "zoom maximize maximise full", why: one, run: () => fillPane() },
+      { id: "pane.next", group: "panes", name: "Next pane", keys: key("nextPane"), icon: "right", words: "focus switch", why: one, run: () => shortcut("nextPane") },
+      { id: "pane.previous", group: "panes", name: "Previous pane", keys: key("prevPane"), icon: "left", words: "focus switch", why: one, run: () => shortcut("prevPane") },
+      { id: "pane.even", group: "panes", name: "Even out panes", icon: "grid", words: "equal size balance", why: one, run: () => { if (tab) setTabs(tabsRef.current.map((x) => (x.key === tab.key ? { ...x, layout: equalize(x.layout) } : x))); } },
+      { id: "pane.broadcast", group: "panes", menu: true, name: "Broadcast input to all panes", keys: key("broadcast"), icon: "speaker", on: !!tab?.broadcast, words: "type everywhere sync mirror", why: !broadcastable && (one || "This tab has one pane"), run: () => { if (tab) toggleBroadcast(tab.key); } },
+      { id: "pane.close", group: "panes", name: "Close this pane", keys: key("closePane"), icon: "x", words: "exit quit kill end", why: none, run: () => { if (id) void close(id); } },
+      { id: "tab.rename", group: "panes", name: "Rename this tab…", icon: "edit", words: "name title", why: !tab && "Open a terminal first", run: () => { if (tab) setRenaming({ key: tab.key, value: tabLabel(tab) }); } },
+      { id: "tab.next", group: "panes", name: "Next tab", keys: key("nextTab"), icon: "right", words: "switch", why: tabs.length < 2 && "There is one tab", run: () => stepTab(1) },
+      { id: "tab.previous", group: "panes", name: "Previous tab", keys: key("prevTab"), icon: "left", words: "switch", why: tabs.length < 2 && "There is one tab", run: () => stepTab(-1) },
+      { id: "tab.leave", group: "panes", name: "Go to the tabs", keys: key("leave"), icon: "up", words: "keyboard leave focus escape", why: !tab && "Open a terminal first", run: () => focusTab(activeTabRef.current) },
+      { id: "tab.reopen", group: "panes", menu: true, name: "Reopen closed tab", keys: key("reopenTab"), icon: "undo", sub: closedOne || undefined, words: "undo restore bring back", why: !closedOne ? "No tab was closed" : start, soon: soon && !!closedOne, run: () => void reopenClosed() },
+      !!setupsLab.ways && { id: "setup.save", group: "panes", menu: true, name: "Save these tabs as a set-up…", icon: "bookmark", words: "layout workspace project", why: !setupsLab.ways.save && "Open a terminal first", run: () => setupsLab.ways?.save?.() },
+      !!setupsLab.ways && { id: "setup.open", group: "panes", menu: true, name: "Open a set-up…", icon: "layers", words: "layout workspace project load", why: start || (setupsLab.ways.busy && "A set-up is opening"), soon, run: setupsLab.ways.open },
+      stopped > 1 && { id: "ended.start", group: "panes", menu: true, name: `Start all ${stopped} stopped shells`, icon: "play", words: "restart ended", why: start, soon, run: () => void startEnded([...ended]) },
+      stopped > 1 && { id: "ended.close", group: "panes", menu: true, name: `Close all ${stopped} stopped shells`, icon: "x", words: "ended clean", why: busy && "A terminal is starting", soon: true, run: () => void closeEnded() },
+      { id: "look.bigger", group: "look", name: "Bigger text", keys: key("zoomIn") ?? (OS === "mac" ? "⌘+" : "Ctrl+Shift++"), icon: "plus", words: "zoom in font size larger", run: () => zoom(1) },
+      { id: "look.smaller", group: "look", name: "Smaller text", keys: OS === "mac" ? "⌘-" : "Ctrl+Shift+-", icon: "minus", words: "zoom out font size", run: () => zoom(-1) },
+      { id: "look.reset", group: "look", name: "Text at its usual size", keys: OS === "mac" ? "⌘0" : "Ctrl+Shift+0", icon: "refresh", words: "zoom reset font size", run: () => zoom(0) },
+      { id: "look.reader", group: "look", name: "Let a screen reader read the output", on: reading, icon: "reader", words: "accessibility a11y voiceover nvda", run: () => set({ screenReader: !reading }) },
+      { id: "look.copy", group: "look", name: "Copy text as you select it", on: cfg.copyOnSelect, icon: "copy", words: "copy on select clipboard", run: () => set({ copyOnSelect: !cfg.copyOnSelect }) },
+      { id: "help.profiles", group: "help", menu: true, name: "Terminal profiles…", icon: "gear", sub: profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined, words: "shell zsh bash powershell environment settings", run: () => setProfilesOpen(true) },
+      { id: "help.agents", group: "help", menu: true, name: "Agent commands…", icon: "agent", words: "claude codex detect settings", run: () => setAgentsOpen(true) },
+      { id: "help.keys", group: "help", menu: true, name: "Keyboard shortcuts", icon: "keyboard", words: "keys keybindings bindings hotkeys help", run: () => setKeysOpen(true) },
+    ];
+    return list.filter((a): a is Action => !!a);
+  };
   const actions = (
     <>
       {repeats.pill(pill, showLast) ?? serving.pill(pill, showLast) ?? (pill && !saidInLine && (
@@ -1921,12 +2003,11 @@ export function App() {
   };
 
   const menuTab = tabMenu ? tabs.find((t) => t.key === tabMenu.key) : undefined;
-  const broadcastable = !!tab && (panes(tab.layout).length > 1 || tab.broadcast);
   // One primary New session among the ended cards: the focused pane's if it ended, else the first ended pane.
   const leadEnded = tab ? (ended.has(tab.focus) ? tab.focus : panes(tab.layout).find((id) => ended.has(id))) : undefined;
 
-  // Send to… is there only while a menu is open over something to send.
-  const hasSelection = !!(moreMenu || menu) && !!activeLive()?.term.getSelection().trim();
+  // Send to… is in the right-click menu only while it is open over something to send.
+  const hasSelection = !!menu && !!activeLive()?.term.getSelection().trim();
   const hasLastOutput = !!activeId && cmdRuns[activeId]?.took !== undefined;
   return (
     <div ref={rootRef} class="term mini-root" style={{ gap: 0 }}>
@@ -1969,6 +2050,7 @@ export function App() {
             {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets}
               team={team.snippets && { ...team.snippets, onPick: (text) => pickTeamSnippet(snipOpen, text) }} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {scriptsLab.picker}
+            {finding && <FindAction actions={everyAction()} on={(key) => settingsRef.current[key as keyof TermSettings] === true} onClose={() => setFinding(false)} home={() => activeLive()?.focus()} />}
             {activeId && tab && lists.filter(rects(onScreen(tab)).get(activeId))}
             {say.panel}
             {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
@@ -2082,42 +2164,9 @@ export function App() {
       )}
 
       {moreMenu && (
-        <Popover x={moreMenu.x} y={moreMenu.y} width={menuWidth()} onClose={() => setMoreMenu(null)} label="More">
-          {/* About ten rows at a time: past that the rarest, which the right-click menu, a key or New tab's menu also have, wait behind More…. */}
-          <FoldedRows>
-          {activeId && <>
-            <MenuItem icon="split" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
-            <Rare n={7}><MenuItem icon="dock" disabled={noStart} onClick={() => { setMoreMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem></Rare>
-            <Rare n={9}><MenuItem icon={chatPanes.has(activeId) ? "term" : "chat"} onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem></Rare>
-            <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
-            <Rare n={5}><MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem></Rare>
-            {scriptsLab.row(() => setMoreMenu(null))}
-            <Rare n={4}>{say.on && <MenuItem icon="agent" onClick={() => { setMoreMenu(null); say.toggle(); }} shortcut={sk("sayIt")}>Say what you want done…</MenuItem>}</Rare>
-            <Rare n={6}>{lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}</Rare>
-            <Rare n={10}>{cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}</Rare>
-            {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}
-            {repeats.row(() => setMoreMenu(null))}
-            {changes.row(() => setMoreMenu(null))}
-            <Rare n={8}>{lists.canFilter && <MenuItem icon="filter" onClick={() => { setMoreMenu(null); lists.filterLast(); }}>Filter the last output…</MenuItem>}</Rare>
-            <Rare n={12}><MenuItem icon="download" onClick={() => { setMoreMenu(null); void exportSession(); }} shortcut={sk("export")}>Export output…</MenuItem></Rare>
-            <Rare n={9}>{(hasSelection || hasLastOutput) && <MenuItem icon="send" onClick={() => { setMoreMenu(null); void sendOutput(); }} sub={hasSelection ? "Only the output you selected" : "What the last command printed"}>{SEND_TO}</MenuItem>}</Rare>
-            <Rare n={3}>{noteLab.row(() => setMoreMenu(null))}</Rare>
-            {lists.cover && <CoverItem session={activeLive()} onDone={() => setMoreMenu(null)} />}
-          </>}
-          <Rare n={tab?.broadcast ? 0 : 3}>{broadcastable && tab && <MenuItem icon="speaker" onClick={() => { setMoreMenu(null); toggleBroadcast(tab.key); }} shortcut={sk("broadcast")}>{tab.broadcast ? "Stop broadcasting input" : "Broadcast input to all panes"}</MenuItem>}</Rare>
-          <Rare n={3}>{setupsLab.rows(() => setMoreMenu(null), noStart)}</Rare>
-          {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setMoreMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
-          {ended.size > 1 && <>
-            <MenuItem icon="play" disabled={noStart} onClick={() => { setMoreMenu(null); void startEnded([...ended]); }}>{`Start all ${ended.size} stopped shells`}</MenuItem>
-            <MenuItem icon="x" disabled={busy} onClick={() => { setMoreMenu(null); void closeEnded(); }}>{`Close all ${ended.size} stopped shells`}</MenuItem>
-          </>}
-          {(activeId || broadcastable || closedName() || ended.size > 1) && <MenuSep />}
-          <Rare n={profilesState === "unavailable" ? 0 : 15}><MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
-            sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem></Rare>
-          <Rare n={14}><MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem></Rare>
-          </FoldedRows>
-        </Popover>
+        <ActionMenu actions={everyAction()} groups={GROUPS} breaks={BREAKS} x={moreMenu.x} y={moreMenu.y} width={menuWidth()} onClose={() => setMoreMenu(null)} />
       )}
+      {keysOpen && <Shortcuts actions={everyAction()} onClose={() => { setKeysOpen(false); activeLive()?.focus(); }} />}
 
       {tabMenu && menuTab && (
         <Popover x={tabMenu.x} y={tabMenu.y} width={menuWidth()} onClose={() => setTabMenu(null)} label="Tab menu">

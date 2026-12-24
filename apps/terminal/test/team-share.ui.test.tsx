@@ -8,6 +8,7 @@ import type { CollabScope, MiniCollab } from "@mini/sdk";
 import { makeShared, type SharedRuntime } from "../../../sdk/js/src/shared";
 import { openShareRoom, type Outgoing, type ShareRoom } from "../src/shareRoom";
 import { device, personalScope, portal, teamScope } from "./teamNet";
+import { everyRow, menuRow } from "@mini/kit/src/testing/more";
 
 const f = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
@@ -63,9 +64,9 @@ const until = async (check: () => void) => { for (let i = 0; ; i++) { try { chec
 const socket = () => { const s = FakeWs.all.at(-1); if (!s) throw new Error("no socket"); return s; };
 const typed = () => socket().sent.filter((x): x is Uint8Array => x instanceof Uint8Array).map((x) => new TextDecoder().decode(x)).join("");
 const feed = async (s: string) => { act(() => socket().onmessage?.({ data: new TextEncoder().encode(s).buffer })); await pause(180); };
-const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((e) => e.textContent ?? "");
+const items = () => everyRow();
 const find = (sel: string, words: string | RegExp) => [...document.querySelectorAll<HTMLElement>(sel)].find((e) => e.getAttribute("aria-label") === words || (typeof words === "string" ? e.textContent?.includes(words) : words.test(e.textContent ?? "") || words.test(e.getAttribute("aria-label") ?? "")));
-const press = async (sel: string, words: string | RegExp) => { const e = find(sel, words); if (!e) throw new Error(`nothing to press: ${String(words)} in ${document.body.textContent?.slice(0, 600)}`); await act(async () => { e.click(); }); await pause(30); };
+const press = async (sel: string, words: string | RegExp) => { const e = sel.includes("menuitem") ? menuRow(words) : find(sel, words); if (!e) throw new Error(`nothing to press: ${String(words)} in ${document.body.textContent?.slice(0, 600)}`); await act(async () => { e.click(); }); await pause(30); };
 const more = () => press("button", "More");
 /** The bar button of the list: its name says how many are new. */
 const teamButton = () => find("button", /^Shared by your team(?:$|, )/);
@@ -146,7 +147,7 @@ describe("where it is", () => {
   });
 
   it("leaves the More menu as it is in a personal workspace, row for row", async () => {
-    const look = async (scope: CollabScope) => { await boot(scope); await feed(ran("npm test", "x\r\n")); await more(); await press('[role="menuitem"]', /^More…/); const all = items(); await act(async () => { render(null, root); }); return all; };
+    const look = async (scope: CollabScope) => { await boot(scope); await feed(ran("npm test", "x\r\n")); await more(); const all = everyRow(); await act(async () => { render(null, root); }); return all; };
     const alone = await look(personalScope());
     expect(alone).toContain("Terminal profiles…");
     expect(await look(teamScope("member", SAM))).toEqual(alone);

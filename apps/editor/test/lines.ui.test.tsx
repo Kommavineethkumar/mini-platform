@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const mocks = vi.hoisted(() => ({
   write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), watch: vi.fn(),
@@ -32,7 +33,7 @@ const mount = async () => {
 const editor = () => { const el = root.querySelector<HTMLElement>(".cm-editor"); const v = el && EditorView.findFromDOM(el); if (!v) throw new Error("no editor is mounted"); return v; };
 const doc = () => editor().state.doc.toString();
 const press = async (el: Element | null | undefined) => { if (!el) throw new Error("nothing to press"); await act(async () => { (el as HTMLElement).click(); }); };
-const row = () => [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent?.includes("Sort and tidy lines"));
+const row = () => moreRow("Sort and tidy lines");
 const more = async () => { await press(root.querySelector('[aria-label="More"]')); };
 const panel = () => root.querySelector<HTMLElement>(".qo.lines");
 const show = async () => { await more(); await press(row()); await vi.waitFor(() => expect(panel()).not.toBeNull()); };

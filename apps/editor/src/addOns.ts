@@ -5,8 +5,6 @@
 import type { AddOnMenuItem } from "@mini/types/extensionPoints";
 
 export const COMMAND_POINT = "editor.command";
-/** The most add-on rows shown in the More menu itself; with more, one row opens the list, so the menu stays short. */
-export const ROWS_INLINE = 3;
 /** The longest line an add-on can show. */
 export const MESSAGE_MAX = 200;
 /** The largest text an answer can put in a file: the Editor opens files up to 2 MB. */

@@ -7,6 +7,7 @@ import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { fileDraftKey } from "../src/hostDrafts";
 import { WORKSPACE } from "../src/paths";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const call = vi.hoisted(() => vi.fn());
@@ -84,7 +85,7 @@ it("renames the open file from More, and its edits, Undo and Save go with it", a
   await open("a.txt");
   await act(async () => { view().dispatch({ changes: { from: 2, insert: "more" }, selection: { anchor: 6 } }); }); await flush();
   await click('.phead button[aria-label="More"]');
-  await press([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith("Rename file")));
+  await press(moreRow("Rename file"));
   const f = field();
   expect([f?.value, f?.selectionStart, f?.selectionEnd]).toEqual(["a.txt", 0, 1]);
   await name("plan.md");

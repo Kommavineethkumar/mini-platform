@@ -7,6 +7,7 @@ import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { gitHost, refusal } from "./gitHost";
+import { moreRow, morePages } from "@mini/kit/src/testing/more";
 
 const mocks = vi.hoisted(() => ({
   host: null as unknown as ReturnType<typeof import("./gitHost").gitHost>,
@@ -57,7 +58,7 @@ const panel = () => root.querySelector<HTMLElement>(".gitc");
 const rows = () => [...(panel()?.querySelectorAll('[role="option"]') ?? [])].map((r) => r.getAttribute("aria-label"));
 const list = () => panel()?.querySelector<HTMLElement>('[role="listbox"]') ?? null;
 const named = (label: string, within: ParentNode = document) => [...within.querySelectorAll("button, [role=menuitem], [role=radio], [role=tab]")].find((b) => b.textContent?.trim().startsWith(label) || b.getAttribute("aria-label") === label);
-const more = async () => { await press(root.querySelector('[aria-label="More"]')); const all = [...document.querySelectorAll('[role^="menuitem"]')].map((r) => r.textContent ?? ""); return all; };
+const more = async () => { await press(root.querySelector('[aria-label="More"]')); return Object.values(morePages()).flat(); };
 const back = async () => { await act(async () => { window.dispatchEvent(new Event("focus")); }); };
 
 beforeEach(() => {
@@ -92,7 +93,7 @@ it("lists what changed in words with counts and the branch, moves by keys, and o
   change();
   await mount(); await open("b.txt");
   expect((await more()).some((r) => r.startsWith("Changed files"))).toBe(true);
-  await press(named("Changed files"));
+  await press(moreRow("Changed files"));
   await soon(() => expect(rows()).toEqual([
     ".env, Changed, 1 added, 1 removed", "a.txt, Changed, 1 added, 2 removed", "b.txt, Changed, the file you are in, 1 added, 0 removed",
     "gone.txt, Deleted, 0 added, 2 removed", "new one.txt, New, 2 added, 0 removed",

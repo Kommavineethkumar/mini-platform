@@ -5,6 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
@@ -41,7 +42,7 @@ const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement
 const dontSave = async (name: string) => { await click(`button[aria-label="Close ${name}"]`); await press(button("Don't save")); };
 const keys = async () => { const e = new KeyboardEvent("keydown", { key: "T", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }); await act(async () => { window.dispatchEvent(e); }); await flush(); return e.defaultPrevented; };
 const bringBack = async () => { await act(async () => { listeners.get("command")?.({ name: "toast.action", args: { action: "Bring back" } }); }); await flush(); };
-const row = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.querySelector(".t")?.textContent?.startsWith(`${name} `));
+const row = (name: string) => moreRow(`${name} `);
 
 beforeEach(async () => {
   localStorage.clear(); listeners.clear(); vi.clearAllMocks(); ctx.workspace = "ws-a";

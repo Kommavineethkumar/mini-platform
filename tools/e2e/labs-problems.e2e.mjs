@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { check, done, setup, snap } from "./lib.mjs";
+import { check, done, setup, snap, moreRow } from "./lib.mjs";
 
 const t = await setup();
 const ws = t.host.workspace, APP = "dev.mini.editor", on = { labsProblems: true };
@@ -130,8 +130,7 @@ try {
     await snap(page, "problems-narrow");
     const box = await frame.locator(".cm-tooltip").boundingBox(), host = await frame.locator(".body").boundingBox();
     assert.ok(box.x >= host.x && box.x + box.width <= host.x + host.width + 1, JSON.stringify({ box, host }));
-    await frame.click('[aria-label="More"]');
-    await frame.click('[role="menu"] :text("Next problem")');
+    await (await moreRow(frame, "Next problem")).click();
     assert.match(await said(frame), /single quotes/);
     await page.close();
   });

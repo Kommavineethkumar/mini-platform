@@ -10,6 +10,7 @@ import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { placesKey } from "../src/place";
 import { gravityLab } from "../src/placeLight";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
@@ -49,7 +50,7 @@ let disk: Record<string, string>;
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
 /** The Pin row in the path bar's More menu: "Pin this file", or "Unpin this file" with a check once pinned. */
-const pinRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => /^(Pin|Unpin) this file$/.test(b.querySelector(".t")?.textContent ?? "")) ?? null;
+const pinRow = () => moreRow(/^(Pin|Unpin) this file$/) ?? null;
 /** Pin or unpin the open file from the path bar's More menu. */
 const pinViaMore = async () => { await click('button[aria-label="More"]'); const row = pinRow(); expect(row).toBeTruthy(); await act(async () => { row?.click(); }); await flush(); };
 const view = () => must(EditorView.findFromDOM(must(root.querySelector<HTMLElement>(".cm-editor"))));

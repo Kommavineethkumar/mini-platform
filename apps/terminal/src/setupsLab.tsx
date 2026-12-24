@@ -37,8 +37,8 @@ export interface SetupsDeps {
 export interface Setups {
   /** Settings may have changed. */
   refresh(): void;
-  /** The two rows of More, or null while the lab is off. */
-  rows(close: () => void, noStart: boolean): JSX.Element | null;
+  /** The two ways in, or null while the lab is off. `save` needs a tab to save. */
+  ways: { save: (() => void) | null; open: () => void; busy: boolean } | null;
   dialog: JSX.Element | null;
 }
 
@@ -162,10 +162,7 @@ export function useSetups(d: SetupsDeps): Setups {
   const D = dialogs.current;
   return {
     refresh,
-    rows: (shut, noStart) => !on ? null : <>
-      {d.tabs().length > 0 && <MenuItem icon="bookmark" onClick={() => { shut(); show("save"); }}>Save these tabs as a set-up…</MenuItem>}
-      <MenuItem icon="layers" disabled={noStart || opening} onClick={() => { shut(); show("open"); }}>Open a set-up…</MenuItem>
-    </>,
+    ways: !on ? null : { save: d.tabs().length > 0 ? () => show("save") : null, open: () => show("open"), busy: opening },
     dialog: !on || !which || !D ? null : which.kind === "save"
       ? <D.SaveSetup tabs={which.tabs} left={which.left} list={list} onRetry={() => void read()} onChange={change} onClose={close} onSaved={(name) => { mini.ui.toast(`Saved “${name}”. Open it from More`); close(); }} />
       : <D.OpenSetup list={list} busy={opening} onRetry={() => void read()} onChange={change} onClose={close} onOpen={(s) => void open(s)} onSaveNew={d.tabs().length > 0 ? () => show("save") : undefined} />,

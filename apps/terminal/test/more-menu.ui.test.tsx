@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { LiveHooks } from "../src/live";
+import { morePages, moreRow } from "@mini/kit/src/testing/more";
 
 const fixture = vi.hoisted(() => ({
   panes: new Map<string, LiveHooks>(),
@@ -114,7 +115,7 @@ afterEach(async () => {
 const labels = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].map(el => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "");
 const rows = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(el => el.textContent?.trim() ?? "");
 const row = (start: string) => {
-  const found = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.trim().startsWith(start));
+  const found = moreRow(start);
   if (!found) throw new Error(`Missing ${start}: ${rows().join(" | ")}`);
   return found;
 };
@@ -141,14 +142,17 @@ it("keeps the bar to New tab, Find and More", async () => {
 it("lists the bar's folded tools in More, each one reaching its target", async () => {
   await start();
   await act(() => button("More").click());
-  expect(rows()).toEqual(["Split right", "Split down", "Show as chat", "Command history…", "Snippets…", "Export output…", "Terminal profiles…", "Agent commands…"].map(r => expect.stringContaining(r)));
-  await act(() => row("Command history…").click());
+  expect(morePages()).toEqual({
+    "": ["Find any action", "Split right", "Split down", "Command history…", "Snippets…", "This session…", "Settings and help…"],
+    "This session…": ["Show as chat", "Export output…"], "Settings and help…": ["Terminal profiles…", "Agent commands…", "Keyboard shortcuts"],
+  });
+  { const at = row("Command history…"); await act(async () => { at.click(); }); }
   await vi.waitFor(() => expect(document.querySelector('[aria-label="Command history"]')).not.toBeNull());
   await act(() => button("More").click());
-  await act(() => row("Snippets…").click());
+  { const at = row("Snippets…"); await act(async () => { at.click(); }); }
   await vi.waitFor(() => expect(document.querySelector('[aria-label="Snippets"]')).not.toBeNull());
   await act(() => button("More").click());
-  await act(() => row("Terminal profiles…").click());
+  { const at = row("Terminal profiles…"); await act(async () => { at.click(); }); }
   await vi.waitFor(() => expect(labels('[role="dialog"]').some(l => l.includes("Terminal profiles"))).toBe(true));
 });
 
@@ -158,13 +162,13 @@ it("opens a split, and a new tab from the tab's menu, in the folder of the sessi
   fixture.spawn.mockImplementation(async () => { const id = `new${++n}`; fixture.sessions.push({ id, customName: id, status: "running", cwd: "/work/site" } as never); return { id }; });
   await start();
   await act(() => button("More").click());
-  await act(async () => { row("Split right").click(); });
+  { const at = row("Split right"); await act(async () => { at.click(); }); }
   await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledTimes(1));
   expect(fixture.spawn).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: "/work/site" }));
   const tab = root.querySelector<HTMLElement>('[role="tab"]');
   await act(() => { tab?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
   await vi.waitFor(() => expect((row("New tab in this folder") as HTMLButtonElement).disabled).toBe(false));
-  await act(async () => { row("New tab in this folder").click(); });
+  { const at = row("New tab in this folder"); await act(async () => { at.click(); }); }
   await vi.waitFor(() => expect(fixture.spawn).toHaveBeenCalledTimes(2));
 });
 
@@ -176,14 +180,14 @@ it("fills the tab with the pane that has the keyboard, and shows every pane agai
   expect(rows().some((r) => r.startsWith("Fill the tab"))).toBe(false); // one pane fills it already
   await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   await act(() => button("More").click());
-  await act(async () => { row("Split right").click(); });
+  { const at = row("Split right"); await act(async () => { at.click(); }); }
   await vi.waitFor(() => expect(root.querySelectorAll(".divider")).toHaveLength(1));
   await act(() => fixture.panes.get("new")?.onContextMenu(10, 10));
-  await act(async () => { row("Fill the tab with this pane").click(); });
+  { const at = row("Fill the tab with this pane"); await act(async () => { at.click(); }); }
   expect(root.querySelectorAll(".divider")).toHaveLength(0);
   expect(root.querySelector(".tcount")?.textContent).toBe("1/2");
   await act(() => fixture.panes.get("new")?.onContextMenu(10, 10));
-  await act(async () => { row("Show every pane").click(); });
+  { const at = row("Show every pane"); await act(async () => { at.click(); }); }
   expect(root.querySelectorAll(".divider")).toHaveLength(1);
   expect(root.querySelector(".tcount")?.textContent).toBe("2");
 });
@@ -201,7 +205,7 @@ it("opens a split in the default folder when the host refuses the one beside it"
   fixture.spawn.mockRejectedValueOnce(new Error("no such folder")).mockImplementation(async () => { fixture.sessions.push({ id: "new", customName: "New", status: "running" }); return { id: "new" }; });
   await start();
   await act(() => button("More").click());
-  await act(async () => { row("Split right").click(); });
+  { const at = row("Split right"); await act(async () => { at.click(); }); }
   await vi.waitFor(() => expect(fixture.panes.has("new")).toBe(true));
   expect(fixture.spawn.mock.calls.map((c) => (c as unknown as [{ cwd?: string }])[0].cwd)).toEqual(["/far/away", undefined]);
 });
@@ -221,7 +225,7 @@ it("folds Split right per profile behind More… and lands on the first revealed
     expect(rows().some(r => r.startsWith("Work"))).toBe(true);
   });
   expect(rows().some(r => r.startsWith("Split right"))).toBe(false);
-  await act(() => row("More…").click());
+  { const at = row("More…"); await act(async () => { at.click(); }); }
   expect(rows().some(r => r.startsWith("More…"))).toBe(false);
   expect(row("Split right: Work")).toBe(document.activeElement);
 });
@@ -235,7 +239,7 @@ it("keeps the right-click menu short without a selection, with the rest behind M
   expect(rest.some(r => r.startsWith("More…"))).toBe(true);
   expect(rest.some(r => r.startsWith("Close this pane"))).toBe(true);
   for (const gone of ["Copy", "Ask the agent", "Clear output", "Command history…", "Snippets…", "Split right", "Split down", "Export output…"]) expect(rest.some(r => r.startsWith(gone))).toBe(false);
-  await act(() => row("More…").click());
+  { const at = row("More…"); await act(async () => { at.click(); }); }
   for (const shown of ["Clear output", "Command history…", "Snippets…", "Split right", "Split down", "Export output…"]) expect(row(shown)).toBeTruthy();
   expect(row("Clear output")).toBe(document.activeElement);
 });
@@ -308,13 +312,13 @@ it("sends the last command's output on with Send to…, beside Export output, on
   fixture.sendIntent.mockResolvedValue({ ok: true, handler: "x" });
   await start();
   await act(() => button("More").click());
-  expect(rows().some(r => r.startsWith("Send to…"))).toBe(false);
+  expect(moreRow("Send to…")).toBeUndefined();
   await act(() => button("More").click());
   await oneDone(0);
   fixture.output = "3 passed\n1 failed";
   await act(() => button("More").click());
-  expect(rows()).toContain("Send to…, What the last command printed");
-  await act(async () => { row("Send to…").click(); });
+  expect(row("Send to…").textContent).toContain("What the last command printed");
+  { const at = row("Send to…"); await act(async () => { at.click(); }); }
   expect(fixture.sendIntent).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", choose: true, data: {
     text: "```\n3 passed\n1 failed\n```", title: "Output from First terminal", back: { view: "main", params: { sessionId: "one", seam: true } },
   } });
@@ -328,13 +332,13 @@ it("sends only the selection when there is one, from the right-click menu too, a
   fixture.output = "everything";
   fixture.selection = "just this";
   await act(() => button("More").click());
-  expect(rows()).toContain("Send to…, Only the output you selected");
+  expect(row("Send to…").textContent).toContain("Only the output you selected");
   await act(() => button("More").click());
   await act(() => fixture.panes.get("one")?.onContextMenu(10, 10));
   expect(rows()).toContain("Send to…");
   expect(rows().at(-1)).toMatch(/^Close this pane/);
   fixture.focus.mockClear();
-  await act(async () => { row("Send to…").click(); });
+  { const at = row("Send to…"); await act(async () => { at.click(); }); }
   expect(fixture.sendIntent.mock.calls[0]?.[0]).toMatchObject({ data: { text: "```\njust this\n```" } });
   expect(JSON.stringify(fixture.sendIntent.mock.calls)).not.toContain("everything");
   await vi.waitFor(() => expect(fixture.focus).toHaveBeenLastCalledWith("one"));

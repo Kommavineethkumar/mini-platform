@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
+import { everyRow, menuRow } from "@mini/kit/src/testing/more";
 
 const f = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
@@ -88,7 +89,7 @@ const socket = (id: string) => { const s = FakeWs.all.filter((w) => w.url.endsWi
 const feed = async (s: string, id = "one") => { const ws = socket(id); act(() => ws.onmessage?.({ data: new TextEncoder().encode(s).buffer })); await pause(60); };
 const by = <T extends HTMLElement = HTMLElement>(sel: string, words: string) => [...document.querySelectorAll<T>(sel)].find((e) => e.getAttribute("aria-label") === words || e.textContent?.includes(words));
 const press = async (e: HTMLElement | null | undefined) => { if (!e) throw new Error("nothing to press"); await act(async () => { e.click(); }); await pause(20); };
-const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent?.trim() ?? "");
+const items = () => everyRow();
 const picker = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label="Run a script"]');
 const field = () => picker()?.querySelector("input") as HTMLInputElement;
 const rows = () => [...(picker()?.querySelectorAll('[role="option"]') ?? [])];
@@ -105,7 +106,7 @@ const boot = async (next: Record<string, unknown> = { labsScripts: true }, cwd =
   await feed(prompt(cwd));
 };
 const shown = async () => { await vi.waitFor(() => expect(picker()?.querySelector('[role="status"]')?.textContent).not.toMatch(/^Looking|^$/)); await pause(10); };
-const open = async () => { await press(by("button", "More")); await press(by('[role="menuitem"]', "Run a script")); await vi.waitFor(() => expect(picker()).not.toBeNull(), { timeout: 4000 }); await shown(); };
+const open = async () => { await press(by("button", "More")); await press(menuRow("Run a script")); await vi.waitFor(() => expect(picker()).not.toBeNull(), { timeout: 4000 }); await shown(); };
 const type = async (v: string) => { await act(async () => { field().value = v; field().dispatchEvent(new Event("input", { bubbles: true })); }); };
 const key = async (name: string, o: KeyboardEventInit = {}) => { await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...o })); }); await pause(20); };
 

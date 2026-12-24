@@ -4,7 +4,7 @@ import type { OsKind } from "./settings";
 export type Shortcut =
   | "copy" | "paste" | "find" | "clear" | "zoomIn" | "zoomOut" | "zoomReset" | "askAgent" | "findNext" | "findPrev" | "history"
   | "newTab" | "splitRight" | "splitDown" | "fillPane" | "reopenTab" | "closePane" | "nextPane" | "prevPane" | "nextTab" | "prevTab"
-  | "prevPrompt" | "nextPrompt" | "commands" | "sayIt" | "runAgain" | "chatView" | "broadcast" | "export" | "snippets" | "scripts" | "focusLeft" | "focusRight" | "focusUp" | "focusDown" | "leave"
+  | "prevPrompt" | "nextPrompt" | "commands" | "sayIt" | "runAgain" | "chatView" | "broadcast" | "export" | "snippets" | "scripts" | "focusLeft" | "focusRight" | "focusUp" | "focusDown" | "leave" | "actions"
   | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 export interface KeyLike { type?: string; key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
@@ -18,7 +18,7 @@ export function shortcutLabel(sc: Shortcut, os: OsKind): string {
     prevPrompt: ["⌘↑", "Ctrl+Shift+↑"], nextPrompt: ["⌘↓", "Ctrl+Shift+↓"], broadcast: ["⌘⇧B", "Ctrl+Shift+B"], export: ["⌘⇧S", "Ctrl+Shift+S"],
     snippets: ["⌘⇧P", "Ctrl+Shift+P"], history: ["Ctrl+Alt+R", "Ctrl+Alt+R"], find: ["⌘F", "Ctrl+Shift+F"], clear: ["⌘K", "Ctrl+Shift+K"],
     commands: ["⌘⇧O", "Ctrl+Shift+O"], sayIt: ["⌘⇧I", "Ctrl+Shift+I"], askAgent: ["⌘⇧A", "Ctrl+Shift+A"], chatView: ["⌘⇧M", "Ctrl+Shift+M"], leave: ["⌘⇧X", "Ctrl+Shift+X"],
-    runAgain: ["⌘⇧Y", "Ctrl+Shift+Y"], scripts: ["⌘⇧J", "Ctrl+Shift+J"],
+    runAgain: ["⌘⇧Y", "Ctrl+Shift+Y"], actions: ["⌘⇧N", "Ctrl+Shift+N"], scripts: ["⌘⇧J", "Ctrl+Shift+J"],
   };
   const v = L[sc];
   return v ? v[m ? 0 : 1] : "";
@@ -42,6 +42,8 @@ export const pasteChord = (e: KeyLike, os: OsKind): boolean =>
 export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, commandList = false, sayIt = false, scripts = false): Shortcut | null {
   if (e.type && e.type !== "keydown") return null;
   const k = e.key.toLowerCase();
+  // Find any action: F1, as in the Editor. A program that fills the screen has its own use for it (live.ts), so there is a chord too.
+  if (k === "f1" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) return "actions";
   // Command history is Ctrl+Alt+R on every OS: plain Ctrl+R must stay the shell's own reverse search, and ⌘R reloads the view.
   // (`code` is not in KeyLike, so a layout where Alt changes the letter falls back to the toolbar button.)
   if (e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && k === "r") return "history";
@@ -58,6 +60,7 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, comma
   const shift = os === "mac" ? e.shiftKey : false;
   if (commandList && k === "o" && e.shiftKey) return "commands";
   if (scripts && k === "j" && e.shiftKey) return "scripts";
+  if (k === "n" && e.shiftKey) return "actions";
   if (k === "y" && e.shiftKey) return "runAgain"; // the key that does something once more in many apps
   if (sayIt && k === "i" && e.shiftKey) return "sayIt";
   if (os === "mac" && shift) {

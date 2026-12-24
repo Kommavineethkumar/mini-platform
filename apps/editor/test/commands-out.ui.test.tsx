@@ -8,6 +8,7 @@ import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { findAsked } from "../src/commandsout/findAsked";
 import { WORKSPACE } from "../src/paths";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const m = vi.hoisted(() => ({ stat: vi.fn(), read: vi.fn(), list: vi.fn(), watch: vi.fn(), write: vi.fn(), send: vi.fn(), request: vi.fn(), toast: vi.fn(), heard: new Map<string, (p: unknown) => void>(), files: {} as Record<string, string> }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
@@ -95,7 +96,7 @@ it("keeps the bar as it was for other text, and has the row in More", async () =
   await select("go = 1");
   expect(button("Put in Terminal")).toBeUndefined();
   await press("More");
-  const row = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.includes("Put the selection in Terminal"));
+  const row = () => moreRow("Put the selection in Terminal");
   await vi.waitFor(() => expect(row()).toBeTruthy());
   await act(async () => { row()?.click(); });
   expect(m.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.terminal", data: { cwd: `${WORKSPACE}/apps/cart`, command: "go = 1" } });

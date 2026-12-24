@@ -29,7 +29,7 @@ import { newLabs } from "./labsNew";
 import { labWords } from "./labWords";
 import { AppMissing, appIsOff } from "./AppMissing";
 import { LongList } from "./LongList";
-import { MoreOptions, SETTING_WANTED, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { MoreOptions, SETTING_WANTED, SectionHead, Setting, SettingGroup, focusSettingSoon } from "./SettingsUi";
 
 export { labRowId } from "./labsGroups";
 
@@ -310,9 +310,17 @@ export function Labs(props: PageProps) {
   const toggleOnlyOn = () => setOnlyOn((prev) => (prev ? null : new Set(LABS.filter(isOn).map((l) => l.id))));
   // A link or a Settings search pick names a row the find field has hidden: clear it, so the jump lands (SettingsUi focusSettingSoon).
   useEffect(() => {
-    const show = (e: Event) => { if (String((e as CustomEvent).detail).startsWith("lab")) { showAll(); } };
+    let stop = () => {};
+    const show = (e: Event) => {
+      const row = String((e as CustomEvent).detail);
+      if (!row.startsWith("lab")) return;
+      showAll();
+      // An app knows its switch by the key in its own settings, not by the lab's id here: `lab-dev.mini.editor/labsCommit`.
+      const its = LABS.find((l) => l.switch.kind === "app" && row === `lab-${l.switch.app}/${l.switch.key}`);
+      if (its) { stop(); stop = focusSettingSoon(labRowId(its.id)); }
+    };
     document.addEventListener(SETTING_WANTED, show);
-    return () => document.removeEventListener(SETTING_WANTED, show);
+    return () => { stop(); document.removeEventListener(SETTING_WANTED, show); };
   }, []);
 
   // Labs that came with a newer Mini than the last visit, worked out once a visit.

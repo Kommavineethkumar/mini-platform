@@ -63,7 +63,7 @@ const TWO = "src/cart.ts(11,3): error TS2322: Type 'string' is not assignable to
 const CMD = "npm run typecheck", ROW = "Run this again when files are saved";
 const button = (name: string | RegExp) => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((b) => { const t = `${b.getAttribute("aria-label") ?? ""}\n${b.textContent ?? ""}`; return typeof name === "string" ? t.includes(name) : name.test(t); });
 const press = async (name: string) => { const b = button(name); if (!b) throw new Error(`no button ${name}`); act(() => b.click()); await pause(40); };
-const more = async () => { await act(async () => { document.querySelector<HTMLElement>('.acts button[aria-label="More"]')?.click(); }); await pause(20); };
+const more = async () => { await act(async () => { document.querySelector<HTMLElement>('.acts button[aria-label="More"]')?.click(); }); await pause(20); act(() => { document.querySelector<HTMLElement>('[data-group="last"] [role="menuitem"]')?.click(); }); await pause(20); };
 const closeMenu = async () => { act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await pause(20); };
 let count = 7;
 const editorSave = async () => { act(() => f.consumed.get("editor.saved")?.state?.({ count: ++count, at: Date.now(), path: "src/cart.ts" })); await pause(550); };

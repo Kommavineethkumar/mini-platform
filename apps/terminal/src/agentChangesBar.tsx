@@ -19,7 +19,8 @@ export interface AgentChanges {
   /** A session was started: `asked` is the folder it was asked for (none: the workspace folder), `cwd` the one it got. */
   started(asked: string | undefined, cwd: unknown): void;
   button: JSX.Element | null;
-  row(close: () => void): JSX.Element | null;
+  /** Shows them, while there is something to show. */
+  see: (() => void) | null;
 }
 
 const seeChanges = () => {
@@ -61,6 +62,6 @@ export function useAgentChanges({ sessions, activeId }: { sessions: readonly Ses
     button: here && turn?.fresh
       ? <Button size="sm" kind="ghost" class="see-changes" icon="branch" label="See what changed" title="Show the files changed since your last commit, in the Editor" onClick={seeChanges}><span class="see-changes-words">See what changed</span></Button>
       : null,
-    row: (close) => (here && turn?.worked ? <MenuItem icon="branch" onClick={() => { close(); seeChanges(); }}>See what changed</MenuItem> : null),
+    see: here && turn?.worked ? seeChanges : null,
   };
 }

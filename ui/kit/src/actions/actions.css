@@ -1,0 +1,41 @@
+/* "Find any action" (ActionPicker.tsx) and "Keyboard shortcuts" (ActionKeys.tsx). Loaded with them. */
+.act-scrim { position: absolute; inset: 0; z-index: 38; } /* style-ok: over the app's own bars, under its dialogs, as Quick open is */
+.act {
+  z-index: 39; /* style-ok: over its scrim */
+  position: absolute; left: 50%; top: var(--sp-3); transform: translateX(-50%); width: min(520px, calc(100% - var(--sp-3) * 2)); max-height: min(440px, calc(100% - var(--sp-3) * 2));
+  display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; background: var(--c-pop-c, var(--pop)); border-radius: var(--c-pop-r, var(--r-lg)); box-shadow: var(--c-pop-sh, var(--pop-shadow));
+  transform-origin: top center; animation: mini-pop var(--dur-overlay) var(--ease-settle); --exit: on; --exit-y: calc(var(--motion-shift) * -1); --exit-scale: .98; text-align: left; cursor: default;
+}
+:root[data-motion="reduced"] .act { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .act { animation-name: mini-fade; } }
+.act-in { flex: none; display: flex; align-items: center; gap: var(--sp-2); height: calc(42px * var(--text-scale)); padding: 0 var(--sp-3); border-bottom: 1px solid var(--hair); color: var(--muted); }
+.act-in input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); }
+/* As tall as it will be from its first frame, so the rows do not push it open. */
+.act-list { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--sp-15); scroll-padding-block: var(--sp-6) var(--sp-15); }
+.act-head { padding: var(--sp-2) var(--sp-2) var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }
+.act-list > :first-child > .act-head { padding-top: var(--sp-05); }
+.act-labs { margin-top: var(--sp-15); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
+.act-row { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(30px * var(--text-scale)); padding: 0 var(--sp-2); box-sizing: border-box; border-radius: var(--c-row-r, var(--r-sm)); font-size: var(--fs-body); color: var(--ink); }
+.act-row[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.act-row[aria-disabled="true"] .act-name { color: var(--muted); }
+.act-ic { flex: none; display: flex; justify-content: center; width: var(--sp-4); color: var(--muted); }
+.act-ic[data-agent] { color: var(--agent-ink); }
+.act-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-name b { font-weight: var(--fw-semibold); }
+.act-sub, .act-why { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
+.act-why { text-align: right; flex: 1 1 auto; }
+.act-keys { flex: none; margin-left: auto; display: flex; gap: var(--sp-1); }
+.act-foot { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-3); padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--muted); }
+/* Narrow: what a row is about and why it can't be done go under its name, never cut to a word or two. */
+@container act (max-width: 440px) { .act-row { flex-wrap: wrap; padding-block: var(--sp-1); row-gap: 0; } .act-why, .act-sub { flex: 1 0 100%; order: 1; text-align: left; padding-left: calc(var(--sp-4) + var(--sp-2)); box-sizing: border-box; white-space: normal; } }
+.act-list { container: act / inline-size; }
+@media (pointer: coarse) { .act-row { min-height: var(--hit-sm); } }
+@media (forced-colors: active) { .act { border: 1px solid CanvasText; } .act-row[aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; } }
+
+.act-shortcuts h3 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.act-shortcuts h3:first-child { margin-top: 0; }
+.act-shortcuts dl { display: grid; grid-template-columns: 1fr auto; margin: 0; }
+.act-shortcuts :is(dt, dd) { display: flex; align-items: center; min-height: calc(30px * var(--text-scale)); margin: 0; border-bottom: 1px solid var(--hair); font-size: var(--fs-body); }
+.act-shortcuts :is(dt, dd):nth-last-child(-n + 2) { border-bottom: 0; }
+.act-shortcuts dt { padding-right: var(--sp-3); }
+.act-shortcuts dd { justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-1) var(--sp-15); }

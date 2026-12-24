@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { undo } from "@codemirror/commands";
 import { App } from "../src/App";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const host = vi.hoisted(() => ({ disk: {} as Record<string, string>, toasts: [] as string[], rows: [] as object[] }));
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
@@ -29,7 +30,7 @@ const click = async (selector: string) => { const el = root.querySelector<HTMLEl
 const editor = () => EditorView.findFromDOM(root.querySelector(".cm-editor") as HTMLElement) as EditorView;
 const text = () => editor().state.doc.toString();
 const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-const rowOf = (label: string) => rows().find((b) => b.querySelector(".t")?.textContent?.startsWith(label));
+const rowOf = (label: string) => moreRow(label);
 const openMore = () => click('.phead button[aria-label="More"]');
 const press = async (label: string) => { const row = rowOf(label); expect(row).toBeTruthy(); await act(async () => { row?.click(); }); await flush(); };
 const SORT = { id: "dev.a/sort", title: "Sort lines", from: "Line tools" };
@@ -92,7 +93,7 @@ it("keeps the menu short when add-ons bring many", async () => {
   host.rows = Array.from({ length: 5 }, (_, i) => ({ ...SORT, id: `dev.a/${i}`, title: `Command ${i}` }));
   await openMore();
   expect(rows().length).toBeLessThanOrEqual(10);
-  expect(rowOf("Command 0")).toBeUndefined();
-  await press("Commands from add-ons…");
-  expect(rows()).toHaveLength(5);
+  expect(rows().some((r) => r.textContent?.includes("Command 0"))).toBe(false);
+  expect(rowOf("Command 0")).toBeTruthy(); // in "Edit the text…", with the others
+  expect(rows()).toHaveLength(6);
 });

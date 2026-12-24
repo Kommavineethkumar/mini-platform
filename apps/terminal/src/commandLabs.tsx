@@ -164,16 +164,6 @@ export function useCommandLabs(d: CommandLabsDeps): CommandLabs {
   };
 }
 
-/** More: whether secrets are covered in the session in front, and the way to stop or start that. */
-export function CoverItem({ session, onDone }: { session: LiveSession | undefined; onDone(): void }) {
-  if (!session) return null;
-  const on = session.covering;
-  return (
-    <MenuItem icon={on ? "eyeoff" : "eye"} check={on} sub={on ? "It can miss some. Press to stop in this session" : undefined}
-      onClick={() => { session.coverSecrets(!on); onDone(); session.focus(); }}>{on ? "Secrets covered" : "Cover secrets in this session"}</MenuItem>
-  );
-}
-
 function SitesButton(p: { bus: Bus; read(): SessionLog | null; short: boolean; offered(site: Site): boolean; onOpen(url: string): void }) {
   useLogs(p.bus);
   return <LocalSiteButton sites={(p.read()?.sites ?? []).filter((s) => !p.offered(s))} short={p.short} onOpen={p.onOpen} />;

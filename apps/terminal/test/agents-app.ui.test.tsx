@@ -5,6 +5,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { menuRow } from "@mini/kit/src/testing/more";
 
 type Handler = (payload: { id: string; agent: unknown }) => void;
 const fixture = vi.hoisted(() => ({
@@ -223,7 +224,7 @@ it("with shell integration off a new session says so, and sends no agent command
 it("agent commands saved from the menu are kept and sent to the sessions that are open", async () => {
   await start([shell("one"), shell("gone", { status: "exited", exitCode: 0 })]);
   await act(async () => { labelled("More").click(); });
-  await act(async () => { labelled("Agent commands…").click(); });
+  { const at = must(menuRow("Agent commands…"), "Agent commands…"); await act(async () => { at.click(); }); }
   await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).not.toBeNull());
   const input = must(document.querySelector<HTMLInputElement>('input[placeholder="my-agent"]'), "the pattern field");
   await act(async () => { input.value = "bot"; input.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -334,7 +335,7 @@ it("waits for the saved agent commands before showing an editable list", async (
   fixture.agentCommandsRead = pending;
   await start([shell("one")]);
   await act(async () => { labelled("More").click(); });
-  await act(async () => { labelled("Agent commands…").click(); });
+  { const at = must(menuRow("Agent commands…"), "Agent commands…"); await act(async () => { at.click(); }); }
   expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull();
   expect(document.body.textContent).toContain("Loading saved agent commands");
   expect(fixture.update).not.toHaveBeenCalled();
@@ -352,7 +353,7 @@ it("retries an unreadable agent command list without changing existing commands"
   void fixture.agentCommandsRead.catch(() => {});
   await start([shell("one")]);
   await act(async () => { labelled("More").click(); });
-  await act(async () => { labelled("Agent commands…").click(); });
+  { const at = must(menuRow("Agent commands…"), "Agent commands…"); await act(async () => { at.click(); }); }
   expect(document.body.textContent).toContain("Nothing was changed.");
   expect(document.querySelector('input[placeholder="my-agent"]')).toBeNull();
   fixture.agentCommandsRead = undefined;
@@ -368,7 +369,7 @@ it("keeps an unconfirmed agent command save open and applies it only after a suc
   fixture.agentCommandsWrite.mockImplementationOnce(() => pending);
   await start([shell("one")]);
   await act(async () => { labelled("More").click(); });
-  await act(async () => { labelled("Agent commands…").click(); });
+  { const at = must(menuRow("Agent commands…"), "Agent commands…"); await act(async () => { at.click(); }); }
   const input = must(document.querySelector<HTMLInputElement>('input[placeholder="my-agent"]'), "the pattern field");
   await act(() => { input.value = "new-agent"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await act(() => { labelled("Add").click(); });
@@ -391,7 +392,7 @@ it("does not offer an empty Terminal profile editor after saved profiles are unr
   fixture.profileRead.mockRejectedValueOnce(new Error("Fixture profile storage unavailable")).mockResolvedValueOnce([original]);
   await start([shell("one")]);
   await act(() => labelled("More").click());
-  await act(() => manageProfiles().click());
+  { const at = manageProfiles(); await act(async () => { at.click(); }); }
   await vi.waitFor(() => expect(document.body.textContent).toContain("Mini couldn’t read your saved Terminal profiles"));
   expect(document.querySelector(".plist")).toBeNull();
   const retry = labelled("Retry profiles");
@@ -431,7 +432,7 @@ it("recovers a recorded agent command save without writing again after a lost re
   });
   await start([shell("one")]);
   await act(async () => { labelled("More").click(); });
-  await act(async () => { labelled("Agent commands…").click(); });
+  { const at = must(menuRow("Agent commands…"), "Agent commands…"); await act(async () => { at.click(); }); }
   await vi.waitFor(() => expect(document.querySelector('input[placeholder="my-agent"]')).not.toBeNull());
   const input = must(document.querySelector<HTMLInputElement>('input[placeholder="my-agent"]'), "the pattern field");
   await act(() => { input.value = "recorded-agent"; input.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -452,7 +453,7 @@ it("offers Terminal or Chat once an agent runs in the pane, and Chat draws over 
 });
 
 const profileMenu = () => must(document.querySelector('[role="menu"][aria-label="More"]'), "profiles menu");
-const manageProfiles = () => must([...profileMenu().querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(row => row.textContent?.startsWith("Terminal profiles…")), "manage profiles");
+const manageProfiles = () => must((profileMenu(), menuRow("Terminal profiles…")), "manage profiles");
 const hasProfilePicker = () => !!root.querySelector('[aria-label="New tab from a profile"]');
 
 it("profile status in More identifies an unread saved list and an in-progress retry without starting a shell", async () => {
@@ -468,7 +469,7 @@ it("profile status in More identifies an unread saved list and an in-progress re
   expect(manageProfiles().textContent).toContain("Couldn’t load saved profiles. Open to retry.");
   expect(fixture.profileRead).toHaveBeenCalledTimes(1);
 
-  await act(() => manageProfiles().click());
+  { const at = manageProfiles(); await act(async () => { at.click(); }); }
   await act(() => labelled("Retry profiles").click());
   const close = must([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(button => button.textContent?.trim() === "Close"), "close profile loading dialog");
   await act(() => close.click());
@@ -500,7 +501,7 @@ it("profile status in More keeps an explicitly empty saved list neutral", async 
 
 // After a coding agent has worked: one quiet button in the bar until the person types, and a row in More.
 const seeButton = () => [...root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "See what changed");
-const moreRow = async () => { await act(async () => { labelled("More").click(); }); const row = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.includes("See what changed")); if (!row) await act(async () => { labelled("More").click(); }); return row; };
+const moreRow = async () => { await act(async () => { labelled("More").click(); }); const row = menuRow("See what changed"); if (!row) await act(async () => { labelled("More").click(); }); return row; };
 
 it("offers See what changed once an agent's turn ends, and opens the Editor's list; not while it works", async () => {
   fixture.kv = { "workspace-folder/v1": "/w" };

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { check, done, setup, snap } from "./lib.mjs";
+import { check, done, setup, snap, moreRow } from "./lib.mjs";
 
 const t = await setup();
 const ws = t.host.workspace, APP = "dev.mini.editor", on = { labsTwoFiles: true };
@@ -57,15 +57,14 @@ const openTest = async (o) => {
   await frame.waitForSelector(".cm-content");
   return { page, frame };
 };
-const menu = async (frame, label) => { await frame.click('[aria-label="More"]'); await frame.click(`[role="menu"] :text("${label}")`); };
+const menu = async (frame, label) => { await (await moreRow(frame, label)).click(); };
 const paneWidth = (page, w) => page.evaluate((px) => { document.querySelector("iframe").style.width = `${px}px`; }, w);
 const treeRow = (path) => `.trow[data-path="${path}"]`;
 
 try {
   await check("switch off: no kept side and nothing about it in More", async () => {
     const { page, frame } = await openTest({ fresh: true });
-    await frame.click('[aria-label="More"]');
-    assert.doesNotMatch(await frame.locator('[role="menu"]').textContent(), /beside/i);
+    assert.equal(await moreRow(frame, "Keep this file beside"), null);
     assert.equal(await frame.locator(".two-page").count(), 0);
     await page.close();
   });

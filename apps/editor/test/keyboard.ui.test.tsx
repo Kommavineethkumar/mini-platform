@@ -132,7 +132,6 @@ describe("the code keeps Tab, and says how to leave", () => {
     const box = async () => {
       await push(root.querySelector<HTMLElement>('.phead button[aria-label="More"]'));
       const find = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.startsWith(name));
-      await push(find("More…"));
       await push(find("Keyboard shortcuts"));
       return vi.waitFor(() => { const b = document.querySelector<HTMLInputElement>(".ed-keys-tab input"); if (!b) throw new Error("not open yet"); return b; });
     };

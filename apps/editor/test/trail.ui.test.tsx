@@ -7,6 +7,7 @@ import { gotoLine } from "@codemirror/search";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { WORKSPACE } from "../src/paths";
+import { moreRow } from "@mini/kit/src/testing/more";
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), toast: vi.fn(), settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), asked: new Map<string, (input: unknown) => Promise<unknown>>() }));
 const FILES: Record<string, string> = {
@@ -51,7 +52,7 @@ const key = async (k: string, more: KeyboardEventInit = {}) => {
 };
 const back = () => key("ArrowLeft", { altKey: true }), forward = () => key("ArrowRight", { altKey: true });
 const pause = (ms: number) => act(async () => { await new Promise((r) => { setTimeout(r, ms); }); });
-const more = async () => { await act(async () => { root.querySelector<HTMLElement>('.phead button[aria-label="More"]')?.click(); }); return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]; };
+const more = async () => { await act(async () => { root.querySelector<HTMLElement>('.phead button[aria-label="More"]')?.click(); }); };
 
 beforeEach(async () => {
   mocks.heard.clear(); mocks.settings = {}; mocks.toast.mockClear();
@@ -87,12 +88,12 @@ it("a jump inside a file counts, moving the caret does not; the place follows ed
 });
 it("a closed file opens again, and More has the rows only when there is somewhere to go", async () => {
   await open("src/cart.ts", 9);
-  expect((await more()).map((r) => r.textContent).filter((t) => /^(Back|Forward)/.test(t ?? ""))).toEqual([]);
+  await more(); expect(moreRow(/^(Back|Forward)/)).toBeUndefined();
   await act(async () => { document.querySelector<HTMLElement>('.phead button[aria-label="More"]')?.click(); });
   await open("src/price.ts", 3);
   await act(async () => { root.querySelector<HTMLElement>('[aria-label="Close cart.ts"]')?.click(); });
   expect(root.querySelectorAll(".tabs .tab").length).toBe(1);
-  const row = (await more()).find((r) => r.textContent?.startsWith("Back"));
+  await more(); const row = moreRow("Back");
   expect(row?.textContent).toContain("cart.ts, line 9");
   await act(async () => { row?.click(); });
   await vi.waitFor(() => expect(place()).toBe("src/cart.ts:9"), slow);

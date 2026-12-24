@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { everyRow, menuRow } from "@mini/kit/src/testing/more";
 
 const f = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
@@ -64,7 +65,7 @@ const panel = (name = "Commands") => root.querySelector<HTMLElement>(`aside[aria
 const rows = () => [...root.querySelectorAll<HTMLElement>(".spanel [data-prow]")].map((r) => r.querySelector(".mini-lr-title")?.textContent);
 const chord = async (key: string) => { await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true })); }); await pause(60); };
 const key = async (e: Element | null, k: string) => { await act(async () => { e?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await pause(20); };
-const menuFor = async (cmd: string, item: string) => { await press(by("button", `More for ${cmd}`)); await press(by('[role="menuitem"]', item)); };
+const menuFor = async (cmd: string, item: string) => { await press(by("button", `More for ${cmd}`)); await press(menuRow(item)); };
 
 async function mount(settings: Record<string, unknown>) {
   f.settings = settings;
@@ -94,7 +95,7 @@ it("with the labs off there is no menu row, no shortcut, no button and no list",
   await boot({});
   await feed(ran("make", "a.c:3:5: error: x\r\n", 2));
   await press(by("button", "More"));
-  const items = [...document.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent);
+  const items = everyRow();
   expect(items.length).toBeGreaterThan(4);
   expect(items.join()).not.toContain("Commands in this session");
   expect(items.join()).not.toContain("Filter the last output");
@@ -108,7 +109,7 @@ it("lists commands newest first in the place of the sessions, and the keyboard m
   await boot({ labsCommandList: true });
   await feed(ran("npm ci", "ok\r\n") + ran("npm test", "no\r\n", 1));
   await press(by("button", "More"));
-  await press(by('[role="menuitem"]', "Commands in this session"));
+  await press(menuRow("Commands in this session"));
   await vi.waitFor(() => expect(panel()).not.toBeNull());
   expect(root.querySelector('aside[aria-label="Sessions"]')).toBeNull();
   expect(rows()).toEqual(["npm test", "npm ci"]);
@@ -407,7 +408,7 @@ it("opens what a running command started through Mini, shows no token, and lists
   expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.url", data: { url: "http://localhost:8888/lab?token=s3cret", kinFrom: "one" } });
   await feed("http://0.0.0.0:9000/\r\n"); await pause(200);
   await press(by("button", "Other addresses"));
-  await press(by('[role="menuitem"]', "Open localhost:9000"));
+  await press(menuRow("Open localhost:9000"));
   expect(f.sent).toHaveBeenLastCalledWith({ intent: "open.url", data: { url: "http://localhost:9000/", kinFrom: "one" } });
   await press(by('[role="tab"]', "Second"));
   expect(by("button", /^Open localhost/)).toBeUndefined();
@@ -432,7 +433,7 @@ const filterRows = () => [...root.querySelectorAll(".ofil-row code")].map((c) =>
 
 it("filters the last output from More, gives the keyboard back, and closes with its lab or its session", async () => {
   await boot({ labsOutputFilter: true });
-  const openIt = async () => { await press(by("button", "More")); await press(by('[role="menuitem"]', "Filter the last output…")); };
+  const openIt = async () => { await press(by("button", "More")); await press(menuRow("Filter the last output…")); };
   await openIt();
   expect(f.toast).toHaveBeenLastCalledWith("There is no output to filter yet. Run a command first");
   await feed(ran("npm test", "one\r\ntwo\r\nthree\r\n", 1));
@@ -457,7 +458,7 @@ it("filters the last output from More, gives the keyboard back, and closes with 
   expect(filterPanel()).toBeNull();
   expect(document.activeElement?.classList.contains("xterm-helper-textarea")).toBe(true); // not left on the page
   await press(by("button", "More"));
-  expect(by('[role="menuitem"]', "Filter the last output…")).toBeUndefined();
+  expect(menuRow("Filter the last output…")).toBeUndefined();
 });
 
 it("filters any command's output from its row in the list, only while both labs are on", async () => {
@@ -466,8 +467,8 @@ it("filters any command's output from its row in the list, only while both labs 
   await chord("O");
   await vi.waitFor(() => expect(panel()).not.toBeNull());
   await press(by("button", "More for npm ci"));
-  expect(by('[role="menuitem"]', "Copy output")).toBeDefined();
-  expect(by('[role="menuitem"]', "Filter the output…")).toBeUndefined();
+  expect(menuRow("Copy output")).toBeDefined();
+  expect(menuRow("Filter the output…")).toBeUndefined();
   await key(document.activeElement, "Escape");
   await setLabs({ labsCommandList: true, labsOutputFilter: true });
   await menuFor("npm ci", "Filter the output…");
@@ -478,7 +479,7 @@ it("filters any command's output from its row in the list, only while both labs 
 it("covers secrets, says so in More, stops and starts there for one session, and covers the filtered lines too", async () => {
   await boot({ labsCoverSecrets: true, labsOutputFilter: true });
   const covers = () => root.querySelectorAll(".pane-term:not(.hidden) .secret-cover").length;
-  const more = async (item: string) => { await press(by("button", "More")); await press(by('[role="menuitem"]', item)); };
+  const more = async (item: string) => { await press(by("button", "More")); await press(menuRow(item)); };
   await feed(ran("cat .env", "API_TOKEN=abc\r\nPORT=3000\r\n"));
   expect(covers()).toBe(1);
   await more("Filter the last output…");
@@ -496,7 +497,7 @@ it("covers secrets, says so in More, stops and starts there for one session, and
   await setLabs({ labsOutputFilter: true });
   expect(covers()).toBe(0);
   await press(by("button", "More"));
-  expect(by('[role="menuitem"]', /ecrets/)).toBeUndefined();
+  expect(menuRow(/ecrets/)).toBeUndefined();
   expect(document.querySelector(".has-covers, .secret-covers")).toBeNull();
 });
 
@@ -508,10 +509,10 @@ it("covers secrets in the lists about commands too, and still copies the real on
   await vi.waitFor(() => expect(panel()?.textContent).toContain("gh repo clone █"));
   expect(panel()?.innerHTML).not.toContain(token);
   await press([...root.querySelectorAll<HTMLElement>("[data-prow-more]")][0]);
-  await press(by('[role="menuitem"]', "Filter the output…"));
+  await press(menuRow("Filter the output…"));
   await vi.waitFor(() => expect(filterPanel()?.querySelector("h2")?.textContent).toContain("gh repo clone █"));
   expect(filterPanel()?.innerHTML).not.toContain(token);
   await press([...root.querySelectorAll<HTMLElement>("[data-prow-more]")][0]);
-  await press(by('[role="menuitem"]', "Copy command"));
+  await press(menuRow("Copy command"));
   expect(f.copied).toHaveBeenLastCalledWith(`gh repo clone ${token}`);
 });
