@@ -1,7 +1,7 @@
 // Map (S3, first version): every workspace as a frame with its open views; click to switch context.
 import { useMemo, useState } from "preact/hooks";
 import type { Layout } from "@mini/types";
-import { Button, Chip, Empty, Icon, PageHead, Pill } from "@mini/kit";
+import { Button, Chip, Empty, Icon, IconButton, MenuItem, PageHead, Pill, Popover } from "@mini/kit";
 import { api } from "../../api/client";
 import { switchContext } from "../../state";
 import { deviceWord } from "../../state/journalStore";
@@ -11,6 +11,7 @@ import { layout as shown, newWorkspaceOpen } from "../../state/store";
 import { useApps, useContexts } from "../common/data";
 import { plural } from "../common/format";
 import { useLoad } from "../common/hooks";
+import { workspaceEdit, type WorkspaceEdit } from "../../state/workspaceEdit";
 import { AppIcon, Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { framesOf, layoutSummary, pictureOf, slotWord, tilesOf, type Frame, type ViewTile } from "./logic";
@@ -21,6 +22,8 @@ export function MapPage(props: PageProps) {
   const apps = useApps();
   const frames = useMemo(() => (tree.data ? framesOf(tree.data, deviceWord()) : []), [tree.data]);
   const [sel, setSel] = useState<string | undefined>();
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string }>();
+  const edit = (kind: WorkspaceEdit["kind"]) => () => { if (menu) workspaceEdit.value = { id: menu.id, kind }; setMenu(undefined); };
   const ids = frames.map((f) => f.id).join("|");
   const layouts = useLoad(async () => {
     const res = await Promise.allSettled(frames.map((f) => api.layout(f.id)));
@@ -56,7 +59,8 @@ export function MapPage(props: PageProps) {
                 <h2 class="cap" style={{ margin: "0 0 var(--sp-2)" }}>{g}</h2>
                 <div class="map-frames">
                   {frames.filter((f) => f.group === g).map((f) => (
-                    <WorkspaceFrame frame={f} layout={layoutOf(f)} tiles={tilesOf(layoutOf(f), names, pageTitle)} loading={layouts.loading && !layouts.data} onOpen={(p) => void open(f, p)} />
+                    <WorkspaceFrame frame={f} layout={layoutOf(f)} tiles={tilesOf(layoutOf(f), names, pageTitle)} loading={layouts.loading && !layouts.data} onOpen={(p) => void open(f, p)}
+                      onMenu={f.local ? (x, y) => setMenu({ x, y, id: f.id }) : undefined} />
                   ))}
                   {frames.some((f) => f.group === g && f.local) && (
                     <button type="button" class="map-new" onClick={() => { newWorkspaceOpen.value = true; }}><Icon name="plus" size={16} />New workspace</button>
@@ -92,6 +96,12 @@ export function MapPage(props: PageProps) {
           </aside>
         )}
       </div>
+      {menu && (
+        <Popover x={menu.x} y={menu.y} width={200} label={frames.find((f) => f.id === menu.id)?.name ?? "Workspace"} onClose={() => setMenu(undefined)}>
+          <MenuItem icon="edit" onClick={edit("rename")}>Rename…</MenuItem>
+          {(tree.data?.local.length ?? 0) > 1 && <MenuItem icon="trash" danger onClick={edit("remove")}>Remove…</MenuItem>}
+        </Popover>
+      )}
     </Page>
   );
 }
@@ -99,12 +109,13 @@ export function MapPage(props: PageProps) {
 /** The app's own icon; Mini's pages have the shell's. */
 const TileIcon = ({ tile, size }: { tile: ViewTile; size: number }) => (tile.appId === "core" ? <Icon name={pageIcon(tile.viewId.split("/")[0]!)} size={size - 2} /> : <AppIcon appId={tile.appId} name={tile.app} size={size} />);
 
-function WorkspaceFrame({ frame, layout, tiles, loading, onOpen }: { frame: Frame; layout: Layout | undefined; tiles: ViewTile[]; loading: boolean; onOpen: (project?: string) => void }) {
+function WorkspaceFrame({ frame, layout, tiles, loading, onOpen, onMenu }: { frame: Frame; layout: Layout | undefined; tiles: ViewTile[]; loading: boolean; onOpen: (project?: string) => void; onMenu?: (x: number, y: number) => void }) {
   // The card is one button, so only its name is read: it says what the card draws, which workspace this is and what is in it.
   const inside = loading ? "" : tiles.length ? `. ${plural(tiles.length, "view")}: ${tiles.map((t) => (t.title && t.title !== t.app ? `${t.app}, ${t.title}` : t.app)).join("; ")}` : ". Empty workspace";
   const projects = frame.projects.length ? `. ${plural(frame.projects.length, "project")}: ${frame.projects.map((p) => p.name).join(", ")}` : "";
   const pct = (n: number) => `${Math.round(n * 1000) / 10}%`;
   return (
+    <div class="map-card" onContextMenu={(e) => { if (!onMenu) return; e.preventDefault(); onMenu(e.clientX, e.clientY); }}>
     <button type="button" class="map-frame" aria-label={`${frame.active ? `Show ${frame.name}, open now` : `Open ${frame.name}`}${inside}${projects}`} aria-current={frame.active ? "true" : undefined} onClick={() => onOpen()}>
       <span class="map-picture">
         {loading ? null : tiles.length === 0 ? <span class="map-empty muted">Empty workspace</span>
@@ -121,5 +132,7 @@ function WorkspaceFrame({ frame, layout, tiles, loading, onOpen }: { frame: Fram
       </span>
       {frame.projects.length > 0 && <span class="map-projects muted">{frame.projects.map((p) => p.name).join(" · ")}</span>}
     </button>
+    {onMenu && <span class="map-more"><IconButton icon="more" label={`More for ${frame.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); onMenu(r.left, r.bottom + 4); }} /></span>}
+    </div>
   );
 }

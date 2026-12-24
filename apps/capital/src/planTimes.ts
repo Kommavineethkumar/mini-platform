@@ -25,6 +25,15 @@ export function freeTime(hours: readonly Row[], date: string, now: Date, except?
   return null;
 }
 
+/** The plan of the last day before today that had one, as far as its times are still to come today. Empty when there is nothing to bring. */
+export function lastPlan(hours: readonly Row[], now: Date): { date: string; hours: Row[] } | null {
+  const today = dayOf(now), clock = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const date = hours.reduce((best, h) => (typeof h.date === "string" && isDay(h.date) && h.date < today && h.date > best ? h.date : best), "");
+  const again = hours.filter(h => h.date === date && String(h.startTime ?? "") > clock && !taken(hours, new Date(`${today}T${String(h.startTime)}:00`).getTime()))
+    .sort((a, b) => String(a.startTime).localeCompare(String(b.startTime)));
+  return date && again.length ? { date, hours: again } : null;
+}
+
 /** The day after `date`, by the calendar (a day the clocks change is a day like any other). */
 export function dayAfter(date: string): string {
   const d = new Date(`${date}T12:00:00`);
@@ -41,6 +50,14 @@ const when = (h: Row) => `${String(h.date)}T${String(h.startTime ?? "")}`;
 function outside(hours: readonly Row[], keep: (date: string) => boolean): Row[] {
   return hours.filter(h => h.status === "planned" && typeof h.date === "string" && isDay(h.date) && keep(h.date))
     .sort((a, b) => (when(a) < when(b) ? -1 : when(a) > when(b) ? 1 : 0));
+}
+
+/** A plan's "14:00" as this device writes a time ("2:00 PM"), like the Start time field above it. Anything else stays as it is. */
+export function clockWord(time: unknown): string {
+  const text = typeof time === "string" ? time : "";
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(text);
+  if (!m) return text;
+  return new Date(2000, 0, 1, Number(m[1]), Number(m[2])).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "\u00a0");
 }
 
 /** `dayWord` inside a sentence: "tomorrow", "Mon, Dec 28". */

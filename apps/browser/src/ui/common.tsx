@@ -38,12 +38,13 @@ export const SiteBadge = memo(function SiteBadge({ url, title, initial }: { url:
 });
 
 /**
- * The quiet words beside a page's name in a list: its site. A page with no title is already named by its site, so it gets the
- * rest of its address instead of the same words twice.
+ * The quiet words beside a page's name in a list: its site. A page with no title, or whose title is only its site's address (as
+ * while it loads), is already named by its site, so it gets the rest of its address instead of the same words twice.
  */
 export function placeOf(url: string, title: string | undefined): string {
   const host = hostOf(url);
-  if (title || !host) return host || url;
+  if (!host) return url;
+  if (title && title.replace(/^www\./, "") !== host) return host;
   const u = parseUrl(url);
   const rest = u ? u.pathname + u.search : "";
   if (rest.length < 2) return "";

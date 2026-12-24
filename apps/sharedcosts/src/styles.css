@@ -1,0 +1,108 @@
+html, body, #app { height: 100%; }
+body { margin: 0; overflow: hidden; background: var(--ground); }
+.boot-error { margin: var(--sp-6); max-width: 420px; color: var(--muted); }
+
+/* One centred column. From 700 px a group's costs have who owes whom beside them; below that it is behind a tab. */
+.page { container: page / inline-size; box-sizing: border-box; height: 100%; overflow: auto; font-size: var(--fs-body); }
+.column { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; max-width: 720px; min-height: 100%; margin-inline: auto; padding: var(--sp-5) var(--sp-4) calc(var(--sp-10) + var(--bottom-inset)); }
+.column[data-wide] { max-width: 980px; }
+:where(.page, .mini-dialog) :where(p, h1, h2, h3, ul, fieldset) { margin: 0; padding: 0; }
+:where(.page, .mini-dialog) :where(ul) { list-style: none; }
+.waiting { display: grid; gap: var(--sp-4); }
+.starters { justify-content: center; }
+
+/* ---------------------------------------------------------------- the head */
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.head-text { flex: 1 1 9em; min-width: 0; }
+.head-text h1 { overflow-wrap: anywhere; }
+.head-text h1:focus { outline: none; }
+.head-text .muted { margin-top: var(--sp-05); font-size: var(--fs-sm); }
+.head-acts { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
+.state { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+
+/* ---------------------------------------------------------------- lists */
+.card-list { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+.card-list > li + li { border-top: 1px solid var(--hair-0); }
+.card-list .mini-lr, .card-list .mini-lr-main { border-radius: 0; }
+.card-list :is(.mini-lr-main, .mini-lr:not([data-actions])) { padding-block: var(--sp-2); }
+.card-list li[data-new] .mini-lr { background: var(--info-wash); }
+.old .mini-disc-head { color: var(--muted); }
+.old .mini-disc-body { padding-inline: 0; }
+.days { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+.day { padding: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+/* A long note does not push the other costs away. */
+.days .mini-lr-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.amount { color: var(--ink); font-weight: var(--fw-medium); }
+
+/* ---------------------------------------------------------------- a group */
+.group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); }
+.costs, .side { min-width: 0; }
+.side { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--sp-6); }
+.part-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding-bottom: var(--sp-15); }
+/* The button stands in the heading's line without making it taller. */
+.part-head > .btn { margin-block: calc(-1 * var(--sp-15)); }
+.part-head h2 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.pays { display: grid; gap: var(--sp-1); }
+.pay { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--hit-lg); }
+.pay-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.balances { margin-inline: calc(-1 * var(--sp-2)); }
+.balance { display: grid; grid-template-columns: minmax(0, 1fr) 72px auto; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.balance:hover { background: var(--c-row-hov-c, var(--hover)); }
+.balance:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.balance > svg { color: var(--faint); }
+.balance-text { overflow-wrap: anywhere; }
+.balance-text b { font-weight: var(--fw-semibold); }
+/* Two sides of one line: to the right is money to get back, to the left money owed. */
+.scale { position: relative; height: 8px; border-radius: var(--r-pill); background: linear-gradient(to right, transparent calc(50% - .5px), var(--ctl-line) 0 calc(50% + .5px), transparent 0), var(--fill2); overflow: hidden; }
+.scale > span { position: absolute; inset-block: 0; width: calc(50% * var(--part)); min-width: 2px; }
+.scale > [data-side="back"] { inset-inline-start: 50%; background: var(--ok-fill); }
+.scale > [data-side="owes"] { inset-inline-end: 50%; background: var(--warn); }
+.scale > [data-side="even"] { display: none; }
+
+@container page (max-width: 699.98px) {
+  .group[data-tab="costs"] > .side, .group[data-tab="balances"] > .costs { display: none; }
+}
+@container page (min-width: 700px) {
+  .column { padding-inline: var(--sp-6); }
+  .tabs { display: none; }
+  .group { grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); gap: var(--sp-8); }
+}
+
+/* ---------------------------------------------------------------- dialogs */
+.fields { display: grid; gap: var(--sp-35); }
+/* The disclosure's own padding goes outside, so its fields line up with the others. */
+.fields > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-3); }
+.part-field { display: grid; justify-items: start; gap: var(--sp-2); min-width: 0; border: 0; }
+.part-field > .lbl { padding: 0; }
+/* In a narrow dialog the four ways fill the line, so large text still fits. */
+@media (max-width: 420px) {
+  .part-field > .mini-seg { box-sizing: border-box; width: 100%; }
+  .part-field > .mini-seg > button { flex: 1 1 auto; justify-content: center; padding-inline: var(--sp-05); }
+}
+.shares { display: grid; gap: var(--sp-1); width: 100%; justify-items: start; }
+.share { display: flex; align-items: center; gap: var(--sp-3); width: 100%; }
+.share-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* The answer to what is typed: always in sight, above the buttons. */
+.sentence { flex: 1 0 100%; min-height: calc(var(--fs-body) * var(--lh)); font-size: var(--fs-body); font-weight: var(--fw-medium); text-wrap: pretty; }
+.sentence[data-problem], .problem { color: var(--danger-ink); }
+.mini-dialog .to-start { margin-inline-end: auto; }
+.add-person { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--sp-2); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--hair-0); }
+.add-person > p { grid-column: 1 / -1; font-size: var(--fs-sm); }
+.add-person > p:empty { display: none; }
+.people { display: grid; gap: var(--sp-15); }
+.person { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, auto); align-items: center; gap: var(--sp-3); min-height: var(--field-h); }
+.person > .muted { font-size: var(--fs-sm); }
+.person-me { padding-inline-start: var(--sp-25); }
+.explain { width: 100%; border-collapse: collapse; }
+.explain :is(td, th) { padding: var(--sp-15) 0; text-align: start; font-weight: var(--fw-regular); vertical-align: top; }
+.explain tr + tr td, .explain tfoot :is(td, th) { border-top: 1px solid var(--hair-0); }
+.explain .num { text-align: end; white-space: nowrap; padding-inline-start: var(--sp-3); }
+.explain td > span { display: block; overflow-wrap: anywhere; }
+.explain .muted { font-size: var(--fs-sm); }
+.explain tfoot :is(td, th) { border-top-color: var(--ink2); font-weight: var(--fw-semibold); }
+
+@media (forced-colors: active) {
+  .scale { border: 1px solid CanvasText; }
+  .scale > span { background: CanvasText; forced-color-adjust: none; }
+}

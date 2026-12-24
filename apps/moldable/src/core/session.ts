@@ -9,6 +9,7 @@ import type { RunResult } from "./lang/errors";
 import { Interpreter } from "./lang/interp";
 import { assert, assertEq, Examples } from "./examples";
 import { now } from "./clock";
+import { variableFor } from "./dataFile";
 import { applyChanges, cleanChanges, type Change } from "./molds";
 import { asSpec, bars, code, graph, list, preview, table, text, tree, treemap, typeName, Views, type ViewDef, type ViewSpec } from "./views";
 
@@ -85,6 +86,13 @@ export class Session {
 
   /** The playground's variables, by name. */
   variables(): Record<string, unknown> { return this.play.bindings(); }
+
+  /** A file's data as a variable of the playground, named after the file. Returns the name. */
+  addData(file: string, value: unknown): string {
+    const name = variableFor(file, (n) => this.play.isBuiltin(n));
+    this.play.define(name, value);
+    return name;
+  }
 
   // --- tools ----------------------------------------------------------------------------------------------------------
   listTools(): Tool[] { return [...this.tools.values()]; }

@@ -222,3 +222,116 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shares when she is busy: Ben sees 
     await t.end();
   }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Asha asks which time suits, Ben answers, Asha sees it and settles, and Ben sees the event", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP], project: "Launch" });
+  const pages: { end: () => void }[] = [];
+  const show = async (mini: unknown) => {
+    vi.resetModules();
+    vi.doMock("@mini/sdk", async (load) => ({ ...await load<object>(), mini }));
+    const { render, h } = await import("preact");
+    const { App } = await import("../src/App");
+    const root = document.body.appendChild(document.createElement("div"));
+    render(h(App, {}), root);
+    pages.push({ end: () => { render(null, root); root.remove(); } });
+    await until("the page", () => [...root.querySelectorAll('[role="tab"]')].some((b) => b.textContent === "Agenda"));
+    return root;
+  };
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+  const find = (text: string, within: ParentNode = document) =>
+    [...within.querySelectorAll<HTMLElement>('button, [role="tab"]')].find((b) => b.getAttribute("aria-label")?.startsWith(text) || b.textContent?.trim().startsWith(text));
+  const press = async (text: string, within?: ParentNode) => (await until(`“${text}”`, () => find(text, within))).click();
+  const fill = async (label: string, text: string) => {
+    const input = await until(label, () => (document.querySelector(`[aria-label="${label}"]`) ??
+      document.getElementById([...document.querySelectorAll("label")].find((l) => l.textContent?.trim() === label)?.getAttribute("for") ?? "")) as HTMLInputElement | null);
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const closed = () => until("the dialog to close", () => !dialog());
+  const time = (i: number) => need(document.querySelectorAll<HTMLElement>(".which-time")[i], `time ${i + 1}`);
+  const says = (i: number) => time(i).textContent?.replace(/\s+/g, " ") ?? "";
+  const line = (root: ParentNode) => root.querySelector(".which-line")?.textContent ?? "";
+  try {
+    const [asha, ben, vic] = ["Asha", "Ben", "Vic"].map((n) => t.of(n)) as [ReturnType<typeof t.of>, ReturnType<typeof t.of>, ReturnType<typeof t.of>];
+    const [ma, mb, mv] = [await asha.mini(APP), await ben.mini(APP), await vic.mini(APP)];
+    // Three weeks ahead, so whatever day this runs on, all three are still to come.
+    const day = (n: number) => { const d = new Date(); d.setDate(d.getDate() + 21 + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const at = (n: number, hour: number) => new Date(`${day(n)}T${String(hour).padStart(2, "0")}:00`).getTime();
+
+    const b = await show(mb);
+    const a = await show(ma);
+    await press("New event", a);
+    await fill("Title", "Review");
+    await press("Ask which time suits");
+    await fill("People", "Ben");
+    for (const [i, [d, h]] of ([[0, "10:00"], [0, "15:00"], [1, "11:00"]] as const).entries()) {
+      await fill(`Time ${i + 1}, date`, day(d));
+      await fill(`Time ${i + 1}, starts`, h);
+    }
+    await until("the times to be in order", () => !document.querySelector(".which-wrong"));
+    need([...need(dialog(), "the form").querySelectorAll("button")].find((x) => x.textContent === "Ask"), "Ask").click();
+    await closed();
+    await until("Asha's own line", () => line(a).includes("You asked which time suits: Review"));
+
+    const events = await mb.collab.room<ScheduleEvent>("schedule");
+    const forBen = await mb.collab.room<{ choices?: Record<string, string>; name: string }>("schedule-which-time");
+    await until("Ben to be asked", () => line(b).includes("Asha asks which time suits: Review"));
+    expect(events.entries()).toEqual([]);
+    await press("Answer: Review", b);
+    await until("the question", () => document.querySelectorAll(".which-time").length === 3);
+    expect(find("Use this time", need(dialog(), "the question"))).toBeUndefined();
+    await press("Can’t", time(0));
+    await until("the first answer", () => says(0).includes("You"));
+    await press("Works", time(1));
+    await until("the second", () => says(1).includes("You"));
+    await press("If need be", time(2));
+    await until("the third", () => says(2).includes("You"));
+    await press("Done");
+    await closed();
+    await until("Ben's line to go", () => line(b) === "");
+
+    // What Ben puts under Asha's id, or asks in her name, is nobody's.
+    const question = need(forBen.entries().find((e) => e.by === asha.id), "Asha's question");
+    const id = need(question.id.split("~")[1], "its id");
+    await forBen.update(`a~${id}~${vic.id}`, { choices: { [at(0, 10)]: "yes" }, name: "Vic" });
+    await forBen.update(`q~99999999-0000-0000-0000-000000000000~${asha.id}`, { ...question.value, title: "Forged" } as never);
+
+    await until("Asha to see that Ben answered", () => line(a).includes("everyone has answered"));
+    expect(line(a)).not.toContain("Forged");
+    await press("Choose a time: Review", a);
+    await until("the answers", () => document.querySelectorAll(".which-time").length === 3);
+    expect(document.querySelector(".which-best")?.textContent).toContain("It works for everyone.");
+    expect(says(0)).toContain("Can’t 1 Ben");
+    expect(says(0)).not.toContain("Vic");
+    expect(says(1)).toContain("Best");
+    await press("Use this time", time(1));
+    await closed();
+
+    const made = await until("the event, for Ben", () => events.get(id));
+    expect(made.by).toBe(asha.id);
+    expect(made.value).toMatchObject({ title: "Review", start: at(0, 15), end: at(0, 15) + made.value.end - made.value.start, host: { name: "Asha" }, attendees: [{ id: ben.id, name: "Ben" }] });
+    await until("the question to go", () => !forBen.entries().some((e) => e.id === question.id));
+    expect([line(a), line(b)]).toEqual(["", ""]);
+    // Ben said it works, so he is on it as coming: from what he wrote himself, with no reply made for him.
+    await until("Asha's page to count him", () => [...a.querySelectorAll(".ev-body")].some((x) => x.getAttribute("aria-label")?.includes("2 coming")));
+    expect((await mb.collab.room("schedule-replies")).entries()).toEqual([]);
+    const told = await until("the list action to agree", async () => {
+      const out = await ben.action("schedule.events.list.v1", { from: day(0), to: day(1) });
+      return out.events?.find((e: { answers?: { coming: string[] } }) => e.answers?.coming.includes("Ben"));
+    });
+    expect(told.answers).toEqual({ coming: ["Asha", "Ben"], maybe: [], cannot: [], noAnswer: [] });
+
+    // Vic may only read: no way to ask, and nothing the room would take.
+    const v = await show(mv);
+    await press("New event", v);
+    await until("Vic's new event", dialog);
+    expect(find("Ask which time suits", need(dialog(), "the form"))).toBeUndefined();
+    const forVic = await mv.collab.room<unknown>("schedule-which-time");
+    expect(forVic.readOnly).toBe(true);
+    await expect(forVic.update(`a~${id}~${vic.id}`, { choices: {}, name: "Vic" })).rejects.toThrow();
+  } finally {
+    for (const p of pages) p.end();
+    vi.doUnmock("@mini/sdk");
+    await t.end();
+  }
+}, 90_000);

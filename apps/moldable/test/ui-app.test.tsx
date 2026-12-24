@@ -27,7 +27,8 @@ describe("Play", () => {
     runKey();
     await settle();
     expect(current!.q(".mo-result [role='status']")!.textContent).toMatch(/^\s*Done in \d+ ms\.$/);
-    expect(current!.q(".mo-value")!.textContent).toBe("Array(8)");
+    await vi.waitFor(() => expect(current!.qa(".mo-peek tbody tr").length).toBe(5));
+    expect(current!.q(".mo-peek-foot")!.textContent).toBe("First 5 of 8 rowsInspect");
     expect(current!.q(".mo-dock")).toBeNull();
   });
 
@@ -36,7 +37,7 @@ describe("Play", () => {
     runKey();
     await settle();
     expect(current!.q(".mo-printed")!.textContent).toBe("hello");
-    expect(current!.q(".mo-value")!.textContent).toBe("2");
+    expect(current!.q(".mo-peek-foot code")!.textContent).toBe("2");
   });
 
   it("Mod+Shift+Enter opens the result in the inspector; the pane is labelled and tabbed", async () => {
@@ -120,6 +121,22 @@ describe("errors", () => {
     click(menuItem("Save as a notebook page"));
     await settle();
     await vi.waitFor(() => expect(must(current).q("article")?.getAttribute("aria-label")).toBe("Sum"));
+  });
+
+  it("opens a data file as an object, and says the name scripts can use", async () => {
+    await open("1");
+    const pick = async (name: string, text: string) => {
+      const input = must(must(current).q("[data-data-file]")) as HTMLInputElement;
+      Object.defineProperty(input, "files", { configurable: true, value: [new File([text], name)] });
+      await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+      await settle();
+    };
+    await pick("Orders 2026.csv", "id,total\n7,12.5\n8,3");
+    const play = () => must(must(current).q(".mo-play")).textContent;
+    expect(play()).toContain("Orders 2026.csv is open. Scripts can use it as orders2026.");
+    await vi.waitFor(() => expect(must(current).qa(".mo-pane tbody tr").map((r) => r.textContent)).toEqual(["712.5", "83"]));
+    await pick("bad.json", "{");
+    expect(play()).toContain("Couldn't open bad.json. The file is not valid JSON.");
   });
 
   it("Print and Clear live in the toolbar's More", async () => {
