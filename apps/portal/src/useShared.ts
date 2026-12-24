@@ -15,13 +15,14 @@ export type Use = "task" | "note" | "agent";
 /** How much of the text each app takes, in bytes: Board's notes hold 10,000 characters, and the Agent reads 40,000 of an attachment. */
 export const USE_MAX = { task: 9_000, note: 100_000, agent: 39_000 } as const;
 /** Board takes 200 characters of title and Mini 500 bytes, which is fewer in many scripts. */
-const TITLE_CHARS = 200, TITLE_BYTES = 500;
+const TITLE_CHARS = 200;
+export const TITLE_BYTES = 500;
 const CUT = "(cut)";
 
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 
 /** The longest start of `s` within `max` bytes, never half a character. */
-function head(s: string, max: number): string {
+export function head(s: string, max: number): string {
   const b = new TextEncoder().encode(s);
   if (b.length <= max) return s;
   let end = max;
@@ -95,7 +96,7 @@ export function sourceLine(snap: Pick<Snapshot, "title" | "createdAt">, author: 
 }
 
 /** The text looks like it holds a password or a key, bare or as JSON writes it. */
-const holdsSecret = (text: string) => looksLikeSecret(text) || looksLikeSecret(text.replace(/["']/g, ""));
+export const holdsSecret = (text: string) => looksLikeSecret(text) || looksLikeSecret(text.replace(/["']/g, ""));
 
 type Given<K extends keyof IntentDataMap> = { intent: K; data: IntentDataMap[K] };
 type UseRequest = Given<"create.task"> | Given<"create.note"> | Given<"ask.agent">;
@@ -162,23 +163,28 @@ export function taskPlace(snap: Pick<Snapshot, "orgId" | "workspaceId" | "projec
 
 // ---------------------------------------------------------------- what happened
 
-const NONE: Record<Use, string> = {
+/** A use of a shared item, or a project's date going to Schedule (projectDates.ts). */
+type Sent = Use | "event";
+const NONE: Record<Sent, string> = {
   task: "No app here can take this. Install Board to add tasks.",
   note: "No app here can take this. Install Notes to keep it.",
   agent: "No app here can take this. Install Agent to ask about it.",
+  event: "No app here can take this. Install Schedule to add dates.",
 };
-const UNSURE: Record<Use, string> = {
+const UNSURE: Record<Sent, string> = {
   // Board can fail after it added the task, so "not added" would invite a second one.
   task: "Mini could not confirm that the task was added. Look at the board before you try again.",
   note: "Mini could not confirm that the note was saved. Look in Notes before you try again.",
   agent: "The Agent could not be opened. Try again.",
+  event: "Schedule could not be opened. Try again.",
 };
 export const SECRET_WORDS = "This looks like it holds a password or a key, so it was not handed on. You can copy it and leave that part out.";
 
 /** What came of a press, in words. `sent` is missing when Mini gave no answer. `bad`: the person may have something to do. */
-export function usedWords(use: Use, sent: Pick<IntentResult, "ok" | "status" | "handler"> | undefined, board?: string): { text: string; bad?: boolean } {
+export function usedWords(use: Sent, sent: Pick<IntentResult, "ok" | "status" | "handler"> | undefined, board?: string): { text: string; bad?: boolean } {
   if (sent?.ok) {
     // Another app than Board, Notes or the Agent may have been picked, and it is not named by what it is not.
+    if (sent.status === "opened" && use === "event" && sent.handler?.startsWith("dev.mini.schedule/")) return { text: "Opened in Schedule. Nothing is saved until you create the event." };
     if (sent.status === "opened") return { text: use === "agent" && sent.handler?.startsWith("dev.mini.agent/") ? "Opened in the Agent. Nothing is asked until you send it." : "Opened in the app you chose." };
     if (use === "task" && sent.handler?.startsWith("dev.mini.teamboard/")) return { text: board ? `Added to the ${board} board.` : "Added to the board." };
     if (use === "note" && sent.handler?.startsWith("dev.mini.notes/")) return { text: "Saved to Notes." };
