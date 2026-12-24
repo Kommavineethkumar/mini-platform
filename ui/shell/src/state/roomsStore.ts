@@ -11,7 +11,7 @@ import { announce } from "./announce";
 import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode, type ShellLayout } from "./layout";
 import {
   MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms, placeExactly,
-  PANE_KEYS, isPrivate, kinEntries, kinGraph, kinAnnouncement, kinThreadListed, panesShowing, parseRooms, roomsRead, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, tabsToRestore, unpinRoom, viewAt, visitRoom,
+  PANE_KEYS, isPrivate, kinEntries, kinGraph, kinAnnouncement, kinThreadListed, panesShowing, parseRooms, refKey, roomRefs, roomsRead, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, tabsToRestore, unpinRoom, viewAt, visitRoom,
   snapWeight, zoomRoom, type KinRelative, type PaneKey, type Room, type RoomOrigin, type RoomsState,
 } from "./rooms";
 import { bundleEnv, suggestName } from "./savedLayouts";
@@ -139,6 +139,21 @@ export function flushRooms() {
     if (!saidFull) toast("This change to your rooms is not saved, because Mini's storage on this device is full.", { icon: "warn" });
     saidFull = true;
   }
+}
+/** The rooms of a workspace, also of one that is not open. */
+export const roomsIn = (ws: string): readonly Room[] => (roomsKey(ws) === roomsKey(loadedWs) ? roomsState.peek() : read(ws)).rooms;
+/**
+ * Puts rooms from a kept copy (state/keptCopies.ts) after the ones here. What a room of now holds stays its own: a tab or a note is
+ * in one room. Throws, with nothing changed, when they cannot be saved.
+ */
+export function addRooms(ws: string, back: readonly Room[]): void {
+  const open = roomsKey(ws) === roomsKey(loadedWs);
+  if (open) flushRooms();
+  const now = open ? roomsState.peek() : read(ws), held = new Set(now.rooms.flatMap(roomRefs).map(refKey));
+  const next = { ...now, rooms: [...now.rooms, ...back.map((r) => ({ ...r, members: r.members.filter((m) => !held.has(refKey(m))) }))] };
+  keepUnread(ws);
+  localStorage.setItem(roomsKey(ws), serializeRooms(next));
+  if (open) roomsState.value = next;
 }
 function commit(next: RoomsState) {
   if (next === roomsState.peek()) return;

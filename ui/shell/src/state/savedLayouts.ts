@@ -510,6 +510,13 @@ function persist(next: SavedLayout[]) {
     toast("This change to your saved layouts is not saved, because Mini's storage on this device is full.", { icon: "warn" });
   }
 }
+/** Puts layouts from a kept copy (state/keptCopies.ts) after the ones here. Throws, with nothing changed, when they cannot be saved. */
+export function addSavedLayouts(back: readonly SavedLayout[]): void {
+  const next = [...savedLayouts.peek(), ...back];
+  keepUnread();
+  localStorage.setItem(SAVED_LAYOUTS_KEY, JSON.stringify(next));
+  savedLayouts.value = next;
+}
 // Another window of this app saved or pinned a layout: follow it.
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => { if (e.key === SAVED_LAYOUTS_KEY) savedLayouts.value = load(); });
