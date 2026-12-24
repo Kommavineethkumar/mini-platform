@@ -191,6 +191,7 @@ export type LabId =
   | "coversecrets"
   | "termsetups"
   | "termsay"
+  | "termatwork"
   | "libblocked"
   | "addonperf"
   | "enginesites"
@@ -4072,6 +4073,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Your own commands and common failures need no model. For the rest, when you press, your model gets your words with your system, shell and folder name, or the failed command and the end of what it printed. Mini takes out what looks like secrets but can miss some. Nothing runs until you press Enter.",
     get where() { return `Terminal, More › Say what you want done…, or ${formatShortcut("Mod+Shift+I")}, and the button beside the status pill after a command fails`; },
     switch: { kind: "app", app: TERMINAL_APP, key: "labsSayIt" },
+  },
+  // Terminal: a session is called by what runs in it (apps/terminal/src/atwork). Read from the shell's own marks and the command's
+  // output on this computer; the short names alone are kept, sealed with the app's other data, so the launcher has them too.
+  {
+    id: "termatwork",
+    name: "Sessions by what they are doing",
+    sentence: "Each terminal is called by what runs in it, such as Vite, localhost:5173 or Tests: 2 failed, and grouped by project and branch, what needs you first. One press shows all of them as small pictures: find words in what they printed, run a command again, or close several. Only the short names are kept.",
+    get where() { return `Terminal: the tabs and the Sessions list, and ${formatShortcut("Mod+Shift+R")} for all sessions at once`; },
+    switch: { kind: "app", app: TERMINAL_APP, key: "labsAtWork" },
   },
   // Portal flow LIB-23: App blocked by an admin or yanked (portal.html, FLOWS.md LIB-23). Core, not the Portal's own setting,
   // because the card it changes is the shell's Library (pages/library). Words only: who blocked or yanked it and when, and a

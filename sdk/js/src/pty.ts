@@ -32,6 +32,7 @@ export interface PtyAgent {
   /** When `status` last changed and when the agent started (ms since epoch). */
   since: number; startedAt: number;
 }
+export interface PtyRepo { root: string; branch: string | null; commit: string | null }
 export interface PtySession {
   id: string; pid?: number; cwd?: string; shell?: string; title?: string; cols?: number; rows?: number;
   status?: "running" | "exited" | string; exitCode?: number | null; createdAt?: number; startedAt?: number;
@@ -44,6 +45,9 @@ export interface PtySession {
   bells?: number; lastOutputAt?: number | null;
   /** The program in the foreground when it is not the shell (a shell at its prompt: null): its name and folder, never its arguments. */
   foreground?: { name: string; cwd?: string | null } | null;
+  /** The git repository `cwd` is in: its folder, the branch checked out there, and the short commit when none is. Null
+   * outside one; missing from a host that does not say. */
+  repo?: PtyRepo | null;
   /** The command running now, when shell integration named it; else null. Terminal text: do not store it unsealed. */
   command?: string | null;
   /** The coding agent that command started, if any. Changes arrive as the `pty.agent` event. */

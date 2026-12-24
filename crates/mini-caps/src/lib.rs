@@ -33,6 +33,7 @@ pub mod pty_host;
 pub mod pty_remote;
 pub mod pty_stream;
 pub mod pty_transcript;
+mod repo_head;
 pub mod shell_integration;
 pub mod speech;
 pub mod vault;

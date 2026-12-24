@@ -335,6 +335,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   scripts: "Lists what your project can run, and runs the one you pick.",
   repeatrun: "Runs a command again each time you save, until you stop it.",
   termsay: "A command from plain words, and plain words for a command that failed.",
+  termatwork: "Tabs named by what runs in them, by project, and all of them at once.",
   localsite: "A button opens the local address a running command printed.",
   outputfilter: "Filter a long output without running the command again.",
   coversecrets: "Covers what looks like keys and passwords while you share your screen.",

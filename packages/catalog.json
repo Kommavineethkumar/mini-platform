@@ -79987,14 +79987,14 @@
   },
   {
     "packageId": "dev.mini.terminal",
-    "version": "1.29.0",
-    "sha256": "026d440dd8bc4bd622facf2494c0f0170171743a914df4bdd002333f08d1bb98",
-    "size": 629214,
+    "version": "1.31.0",
+    "sha256": "92ed611c3b735bd2011c8a1a29c8f88543f32d4c79f1dece4ee200375505ec55",
+    "size": 673175,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
       "name": "Terminal",
-      "version": "1.29.0",
+      "version": "1.31.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -81247,7 +81247,7 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember your tabs and splits, profiles, snippets and (if you turn it on) command history"
+          "reason": "Remember your tabs and splits, profiles, snippets and (if you turn it on) command history, and in Labs a short name for what each terminal is doing"
         },
         {
           "id": "shell.views",
@@ -81489,6 +81489,13 @@
           "type": "boolean",
           "title": "Labs: Say what you want done",
           "description": "Say in your own words what you want done, and get a command at the prompt, with a sentence on what it does. Your own commands and snippets that fit show first, as you type. When a command fails, What went wrong? explains the common failures on this computer. For the rest, the model you chose in Settings › Models can be asked, only when you press: it gets your words, your operating system, shell and folder name, or the failed command and the end of what it printed, with values that look like secrets taken out. That is a help, not a guarantee. Nothing runs until you press Enter. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAtWork",
+          "type": "boolean",
+          "title": "Labs: Sessions by what they are doing",
+          "description": "Each terminal is called by what runs in it, such as Vite, localhost:5173 or Tests: 2 failed, on its tab, in the Sessions list, in Mini's sidebar and in the launcher. The list is grouped by project, with the branch that is checked out there, and panes side by side get a small header. Cmd+Shift+R (Ctrl+Shift+R on Windows and Linux) shows all sessions at once as small pictures: find words in what every session printed, run a command again, rename, or choose several and close them. It reads the commands and their output on this computer, sends nothing anywhere, and keeps only the short names. Needs shell integration. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
