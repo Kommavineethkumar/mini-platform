@@ -42,5 +42,16 @@ export function sheetProblem(r: Routine | undefined, f: ScheduleForm, tz: number
 }
 
 /** Saved with a new date, a one-time routine that was over is on again: a new date is only chosen for it to run. */
-export const onAfterSave = (r: Routine | undefined, f: ScheduleForm, tz: number, now: number): boolean =>
-  !r || r.enabled || (onceOver(r, now) && !overProblem(f, tz, now));
+const onAfterSave = (was: Routine | undefined, r: Routine, now: number): boolean =>
+  !was || was.enabled || (onceOver(was, now) && !overProblem(r.schedule, r.tzOffsetMinutes, now));
+
+/** A routine as its sheet saves it, put right for the one-time ones: on or off, done or not, and nothing left to skip. */
+export function keepOnce(was: Routine | undefined, r: Routine, now: number): Routine {
+  const { ranOnce: _r, skipUntil, ...rest } = r;
+  const enabled = r.enabled || onAfterSave(was, r, now);
+  return {
+    ...rest, enabled,
+    ...(!enabled && was?.ranOnce !== undefined ? { ranOnce: was.ranOnce } : {}),
+    ...(skipUntil !== undefined && !isOnce(r) ? { skipUntil } : {}),
+  };
+}

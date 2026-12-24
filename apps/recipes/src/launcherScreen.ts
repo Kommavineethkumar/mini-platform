@@ -1,7 +1,7 @@
 // "Search recipes" and "Show my routines" in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5 "Launcher
 // screens"): each with what can be done with it. Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem } from "@mini/types";
-import { CATEGORIES, appInfo, describeSchedule, describeWhen, formatWhen, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
+import { CATEGORIES, appInfo, describeSchedule, describeWhen, formatWhen, lastRan, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
 import { missingApps, searchRecipes } from "./gallery";
 import { onceOver } from "./once";
 import { type HereFrom, recipesUsing } from "./usesApp";
@@ -77,7 +77,7 @@ export function hereScreen(from: HereFrom, appId: string, { all = false, query =
 
 function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId: string) => string | undefined, now: number): LauncherItem {
   const next = r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined;
-  const last = r.history?.[0], failed = last?.status === "error" || last?.status === "partial";
+  const last = lastRan(r.history), failed = last?.status === "error" || last?.status === "partial";
   return {
     id: r.id, title: oneLine(r.label || titleOf(r.recipeId), 200) || "Routine", subtitle: oneLine(r.schedule.kind === "cron" ? "Custom schedule" : r.schedule.kind === "event" ? describeWhen(r) : describeSchedule(r.schedule), 300), icon: r.note ? "note" : "clock",
     tags: [

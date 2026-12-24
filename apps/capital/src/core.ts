@@ -103,14 +103,14 @@ export function weeklyAnalytics(hours: Row[], today: string): Weekly {
     if (categoryCounts[c]! > categoryCounts[strongest]!) strongest = c;
   }
   const recommendation = count < 3
-    ? "Record three closed hours to unlock a recommendation grounded in your own patterns."
+    ? `Close ${3 - count} more ${count === 2 ? "hour" : "hours"} and a suggestion for your next one shows here.`
     : reactive > Math.max(1, count / 3)
-      ? "Protect the next hour from interruptions: choose one finishable output and close everything unrelated."
+      ? "Protect the next hour from interruptions: choose one thing you can finish and close everything else."
       : categoryCounts[strongest] === 0
-        ? "Choose one finishable outcome for the next hour; there is not enough category evidence yet."
+        ? "Choose one thing you can finish in the next hour."
         : strongest === "Learning" && outputCount < count * .45
-          ? "Convert the next learning block into evidence: finish with a note, experiment, or explanation."
-          : `Consider ${strongest.toLowerCase()} for your next block; it is currently your most frequent category.`;
+          ? "End your next hour of learning with something you can keep: a note, a try-out or an explanation."
+          : `You spent the most hours on ${strongest.toLowerCase()}. Your next one could go there too.`;
   return { count, categoryCounts, averageValue: scored ? sum / scored : null, outputCount, interruptions, modes, timeBands, days, recommendation };
 }
 

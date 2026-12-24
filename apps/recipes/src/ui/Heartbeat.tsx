@@ -3,7 +3,7 @@ import { Button, Field, LinkButton, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Mode, type Routine, type ScheduleForm, describeSchedule, defaultCatchUp, newId, parseSchedulePreset } from "../core";
-import { onAfterSave, sheetProblem } from "../once";
+import { keepOnce, sheetProblem } from "../once";
 import { type RoutineRow, api, explain } from "./api";
 import { useHeld } from "./drafts";
 import { BurstLine, type WhenKind, WhenSwitch } from "./EventWhen";
@@ -103,12 +103,11 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     const schedule: ScheduleForm = onEvent ? { kind: "event" } : form;
     const bad = sheetProblem(routine, schedule, tz, now);
     if (bad) { setError(bad); return; }
-    const on = onAfterSave(routine, schedule, tz, now);
     const previous = routine?.heartbeat;
     const chatTitle = previous && previous.conversationId !== conversationId
       ? conversations?.find(c => c.id === conversationId)?.title
       : previous?.chatTitle;
-    const r: Routine = {
+    const r: Routine = keepOnce(routine, {
       ...(routine ?? {}),
       id: routine?.id ?? newId("rt", now),
       kind: "heartbeat",
@@ -128,12 +127,10 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
       notify: routine?.notify ?? ((mini.settings.notify as Routine["notify"]) || "toast"),
       allow: [],
-      enabled: on,
-      ranOnce: on ? undefined : routine?.ranOnce,
-      ...(form.kind === "once" ? { skipUntil: undefined } : {}),
+      enabled: routine?.enabled ?? true,
       createdAt: routine?.createdAt ?? now,
       updatedAt: now,
-    };
+    }, now);
     saving.current = true;
     setBusy(true);
     try {

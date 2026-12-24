@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { calendarNote, dayInMonth, readDay, readMonthOn, writeMonthOn } from "../src/calendar";
 import { type Routine, type ScheduleForm, KEY, describeSchedule, formatWhen, hostSchedule, localParts, nextRoutinesWidget, nextRuns, prevRun, scheduleFromArgs, validateSchedule, zonedParts } from "../src/core";
 import { routinesScreen } from "../src/launcherScreen";
-import { onAfterSave, onceLine, onceOver, overProblem } from "../src/once";
+import { keepOnce, onceLine, onceOver, overProblem } from "../src/once";
 import { readRoutineStart, whenArgs } from "../src/offer";
 import { nextRunOf } from "../src/skip";
 import { planWeek } from "../src/week";
@@ -211,9 +211,12 @@ describe("a one-time routine", () => {
   it("a new date turns it on again; anything else leaves it as it is", () => {
     const off = { schedule: once, tzOffsetMinutes: 0, enabled: false, ranOnce: NOW } as Routine;
     expect(onceOver(off, NOW)).toBe(true);
-    expect(onAfterSave(off, { ...once, date: "2027-02-05" }, 0, NOW)).toBe(true);
-    expect(onAfterSave(off, once, 0, NOW)).toBe(false);
-    expect(onAfterSave({ ...off, schedule: monthly("1") } as Routine, monthly("2"), 0, NOW)).toBe(false); // the person paused it
+    const later = keepOnce(off, { ...off, schedule: { ...once, date: "2027-02-05" }, skipUntil: 9 }, NOW);
+    expect(later).toMatchObject({ enabled: true });
+    expect([later.ranOnce, later.skipUntil]).toEqual([undefined, undefined]);
+    expect(keepOnce(off, { ...off, label: "New name" }, NOW)).toMatchObject({ enabled: false, ranOnce: NOW, label: "New name" });
+    const paused = { ...off, schedule: monthly("1"), ranOnce: undefined, skipUntil: 9 } as Routine; // the person paused it
+    expect(keepOnce(paused, { ...paused, schedule: monthly("2") }, NOW)).toMatchObject({ enabled: false, skipUntil: 9 });
     expect(overProblem(once, 0, NOW)).toBe("That time has passed. Choose a later one.");
   });
 });

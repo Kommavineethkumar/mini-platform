@@ -47,6 +47,20 @@ describe("Capital chrome", () => {
     expect(mocks.setTitle).toHaveBeenLastCalledWith("Today", "Capital");
   });
 
+  it("scrolls the open section into the middle of a bar that is too narrow for all of them", async () => {
+    hostInShell(true);
+    // Every tab is 100 wide in a bar 250 wide.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const nav = this.closest("nav"), at = nav && this !== nav ? [...nav.children].indexOf(this) * 100 - nav.scrollLeft : 0;
+      return new DOMRect(at, 0, this === nav ? 250 : 100, 20);
+    });
+    await mount();
+    if (tab("More")) await act(async () => { tab("More").click(); });
+    await act(async () => { tab("Agent queue").click(); });
+    expect(host.querySelector("nav")?.scrollLeft).toBe(225);
+    vi.restoreAllMocks();
+  });
+
   it("in the shell drops the duplicate masthead, keeps the section bar, and retitles on navigation", async () => {
     hostInShell(true);
     await mount();
@@ -110,7 +124,7 @@ it("imports only the latest Capital backup and ignores a read after leaving Hist
   const current = { version: 1, hours: [{ id: "current" }], backlog: [], tasks: [] };
   await act(async () => { second(current); });
   await act(async () => { first({ ...current, hours: [{ id: "old" }] }); });
-  expect(apply.mock.calls).toEqual([["backup.import", { backup: current }]]);
+  expect(apply.mock.calls).toEqual([["backup.import", { backup: current }, "Backup imported. What was here already stayed as it was."]]);
   const pending = choose("left-behind.json");
   await act(() => render(null, host));
   await act(async () => { pending({ ...current, hours: [{ id: "left-behind" }] }); });
@@ -123,7 +137,7 @@ it("downloads one Capital JSON export and ignores an unfinished export after lea
   const setError = vi.fn();
   const view = () => <BackupView hours={[]} call={call} act={async () => true} setError={setError} />;
   const exportButton = () => {
-    const button = [...host.querySelectorAll("button")].find(item => item.textContent === "Export JSON");
+    const button = [...host.querySelectorAll("button")].find(item => item.textContent === "Save a backup");
     if (!button) throw new Error("Expected the JSON export button");
     return button;
   };
@@ -175,7 +189,7 @@ it("keeps a Capital backup import exclusive until the pending write settles", as
   expect(input.disabled).toBe(false);
   await choose("retry-fixture");
   expect(apply).toHaveBeenCalledTimes(2);
-  expect(apply).toHaveBeenLastCalledWith("backup.import", { backup: { version: 1, hours: [{ id: "retry-fixture" }], backlog: [], tasks: [] } });
+  expect(apply).toHaveBeenLastCalledWith("backup.import", { backup: { version: 1, hours: [{ id: "retry-fixture" }], backlog: [], tasks: [] } }, "Backup imported. What was here already stayed as it was.");
 });
 
 describe("Capital after the workspace or the pane changes", () => {
