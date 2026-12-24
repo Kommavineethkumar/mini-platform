@@ -62,12 +62,12 @@ function SeriesTable({ times, series, format, label }: { label: string; times: n
   const rows = times.map((t, i) => ({ t, i })).slice(-20).reverse();
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a table wider than its pane scrolls sideways here, and must be reachable to scroll from the keyboard
-    <div class="tbl-wrap" tabIndex={0} role="group" aria-label={label}>
+    <section class="tbl-wrap" tabIndex={0} aria-label={label}>
       <table class="tbl" aria-label={label}>
         <thead><tr><th scope="col">Time</th>{series.map((s) => <th scope="col" key={s.id} class="r">{s.name}</th>)}</tr></thead>
         <tbody>{rows.map(({ t, i }) => <tr key={t}><td class="num">{clock(t)}</td>{series.map((s) => <td key={s.id} class="r num">{s.values[i] === null || s.values[i] === undefined ? "–" : format(s.values[i]!)}</td>)}</tr>)}</tbody>
       </table>
-    </div>
+    </section>
   );
 }
 
@@ -390,7 +390,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
           <EmptyPanel size="compact" icon={null} announce title={`Nothing matches "${procQ.trim()}".`} body="Try part of a name, like a browser or terminal." secondary={{ label: "Show all processes", onClick: () => { setProcQ(""); filterBox.current?.querySelector("input")?.focus(); } }} />
         ) :
         // biome-ignore lint/a11y/noNoninteractiveTabindex: as for the charts' tables
-        <div class="tbl-wrap" tabIndex={0} role="group" aria-label="Processes">
+        <section class="tbl-wrap" tabIndex={0} aria-label="All processes">
           <table class="tbl" aria-label="Processes">
             <thead><tr><th scope="col" aria-sort={procSort === "name" ? "ascending" : undefined}>Part of Mini</th><th scope="col">Process</th><th scope="col" class="r" aria-sort={procSort === "cpu" ? "descending" : undefined}>Processor</th><th scope="col" class="r" aria-sort={procSort === "memory" ? "descending" : undefined}>Memory</th></tr></thead>
             <tbody ref={procRows}>
@@ -400,7 +400,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
               ])}
             </tbody>
           </table>
-        </div>}
+        </section>}
         {procQ.trim() && procGroups.length > 0 && <p class="muted note" role="status">Showing {plural(procGroups.length, "part")} of Mini that match. Press <Kbd>esc</Kbd> in the filter to clear it.</p>}
         {snap.notes.map((n) => <p class="muted note" key={n}>{n}</p>)}
       </section>
