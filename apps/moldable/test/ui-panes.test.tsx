@@ -59,6 +59,24 @@ describe("copy as a table", () => {
     expect(services.copy).toHaveBeenCalledWith('name\tnote\nAna\t\nBo\t"two\nlines"');
     expect(t.q(".mo-pane-said")!.textContent).toBe("Copied 2 rows.");
   });
+  it("copies it as Markdown too, and says when only the first rows fit", async () => {
+    const { services } = fakeServices();
+    const t = showPane(services, [{ name: "Bo", n: 2 }, { name: "Ana", n: 1 }]);
+    await settle();
+    click(must(t.q("th button")));
+    click(must(t.q('button[aria-label="More"]')));
+    click(menuItem("Copy as a Markdown table"));
+    await settle();
+    expect(services.copy).toHaveBeenCalledWith("| name | n |\n| --- | ---: |\n| Ana | 1 |\n| Bo | 2 |\n");
+    expect(t.q(".mo-pane-said")!.textContent).toBe("Copied 2 rows as Markdown.");
+    t.unmount();
+    const many = showPane(services, Array.from({ length: 1200 }, (_, n) => ({ n, even: n % 2 === 0 })));
+    await settle();
+    click(must(many.q('button[aria-label="More"]')));
+    click(menuItem("Copy as a Markdown table"));
+    await settle();
+    expect(many.q(".mo-pane-said")!.textContent).toBe("Copied the first 200 of 1,200 rows.");
+  });
   it("is not offered for a view that is not a table", async () => {
     const { services } = fakeServices();
     const t = showPane(services, "a\nb");
