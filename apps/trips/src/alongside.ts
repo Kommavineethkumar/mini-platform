@@ -5,7 +5,8 @@
 // When the person changes a trip here, its days on their Schedule go along. When an assistant does, it is told what is left to change,
 // as calls that are ready to run (`also`): each goes through the person's own rules for what an assistant may do.
 //
-// Only a trip of the person's own is followed: a shared one also changes on teammates' computers, where nothing of theirs is asked.
+// A shared trip goes along when the person changes it themselves. After a teammate's change its page says that their Schedule shows it as it was,
+// and one press puts that right: nothing on anybody's Schedule moves because of what somebody else did.
 import type { Trip } from "./core";
 import { addDays, daysBetween, localDay } from "./days";
 

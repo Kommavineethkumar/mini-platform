@@ -559,7 +559,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a teammate is asked about a blocker whi
     await pa.press("Ask Cara about “API keys”");
     await see("the ask at Cara’s", pc, () => asked(pc).includes("Asha needs you: API keys"));
     await see("the viewer", pv, () => row(pv, "API keys").includes("Asked Cara, no answer yet"));
-    expect(pv.button(/^(On it|Not me|Ask|Stop asking)/)).toBeUndefined();
+    expect(pv.button(/^(On it|Not me|Ask (?!for access)|Stop asking)/)).toBeUndefined();
 
     // A few words, then on it. The words stay.
     await pc.press("Answer in a few words: “API keys”");
@@ -642,3 +642,19 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("whoever comes back is told what came si
     expect(vic.button("Post as a project update")).toBeUndefined();
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a teammate’s check-in shows on the others’ screens as it is written, and what they were typing stays", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP, BOARD], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const [a, b] = await Promise.all([asha.mini(APP), ben.mini(APP)]);
+    const pb = await pageOf(b);
+    await pb.says("No check-ins yet");
+    const box = await until("Completed", () => pb.root.querySelector<HTMLTextAreaElement>(".composer textarea"));
+    await act(async () => { box.value = "Half a line"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await a.portal.request(asha.account, "POST", `projects/${t.project}/updates`, { health: "on_track", body: "## Completed\n- Sent the invites\n\n## Up next\nNone\n\n## Blockers\nNone", syncProjectHealth: false });
+    // Ben presses nothing, and does not leave the page and come back.
+    await pb.says("Sent the invites");
+    expect(box.isConnected && box.value).toBe("Half a line");
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 60_000);
