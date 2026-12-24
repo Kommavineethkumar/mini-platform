@@ -153,7 +153,7 @@ describe("shopping together", () => {
   });
   it("tries again when two people add to the same thing at once, and says so if it cannot", async () => {
     await open();
-    team.state.refuse = Object.assign(new Error("conflict on l:a1"), { code: "collab_conflict" });
+    team.state.refuse = Object.assign(new Error("conflict on l:a1"), { code: "x", collabCode: "collab_conflict" });
     await write("Add something to buy", "milk");
     await press("Add");
     expect(text()).toContain("Someone else just changed this. Look at it again, then try once more.");

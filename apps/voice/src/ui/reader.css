@@ -1,5 +1,6 @@
 /* Read aloud (Reader.tsx). The page is the same column as Talk (`.vbody`); in the reader the text scrolls and the bar with Play stays. */
 .voice .reader { overflow: hidden; gap: var(--sp-2); padding-bottom: var(--sp-4); }
+.voice .rd-one { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .voice .rd-head { flex: none; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 .voice .rd-from { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .voice .rd-given { flex: none; margin: 0; }
@@ -50,6 +51,28 @@
 .voice .rd-gap { flex: 1; }
 .voice .rd-say { margin: 0; }
 .voice .rd-say:last-child { min-height: 1lh; }
+
+/* Up next (UpNext.tsx): one line under the controls that opens into the list. A row's handle is dragged, or moved with the up and down keys. */
+.voice .un { flex: none; display: flex; flex-direction: column; gap: var(--sp-1); min-height: 0; }
+.voice .reader > .un { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.voice .un-line { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; min-width: 0; }
+.voice .un-next { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--muted); }
+.voice .un-next b { font-weight: var(--fw-medium); color: var(--ink); }
+.voice .un-list { position: relative; list-style: none; margin: 0; padding: 0; border: 1px solid var(--hair2); border-radius: var(--r-lg); background: var(--raised); overflow-y: auto; }
+.voice .reader > .un .un-list { max-height: min(34vh, 232px); }
+.voice .un-row { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-15) 0 var(--sp-1); min-height: 44px; background: var(--raised); }
+.voice .un-row + .un-row { border-top: 1px solid var(--hair); }
+.voice .un-row[data-held] { background: var(--sel); }
+.voice .un-grip { flex: none; display: grid; place-items: center; width: 28px; height: 36px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: grab; touch-action: none; }
+.voice .un-grip:is(:hover, :focus) { color: var(--ink); background: var(--hover); }
+.voice .un-grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.voice .un-row[data-held] .un-grip { cursor: grabbing; }
+.voice .un-t { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-2) var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: start; }
+.voice .un-t:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.voice .un-t > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice .un-t > span:last-child { flex: none; margin-inline-start: auto; font-size: var(--fs-sm); }
+.voice .un-add { display: flex; flex-direction: column; gap: var(--sp-2); }
+.voice .un-said { display: flex; align-items: center; gap: var(--sp-2); margin: 0; }
 
 /* Nothing here can speak: this stands where Play would. */
 .voice .rd-novoice { flex: none; }
