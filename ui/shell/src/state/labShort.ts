@@ -36,7 +36,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   designpick: "Pick part of a page and tell the Agent what to change.",
   pagemarkup: "Picture a page, number what you mean and cover what is private.",
   practice: "Build and test an action for a website on a safe copy of the page.",
+  player: "Pause, move and mute what plays in another tab, from the top bar of any app.",
+  comparepages: "See what several open pages say side by side, like price or weight.",
   framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
+  translate: "Changes a page's words into your language, in place. Uses the AI model you connected.",
   enginesites: "Lists the sites you always open in one engine, so you can remove any.",
   // Canvas
   tagbots: "Mention a bot in a frame's comment and it answers there.",
@@ -351,6 +354,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
   fittasks: "Finds time in your week for each Board task you tick, before it is due.",
+  // Articles
+  newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
 };
 
 /** The first sentence of a longer text: up to a full stop, question mark or exclamation mark before a new sentence. */

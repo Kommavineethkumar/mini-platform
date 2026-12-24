@@ -45,8 +45,22 @@
       "storage.person": {}
     }
   },
-  "dev.mini.belongings": {
+  "dev.mini.articles": {
     "version": "0.2.0",
+    "permissions": {
+      "condense": {},
+      "net.fetch": {
+        "hosts": [
+          "*"
+        ],
+        "publicOnly": true
+      },
+      "schedule": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.belongings": {
+    "version": "0.3.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -69,7 +83,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.27.0",
+    "version": "1.28.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -177,7 +191,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.15.0",
+    "version": "1.16.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
