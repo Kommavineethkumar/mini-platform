@@ -71,6 +71,8 @@ try {
   await page.getByRole("menuitem", { name: "Open at a set time…" }).click();
   const app = () => page.frames().find((f) => /dev\.mini\.browser/.test(f.url()));
   const dialog = app().getByRole("dialog");
+  // After a picture, headless Chromium may hand a press to the frame's element instead of the page in it: such a press is made again.
+  const press = async (name) => { for (let n = 0; n < 3; n++) { await dialog.getByRole("button", { name }).click(); if (await dialog.waitFor({ state: "hidden", timeout: 3_000 }).then(() => true, () => false)) return; } throw new Error(`${name} did not close the dialog`); };
   await dialog.waitFor({ timeout: 10_000 });
   await sleep(500);
   await page.screenshot({ path: join(SHOTS, "page-sets-2-dialog.png") });
@@ -78,7 +80,7 @@ try {
   await sleep(500);
   await page.screenshot({ path: join(SHOTS, "page-sets-2-dialog-dark.png") });
   await page.emulateMedia({ colorScheme: "light" });
-  await dialog.getByRole("button", { name: "Set time" }).click();
+  await press("Set time");
   await until("the set is kept", async () => (await state()).sets?.length === 1, 5_000);
 
   // ---- close the group, then have it open in a minute, from the Browser's own menu: its pages get ready out of sight
@@ -89,7 +91,6 @@ try {
   await page.getByRole("menuitem", { name: "More…" }).click();
   await page.getByRole("menuitem", { name: /^Opens by itself/ }).click();
   await sleep(300);
-  await page.screenshot({ path: join(SHOTS, "page-sets-3-more.png") });
   await page.getByRole("menuitem", { name: /^Morning/ }).click();
   const at = minute(75);
   await dialog.getByLabel("Time", { exact: true }).fill(hm(at));
@@ -97,8 +98,7 @@ try {
   await app().getByRole("option", { name: "Every day", exact: true }).click();
   await app().getByRole("listbox").waitFor({ state: "hidden" });
   await dialog.getByLabel("Starts").fill(day(at));
-  await page.screenshot({ path: join(SHOTS, "page-sets-3-change.png") });
-  await dialog.getByRole("button", { name: "Save changes" }).click();
+  await press("Save changes");
   await until("its tabs are ready before the time, out of sight", async () => (await state()).tabs.filter((t) => t.snoozedUntil).length === 3 && Date.now() < at, at - Date.now());
   const open = await until("the set opens", async () => { const s = await state(); return s.sets[0].opened && s; }, at - Date.now() + 65_000);
   const late = open.sets[0].opened.at - at;
