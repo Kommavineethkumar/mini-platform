@@ -393,7 +393,7 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.20.0",
+    "version": "1.21.0",
     "permissions": {
       "activity.read": {},
       "condense": {},
@@ -508,7 +508,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.39.0",
+    "version": "0.40.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
