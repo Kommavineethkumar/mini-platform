@@ -317,6 +317,11 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
   if (!isObj(d) || d.mini !== 1 || typeof d.type !== "string") return null;
   // Before the generic `id` check: a layout region id may be up to 400 characters.
   if (d.type.startsWith("layoutEdit.")) return parseLayoutEditMessage(d);
+  // Here too: `id` is the row the view shows, and null says it shows none ("New chat"), which the generic check refuses.
+  if (d.type === "sidebar.shows") {
+    const row = d.id === null ? null : str(d.id, LIMITS.id);
+    return row === undefined || row === "" ? null : { type: "sidebar.shows", id: row };
+  }
   const id = optStr(d.id, LIMITS.id);
   if (id === null) return null;
 
@@ -494,11 +499,6 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const sub = optStr(d.subtitle, LIMITS.title);
       if (title === undefined || sub === null) return null;
       return { type: "setTitle", title, subtitle: sub };
-    }
-    case "sidebar.shows": {
-      if (d.id === null) return { type: "sidebar.shows", id: null };
-      const id = str(d.id, LIMITS.id);
-      return id ? { type: "sidebar.shows", id } : null;
     }
     case "island": {
       const state = str(d.state, 40);
