@@ -13,5 +13,5 @@ export const TAIL_COMMANDS: Record<string, () => void> = {
 };
 
 export const TAIL_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean; shortcut?: string }[] = [
-  { name: TAIL_UNFURL, title: "Unfurl the pointer tail", sub: "What is running, each with Stop and Steer; an approval opens its usual card", keywords: ["pointer tail", "tail", "status", "running", "stop", "steer", "agent run", "download", "timer", "labs"], icon: "agent", available: () => labPointerTail.value && tailShown.value, shortcut: "Shift+Escape" },
+  { name: TAIL_UNFURL, title: "Show running work beside the pointer", sub: "What is running, each with Stop and Steer; an approval opens its usual card", keywords: ["unfurl the pointer tail", "pointer tail", "tail", "status", "running", "stop", "steer", "agent run", "download", "timer", "labs"], icon: "agent", available: () => labPointerTail.value && tailShown.value, shortcut: "Shift+Escape" },
 ];
