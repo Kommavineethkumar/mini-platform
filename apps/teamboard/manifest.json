@@ -797,7 +797,7 @@
       "key": "labsQuietCards",
       "type": "boolean",
       "title": "Labs: Cards gone quiet",
-      "description": "A card that was started and has not changed for a while says so with a quiet line, such as No change in 9 days, and a Gone quiet quick filter appears under Filters while there is one. Choose 3, 5, 7 or 14 days there, remembered on this device. It goes by the last edit or move, so comments do not count as a change. Cards in the first column, finished cards, tasks a bot is working on and decisions with a review date are left out. Off by default; also in Settings › Labs.",
+      "description": "A card that was started and has not changed for a while says so with a quiet line, such as No change in 9 days, and a Gone quiet quick filter appears under Filters while there is one. Choose 3, 5, 7 or 14 days there, remembered on this device. It goes by the last edit or move, so comments do not count as a change. Cards in the first column or in To do, finished cards, tasks a bot is working on and decisions with a review date are left out. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
