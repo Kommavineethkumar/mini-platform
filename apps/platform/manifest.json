@@ -1454,6 +1454,131 @@
       "handler": "worker"
     },
     {
+      "id": "platform.widget.clock.v1",
+      "title": "World clock widget",
+      "description": "The cities on the person's World clock and the time in each now, as the World clock widget shows them.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.clock.add.v1",
+      "title": "Add a city to the World clock",
+      "description": "Puts a city on the World clock widget, by its name or its time zone. With first, it goes to the top; a city that is there already is moved.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "A city (\"Tokyo\"), a short zone (\"PST\") or a time zone (\"Europe/Paris\")."
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The name to show, when it is not the city's own."
+          },
+          "first": {
+            "type": "boolean",
+            "description": "Put it at the top."
+          }
+        },
+        "required": [
+          "city"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "cities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "zone": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "zone",
+                "label"
+              ]
+            }
+          }
+        },
+        "required": [
+          "cities"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.clock.remove.v1",
+      "title": "Take a city off the World clock",
+      "description": "Takes one city off the World clock widget, by its time zone.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "zone": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The time zone, such as \"Asia/Tokyo\"."
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Only the one shown under this name, when two share a time zone."
+          }
+        },
+        "required": [
+          "zone"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "cities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "zone": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "zone",
+                "label"
+              ]
+            }
+          }
+        },
+        "required": [
+          "cities"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "platform.reminder.remove.v1",
       "title": "Remove a reminder",
       "description": "Stops one reminder, by its id.",
@@ -3713,7 +3838,7 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Keep small values an agent saves between steps, and the text of your reminders"
+      "reason": "Keep small values an agent saves between steps, the text of your reminders and the cities on your World clock"
     },
     {
       "id": "model",
@@ -3789,6 +3914,62 @@
         "glance": {
           "text": "3 reminders",
           "icon": "bell"
+        }
+      }
+    },
+    {
+      "id": "clock",
+      "title": "World clock",
+      "description": "The time where your family, friends and colleagues are. Add a city by its name.",
+      "action": "platform.widget.clock.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 60,
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "needs": [
+        "storage.kv"
+      ],
+      "placements": [
+        "sidebar",
+        "menubar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "preview": {
+        "kind": "list",
+        "title": "World clock",
+        "value": "9:41 AM",
+        "unit": "London",
+        "items": [
+          {
+            "id": "p1",
+            "title": "London",
+            "badge": "9:41 AM",
+            "clock": "Europe/London"
+          },
+          {
+            "id": "p2",
+            "title": "New York",
+            "badge": "4:41 AM",
+            "clock": "America/New_York"
+          },
+          {
+            "id": "p3",
+            "title": "Tokyo",
+            "badge": "6:41 PM",
+            "clock": "Asia/Tokyo"
+          }
+        ],
+        "glance": {
+          "text": "London 9:41 AM",
+          "icon": "globe"
         }
       }
     }
