@@ -325,7 +325,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-skip-day { padding-left: var(--sp-6); }
 
 /* The event trigger picker: app events grouped by app, with a search (flow AGT-67). */
-.rc-evt, .rc-evt-app { border: 0; margin: 0; padding: 0; min-width: 0; }
+.rc-evt { border: 0; margin: 0; padding: 0; min-width: 0; }
 .rc-evt { display: flex; flex-direction: column; gap: var(--sp-15); }
 .rc-evt-now { display: flex; align-items: center; gap: var(--sp-2); }
 .rc-evt-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -337,6 +337,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); box-shadow: inset 0 0 0 1.5px var(--ink2); font-weight: var(--fw-medium); } /* style-ok: the chosen row's edge */
 .rc-evt-opt code { overflow-wrap: anywhere; }
 .rc-evt-foot { display: flex; gap: var(--sp-2); }
+.rc-ev-in { display: flex; flex-direction: column; gap: var(--sp-15); }
+.rc-ev-in + .rc-ev-in { margin-top: var(--sp-2); }
+.rc-evt > legend { padding: 0; }
 
 /* The bar knows the pane: a dry run drawn while the command bar is open over Recipes (BarDryRun.tsx). Only drawn, never pressed. */
 .rc-card.dry-mark, .rc-row.dry-mark { outline: 2px dashed var(--accent); outline-offset: var(--sp-1); border-radius: var(--r-lg); }
@@ -585,6 +588,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rdid-left { display: block; }
 .rdid-undo { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .rdid-plan { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.rdid-stays { overflow-wrap: anywhere; }
 .rdid-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .rdid-fold { min-width: 0; }
 .rdid-fold > .rc-more { padding-bottom: var(--sp-1); }

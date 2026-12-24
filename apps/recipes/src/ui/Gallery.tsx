@@ -6,7 +6,7 @@ import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { type Recipe, KEY } from "../core";
 import { ENOUGH_RUN, groupRecipes, missingApps, promiseOf, recipesRun, startWith, usesAgent } from "../gallery";
-import { inWords, scheduleWords } from "../routineWords";
+import { inWords, startWords } from "../routineWords";
 import { nextRunOf } from "../skip";
 import type { ActionInfo, RoutineRow } from "./api";
 import { focusFell } from "./focus";
@@ -121,6 +121,6 @@ function runsByItself(routines: readonly RoutineRow[], tz: number, now: number):
   const on = routines.filter((r) => r.enabled).map((r) => ({ r, next: nextRunOf(r, now) })).sort((a, b) => (a.next ?? Infinity) - (b.next ?? Infinity))[0];
   if (!on) return null;
   if (on.next !== undefined) return `Runs by itself, next ${inWords(on.next, tz, now, on.r.schedule.timeZone)}`;
-  const every = scheduleWords(on.r.schedule);
+  const every = startWords(on.r);
   return `Runs by itself, ${every.charAt(0).toLowerCase()}${every.slice(1)}`;
 }

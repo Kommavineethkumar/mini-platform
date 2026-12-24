@@ -68,7 +68,7 @@ describe("every ready-made recipe", () => {
     r.steps.forEach((s, n) => {
       const own = OWN_ACTIONS.find((o) => o.id === s.action), a = actionOf(s.action);
       const app = own?.appId ?? a?.appId ?? "";
-      expect(app === "dev.mini.recipes" || r.apps.includes(app), `${s.action} is of an app the recipe does not name`).toBe(true);
+      expect(app === "dev.mini.recipes" || app === "dev.mini.platform" || r.apps.includes(app), `${s.action} is of an app the recipe does not name`).toBe(true);
       expect(mayRun(r.mode, own?.sideEffect ?? a?.sideEffect), `${s.action} would be skipped in ${r.mode} mode`).toBe(true);
       expect(needOf(s.input, new Set(r.steps.map((_, i) => i).filter((i) => i >= n))), `${s.action} needs a step after it`).toBeUndefined();
       if (!a?.input) return;

@@ -14,7 +14,7 @@
 // Nothing is read, written, stored or sent. Return in the bar runs the action as before, through the usual path.
 import {
   type Mode, type Recipe, type Routine, type SideEffect,
-  BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, allowed, describeSchedule, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
+  BOT_TRIGGER, MODE_INFO, OWN_ACTIONS, allowed, describeSchedule, describeWhen, formatWhen, gateReason, isHeartbeat, mayRun, nextRuns, stepName,
 } from "./core";
 import { nextRunOf } from "./skip";
 import { EACH_ASKS, eachAsks, eachLong, whenWords } from "./stepEach";
@@ -238,7 +238,8 @@ function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryConte
   if (!found.routine) return found.refusal;
   const r = found.routine;
   const zone = r.schedule.timeZone;
-  const schedule = describeSchedule(r.schedule);
+  const itself = r.schedule.kind === "event" ? "by itself" : "on its schedule";
+  const schedule = r.schedule.kind === "event" ? describeWhen(r) : describeSchedule(r.schedule);
   // As the view shows times (the device's offset), with "Today" and "Tomorrow" in lower case to sit inside a sentence.
   const when = (ms: number) => formatWhen(ms, ctx.tz, ctx.now, zone).replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase());
   if (op === "pause") {
@@ -246,8 +247,8 @@ function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryConte
     const nextAt = already ? null : (nextRunOf(r, ctx.now) ?? nextOf(r, ctx));
     const run: RecipesDryRun = { kind: "pause", label: r.label, already, next: nextAt === null ? null : when(nextAt), schedule };
     const label = already ? fitLabel(`${q(r.label)} is already paused, so nothing would change`)
-      : nextAt !== null ? fitLabel(`${q(r.label)} would stop running on its schedule, so the run due ${when(nextAt)} would not happen`, `The routine would stop running on its schedule`)
-        : fitLabel(`${q(r.label)} would stop running on its schedule`);
+      : nextAt !== null ? fitLabel(`${q(r.label)} would stop running on its schedule, so the run due ${when(nextAt)} would not happen`, `The routine would stop running ${itself}`)
+        : fitLabel(`${q(r.label)} would stop running ${itself}`);
     return { run, label };
   }
   const already = r.enabled;
@@ -255,8 +256,8 @@ function pauseOrResume(op: "pause" | "resume", ask: DryAsk, ctx: RecipesDryConte
   const reason = already ? null : (r.pausedReason ?? r.host?.pausedReason ?? null);
   const run: RecipesDryRun = { kind: "resume", label: r.label, already, next: nextAt === null ? null : when(nextAt), schedule, reason };
   const label = already ? fitLabel(`${q(r.label)} is already on, so nothing would change`)
-    : nextAt !== null ? fitLabel(`${q(r.label)} would run on its schedule again, next ${when(nextAt)}`, `The routine would run on its schedule again`)
-      : fitLabel(`${q(r.label)} would run on its schedule again`);
+    : nextAt !== null ? fitLabel(`${q(r.label)} would run on its schedule again, next ${when(nextAt)}`, `The routine would run ${itself} again`)
+      : fitLabel(`${q(r.label)} would run ${itself} again`);
   return { run, label };
 }
 

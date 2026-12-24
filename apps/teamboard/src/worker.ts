@@ -3,12 +3,13 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
-import { assignedTo, assigneeUserId, bare, dayString, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
+import { tellRoutines } from "@mini/sdk/routineEvents";
+import { eventsOf } from "./tellRoutines";
+import { assigneeUserId, bare, dayString, findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
 import { NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
 import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioScheduleView } from "./portfolio-schedule";
-import { installedGuard } from "./installedGuard";
 import { dueSoonWidget, myOpenWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
@@ -163,6 +164,11 @@ export const workerStop = (ctx: Pick<WorkerCtx, "invoke">): StopPersonal => asyn
 
 /** Outside an organisation (a local workspace) there is no portal: the board is the personal one on this device. */
 export const isPersonal = (ctx: Pick<WorkerCtx, "context">): boolean => !inOrganisation(ctx.context as Ctx);
+
+/** Tell Recipes what changed. Waited for (the host drops what a worker leaves behind), and never the change's failure. */
+const tell = async (ctx: WorkerCtx, events: ReturnType<typeof eventsOf>): Promise<void> => {
+  for (const [event, payload] of events) await tellRoutines(ctx, "dev.mini.teamboard", event, payload);
+};
 
 const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(workerStore(ctx), ctx.context as Ctx, Date.now, writerOf(ctx.actor)) : boardApi(capClient(ctx), ctx.context as Ctx));
 
@@ -341,12 +347,7 @@ export default defineWorker<Actions>({
       ...(viaAppOf(ctx.actor) ? { viaApp: viaAppOf(ctx.actor) } : {}),
     });
     ctx.log("created task", task.id);
-    if (ctx.actor.kind === "user" && isBotTask(task)) {
-      void Promise.resolve().then(() => installedGuard(() => ctx.cap("actions.invoke", "list", {}))("recipes.trigger.event.v1").then(() => ctx.invoke("recipes.trigger.event.v1", {
-        event: "teamboard.task.assigned",
-        payload: { taskId: task.id, title: task.title, assignee: assignedTo(task) },
-      }))).catch(() => {});
-    }
+    await tell(ctx, eventsOf(null, task, undefined));
     const after = data ?? (await api.board());
     return { task: slimTask(task, after.board.columns, 600, after.board.fields ?? [], after.people) };
   },
@@ -369,16 +370,13 @@ export default defineWorker<Actions>({
       fields,
     };
     if (Object.values(patch).every((v) => v === undefined)) throw new Error("Nothing to change: pass title, notes, column, assignee, due, labels or fields.");
+    const before = data.tasks.find((t) => t.id === id);
+    const was = before && { ...before };
     const via = viaOf(ctx.actor);
     const viaApp = viaAppOf(ctx.actor);
     const task = await api.updateTask(id, { ...patch, ...(column && data.board.reviewWorkflow ? { workflowRevision: data.board.reviewWorkflow.revision } : {}), ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
     ctx.log("updated task", id);
-    if (ctx.actor.kind === "user" && isBotAssignee(patch.assignee) && isBotTask(task)) {
-      void Promise.resolve().then(() => installedGuard(() => ctx.cap("actions.invoke", "list", {}))("recipes.trigger.event.v1").then(() => ctx.invoke("recipes.trigger.event.v1", {
-        event: "teamboard.task.assigned",
-        payload: { taskId: task.id, title: task.title, assignee: assignedTo(task) },
-      }))).catch(() => {});
-    }
+    if (was) await tell(ctx, eventsOf(was, task, data.board));
     return { task: slimTask(task, data.board.columns, 600, data.board.fields ?? [], data.people) };
   },
 

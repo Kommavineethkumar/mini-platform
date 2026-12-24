@@ -39,6 +39,23 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Any app to Recipes** ("Run a recipe on this"): `params.forThing = { kind, title, id | url | path }`, `kind` one of `note` and `event` and `task` (with `id`), `page` (with `url`, http or https), `file` and `folder` (with `path`, inside the workspace). Recipes reads only these fields (`apps/recipes/src/forThing.ts` `readForThing`), cuts the title to 200 characters, drops what is malformed or of another kind, and offers the recipes with an input of that type. Nothing runs until the person presses Run.
 
+**Apps to Recipes** ("When something happens"): `recipes.trigger.event.v1` with `{ event, payload }`, sent with `@mini/sdk/routineEvents` (`sdk/js/src/routineEvents.ts`) after the action is saved. Names, ids and addresses only, never the text of a note, a task or a page:
+
+| Event | Sent when | Payload |
+|---|---|---|
+| `browser.bookmarked` | a page is newly bookmarked, from its sheet or `browser.bookmark.add.v1` (not an edit, an import or "Bookmark all") | `{ url, title }`. Nothing for a private tab (`apps/browser/src/tellRoutines.ts`, `tellRoutines.test.ts`) |
+| `focus.session.ended` | a focus block is ended or runs out (not a cancelled one) | `{ title, minutes }`, `minutes` the ones really spent |
+| `schedule.event.starting` | the meeting reminder's own minute check shows its card, so only while reminders are on | `{ eventId, title, startsAt }`; for a private event `{ title: "A private event", startsAt }`, as its card says |
+| `teamboard.task.assigned` | a task is given to a bot | `{ taskId, title, assignee }` |
+| `teamboard.task.moved` | a task changes column, on the board or through `teamboard.task.update.v1` | `{ taskId, title, column }`, `column` the column's name |
+| `teamboard.task.done` | it lands in the board's done column | `{ taskId, title }` |
+
+- *Who counts.* Only what the person did: themselves, or through the app's own view or timer (`startsRoutines`). A recipe's step, an agent and another app send nothing, so a routine never starts itself again; Recipes also refuses an event from its own steps and a known event from any app but its own (`apps/recipes/src/eventStart.ts`). What ends later by itself remembers who began it: a focus block a recipe or an agent started is not told. An event a recipe put in Schedule cannot be told apart, so a recipe that may use `schedule.event.create.v1` is refused for `schedule.event.starting` (`causes` in `apps/recipes/src/events.ts`).
+- *Best effort.* The action is saved first; the message is waited for at most 1.5 s and its failure is dropped. Recipes only keeps what happened beside the routine and asks the host to run it, so nothing waits for the run. In a worker it must be awaited: the host drops a call the worker left behind.
+- *Bursts.* One run at a time per routine, and none again within `cooldownSec` (60 for the noisy ones unless the person says otherwise). What happens in between is left out, and the sheet says so.
+- *What the run gets.* An answer of the recipe can be taken from the payload (`eventInputs: { input: key }`): `url` for a page, `title` cut to one line of 200 characters, and so on; a missing one ends the run in words, before any step. A recipe with a part for the agent also gets the payload quoted as data from its sender (`eventContextBlock`), and that part runs no looser than Ask.
+- *Adding one.* Send it from the app, add it to `EVENTS` in `apps/recipes/src/events.ts` with its words, and add its row here. An event nobody sends is not offered.
+
 **Notes to Browser and Reader** (a quote's source, on the person's press; `apps/notes/src/sources/open.ts`): the view `sourceView` builds ([sources.md](sources.md)), nothing else. To the Browser `params = { url, quote? }`, and `kinFrom` (the note's own row id) while Kin is on and the note has a row; to the Reader `params = { path, page?, quote? }`. `quote` is at most 600 characters of the quote above the source line, never other text of the note. The installed apps are asked first: without the Browser the page opens as a plain link, without the Reader the note says so. "Copy sources" puts titles, page addresses and PDF file names on the clipboard, never a PDF's folders. Tests: `apps/notes/test/sources.test.ts`, `sources.ui.test.tsx`.
 
 **Browser research packet** (to a Portal project): `type`, `version`, `title`, `revision`, `entries[]` of `{ url, title, note?, excerpt? ... }`; private pages are left out and only named in a left-out list by site.

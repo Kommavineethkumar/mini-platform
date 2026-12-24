@@ -675,6 +675,7 @@
             "description": "The parts, in order",
             "items": {
               "type": "object",
+              "additionalProperties": true,
               "properties": {
                 "heading": {
                   "type": "string",
@@ -756,7 +757,7 @@
     {
       "id": "recipes.routine.create.v1",
       "title": "Create a routine",
-      "description": "Schedules a routine. Give a recipeId to run a recipe, or a conversationId and prompt to send a heartbeat into a chat. Give exactly one of every, daily or cron. A routine made by the agent starts in Ask mode at most.",
+      "description": "Schedules a routine. Give a recipeId to run a recipe, or a conversationId and prompt to send a heartbeat into a chat. Give exactly one of every, daily or cron, or triggerOnEvent alone for one that runs only when something happens. A routine made by the agent starts in Ask mode at most.",
       "input": {
         "type": "object",
         "properties": {
@@ -831,9 +832,18 @@
             "type": "boolean"
           },
           "triggerOnEvent": {
-            "type": "string"
+            "type": "string",
+            "description": "Run when this happens, with or without a schedule: browser.bookmarked, focus.session.ended, schedule.event.starting, teamboard.task.assigned, teamboard.task.moved or teamboard.task.done."
+          },
+          "eventInputs": {
+            "type": "object",
+            "description": "Recipe inputs to fill from what happened, by input name: url or title (browser.bookmarked), title or minutes (focus.session.ended), title (schedule.event.starting and the teamboard events), column (teamboard.task.moved).",
+            "additionalProperties": {
+              "type": "string"
+            }
           },
           "cooldownSec": {
+            "description": "Seconds to leave between two runs the event starts. Left out, 30 to 60 depending on the event.",
             "type": "number",
             "minimum": 0
           },
@@ -1170,7 +1180,7 @@
     {
       "id": "recipes.trigger.event.v1",
       "title": "Trigger routines for an event",
-      "description": "Runs enabled routines subscribed to an event, subject to their cooldown.",
+      "description": "Starts the routines that wait for an event, each at most once at a time and not again within its cooldown. They run afterwards; started says how many. An event of one of Mini's own apps counts only from that app, and a recipe's own step never starts a routine.",
       "input": {
         "type": "object",
         "properties": {
@@ -1192,7 +1202,12 @@
         "type": "object",
         "properties": {
           "records": {
-            "type": "array"
+            "type": "array",
+            "description": "Runs already finished: only on a host that cannot run them afterwards."
+          },
+          "started": {
+            "type": "number",
+            "description": "How many routines were started."
           }
         }
       },
