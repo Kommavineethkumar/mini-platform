@@ -143,7 +143,7 @@ import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCom
 import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
-import { SEND_TO } from "@mini/sdk/sendTo";
+import { SEND_TO, sendBack } from "@mini/sdk/sendTo";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 
 type ReaderSource = { url: string; wvId?: string; loadStart?: number; loadCompletion?: number };
@@ -1144,7 +1144,7 @@ export function Main() {
     if (pending.has(key)) return;
     pending.add(key);
     try {
-      const res = await mini.intents.send({ intent: "share.url", choose: true, data: { ...data, ...(data.url.length <= 2000 ? { back: { view: "main", params: { url: data.url } } } : {}) } });
+      const res = await mini.intents.send({ intent: "share.url", choose: true, data: { ...data, ...sendBack({ view: "main", params: { url: data.url } }) } });
       if (res.ok || !current()) return;
       if (res.status === "none") quietToast("No Mini app is available to share this page.");
       else if (res.status === "denied") quietToast(res.error?.message ?? "Browser wasn’t allowed to share this page.");

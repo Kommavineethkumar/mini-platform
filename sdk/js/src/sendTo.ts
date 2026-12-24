@@ -12,8 +12,8 @@ export const SEND_TO = "Send to…";
 /** The most text one send carries, in characters (the host takes 1 MiB in bytes). */
 export const SEND_TEXT_MAX = 200_000;
 export const SEND_TITLE_MAX = 120;
-/** What `back` may weigh as JSON: ids, never content. */
-const BACK_MAX = 4096;
+/** What `back` may weigh as JSON, in bytes: ids, never content. The host refuses a whole send with a heavier one. */
+const BACK_BYTES = 4096;
 
 /** Where the thing opens again in the app that sends it: its own view and params. Never names an app: the host says who sent it. */
 export interface SendBack { view: string; params: Record<string, unknown> }
@@ -48,13 +48,19 @@ export function sendFileText(text: string, ext: string): string {
   return PLAIN.has(kind) || !text.trim() ? text : sendBlock(text, /^[a-z0-9+#-]{1,20}$/.test(kind) ? kind : "");
 }
 
+/** `{ back }` to spread into a send's data, or nothing when there is none or it is too heavy: the send then goes without. */
+export function sendBack(back: SendBack | null | undefined): { back?: SendBack } {
+  if (!back) return {};
+  const own = { view: back.view, params: back.params };
+  return new TextEncoder().encode(JSON.stringify(own)).length <= BACK_BYTES ? { back: own } : {};
+}
+
 /** The request for these words, exactly `{text, title, back?}`; null when there are none. Longer text is cut and says so. */
 export function sendTextRequest(o: { text: string; title: string; back?: SendBack | null }): IntentRequest<"share.text"> & { data: SendTextData } | null {
   let text = o.text.replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
   if (!text.trim()) return null;
   if (text.length > SEND_TEXT_MAX) text = `${text.slice(0, SEND_TEXT_MAX).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}\n\n(The rest was too long to send.)`;
-  const back = o.back && JSON.stringify(o.back).length <= BACK_MAX ? { view: o.back.view, params: o.back.params } : null;
-  return { intent: "share.text", choose: true, data: { text, title: sendTitle(o.title), ...(back ? { back } : {}) } };
+  return { intent: "share.text", choose: true, data: { text, title: sendTitle(o.title), ...sendBack(o.back) } };
 }
 
 /**

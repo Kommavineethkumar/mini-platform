@@ -16,6 +16,8 @@ describe("Send to…", () => {
     const back = { view: "main", params: { id: "a" }, app: "dev.other" };
     expect(sendTextRequest({ text: "x", title: "t", back })?.data.back).toEqual({ view: "main", params: { id: "a" } });
     expect(sendTextRequest({ text: "x", title: "t", back: { view: "main", params: { id: "a".repeat(5000) } } })?.data).not.toHaveProperty("back");
+    // The host counts bytes, not characters.
+    expect(sendTextRequest({ text: "x", title: "t", back: { view: "main", params: { path: "語".repeat(1500) } } })?.data).not.toHaveProperty("back");
   });
   it("cuts long text and says so, never in the middle of a character", () => {
     const t = sendTextRequest({ text: `${"a".repeat(SEND_TEXT_MAX - 1)}😀 more`, title: "t" })?.data.text;
