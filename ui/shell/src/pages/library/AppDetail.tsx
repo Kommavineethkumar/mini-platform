@@ -163,7 +163,7 @@ export function AppDetail(props: {
       </div>}
       {blockWords && <BlockWords block={blockWords} sheet />}
       <div class="lib-lead">
-        <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />
+        <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} packId={e.packageId} name={e.name} category={e.category} size={48} />
         <div class="lib-lead-t">
           <p>{e.summary || e.description || "No description."}</p>
           {helps.length > 0 && <p class="muted" data-testid="helps-with">Helps with {helps.join(", ").replace(/\bai\b/g, "AI")}</p>}

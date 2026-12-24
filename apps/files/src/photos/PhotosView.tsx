@@ -159,8 +159,8 @@ export function PhotosView({ folder, photos, there, store, busy, onFinish, onClo
     <section class="ph-stage" tabIndex={-1} aria-label={many ? "Photos of the same moment" : "Photo"}>
       {many ? <Moment key={unit.id} unit={unit} pictures={pictures} facts={facts} view={view} onView={setView} onPoint={(to) => { pointed.current = to; }} picked={pickedHere} onPick={pick} />
         : <Large photo={lead} pictures={pictures} facts={facts} view={view} onView={setView} onPoint={(to) => { pointed.current = to; }} name={`Photo of ${momentLabel(first, dayLabel(first.at, year))}`} />}
-      {!many && at > 0 && <button type="button" class="ph-step prev" aria-label="Previous photo" onClick={() => goTo(at - 1)}><Icon name="left" size={18} /></button>}
-      {!many && at < list.length - 1 && <button type="button" class="ph-step next" aria-label="Next photo" onClick={() => goTo(at + 1)}><Icon name="right" size={18} /></button>}
+      {!many && at > 0 && <button type="button" class="ph-step prev" aria-label="Previous photo" title="Previous photo" onClick={() => goTo(at - 1)}><Icon name="left" size={18} /></button>}
+      {!many && at < list.length - 1 && <button type="button" class="ph-step next" aria-label="Next photo" title="Next photo" onClick={() => goTo(at + 1)}><Icon name="right" size={18} /></button>}
     </section>
     <footer class={`ph-bar${choosing ? "" : " quiet"}`}>
       {choosing ? <>

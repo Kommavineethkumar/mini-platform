@@ -113,6 +113,19 @@ describe("repeats", () => {
   });
 });
 
+it("reads a time the way people jot one down beside a day", () => {
+  expect(form("Coffee Fri 10")).toBe("Coffee | 2024-02-09 10:00-11:00");
+  expect(form("1:1 Sam thursday 11")).toBe("1:1 Sam | 2024-02-08 11:00-12:00");
+  expect(form("Dentist tomorrow 3 45 min")).toBe("Dentist | 2024-02-08 15:00-15:45");
+  expect(form("Team lunch 12.30 Fri")).toBe("Team lunch | 2024-02-09 12:30-13:30");
+  expect(form("Team lunch Fri 12.30")).toBe("Team lunch | 2024-02-09 12:30-13:30");
+  // A number that is not beside a day, or that says more after it, is part of the title.
+  expect(read("Read chapter 10")).toMatchObject({ title: "Read chapter 10", start: null });
+  expect(read("Fri 10 things to fix")).toMatchObject({ title: "10 things to fix", start: null });
+  expect(read("Ship 2.10 notes").start).toBeNull();
+  expect(read("Coffee w/ Asha Fri 10")).toMatchObject({ title: "Coffee", people: ["Asha"], start: 600 });
+});
+
 describe("people", () => {
   it("matches only people known here, by whole name or a first name only one of them has", () => {
     expect(people("x with asha and Caro 3pm")).toEqual(["Asha", "Caro Diaz"]);
