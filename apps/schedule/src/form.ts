@@ -187,11 +187,15 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
 }
 
 /** Where a new event starts on a day that is not today: the clock of the moment says nothing about that day. */
-const DAY_OPENS = 9 * 60;
+export const DAY_OPENS = 9 * 60;
+/** The latest an event of an hour starts on its own day. */
+export const LAST_START = DAY_MINUTES - 60;
+/** The next hour or half hour of the clock, in minutes after midnight. */
+export const nextHalfHour = (now: number): number => Math.ceil((minuteOfDay(now) + 1) / 30) * 30;
 
 /** A new event's draft: today at the next half-hour time, another day at 9, or an exact span drawn on the grid. */
 export function newDraft(now: number, span?: { start: number; end: number }, visibility: Visibility = "everyone", day = startOfDay(now)): Draft {
-  const next = day === startOfDay(now) ? Math.min(DAY_MINUTES - 60, Math.ceil((minuteOfDay(now) + 1) / 30) * 30) : DAY_OPENS;
+  const next = day === startOfDay(now) ? Math.min(LAST_START, nextHalfHour(now)) : DAY_OPENS;
   const start = span?.start ?? atMinute(day, next);
   const end = span?.end ?? start + 60 * MINUTE;
   return { title: "", kind: "meeting", date: dateInput(start), start: timeInput(start), end: timeInput(end), lastDay: undefined, people: "", link: "", notes: "", repeat: "none", every: "1", until: "", count: "", live: false, visibility };

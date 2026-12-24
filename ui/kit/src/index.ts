@@ -35,6 +35,7 @@ export * from "./arrive";
 export * from "./settle";
 export * from "./spring";
 export * from "./platform";
+export * from "./typingUndo";
 export * from "./nativePath";
 export { onDisplayScale } from "./windowsPointer";
 export * from "./popup";

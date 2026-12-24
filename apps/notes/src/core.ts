@@ -1047,7 +1047,14 @@ export const MAX_REVISIONS = 10;
 /** Saves closer together than this are one editing burst: only the text before the burst is kept. */
 export const REVISION_GAP_MS = 60_000;
 
-export const wordCount = (t: string): number => (t.trim() ? t.trim().split(/\s+/).length : 0);
+/** What starts a line of a list: its bullet or number, and a to-do's box. */
+const LIST_MARK = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\](?=\s|$))?/gm;
+/** The words of a text: runs with a letter or a number in them, so the marks of a list, a heading or a table's row are none. */
+export function wordCount(t: string): number {
+  let count = 0;
+  for (const _ of t.replace(LIST_MARK, "").matchAll(/[\p{L}\p{N}]\S*/gu)) count++;
+  return count;
+}
 const squash = (t: string) => t.replace(/\s+/g, " ").trim();
 
 /** A change worth a snapshot: more than whitespace, and there was something to keep. */
