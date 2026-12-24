@@ -23,6 +23,12 @@ export interface Ask {
   doing: string;
   /** Mini asks every time for this one, so there is no "Always use this" to turn on. */
   everyTime?: boolean;
+  /** "Another project…" (frame/sendElsewhere.ts): asks for a place, then this window comes back with the apps of that one. */
+  elsewhere?: () => void;
+  /** The place whose apps these are, when it is not the one the person is in. */
+  there?: string;
+  /** The place is being chosen: this send keeps its turn, and its window is away meanwhile. */
+  aside?: boolean;
   done: (choice: Choice | null) => void;
 }
 

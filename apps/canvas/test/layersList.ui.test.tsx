@@ -472,6 +472,29 @@ describe("the lock and the eye of a row", () => {
     expect(picked()).toEqual(["me1:2"]);
   });
 
+  it("the keys leave a locked shape alone and one line says so, and Delete takes only the others", async () => {
+    await layers();
+    await press("me1:2", "locked");
+    await vi.waitFor(async () => { expect((await shapes()).get("me1:2")).toMatchObject({ locked: true }); });
+    const says = () => [...el.querySelectorAll(".toast-wrap:not([data-leaving]) .mini-toast")].map((t) => t.textContent ?? "").join("|");
+    await act(async () => { need(row("me1:2"), "row").click(); });
+    await key("Delete");
+    await vi.waitFor(() => expect(says()).toContain("1 locked shape stayed. Unlock it in Layers first."));
+    await key("ArrowRight", { ctrlKey: true, shiftKey: true });
+    await key("[");
+    expect((await shapes()).get("me1:2")).toEqual({ ...(await shapes()).get("me1:2"), x: 200, w: 100, locked: true });
+    // Both picked: the free one goes, the locked one is still there and still picked, and Undo is offered with the count.
+    await click(50, 50);
+    await act(async () => { need(row("me1:2"), "row").dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true })); });
+    expect(picked().sort()).toEqual(["me1:1", "me1:2"]);
+    await key("Delete");
+    await vi.waitFor(async () => { expect([...(await shapes()).keys()]).not.toContain("me1:1"); });
+    expect((await shapes()).has("me1:2")).toBe(true);
+    await vi.waitFor(() => expect(says()).toContain("Deleted 1 shape. 1 locked shape stayed."));
+    expect(says()).toContain("Undo");
+    expect(picked()).toEqual(["me1:2"]);
+  });
+
   it("a hidden shape and the line joined to it leave the board; Layers says so, and one Undo brings them back", async () => {
     await layers();
     await act(async () => { need(row("me1:2"), "row").click(); });

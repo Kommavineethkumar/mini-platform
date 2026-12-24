@@ -135,7 +135,7 @@ it("keeps one More in the header and folds the order, the summary and the people
   expect(header().textContent).toContain("Brainstorm · 2 cards");
 
   await click(named(header(), "More"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Copy summary", "Put on a board", "Make an app from this", "Add to a task…", "Show people", "Voting", "Keyboard shortcuts?", "Oldest first", "Most votes first"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Bring in from other apps…B", "Copy summary", "Put on a board", "Make an app from this", "Add to a task…", "Show people", "Voting", "Keyboard shortcuts?", "Oldest first", "Most votes first"]);
   expect(item("Oldest first")?.getAttribute("aria-current")).toBe("true");
   expect(root.querySelector(".lane .card .card-text")?.textContent).toBe("Customer day");
   await click(item("Most votes first"));
@@ -181,7 +181,12 @@ it("offers to put a card on screen to the host of a running session", async () =
   await open();
   expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
   await click(named(cardOf("Hack week"), "More for Hack week"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "Make an app from this", "Send to…", "Delete"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "More for this card", "Delete"]);
+  // The ways on wait one step behind, and Back returns to the row that opened them.
+  await click(item("More for this card"));
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Back", "Make an app from this", "Send to…"]);
+  await click(item("Back"));
+  expect(document.activeElement?.textContent?.trim()).toBe("More for this card");
 });
 
 it("does not label a pending edit to the spotlighted card as what everyone sees", async () => {
@@ -359,7 +364,7 @@ it("has nothing to sort or copy on an empty board", async () => {
   const readout = header().querySelector(".heading .muted")?.textContent;
   expect(readout).toBe("Brainstorm");
   await click(named(header(), "More"));
-  expect(items().map((i) => i.textContent?.trim())).toEqual(["Add to a task…", "Show people", "Voting", "Keyboard shortcuts?"]);
+  expect(items().map((i) => i.textContent?.trim())).toEqual(["Bring in from other apps…B", "Add to a task…", "Show people", "Voting", "Keyboard shortcuts?"]);
 });
 
 it("keeps a draft but cannot silently undo another person's card edit", async () => {

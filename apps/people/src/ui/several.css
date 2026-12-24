@@ -21,7 +21,7 @@
 
 /* The box for a tag is drawn in the overlay, outside the app's own element. */
 .pp-tag-form { display: grid; gap: var(--sp-25); padding: var(--sp-2); font-family: var(--font); }
-.pp-tag-form > label { display: grid; gap: var(--sp-15); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.pp-tag-form > label { display: grid; gap: var(--sp-15); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .pp-tag-form > .btn { justify-self: end; }
 
 :root[data-motion="reduced"] .pp-several-bar { animation-name: mini-fade; }

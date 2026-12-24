@@ -12,27 +12,26 @@ import { framesOf, layoutSummary, pictureOf, slotWord, tilesOf } from "../map/lo
 const e = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: "", category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
 
 describe("onboarding", () => {
-  it("walks one flow; the team step picks what sits in the middle and the recovery key is no longer a wall", () => {
+  it("walks one flow; the card picked on Welcome says what sits in the middle and the recovery key is no longer a wall", () => {
     expect(nextStep("me", "welcome")).toBe("workspace");
-    expect(nextStep("me", "workspace")).toBe("team");
-    expect(nextStep("me", "team")).toBe("engine");
+    expect(nextStep("me", "workspace")).toBe("engine");
     expect(nextStep("me", "engine")).toBe("apps");
     expect(nextStep("me", "apps")).toBe("model");
     expect(nextStep("me", "model")).toBe("done");
-    expect(nextStep("org", "team")).toBe("account");
+    expect(nextStep("org", "workspace")).toBe("account");
     expect(nextStep("org", "managed")).toBe("engine");
-    expect(nextStep("portal", "team")).toBe("portal");
+    expect(nextStep("portal", "workspace")).toBe("portal");
     expect(nextStep("portal", "portal")).toBe("account");
     expect(prevStep("me", "welcome")).toBeUndefined();
-    expect(prevStep("org", "account")).toBe("team");
-    expect(prevStep("portal", "portal")).toBe("team");
+    expect(prevStep("org", "account")).toBe("workspace");
+    expect(prevStep("portal", "portal")).toBe("workspace");
     expect(prevStep("me", "model")).toBe("apps");
     expect(prevStep("me", "done")).toBe("model");
-    expect(stepInfo("me", "apps")).toEqual({ index: 5, total: 6 });
-    expect(stepInfo("me", "done")).toEqual({ index: 6, total: 6 });
-    expect(FLOWS.portal).toHaveLength(9);
+    expect(stepInfo("me", "apps")).toEqual({ index: 4, total: 5 });
+    expect(stepInfo("me", "done")).toEqual({ index: 5, total: 5 });
+    expect(FLOWS.portal).toHaveLength(8);
     for (const f of Object.values(FLOWS)) {
-      expect(f.slice(0, 3)).toEqual(["welcome", "workspace", "team"]);
+      expect(f.slice(0, 2)).toEqual(["welcome", "workspace"]);
       expect(f).not.toContain("recovery");
       expect(f.slice(-3)).toEqual(["engine", "apps", "model"]);
     }
@@ -72,7 +71,9 @@ describe("onboarding", () => {
     expect(parseProgress({ v: 1, start: "org", step: "recovery" })?.step).toBe("workspace");
     // Naming the workspace is part of every path now, and a team path saved mid-way resumes where it was.
     expect(parseProgress({ v: 1, start: "portal", step: "workspace" })?.step).toBe("workspace");
-    expect(parseProgress({ v: 1, start: "org", step: "team" })?.step).toBe("team");
+    expect(parseProgress({ v: 1, start: "org", step: "account" })?.step).toBe("account");
+    // The step that asked again about a team is gone: Welcome asks it.
+    expect(parseProgress({ v: 1, start: "org", step: "team" })?.step).toBe("workspace");
     expect(parseProgress({ v: 1, start: "portal", step: "portal" })?.step).toBe("portal");
   });
   it("keeps Quick start and the workspace name across a quit", () => {
@@ -164,7 +165,7 @@ describe("onboarding: zero-config models", () => {
     expect(runtimeLabel(rt("ollama", { reachable: false }))).toMatch(/not running/);
     expect(autoConnectName({ runtimes: [rt("ollama")] }, { kind: "ollama" })).toBe("Ollama");
     expect(isConnected("ollama", [{ kind: "ollama" }])).toBe(true);
-    expect(NO_MODEL_APPS).toContain("Team Board");
+    expect(NO_MODEL_APPS).toContain("Board");
   });
 });
 

@@ -1,0 +1,33 @@
+/* Set changes aside: the lines in the Changes view (SetAsideList.tsx) and the dialogs (SetAsideDialogs.tsx). */
+.ed .sa-list { flex: none; display: flex; flex-direction: column; align-items: stretch; padding: var(--sp-1) var(--sp-3); border-top: 1px solid var(--hair); max-height: 40%; overflow: auto; }
+.ed .sa-list > .btn { align-self: flex-start; }
+.ed .gc-list-side:not(:has(.gc-list)) > .sa-list { align-self: center; width: min(100%, 420px); box-sizing: border-box; border: 0; }
+.ed .sa-row { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); }
+.ed .sa-row .btn { flex: none; }
+.ed .sa-what { flex: 1; min-width: 0; padding: var(--sp-1) 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; line-height: 1.4; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.ed .sa-what span { color: var(--muted); }
+.ed .sa-what:hover { text-decoration: underline; }
+.ed :is(.sa-what, .sa-file):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.ed .gc-sum:has(.sa-put) { flex-wrap: wrap; row-gap: 0; }
+.ed .gc-sum .sa-put { margin-inline-start: auto; }
+
+.sa-form { display: flex; flex-direction: column; gap: var(--sp-2); }
+.sa-form p { margin: 0; line-height: 1.5; }
+.sa-form label { margin-top: var(--sp-1); }
+.sa-form .opt { color: var(--muted); }
+.sa-form .inp { width: 100%; box-sizing: border-box; }
+.sa-note { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-md); background: var(--warn-wash); }
+.sa-form .sa-note .btn { flex: none; }
+.sa-grow { flex: 1; }
+.sa-files { margin: 0; padding: 0; list-style: none; }
+.sa-file { display: flex; align-items: center; gap: var(--sp-15); width: 100%; box-sizing: border-box; min-height: var(--hit); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.sa-file:hover { background: var(--hover); }
+.sa-file > svg { flex: none; color: var(--muted); }
+.sa-file .n { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; }
+.sa-file .d { flex: 1 1 4ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
+.sa-file .c { flex: none; display: inline-flex; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.sa-file .c .add { color: var(--ok-ink); }
+.sa-file .c .del { color: var(--danger-ink); }
+.sa-file .k { flex: none; min-width: 7.5ch; color: var(--muted); font-size: var(--fs-meta); text-align: right; }
+.sa-diff { max-height: 40vh; overflow: auto; margin: 0 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-md); }
+.sa-quiet { margin: 0; padding: var(--sp-2) var(--sp-5); color: var(--muted); }

@@ -45,10 +45,12 @@ it("asks about clearing the caches with focus on the answer that keeps them; Esc
 
 it("puts focus on the report to copy by hand when copying is refused, and back on the button after Done", async () => {
   await mount({ copy: async () => false });
-  await press(button("Copy diagnostics"));
+  const found = (el: HTMLElement | null | undefined): HTMLElement => { if (!el) throw new Error("not on the page"); return el; };
+  await press(found(host.querySelector<HTMLElement>('button[aria-label="More"]')));
+  await press(found([...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((b) => b.textContent === "Copy diagnostics")));
   expect(document.activeElement).toBe(host.querySelector("textarea.report"));
   await press(button("Done"));
-  expect(at()).toBe("Copy diagnostics");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("More");
 });
 
 it("stays with the part of the pond that Show and Close are about", async () => {

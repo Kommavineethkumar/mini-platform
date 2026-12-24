@@ -126,7 +126,7 @@ describe("Replay: what this chat keeps", () => {
     const plan = await rewindFiles(p, h.conv(), "cp_2", { dryRun: true, reviewed: [{ path: "src/new.ts", action: "editor.delete.v1", sha256: await contentHash("v2\n") }] });
     expect(plan.plan.map((s) => [s.path, s.op, s.reason])).toEqual([
       ["src/new.ts", "delete", undefined],
-      ["src/a.ts", "skip", "No copy of the file from before the run was kept."],
+      ["src/a.ts", "skip", "No copy of how it was is kept."],
     ]);
     // Its step is marked as having no copy; the step that made a file can still go back.
     const marks = worldSteps(h.conv(), runMap()).map((s) => [s.stepId, s.undo]);

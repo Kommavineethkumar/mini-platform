@@ -237,7 +237,7 @@ it("brings up a block that passed with its task still open, and moves or drops i
   const said = (id: string) => root.querySelector(`[data-event="${id}"]`)?.getAttribute("aria-label");
   expect(said("p1")).toContain("task not done");
   expect(said("gone")).toContain("task done");
-  expect(said("other")).not.toContain("task");
+  expect(said("other")).not.toMatch(/task (?:not )?done/);
   await press("Move Write the launch note to the next open time");
   expect(lab.mine.get("p1")?.value).toMatchObject({ start: on(7, 12), end: on(7, 13), ...forTask("t1") });
   expect(toasted()).toEqual(["Moved “Work on t1” to Wed 12 – 1 PM", "Undo"]);
@@ -258,12 +258,16 @@ it("offers to free the time kept for a finished task", async () => {
   tasks = tasks.filter((t) => t.id === "t5");
   lab.mine.rows = [mineBlock("f1", "t5", on(8, 10)), mineBlock("f2", "t5", on(9, 10)), mineBlock("past", "t5", on(6, 10))];
   await start();
-  expect(line()?.textContent).toContain("2 blocks are for tasks that are done.");
-  await press("Review");
-  await press("Free up 2 blocks");
+  await vi.waitFor(() => expect(root.querySelector(".spent-line")?.textContent).toContain("2 blocks are for tasks that are done."));
+  await press("Free them");
   expect(lab.mine.rows.map((r) => r.id)).toEqual(["past"]);
   await undo();
   expect(lab.mine.rows.map((r) => r.id).sort()).toEqual(["f1", "f2", "past"]);
+  // The panel has it too, whatever the line says.
+  await press("More");
+  await press("Fit my tasks");
+  await press("Free up 2 blocks");
+  expect(lab.mine.rows.map((r) => r.id)).toEqual(["past"]);
 });
 
 it("an undo leaves alone what changed since", async () => {
@@ -367,6 +371,14 @@ it("opens with just the tasks another app asks for, on that day, with times foun
   expect([...root.querySelectorAll("[data-task]")].map((x) => x.getAttribute("data-task"))).toEqual(["t1", "t2", "t3"]);
 });
 
+it("shows the week when an ask names no day", async () => {
+  await start();
+  await act(async () => { button("Day")?.click(); });
+  await askFor({ tasks: [{ id: "t1", title: "Old words" }] });
+  expect(button("Week")?.getAttribute("aria-selected") ?? button("Week")?.getAttribute("aria-checked")).toBe("true");
+  expect([...root.querySelectorAll("[data-task]")].map((x) => x.getAttribute("data-task"))).toEqual(["t1"]);
+});
+
 it("ignores an ask that is not one, or that was already carried out, and says so when the switch is off", async () => {
   await start();
   await askFor({ tasks: "all of them" });
@@ -415,7 +427,7 @@ it("says why there is nothing to list", async () => {
   await start();
   await press("More");
   await click([...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((x) => x.textContent === "Fit my tasks"), "the row in More");
-  expect(panel()?.textContent).toContain("Board is not installed here");
+  expect(panel()?.textContent).toContain("Board is not installed or is turned off");
   expect(button("Find times")).toBeUndefined();
 });
 

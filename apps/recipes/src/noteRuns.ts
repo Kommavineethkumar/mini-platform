@@ -4,6 +4,7 @@
 // Pure: the worker passes the reads in.
 import { KEPT_LIMITS, type KeptItem, type KeptList, type KeptListInput, type KeptSource } from "@mini/sdk/kept";
 import { NOTE_ID, RUN_KEY, mayRunNote, parseRecipeNote, parseScheduleForm, type NoteScheduleForm, type NoteScheduleView } from "@mini/sdk/runs";
+import { NOT_IN_NOTES, isQuestion } from "./question";
 import { APP_ID, type Recipe, type Routine, type ScheduleForm, validateRecipe } from "./core";
 
 /** Why a note may not be run by this caller, in plain words. */
@@ -43,6 +44,8 @@ export function recipeFromNote(text: unknown, noteId: string): Recipe {
     const more = problems.length > 1 ? ` (and ${problems.length - 1} more)` : "";
     throw bad(`${p.line ? `Line ${p.line}: ` : ""}${p.message}${more}.`);
   }
+  const asks = recipe.steps.find(isQuestion);
+  if (asks) throw bad(`Line ${asks.line}: this step ${NOT_IN_NOTES}.`);
   return validateRecipe({
     id: noteRecipeId(noteId), title: recipe.title, description: recipe.description, icon: "note", category: "other",
     inputs: recipe.inputs, prompt: recipe.prompt, mode: recipe.mode, actions: recipe.actions, apps: [],

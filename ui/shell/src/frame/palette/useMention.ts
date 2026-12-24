@@ -10,6 +10,7 @@ import { hitOf, openedIn, openedList } from "../../state/openedLately";
 import type { PaletteItem } from "../../state/rank";
 import type { PaletteGroup } from "./bar";
 import { ASK_ID, MENTIONS_MAX, MENTION_KINDS, MENTION_LETTERS, askRow, heldIn, labelFor, nameOf, offerRow, offered, offeredOf, putIn, spansOf, takeOff, takeOut, tokenAt, type Edit, type Mention } from "./mention";
+import { namesIn, placeSuggested, suggestRow, suggestedAt, thingNamed } from "./namedThing";
 import { mentionPayload, openWith, readMentions } from "./mentionRun";
 
 const NONE: Mention[] = [], WAIT_MS = 180;
@@ -80,6 +81,22 @@ export function useMention(o: MentionOptions) {
     return o.make(offered(token.query, [...mine, ...(words.length < MENTION_LETTERS ? [] : currentHits(found, o.workspace))], held, o.actions)).map(offerRow);
   }, [token?.query, token?.start, full, found, lately, held, o.actions, o.workspace]);
   const offering = rows.length > 0;
+  // A thing called exactly what the question names, without "@" (namedThing.ts): one row to add it, which nobody has to press.
+  const names = useMemo(() => (o.on && !token && !held.length ? namesIn(o.q) : []), [o.on, o.q, !!token, held]);
+  const wanted = names.at(-1)?.name ?? "";
+  const [called, setCalled] = useState<{ workspace: string; hits: CrossHit[] }>({ workspace: "", hits: [] });
+  useEffect(() => { setCalled({ workspace: "", hits: [] }); }, [here]);
+  useEffect(() => {
+    if (!wanted || !o.actions.length) return;
+    let live = true;
+    const t = setTimeout(() => { void searchWorkspace(wanted, o.actions, api.invoke, o.context, MENTION_KINDS).then((r) => { if (live) setCalled(r); }); }, WAIT_MS);
+    return () => { live = false; clearTimeout(t); };
+  }, [wanted, o.actions, here]);
+  const suggested = useMemo(() => {
+    const s = names.length ? thingNamed(names, [...openedIn(lately, o.workspace).map(hitOf), ...currentHits(called, o.workspace)], o.actions) : null;
+    const row = s ? o.make([s.hit])[0] : undefined;
+    return s && row ? suggestRow(row, s) : null;
+  }, [names, called, lately, o.actions, o.workspace]);
 
   const write = (e: Edit) => {
     setAt({ text: e.text, caret: e.caret });
@@ -90,10 +107,11 @@ export function useMention(o: MentionOptions) {
   const add = (it: PaletteItem | undefined): boolean => {
     const hit = offeredOf(it);
     if (!hit) return false;
-    if (!token) return true;
+    const at = suggestedAt(it) ?? token;
+    if (!at) return true;
     const label = labelFor(hit, held);
     setPicked([...held, { hit, label }]);
-    write(putIn(o.q, token, label));
+    write(putIn(o.q, at, label));
     o.say(`Added ${label.slice(1)} to your question.`);
     return true;
   };
@@ -126,7 +144,7 @@ export function useMention(o: MentionOptions) {
     /** Said under the field: what is being read, or why nothing was sent. */
     note: note || (token && full ? `At most ${MENTIONS_MAX} things go with one question.` : ""),
     place: (groups: PaletteGroup[], answer: readonly PaletteItem[]): PaletteGroup[] => (offering ? [{ kind: "view", key: "mention", title: "Add to your question", items: rows }]
-      : held.length ? [{ kind: "agent", key: "mention:ask", title: "Ask with what you added", items: [askRow(o.q, held), ...answer] }] : groups),
+      : held.length ? [{ kind: "agent", key: "mention:ask", title: "Ask with what you added", items: [askRow(o.q, held), ...answer] }] : placeSuggested(groups, suggested)),
     verb: (it: PaletteItem | undefined): string | null => (offeredOf(it) ? "add" : it?.id === ASK_ID ? "ask" : null),
     /** Escape puts the list away and leaves the words as they are. */
     leave: (): boolean => { if (!offering || !token) return false; setLeft(token.start); return true; },

@@ -56,7 +56,7 @@ function rig(over: Partial<Host> = {}) {
 async function openShip(host: Host) {
   await act(async () => { render(h(App, { initial: draftOf("focus"), host }), root); });
   await vi.waitFor(() => expect(root.querySelector('[role="radiogroup"]')).toBeTruthy());
-  const b = [...root.querySelectorAll(".bd-side button")].find((x) => x.textContent?.trim().startsWith("Ship"));
+  const b = [...root.querySelectorAll(".bd-side button")].find((x) => x.textContent?.trim().startsWith("Export a copy"));
   await act(async () => { (b as HTMLElement).click(); });
   await vi.waitFor(() => expect(root.querySelector(".ship")).toBeTruthy());
   await settle();

@@ -1,7 +1,8 @@
 // Locking and hiding (layerFlags.ts): what a press, a box round shapes, Select all, the exports and the slides leave out.
 import { describe, expect, it } from "vitest";
 import { exportScene } from "../src/exportScope";
-import { flagOps, flagWords, offBoard, selectable, unlocked } from "../src/layerFlags";
+import { deletedText } from "../src/deleteNotice";
+import { flagOps, freeOf, stayedWords, flagWords, offBoard, selectable, unlocked } from "../src/layerFlags";
 import { applyOp, buildTree, validShape, type Doc, type Shape, type ShapeId } from "../src/model";
 import { slideOrder } from "../src/slides";
 import { beginMove } from "../src/snap";
@@ -73,4 +74,14 @@ it("only what changes is written, on a line as on a box, and any build takes it"
   for (const id of [A, L]) expect(validShape(id, doc.get(id))).toBeNull();
   expect(flagWords(["Plan"], "hidden", true)).toBe("Plan hidden: not drawn or exported. Show it again in Layers.");
   expect(flagWords(["a", "b"], "locked", false)).toBe("2 shapes unlocked.");
+});
+
+it("a key acts on the shapes that are free, and counts the locked ones it leaves", () => {
+  const l = base({ [A]: { locked: true } as Partial<Shape>, [N]: { locked: true } as Partial<Shape> });
+  expect(freeOf(l, [A, B])).toEqual({ free: [B], stay: [A] });
+  // What is in a frame goes with the frame, locked or not.
+  expect(freeOf(l, [F, N])).toEqual({ free: [F], stay: [] });
+  expect(stayedWords(2)).toBe("2 locked shapes stayed.");
+  expect(stayedWords(1, true)).toBe("1 locked shape stayed. Unlock it in Layers first.");
+  expect(deletedText(3, 2)).toBe("Deleted 3 shapes. 2 locked shapes stayed.");
 });

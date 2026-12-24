@@ -53,7 +53,7 @@ export function SharedActionFixtureManagement({ account, workspace, workspaceNam
       const visible = action === "publish" ? before.audiences.find(t => t.id === audience.id) : latest?.audience;
       if (!latest || latest.state !== row.state || !sameContract(row, latest) || visible?.id !== audience.id || visible.name !== audience.name) {
         setData(before);
-        setError("The revision or receiving team changed. Review it again before confirming.");
+        setError("The version or receiving team changed. Review it again before confirming.");
         return;
       }
     }
@@ -70,10 +70,10 @@ export function SharedActionFixtureManagement({ account, workspace, workspaceNam
       const confirmed = fresh.managed.find(item => item.reference.revision === revision);
       if (!confirmed || !sameContract(row, confirmed) || confirmed.audience?.id !== audience.id ||
           confirmed.state !== (action === "publish" ? "published" : "retired")) {
-        throw new Error("Portal did not confirm the expected revision and receiving team.");
+        throw new Error("Portal did not confirm the expected version and receiving team.");
       }
       setData(fresh);
-      setNotice(action === "publish" ? `Revision ${revision} shared with ${audience.name}.` : `Revision ${revision} retired.`);
+      setNotice(action === "publish" ? `Version ${revision} shared with ${audience.name}.` : `Version ${revision} retired.`);
     } catch (err) {
       throw new Error(`${toPortalError(err).message} Refresh management to check the current state before trying again.`);
     }
@@ -92,10 +92,10 @@ export function SharedActionFixtureManagement({ account, workspace, workspaceNam
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
     {review && contract ? <section aria-label="Review sharing change">
-      <h4>{review.action === "publish" ? "Share" : "Retire"} revision {review.row.reference.revision}</h4>
+      <h4>{review.action === "publish" ? "Share" : "Retire"} version {review.row.reference.revision}</h4>
       <p>Receiving workspace: <strong>{review.audience.name ?? "Removed workspace"}</strong>{review.audience.slug ? ` (${review.audience.slug})` : ""}</p>
       <p>{contract.description} Input: {contract.input}. Output: {contract.output}. Side effect: {contract.sideEffect}. Required permission: {contract.scope}.</p>
-      {review.action === "retire" && <p>The receiving team will no longer be able to open this revision. Other revisions stay available.</p>}
+      {review.action === "retire" && <p>The receiving team will no longer be able to open this version. Other versions stay available.</p>}
       <Button disabled={busy} onClick={() => { if (!lock.current && activeReview.current === review) setReview(undefined); }}>Cancel review</Button>
       <Button kind={review.action === "retire" ? "danger" : "primary"} disabled={busy} onClick={() => void confirm(review)}>
         {review.action === "publish" ? "Confirm sharing" : "Confirm retirement"}
@@ -103,16 +103,16 @@ export function SharedActionFixtureManagement({ account, workspace, workspaceNam
     </section> : data && <>
       <Select label="Receiving workspace" value={audienceId} disabled={busy} onChange={setAudienceId}
         options={[{ value: "", label: "Select a workspace" }, ...data.audiences.map(team => ({ value: team.id, label: data.audiences.filter(candidate => candidate.name === team.name).length > 1 ? `${team.name} (${team.slug})` : team.name }))]} />
-      <ul class="portal-list gap" aria-label="Managed action revisions">
+      <ul class="portal-list gap" aria-label="Managed action versions">
         {data.managed.map(row => <li key={row.reference.revision}>
-          <strong>Revision {row.reference.revision}</strong> · {row.state}
+          <strong>Version {row.reference.revision}</strong> · {row.state}
           {row.audience && <> · {row.audience.name ?? "Removed workspace"}</>}
           {row.state === "unpublished" && <Button disabled={busy || !selectedAudience} onClick={() => {
             if (selectedAudience) setReview({ row, audience: selectedAudience, action: "publish" });
-          }}>Review sharing revision {row.reference.revision}</Button>}
+          }}>Review sharing version {row.reference.revision}</Button>}
           {row.state === "published" && row.audience && <Button disabled={busy} onClick={() => {
             if (row.audience) setReview({ row, audience: row.audience, action: "retire" });
-          }}>Review retirement of revision {row.reference.revision}</Button>}
+          }}>Review retirement of version {row.reference.revision}</Button>}
         </li>)}
       </ul>
     </>}

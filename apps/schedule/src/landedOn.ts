@@ -12,6 +12,7 @@ import { STEP, openStretches, overlaps, quarterFrom, takesTimeOf } from "./freeT
 import { FOCUS_NOTE, FOCUS_TITLE } from "./holdFocus";
 import { listWords } from "./river";
 import { DAY_MINUTES, MINUTE, addDays, clock, dayKey, daysBetween, expandEvents, minuteOfDay, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
+import type { WorkHours } from "./workHours";
 
 /** While this week is shown, clashes are looked for at least this many days ahead, so Friday already knows about Monday. */
 export const LOOK_AHEAD = 7;
@@ -111,11 +112,11 @@ const quarterBefore = (ts: number): number => { const q = quarterFrom(ts); retur
 
 /**
  * The next open time of the block's length: later that day, else as near before it as there is, else the first on a day after,
- * else the first on a day before. In working hours on weekdays, and on the block's own day whatever day that is.
+ * else the first on a day before. In the working hours of working days (`hours`), and on the block's own day whatever day that is.
  */
-function nextTime(block: Span, busy: Span[], now: number, by: number): Span | null {
+function nextTime(block: Span, busy: Span[], now: number, by: number, hours?: WorkHours): Span | null {
   const length = block.end - block.start, own = startOfDay(block.start), today = startOfDay(now);
-  const on = (day: number, from: number): Span[] => openStretches(busy, day, Math.max(now, day, from), day === own)
+  const on = (day: number, from: number): Span[] => openStretches(busy, day, Math.max(now, day, from), day === own, hours)
     .map((s) => ({ start: quarterFrom(s.start), end: Math.min(s.end, by) })).filter((s) => s.end - s.start >= length);
   const first = (s: Span | undefined): Span | null => (s ? { start: s.start, end: s.start + length } : null);
   const later = first(on(own, block.start)[0]);
@@ -135,7 +136,7 @@ export const placeRange = (pairs: Pair[], now: number): Span =>
  * Each block of time that something landed on, with its own place, none on top of another. `taken`: everything in `placeRange` that
  * takes the person's time. `due`: when the task of a block is due, as an instant.
  */
-export function movesFor(pairs: Pair[], o: { taken: Occurrence[]; now: number; due: (block: Occurrence) => number | null }): Move[] {
+export function movesFor(pairs: Pair[], o: { taken: Occurrence[]; now: number; due: (block: Occurrence) => number | null; /** The person's own working hours; the common ones when left out. */ hours?: WorkHours | undefined }): Move[] {
   const blocks = new Map<string, Move>();
   for (const p of pairs) {
     const m = blocks.get(p.block.id);
@@ -149,7 +150,7 @@ export function movesFor(pairs: Pair[], o: { taken: Occurrence[]; now: number; d
     const day = startOfDay(m.block.value.start), its: Span = { start: day, end: addDays(day, 1) };
     // An all-day event that this time already lay under is not in its way that day.
     const busy = o.taken.filter((x) => x.id !== m.block.id && !(isAllDay(x.value) && overlaps(x.value, its))).map((x): Span => x.value);
-    const to = nextTime(m.block.value, [...busy, ...put], o.now, m.by ?? Infinity);
+    const to = nextTime(m.block.value, [...busy, ...put], o.now, m.by ?? Infinity, o.hours);
     if (to) put.push(to);
     return { ...m, to };
   });
@@ -161,7 +162,8 @@ export const taskOf = (o: Occurrence): string | null => boardTaskOf(o.value);
 // ------------------------------------------------------------------ words
 
 const NAME_MAX = 60;
-const name = (title: string): string => { const t = [...title.trim()]; return t.length > NAME_MAX ? `${t.slice(0, NAME_MAX - 1).join("").trimEnd()}…` : t.join(""); };
+/** A title as a line says it: cut when it is long. */
+export const name = (title: string): string => { const t = [...title.trim()]; return t.length > NAME_MAX ? `${t.slice(0, NAME_MAX - 1).join("").trimEnd()}…` : t.join(""); };
 const longDay = new Intl.DateTimeFormat(undefined, { weekday: "long" });
 const shortDay = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });

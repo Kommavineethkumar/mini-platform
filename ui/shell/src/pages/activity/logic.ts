@@ -68,6 +68,30 @@ export function isLookUp(e: ActivityEvent): boolean {
   return e.kind === "action.invoke" && e.actor.kind === "user" && e.result === "ok" && (e.detail as { sideEffect?: unknown } | undefined)?.sideEffect === "none";
 }
 
+/** How far apart two of the same may be and still be one line: longer than that, they are two occasions. */
+export const SAME_WITHIN_MS = 10 * 60_000;
+/** How many times a line stands for, when the first of them was, and the workspaces they were in, which a row does not say. */
+export interface Repeat { times: number; since: number; workspaces: readonly string[] }
+/**
+ * The same thing done again and again, with nothing in between, as one line: the newest, with how often. Only what went through folds;
+ * what failed, was refused or was decided is a line of its own. `line`: the words a row shows, so nothing that reads differently folds.
+ */
+export function foldRepeats(events: readonly ActivityEvent[], line: (e: ActivityEvent) => string): { rows: ActivityEvent[]; repeats: ReadonlyMap<string, Repeat> } {
+  const rows: ActivityEvent[] = [], repeats = new Map<string, Repeat>();
+  let last = "", before: ActivityEvent | undefined;
+  for (const e of events) {
+    const key = e.result === "ok" && e.kind !== "request.decided" && e.detail?.decision === undefined ? [e.kind, e.action, e.appId, e.task, JSON.stringify(e.actor), line(e)].join("\0") : "";
+    const head = rows[rows.length - 1];
+    if (key && head && before && key === last && before.at - e.at <= SAME_WITHIN_MS) {
+      const so = repeats.get(head.id), where = e.context?.workspace, places = so?.workspaces ?? (head.context?.workspace ? [head.context.workspace] : []);
+      repeats.set(head.id, { times: (so?.times ?? 1) + 1, since: e.at, workspaces: where && !places.includes(where) ? [...places, where] : places });
+    }
+    else rows.push(e);
+    last = key; before = e;
+  }
+  return { rows, repeats };
+}
+
 /** The apps with the most events in the range, busiest first, with each one's share of the busiest (0 to 1). */
 export function mostActive(events: readonly ActivityEvent[], range: RangeKey, max = 4, now = Date.now()): { appId: string; count: number; share: number }[] {
   const since = sinceFor(range, now);
@@ -321,7 +345,7 @@ export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor">, 
 export function kindLabel(kind: string): string {
   const m: Record<string, string> = {
     "action.invoke": "Action", "capability.call": "Capability", "request.decided": "Decision", "request.created": "Request",
-    "app.installed": "App installed", "app.uninstalled": "App removed", "app.updated": "App updated", "grant.revoked": "Permission taken back", "rule.changed": "Rule changed",
+    "app.installed": "App installed", "app.uninstalled": "App removed", "app.updated": "App updated", "grant.revoked": "Permission taken back", "grant.allowed": "Permission allowed", "rule.changed": "Rule changed",
     "account.connected": "Account connected", "retention.sweep": "Clean-up",
   };
   return m[kind] ?? kind.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());

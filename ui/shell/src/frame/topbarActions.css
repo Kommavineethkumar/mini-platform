@@ -12,7 +12,7 @@
 /* Presenting: private details are hidden everywhere; the chip says so, so it is not forgotten. */
 /* Active chips: Presenting and Do Not Disturb live in the Controls menu while off; on, they say so here, and a press turns them off. Under 1000 px they
    keep the icon and drop the words, so an active state is never hidden. */
-.tb-dnd-chip, .tb-pres-chip { font-size: calc(11.5px * var(--text-scale)); color: var(--agent-ink); background: var(--agent-wash); border-radius: var(--r-pill); padding: 3px var(--sp-2); min-height: var(--hit-sm); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.tb-dnd-chip, .tb-pres-chip { font-size: var(--fs-meta); color: var(--agent-ink); background: var(--agent-wash); border-radius: var(--r-pill); padding: 3px var(--sp-2); min-height: var(--hit-sm); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 @media (max-width: 1000px) { .tb-dnd-chip, .tb-pres-chip { max-width: 28px; overflow: hidden; padding: 3px 7px; } }
 
 /* Widgets placed in the top bar: compact chips (the status items' look) next to the strip. */
@@ -26,6 +26,7 @@
 .tb-peek { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-2); }
 .tb-peek-h { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .tb-peek-t { flex: none; max-width: 100%; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-peek-k { flex: none; margin-inline-start: auto; }
 .tb-peek-s { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A name beside a state and a time was down to four letters: the state stays, the time is in the app. */
 .tb-peek .wv-badge ~ .wv-time { display: none; }
@@ -34,3 +35,6 @@
 .tb-peek-said:empty { flex: none; }
 .tb-peek-f > .btn:last-child { margin-inline-start: auto; }
 .tb-peek-said .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What went wrong and how old the card is are said in full. */
+.tb-peek .wv-state { border-radius: var(--r-xl); }
+.tb-peek .wv-state .t { white-space: normal; overflow-wrap: anywhere; }

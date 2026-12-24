@@ -88,7 +88,7 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
     <div class="sb-lays" role="group" aria-label="Pinned layouts">
       <button type="button" class="sb-sechead" aria-expanded={open} onClick={() => setLayoutsOpen(!open)}>
         <span class="grow">Layouts · {list.length}</span>
-        <Icon name="right" size={9} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+        <Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} />
       </button>
       {open && <ul ref={listRef} class="sb-lays-list">
         {list.map((s) => renaming === s.id ? (
@@ -101,8 +101,8 @@ export function PinnedLayouts({ rail }: { rail?: boolean }) {
               <span class="t">{s.name}</span>
               <span class="sb-meta">{layoutHint(s).split(" · ")[0]}</span>
             </button>
-            <button type="button" class="sb-x sb-lay-more" data-more={s.id} aria-label={`More for ${s.name}`} aria-haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ s, x: r.left, y: r.bottom + 4 }); }}>
-              <Icon name="more" size={13} />
+            <button type="button" class="sb-x sb-lay-more" data-more={s.id} aria-label={`More for ${s.name}`} title={`More for ${s.name}`} aria-haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ s, x: r.left, y: r.bottom + 4 }); }}>
+              <Icon name="more" size={14} />
             </button>
           </li>
         ))}

@@ -42,26 +42,28 @@ describe("placing the colour bar", () => {
 
   it("near the top edge it goes below, and beside when that would cover the next shape", () => {
     const sel = { x: 300, y: 20, w: 200, h: 100 };
-    expect(placeBar(sel, bar, stage, () => true)).toMatchObject({ y: 120 + BAR_GAP, below: true });
-    expect(placeBar(sel, bar, stage, (r) => r.y < 120)).toMatchObject({ x: 500 + BAR_GAP, below: false });
+    expect(placeBar(sel, bar, stage, () => 0)).toMatchObject({ y: 120 + BAR_GAP, below: true });
+    expect(placeBar(sel, bar, stage, (r) => (r.y < 120 ? 0 : 1))).toMatchObject({ x: 500 + BAR_GAP, below: false });
   });
 
   it("flips below the selection when the place above would cover the shape just above it, and room is there", () => {
     const sel = { x: 300, y: 200, w: 200, h: 100 };
     const above = 200 - BAR_GAP - bar.h;
     // A shape sits in the strip just above the selection: the bar goes below instead.
-    const neighbour = (r: { y: number }) => r.y !== above;
+    const neighbour = (r: { y: number }) => (r.y === above ? 1 : 0);
     expect(placeBar(sel, bar, stage, neighbour)).toEqual({ x: 400 - 93, y: 300 + BAR_GAP, below: true });
     // Nothing above: it stays above.
-    expect(placeBar(sel, bar, stage, () => true).below).toBe(false);
+    expect(placeBar(sel, bar, stage, () => 0).below).toBe(false);
     // Covered above and below (a note on each side, as in a column of notes): beside it, on the right, level with its middle.
-    const column = (r: { x: number; y: number }) => r.x !== 400 - 93;
+    const column = (r: { x: number; y: number }) => (r.x === 400 - 93 ? 1 : 0);
     expect(placeBar(sel, bar, stage, column)).toEqual({ x: 500 + BAR_GAP, y: 250 - bar.h / 2, below: false });
     // No room on the right: on the left.
-    expect(placeBar({ x: 560, y: 200, w: 200, h: 100 }, bar, stage, (r) => r.x < 560 - 93)).toEqual({ x: 560 - BAR_GAP - bar.w, y: 250 - bar.h / 2, below: false });
+    expect(placeBar({ x: 560, y: 200, w: 200, h: 100 }, bar, stage, (r) => (r.x < 560 - 93 ? 0 : 1))).toEqual({ x: 560 - BAR_GAP - bar.w, y: 250 - bar.h / 2, below: false });
     // Covered every way: above, as before.
-    expect(placeBar(sel, bar, stage, () => false).below).toBe(false);
-    expect(placeBar(sel, bar, stage, () => false).y).toBe(above);
+    expect(placeBar(sel, bar, stage, () => 1).below).toBe(false);
+    expect(placeBar(sel, bar, stage, () => 1).y).toBe(above);
+    // Covered every way, less in one than in the others: there.
+    expect(placeBar(sel, bar, stage, (r) => (r.y === above ? 900 : r.y > 300 ? 400 : 700))).toMatchObject({ y: 300 + BAR_GAP, below: true });
     // No room below the selection: above, even though it covers something.
     expect(placeBar({ x: 300, y: 200, w: 200, h: 380 }, bar, stage, neighbour).below).toBe(false);
   });

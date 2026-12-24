@@ -1,9 +1,9 @@
 // The parts an answer in a row is made of: the box under the row, the word that says it is done, and a list whose rows keep
 // their place while they are answered.
 import type { ComponentChildren, RefObject } from "preact";
-import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Field, Icon } from "@mini/kit";
-import { useArrive } from "../moves";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Field, Icon, markActed } from "@mini/kit";
+import { useArrive, Reveal } from "../moves";
 import { keepPlace, type Kept, type Me } from "../answerHere";
 import { setAnswer, type Answer } from "@mini/briefs/answer-store";
 import type { Session } from "../session";
@@ -11,7 +11,7 @@ import { bare } from "../util";
 import "./answerHere.css";
 
 /** What an answer adds to its row: a line in the text, the buttons beside Open, and the box under it all. */
-export interface Slots { lines?: ComponentChildren; actions?: ComponentChildren; panel?: ComponentChildren }
+export interface Slots { lines?: ComponentChildren; actions?: ComponentChildren; panel?: ComponentChildren; /** The answer is given: its lines are gone for good, and the row closes up. */ over?: boolean }
 export type Draw = (slots: Slots) => ComponentChildren;
 
 export const meOf = (s: Session): Me => ({ role: s.role, isOperator: s.isOperator, workspaces: s.org.workspaces });
@@ -58,16 +58,35 @@ export function useFollow(...of: Answer[]): { at: RefObject<HTMLSpanElement>; pr
   return { at, pressed: () => { follow.current = true; } };
 }
 
-/** The buttons of an answer, beside the row's own Open. It draws no box, so the row lays them out itself. */
-export const Actions = ({ at, children }: { at: RefObject<HTMLSpanElement>; children?: ComponentChildren }) => <span ref={at} class="pt-answer-actions">{children}</span>;
-export const Done = ({ children }: { children: ComponentChildren }) => <span class="pt-answer-done" role="status" tabIndex={-1}><Icon name="check" size={13} />{children}</span>;
+/** An answered row is read: once, also when the answer came through while the row was not on screen. */
+export function useMarkRead({ it, mark }: { it: { notice: { id: string; readAt: number | null }; also: readonly string[] }; mark: (id: string, failure: string, also?: readonly string[]) => boolean }, a: Answer, failure: string) {
+  const marked = useRef("");
+  const { id, readAt } = it.notice;
+  useEffect(() => {
+    if (a.phase === "done" && !readAt && marked.current !== id && mark(id, failure, it.also)) marked.current = id;
+  }, [a.phase, id, readAt]);
+}
 
-/** A box under the row; Escape closes it and what was typed stays. */
-export function Under({ label, onClose, children }: { label: string; onClose?: (() => void) | undefined; children: ComponentChildren }) {
-  const ref = useRef<HTMLElement>(null);
+/** The buttons of an answer, beside the row's own Open. It draws no box, so the row lays them out itself. */
+export const Actions = ({ at, wide, children }: { at: RefObject<HTMLSpanElement>; /** Two answers with long names: they go under the words sooner. */ wide?: boolean; children?: ComponentChildren }) => <span ref={at} class={`pt-answer-actions${wide ? " wide" : ""}`}>{children}</span>;
+export function Done({ children }: { children: ComponentChildren }) {
+  const ref = useRef<HTMLSpanElement>(null);
   useArrive(ref);
-  return <section ref={ref} class="pt-answer" aria-label={label}
-    onKeyDown={e => { if (e.key === "Escape" && !e.isComposing && onClose) { e.stopPropagation(); onClose(); } }}>{children}</section>;
+  return <span ref={ref} class="pt-answer-done" role="status" tabIndex={-1}><Icon name="check" size={14} />{children}</span>;
+}
+
+/** Where a row draws the box of its answer. The rows under it slide the distance the box pushes them, and back when it closes. */
+export const Below = ({ panel }: Pick<Slots, "panel">) => <Reveal shows={panel ? "open" : ""}>{panel}</Reveal>;
+/**
+ * Where a row draws the lines an answer adds to its words. Lines that a read brings are simply there; when the person has answered
+ * they go, and the row closes up behind them.
+ */
+export const Told = ({ lines, over }: Pick<Slots, "lines" | "over">) => <Reveal shows={over ? "" : "lines"}>{lines}</Reveal>;
+
+/** A box under the row; Escape closes it, a press like Close though a field has the keyboard, and what was typed stays. */
+export function Under({ label, onClose, children }: { label: string; onClose?: (() => void) | undefined; children: ComponentChildren }) {
+  return <section class="pt-answer" aria-label={label}
+    onKeyDown={e => { if (e.key === "Escape" && !e.isComposing && onClose) { e.stopPropagation(); markActed(); onClose(); } }}>{children}</section>;
 }
 
 /** One line to somebody, with who reads it said before it goes. Close keeps what was typed. */

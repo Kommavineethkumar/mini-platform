@@ -54,7 +54,13 @@ vi.mock("../api/client", async (orig) => {
 });
 
 let root: HTMLElement;
-const flush = (ms = 5) => act(async () => { await new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 30; i++) await Promise.resolve(); });
+// Addresses are hashed on another thread, which takes as long as it takes: a flush waits until none is under way.
+const hashing = new Set<Promise<unknown>>();
+const digest = crypto.subtle.digest.bind(crypto.subtle);
+vi.spyOn(crypto.subtle, "digest").mockImplementation((...a) => { const p = digest(...a); hashing.add(p); void p.finally(() => hashing.delete(p)); return p; });
+const flush = (ms = 5) => act(async () => {
+  do { await Promise.all(hashing); await new Promise((r) => setTimeout(r, ms)); for (let i = 0; i < 30; i++) await Promise.resolve(); } while (hashing.size);
+});
 const dialog = () => document.querySelector<HTMLElement>("[role=dialog]");
 const button = (name: string, from: ParentNode | null = dialog()) => [...must(from).querySelectorAll("button")].find((b) => b.textContent === name);
 const click = async (el: HTMLElement | null | undefined) => { await act(async () => { must(el).click(); }); await flush(); };

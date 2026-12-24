@@ -154,6 +154,20 @@ it("Done for today folds it until tomorrow, keeps the focus, and can be opened a
   expect(card()).not.toBeNull();
 });
 
+it("does not call the day clear while a to-do in Notes was for today, and asks only a Notes that can say", async () => {
+  const h = host(); h.answers["teamboard.tasks.list.v1"] = { board: { columns: [{ id: "z", name: "Done" }] }, tasks: [] }; h.answers["agent.runs.list.v1"] = { runs: [] };
+  store = (await mountLab(root, { host: h, settings: ON })).store;
+  expect(card()?.textContent).toContain("Nothing was left open for today.");
+  expect(h.reads.map((r) => r.action)).not.toContain("notes.todos.dated.v1");
+  render(null, root); store.dispose();
+  h.answers["notes.todos.dated.v1"] = { todos: [{ noteId: "n", note: "Home", text: "Call the baker", due: "2026-01-14", open: "3:Call the baker 14 Jan" }], more: false };
+  h.actions = async () => [{ id: "notes.todos.dated.v1", appId: "dev.mini.notes", title: "", sideEffect: "none" }];
+  store = (await mountLab(root, { host: h, settings: ON })).store;
+  expect(card()?.textContent).toContain("1 to-do due in NotesCall the baker");
+  expect(card()?.textContent).not.toContain("Nothing was left open");
+  expect(h.reads.find((r) => r.action === "notes.todos.dated.v1")?.input).toEqual({ today: "2026-01-14", from: "2025-12-31", to: "2026-01-14" });
+});
+
 it("one thing for tomorrow: kept, shown the next morning, ticked off and unticked", async () => {
   const m = await mountLab(root, { host: host(), settings: ON });
   store = m.store;
@@ -189,12 +203,15 @@ it("the hour is chosen in More, by keyboard too", async () => {
   await saved(m.mem, (v) => expect(v).toMatchObject({ from: 18 }));
 });
 
-it("one block at a time: waits behind the checklist, and holds the suggestions while open", async () => {
+it("one block at a time: waits behind the checklist, and holds the suggestions while open and once the day is done", async () => {
   const c: SuggestionCard = { id: "a", source: "app", kind: "add", app: "dev.mini.weather", appName: "Weather", widget: "now", widgetTitle: "Now", reason: "Handy", createdAt: 1 };
   cards.value = [c];
   store = (await mountLab(root, { host: host(), settings: ON })).store;
   expect(root.querySelector('[data-testid="suggested-shelf"]')).toBeNull();
+  // Nor does one jump in at the moment the day is called done: it stays one press away.
   await press("Done for today");
+  expect(root.querySelector('[data-testid="suggested-shelf"]')).toBeNull();
+  await press("Show 1 suggestion");
   expect(root.querySelector('[data-testid="suggested-shelf"]')).not.toBeNull();
   render(null, root); store.dispose();
   store = (await mountLab(root, { host: host(), settings: ON, setup: true })).store;
@@ -295,7 +312,9 @@ it("settles the day in one press, says what it did, and Undo puts back exactly t
   expect(b.presses).toEqual([]);
   // One main button at a time.
   expect(root.querySelectorAll(".wu-card .btn.primary").length).toBe(1);
+  const tiles = vi.spyOn(store, "refreshApp");
   await press("Move 3 to tomorrow");
+  expect(tiles.mock.calls).toEqual([["dev.mini.teamboard"]]); // the board's tiles under the card say the same
   expect(b.dues()).toEqual(["2026-01-15", "2026-01-15", null]);
   expect(b.plan.get("2026-01-15")).toEqual(["t3"]);
   expect(rows()).toEqual([]);
@@ -542,4 +561,23 @@ it("copies what got done", async () => {
   store = (await mountLab(root, { host: host(), settings: ON })).store;
   await press("Copy what you finished today");
   expect(write.mock.calls[0]?.[0]).toBe("Finished today, Wednesday, January 14\n- Buy stamps (to-do in Home)\n- Launch plan (50 min of focus)");
+});
+
+it("carries a task to the person's own next working day, when they set their hours in Schedule", async () => {
+  const h = host();
+  const asked: unknown[] = [];
+  // Thursdays off, and Friday to Saturday: 2026-01-14 is a Wednesday.
+  const list = Array.from({ length: 16 }, (_, i) => { const d = new Date(2026, 0, 14 + i, 12), day = `2026-01-${d.getDate()}`, off = [4, 5, 6].includes(d.getDay()); return { day, off, hours: off ? [] : [{ start: `${day}T09:00`, end: `${day}T17:00` }] }; });
+  h.readHours = async (input) => { asked.push(input); return { own: true, days: list }; };
+  store = (await mountLab(root, { host: h, settings: ON })).store;
+  expect(asked).toEqual([{ from: "2026-01-14", to: "2026-01-29" }]);
+  expect(button("Move to Sunday")).toBeTruthy();
+  render(null, root); store.dispose();
+  // The common hours, or a Schedule that fails: the weekend where the person is.
+  for (const readHours of [async () => ({ own: false, days: list }), async () => null, async () => { throw new Error("no"); }]) {
+    const next = host(); next.readHours = readHours;
+    store = (await mountLab(root, { host: next, settings: ON })).store;
+    expect(button("Move to tomorrow")).toBeTruthy();
+    render(null, root); store.dispose();
+  }
 });

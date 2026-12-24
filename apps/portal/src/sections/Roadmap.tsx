@@ -88,9 +88,8 @@ export function Roadmap({ rows, today, onOpen }: { rows: ProjectRow[]; today: st
     <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
       {/* The timeline's legend row also holds its way back to today, so the timeline draws its own. */}
       {map.lanes.length > 0 && narrow && <Legend />}
-      {(res.data?.incomplete || res.error) && <Note icon="warn">
-        Could not load every project’s milestones. The roadmap may be incomplete.{" "}
-        <Button size="sm" disabled={res.loading} onClick={retry}>{res.loading ? "Checking milestones…" : "Retry milestones"}</Button>
+      {(res.data?.incomplete || res.error) && <Note icon="warn" action={<Button size="sm" disabled={res.loading} onClick={retry}>{res.loading ? "Checking milestones…" : "Retry milestones"}</Button>}>
+        Could not load every project’s milestones. The roadmap may be incomplete.
       </Note>}
       {targetsOnly && <span class="muted" role="status">Showing project target dates while milestones load.</span>}
       {map.lanes.length === 0 && checkingMilestones ? <LoadingRows rows={4} />
@@ -115,7 +114,7 @@ function Legend() {
     <ul class="portal-roadmap-legend" aria-label="Legend">
       {items.map(([t, label]) => <li key={t}><span class="portal-roadmap-swatch" style={{ background: TONE_FILL[t] }} aria-hidden="true" />{label}</li>)}
       <li><span class="portal-roadmap-diamond" style={{ background: "var(--muted)" }} aria-hidden="true" />Milestone</li>
-      <li><span class="portal-roadmap-flag" aria-hidden="true"><Icon name="flag" size={11} /></span>Target date</li>
+      <li><span class="portal-roadmap-flag" aria-hidden="true"><Icon name="flag" size={12} /></span>Target date</li>
     </ul>
   );
 }
@@ -232,7 +231,7 @@ function MarkButton({ m, workspace, at, today, focusable, dataAt, onFocus, onKey
   return (
     <button type="button" class={`portal-roadmap-mark ${m.kind}${m.overdue ? " overdue" : ""}${m.closed ? " closed" : ""}`} data-at={dataAt} tabIndex={focusable ? 0 : -1}
       style={{ left: `${at}%`, ["--mark-fill" as any]: TONE_FILL[m.tone] }} aria-label={words} title={words} onFocus={onFocus} onKeyDown={onKeyDown} onClick={onClick}>
-      {m.kind === "target" ? <Icon name="flag" size={11} /> : <span class="portal-roadmap-diamond" aria-hidden="true" />}
+      {m.kind === "target" ? <Icon name="flag" size={12} /> : <span class="portal-roadmap-diamond" aria-hidden="true" />}
       {m.overdue && <span class="portal-roadmap-late" aria-hidden="true" />}
     </button>
   );

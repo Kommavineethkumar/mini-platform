@@ -1,5 +1,6 @@
 // Comments on a line (Labs, `labsComments`): the small form that makes a task on the Board from a comment (task.ts). It says what the
 // Board will show before anything is sent.
+import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field, LinkButton, Select } from "@mini/kit";
 import type { Desk } from "./desk";
@@ -20,7 +21,8 @@ export function TaskForm({ desk, team, thread, id, canWrite, onClose }: { desk: 
     making.current = true; setBusy(true); setError(null);
     const out = await desk.makeTask(id, title, who, lines);
     making.current = false;
-    if (!live.current) return;
+    // Closed on the way: that there is no task still has to be said.
+    if (!live.current) { if (out.is === "refused") mini.ui.toastError(out.why); return; }
     setBusy(false);
     if (out.is === "made") onClose();
     else if (out.is === "refused") setError(out.why);

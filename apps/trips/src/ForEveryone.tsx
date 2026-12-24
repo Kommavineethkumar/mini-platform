@@ -13,13 +13,13 @@ const MENU = 200;
 export const WhoField = ({ label, people, value, onChange }: { label: string; people: readonly Someone[]; value: string; onChange: (id: string) => void }) =>
   <Select label={label} value={value} onChange={onChange} options={[...people.map((p) => ({ value: p.id, label: p.you ? "You" : p.name })), { value: "", label: "Nobody yet" }]} />;
 
-function BringForm({ item, people, onSave, onClose }: { item: BringOut; people: readonly Someone[]; onSave: (f: { name: string; amount: number; who?: string }) => Promise<void>; onClose: () => void }) {
+export function BringForm({ item, people, onSave, onClose }: { item: BringOut; people: readonly Someone[]; onSave: (f: { name: string; amount: number; who?: string }) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(item.name);
   const [amount, setAmount] = useState<number | null>(item.amount);
   const was = item.who ?? "", [who, setWho] = useState(was);
   const { busy, error, errorId, wrong, save } = useSaving(() => onSave({ name, amount: amount ?? 1, ...(who === was ? {} : { who }) }));
   return (
-    <Dialog title="Edit thing for everyone" width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save changes</BusyButton></>}>
+    <Dialog title="Edit thing for everyone" width={420} typed={[name, amount, who]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save changes</BusyButton></>}>
       <div class="tr-form">
         <Field label="What" {...wrong(name)} value={name} onInput={setName} onEnter={save} autoFocus />
         <div class="tr-num"><NumberField label="How many" value={amount} onInput={setAmount} min={1} max={AMOUNT_MAX} steppers width={110} /></div>

@@ -118,7 +118,7 @@ export function SeveralPeople({ picks, shown, hiddenBy, tags, bar, onTag, onCopy
         <Popover x={open.x} y={open.y} up={bar} width={230} label={open.what === "off" ? "Take off a tag" : "More for the selected people"} onClose={() => setOpen(null)}>
           {open.what === "off" ? <TagRows tags={theirs} onPick={(tag) => void run("tag", () => onTag(tag, false))} /> : <>
             {bar && <MenuItem icon="download" onClick={() => { setOpen(null); onSaveFile(); }}>Save as a contacts file…</MenuItem>}
-            {phones > 0 && <MenuItem icon="phone" onClick={() => { setOpen(null); void onCopy("phone"); }}>Copy phone numbers</MenuItem>}
+            {phones > 0 && <MenuItem icon="copy" onClick={() => { setOpen(null); void onCopy("phone"); }}>Copy phone numbers</MenuItem>}
             {theirs.length > 0 && <MenuItem icon="tag" onClick={() => setOpen({ ...open, what: "off" })}>Take off a tag…</MenuItem>}
             {rest > 0 && <MenuItem icon="list" onClick={() => { setOpen(null); picks.all(); }}>{allLabel}</MenuItem>}
             {bar && <><MenuSep /><MenuItem icon="trash" danger onClick={remove}>Remove from People</MenuItem></>}

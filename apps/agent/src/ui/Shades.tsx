@@ -81,7 +81,7 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
   if (line?.kind === "request") {
     return (
       <section class="ag-shade-now wait" role="status" aria-label={`Waiting for you: ${line.text}`}>
-        <Icon name="hand" size={13} color="var(--warn-ink)" />
+        <Icon name="hand" size={14} color="var(--warn-ink)" />
         <span class="ag-shade-k">Waiting for you</span>
         <span class="ag-shade-t" title={line.text}>{line.text}</span>
         <RiskPill risk={line.risk} />
@@ -99,7 +99,7 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
   if (after) {
     return (
       <div class="ag-shade-now done" role="status">
-        <Icon name={after.startsWith("Denied") || after.startsWith("Not answered") || after.startsWith("Skipped") ? "x" : "check"} size={13} color="var(--muted)" />
+        <Icon name={after.startsWith("Denied") || after.startsWith("Not answered") || after.startsWith("Skipped") ? "x" : "check"} size={14} color="var(--muted)" />
         <span class="ag-shade-t" title={after}>{after}</span>
       </div>
     );
@@ -151,7 +151,7 @@ function AskLine({ c, line, step, now }: { c: Controller; line: { text: string; 
   };
   return (
     <section class="ag-shade-now wait" role="status" aria-label={line.text}>
-      <Icon name="info" size={13} color="var(--agent-ink)" />
+      <Icon name="info" size={14} color="var(--agent-ink)" />
       <span class="ag-shade-t" title={state.error ?? state.done ?? line.text}>{state.error ?? state.done ?? line.text}</span>
       <span class="ag-shade-time" aria-hidden="true">{elapsed(now - line.since)}</span>
       <span style={{ flex: 1 }} />
@@ -189,22 +189,22 @@ function CrewStrip({ crew }: { crew: CrewLine }) {
 function EndStrip({ c, s, watched }: { c: Controller; s: UiState; watched: { current: string | undefined } }) {
   const runId = latestRunId(s.conv?.items);
   const run = runId ? s.runs[runId] : undefined;
-  const end = endLine(run);
+  const end = endLine(run, s.foreignStop);
   const [fresh, setFresh] = useState<string | undefined>(undefined);
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!end || end.kind === "failed" || watched.current !== end.runId) return;
+    if (!end || end.kind === "failed" || end.kind === "stopped" || watched.current !== end.runId) return;
     watched.current = undefined;
     setFresh(end.runId);
     const t = setTimeout(() => setFresh(undefined), AFTERWORD_MS);
     return () => clearTimeout(t);
   }, [end?.runId, end?.kind]);
   if (!end || dismissed === end.runId) return null;
-  if (end.kind === "failed") {
+  if (end.kind === "failed" || end.kind === "stopped") {
     return (
       <section class="ag-shade-now ended" role="status" aria-label={end.text}>
-        <Icon name="warn" size={13} color="var(--warn-ink)" />
+        <Icon name={end.kind === "stopped" ? "stop" : "warn"} size={14} color={end.kind === "stopped" ? "var(--muted)" : "var(--warn-ink)"} />
         <span class="ag-shade-t" title={end.text}>{end.text}</span>
         <span style={{ flex: 1 }} />
         {end.retry && (
@@ -219,7 +219,7 @@ function EndStrip({ c, s, watched }: { c: Controller; s: UiState; watched: { cur
   if (fresh !== end.runId) return null;
   return (
     <div class={`ag-shade-now done${end.kind === "limit" ? " limit" : ""}`} role="status">
-      <Icon name={end.kind === "limit" ? "info" : "check"} size={13} color="var(--muted)" />
+      <Icon name={end.kind === "limit" ? "info" : "check"} size={14} color="var(--muted)" />
       <span class="ag-shade-t" title={end.text}>{end.text}</span>
     </div>
   );
@@ -397,11 +397,11 @@ export function DictateButton({ d, onStart, onEscape }: { d: Dictation; onStart:
     <button type="button" class="pick ag-shade-mic on" aria-pressed="true" aria-label="Stop dictation" title={shortcutTitle("Stop dictation", DICTATE_CHORD)} onClick={() => d.stop()}
       // A tap on the microphone leaves the focus here, not in the box: Escape stops listening from here too, and the words stay.
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); d.stop(); onEscape?.(); } }}>
-      <Icon name="mic" size={13} />
+      <Icon name="mic" size={14} />
     </button>
   ) : (
     <button type="button" class="pick ag-shade-mic" aria-pressed="false" aria-label="Dictate" title={shortcutTitle("Dictate: speak, and your words go into the box", DICTATE_CHORD)} onClick={onStart}>
-      <Icon name="mic" size={13} />
+      <Icon name="mic" size={14} />
     </button>
   );
 }

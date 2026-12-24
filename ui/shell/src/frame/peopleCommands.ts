@@ -1,4 +1,4 @@
-// "Who is here" from the command bar (state/peopleHere.ts): the list itself, and for each teammate with something open that opens here
+// "Here now" from the command bar (state/peopleHere.ts): the list itself, and for each teammate with something open that opens here
 // too, "Go to …" and "Follow …"; with a shared item in front, "Ask … to join you" (state/joinMe.ts); and "Set your status" and
 // "Clear your status" (state/teamStatus.ts). Spread into frame/commands.ts, which hands names starting `people.` to `runPeopleCommand`.
 import { inboxTeam } from "../state/inbox";
@@ -7,7 +7,9 @@ import { whom } from "../state/joinMeLogic";
 import { follow, following, goToPerson, openPeopleHere, peopleHere, stopFollowing } from "../state/peopleHere";
 import { placeOf } from "../state/peopleHereLogic";
 import { paletteOpen, toast } from "../state/store";
+import { alone } from "../state/teamSize";
 import { canSay, clearStatus, myStatus, statusForm, statusHint } from "../state/teamStatus";
+import { oddHourHint } from "../state/teamZone";
 
 export const PEOPLE_PREFIX = "people.";
 const GO = "people.go:", FOLLOW = "people.follow:", STOP = "people.stopFollowing", ASK = "people.ask:", ASK_ALL = "people.askEveryone";
@@ -25,8 +27,8 @@ export const PEOPLE_COMMANDS: Record<string, () => void> = {
   },
 };
 export const PEOPLE_PALETTE_COMMANDS: Row[] = [
-  { name: "openPeopleHere", title: "Who is here", sub: "Teammates online now, and what they have open", keywords: ["who", "here", "people", "team", "teammates", "online", "presence", "follow"], icon: "users", available: () => inboxTeam.value !== null },
-  { name: "setStatus", title: "Set your status", sub: "Tell your team in a few words how things are with you", keywords: ["status", "away", "out", "busy", "meeting", "back", "holiday", "say", "team", "people"], icon: "user", available: () => canSay.value },
+  { name: "openPeopleHere", title: "Here now", sub: "Teammates online now, and what they have open", keywords: ["who", "here", "people", "team", "teammates", "online", "presence", "follow"], icon: "users", available: () => inboxTeam.value !== null && !alone.value },
+  { name: "setStatus", title: "Set your status", sub: "Tell your team in a few words how things are with you", keywords: ["status", "away", "out", "busy", "meeting", "back", "holiday", "say", "team", "people"], icon: "user", available: () => canSay.value && !alone.value },
   { name: "clearStatus", title: "Clear your status", sub: "Your team no longer sees it", keywords: ["status", "clear", "remove", "back", "away"], icon: "user", available: () => canSay.value && !!myStatus.value },
 ];
 
@@ -40,7 +42,7 @@ function askRows(): Row[] {
   const keys = ["ask", "join", "invite", "look", "together", "bring"];
   return [
     ...(canAskAll.value ? [{ name: ASK_ALL, title: "Ask everyone here to join you", sub: `In ${item.title}. ${sub}`, keywords: [...keys, "everyone", "all", "team", "people"], icon: "users", available: () => canAskAll.value }] : []),
-    ...canAsk.value.slice(0, MAX).map((p) => ({ name: `${ASK}${p.id}`, title: `Ask ${p.name} to join you in ${item.title}`, sub: statusHint(undefined, p) || sub, keywords: [...keys, ...words(p.name)], icon: "user", available: () => canAsk.value.some((x) => x.id === p.id) })),
+    ...canAsk.value.slice(0, MAX).map((p) => ({ name: `${ASK}${p.id}`, title: `Ask ${p.name} to join you in ${item.title}`, sub: statusHint(undefined, p) || [oddHourHint(undefined, [p]), sub].filter(Boolean).join(" "), keywords: [...keys, ...words(p.name)], icon: "user", available: () => canAsk.value.some((x) => x.id === p.id) })),
   ];
 }
 

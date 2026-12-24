@@ -102,7 +102,7 @@ function ReceiptBody() {
       {ask && (
         <ConfirmDialog title={`Delete ${ask.forgetWhat ?? ask.label.toLowerCase()}?`} sub="This can't be undone." confirm="Delete" danger busy={act.busy} error={act.error}
           onConfirm={() => void forget(ask)} onClose={() => setAsk(null)}>
-          <div style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>{amountText(ask)} on {device}. {ask.note ?? ""}</div>
+          <div style={{ fontSize: "var(--fs-body)", lineHeight: "var(--lh)" }}>{amountText(ask)} on {device}. {ask.note ?? ""}</div>
         </ConfirmDialog>
       )}
     </SettingGroup>

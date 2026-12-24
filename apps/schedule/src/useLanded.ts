@@ -12,6 +12,7 @@ import { oneOf } from "./oneDate";
 import type { PlanTask } from "./taskBlocks";
 import { movedSaid, type Undoable } from "./undo";
 import { useBoardTasks, type BoardState } from "./useBoardTasks";
+import type { WorkHours } from "./workHours";
 
 type Room = CollabRoom<ScheduleEvent, never>;
 type Row = { id: string; seq: number; at?: number };
@@ -32,6 +33,8 @@ export interface LandedArgs {
   /** The Board as "Fit my tasks" already reads it; null while that is off. */
   board: { board: BoardState; tasks: PlanTask[] } | null;
   roomNow: (own: boolean) => Room | null;
+  /** The person's own working hours, when they set them. */
+  hours?: WorkHours | undefined;
   /** Said above the grid when nothing, or not all of it, was moved. */
   onCannot: (why: string) => void;
   onMoved: (undo: Undoable<Room>[], said: string) => void;
@@ -101,8 +104,8 @@ export function useLanded(a: LandedArgs): Landed {
     const open = pairs.filter((p) => !task(p.block)?.done);
     const taken = open.length === 0 ? [] : expandEvents(stored, placeRange(open, now))
       .filter((o) => (allMine || takesTimeOf(o, me, me)) && (isPlanned(o, allMine) || !a.declined(o)));
-    return movesFor(open, { taken, now, due: (o) => { const t = task(o); return t ? deadlineOf(t) : null; } });
-  }, [pairs.map((p) => `${p.key}${p.block.id}`).join(" "), stored, minute, waits, tasks]);
+    return movesFor(open, { taken, now, due: (o) => { const t = task(o); return t ? deadlineOf(t) : null; }, hours: a.hours });
+  }, [pairs.map((p) => `${p.key}${p.block.id}`).join(" "), stored, minute, waits, tasks, a.hours]);
 
   /** The rooms still hold exactly what was drawn, so each time is still open and nothing is written over. */
   const asShown = (own: boolean): boolean => {

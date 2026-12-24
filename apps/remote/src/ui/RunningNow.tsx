@@ -2,7 +2,7 @@
 // with its own buttons. And a timer started from here: it rings on the computer and counts down in both places.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
-import { REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, TIMER_MINUTES, actionProvided, fieldTime, momentLabel, moments, putBackInput, readReminders, reminderWhen, runningNow, timerInput, timerLength, type PhoneReminder } from "../model";
+import { REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, TIMER_MINUTES, actionProvided, HOW_OFTEN, fieldTime, moments, putBackInput, readReminders, reminderInput, reminderWhen, runningNow, timerInput, timerLength, type HowOften, type PhoneReminder } from "../model";
 import { FeedbackIcon } from "./bits";
 import { ActivityRow } from "./Topbar";
 import type { RemoteCtl } from "./state";
@@ -35,6 +35,7 @@ export function RunningNow({ ctl, runCards }: { ctl: RemoteCtl; runCards: boolea
 export function SetTimer({ ctl, onClose }: { ctl: RemoteCtl; onClose(): void }) {
   const [name, setName] = useState("");
   const [when, setWhen] = useState("");
+  const [often, setOften] = useState<HowOften>("once");
   const [busy, setBusy] = useState(false);
   const [kept, setKept] = useState<PhoneReminder[]>([]);
   const [off, setOff] = useState<readonly string[]>([]);
@@ -55,12 +56,13 @@ export function SetTimer({ ctl, onClose }: { ctl: RemoteCtl; onClose(): void }) 
     ctl.say(`Timer set for ${timerLength(minutes)}. It rings on your computer.`, "ok");
     onClose();
   };
-  const remind = async (at: number, key: string) => {
+  const remind = async (at: number, key: string, how: HowOften = "once") => {
     const text = name.replace(/\s+/g, " ").trim();
     if (!text) { ctl.say("Say what to remind you of first.", "info"); what.current?.focus(); return; }
     if (at <= Date.now()) { ctl.say("That time has passed. Pick a later one.", "err"); return; }
-    if (!(await ask(REMINDER_SET, { text, at: new Date(at).toISOString() }, key))) return;
-    ctl.say(`Reminder set for ${momentLabel(at).replace(/^To/, "to")}. It shows on your computer.`, "ok");
+    const { input, said } = reminderInput(text, at, how);
+    if (!(await ask(REMINDER_SET, input, key))) return;
+    ctl.say(`Reminder set for ${said}. It shows on your computer.`, "ok");
     onClose();
   };
   const takeOff = async (r: PhoneReminder) => { if (await ask(REMINDER_REMOVE, { id: r.id }, `off:${r.id}`)) setOff((x) => [...x, r.id]); };
@@ -83,7 +85,8 @@ export function SetTimer({ ctl, onClose }: { ctl: RemoteCtl; onClose(): void }) 
       </div>
       <div class="timer-pick">
         <input type="datetime-local" class="inp" aria-label="Another time" min={fieldTime(Date.now())} value={when} onInput={(e) => setWhen(e.currentTarget.value)} />
-        <button type="button" class="tb-btn" disabled={busy || !Number.isFinite(picked)} onClick={() => void remind(picked, "at:picked")}><FeedbackIcon state={ctl.feedback["at:picked"]} />Remind me</button>
+        <select class="inp" aria-label="How often" value={often} onChange={(e) => setOften(e.currentTarget.value as HowOften)}>{HOW_OFTEN.map(([v, label]) => <option key={v} value={v}>{label}</option>)}</select>
+        <button type="button" class="tb-btn" disabled={busy || !Number.isFinite(picked)} onClick={() => void remind(picked, "at:picked", often)}><FeedbackIcon state={ctl.feedback["at:picked"]} />Remind me</button>
       </div>
       {rows.length > 0 && <h3 class="timer-h" id="kept-h">Already set</h3>}
       {rows.length > 0 && (

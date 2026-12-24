@@ -163,7 +163,7 @@ describe("Inspector Run details availability", () => {
 
   it("keeps the genuinely empty Run tab even if an unrelated session has a run", async () => {
     await draw({ ...base, session: { ...base.session, running: true, runId: "another-run", conversationId: "another-chat" } });
-    expect(status()).toBe("No run yet. Send a message and its steps, cost and checkpoints show here.");
+    expect(status()).toBe("No run yet. Send a message and its steps, cost and changes show here.");
     expect(panel().textContent).not.toContain("Details for this run aren’t available.");
   });
 });

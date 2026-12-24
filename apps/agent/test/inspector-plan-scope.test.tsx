@@ -40,19 +40,19 @@ it.each(["plain words", "composed words"] as const)("does not carry unsent Inspe
   try {
     const original = conversation("first", "shared-id", "First plan");
     await draw(original);
-    await act(() => choose("Revise"));
+    await act(() => choose("Ask for changes"));
     await act(() => type("Original unsent feedback"));
     await draw({ ...original, updatedAt: 2 });
     expect(feedback()?.value).toBe("Original unsent feedback");
     await draw(conversation("second", "shared-id", "Another chat"));
     expect(feedback()).toBeNull();
-    await act(() => choose("Revise"));
+    await act(() => choose("Ask for changes"));
     expect(feedback()?.value).toBe("");
     await act(() => type("Second unsent feedback"));
     const replacement = conversation("second", "replacement", "Replacement plan");
     await draw(replacement);
     expect(feedback()).toBeNull();
-    await act(() => choose("Revise"));
+    await act(() => choose("Ask for changes"));
     expect(feedback()?.value).toBe("");
     const words = mode === "plain words" ? "Review this replacement" : "計画を修正してください";
     if (mode === "plain words") await act(() => type(words));
@@ -70,7 +70,7 @@ it.each(["plain words", "composed words"] as const)("does not carry unsent Inspe
       });
       expect(input.value).toBe(words);
     }
-    await act(() => choose("Send feedback"));
+    await act(() => choose("Send"));
     expect(revisePlan.mock.calls).toEqual([["second", replacement.activePlan, words]]);
   } finally {
     await act(() => render(null, root));

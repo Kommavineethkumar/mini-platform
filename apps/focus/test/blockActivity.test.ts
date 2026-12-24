@@ -13,7 +13,7 @@ describe("the block's entry in the island", () => {
   it("pauses, adds five minutes and goes on without opening Focus", () => {
     expect(buttons(running, "local:one")).toEqual([
       { id: "pause", label: "Pause", action: "focus.session.pause.v1", input: { expectedWorkspace: "local:one" } },
-      { id: "more", label: "Add 5 min", action: "focus.session.extend.v1", input: { expectedWorkspace: "local:one" } },
+      { id: "more", label: "Add 5 min", action: "focus.session.extend.v1", done: "5 minutes added", input: { expectedWorkspace: "local:one" } },
     ]);
     expect(buttons({ state: "paused", remainingMs: 60_000 }, "local:one")).toEqual([{ id: "resume", label: "Resume", action: "focus.session.resume.v1", input: { expectedWorkspace: "local:one" } }]);
   });

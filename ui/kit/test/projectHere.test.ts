@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { inProjectFirst, onProjectHere, PROJECT_COMMAND, parseProjectHere, projectHere, setProjectHere, watchProjectHere } from "../src/projectHere";
+import { inProjectFirst, keepInProject, onProjectHere, PROJECT_COMMAND, parseProjectHere, projectHere, setProjectHere, watchProjectHere } from "../src/projectHere";
 
 afterEach(() => setProjectHere(null));
 describe("the project an app hears of", () => {
@@ -35,5 +35,13 @@ describe("the project an app hears of", () => {
     say({ name: "labs.other", args: { name: "T", ids: [] } });
     say({ name: PROJECT_COMMAND, args: { name: "T", ids: ["a"] } });
     say({ name: PROJECT_COMMAND, args: {} });
+  });
+  it("says which thing it made, to the shell only", () => {
+    const post = vi.fn();
+    vi.stubGlobal("window", { parent: { postMessage: post } });
+    keepInProject("app:1", "pj_aaaaaaaa");
+    keepInProject("app:2");
+    expect(post.mock.calls.map(([m]) => m)).toEqual([{ mini: 1, type: "project.keep", id: "app:1", project: "pj_aaaaaaaa" }, { mini: 1, type: "project.keep", id: "app:2" }]);
+    vi.unstubAllGlobals();
   });
 });

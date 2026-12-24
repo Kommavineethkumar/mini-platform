@@ -121,7 +121,7 @@ export function TableView({ columns, rows: every, groupBy, groups, bars, onInspe
             <tr>
               {columns.map((c, i) => (
                 <th class={nums[i] ? "mo-num" : undefined} aria-sort={sort?.col !== i ? undefined : sort.dir === 1 ? "ascending" : "descending"}>
-                  <button type="button" class="mo-sort" onClick={() => cycle(i)}>{c}</button>
+                  <button type="button" class="mo-sort" onClick={() => cycle(i)}>{c}{sort?.col === i && <Icon name={sort.dir === 1 ? "up" : "down"} size={12} />}</button>
                 </th>
               ))}
             </tr>

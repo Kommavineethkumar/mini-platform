@@ -61,7 +61,7 @@ describe("the note in front makes a sunk tab relevant (lab on, Most used)", () =
     act(() => noteFront("notes-view", audit));
     act(() => render(h(Both, {}), root));
     const g = offer();
-    expect(g?.getAttribute("aria-label")).toBe("Sunk tabs related to ADMP audit design");
+    expect(g?.getAttribute("aria-label")).toBe("Tabs in Later related to ADMP audit design");
     expect(g?.querySelector(".th-rs-t")?.textContent).toBe("“Elasticsearch bulk API” moved to Later and is related to ADMP audit design.");
     expect([...(g?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual(["Elasticsearch bulk APIcited in ADMP audit design"]);
     expect(later()?.getAttribute("aria-label")).toBe("Later, 2 tabs not opened lately");
@@ -96,7 +96,7 @@ describe("the note in front makes a sunk tab relevant (lab on, Most used)", () =
     act(() => button("Not now")?.click());
     expect(offer()).toBeNull();
     act(() => noteFront("notes-view", { ...audit, id: "n_2", title: "Bulk import plan" }));
-    expect(offer()?.getAttribute("aria-label")).toBe("Sunk tabs related to Bulk import plan");
+    expect(offer()?.getAttribute("aria-label")).toBe("Tabs in Later related to Bulk import plan");
   });
 
   it("is not offered with the lab off", () => {
@@ -114,7 +114,7 @@ describe("a note open beside the focused pane (lab on, Most used)", () => {
     act(() => noteFront("notes-view", audit));
     act(() => render(h(Both, {}), root));
     const g = offer();
-    expect(g?.getAttribute("aria-label")).toBe("Sunk tabs related to ADMP audit design");
+    expect(g?.getAttribute("aria-label")).toBe("Tabs in Later related to ADMP audit design");
     expect(g?.querySelector(".th-rs-t")?.textContent).toBe("“Elasticsearch bulk API” moved to Later and is related to ADMP audit design, which is open in another pane.");
     expect(later()?.getAttribute("aria-label")).toBe("Later, 2 tabs not opened lately");
     expect(localStorage.getItem(STORE)).toBeNull();
@@ -156,7 +156,7 @@ describe("a note open beside the focused pane (lab on, Most used)", () => {
     });
     act(() => noteFront("notes-view", audit));
     act(() => render(h(Both, {}), root));
-    expect(offer()?.getAttribute("aria-label")).toBe("Sunk tabs related to Today");
+    expect(offer()?.getAttribute("aria-label")).toBe("Tabs in Later related to Today");
   });
 });
 

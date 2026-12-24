@@ -109,11 +109,13 @@ export function boardRows(o: { have: readonly SidebarEntry[]; shared: SharedBoar
   };
   const pinned = o.shared && o.pins.find((p) => p.id === o.shared?.key);
   const first = pinned ?? (o.shared ? { id: o.shared.key, kind: "item" as const, title: o.shared.title, subtitle: o.shared.subtitle, actions: [] } : null);
+  // The sidebar shows only names. A board shared as a copy, and a "Board 2" of each kind, would be two rows nobody can tell apart.
+  const theirs = new Set((o.team?.boards ?? []).map((b) => b.title));
   const list = [
     ...(first ? [first] : []),
     ...(o.team?.boards ?? []).map((b) => ({ id: b.id, kind: "item" as const, title: b.title, subtitle: WHOSE.team, actions: o.team?.canWrite ? teamBoardActions() : [] })),
     ...o.pins.filter((p) => p !== pinned),
-    ...o.boards.map((b) => ({ id: b.id, kind: "item" as const, title: b.title, subtitle: WHOSE.me, lastActiveAt: b.at, actions: boardActions() })),
+    ...o.boards.map((b) => ({ id: b.id, kind: "item" as const, title: theirs.has(b.title) ? `${b.title} (only you)` : b.title, subtitle: WHOSE.me, lastActiveAt: b.at, actions: boardActions() })),
   ];
   return list.map((r, i) => ({ ...r, order: i, ...own(r.id) }));
 }

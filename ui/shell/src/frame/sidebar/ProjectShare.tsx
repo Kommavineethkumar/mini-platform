@@ -22,27 +22,29 @@ const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: "n
 
 // ---------------------------------------------------------------- what the team has
 
+/** Open what someone shared: a page in the Browser, a note as words to read. */
+export async function openShared(s: TeamShare): Promise<void> {
+  try {
+    const b = await openBody(s);
+    if (b.kind === "page") openUrl(b.url, BROWSER); else readSheet.value = s;
+  } catch (e) { toast(shareProblem(e), { icon: "warn" }); void loadShares(); }
+}
+
 function Row({ p, s, body }: { p: Project; s: TeamShare; body?: ShareBody }) {
   const [busy, setBusy] = useState(false);
   const page = body?.kind === "page" ? body.url : undefined, site = page ? prettySite(domainOf(page)) : "", who = s.mine ? "You" : s.by.split(" ")[0];
-  const open = async () => {
-    try {
-      const b = await openBody(s);
-      if (b.kind === "page") openUrl(b.url, BROWSER); else readSheet.value = s;
-    } catch (e) { toast(shareProblem(e), { icon: "warn" }); void loadShares(); }
-  };
   const mineToo = page ? hasItem(p, { appId: BROWSER, id: page, kind: "tab", title: s.title, url: page, addedAt: 0 }) : true;
   return (
     <div class="sb-item pj-kept pj-team-row" data-rest-scope="" data-share={s.id}>
-      <button type="button" class="sb-r" title={[s.title, page, `Shared by ${s.mine ? "you" : s.by}, ${day(s.at)}`].filter(Boolean).join("\n")} aria-label={[s.title, site || "a note", `shared by ${s.mine ? "you" : s.by}`].join(", ")} onClick={() => void open()}>
+      <button type="button" class="sb-r" title={[s.title, page, `Shared by ${s.mine ? "you" : s.by}, ${day(s.at)}`].filter(Boolean).join("\n")} aria-label={[s.title, site || "a note", `shared by ${s.mine ? "you" : s.by}`].join(", ")} onClick={() => void openShared(s)}>
         {site ? <span class="pj-site" aria-hidden="true">{site[0]?.toUpperCase()}</span> : <Icon name="note" size={14} />}
         <span class="t">{s.title}</span>
         <span class="sb-sub">{who}</span>
       </button>
       <span class="sb-hov">
         {s.mine
-          ? <button type="button" class="sb-x" data-rest="hover" disabled={busy} aria-label={`Stop sharing ${s.title}`} title="Stop sharing" onClick={() => { setBusy(true); void stopSharing(s).then((ok) => { if (!ok) setBusy(false); }); }}><Icon name="x" size={11} stroke={1.7} /></button>
-          : page && !mineToo && <button type="button" class="sb-x" data-rest="hover" aria-label={`Keep ${s.title} in my side of ${p.name}`} title="Keep in my project" onClick={() => { if (addFound(p.id, [{ appId: BROWSER, id: `shared:${s.id}`, kind: "tab", title: s.title, url: page, addedAt: Date.now() }])) toast(`Added to ${p.name}.`, { icon: "folder" }); }}><Icon name="plus" size={12} stroke={1.7} /></button>}
+          ? <button type="button" class="sb-x" data-rest="hover" disabled={busy} aria-label={`Stop sharing ${s.title}`} title="Stop sharing" onClick={() => { setBusy(true); void stopSharing(s).then((ok) => { if (!ok) setBusy(false); }); }}><Icon name="x" size={12} /></button>
+          : page && !mineToo && <button type="button" class="sb-x" data-rest="hover" aria-label={`Keep ${s.title} in my side of ${p.name}`} title="Keep in my project" onClick={() => { if (addFound(p.id, [{ appId: BROWSER, id: `shared:${s.id}`, kind: "tab", title: s.title, url: page, addedAt: Date.now() }])) toast(`Added to ${p.name}.`, { icon: "folder" }); }}><Icon name="plus" size={12} /></button>}
       </span>
     </div>
   );
@@ -101,7 +103,7 @@ function Sheet({ p, item }: { p: Project; item: Project["items"][number] }) {
         {old && <Button kind="ghost" disabled={busy} onClick={() => { setBusy(true); void stopSharing(old).then((ok) => { if (ok) close(); else setBusy(false); }); }}>Stop sharing</Button>}
         <span class="grow" />
         <Button onClick={close}>{old && kind === "page" ? "Done" : "Cancel"}</Button>
-        {!(old && kind === "page") && <Button kind="primary" icon="users" disabled={!body || busy} onClick={() => void go()}>{old ? "Share it as it is now" : "Share"}</Button>}
+        {!(old && kind === "page") && <Button kind="primary" icon="share" disabled={!body || busy} onClick={() => void go()}>{old ? "Share it as it is now" : "Share"}</Button>}
       </>}>
       <div class="pj-env-form">
         <div class="pj-give">

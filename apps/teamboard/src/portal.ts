@@ -433,6 +433,8 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     },
     task: (id: string) => c.request<TaskReview & { comments: Comment[] }>("GET", `/tasks/${enc(id)}`),
     comments: (id: string) => c.request<{ comments: Comment[] }>("GET", `/tasks/${enc(id)}/comments`).then((r) => r.comments),
+    /** Clears this person's inbox rows about the comments up to that one; a question or a hand-over stays there until it is answered. */
+    readComments: (id: string, upTo: string) => c.request("POST", `/tasks/${enc(id)}/comments/read`, { upTo }),
     addComment: (id: string, body: string, via?: string, parentId?: string) => c.request<{ comment: Comment }>("POST", `/tasks/${enc(id)}/comments`, { body, via, ...(parentId ? {parentId} : {}) }).then((r) => r.comment),
     /** A decision task's record: the version that applies now, every version, and the work reviewed under it (docs/PORTAL_API.md § Decision records). */
     decision: (taskId: string) => c.request<DecisionRecord>("GET", `/tasks/${enc(taskId)}/decision`),

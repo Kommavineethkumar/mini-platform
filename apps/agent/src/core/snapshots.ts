@@ -58,6 +58,17 @@ export function contentOf(output: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * A file's exact text from a read: the Editor's as it is, and Files' only where its preview holds the whole text (a table
+ * comes back as rows, and a page or JSON file has its own text beside the one made to be read).
+ */
+export function fileTextOf(output: unknown): string | undefined {
+  const preview = isPlain(output) && isPlain(output.preview) ? output.preview : undefined;
+  if (!preview) return contentOf(output);
+  if (typeof preview.source === "string") return preview.source;
+  return ["markdown", "code", "text"].includes(String(preview.kind)) && typeof preview.content === "string" ? preview.content : undefined;
+}
+
 /** The title of a read result (a note's), if it has one. */
 export function titleOf(output: unknown): string | undefined {
   const o = isPlain(output) ? (isPlain(output.note) ? output.note : output) : undefined;
@@ -74,8 +85,8 @@ export function isUnsafeSnapshot(f: FileSnapshot): boolean {
 }
 
 /** Storage keys a snapshot holds out of band. */
-export function snapshotRefs(f: Pick<FileSnapshot, "contentRef" | "afterRef">): string[] {
-  return [f.contentRef, f.afterRef].filter((r): r is string => typeof r === "string" && r.startsWith("snap:"));
+export function snapshotRefs(f: Pick<FileSnapshot, "contentRef" | "afterRef" | "mineRef">): string[] {
+  return [f.contentRef, f.afterRef, f.mineRef].filter((r): r is string => typeof r === "string" && r.startsWith("snap:"));
 }
 
 /** Read one out-of-band snapshot; let callers distinguish a failed read from an absent copy. */
@@ -103,6 +114,47 @@ export async function deleteRefs(store: KvStore, refs: Iterable<string>): Promis
       // a ref left behind costs space, never correctness
     }
   }
+}
+
+const sameFile = (f: Pick<FileSnapshot, "app" | "id" | "path">) => `${f.app}\u0000${f.id ?? ""}\u0000${f.path ?? ""}`;
+/** How a file is named wherever a run's changes are listed: its path, or `notes/<id>` for something kept by id. */
+export const snapshotName = (f: Pick<FileSnapshot, "id" | "path" | "title">) => f.path ?? (f.id ? `notes/${f.id}` : f.title ?? "file");
+
+/**
+ * What a checkpoint keeps of a run that changed a lot: at most `max` snapshots, and never one that would put a file back
+ * to somewhere in the middle. A file goes back from its first snapshot and is checked against its last, so the ones in
+ * between go first, the oldest first; only then whole files go, the ones changed longest ago first, and those are named in
+ * `lost` so a person is told they stay as they are. A file already in `lost` is never taken up again half way.
+ */
+export function boundSnapshots(list: readonly FileSnapshot[], max: number, lost: readonly string[] = []): { files: FileSnapshot[]; dropped: FileSnapshot[]; lost: string[] } {
+  const gone = new Set(lost);
+  const out = new Set<FileSnapshot>(list.filter((f) => gone.has(snapshotName(f))));
+  const groups = new Map<string, FileSnapshot[]>();
+  for (const f of list) {
+    if (out.has(f)) continue;
+    const g = groups.get(sameFile(f));
+    if (g) g.push(f);
+    else groups.set(sameFile(f), [f]);
+  }
+  let over = list.length - out.size - max;
+  if (over > 0) {
+    const ends = new Set([...groups.values()].flatMap((g) => [g[0], g[g.length - 1]]));
+    for (const f of list) {
+      if (over <= 0) break;
+      if (out.has(f) || ends.has(f)) continue;
+      out.add(f);
+      over--;
+    }
+    // Oldest first: the order of each file's last change in the list.
+    const lastAt = (g: readonly FileSnapshot[]) => list.lastIndexOf(g[g.length - 1] as FileSnapshot);
+    const byLast = [...groups.values()].sort((a, b) => lastAt(a) - lastAt(b));
+    for (const g of byLast) {
+      if (over <= 0) break;
+      for (const f of g) if (!out.has(f)) { out.add(f); over--; }
+      for (const f of g.slice(0, 1)) gone.add(snapshotName(f));
+    }
+  }
+  return { files: list.filter((f) => !out.has(f)), dropped: list.filter((f) => out.has(f)), lost: [...gone] };
 }
 
 export interface SnapshotInput {

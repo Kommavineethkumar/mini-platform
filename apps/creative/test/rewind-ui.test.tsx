@@ -5,7 +5,7 @@ import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Session } from "../src/Session";
+import { MORE_SESSION, Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown>, heard: [] as ((s: Record<string, unknown>) => void)[] }));
 
@@ -64,6 +64,11 @@ afterEach(async () => {
 // Cards on the board, not the copies a leaving card draws while it goes.
 const texts = () => [...root.querySelectorAll("li.card .card-text")].map((p) => p.textContent);
 const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+/** The session's menu, and on to its second view when the row is not in the first. */
+const openMenu = async () => {
+  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
+  if (!items().some((i) => i.textContent?.trim() === "Rewind the session")) await act(() => { items().find((i) => i.textContent?.trim() === MORE_SESSION)?.click(); });
+};
 const said = () => root.querySelector('main > span.sr-only[role="status"]')?.textContent;
 
 async function open(settings: Record<string, unknown>, list: Row[]) {
@@ -88,14 +93,14 @@ async function slide(to: number) {
   await act(() => { r.dispatchEvent(new Event("input", { bubbles: true })); });
 }
 async function openRewind() {
-  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
+  await openMenu();
   await act(() => { items().find((i) => i.textContent?.trim() === "Rewind the session")?.click(); });
 }
 
 describe("rewind a session", () => {
   it("offers no rewind while the switch is off", async () => {
     await open({}, rows());
-    await act(() => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
+    await openMenu();
     expect(items().some((i) => i.textContent?.includes("Rewind"))).toBe(false);
   });
 
@@ -156,7 +161,7 @@ describe("rewind a session", () => {
 
   it("offers no rewind with fewer than two cards", async () => {
     await open({ labsRewind: true }, [cardRow("c1", "Alone", t0)]);
-    await act(() => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
+    await openMenu();
     expect(items().some((i) => i.textContent?.includes("Rewind"))).toBe(false);
   });
 });

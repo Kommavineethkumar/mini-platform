@@ -110,7 +110,7 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
             </>
           )}
           {canRevert && (
-            <Button size="sm" icon="history" disabled={blocked} onClick={() => void act(() => c.revertRunChangeSet(run.id))}>Revert what was written</Button>
+            <Button size="sm" icon="undo" disabled={blocked} onClick={() => void act(() => c.revertRunChangeSet(run.id))}>Revert what was written</Button>
           )}
         </div>
       )}

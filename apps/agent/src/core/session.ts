@@ -71,6 +71,8 @@ export interface Queued {
   interactionMode?: InteractionMode;
   /** The setup the chat was on when the message was sent, for a chat that did not exist yet. */
   setup?: Setup;
+  /** The project folder the person gave the new chat this message starts. */
+  projectFolder?: string;
   /** Explicitly addressed modes always start a separate turn. */
   explicitInteractionMode?: boolean;
   /** A bot that answers this message (with its instructions and limits) instead of the chat's own agent. */
@@ -86,6 +88,8 @@ export interface Queued {
   liveBoard?: LiveBoardOptions;
   /** The person typed this message in the composer and sent it unchanged (`RunOptions.typed`). Never set on a steering message handed back as a queued one. */
   typed?: boolean;
+  /** The message is the person's own ask (`RunOptions.asked`). */
+  asked?: boolean;
   queuedAt?: number;
 }
 
@@ -97,6 +101,8 @@ export interface SendOptions {
   snapshotInteractionMode?: InteractionMode;
   /** The setup a new chat was on when its message was sent (core/setups.ts): moving to another chat before it starts changes nothing. */
   setup?: Setup;
+  /** The project folder the person gave the new chat this message starts (core/project-folder.ts). */
+  projectFolder?: string;
   interactionMode?: InteractionMode;
   targetBotId?: string;
   /** The context the person reviewed before launching (Prompt 35). A reviewed message always starts a run of its own. */
@@ -111,6 +117,8 @@ export interface SendOptions {
   admit?: Admit;
   /** The person typed this message in the composer and sent it unchanged: its run may count toward a skill offer. */
   typed?: boolean;
+  /** The message is the person's own ask (`RunOptions.asked`). */
+  asked?: boolean;
 }
 
 export interface SessionState {
@@ -239,6 +247,7 @@ export class AgentSession {
       how,
       ...(interactionMode ? { interactionMode } : {}),
       ...(o.setup ? { setup: o.setup } : {}),
+      ...(o.projectFolder ? { projectFolder: o.projectFolder } : {}),
       ...(o.interactionMode ? { explicitInteractionMode: true } : {}),
       ...(o.targetBotId ? { targetBotId: o.targetBotId } : {}),
       ...(o.contextReview ? { contextReview: o.contextReview } : {}),
@@ -246,6 +255,7 @@ export class AgentSession {
       ...(o.reviewedModelRoute ? { reviewedModelRoute: o.reviewedModelRoute } : {}),
       ...(o.liveBoard ? { liveBoard: o.liveBoard } : {}),
       ...(o.typed ? { typed: true } : {}),
+      ...(o.asked ? { asked: true } : {}),
       queuedAt: this.p.now ? this.p.now() : Date.now(),
     };
     // A message for another mode or another bot, or one with board choices, is a turn of its own: it never steers the running one.
@@ -483,10 +493,12 @@ export class AgentSession {
     // The setup on screen now can be another new chat's: only the one this message was sent with counts.
     const { setup: _onScreen, ...now } = this.options(q.reviewedModelRoute);
     const base: RunOptions = q.setup ? { ...now, setup: q.setup } : now;
+    if (q.projectFolder) base.projectFolder = q.projectFolder;
     let o: RunOptions = q.interactionMode ? { ...base, interactionMode: q.interactionMode } : base;
     if (q.liveBoard) o = { ...o, liveBoard: q.liveBoard };
     // a message to a bot runs under that bot's role and actions, so it is not the person's own work
     if (q.typed && !q.targetBotId) o = { ...o, typed: true };
+    if (q.asked && !q.targetBotId) o = { ...o, asked: true };
     if (q.targetBotId) {
       const bot = await new AgentStore(this.p.store).getConversation(q.targetBotId).catch(() => undefined);
       if (!bot?.bot) throw Object.assign(new Error("That bot no longer exists."), { code: "not_found", detail: { conversation: q.targetBotId } });

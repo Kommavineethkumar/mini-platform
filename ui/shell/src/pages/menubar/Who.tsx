@@ -6,7 +6,7 @@ import type { GlanceBot } from "../../state/glanceChat";
 import { MiniFace, type MiniMood } from "./MiniFace";
 
 export function Face({ who, mood, size }: { who: GlanceBot | null; mood: MiniMood; size?: number }) {
-  return who ? <BotAvatar seed={who.look.seed} hue={who.look.hue} glyph={who.look.glyph} state={mood === "listening" || mood === "speaking" ? "idle" : mood} size={size ?? 32} /> : <MiniFace mood={mood} size={size} />;
+  return who ? <BotAvatar seed={who.look.seed} hue={who.look.hue} glyph={who.look.glyph} icon={who.look.icon} state={mood === "listening" || mood === "speaking" ? "idle" : mood} size={size ?? 32} /> : <MiniFace mood={mood} size={size} />;
 }
 
 export function WhoName({ who, bots, onPick }: { who: GlanceBot | null; bots: readonly GlanceBot[]; onPick: (b: GlanceBot | null) => void }) {
@@ -24,7 +24,7 @@ export function WhoName({ who, bots, onPick }: { who: GlanceBot | null; bots: re
       {at && (
         <Popover x={at.x} y={at.y} width={240} label="Talk to" onClose={() => setAt(null)}>
           <MenuItem check={!who} onClick={() => pick(null)}>Mini</MenuItem>
-          {bots.map((b) => <MenuItem key={b.id} check={who?.id === b.id} sub={b.line} onClick={() => pick(b)}><span class="mb-who-bot"><BotAvatar seed={b.look.seed} hue={b.look.hue} glyph={b.look.glyph} size="xs" /><span>{b.title}</span></span></MenuItem>)}
+          {bots.map((b) => <MenuItem key={b.id} check={who?.id === b.id} sub={b.line} onClick={() => pick(b)}><span class="mb-who-bot"><BotAvatar seed={b.look.seed} hue={b.look.hue} glyph={b.look.glyph} icon={b.look.icon} size="xs" /><span>{b.title}</span></span></MenuItem>)}
         </Popover>
       )}
     </>

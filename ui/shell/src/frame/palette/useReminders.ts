@@ -45,10 +45,10 @@ const verbsOf = (it: PaletteItem | undefined): ReminderVerb[] => { const r = rem
 const canJoin = (it: PaletteItem, d: ReminderDeps): RowAction | undefined => { const h = nextEventOf(it); return h && canJoinNow(h, Date.now()) ? d.rows(it).find((a) => a.id === "join") : undefined; };
 const asFound = (it: PaletteItem): PaletteItem => { const h = nextEventOf(it); return h ? { ...it, id: h.id, title: h.title } : it; };
 
-const asQuick = (r: Reminder): QuickReminder => ({ kind: "reminder", title: r.text, at: r.at ?? Date.now(), needsTime: false, repeat: r.every ? { every: r.every } : r.daily ? { daily: r.daily } : null, notes: [] });
+const asQuick = (r: Reminder): QuickReminder => ({ kind: "reminder", title: r.text, at: r.at ?? Date.now(), needsTime: false, repeat: r.every ? { every: r.every } : r.daily ? { daily: r.daily, ...(r.days ? { days: r.days } : {}) } : r.repeats ? { repeats: r.repeats, day: r.day ?? new Date(r.at ?? Date.now()).getDate() } : null, notes: [] });
 /** The fields hold whole minutes, so a day and time left as they were keep the moment to the second. */
 const sameTime = (a: number, b: number | null): boolean => b !== null && dateValue(a) === dateValue(b) && timeValue(a) === timeValue(b);
-const changed = (r: Reminder, q: QuickReminder): Reminder => ({ ...r, text: q.title, ...(q.repeat ? ("every" in q.repeat ? { every: q.repeat.every } : { daily: q.repeat.daily }) : { at: sameTime(q.at, r.at) ? r.at : q.at }) });
+const changed = (r: Reminder, q: QuickReminder): Reminder => ({ ...r, text: q.title, ...(q.repeat && "every" in q.repeat ? { every: q.repeat.every } : q.repeat && "daily" in q.repeat ? { daily: q.repeat.daily } : { at: sameTime(q.at, r.at) ? r.at : q.at, ...(q.repeat ? { day: q.repeat.day } : {}) }) });
 
 function act(v: ReminderVerb, r: Reminder | null, d: ReminderDeps): void {
   const x = v.does;

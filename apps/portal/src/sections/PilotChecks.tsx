@@ -6,7 +6,7 @@ import { Async, useResource } from "../kitx";
 
 const WORKFLOWS = new Map([
   ["canvasWorkshopPublicationV1", "Canvas workshop publishing"],
-  ["browserPacketRevisionsV1", "Browser research packet revision history"],
+  ["browserPacketRevisionsV1", "Browser research packet version history"],
 ]);
 const isVersion = (value: string) => /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value);
 type Draft = {

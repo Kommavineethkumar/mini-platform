@@ -7,6 +7,7 @@ import { closePractice, practiceCopy, practiceOn, savePractice } from "../practi
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
+import { useFocusBack } from "./focusFell";
 
 /** What to say when a page could not be copied; nothing once the copy is on screen. */
 export function tellPracticeOutcome(outcome: "open" | "unavailable" | "empty"): void {
@@ -41,6 +42,7 @@ function Copy({ page }: { page: PracticePage }) {
   const [reply, setReply] = useState<ReplyKind>("works");
   const [says, setSays] = useState("");
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [error, setError] = useState<string | null>(null);
   const textOf = (key: string) => { const s = steps.find((x) => x.key === key && x.kind !== "press"); return s && s.kind !== "press" ? s.text : ""; };
   const setAsk = (at: number, ask: boolean) => setSteps((all) => all.map((s, i) => (i === at ? { ...s, ask } : s)));
@@ -79,7 +81,7 @@ function Copy({ page }: { page: PracticePage }) {
         {steps.length > 0 && (
           <section aria-label="How it would go" style={{ display: "grid", gap: "var(--sp-2)" }}>
             <span class="lbl" aria-hidden="true" style={{ marginBottom: 0 }}>If the site</span>
-            <Segmented label="If the site" items={REPLIES} value={reply} onChange={setReply} />
+            <Segmented kind="choice" label="If the site" items={REPLIES} value={reply} onChange={setReply} />
             {reply !== "signin" && <Field label="What the page says then" value={says} onInput={setSays} placeholder={reply === "works" ? "Ticket created" : "You have reached your limit"} hint="An example of yours. Mini doesn't know what the site really answers." />}
             <p role="status" style={{ margin: 0 }}>{tried.result}</p>
           </section>

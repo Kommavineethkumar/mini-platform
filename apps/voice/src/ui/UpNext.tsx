@@ -1,13 +1,11 @@
 // Up next: the texts read after the one that is open. In the reader it is one line ("Next: …") that opens into the list; on the start
 // screen the list stands open with a way to begin. Order is changed by the handle of a row: dragged, or with the up and down keys on it.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { ago, Button, IconButton, LinkButton, TextArea, useListMotion } from "@mini/kit";
+import { ago, Button, Icon, IconButton, LinkButton, TextArea, useListMotion } from "@mini/kit";
 import { appLabel, readPasted } from "../core/readAloud";
 import { KEPT_DAYS, type NextUp } from "../core/readKept";
 import type { Reader } from "./useReader";
 
-/** Six dots, the usual sign for "take hold here". */
-const Grip = () => <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">{[2, 8, 14].flatMap((y) => [2, 8].map((x) => <circle key={`${x}.${y}`} cx={x} cy={y} r="1.3" />))}</svg>;
 const minutes = (n: number) => `${n} min`;
 
 export function UpNext({ reader, start = false, adding = false, onAdding }: { reader: Reader; /** The start screen can begin with the first of them. */ start?: boolean; adding?: boolean; onAdding?: (on: boolean) => void }) {
@@ -113,7 +111,7 @@ function NextList({ reader, next, onSaid }: { reader: Reader; next: readonly Nex
     <ol ref={list} class="un-list">
       {next.map((row, i) => (
         <li key={row.id} data-flip-key={row.id} class="un-row" data-held={held === row.id ? "" : undefined}>
-          {next.length > 1 && <button type="button" class="un-grip" aria-label={`Move “${row.title}”, ${i + 1} of ${next.length}`} title="Drag, or press the up and down keys" onPointerDown={(e) => take(e, row)} onKeyDown={(e) => key(e, row)}><Grip /></button>}
+          {next.length > 1 && <button type="button" class="un-grip" aria-label={`Move “${row.title}”, ${i + 1} of ${next.length}`} title="Drag, or press the up and down keys" onPointerDown={(e) => take(e, row)} onKeyDown={(e) => key(e, row)}><Icon name="grip" size={16} /></button>}
           <button type="button" class="un-t" aria-label={`Read “${row.title}” now`} title={`Read it now. Added ${ago(row.when)}`} onClick={() => void reader.readNow(row.id)}>
             <span>{row.title}</span><span class="faint num">{row.from ? `${appLabel(row.from)} · ` : ""}{minutes(row.min)}</span>
           </button>

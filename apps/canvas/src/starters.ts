@@ -23,8 +23,8 @@ export interface Starter {
 /** The layouts, in the order the empty board and the picker show them. */
 export const STARTERS: readonly Starter[] = [
   { id: "brainstorm", label: "Brainstorm", blurb: "A title and six sticky notes", keywords: ["ideas", "sticky", "notes", "grid", "template"] },
-  { id: "retro", label: "Retro", blurb: "Went well, to improve, next steps", keywords: ["retrospective", "review", "columns", "template"] },
-  { id: "flow", label: "Flow", blurb: "A short flowchart to edit", keywords: ["flowchart", "process", "steps", "diagram", "template"] },
+  { id: "retro", label: "Look back", blurb: "Went well, to improve, next steps", keywords: ["retro", "retrospective", "review", "columns", "template"] },
+  { id: "flow", label: "Flow chart", blurb: "A short flowchart to edit", keywords: ["flow", "flowchart", "process", "steps", "diagram", "template"] },
   { id: "journey", label: "User journey", blurb: "Stages across, lanes down", keywords: ["customer", "map", "lanes", "swimlanes", "template"] },
 ];
 

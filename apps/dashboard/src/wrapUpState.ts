@@ -3,17 +3,18 @@
 // changes nothing on its own: `settle` and `undo` run only from the person's press. The Dashboard has no action for either, so
 // no agent and no other app can start them.
 import { signal } from "@preact/signals";
+import { NO_WORKING_DAYS, readWorkingDays, type WorkingDays } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { DashError, asDashError } from "./client";
 import { CHECKIN_APP, PLANNED_TODAY, plannedOf } from "./core/closeDay";
 import { AGENT_APP, BRIEFING_SOURCES, FOCUS_APP, SCHEDULE_APP, TEAMBOARD_APP } from "./core/briefing";
 import {
-  CARRY_KEY, PICK_TASKS, UPDATE_TASK, addMoved, boardOf, morningOf, parseCarried, undoable, withDay, dayIn,
+  CARRY_AHEAD, CARRY_KEY, PICK_TASKS, UPDATE_TASK, addMoved, boardOf, morningOf, parseCarried, undoable, withDay, dayIn,
   type Board, type CarriedDay, type Step,
 } from "./core/settle";
 import { runSettle, runUndo, type SettleBoard, type SettleEnd } from "./core/settleRun";
 import type { WidgetData } from "./core/types";
-import { RUNS_ASKED, TASKS_ASKED, WRAP_KEY, dayAfter, dayOf, emptyRecord, firstTomorrow, parseRecord, withNote, type WrapInput, type WrapNote, type WrapRecord, type WrapSource } from "./core/wrapup";
+import { RUNS_ASKED, TASKS_ASKED, TODO_DAYS, WRAP_KEY, dayAfter, dayOf, emptyRecord, firstTomorrow, parseRecord, withNote, type WrapInput, type WrapNote, type WrapRecord, type WrapSource } from "./core/wrapup";
 import type { Store } from "./store";
 
 /** While the card is open the apps are asked again after this long, at the Dashboard's next minute tick (none while hidden). */
@@ -23,7 +24,7 @@ export const SLOW_MS = 2_500;
 /** Back on this window, an older answer is asked for again this soon. */
 const SOON_MS = 20_000;
 const SAVE_MS = 400;
-const NOTES_APP = "dev.mini.notes", DASHBOARD_APP = "dev.mini.dashboard";
+const NOTES_APP = "dev.mini.notes", DATED_TODOS = "notes.todos.dated.v1", DASHBOARD_APP = "dev.mini.dashboard";
 
 /** What is being changed now. `asking`: Mini asks the person first, and waits for the answer. */
 export interface Running { what: "settle" | "undo"; at: number; of: number; asking: boolean }
@@ -39,6 +40,8 @@ export class WrapUp {
   /** What was settled, today and on the days before, as kept on this device. */
   readonly carried = signal<readonly CarriedDay[]>([]);
   readonly input = signal<WrapInput | null>(null);
+  /** The days the person works, when they set their own hours in Schedule (Labs); empty when nothing is known. */
+  readonly working = signal<WorkingDays>(NO_WORKING_DAYS);
   /** The board as the morning line needs it: null until it was read. */
   readonly morningBoard = signal<Board | null>(null);
   readonly busy = signal(false);
@@ -143,16 +146,24 @@ export class WrapUp {
   private tasks(): Promise<unknown> { return this.store.readOther("teamboard.tasks.list.v1", { limit: TASKS_ASKED, ...(this.personal() ? {} : { assignee: "me" }) }); }
   private decl(app: string, widget?: string) { return this.store.decls.peek().find((w) => w.appId === app && (!widget || w.id === widget)); }
 
-  /** What was picked for today, which of today's times are over, and what this Board can do. A missing or odd answer says nothing. */
-  private async plan(): Promise<Pick<WrapInput, "picks" | "passed" | "canPick" | "fixed">> {
+  /** What was picked for today, which of today's times are over, which to-dos in Notes were for today, and what this Board can do. A missing or odd answer says nothing. */
+  private async plan(): Promise<Pick<WrapInput, "picks" | "passed" | "canPick" | "fixed" | "dated">> {
     const { store } = this, all = await store.host.actions().catch(() => null), ids = new Set(all?.map((a) => a.id));
     if (!this.gone) this.canCheckin.value = !!all?.some((a) => a.appId === CHECKIN_APP);
-    if (!this.decl(TEAMBOARD_APP)) return {};
-    const [picks, passed] = await Promise.all([
+    const now = this.now(), first = new Date(now); first.setHours(12, 0, 0, 0); first.setDate(first.getDate() - TODO_DAYS);
+    const todos = this.decl(NOTES_APP, "todos") && ids.has(DATED_TODOS) ? store.readOther(DATED_TODOS, { today: dayOf(now), from: dayOf(first.getTime()), to: dayOf(now) }).catch(() => null) : null;
+    if (!this.decl(TEAMBOARD_APP)) return { dated: await todos };
+    const [dated, picks, passed] = await Promise.all([
+      todos,
       store.readOther("teamboard.today.list.v1", {}).catch(() => null),
       ids.has(PLANNED_TODAY) ? store.readOther(PLANNED_TODAY, {}).catch(() => null) : null,
     ]);
-    return { picks, passed: plannedOf(passed, this.now()), canPick: ids.has(PICK_TASKS), fixed: !!all?.length && !ids.has(UPDATE_TASK) };
+    return { dated, picks, passed: plannedOf(passed, this.now()), canPick: ids.has(PICK_TASKS), fixed: !!all?.length && !ids.has(UPDATE_TASK) };
+  }
+  /** The days the person works, where they set their own hours in Schedule (Labs): what is carried goes to the next of them. */
+  private workingDays(now: number): Promise<WorkingDays> {
+    const d = new Date(now), last = new Date(d.getFullYear(), d.getMonth(), d.getDate() + CARRY_AHEAD, 12);
+    return this.store.readHours({ from: dayOf(now), to: dayOf(last.getTime()) }).then(readWorkingDays);
   }
   /** The person went to another app, or the Dashboard was off screen: what is shown may be over, so the next read comes sooner. */
   stale(now = false): void { this.readAt = now ? -Infinity : Math.min(this.readAt, this.now() - READ_AGAIN_MS + SOON_MS); }
@@ -172,6 +183,7 @@ export class WrapUp {
       this.saw(got.board, day);
       this.input.value = {
         requests: got.requests !== undefined ? got.requests : had?.requests ?? null, runs: src("runs"), focus: src("focus"), notes: src("notes"), board: src("board"), schedule: src("schedule"),
+        dated: "dated" in got ? got.dated : had?.dated,
         picks: "picks" in got ? got.picks : had?.picks, passed: got.passed ?? had?.passed ?? [], canPick: got.canPick ?? had?.canPick ?? false, fixed: got.fixed ?? had?.fixed ?? false,
         ...(got.next ?? had?.next ? { next: got.next ?? had?.next } : {}),
       };
@@ -204,6 +216,7 @@ export class WrapUp {
       ask(NOTES_APP, "todos", () => store.readOther("notes.todos.ticked.v1", { since: midnight.getTime() })).then(keep("notes")),
       Promise.all([this.plan(), ask(TEAMBOARD_APP, BRIEFING_SOURCES.due.widget, () => this.tasks())]).then(([p, b]) => { Object.assign(got, p); keep("board")(b); }),
       schedule(),
+      this.workingDays(now).then((days) => { if (!this.gone && seq === this.seq && JSON.stringify([...days]) !== JSON.stringify([...this.working.peek()])) this.working.value = days; }),
     ]);
     if (this.gone || seq !== this.seq) return;
     if (this.slow) { clearTimeout(this.slow); this.slow = null; }
@@ -276,6 +289,8 @@ export class WrapUp {
     this.running.value = null; this.stopper = null;
     if (this.gone) return;
     if (key === this.carryKey) this.told.value = { text: words, notes: end.notes };
+    // The board's own tiles stand right under the card, and would go on calling what was moved overdue.
+    this.store.refreshApp(TEAMBOARD_APP);
     await this.read(true);
   }
 

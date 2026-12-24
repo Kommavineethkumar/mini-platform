@@ -110,6 +110,30 @@ it("steps out of a half written note with Escape, and only then puts the person 
   expect(document.querySelector("aside")).toBeNull();
 });
 
+it.each([["Something worth remembering", "Add this note"], ["A gift idea", "Add this gift idea"]])("steps out of “%s” the same way in the sheet of a narrow pane, where Escape on an empty line closes the sheet, or first the line that was asked for", async (label, button) => {
+  await add("Ana");
+  await mount();
+  await press("Ana");
+  const sheet = () => document.querySelector('.mini-sheet[role="dialog"]');
+  if (label === "A gift idea") await press("Add a gift idea");
+  const line = await type(label, "Moves in March");
+  await settle();
+  await key(line, "Escape");
+  expect(sheet()).not.toBeNull();
+  expect(line.value).toBe("Moves in March");
+  expect(nameOf(document.activeElement ?? root)).toBe(button);
+  await type(label, "");
+  await settle();
+  await key(line, "Escape");
+  if (label === "A gift idea") {
+    expect(line.isConnected).toBe(false);
+    expect(sheet()).not.toBeNull();
+    await settle(20);
+    await key(document.activeElement ?? root, "Escape");
+  }
+  expect(sheet()).toBeNull();
+});
+
 it("goes to Close when the last deleted person is brought back", async () => {
   const id = await add("Ana");
   await add("Ben");
@@ -118,4 +142,42 @@ it("goes to Close when the last deleted person is brought back", async () => {
   await press("More"); await press("Deleted people");
   await press("Bring back Ana");
   expect(nameOf(document.activeElement ?? root)).toBe("Close");
+});
+
+describe("the talks on a person's page", () => {
+  const talks = () => [...document.querySelectorAll<HTMLElement>("[data-days] button")], at = () => talks().indexOf(document.activeElement as HTMLElement);
+  it("are one stop for Tab after Show all, with the arrows, Home and End between them", async () => {
+    const id = await add("Ana");
+    for (let d = 1; d <= 12; d++) await run("keepintouch.talked.v1", { id, date: `2026-12-${String(d).padStart(2, "0")}` });
+    await mount();
+    await press("Ana");
+    await press("Show all 12");
+    expect(talks()).toHaveLength(12);
+    expect(talks().filter((b) => b.tabIndex === 0)).toHaveLength(1);
+    talks()[0]?.focus();
+    await key(talks()[0] ?? root, "ArrowDown");
+    expect(at()).toBe(1);
+    expect(talks().filter((b) => b.tabIndex === 0)).toEqual([document.activeElement]);
+    await key(document.activeElement ?? root, "End");
+    expect(at()).toBe(11);
+    await key(document.activeElement ?? root, "Home");
+    expect(at()).toBe(0);
+  });
+});
+
+it.each([["beside the list", true], ["in a sheet", false]])("puts an empty line for a gift idea away with Escape, and leaves the person open %s", async (_where, room) => {
+  wide = room;
+  await add("Ana");
+  await mount();
+  await press("Ana");
+  await press("Add a gift idea");
+  const line = document.activeElement as HTMLInputElement;
+  expect(line.getAttribute("aria-label")).toBe("A gift idea");
+  await key(line, "Escape");
+  await settle(20);
+  expect(nameOf(document.activeElement as Element)).toBe("Add a gift idea");
+  expect(document.querySelector(".kt-page")).toBeTruthy();
+  await key(document.activeElement as Element, "Escape");
+  await settle(20);
+  expect(document.querySelector(".kt-page")).toBeNull();
 });

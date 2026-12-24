@@ -1,6 +1,6 @@
 # A spending limit that asks
 
-**Spending limit per run (USD)** in the Agent's settings (`costBudgetUsd`) used to end a run without a word. With the person
+**Spending limit per run** in Settings › Agent › Models, under **What a run costs** (`costBudgetUsd`), used to end a run without a word. With the person
 there it now pauses, as the token budget already did, and shows one card:
 
 > **This run has cost about $1.02**
@@ -8,7 +8,9 @@ there it now pauses, as the token budget already did, and shows one card:
 
 * **Continue** adds another limit's worth, or what the next step needs when that is more. The run keeps the raised limit, also
   when it is taken up again after a restart. The setting does not change.
-* **Stop** ends the run at once. It says "Stopped at the $1.00 spending limit".
+* **Stop** ends the run at once. The card under it offers **Continue** first, which goes on in the same chat from what is
+  there, and **Retry** under More, which starts again and pays again. It is a limit the person set, so no "Noticed" line calls
+  it a problem.
 * **One question for the run and its helpers.** They share one ledger (`core/pricing.ts`), so the first call that does not fit
   asks and the others wait for the same answer. When a helper about to end would make room, the next one waits for that instead.
 * **Nobody there** (a schedule, a trigger, a bot in the background): the run stops, as before.

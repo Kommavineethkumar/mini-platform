@@ -124,8 +124,8 @@ describe("the panel's lists", () => {
 describe("words", () => {
   it("say when a task is due", () => {
     const due = (d?: string) => dueSaid(d ? { due: d } : {}, now);
-    expect([due(), due("2024-02-07"), due("2024-02-08"), due("2024-02-10"), due("2024-02-14"), due("2024-02-06")])
-      .toEqual(["No due date", "Due today", "Due tomorrow", "Due Sat", "Due Feb 14", "Was due Feb 6"]);
+    expect([due(), due("2024-02-07"), due("2024-02-08"), due("2024-02-10"), due("2024-02-14"), due("2024-02-06"), due("2024-02-05")])
+      .toEqual(["No due date", "Due today", "Due tomorrow", "Due Sat", "Due Feb 14", "Was due yesterday", "Was due Feb 5"]);
   });
   it("say times with the weekday, and the date when it is further off", () => {
     expect(whenSaid({ start: at(8, 10), end: at(8, 11, 30) }, now, true)).toBe("Thu 10 – 11:30 AM");

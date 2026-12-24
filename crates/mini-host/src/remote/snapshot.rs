@@ -7,7 +7,7 @@ use super::{RelayShellEntry, ShellMirror, REMOTE_APP_ID};
 use crate::error::ApiError;
 use crate::state::{sha256_hex, HostState, S};
 use crate::{apps, bgwork, proactive, schedule};
-use mini_contract::{now_ms, Context, InstalledApp, RequestKind, RequestStatus};
+use mini_contract::{now_ms, Actor, Context, InstalledApp, RequestKind, RequestStatus};
 use mini_store::ActivityQuery;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -319,27 +319,32 @@ fn build_agent_runs(state: &HostState, ctx: &Context) -> Vec<Value> {
         .collect()
 }
 
+/// One schedule as a row of the app's routines, from what `schedule/list` answers.
+fn schedule_row(app_id: &str, s: &Value) -> Option<Value> {
+    let id = s["id"].as_str()?;
+    // On hold (the version here does not have it, or it is not allowed): off, with the reason after its times.
+    let hold = s["onHold"]["text"].as_str();
+    let times = s["describe"].as_str().unwrap_or_default();
+    Some(json!({
+        "id": id,
+        "appId": app_id,
+        "kind": "schedule",
+        "label": s["label"].as_str().unwrap_or(id),
+        "describe": hold.map_or_else(|| times.to_string(), |why| format!("{times} · {why}")),
+        "enabled": hold.is_none() && s["enabled"].as_bool().unwrap_or(true),
+        "status": if hold.is_some() || !s["pausedReason"].is_null() { "paused" } else { "enabled" },
+        "lastAt": s.get("lastAt"),
+        "lastStatus": s.get("lastStatus"),
+        "nextAt": s.get("nextAt"),
+    }))
+}
+
 fn build_routines(state: &HostState, ctx: &Context, visible: &[InstalledApp]) -> Vec<Value> {
     let mut out = Vec::new();
     for app in visible.iter().filter(|a| a.enabled) {
         if let Ok(sched_json) = schedule::handle(state, &app.id, ctx, "list", &json!({})) {
             if let Some(list) = sched_json.get("schedules").and_then(Value::as_array) {
-                for s in list {
-                    if let Some(id) = s.get("id").and_then(Value::as_str) {
-                        out.push(json!({
-                            "id": id,
-                            "appId": app.id,
-                            "kind": "schedule",
-                            "label": s.get("label").and_then(Value::as_str).unwrap_or(id),
-                            "describe": s.get("describe"),
-                            "enabled": s.get("enabled").and_then(Value::as_bool).unwrap_or(true),
-                            "status": if s.get("pausedReason").is_some_and(|v| !v.is_null()) { "paused" } else { "enabled" },
-                            "lastAt": s.get("lastAt"),
-                            "lastStatus": s.get("lastStatus"),
-                            "nextAt": s.get("nextAt"),
-                        }));
-                    }
-                }
+                out.extend(list.iter().filter_map(|s| schedule_row(&app.id, s)));
             }
         }
     }
@@ -393,6 +398,15 @@ pub(super) fn latest_relay_entry(state: &S) -> Option<(String, RelayShellEntry)>
                 .then_with(|| id_a.cmp(id_b))
         })
         .map(|(k, v)| (k.clone(), v.clone()))
+}
+
+/// Who asks, for the phone: the request's actor, and an app's name beside its id. The phone knows only the apps it can open.
+fn phone_actor(state: &S, actor: &Actor) -> Value {
+    let mut out = json!(actor);
+    if matches!(actor, Actor::App { .. }) {
+        out["name"] = json!(crate::app_words::asker(state, actor));
+    }
+    out
 }
 
 /// The phone's stacked form of a host card (spec 5.11): the four cells, title, risk and limits, without the preview. With
@@ -539,7 +553,7 @@ pub(super) fn build_snapshot_in(
                 "action": r.action,
                 "summary": r.summary,
                 "risk": r.risk,
-                "actor": r.actor,
+                "actor": phone_actor(state, &r.actor),
                 "createdAt": r.created_at,
                 "expiresAt": r.expires_at,
             });
@@ -693,5 +707,23 @@ mod phone_card_tests {
         let mut odd = card();
         odd["agentId"] = json!("not an object");
         assert!(phone_card(&odd).get("agentId").is_none());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_schedule_on_hold_reads_as_off_and_says_why() {
+        let on = json!({ "id": "remind", "label": "Morning reminder", "describe": "Daily at 08:00", "enabled": true, "nextAt": 5 });
+        let row = schedule_row("dev.mini.habits", &on).unwrap();
+        assert_eq!((&row["enabled"], &row["status"], &row["describe"], &row["nextAt"]), (&json!(true), &json!("enabled"), &json!("Daily at 08:00"), &json!(5)));
+        let mut held = on;
+        held["nextAt"] = Value::Null;
+        held["onHold"] = json!({ "reason": "not_in_this_version", "text": "This version of Habits does not have it." });
+        let row = schedule_row("dev.mini.habits", &held).unwrap();
+        assert_eq!((&row["enabled"], &row["status"], &row["nextAt"]), (&json!(false), &json!("paused"), &Value::Null));
+        assert_eq!(row["describe"], "Daily at 08:00 · This version of Habits does not have it.");
     }
 }

@@ -29,7 +29,7 @@
 .ed .g-head .g-cell { padding-right: var(--sp-6); }
 .ed .g-head .g-cell.n { padding: 0 var(--sp-25) 0 var(--sp-6); }
 .ed .g-head .g-cell.in { background: var(--sel); }
-.ed .g-none { color: var(--muted); font-weight: var(--fw-normal, 400); }
+.ed .g-none { color: var(--muted); font-weight: var(--fw-regular); }
 .ed .g-sort { position: absolute; right: var(--sp-1); top: 50%; transform: translateY(-50%); width: 18px; height: 20px; padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; opacity: 0; cursor: pointer; }
 .ed .g-head .g-cell.n .g-sort { right: auto; left: var(--sp-1); }
 .ed .g-head .g-cell:hover .g-sort, .ed .g-head .g-cell.in .g-sort { opacity: 1; }

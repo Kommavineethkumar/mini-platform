@@ -4,6 +4,7 @@
 // and nothing is saved before the person presses for it. The other apps are only read.
 import type { Row } from "./core";
 import { clockAt, DAY, HOUR, takenStarts, toMinutes, toTime } from "./dayTime";
+import type { Links } from "./day/onSchedule";
 import { boardDone, dueOf, knownCategory, lastCategory, rec, str, title as clean } from "./planDay";
 import { addDays } from "./planTimes";
 
@@ -59,6 +60,12 @@ export function eventsOn(answer: unknown, day: string, shared: boolean): Took[] 
     if (e.busy === true || !name || (shared && e.private === true)) return [{ kind: "private", title: PRIVATE, from, to }];
     return [{ kind: shared && own !== true ? "team" : "meeting", title: name, from, to }];
   });
+}
+
+/** Without the events Capital put on Schedule for its own hours: they say what was planned, not that it happened. */
+export function withoutPlans(took: readonly Took[], links: Links, day: string): Took[] {
+  const plans = Object.values(links).filter(l => sameDay(new Date(l.start), day)).map(l => { const d = new Date(l.start), from = d.getHours() * HOUR + d.getMinutes(); return { from, to: Math.min(DAY, from + Math.round((l.end - l.start) / 60_000)), title: l.title }; });
+  return took.filter(t => !((t.kind === "meeting" || t.kind === "private") && plans.some(p => p.from === t.from && p.to === t.to && (t.kind === "private" || plain(p.title) === plain(t.title)))));
 }
 
 /** The finished focus blocks of `day`. Null when Focus answered something else. */

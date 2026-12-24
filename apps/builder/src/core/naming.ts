@@ -70,7 +70,7 @@ export async function named(d: Draft, to: Naming): Promise<Draft> {
   if (next.name === d.name && lookOf(next) === lookOf(d)) return d;
   if (!d.app) return next;
   const html = name !== d.name ? renameInPage(d.app.html, pageNames(d), name) : d.app.html;
-  const app = await commit(d.app, { html, header: { ...d.app.header, name }, ask: namingAsk(d, next), say: NAMING_SAY, status: "done", naming: { from: namingOf(d), to: namingOf(next) } });
+  const app = await commit(d.app, { html, header: { ...d.app.header, name }, ask: namingAsk(d, next), say: NAMING_SAY, status: "done", naming: { from: namingOf(d), to: namingOf(next) }, mine: true });
   return withApp(next, app);
 }
 

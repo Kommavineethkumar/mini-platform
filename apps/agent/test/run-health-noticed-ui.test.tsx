@@ -84,6 +84,16 @@ it("renders an empty container when there is nothing to say", async () => {
   expect(details()).toBeUndefined();
 });
 
+it("does not call a stop at the person's own spending or token limit a problem, unless something else went wrong too", async () => {
+  const at = (limit: string, more: { id: "repeated_tool_error" }[] = []) => fake({ state: "notice", notice: notice({ bad: [{ id: "stopped_by_limit" }, ...more], limit, also: [], errorsByTool: [] }) });
+  for (const limit of ["cost_budget", "budget"]) {
+    await show(run({ status: "stopped", reason: limit as never }), at(limit));
+    expect(marker(), limit).toBeNull();
+  }
+  await show(run({ status: "stopped", reason: "cost_budget" }), at("cost_budget", [{ id: "repeated_tool_error" }]));
+  expect(marker()?.textContent).toContain("Noticed: it reached its spending limit (and 1 more).");
+});
+
 it("is not asked when it should not be", async () => {
   const cases: Array<[Partial<Run>, boolean]> = [
     [{ status: "running", endedAt: undefined }, true], [{ status: "waiting" }, true], [{ status: "interrupted" }, true],

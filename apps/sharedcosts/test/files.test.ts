@@ -144,6 +144,19 @@ describe("its own file", () => {
     expect(await balances()).toEqual(sums);
     expect((await full()).people.map((p) => p.name)).toEqual(["Me", "=Ana", "Ben", "Lee, Carla"]);
   });
+  it("brings back the items of a bill, and leaves them out where the file was changed", async () => {
+    await flat();
+    await run("sharedcosts.cost.add.v1", { what: "Big dinner", amount: 1100, items: [{ what: "Pizza", amount: 600, for: ["Me", "Ben"] }, { what: "Wine", amount: 400, for: ["Lee, Carla"] }] });
+    const f = await run("sharedcosts.export.v1", {}), dinner = async () => (await full()).entries.find((e) => e.what === "Big dinner"), was = (await dinner())?.items;
+    expect(was).toHaveLength(2);
+    restore(); start();
+    await bring(f.csv);
+    expect((await dinner())?.items).toEqual(was);
+    restore(); start();
+    await bring(f.csv.replace('""Pizza"",60000', '""Pizza"",10000'));
+    expect(await dinner()).toMatchObject({ split: "amounts", amount: 1100 });
+    expect((await dinner())?.items).toBeUndefined();
+  });
   it("reads files saved before the last column was there, with the same balances", async () => {
     await flat();
     const f = await run("sharedcosts.export.v1", {}), sums = await balances();

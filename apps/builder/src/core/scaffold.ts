@@ -188,7 +188,7 @@ const ids = (v: unknown) => (Array.isArray(v) ? (v as { id: string }[]).map((x) 
 export function diffDrafts(before: Draft, after: Draft): DraftDiff {
   const a = draftToManifest(before) as any, b = draftToManifest(after) as any;
   const rows: Change[] = [
-    { field: "Blueprint", before: blueprint(before.blueprint).title, after: blueprint(after.blueprint).title },
+    { field: "Template", before: blueprint(before.blueprint).title, after: blueprint(after.blueprint).title },
     { field: "id", before: a.id, after: b.id },
     { field: "name", before: a.name, after: b.name },
     { field: "description", before: a.description, after: b.description },

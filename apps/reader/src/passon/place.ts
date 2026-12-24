@@ -46,13 +46,14 @@ export const selectionEnd = (stage: { current: HTMLElement | null }): SelectionE
   return first && last ? { x: last.right, y: last.bottom, top: first.top } : null;
 };
 
-/** A passage to look for on one page: its words there, and which one it is. */
-export interface Look { text: string; nth: number }
+/** A passage to look for on one page: its words there, and which one it is. `mark`: the part of them to draw round, for a date in its sentence. */
+export interface Look { text: string; nth: number; mark?: readonly [number, number] }
 
 /** The passage's lines, in px of the page box as it is drawn now. Empty when it is not there. */
 export function linesOnPage(text: { items: Parameters<typeof locatePassage>[0]; divs: readonly HTMLElement[] }, look: Look, page: HTMLElement): UnitBox[] {
   const box = page.getBoundingClientRect(), to = (b: UnitBox) => ({ x: b.x * box.width, y: b.y * box.height, w: b.w * box.width, h: b.h * box.height });
-  return joinLines(rectsFor(text.divs, locatePassage(text.items, look).text, page)).map(to);
+  const at = locatePassage(text.items, { text: look.text, nth: look.nth, ...(look.mark ? { marks: [look.mark] } : {}) });
+  return joinLines(rectsFor(text.divs, look.mark ? at.marks : at.text, page)).map(to);
 }
 
 /** What stands in a page of the reading view and is not the PDF's words. */

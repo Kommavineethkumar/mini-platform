@@ -1,18 +1,27 @@
 // Team today: one card above the grid in a team workspace. Each person writes one line for today and everyone in the team sees the
-// lines as they are written; under them, the team's shared events still to come (the reader's own view, never written to the
-// room). App.tsx mounts it only while it is not hidden and nothing else asks for the first look. Words, days and what counts
+// lines as they are written; under them, who is away and whose turn it is (Duties.tsx), and the team's shared events still to come (the reader's own view, never written to the
+// room). One press on its head turns it, in place, to the team's week (TeamWeek.tsx) and back. App.tsx mounts it only while it is not hidden and nothing else asks for the first look. Words, days and what counts
 // are in core/teamToday.ts, the room in teamTodayState.ts.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, MenuItem, useCollabRoom, useListMotion } from "@mini/kit";
+import { Button, Icon, MenuItem, useCollabRoom, useListMotion, useMakesRoom } from "@mini/kit";
 import { LINE_MAX, linesNow, plain, togetherToday, whenWords, type ShownLine, type TeamLine } from "../core/teamToday";
 import { SCHEDULE_APP } from "../core/briefing";
+import { awayDays, awayToday } from "../core/duties";
+import { nextOffered, showsNow, type Shows } from "../core/teamWeek";
+import { duties } from "../dutiesState";
 import type { Store } from "../store";
 import { TeamToday, VIEW_ONLY } from "../teamTodayState";
+import { turnTo, turned } from "../teamWeekState";
 import { toBar } from "./ctx";
+import { AwayLine, DutyLines } from "./Duties";
+import { useWanted } from "./goto";
 import { ForEveryone, MoreMenu } from "./MoreMenu";
 import { audience, showsAll } from "./Redacted";
+import { TeamWeek } from "./TeamWeek";
 
-const SHOWN = 6;
+/** Lines before "Show all"; fewer while the team has duties, so the card stays about as high. */
+const SHOWN = 6, SHOWN_BESIDE = 4;
+const TITLE: Record<Shows, string> = { today: "Team today", this: "Team this week", next: "Team next week" };
 
 /** The card, once the Dashboard has been on screen: a page opened out of sight joins no room. */
 export function TeamTodayCard({ store, pressed }: { store: Store; /** Opened by a press: the keyboard goes to the box. */ pressed?: boolean }) {
@@ -25,13 +34,30 @@ export function TeamTodayCard({ store, pressed }: { store: Store; /** Opened by 
 function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
   const team = useMemo(() => new TeamToday(store), [store]);
   useEffect(() => () => team.dispose(), [team]);
+  const round = useMemo(() => duties(store), [store]);
+  useEffect(() => round.hold(), [round]);
   void audience.value; // subscribe: `redact` reads the current audience
-  const now = store.minute.value;
+  const now = store.minute.value, due = (round.rows.value?.length ?? 0) > 0;
   const { entries, peers, readOnly, status, room } = useCollabRoom<TeamLine, never>(team.room.value);
   const scope = team.scope.value;
   useEffect(() => team.prune(), [team, entries, status, now]);
-  useEffect(() => { if (scope) void team.readSchedule(); }, [team, scope, now, store.decls.value]);
+  const at = turned(store), shows = showsNow(at.value, now);
+  useEffect(() => { if (scope) void (shows === "today" ? team.readSchedule(due) : team.readWeek()); }, [team, scope, now, store.decls.value, due, shows]);
+  useEffect(() => round.meet(entries), [round, entries]);
+  useEffect(() => round.tick(), [round, round.rows.value, now, round.failed.value]);
   const card = useRef<HTMLElement>(null);
+  const turn = (to: Shows) => { if (to === shows) return; byHand.current = true; turnTo(at, to, now); store.announce.value = TITLE[to]; };
+  // The buttons of the head keep their places, and with them the keyboard. When the head comes or goes it is put where it went.
+  const byHand = useRef(false);
+  useEffect(() => {
+    if (!byHand.current) return;
+    byHand.current = false;
+    const on = document.activeElement;
+    if (on && on !== document.body && on.isConnected) return;
+    const next = card.current?.querySelector<HTMLElement>(shows === "today" ? ".tt-in, .tt-mine, button" : ".tt-turn button");
+    if (next) next.focus(); else toBar();
+  }, [shows]);
+  useWanted("duties", () => turn("today")); // a duty that is asked for has its line on today
   useEffect(() => { if (pressed) card.current?.querySelector<HTMLElement>(".tt-in, .tt-mine, button")?.focus(); }, []);
 
   if (!scope || status === "access-removed" || !showsAll("private")) return null;
@@ -41,10 +67,26 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
   const canWrite = room ? !readOnly : scope.capabilities.canWrite && !!me;
   const read = team.schedule.value;
   const together = read && showsAll(read.privacy) ? togetherToday(read.out, now) : { events: [], more: false };
+  const away = read && showsAll(read.privacy) ? awayToday(read.out, now) : [], turns = round.list(now);
+  const ahead = read && showsAll(read.privacy) ? awayDays(read.ahead) : [];
   const here = new Set(peers.map((p) => p.id));
   const lines = !canWrite && mine ? [mine, ...others] : others;
-  const some = lines.length > 0 || together.events.length > 0;
-  if (!canWrite && !some) return null;
+  const some = lines.length > 0 || together.events.length > 0 || turns.length > 0 || away.length > 0;
+  if (shows === "today" && !canWrite && !some) return null;
+  const turner = (
+    <span class="tt-turn">
+      <Button size="sm" kind="ghost" onClick={() => turn(shows === "today" ? "this" : "today")}>{shows === "today" ? "This week" : "Today"}</Button>
+      {(shows !== "today" || nextOffered(now)) && <Button size="sm" kind="ghost" onClick={() => turn(shows === "next" ? "this" : "next")}>{shows === "next" ? "This week" : "Next week"}</Button>}
+    </span>
+  );
+  if (shows !== "today") return (
+    <section ref={card} class="tt" aria-labelledby="tt-title" data-testid="team-today" data-mini-region="team-today" data-mini-region-label="Team today">
+      <div class="cu-head tt-head"><h2 id="tt-title" class="tt-title">{TITLE[shows]}</h2>{turner}<More store={store} /></div>
+      {/* A line that was still being saved when the card was turned: its words wait on today. */}
+      {team.problem.value && <p class="tt-problem" role="alert">{team.problem.value}</p>}
+      <TeamWeek store={store} team={team} shows={shows} now={now} />
+    </section>
+  );
   if (team.failed.value && !room) return (
     <section class="tt" aria-labelledby="tt-title" data-testid="team-today">
       <h2 id="tt-title" class="sr">Team today</h2>
@@ -55,16 +97,18 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
       </div>
     </section>
   );
-  const more = <More store={store} onRemove={mine && canWrite ? () => { void team.remove().then(() => card.current?.querySelector<HTMLElement>(".tt-in, .tt-mine")?.focus()); } : undefined} />;
+  const more = <More store={store} onWeek={some ? undefined : () => turn("this")} onRemove={mine && canWrite ? () => { void team.remove().then(() => card.current?.querySelector<HTMLElement>(".tt-in, .tt-mine")?.focus()); } : undefined} />;
   return (
     <section ref={card} class="tt" aria-labelledby="tt-title" data-testid="team-today" data-mini-region="team-today" data-mini-region-label="Team today">
       {/* The menu stands beside the title, as in the cards around it. With nothing written the title is not drawn, so it stands beside the box. */}
-      {some ? <div class="cu-head"><h2 id="tt-title" class="tt-title">Team today</h2>{more}</div> : <h2 id="tt-title" class="sr">Team today</h2>}
+      {some ? <div class="cu-head tt-head"><h2 id="tt-title" class="tt-title">{TITLE.today}</h2>{turner}{more}</div> : <h2 id="tt-title" class="sr">Team today</h2>}
       <div key="row" class="tt-row">
         {canWrite ? <Mine team={team} mine={mine} now={now} offline={status === "offline"} /> : <p class="tt-view">{VIEW_ONLY}</p>}
         {!some && more}
       </div>
-      {lines.length > 0 && <Lines lines={lines} me={me} here={here} now={now} />}
+      {lines.length > 0 && <Lines lines={lines} me={me} here={here} now={now} most={turns.length > 0 ? SHOWN_BESIDE : SHOWN} />}
+      {away.length > 0 && <AwayLine away={away} />}
+      {turns.length > 0 && <DutyLines team={round} list={turns} away={ahead} now={now} />}
       {together.events.length > 0 && (
         <div class="tt-next">
           <h3 class="wu-h" id="tt-next">Together today</h3>
@@ -92,6 +136,7 @@ function Mine({ team, mine, now, offline }: { team: TeamToday; mine: ShownLine |
   // Who will see it is said once the person is at the box, and stays put so nothing moves under the pointer as they leave it.
   const [told, setTold] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  useMakesRoom(box, writing ? "box" : "words");
   // The box and the words take each other's place: the keyboard goes to the one that is there now.
   const follow = useRef(false);
   useEffect(() => {
@@ -140,10 +185,10 @@ function Mine({ team, mine, now, offline }: { team: TeamToday; mine: ShownLine |
   );
 }
 
-function Lines({ lines, me, here, now }: { lines: ShownLine[]; me: string | undefined; here: ReadonlySet<string>; now: number }) {
+function Lines({ lines, me, here, now, most }: { most: number; lines: ShownLine[]; me: string | undefined; here: ReadonlySet<string>; now: number }) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLUListElement>(null);
-  const shown = all ? lines : lines.slice(0, SHOWN);
+  const shown = all ? lines : lines.slice(0, most);
   useListMotion(list, shown.map((l) => l.id));
   return (
     <>
@@ -164,12 +209,12 @@ function Lines({ lines, me, here, now }: { lines: ShownLine[]; me: string | unde
           );
         })}
       </ul>
-      {lines.length > SHOWN && <span class="tt-all"><Button size="sm" kind="ghost" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${lines.length}`}</Button></span>}
+      {lines.length > most && <span class="tt-all"><Button size="sm" kind="ghost" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${lines.length}`}</Button></span>}
     </>
   );
 }
 
-function More({ store, onRemove }: { store: Store; onRemove?: () => void }) {
+function More({ store, onWeek, onRemove }: { store: Store; /** Where the head, which has it, is not drawn. */ onWeek?: () => void; onRemove?: () => void }) {
   const hide = () => {
     store.showTeam(false);
     store.say("Team today is hidden for you. To show it again, press Edit, then More.", "info");
@@ -179,6 +224,7 @@ function More({ store, onRemove }: { store: Store; onRemove?: () => void }) {
     <MoreMenu label="More for Team today">{(pick) => (
       <>
         <ForEveryone store={store} pick={pick} />
+        {onWeek && <MenuItem icon="cal" onClick={pick(onWeek)}>This week</MenuItem>}
         {onRemove && <MenuItem icon="trash" onClick={pick(onRemove)}>Remove my line</MenuItem>}
         <MenuItem icon="eyeoff" onClick={pick(hide)}>Hide Team today</MenuItem>
       </>

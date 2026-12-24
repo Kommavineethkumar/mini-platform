@@ -17,6 +17,8 @@ export const codeOf = (e: unknown): string => (e as { collabCode?: string } | nu
 
 /** A room that would not open is tried again after this long, at the Dashboard's next minute tick (`tryAgain`). */
 const AGAIN_MS = 2 * 60_000;
+/** The kept copy says when it was last right. While nothing changes that is written this often, and once more when the room closes, unless it was just now. */
+const RIGHT_MS = 10 * 60_000, JUST_MS = 60_000;
 
 /** One of these for each Dashboard, made when it is first asked for. */
 export function perStore<T>(make: (store: Store) => T): (store: Store) => T {
@@ -39,6 +41,8 @@ export abstract class TeamRoom<T> {
   readonly canWrite = signal(false);
   readonly offline = signal(false);
   readonly failed = signal(false);
+  /** The Portal has said what there is since the room was opened. */
+  readonly answered = signal(false);
   /** The person may not see it any more. */
   readonly shut = signal(false);
   protected room: Room<T> | null = null;
@@ -50,6 +54,7 @@ export abstract class TeamRoom<T> {
   private offs: (() => void)[] = [];
   private stop: (() => void) | undefined;
   private kept = "";
+  private keptAt = -Infinity;
   private triedAt = -Infinity;
   private swept = new Set<string>();
 
@@ -132,15 +137,20 @@ export abstract class TeamRoom<T> {
     this.gen++;
     for (const off of this.offs) off();
     this.offs = [];
+    this.stillRight(JUST_MS);
     this.room?.close();
     this.room = null;
+    this.answered.value = false;
   }
 
   /** Open it again after a failure; settles once it is open or has failed again. */
   async retry(): Promise<void> { if (this.holds && this.store.hiddenSince.peek() === null) this.open(); await this.opening; }
 
   /** At a minute tick: a room that would not open is tried once more, now and then. */
-  protected tryAgain(): void { if (!this.room && this.failed.peek() && this.now() - this.triedAt >= AGAIN_MS) void this.retry(); }
+  protected tryAgain(): void {
+    this.stillRight(RIGHT_MS);
+    if (!this.room && this.failed.peek() && this.now() - this.triedAt >= AGAIN_MS) void this.retry();
+  }
 
   protected read(r: Room<T>): void {
     if (r !== this.room || r.status === "closed") return;
@@ -150,10 +160,16 @@ export abstract class TeamRoom<T> {
     this.shut.value = r.status === "access-removed";
     const entries = this.shut.peek() ? [] : r.entries();
     this.take(entries, this.offline.peek() ? "offline" : "live");
+    if (r.status === "live") this.answered.value = true; else if (this.shut.peek()) this.answered.value = false;
     if (r.status === "live" || this.shut.peek()) this.remember(r, entries);
   }
 
   // ---------------------------------------------------------------- the last known copy
+  /** Nothing changed, and the kept copy is as good as new: it says so once it is older than this. */
+  private stillRight(age: number): void {
+    const r = this.room;
+    if (r?.status === "live" && this.kept && this.now() - this.keptAt >= age) { this.kept = ""; this.remember(r, r.entries()); }
+  }
   private remember(r: Room<T>, entries: readonly RoomEntry[]): void {
     let here = "";
     try { here = collab()?.scope().key ?? ""; } catch { /* not hosted */ }
@@ -161,8 +177,8 @@ export abstract class TeamRoom<T> {
     const rows = entries.filter((e) => !e.pending && this.of.validate(e.id, e.value) === null).map(({ id, value, seq, by, at }) => ({ id, value, seq, by, at }));
     const text = JSON.stringify(rows);
     if (text === this.kept) return;
-    this.kept = text;
-    void this.store.kv.set(this.of.lastKey, { v: 1, scope: r.scope.key, me: r.scope.self?.id ?? "", rows }, this.store.workspace()).catch(() => { this.kept = ""; });
+    this.kept = text; this.keptAt = this.now();
+    void this.store.kv.set(this.of.lastKey, { v: 1, scope: r.scope.key, me: r.scope.self?.id ?? "", at: this.keptAt, place: this.place(), rows }, this.store.workspace()).catch(() => { this.kept = ""; });
   }
   private async recall(scope: CollabScope, gen: number): Promise<void> {
     const kept = await this.store.kv.get(this.of.lastKey, this.store.workspace()).catch(() => null) as { v?: unknown; scope?: unknown; me?: unknown; rows?: unknown } | null | undefined;

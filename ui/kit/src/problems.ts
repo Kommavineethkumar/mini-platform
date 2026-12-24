@@ -62,7 +62,7 @@ const DIR = String.raw`("[^"$\`]+"|'[^']+'|[^\s;&|$\`"']+)`;
 const CD_FIRST = new RegExp(String.raw`^\(?\s*cd\s+${DIR}\s*(?:&&|;)`);
 const PREFIX_FLAG = new RegExp(String.raw`^npm\b.*?\s--prefix[=\s]${DIR}`);
 /** Runs somewhere else than here, and does not say where on the line. */
-const ELSEWHERE = /^(?:npm|yarn|bun|pnpm)\b.*\s(?:-w|--workspaces?|workspaces?|--filter|-F|-r|--recursive|--cwd|-C|--dir)(?:[=\s]|$)/;
+const ELSEWHERE = /^(?:npm|yarn|bun|pnpm)\b.*\s(?:-ws?|--workspaces?|workspaces?|--filter|-F|-r|--recursive|--cwd|-C|--dir)(?:[=\s]|$)/;
 
 /** The folder a command's relative paths belong to, or null when the line does not tell (then only absolute paths are used). */
 export function workFolder(command: string | null, cwd: string): string | null {
@@ -125,6 +125,8 @@ const NODE_AT = /^(?:file:\/\/)?(\/[^:]+\.[cm]?[jt]sx?):(\d+)$/;
 const CARET = /^(\s*)\^+\s*$/;
 
 export const PNPM_IN = /^> \S+@\S* \S+ (\/.+)$/;
+/** npm's own words before a script ("> @shop/cart@0.1.0 test"), and after one that failed, where it had run it. */
+const NPM_IN = /^> \S+@\S* \S+$/, NPM_AT = /^npm (?:error|ERR!) (?:path|location) (\/.+)$/;
 const PNPM_ROW = /^([\w@.-]+(?:\/[\w@.-]+)*) [\w:.-]+: (.*)$/;
 export const MAKE_IN = /^make(?:\[\d+\])?: (Entering|Leaving) directory [`'"](.+)['"]$/;
 
@@ -132,6 +134,19 @@ export const MAKE_IN = /^make(?:\[\d+\])?: (Entering|Leaving) directory [`'"](.+
 export const NOT_YOURS = /(?:^|\/)(?:node_modules|site-packages|dist-packages)\/|\/\.cargo\/registry\/|^\/rustc\/|^\/(?:usr|System|Library|nix\/store)\/|\/lib\/python\d/;
 /** A message that names a place is only waited for this many lines. */
 const PATIENCE = 60;
+
+/** The folder each of npm's scripts ran in, by the line that starts it: npm says it itself once one failed, also from a folder further down or for a package named on the line. */
+function npmFolders(lines: readonly string[]): ReadonlyMap<number, string> {
+  const out = new Map<number, string>();
+  let from = -1;
+  for (const [n, raw] of lines.entries()) {
+    if (!/^(?:\S*> |\S*npm)/.test(raw)) continue; // both begin a line; a colour may stand before them
+    const l = stripAnsi(raw.slice(0, LINE_LIMIT)).trimEnd();
+    if (NPM_IN.test(l)) from = n;
+    else if (from >= 0) on(NPM_AT, l, ([, dir]) => { if (dir) out.set(from, dir); from = -1; });
+  }
+  return out;
+}
 
 /** Run `use` with the groups of a match ("" for one that is not there); whether it matched. */
 const on = (r: RegExp, line: string, use: (groups: string[]) => void): boolean => {
@@ -167,6 +182,7 @@ export function findProblems(lines: readonly string[], ctx: { command: string | 
 
   // ---- where relative paths belong now
   let folder = home;
+  const npm = ctx.command === null ? new Map<number, string>() : npmFolders(lines);
   const made: (string | null)[] = [];
   const moves = (l: string) =>
     on(MAKE_IN, l, ([, way, dir]) => { if (way === "Entering") { made.push(folder); folder = dir ?? folder; } else folder = made.pop() ?? home; })
@@ -236,7 +252,7 @@ export function findProblems(lines: readonly string[], ctx: { command: string | 
       if (/^SyntaxError\b/.test(l) && on(JS_SAYS, l, ([, name = "", says = ""]) => { add(at, place.file, place.line, place.col, "error", `${name}: ${says}`); })) { threw = js = null; return; }
       if (++place.age > 6) threw = null;
     }
-    if (on(JS_SAYS, l, ([, name = "", says = ""]) => { const text = says.replace(/\]$/, ""); js = { message: `${name}: ${text.replace(/:$/, "")}`, age: 0, colon: text.endsWith(":") }; })) return;
+    if (on(JS_SAYS, l, ([, name = "", says = ""]) => { const text = says.replace(/\]$/, ""); js = { message: `${name}: ${text.replace(/(?:\. Input)?:$/, "")}`, age: 0, colon: text.endsWith(":") }; })) return;
     if (on(JEST_NAME, l, ([, test = ""]) => { js = { message: test, age: 0, named: true }; })) return;
     const now = js as Js | null;
     if (!now) return;
@@ -249,8 +265,9 @@ export function findProblems(lines: readonly string[], ctx: { command: string | 
     else if (++now.age > PATIENCE) js = null;
   };
 
-  for (const raw of lines) {
+  for (const [n, raw] of lines.entries()) {
     let l = stripAnsi(raw.slice(0, LINE_LIMIT)).trimEnd();
+    if (npm.size && NPM_IN.test(l)) folder = npm.get(n) ?? home;
     if (moves(l)) continue;
     let at = folder;
     // pnpm across packages: each line starts with the package's folder and the script's name.

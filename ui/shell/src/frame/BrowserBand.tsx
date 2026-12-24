@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
 import type { ComponentChildren, RefObject } from "preact";
-import { Button, Checkbox, Chip, Dialog, Icon, IconButton, Kbd, ListRow, MenuItem, MenuSep, Popover, Segmented, formatShortcut, listStep, useTooltip } from "@mini/kit";
+import { Button, Checkbox, Chip, Dialog, Icon, IconButton, Kbd, ListRow, MenuGroup, MenuItem, MenuSep, Popover, Segmented, formatShortcut, listStep, useMenuGroups, useTooltip } from "@mini/kit";
 import { PILL_ICON_ONLY, TAB_SEARCH_PREFIX, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
 import { addressPalette, setAddressPalette, addressRequest, bandView, classicSinglePane, horizontalTabApps, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, pasteIntoBar, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
@@ -14,6 +14,7 @@ import { BROWSER_APP_ID } from "../state/startPage";
 import { occlude } from "../state/occlusion";
 import { onNativeFocus, onNativePagePress } from "../state/menusCore";
 import { frameById } from "./bridge";
+import { focusItsFrame } from "./focusReturn";
 import { PaneMenu } from "./ViewActions";
 import { popOut, openBeside } from "../state/store";
 import type { ViewItem } from "../state/layout";
@@ -659,7 +660,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
           {rows.map((r, i) => (
             <ListRow key={r.kind + r.url + i} id={`bb-sug-${i}`} role="option" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}
               lead={<span aria-hidden="true" class="bb-row-ic"><Icon name={ROW_ICON[r.kind] ?? "globe"} size={14} /></span>}
-              title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
+              title={<><span style={{ fontWeight: r.top ? "var(--fw-semibold)" : "var(--fw-regular)" }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
               meta={r.label} trail={r.note && <Chip class="bb-note" size="sm" icon="eye" title={r.note.title}>{r.note.text}</Chip>} />
           ))}
           <div class="bb-foot">
@@ -777,7 +778,7 @@ function Entry({ e, view, anchor, close }: { e: ToolbarMenuEntry; view: BandView
       </div>
     );
   }
-  return <MenuItem icon={e.icon} shortcut={e.shortcut ? formatShortcut(e.shortcut) : undefined} sub={e.sub} check={e.check} danger={e.danger} disabled={e.disabled} onClick={() => { close(); press(view, e.id, anchor); }}>{e.label}</MenuItem>;
+  return <MenuItem icon={e.icon} shortcut={e.shortcut ? formatShortcut(e.shortcut) : undefined} sub={e.sub} check={e.check} danger={e.danger} disabled={e.disabled} onClick={() => { close(); press(view, e.id, anchor); if (e.label?.endsWith("…")) focusItsFrame(view.itemId, anchor); }}>{e.label}</MenuItem>;
 }
 
 /** How many page items the band shows at rest beside the bookmark: the one that applies most. */
@@ -797,6 +798,21 @@ export function capPageItems(shown: readonly ToolbarItem[], chosen: ReadonlySet<
 }
 
 const isRow = (e: ToolbarMenuEntry) => e.kind !== "sep" && e.kind !== "title";
+
+/** A piece of the app's menu as it is drawn: one row, or a group that opens in place with its rows. */
+type Piece = { row: ToolbarMenuEntry } | { group: ToolbarMenuEntry; rows: ToolbarMenuEntry[] };
+
+/** The menu cut into pieces: a `fold` heading takes the rows under it, up to the next heading or separator (sdk/types/toolbar.ts). */
+export function menuPieces(list: readonly ToolbarMenuEntry[]): Piece[] {
+  const out: Piece[] = [];
+  let group: { group: ToolbarMenuEntry; rows: ToolbarMenuEntry[] } | null = null;
+  for (const e of list) {
+    if (e.kind === "title" && e.fold) { group = { group: e, rows: [] }; out.push(group); }
+    else if (group && isRow(e)) group.rows.push(e);
+    else { group = null; out.push({ row: e }); }
+  }
+  return out;
+}
 
 /** The app's menu as More lists it: no separator at either end or twice in a row, and no heading left without a row under it. */
 export function tidyMenu(list: readonly ToolbarMenuEntry[]): ToolbarMenuEntry[] {
@@ -843,18 +859,21 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
   const [viewMenu, setViewMenu] = useState<{ x: number; y: number } | null>(null);
   const [all, reveal] = useMoreFold(!!at);
   const mark = useLandAfterMore(all);
+  const groups = useMenuGroups(view.appId);
   if (!placed) return null;
   const chosen = new Set(placed.all.filter((it) => it.placement === "band" && it.default !== "band").map((it) => it.id));
   const { shown, moved } = capPageItems(fit?.shown ?? placed.band, chosen);
   // More, in one order (docs/dev/SIMPLE_FIRST.md): the navigation the strip had no room for, the page items that wait here ("This
-  // page"), the items placed in the menu, then the app's own menu up to the budget, then More… for the rest in place. A row that
-  // cannot be pressed now is left out, and a row the menu already lists is not listed twice.
+  // page"), the items placed in the menu, then the app's own menu up to the budget, then More… for the rest in place: the items the
+  // app calls rare, what is left of its menu, and its groups, each a name that opens in place. A row that cannot be pressed now is
+  // left out, and a row the menu already lists is not listed twice.
   const page = [...moved, ...(fit?.overflow ?? [])].filter((it) => !it.disabled);
-  const items = placed.menu.filter((it) => !it.disabled);
+  const waiting = placed.menu.filter((it) => !it.disabled);
+  const items = waiting.filter((it) => !it.rare), rare = waiting.filter((it) => it.rare);
   const hiddenNav = navInMenu(fit ?? null);
   const forwardInMenu = hiddenNav.includes("forward") && s.web && s.canForward;
   const reloadInMenu = hiddenNav.includes("reload") && s.web;
-  const listed = new Set([...page, ...items].map((it) => it.id));
+  const listed = new Set([...page, ...waiting].map((it) => it.id));
   const menu = tidyMenu(s.menu.filter((e) => {
     if (e.disabled) return false;
     if (e.kind) return true;
@@ -863,21 +882,26 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
     return true;
   }));
   const lead = Number(forwardInMenu) + Number(reloadInMenu) + page.length + items.length;
-  const menuRows = menu.filter(isRow).length;
-  const tail = 1 + (pane ? 3 : 0); // Customize toolbar…, and a lone pane's own three rows
+  // What stands in sight: a group is one row until it is opened.
+  const pieces = menuPieces(menu), inSight = (p: Piece) => "group" in p || isRow(p.row);
+  const menuRows = pieces.filter(inSight).length;
+  const tail = rare.length + 1 + (pane ? 3 : 0); // the rare items, Customize toolbar…, and a lone pane's own three rows
   const room = Math.min(menuRows, Math.max(0, MENU_BUDGET - 1 - lead));
   const fits = !folds(lead + room, menuRows - room + tail);
   // Where More… cuts the app's menu: after its first `room` rows (a heading or separator just before the cut goes with the rest).
-  let cut = menu.length;
-  if (!fits) for (let i = 0, n = 0; i < menu.length; i++) { const e = menu[i]; if (e && isRow(e) && ++n > room) { cut = i; break; } }
+  let cut = pieces.length;
+  if (!fits) for (let i = 0, n = 0; i < pieces.length; i++) { const p = pieces[i]; if (p && inSight(p) && ++n > room) { cut = i; break; } }
   const folded = !fits && !all;
-  const head = folded ? tidyMenu(menu.slice(0, cut)) : menu;
+  const part = (from: number, to?: number) => menuPieces(tidyMenu(pieces.slice(from, to).flatMap((p) => ("row" in p ? [p.row] : [p.group, ...p.rows]))));
+  const head = part(0, cut), rest = folded ? [] : part(cut);
   const close = () => setAt(null);
   const itemRow = (it: ToolbarItem) => (
     <MenuItem key={it.id} icon={it.icon} check={it.active} sub={it.text && !it.title.includes(it.text) ? it.text : undefined} shortcut={it.shortcut ? formatShortcut(it.shortcut) : undefined} onClick={() => { close(); press(view, it.id, more.current); }}>{it.title}</MenuItem>
   );
-  const menuNodes = head.map((e) => <Entry key={e.id} e={e} view={view} anchor={more.current} close={close} />);
-  if (!fits && !folded) menuNodes.splice(cut, 0, <span key="bb-more-mark" ref={mark} hidden />);
+  const entry = (e: ToolbarMenuEntry) => <Entry key={e.id} e={e} view={view} anchor={more.current} close={close} />;
+  const draw = (list: readonly Piece[]) => list.map((p) => ("row" in p ? entry(p.row) : (
+    <MenuGroup key={p.group.id} id={p.group.id} label={p.group.label ?? ""} icon={p.group.icon} groups={groups} flat={p.rows.length < 2}>{p.rows.map(entry)}</MenuGroup>
+  )));
   return (
     <>
       <div class="bb-right nodrag" role="toolbar" aria-label="Page" data-testid="band-items" data-rest-scope="" aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)} onKeyDown={toolbarArrows}>
@@ -898,7 +922,11 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
           {page.length > 0 && items.length > 0 && <MenuSep />}
           {items.map(itemRow)}
           {lead > 0 && head.length > 0 && <MenuSep />}
-          {menuNodes}
+          {draw(head)}
+          {!fits && !folded && <span ref={mark} hidden />}
+          {!folded && rare.map(itemRow)}
+          {rest.length > 0 && rare.length > 0 && <MenuSep />}
+          {draw(rest)}
           {folded ? <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem> : (
             <>
               <MenuSep />
@@ -908,7 +936,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
                   <MenuSep />
                   <MenuItem icon="popout" onClick={() => { close(); popOut({ appId: pane.appId, viewId: pane.viewId, params: pane.params }); }}>Open in new window</MenuItem>
                   <MenuItem icon="beside" onClick={() => { close(); openBeside(pane.id); }}>Open beside</MenuItem>
-                  <MenuItem icon="more" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
+                  <MenuItem icon="sliders" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
                 </>
               )}
             </>

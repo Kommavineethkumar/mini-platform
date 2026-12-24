@@ -145,15 +145,16 @@ export interface IdpPlan {
 }
 
 /** A row is complete when it names a provider group, a workspace and a workspace role; a group maps to one workspace once. */
-export function mappingErrors(rows: IdpMapping[], workspaceIds: string[]): string | null {
+/** The first row that cannot be saved: which one, which of its fields, and why. */
+export function mappingProblem(rows: IdpMapping[], workspaceIds: string[]): { index: number; field: keyof IdpMapping; problem: string } | null {
   const seen = new Set<string>();
-  for (const r of rows) {
+  for (const [index, r] of rows.entries()) {
     const g = r.group.trim();
-    if (!g) return "Every row needs a provider group name.";
-    if (!workspaceIds.includes(r.workspaceId)) return `Group '${g}' needs a workspace.`;
-    if (!["admin", "member", "viewer"].includes(r.role)) return `Group '${g}' needs a role.`;
+    if (!g) return { index, field: "group", problem: "Every row needs a provider group name." };
+    if (!workspaceIds.includes(r.workspaceId)) return { index, field: "workspaceId", problem: `Group '${g}' needs a workspace.` };
+    if (!["admin", "member", "viewer"].includes(r.role)) return { index, field: "role", problem: `Group '${g}' needs a role.` };
     const key = `${g}\u0000${r.workspaceId}`;
-    if (seen.has(key)) return `Group '${g}' is mapped to the same workspace twice.`;
+    if (seen.has(key)) return { index, field: "group", problem: `Group '${g}' is mapped to the same workspace twice.` };
     seen.add(key);
   }
   return null;

@@ -48,8 +48,8 @@ function Shared({ refreshed }: { refreshed?: number }) {
           const where = goesTo(store, l);
           return (
             <li key={l.key}>
-              <button type="button" class="tl-link" title={`${l.title}\n${l.url ?? where}`} onClick={() => void openLink(store, l)}>
-                <span class="lk-ic"><Icon name={teamIcon(l)} size={15} /></span>
+              <button type="button" class="tl-link" data-link={l.key} title={`${l.title}\n${l.url ?? where}`} onClick={() => void openLink(store, l)}>
+                <span class="lk-ic"><Icon name={teamIcon(l)} size={14} /></span>
                 <span class="tl-tx"><span class="tl-t" dir="auto">{l.title}</span>{where !== l.title && <span class="tl-to" dir="ltr">{where}</span>}</span>
               </button>
             </li>

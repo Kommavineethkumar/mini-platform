@@ -259,14 +259,18 @@ describe("building a mind map from the keyboard", () => {
 });
 
 describe("shapes that are not mind map nodes", () => {
-  it("keep today's keys: Tab and Enter add nothing, and a character opens no text", async () => {
+  it("keep today's keys: Tab and Enter add nothing, Enter opens their words, and a character opens no text", async () => {
     await press(650, 490);
     const before = (await stored()).size;
     await key("Tab");
-    await key("Enter");
     await key("x");
     await key("F2");
     expect(field()).toBeNull();
+    await key("Enter");
+    const words = field();
+    expect(words).not.toBeNull();
+    await act(async () => { words?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await vi.waitFor(() => expect(field()).toBeNull());
     expect((await stored()).size).toBe(before);
     expect(await maps()).toEqual([]);
     await key("Delete");

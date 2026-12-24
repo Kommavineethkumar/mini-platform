@@ -702,7 +702,7 @@ it("keeps one board button and one menu on each project row", async () => {
   await act(() => render(h(Harness, { edit: true }), root));
   await findText("P1");
   const names = () => [...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
-  expect(names()).toEqual(expect.arrayContaining(["Board", "More for P1"]));
+  expect(names()).toEqual(expect.arrayContaining(["Board of P1", "More for P1"]));
   for (const moved of ["Members", "Rename P1", "Delete P1"]) expect(names()).not.toContain(moved);
   const menuItems = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].map((m) => m.textContent);
   await act(() => { root.querySelector<HTMLElement>('button[aria-label="More for P1"]')?.click(); });

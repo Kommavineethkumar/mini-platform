@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countProblem, dateInput, dayOfInput, draftOf, endsNextDay, eventOf, everyProblem, minuteOfInput, newDraft, parsePeople, timeInput, type Draft } from "../src/form";
+import { countProblem, dateInput, dayOfInput, draftOf, endsNextDay, eventOf, everyProblem, minuteOfInput, newDraft, startMoved, parsePeople, timeInput, type Draft } from "../src/form";
 import { MINUTE, eventProblem, type Person, type ScheduleEvent } from "../src/model";
 
 // February 2024, in the local time of whoever runs the tests: the form works in local days and clock times.
@@ -121,6 +121,23 @@ describe("draftOf", () => {
   });
 });
 
+describe("startMoved", () => {
+  const times = (start: string, end: string) => ({ start, end });
+  it("takes the end along, so the length stays", () => {
+    expect(startMoved(times("14:30", "15:30"), "16:00")).toEqual(times("16:00", "17:00"));
+    expect(startMoved(times("12:45", "13:15"), "09:00")).toEqual(times("09:00", "09:30"));
+  });
+  it("keeps the length over midnight, both ways", () => {
+    expect(startMoved(times("22:00", "23:30"), "23:00")).toEqual(times("23:00", "00:30"));
+    expect(startMoved(times("23:00", "00:30"), "22:00")).toEqual(times("22:00", "23:30"));
+  });
+  it("leaves the end while the start cannot be read, and goes on from the last real one", () => {
+    expect(startMoved(times("14:30", "15:30"), "")).toEqual(times("", "15:30"));
+    expect(startMoved(times("", "15:30"), "16:00")).toEqual(times("16:00", "15:30"));
+    expect(startMoved(times("", "15:30"), "16:00", "14:30")).toEqual(times("16:00", "17:00"));
+  });
+});
+
 describe("newDraft", () => {
   it("starts an hour-long meeting at the next half hour", () => {
     expect(newDraft(at(5, 9, 10))).toMatchObject({ kind: "meeting", title: "", date: "2024-02-05", start: "09:30", end: "10:30" });
@@ -129,6 +146,11 @@ describe("newDraft", () => {
 
   it("stays inside the day late at night", () => {
     expect(newDraft(at(5, 23, 50))).toMatchObject({ date: "2024-02-05", start: "23:00", end: "00:00" });
+  });
+
+  it("starts at 9 on a day that is not today, however late it is now", () => {
+    expect(newDraft(at(5, 22, 10), undefined, "everyone", at(8, 0))).toMatchObject({ date: "2024-02-08", start: "09:00", end: "10:00" });
+    expect(newDraft(at(5, 14, 10), undefined, "everyone", at(5, 0))).toMatchObject({ date: "2024-02-05", start: "14:30", end: "15:30" });
   });
 
   it("takes the span that was drawn on the grid", () => {

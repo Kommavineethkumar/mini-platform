@@ -4,11 +4,15 @@
 // shell without Enter.
 import type { CollabStatus } from "@mini/sdk";
 import { Badge, Button, Dialog, EmptyPanel, Icon, ListRow, useKeepFocus, useListMotion } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ending } from "./cmdLog";
 import { linesLeftOut, runLine, runWord, shareTitle } from "./commandShare";
+import { whenWords } from "./plan";
 import { doneWord, stepsWord } from "./runbook";
 import type { TeamRunbook } from "./runbookRoom";
+import { Names } from "./RunThroughs";
+import { dayWord } from "./runThrough";
 import { latest, newsAt, type TeamShare } from "./shareRoom";
 import { SidePanel, since } from "./SidePanel";
 import { Suggestions, type SuggestActs } from "./Suggestions";
@@ -50,7 +54,6 @@ export interface SharedPanelProps {
   onRead(s: TeamShare): void;
   onOpenBook(b: TeamRunbook): void;
   onNewBook(): void;
-  onBookOfCommands(): void;
   onShareLast(): void;
   onRetry(): void;
   onClose(): void;
@@ -82,17 +85,23 @@ export function SharedPanel(p: SharedPanelProps) {
     );
   };
 
-  const bookRow = (b: TeamRunbook) => (
+  const last = (x: { at: number; people: string[] }) => <>{dayWord(x.at, now)} by <Names of={x.people} /></>;
+  const bookRow = (b: TeamRunbook) => {
+    // What is ahead stands in the place of what was.
+    const next = b.plans.find((x) => x.when > now), under = (words: ComponentChildren) => <span class="booklastdone"><span class="sr-only">. </span>{words}</span>;
+    return (
     <ListRow data-prow="" tabIndex={b.key === tabRow ? 0 : -1} onFocus={() => setAt(b.key)} onClick={() => p.onOpenBook(b)}
-      lead={<Icon name="list" size={14} />} title={b.title} sub={<><bdi>{b.by}</bdi> · {b.waiting ? "not sent yet" : b.done ? doneWord(b.done, b.steps.length) : stepsWord(b.steps.length)}</>}
+      lead={<Icon name="list" size={14} />} title={b.title} sub={<><bdi>{b.by}</bdi> · {b.waiting ? "not sent yet" : b.done ? doneWord(b.done, b.steps.length) : stepsWord(b.steps.length)}
+        {b.lastDone && (b.done === b.steps.length ? <>, {last(b.lastDone)}</> : !next && under(<>Last done {last(b.lastDone)}</>))}
+        {next && under(<>Planned for {whenWords(next.when, now)}, by <Names of={[next.by]} /></>)}</>}
       trail={!b.mine && b.got > p.lookedAt && <span class="sharenew"><span class="sr-only">, </span>{b.at > p.lookedAt ? "New" : "Changed"}</span>} />
-  );
+    );
+  };
 
   return (
     <SidePanel title="Shared by your team" over={p.over} focus={p.focus} onClose={p.onClose} note={all.length ? String(all.length) : undefined}
       bar={p.state === "offline" && <div class="spanel-bar sharebar" role="status"><Icon name="cloudoff" size={14} />You are offline, so the latest may be missing.</div>}
       footer={p.canShare && all.length > 0 && !shut && <>
-        <Button size="sm" icon="list" onClick={p.onBookOfCommands}>Make a runbook from commands…</Button>
         <Button size="sm" icon="plus" onClick={p.onNewBook}>New runbook…</Button>
         <Button size="sm" icon="users" onClick={p.onShareLast}>Share the last command…</Button>
       </>}>
@@ -105,7 +114,7 @@ export function SharedPanel(p: SharedPanelProps) {
         </>
         : notHere(p.state, p.onRetry) ?? <EmptyPanel icon="users" size="compact" title="Nothing shared yet"
             body={p.canShare ? "Share a command and what it printed, or write down the steps of a task, and your team finds it here. They see only what you send." : "When someone shares a command or a runbook, you find it here."}
-            {...(p.canShare ? { action: { label: "Share the last command…", onClick: p.onShareLast }, secondary: { label: "New runbook…", onClick: p.onNewBook }, actions: <Button size="sm" onClick={p.onBookOfCommands}>Make a runbook from commands…</Button> } : {})} />}</div>
+            {...(p.canShare ? { action: { label: "Share the last command…", onClick: p.onShareLast }, secondary: { label: "New runbook…", onClick: p.onNewBook } } : {})} />}</div>
     </SidePanel>
   );
 }

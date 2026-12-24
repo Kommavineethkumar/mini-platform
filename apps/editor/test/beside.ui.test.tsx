@@ -57,7 +57,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMoc
 it("off: the View control is as before and nothing of the lab is read", async () => {
   mocks.settings = {}; mocks.kept.set(KEY, { on: true, part: 0.5 });
   await mount(); await open("plan.md");
-  expect(labels()).toEqual(["Edit", "Preview", "Diff"]);
+  expect(labels()).toEqual(["Edit", "Preview", "Changes"]);
   expect(page()).toBeNull();
   expect(root.querySelector(".body")?.className).toBe("body");
   expect(mocks.kvGet.mock.calls.flat()).not.toContain(KEY);
@@ -66,7 +66,7 @@ it("off: the View control is as before and nothing of the lab is read", async ()
 it("on: Both shows the page beside the text, follows typing, and is remembered", async () => {
   mocks.settings = { labsBeside: true };
   await mount(); await open("plan.md");
-  expect(labels()).toEqual(["Edit", "Both", "Preview", "Diff"]);
+  expect(labels()).toEqual(["Edit", "Both", "Preview", "Changes"]);
   expect(now()).toBe("Edit");
   await pick("Both");
   expect(now()).toBe("Both");
@@ -81,7 +81,7 @@ it("on: Both shows the page beside the text, follows typing, and is remembered",
   expect(page()).toBeNull();
   expect(root.querySelector('[aria-label="Preview of plan.md"]')).not.toBeNull();
   await open("plain.txt");
-  expect(labels()).toEqual(["Edit", "Diff"]);
+  expect(labels()).toEqual(["Edit", "Changes"]);
 });
 
 it("a ticked task is ticked in the text as one Undo step; a press on the page moves the caret", async () => {
@@ -106,7 +106,7 @@ it("goes back to Edit when the pane is narrow and returns when it is wide", asyn
   await mount(); await open("plan.md");
   await vi.waitFor(() => expect(now()).toBe("Both"));
   await resize(500);
-  expect(labels()).toEqual(["Edit", "Preview", "Diff"]);
+  expect(labels()).toEqual(["Edit", "Preview", "Changes"]);
   expect(now()).toBe("Edit");
   await pick("Preview"); await pick("Edit");
   await resize(900);
@@ -123,7 +123,7 @@ it("flipped while open: the text and the selection stay, both ways", async () =>
   await vi.waitFor(() => expect(page()).not.toBeNull());
   await flip(false);
   expect(page()).toBeNull();
-  expect(labels()).toEqual(["Edit", "Preview", "Diff"]);
+  expect(labels()).toEqual(["Edit", "Preview", "Changes"]);
   expect(editor()).toBe(v);
   expect([v.state.selection.main.anchor, v.state.selection.main.head, v.state.doc.toString()]).toEqual([4, 9, `x${TEXT}`]);
   await flip(true);

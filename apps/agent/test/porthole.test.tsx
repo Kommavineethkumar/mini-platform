@@ -90,8 +90,8 @@ describe("Porthole: what the card says", () => {
 
   it("says how many sub-agents are at work while the run splits the task (Crew)", () => {
     const kids = [{ id: "a", subRunId: "s1", task: "x", status: "done", startedAt: 1 }, { id: "b", subRunId: "s2", task: "y", status: "running", startedAt: 1 }, { id: "c", subRunId: "s3", task: "z", status: "running", startedAt: 1 }];
-    expect(statusLine(run([step({ id: "f", virtual: "delegate", virtualKind: "fanout", status: "running", children: kids as never })]))).toBe("3 sub-agents at work, 1 done");
-    expect(statusLine(run([step({ id: "d", virtual: "delegate", status: "running" })]))).toBe("A sub-agent is working on it");
+    expect(statusLine(run([step({ id: "f", virtual: "delegate", virtualKind: "fanout", status: "running", children: kids as never })]))).toBe("3 helpers at work, 1 done");
+    expect(statusLine(run([step({ id: "d", virtual: "delegate", status: "running" })]))).toBe("A helper is working on it");
   });
 
   it("traces the run's wake: each change of site or app, in order, a return making a new stop", () => {

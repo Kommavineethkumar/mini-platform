@@ -9,6 +9,7 @@ import { sourceMark, viewKey } from "../src/core/teamViews";
 import type { TeamAccess } from "../src/services";
 import { openTeamBook } from "../src/teamBook";
 import { openTeamPins } from "../src/teamPins";
+import { openTeamValue } from "../src/teamValue";
 import { openTeamViews, type TeamViews } from "../src/teamViews";
 import { App } from "../src/ui/App";
 import { Tools } from "../src/ui/Tools";
@@ -29,7 +30,7 @@ async function open({ role = "member" as CollabRole, mine = [own("Mine")], over 
   const dev = device(teamScope(role, "Sam"), net), items = miniItems();
   const team: TeamAccess = {
     where: () => ({ key: dev.scope().key, name: dev.scope().label.workspace }), onWhere: (f) => dev.onScope(f),
-    open: () => openTeamBook(device(teamScope(role, "Sam"), portal())), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(dev), session: () => new Session(), items, ...over,
+    open: () => openTeamBook(device(teamScope(role, "Sam"), portal())), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(dev), openValue: (key) => openTeamValue(dev, key), session: () => new Session(), items, ...over,
   };
   const t = makeProps({ team });
   await t.services.session.loadTools(mine);

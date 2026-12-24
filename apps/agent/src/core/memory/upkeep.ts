@@ -66,6 +66,15 @@ export function unconfirmed(i: MemoryItem): boolean {
   return !!(i.source.flagged || i.source.web?.length || i.source.tools?.length);
 }
 
+/**
+ * Is this a finished task whose outcome was written after reading a web page? What the person asked for is theirs; how it
+ * ended may be the page's words, so it is not put in front of the model in a later chat on its own. One the person pinned
+ * counts as read by them.
+ */
+export function pageTask(i: MemoryItem): boolean {
+  return i.type === "episode" && !i.digest && i.author === "agent" && !i.pinned && !i.cleared && !i.checkedAt && !!i.source.web?.length;
+}
+
 // ---------------------------------------------------------------- forgotten notes stay forgotten
 
 /** How long the agent does not save a forgotten note again on its own, and how many marks a scope keeps. */

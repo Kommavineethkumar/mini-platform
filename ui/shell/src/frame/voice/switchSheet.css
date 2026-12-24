@@ -1,6 +1,6 @@
 /* "Switch to Voice and Island?" (VOI-11): what moves, the steps of the switch, and the result. */
 .vsw-sec { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-3); }
-.vsw-h { margin: 0; font-size: var(--fs-micro); font-weight: var(--fw-semibold); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.vsw-h { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .vsw-list, .vsw-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .vsw-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-body); padding: var(--sp-1) 0; border-top: 1px solid var(--hair); }
 .vsw-list li:first-child { border-top: 0; }

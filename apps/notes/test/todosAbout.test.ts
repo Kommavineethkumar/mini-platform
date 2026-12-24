@@ -21,7 +21,21 @@ describe("whose a to-do is", () => {
     ] as const) expect(todoFor(line, people), line).toEqual({ person: who, text });
   });
   it("is nobody's when the name is part of a word, another person's, or further on in the line", () => {
-    for (const line of ["Ashanti: call back", "@Ashanti call back", "Asha Patel: call back", "Benchmarks: run them", "Send the slides to Asha", "Ask @Asha about leave", "Room for Asha: book it", "Send the slides"])
+    for (const line of ["Ashanti: call back", "@Ashanti call back", "Asha Patel: call back", "Benchmarks: run them", "Send the slides to Asha", "Room for Asha: book it", "Send the slides"])
+      expect(todoFor(line, people), line).toBeNull();
+  });
+  it("finds a name with an @ anywhere in the line, and keeps the words whole then", () => {
+    for (const [line, who] of [
+      ["Send the slides to @Asha", "Asha Rao"], ["Send slides @Asha", "Asha Rao"], ["Ask @Asha about leave", "Asha Rao"], ["Send the slides to @asha rao, then book", "Asha Rao"],
+      ["Send the slides (@ben.ode)", "Ben Ode"], ["Lena: ask @Ben.", "Ben Ode"], ["Ask **@Asha** Monday", "Asha Rao"], ["Ask @Asha Monday", "Asha Rao"], ["@Lena ask @Asha", "Asha Rao"],
+      ["Mail asha@example.com, then tell @Ben", "Ben Ode"], ["Ask Asha, then tell @Ben", "Ben Ode"],
+    ] as const) expect(todoFor(line, people), line).toEqual({ person: who, text: line });
+    // The name it starts with still says whose it is.
+    expect(todoFor("Ben: send the slides to @Asha", people)).toEqual({ person: "Ben Ode", text: "Send the slides to @Asha" });
+  });
+  it("finds no @name in a mail or web address, or in a longer name", () => {
+    for (const line of ["Mail info@asha", "Mail ben@asha.example", "Mail asha@example.com", "Read https://example.com/@asha", "Follow @asha@example.social", "Call @Ashanti back", "Call @Asha-Marie back", "Call @asha.k back", "Call @asha_k back",
+      "Call @Asha Patel back", "Call @Asha Rao-Smith back", "Send it @ Asha"])
       expect(todoFor(line, people), line).toBeNull();
   });
   it("takes no first name that two of them have, only a full one", () => {
@@ -30,6 +44,8 @@ describe("whose a to-do is", () => {
     expect(todoFor("@Asha send the slides", two)).toBeNull();
     expect(todoFor("Asha: send the slides", ["Asha", "Asha Patel"])).toBeNull();
     expect(todoFor("Asha Patel: send the slides", two)).toEqual({ person: "Asha Patel", text: "Send the slides" });
+    expect(todoFor("Send the slides to @Asha", two)).toBeNull();
+    expect(todoFor("Send the slides to @Asha Patel", two)?.person).toBe("Asha Patel");
     expect(todoFor("@Asha Patel send the slides", two)).toEqual({ person: "Asha Patel", text: "Send the slides" });
   });
 });

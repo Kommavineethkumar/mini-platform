@@ -28,7 +28,7 @@ export function webAddress(text: string): string | null {
 const ENTITIES: ReadonlyMap<string, string> = new Map([["amp", "&"], ["lt", "<"], ["gt", ">"], ["quot", '"'], ["apos", "'"], ["#39", "'"], ["nbsp", " "]]);
 /** The words of a small piece of HTML, for tools that keep notes as HTML. */
 export const plainOfHtml = (html: string): string => html
-  .replace(/<(script|style)\b[\s\S]*?(<\/\1>|$)/gi, "").replace(/<(br|\/p|\/div|\/li)\b[^>]*>/gi, "\n").replace(/<[^>]*>/g, "")
+  .replace(/<(script|style)\b[\s\S]*?(<\/\1>|$)/gi, "").replace(/<(br|\/p|\/div|\/li)\b[^<>]*>/gi, "\n").replace(/<[^<>]*>/g, "")
   .replace(/&(#39|[a-z]{2,4});/gi, (whole, name: string) => ENTITIES.get(name.toLowerCase()) ?? whole).trim();
 
 /** Labels as the board takes them: one line, not too long, each once. `over` counts what was cut or left out. */

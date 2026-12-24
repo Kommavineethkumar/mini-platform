@@ -11,10 +11,12 @@ import { denialTarget, denialWords, readDenial } from "../pages/common/denial";
 import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
 import { quietHeldRequests } from "./quietSignals";
 import { focusHeldRequests, unionHeld } from "./focusDimSignals";
-import { GOALS_IN_SIGHT, goalsHere, type ApprovalRequest, type Context, type ContextsTree, type Layout, type MiniEvent, type Slot } from "@mini/types";
+import { goalsHere, type ApprovalRequest, type Context, type ContextsTree, type Layout, type MiniEvent, type Slot } from "@mini/types";
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
+import { readAbout } from "@mini/types/reminderAbout";
 import { NOTICE_MS, REMINDERS_APP, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
+import { namesFromApps } from "./actionNames";
 import { noteWentOff } from "./reminderWent";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
@@ -67,6 +69,7 @@ import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
+import { takeBesideAsk } from "./besideOpen";
 import { noteGlowPane, takeGlowAsk } from "./glowOpen";
 import { setToolsOpen, toolsOpen } from "./toolsPanel";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
@@ -74,6 +77,7 @@ import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
 import { startSwitchTimer } from "./switchTiming";
 import { setAppLookup } from "./askWords";
+import { readAnew } from "./sameRead";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -248,7 +252,7 @@ export const firstRunFocusAgent = signal(false);
 /** What that choice offers: whichever of Browser, Editor and Agent can be opened here. */
 export const firstRunOffer = computed(() => firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name }))));
 /** What there is to do here ("Plan my week"): the goals whose apps are installed or come with Mini. The choice offers these before app names. */
-export const firstRunGoals = computed(() => (firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()).slice(0, GOALS_IN_SIGHT) : []));
+export const firstRunGoals = computed(() => (firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()) : []));
 /** The choice is on screen: asked for, nothing open yet, and something to offer. It stands in for the empty pane, which steps aside. */
 export const firstRunShown = computed(() => firstRunChoice.value && layout.value.items.length === 0 && (firstRunGoals.value.length > 0 || firstRunOffer.value.length > 0));
 /** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */
@@ -408,6 +412,7 @@ function themeFromSettings(s: Record<string, unknown> | null | undefined): Theme
 // ------------------------------------------------------------------ derived
 export const appById = computed(() => new Map(apps.value.map((a) => [a.id, a])));
 setAppLookup((id) => appById.value.get(id));
+namesFromApps(() => appById.value.values());
 const APP_ORDER = ["browser", "agent", "terminal", "editor", "voice", "notes", "portal"];
 export const launchable = computed(() =>
   apps.value
@@ -887,6 +892,8 @@ export interface OpenRequest {
   column?: number;
   /** Open in this workspace (CONTRACT § 5 `openView`): the shell switches to it first when it is not the active one. */
   context?: Context;
+  /** With a `context` that is not this window's: show it in a pane beside and leave the window where it is (`hooks.openBeside`). */
+  beside?: boolean;
   /** Target a mounted instance, or insert a new column at this index. */
   instance?: string;
   index?: number;
@@ -967,6 +974,8 @@ export function openView(req: OpenRequest): string | null {
   if (req.context && req.instance && otherPaneOf(layout.peek(), req.instance)) return hooks.openFromOther(req.instance, req);
   if (req.context) {
     if (!sameContext(resolveContext(contexts.value, req.context), activeContext.peek())) {
+      // An app asked to show it beside what is open: the window stays (state/otherWorkspace.ts). Mini's own pages have no such pane.
+      if (req.beside && req.appId !== CORE) { void hooks.openBeside({ ...req, context: req.context }); return null; }
       // Another workspace is the main window's to open (it switches there); a runtime window asks the host.
       if (isRuntimeWindow) forwardOpen(req); else void openInContext({ ...req, context: req.context });
       return null;
@@ -986,8 +995,8 @@ export function openView(req: OpenRequest): string | null {
     if (slot !== "window" && (!slot || !effectiveSlots.includes(slot))) {
       const def = view.default && effectiveSlots.includes(view.default) ? view.default : (SLOT_PREF.find((s) => effectiveSlots.includes(s)) ?? "pane");
       // A view whose default is the full page must not collapse a split the person chose: with no slot asked for,
-      // it fills a column when the window is split, when it opens beside, or when a runtime window already holds panes.
-      const inSplit = layout.value.mode > 1 || req.placement === "beside" || (isRuntimeWindow && columns(layout.value).length > 0);
+      // it fills a column when the window is split, when it opens beside (`arrive` does), or when a runtime window already holds panes.
+      const inSplit = layout.value.mode > 1 || req.placement === "beside" || !!req.arrive || (isRuntimeWindow && columns(layout.value).length > 0);
       slot = !req.slot && def === "full-page" && inSplit ? "pane" : def;
     }
     // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
@@ -1079,7 +1088,7 @@ export function openView(req: OpenRequest): string | null {
   const r = lOpen(
     layout.value,
     { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
-    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index },
+    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index, ...(req.arrive ? { full: { panes: maxPanes.value, stays: focusedId.value } } : {}) },
   );
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
@@ -1732,7 +1741,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
 }
 
 /** A runtime window opens another workspace's view through the host (the main window handles `view.open`). */
-function forwardOpen(req: OpenRequest) {
+export function forwardOpen(req: OpenRequest) {
   const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views.find(v => !isTeamFrameReader(req.appId, v.id))?.id);
   if (!viewId) return;
   api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => failToast(e));
@@ -1908,9 +1917,19 @@ function seedRuntimeLayout(reopen: boolean): ShellLayout {
 /** The first context load of this window is the launch: only it can be a restore or a first run. */
 let firstRunHandled = false;
 
-/** The first-run choice was made (or skipped): never show it again on this profile. */
+/**
+ * "Skip for now" was pressed and nothing of the person's own is open yet: the goals come back at every launch until something is.
+ * Only that press sets it, so somebody who already uses Mini never has it.
+ */
+const FIRST_GOALS_WAIT = "mini.firstGoalsWait";
+const goalsStillWait = (): boolean => !isRuntimeWindow && !isAuxiliaryWindow && ls.get<boolean>(FIRST_GOALS_WAIT, false);
+/** A view of an app, not one of Mini's own pages: the Library or Settings is on the way to something, not the thing itself. */
+export const ownViewOpen = (l: ShellLayout): boolean => l.items.some((i) => i.appId !== CORE);
+
+/** The first-run choice was made: never show it again on this profile. */
 export function finishFirstRunChoice(): void {
   firstRunChoice.value = false;
+  if (ls.get(FIRST_GOALS_WAIT, false)) ls.set(FIRST_GOALS_WAIT, false);
   ls.set("mini.firstRunSeen", true);
 }
 
@@ -2017,6 +2036,11 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     const restored = prune(initialLayout, available);
     let l = restored;
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
+    else if (!rsid && (firstRunChoice.peek() || (!firstRunHandled && goalsStillWait()))) {
+      // The goals wait for the person's own first thing, so nothing opens by itself before it.
+      if (ownViewOpen(l)) finishFirstRunChoice();
+      else { firstRunChoice.value = true; void loadBundledApps(); }
+    }
     else if (reopen && !columns(l).length && !l.items.length) {
       // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
       const trueFirst = !firstRunHandled && !rsid && firstRunOffer.value.length > 0 && (firstRunForced(location.search) || isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 }));
@@ -2230,8 +2254,10 @@ export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: (appIds?: re
   /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
   framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string, want?: string) => string | undefined;
   /** A pane from another workspace (state/otherWorkspace.ts): an open asked by the app it shows, and what the pane is called. */
-  openFromOther: (frameId: string, req: { appId: string; viewId?: string; params?: unknown }) => string | null; otherTitle: (item: ViewItem) => { app: string; title: string; icon: string } } = {
-  openFromOther: () => null, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
+  openFromOther: (frameId: string, req: { appId: string; viewId?: string; params?: unknown }) => string | null;
+  /** Another workspace's or project's view in a pane beside, asked by an app (`beside`), or words that say why not. */
+  openBeside: (req: OpenRequest & { context: Context }) => Promise<string | null>; otherTitle: (item: ViewItem) => { app: string; title: string; icon: string } } = {
+  openFromOther: () => null, openBeside: async () => null, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
 /** Told the views the person closed or moved to another window (never one that another app only replaced), and the app when it was stopped. */
 export const closedTaps = new Set<(items: readonly ViewItem[], appId?: string) => void>();
 function viewsClosed(items: ViewItem[], appId?: string): void {
@@ -2260,6 +2286,7 @@ export function handleEvent(ev: MiniEvent) {
   if (ev.type === "settings.changed" || ev.type === "data.restored" || ev.type === "events.lagged") {
     invalidateCoreSettingsCache();
   }
+  if (ev.type.startsWith("portal.") || ev.type === "events.lagged") readAnew(); // before the taps: they read again
   for (const tap of eventTaps) { try { tap(ev); } catch (e) { console.warn("[mini] event tap failed", e); } }
   if (ev.type !== "view.open.here") forwardHostEvent(ev);
   switch (ev.type) {
@@ -2302,8 +2329,9 @@ export function handleEvent(ev: MiniEvent) {
       const from = s(ev.appId);
       const reminded = remindedOf(from, text);
       if (reminded) {
-        const shown = toast(text, { icon: "bell", private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
-          api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now()) }).catch((e) => failToast(e));
+        const about = readAbout((view?.params as { about?: unknown } | undefined)?.about);
+        const shown = toast(text, { icon: "bell", ...(about ? { second: { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } } : {}), private: true, ttl: NOTICE_MS, source: { app: REMINDERS_APP }, action: "Again in 10 min", onAction: () => {
+          api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about) }).catch((e) => failToast(e));
         } });
         noteWentOff(reminded, shown, toasts);
         break;
@@ -2355,8 +2383,11 @@ export function handleEvent(ev: MiniEvent) {
         params: ev.params ?? undefined,
         ...(context ? { context } : {}),
       };
-      // A view in another workspace: openView switches there (and reloads its apps) first.
-      if (context) openView(req);
+      // A view in another workspace: openView switches there (and reloads its apps) first, or shows it beside when a frame here asked so.
+      if (context) {
+        const place = (c: Context) => resolveContext(contexts.peek(), c);
+        openView(takeBesideAsk(appId, wanted, context, (a, b) => sameContext(place(a), place(b))) ? { ...req, beside: true } : req);
+      }
       // An app installed a moment ago may not be in the list yet (its apps.changed can arrive after
       // this event): refresh once before deciding it is unavailable.
       else if (appId !== CORE && !appById.value.get(appId)) void refreshApps().then(() => openView(req));
@@ -2600,6 +2631,8 @@ export async function init() {
         newSession = false;
         void renewFrameTokens().then(() => broadcastEventsStatus(connection.peek() === "online"));
       } else broadcastEventsStatus(online);
+      // The first connection opens after the first reads: an app installed or a request made in between came in neither.
+      if (online && !again) void Promise.all([refreshApps(), refreshRequests()]).catch(() => {});
       // Reconcile the workspace too: a switch may have happened while this client was offline.
       if (online && again) { invalidateCoreSettingsCache(); void resyncAll().catch(() => {}); }
     },
@@ -2708,6 +2741,7 @@ export function skipOnboarding(): void {
   finishOnboarding();
   if (layout.peek().items.length) return;
   firstRunChoice.value = true;
+  ls.set(FIRST_GOALS_WAIT, true);
   void loadBundledApps();
 }
 export function finishOnboarding() {

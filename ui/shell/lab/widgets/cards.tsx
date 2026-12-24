@@ -19,7 +19,9 @@ if (q.get("scale")) document.documentElement.style.setProperty("--text-scale", q
 const from = Number(q.get("from") ?? 0), count = Number(q.get("count") ?? 100);
 const rows = Object.values(manifests).filter((m) => m.id.includes(q.get("app") ?? "")).flatMap((m) => (m.widgets ?? []).filter((w) => !q.get("widget") || w.id === q.get("widget")).map((w) => ({ m, w: real ? { ...w, preview: real[`${m.id}/${w.id}`]?.data } : w }))).slice(from, from + count);
 const W: Record<WgSize, [number, number]> = { s: [172, 158], m: [360, 158], l: [360, 332], xl: [740, 332] };
-const act = { open: () => {}, run: () => new Promise<boolean>((r) => setTimeout(() => r(true), 400)) };
+const act = { open: () => {}, run: () => new Promise<boolean>((r) => setTimeout(() => r(true), 400)),
+  // A pasted list whose lines with "no" in them are refused, to see what the box says then.
+  runMany: async (list: { input?: unknown }[]) => list.map((a) => (/\bno\b/i.test(JSON.stringify(a.input)) ? "The board is read only." : null)) };
 
 const Side = ({ dark }: { dark: boolean }) => (
   <div class={dark ? "mini dark" : "mini"} style={{ background: "var(--desk)", color: "var(--ink)", padding: "16px" }}>
@@ -32,7 +34,7 @@ const Side = ({ dark }: { dark: boolean }) => (
               <WidgetCard size={s} title={w.title} data={w.preview && (real ? w.preview : sampleNow(w.preview))} preset={WIDGET_PRESETS[0] as WgPreset} act={act} />
             </div>
           ))}
-          <div class="sw wg-themed" style={{ width: "228px" }}>{w.preview && <WidgetView data={w.preview as never} rows={4} interactive onOpen={act.open} onAction={act.run} />}</div>
+          <div class="sw wg-themed" style={{ width: "228px" }}>{w.preview && <WidgetView data={w.preview as never} rows={4} interactive onOpen={act.open} onAction={act.run} onMany={act.runMany} />}</div>
         </div>
       </section>
     ))}

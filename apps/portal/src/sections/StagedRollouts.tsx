@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Pill, Section, Table } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Pill, Section } from "@mini/kit";
 import { checkRecordedPromotion, getAccount, promoteReviewedRollout, promotionAttemptState, setRolloutPaused, stagedRollouts, withFreshPortalReads, type PromotionAttempt, type PromotionCheck, type StagedRollout } from "../portal";
 import { mini, toPortalError } from "../host";
+import { FitTable } from "../fitTable";
 import { Async, EmptyState, Note, useResource } from "../kitx";
 import { PILOT_PILL, pilotGate, pilotState } from "../pilotGate";
 
@@ -15,7 +16,7 @@ const STAGE: Record<string, string> = {
 
 const PORTAL_WORKFLOW = new Map([
   ["canvasWorkshopPublicationV1", "Canvas workshop publishing"],
-  ["browserPacketRevisionsV1", "Browser research packet revision history"],
+  ["browserPacketRevisionsV1", "Browser research packet version history"],
 ]);
 
 const usableCheck = (check: unknown): check is PromotionCheck => {
@@ -379,9 +380,9 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                     {unknown && sameAttempt(unknown, marker) && <Button size="sm" disabled={busy}
                       onClick={() => setCloseReview(marker)}>Review closing this attempt…</Button>}
                   </div>)}
-                <Table label="Pilot workspaces" rows={r.pilots.map((p) => ({ ...p, key: p.workspaceId }))} columns={[
+                <FitTable label="Pilot workspaces" rows={r.pilots.map((p) => ({ ...p, key: p.workspaceId }))} columns={[
                   { key: "workspace", title: "Pilot workspace", render: (p) => p.name ?? p.workspaceId },
-                  { key: "works", title: "Works", render: (p) => { const pill = PILOT_PILL[pilotState(p)]; return <Pill kind={pill.kind}>{pill.text}</Pill>; } },
+                  { key: "works", title: "Works", narrow: "keep", render: (p) => { const pill = PILOT_PILL[pilotState(p)]; return <Pill kind={pill.kind}>{pill.text}</Pill>; } },
                   { key: "check", title: "Latest check", render: (p) => p.check
                     ? <Pill kind={p.check.ok ? "ok" : "warn"}>{p.check.ok ? "Check passed" : "Check failed"}</Pill>
                     : "Waiting for check" },
@@ -394,7 +395,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                       return <Pill kind="warn">Not checked</Pill>;
                     },
                   }] : []),
-                  { key: "note", title: "Note", render: (p) => p.check?.note ?? "—" },
+                  { key: "note", title: "Note", blank: (p) => !p.check?.note, render: (p) => p.check?.note ?? "—" },
                 ]} />
               </li>
             ))}

@@ -13,12 +13,12 @@
   z-index: 63; /* style-ok: over the veil and first-run hints (62), under menus (70) and toasts (80) */
   display: inline-flex; align-items: flex-start; gap: var(--sp-2); max-width: min(420px, calc(100vw - var(--sp-4)));
   padding: var(--sp-2) var(--sp-1) var(--sp-2) var(--sp-3); border-radius: var(--r-lg);
-  background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); line-height: 1.35;
+  background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); line-height: var(--lh);
   animation: molt-note-in var(--dur-enter) var(--ease);
   -webkit-app-region: no-drag;
 }
 .molt-note > svg { flex: none; margin-top: var(--sp-05); color: var(--accent); }
-.molt-note-text { display: flex; flex-direction: column; min-width: 0; }
+.molt-note-text { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .molt-note-text > span { color: var(--ink2); }
 .molt-note-close { --icon-hit: 24px; flex: none; }
 .molt-note-close:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

@@ -6,8 +6,10 @@ import { teamPagesProblem } from "./teamPages";
 import { teamPassageProblem } from "./teamPassages";
 import { teamPickProblem } from "./teamPicks";
 import { teamSiteProblem } from "./teamSites";
+import { teamTakeProblem } from "./teamTakes";
+import { walkCallProblem } from "./walkthroughCall";
 
 export function teamRoomProblem(id: string, value: unknown): string | null {
-  for (const wrong of [teamGroupProblem, teamPassageProblem, teamPickProblem, teamSiteProblem, teamLinkProblem]) { const p = wrong(id, value); if (p !== undefined) return p; }
+  for (const wrong of [teamGroupProblem, teamPassageProblem, teamPickProblem, teamSiteProblem, teamLinkProblem, teamTakeProblem, walkCallProblem]) { const p = wrong(id, value); if (p !== undefined) return p; }
   return teamPagesProblem(id, value);
 }

@@ -36,8 +36,8 @@ const noAvatars: AvatarLookup = () => undefined;
 const GLYPH_MAX = 16;
 
 /**
- * What a row sends of a bot's look (`BotRuntimeState.look`, the one the bots list sends too): the seed, and a hue and a
- * glyph only when it has them. Never the picture. Nothing when there is no usable seed, so no row has a face without one.
+ * What a row sends of a bot's look (`BotRuntimeState.look`, the one the bots list sends too): the seed, and a hue, a
+ * glyph and an icon only when it has them. Never the picture. Nothing when there is no usable seed, so no row has a face without one.
  */
 export function avatarOfLook(look: BotRuntimeState["look"], fallbackSeed: string): WidgetAvatar | undefined {
   const seed = look?.seed || fallbackSeed;
@@ -48,6 +48,7 @@ export function avatarOfLook(look: BotRuntimeState["look"], fallbackSeed: string
     seed,
     ...(typeof hue === "number" && Number.isInteger(hue) && hue >= 0 && hue < BOT_HUES ? { hue } : {}),
     ...(glyph && Array.from(glyph).length <= GLYPH_MAX ? { glyph } : {}),
+    ...(look?.icon ? { icon: look.icon } : {}),
   };
 }
 

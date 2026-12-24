@@ -3,18 +3,20 @@
 // whoToAskStore.ts. The words are the workspace's; the list of who to ask is the workspace's and the project's, each on its own.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { CORE_APP, parseCoreDoc, type CoreDoc, type CoreRoom } from "@mini/types/coreRoom";
-import { MEANS_MAX, PREFIX, WORDS_MAX, WORD_MAX, already, explained, findWords, parseWord, waiting, wordValue, type TeamWord } from "@mini/types/teamWords";
+import { MEANS_MAX, PREFIX, WORDS_MAX, WORD_MAX, wordId, already, explained, findWords, parseWord, waiting, wordValue, type TeamWord } from "@mini/types/teamWords";
 import { cleanLines } from "@mini/types/teamStatus";
 import { findTopics, inOrder, parseAsk } from "@mini/types/whoToAsk";
 import { bounded, coded } from "./core";
-import { TEAM_WORDS, orgPath, placeOf, portal, type Place, type Untrusted } from "./team";
-import { membersOf } from "./teamPeople";
+import { abouts, doesIt, type Wrote } from "./teamAbout";
+import { TEAM_WORDS, membersOf, orgPath, placeOf, portal, type Place, type Untrusted } from "./team";
 import { statuses, type Says } from "./teamStatus";
 import { agentName } from "./teamWrite";
 
 export interface KnownWord { word: string; /** Absent: someone asked, and nobody has explained it yet. */ means?: string; askedBy?: string; writtenBy?: string; via?: string; at: string }
-export interface KnownTopic { topic: string; /** What else it covers. */ note?: string; ask: string; /** Written for the project, not for its whole workspace. */ project?: true; /** They are not in the team any more. */ left?: true; status?: Says }
-export interface TeamKnows { place: { kind: Place["kind"]; name: string }; words: KnownWord[]; ask: KnownTopic[]; total: number; /** Why there is nothing. */ note?: string; gaps: string[]; untrusted: Untrusted }
+export interface KnownTopic { topic: string; /** What else it covers. */ note?: string; ask: string; /** Written for the project, not for its whole workspace. */ project?: true; /** They are not in the team any more. */ left?: true; status?: Says; about?: Wrote }
+/** Someone who says of themselves that they do what was asked about. */
+export interface KnownPerson { name: string; about: Wrote; status?: Says }
+export interface TeamKnows { place: { kind: Place["kind"]; name: string }; words: KnownWord[]; ask: KnownTopic[]; people?: KnownPerson[]; total: number; /** Why there is nothing. */ note?: string; gaps: string[]; untrusted: Untrusted }
 export interface Explained { word: string; means: string; /** Who had asked, and is told. */ answers?: string }
 
 const enc = encodeURIComponent;
@@ -35,12 +37,19 @@ export async function teamKnows(ctx: WorkerCtx, input: { about?: unknown; limit?
   // Both failed: that is no answer.
   if (!words && !here) throw why;
   const topics = [...findTopics(inOrder(here ?? []), about).map((t) => ({ ...t, project: at.kind === "project" })), ...findTopics(inOrder(around ?? []), about).map((t) => ({ ...t, project: false }))];
+  // Who does what was asked about, in their own words, also when nobody put them on the list.
+  const wrote = topics.length || about ? await or(abouts(ctx, at, Date.now()), "What people wrote about themselves could not be read just now.") : null;
+  const doing = about && wrote ? [...wrote].filter(([, w]) => doesIt(w.wrote, about)) : [];
   // Only when somebody is named: are they still here, and what do they say of themselves? A project lists only who was added to it, and
   // a list without the person who reads it is not the whole team: from that nobody is called gone.
   const everybody = () => Promise.all([...new Set([`${at.kind}s/${enc(at.id)}`, `workspaces/${enc(at.workspace)}`])].map((p) => membersOf(ctx, p))).then((l) => l.flat()).then((l) => (l.some((m) => m.id === at.me.id) ? l : null));
-  const [members, says] = topics.length ? await Promise.all([everybody().catch(() => null), statuses(ctx, at, Date.now()).catch(() => null)]) : [null, null];
+  const [members, says] = topics.length || doing.length ? await Promise.all([everybody().catch(() => null), statuses(ctx, at, Date.now()).catch(() => null)]) : [null, null];
   const known = words ? findWords([...explained(words), ...waiting(words)], about) : [];
-  const total = known.length + topics.length;
+  const people = doing.flatMap(([id, w]): KnownPerson[] => {
+    const now = members?.find((m) => m.id === id), status = says?.get(id);
+    return members && !now ? [] : [{ name: id === at.me.id ? "You" : now?.name ?? w.name, about: w.wrote, ...(status ? { status } : {}) }];
+  }).slice(0, limit);
+  const total = known.length + topics.length + people.length;
   return {
     place: { kind: at.kind, name: at.name },
     words: known.slice(0, limit).map((w): KnownWord => ({
@@ -49,9 +58,10 @@ export async function teamKnows(ctx: WorkerCtx, input: { about?: unknown; limit?
       at: new Date(w.at).toISOString(),
     })),
     ask: topics.map((t): KnownTopic => {
-      const now = members?.find((m) => m.id === t.who.id), status = says?.get(t.who.id);
-      return { topic: t.topic, ...(t.note ? { note: t.note } : {}), ask: t.who.id === at.me.id ? "You" : now?.name ?? t.who.name, ...(t.project ? { project: true as const } : {}), ...(members && !now ? { left: true as const } : {}), ...(status ? { status } : {}) };
+      const now = members?.find((m) => m.id === t.who.id), status = says?.get(t.who.id), self = wrote?.get(t.who.id)?.wrote;
+      return { topic: t.topic, ...(t.note ? { note: t.note } : {}), ask: t.who.id === at.me.id ? "You" : now?.name ?? t.who.name, ...(t.project ? { project: true as const } : {}), ...(members && !now ? { left: true as const } : self ? { about: self } : {}), ...(status ? { status } : {}) };
     }),
+    ...(people.length ? { people } : {}),
     total,
     ...(total ? {} : { note: about ? `The team has written nothing down about "${about.slice(0, WORD_MAX)}". Say so. In Mini they can ask the team what a word means under "Words we use".` : "The team has not written down any words, or who to ask about what." }),
     gaps, untrusted: TEAM_WORDS,
@@ -67,7 +77,7 @@ export async function explainWord(ctx: WorkerCtx, input: { title?: unknown; text
   const all = await wordsOf(ctx, at), was = already(all, word);
   if (was?.means) throw coded("conflict", `"${was.word}" is written down already: ${was.means} If that is wrong, the person can change it in Mini, under "Words we use".`);
   if (!was && all.length >= WORDS_MAX) throw coded("conflict", `The team has ${WORDS_MAX} words, which is the most a list holds.`);
-  const id = was?.id ?? `${PREFIX}${Array.from({ length: 12 }, () => Math.floor(Math.random() * 36).toString(36)).join("")}`;
+  const id = was?.id ?? wordId(all, word, () => Array.from({ length: 12 }, () => Math.floor(Math.random() * 36).toString(36)).join(""));
   let r: { applied?: unknown[] } | null;
   try {
     r = await portal<{ applied?: unknown[] }>(ctx, "POST", `${roomPath(at, "words")}/ops`, { session: `platform-${id.slice(PREFIX.length)}`, ops: [{ op: "set", id, value: value(was?.asked), ifSeq: was?.seq ?? 0 }] });

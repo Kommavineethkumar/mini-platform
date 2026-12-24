@@ -242,11 +242,11 @@ function Reconcile({ org, account }: { org: string; account: string }) {
         <input class="inp" aria-label="Run id" placeholder="Run id" value={draft.runId} onInput={e => enter("runId", e.currentTarget.value)} style={{ minWidth: 200 }} />
         {fields.map((k) => (
           <input key={k} class="inp num" inputMode="numeric" aria-label={`Run reported ${k}`} placeholder={k === "inputTokens" ? "Tokens in" : k === "outputTokens" ? "Tokens out" : "Requests"}
-            value={draft[k]} aria-invalid={count(draft[k]) === null} onInput={e => enter(k, e.currentTarget.value)} style={{ width: 110 }} />
+            value={draft[k]} aria-invalid={count(draft[k]) === null} aria-describedby={count(draft[k]) === null ? "run-usage-e" : undefined} onInput={e => enter(k, e.currentTarget.value)} style={{ width: 110 }} />
         ))}
         <Button size="sm" kind="primary" disabled={busy || invalid || !draft.runId.trim()} onClick={check}>Compare</Button>
       </div>
-      {invalid && <p role="alert">Enter whole numbers of 0 or more within the supported range, or leave a count blank.</p>}
+      {invalid && <p id="run-usage-e" role="alert">Enter whole numbers of 0 or more within the supported range, or leave a count blank.</p>}
       {wrongRun && <p role="alert">Portal returned a comparison for a different run. Try again.</p>}
       {result && (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: "var(--sp-3)" }} aria-live="polite">

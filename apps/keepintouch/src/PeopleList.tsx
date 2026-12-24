@@ -1,8 +1,8 @@
 // The home screen's lists: what is coming up, who it is time to say hello to, and everyone. Each row opens its person.
-import { Avatar, Button, Icon, IconButton, ListRow, RollingTally, useAutoChunk } from "@mini/kit";
+import { Avatar, Button, Icon, IconButton, ListRow, listStep, RollingTally, useAutoChunk } from "@mini/kit";
 import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { talkFacts, type Coming, type Passed, type PersonRow } from "./core";
+import { talkFacts, type Coming, type Owed, type Passed, type PersonRow } from "./core";
 import { fullDate, inDays, MONTHS, weekday } from "./days";
 import { capital } from "./glances";
 import { useOpensRest } from "./motion";
@@ -15,14 +15,16 @@ interface RowActions { openId: string | null; held: Held; onOpen: (id: string) =
 
 const COMING_SHOWN = 5;
 const HELLO_SHOWN = 4;
+const PROMISES_SHOWN = 3;
 
-/** Up and Down go to the same control of the next row (rowStops.ts has the Tab stops). */
+/** Up and Down go to the same control of the next row, Home and End to the first and last (rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
-  if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
   if (!from || !row) return;
-  const rows = [...(e.currentTarget as HTMLElement).querySelectorAll("li")].filter((li) => li.getClientRects().length > 0);
-  const next = rows[rows.indexOf(row) + (e.key === "ArrowDown" ? 1 : -1)];
+  const rows = [...(e.currentTarget as HTMLElement).querySelectorAll("li")].filter((li) => li.getClientRects().length > 0 && li.querySelector("[data-col]"));
+  const next = rows[listStep(e.key, rows.indexOf(row), rows.length) ?? -1];
+  if (next === row) return;
   const to = next?.querySelector<HTMLElement>(`[data-col="${from.dataset.col}"]`) ?? next?.querySelector<HTMLElement>("[data-col]");
   if (!to) return;
   e.preventDefault();
@@ -87,6 +89,21 @@ export function PassedList({ passed, openId, onOpen }: { passed: readonly Passed
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul role="list" ref={list} class="kt-card">
         {shown.map((p) => <li key={p.id} data-flip-key={`passed ${p.id}`}><ListRow size="lg" wrap selected={p.id === openId} data-col="open" onClick={() => onOpen(p.id)} aria-label={[p.title, p.when, p.years].filter(Boolean).join(", ")} lead={<Leaf date={p.date} />} title={p.title} sub={<Facts facts={[p.when, p.years]} />} /></li>)}
+      </ul>
+      {more}
+    </Group>
+  );
+}
+
+/** What the person said they would do for someone, until it is done. */
+export function PromiseList({ promises, openId, onOpen, onDone }: { promises: readonly Owed[]; onDone: (o: Owed) => void } & Pick<RowActions, "openId" | "onOpen">) {
+  const [shown, more, list] = useMore(promises, PROMISES_SHOWN);
+  return (
+    <Group id="promises" title="You promised">
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul role="list" ref={list} class="kt-card">
+        {shown.map((o) => <li key={o.promise} data-flip-key={`promise ${o.promise}`}><ListRow size="lg" wrap selected={o.id === openId} data-col="open" onClick={() => onOpen(o.id)} aria-label={[o.text, o.name, o.when].filter(Boolean).join(", ")} lead={<Avatar name={o.name} size={28} />} title={o.text} sub={<Facts facts={[o.name, o.when]} />}
+          actions={<span data-col="act"><Button size="sm" label={`${o.text}, done`} onClick={() => onDone(o)}>Done</Button></span>} /></li>)}
       </ul>
       {more}
     </Group>

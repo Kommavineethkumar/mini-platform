@@ -53,6 +53,17 @@ describe("the switch", () => {
     expect(cap.mock.calls.filter(([, , a]) => String((a as { key?: string }).key).startsWith("focus.sites"))).toEqual([]);
     cap.mockRestore();
   });
+  it("on: what a press in the editor brings comes into sight, also below the plan's card", async () => {
+    const shown: string[] = [], was = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function () { shown.push(`${this.className || this.tagName} ${this.textContent?.includes("like example.com.") ? "problem" : ""}`.trim()); };
+    try {
+      await open(); await turn(true);
+      await press("Choose sites that wait while you focus");
+      expect(shown).toContain("sites-edit");
+      await type("not a site");
+      expect(shown).toContain("sites-edit problem");
+    } finally { Element.prototype.scrollIntoView = was; }
+  });
   it("off again while the editor is open: it goes, and the list stays for next time", async () => {
     await open(); await turn(true);
     await press("Choose sites that wait while you focus"); await type("example.com");

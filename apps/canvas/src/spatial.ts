@@ -8,6 +8,7 @@ import { boxesOf, connectorPath, distanceTo, labelAim, pointAlong, type BoxAt, t
 import { buildTree, isBox, isConnector, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
 import { isLocked, offBoard } from "./layerFlags";
 import { mindForest } from "./mindTree";
+import { LINE, TEXT_SIZE } from "./textLayout";
 import type { Handle } from "./tools";
 import { IDENTITY, apply, boxBounds, invert, isTranslation, localMatrix, multiply, placementOf, sameMat, type Box, type Mat, type Pt } from "./transform";
 
@@ -569,6 +570,26 @@ export function hitTest(layout: Layout, px: number, py: number, slop = 0, free =
     if (m && box && contains(box, m, px, py, slop)) { best = id; top = r; }
   }
   return best;
+}
+
+/** Under this zoom a line's label is not drawn (render.ts), so there is none to press. */
+const LABEL_ZOOM = 0.2;
+/**
+ * The line whose label is under a point, when no shape above that line is there; null when there is none, or it is locked. A
+ * cable between cards places its own words. `width` measures at the board's text size.
+ */
+export function labelUnder(layout: Layout, at: Pt, zoom: number, width: (text: string) => number): ShapeId | null {
+  if (zoom < LABEL_ZOOM) return null;
+  const tall = (TEXT_SIZE * LINE) / 2;
+  let best: ShapeId | null = null, top = -1;
+  for (const id of layout.seen({ x: at.x - tall, y: at.y - tall, w: tall * 2, h: tall * 2 })) {
+    const s = layout.doc.get(id), line = layout.path(id), rank = layout.tree.rank.get(id) ?? -1;
+    if (!isConnector(s) || !s.text || s.cable || !line || rank <= top || isLocked(s) || !inClips(layout.clipOf(id), at)) continue;
+    if (Math.abs(at.y - line.mid.y) > tall || Math.abs(at.x - line.mid.x) > width(s.text) / 2 + 4) continue;
+    best = id; top = rank;
+  }
+  const hit = best && hitTest(layout, at.x, at.y, 0, true);
+  return hit && hit !== best && (layout.tree.rank.get(hit) ?? -1) > top ? null : best;
 }
 
 /** The topmost box shape under a point that a connector's end can sit on: not a connector, and not a frame (a press inside a frame means its ground, not the frame). */

@@ -107,6 +107,64 @@ it("refuses a code project, a folder inside one, Trash, a file and a changed fol
   expect(kept(f)).toEqual([]);
 });
 
+it("refuses the inside of what belongs to an app, and never makes a folder in the folder of the same name", async () => {
+  const f = fakeCtx({ "Holiday.photoslibrary/originals/1.jpeg": "1", "Notes.rtfd/a.png": "a", "Pictures/a.png": "a", "Pictures/b.md": "b", "Shop/Shop.xcodeproj/x": "x", "Shop/Art/a.png": "a" });
+  await expect(plan(f, { path: "Holiday.photoslibrary/originals" })).rejects.toThrow("“originals” is inside “Holiday.photoslibrary”, which belongs to an app. Moving its files can stop it from working, so nothing was moved.");
+  await expect(apply(f, { path: "Notes.rtfd" })).rejects.toThrow("“Notes.rtfd” belongs to an app.");
+  await expect(plan(f, { path: "Shop/Art" })).rejects.toThrow("part of the code project in “Shop”");
+  const out = await plan(f, { path: "Pictures", by: "kindAndMonth" });
+  expect(out.groups.map((g) => g.folder.split("/")[0])).toEqual(["Documents"]);
+  expect(out.left).toEqual([{ reason: "“Pictures” is its folder already", count: 1 }]);
+});
+
+const move = (f: ReturnType<typeof fakeCtx>, moves: [string, string][], input: object = {}) => worker["files.tidy.move.v1"]({ path: "D", moves: moves.map(([name, folder]) => ({ name, folder })), ...input }, f.ctx);
+
+it("moves exactly the files it is given, adds later ones to the same tidy, and one Undo puts all back", async () => {
+  const f = fakeCtx({ ...FILES, "D/pictures/x.png": "x" });
+  f.store.set("files:bookmarks", ["D/b.md"]);
+  const one = await move(f, [["a.png", "Pictures"], ["b.md", "Reading"]]);
+  expect(one).toMatchObject({ moved: ["a.png", "b.md"], skipped: [], made: ["Reading"] });
+  expect(f.files.has("D/pictures/a.png")).toBe(true);
+  expect(f.store.get("files:bookmarks")).toEqual(["D/Reading/b.md"]);
+  expect(await move(f, [["c.csv", "reading"]], { id: one.id })).toMatchObject({ id: one.id, moved: ["c.csv"], made: [] });
+  expect(kept(f)).toHaveLength(1);
+  expect(await worker["files.tidy.undo.v1"]({ id: one.id }, f.ctx)).toMatchObject({ putBack: 3, foldersRemoved: 1, leftCount: 0 });
+  expect(paths(f)).toEqual([...Object.keys(FILES), "D/pictures/x.png"].sort());
+  expect(manifest.actions.find((a) => a.id === "files.tidy.move.v1")?.sideEffect).toBe("local");
+});
+
+it("leaves what may not be moved, with the reason, and keeps no list when nothing went", async () => {
+  const f = fakeCtx({ ...FILES, "D/Pictures": "a file" });
+  f.files.set("D/link.md", { content: "", kind: "symlink", mtime: 1 });
+  const out = await move(f, [[".hidden.md", "A"], ["deploy.key", "A"], ["film.mp4.part", "A"], ["link.md", "A"], ["Old", "A"], ["../other.md", "A"], ["a.png", "Pictures"], ["b.md", "../up"], ["c.csv", ".secret"]]);
+  expect(out.moved).toEqual([]);
+  expect(out.skipped.map((file) => file.reason)).toEqual(["Only loose files are moved", "Files keeps this closed", "Still in use by another app", "Only loose files are moved", "Only loose files are moved", "It is no longer in this folder", "Something else here is called “Pictures”", expect.stringContaining("cannot contain"), "A name that starts with a dot is hidden."]);
+  expect(kept(f)).toEqual([]);
+  expect(f.dirs.size).toBe(0);
+  for (const moves of [[], undefined, [{ name: 1 }], Array.from({ length: 101 }, () => ({ name: "a", folder: "b" }))]) await expect(worker["files.tidy.move.v1"]({ path: "D", moves } as never, f.ctx)).rejects.toThrow("1 to 100 files");
+  await expect(move(f, [["b.md", "A"]], { id: "x" })).rejects.toMatchObject({ code: "invalid_input" });
+  await expect(move(fakeCtx({ ...FILES, "D/package.json": "{}" }), [["b.md", "A"]])).rejects.toThrow("code project");
+  const other = await move(f, [["b.md", "A"]]);
+  await expect(worker["files.tidy.move.v1"]({ moves: [{ name: "other.md", folder: "A" }], id: other.id }, f.ctx)).rejects.toMatchObject({ code: "conflict" });
+});
+
+it("takes a folder away again that no file reached, and says a locked one plainly", async () => {
+  const f = fakeCtx({ "D/a.md": "a", "D/b.md": "b" });
+  const cap = f.ctx.cap.bind(f.ctx);
+  f.ctx.cap = ((capability: string, op: string, args: { path?: string }) => op === "rename" && args.path?.endsWith("/a.md") ? Promise.reject(new Error("path: permission denied by the operating system")) : cap(capability, op, args)) as typeof f.ctx.cap;
+  expect(await move(f, [["a.md", "One"], ["b.md", "Two"]])).toMatchObject({ moved: ["b.md"], made: ["Two"], skipped: [{ name: "a.md", reason: "This computer does not let Files change what is in this folder." }] });
+  expect([...f.dirs]).toEqual(["D/Two"]);
+});
+
+it("moves no more than one Undo can hold", async () => {
+  const f = fakeCtx({ "D/a.md": "a", "D/b.md": "b" });
+  const { id } = await move(f, [["a.md", "One"]]);
+  const row = f.store.get(TIDY_PREFIX + id) as { moves: unknown[] };
+  row.moves = Array.from({ length: 9000 }, (_, i) => [`${i} ${"long ".repeat(20)}.md`, "One"]);
+  expect(await move(f, [["b.md", "One"]], { id })).toMatchObject({ moved: [], skipped: [{ name: "b.md", reason: "One Undo holds no more files than this. Tidy again for the rest" }] });
+  expect(f.files.has("D/b.md")).toBe(true);
+});
+
 it("leaves files whose folder name is taken by a file, and says one that could not move", async () => {
   const f = fakeCtx({ "D/Pictures": "a file", "D/a.png": "a", "D/b.md": "b", "D/c.md": "c" });
   expect((await plan(f)).left).toEqual([{ reason: "Something else here is called “Pictures”", count: 1 }, { reason: "Not a kind Files sorts", count: 1 }]);

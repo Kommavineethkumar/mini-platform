@@ -1,6 +1,6 @@
 /* Labs: Run a script (ScriptPicker.tsx), over the history picker's own frame. */
 .term .scriptpick .histn { display: flex; align-items: baseline; gap: var(--sp-15); }
-.term .scripthead { padding: var(--sp-15) var(--sp-2) var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }
+.term .scripthead { padding: var(--sp-15) var(--sp-2) var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .term .histpick.scriptpick .scriptrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name edit" "cmd edit"; gap: 0 var(--sp-2); }
 .term .scriptname, .term .scriptcmd { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); color: var(--muted); }
 .term .scriptname { grid-area: name; }

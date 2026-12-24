@@ -55,7 +55,7 @@ export function PlaceChip({ place, onOff }: { place: TypedPlace; onOff: () => vo
     <span class="pal-seed pal-place" id="pal-place">
       <Icon name={place.icon} size={12} />
       <span class="pal-seed-text">{onlyIn(place)}</span>
-      <button type="button" class="pal-seed-x" aria-label={`Search everywhere, not only in ${place.label}`} onMouseDown={(e) => e.preventDefault()} onClick={onOff}><Icon name="x" size={11} /></button>
+      <button type="button" class="pal-seed-x" aria-label={`Search everywhere, not only in ${place.label}`} title={`Search everywhere, not only in ${place.label}`} onMouseDown={(e) => e.preventDefault()} onClick={onOff}><Icon name="x" size={12} /></button>
     </span>
   );
 }

@@ -2,7 +2,7 @@
 // workspace the list there has two parts, the person's own and the ones the team shares, and one of theirs can be shared.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, Icon, IconButton, Skeleton, Toggle, Waiting } from "@mini/kit";
-import { cleanFix, wordProblem, type TeamWord } from "../core/teamWords";
+import { cleanFix, shareProblem, type TeamWord } from "../core/teamWords";
 import { FIX_TEXT_MAX, FIXES_MAX, wordKey, type WordFix } from "../core/wordFixes";
 import { useKeepFocus } from "./keepFocus";
 import type { TeamWords, WordFixes } from "./useWordFixes";
@@ -48,7 +48,7 @@ export function WordFixSettings({ fixes, team: t }: { fixes: WordFixes; /** The 
   useLayoutEffect(() => setSharing(null), [t?.team]);
   /** Shared already, by anyone, for this heard word: mine can go again with a new spelling. */
   const canShare = (f: WordFix) => { const s = t?.list.find((w) => wordKey(w.from) === wordKey(cleanFix(f).from)); return !!team && (!s || (s.mine && s.to !== cleanFix(f).to)); };
-  const share = (f: WordFix) => { const why = wordProblem(cleanFix(f)); setMsg(why ?? ""); if (!why) setSharing(cleanFix(f)); };
+  const share = (f: WordFix) => { const why = shareProblem(cleanFix(f)); setMsg(why ?? ""); if (!why) setSharing(cleanFix(f)); };
   const focus = () => form.current?.querySelector("input")?.focus();
   const add = async () => {
     if (!from.trim() || !to.trim()) return;

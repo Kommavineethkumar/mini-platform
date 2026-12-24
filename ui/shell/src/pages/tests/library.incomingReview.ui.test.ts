@@ -20,8 +20,8 @@ const review = (o: Partial<InstallReview> = {}): InstallReview => ({
   capabilities: [{ id: "storage.kv", autoGranted: true }, { id: "host.pty", reason: "Run your build", autoGranted: false }],
   ...o,
 });
-const show = (r: InstallReview, elsewhere: boolean) => act(() => render(h(ReviewDialog, {
-  target: { source: {}, name: r.app.name, appId: r.app.id }, review: r, lines: reviewLines(r), tree: undefined, updating: !!r.update, busy: false,
+const show = (r: InstallReview, elsewhere: boolean, error?: string) => act(() => render(h(ReviewDialog, {
+  target: { source: {}, name: r.app.name, appId: r.app.id }, review: r, lines: reviewLines(r), tree: undefined, updating: !!r.update, busy: false, error,
   onChange: () => {}, onConfirm: () => {}, onClose: () => {}, elsewhere,
 }), root));
 
@@ -57,6 +57,21 @@ describe("the dialog", () => {
     show(review({ replaces: { name: "Terminal Buddy", publisher: "Other", source: "catalog", version: "0.8.0" }, warning: "This removes the other app." }), true);
     expect(document.body.textContent).toContain("Replace Terminal Buddy");
     expect(document.body.textContent).not.toContain("from outside this window");
+  });
+});
+
+describe("an install that failed", () => {
+  it("says why first in the review, and brings it into sight when it comes", () => {
+    const seen: string[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) { seen.push(this.textContent ?? ""); });
+    show(review(), false);
+    expect(document.body.querySelector(".mini-error-note")).toBeNull();
+    expect(seen).toEqual([]);
+    show(review(), false, "There is no room left on this computer");
+    const note = must(document.body.querySelector(".mini-error-note"), "the reason");
+    const warning = must(document.body.querySelector('[data-testid="file-warning"]'), "the file warning");
+    expect(note.compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(seen).toEqual(["There is no room left on this computer"]);
   });
 });
 

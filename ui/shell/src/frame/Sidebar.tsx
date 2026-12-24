@@ -2,7 +2,7 @@
 // Layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
 // window): Thread (the default: Day, Stacks and Tabs lenses, adapting to the open app and the split panes), Arc-style
 // ("Browser"), Day and Stacks, then To do (an inbox). Around them: the workspace switcher, search, apps, the sidebar
-// panel slot, the run card and the footer. Styles: sidebar.css.
+// panel slot and the footer. Styles: sidebar.css.
 import { anchorOf, slowUse } from "../state/firstHints";
 import { toggleSidebar } from "./TopBand";
 import { sidebarGlidingOut } from "./sidebarSlide";
@@ -19,7 +19,7 @@ import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import { toolsPlace } from "../state/toolsPanel";
 import {
-  activeLabel, activeWorkspaceId, badges, sidebarFocused, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
+  activeLabel, activeWorkspaceId, badges, sidebarFocused, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focused, islands, layout, openCore,
   paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, dockSidebar, setSidebarCollapsed, sidebarCanDock, sidebarHidden, sidebarMode, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLauncher, wireLauncher } from "../state/launcher";
@@ -41,12 +41,13 @@ import { StacksList } from "./sidebar/Stacks";
 import { ThreadHeader, ThreadList } from "./sidebar/Thread";
 import { RoomsList } from "./sidebar/Rooms";
 import { JournalList } from "./sidebar/Journal";
-import { BROWSER_APP, labJournal, labTape } from "../state/labs";
-import { labSiteCards } from "../state/labSignals";
+import { AGENT_APP, BROWSER_APP, labJournal, labTape } from "../state/labs";
+import { labPieces, labSiteCards } from "../state/labSignals";
 import { CardOffer } from "./sidebar/CardOffer";
+import { SidebarPieces } from "./sidebar/Pieces";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
-import { sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
+import { appRuns, sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
 import { horizontalTabApps, sidebarTabsFor, toolbarStates } from "../state/toolbar";
 import { currentPeekEdge } from "../state/sidebarPeek";
 import { keyOf, present, type SbEntry } from "../state/sidebarModel";
@@ -72,6 +73,7 @@ import { SidebarWidgets } from "./sidebar/Widgets";
 import { wireWidgets } from "../state/widgets";
 import { windowDrag } from "./windowDrag";
 import { attention, useAppButton } from "./sidebar/appButton";
+import { PHASE_WORDS, RunMark } from "./sidebar/RunMark";
 import { AccountMenu } from "./sidebar/AccountMenu";
 import { Grip, type GripProps } from "./sidebar/Grip";
 import { sidebarDetent } from "../state/sidebarDetents";
@@ -138,7 +140,7 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
           <MenuSep />
         </>
       ) : <MenuItem icon={ICON[current.id]} onClick={showLayouts}>{`Layout: ${current.label}…`}</MenuItem>}
-      <MenuItem icon="layers" onClick={() => { onClose(); openCore("widgets"); }}>Add a widget…</MenuItem>
+      <MenuItem icon="plus" onClick={() => { onClose(); openCore("widgets"); }}>Add a widget…</MenuItem>
       {scope && (
         <MenuItem icon={scope.scoped ? "window" : "layers"} sub={scope.scoped ? "Choose to show everything" : "Choose to show this window's apps only"} onClick={() => { onClose(); scope.toggle(); }}>
           {scope.scoped ? "Show: This window's apps" : "Show: Everything"}
@@ -154,23 +156,7 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
   );
 }
 
-// ---------------------------------------------------------------- run card, side panel
-function RunCard() {
-  const e = island.value;
-  if (!e || e.kind !== "working") return null;
-  const total = 5, done = Math.round((e.progress ?? 0) * total);
-  return (
-    <button type="button" class="run-card" onClick={() => { const it = layout.value.items.find((i) => i.appId === e.appId); if (it) openOnStage(() => focusView(it.id)); }} aria-label={`Run: ${e.text}`}>
-      <div style={{ display: "flex", alignItems: "center", gap: 7 }}><Spinner /><span style={{ fontWeight: "var(--fw-semibold)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.text || "Working"}</span><span class="muted num">{e.label ? e.label.replace(" of ", "/") : e.progress !== undefined ? `${Math.round(e.progress * 100)}%` : ""}</span></div>
-      {e.progress !== undefined && (
-        <div aria-hidden="true" style={{ marginTop: 7, display: "flex", gap: "var(--sp-1)" }}>
-          {Array.from({ length: total }, (_, i) => <span style={{ flex: 1, height: 4, borderRadius: "var(--r-2xs)", background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)" }} />)}
-        </div>
-      )}
-    </button>
-  );
-}
-
+// ---------------------------------------------------------------- side panel
 function SidePanel() {
   // On the right of the window (state/toolsPanel.ts) the panel is the frame's own column, shown or closed: not drawn here.
   const it = sidePanelOf(layout.value);
@@ -201,14 +187,21 @@ function AppButton({ a, big, rail, tab }: { a: ShellApp; big?: boolean; rail?: b
   const grow = growTiles.value.get(a.id);
   // The count or the dot drawn on the icon is said in the name, so the marks themselves are not read twice.
   const counted = !!(big && n);
-  const dot = !counted && attention(a.id);
-  const name = counted ? `${a.manifest.name}, ${n} new` : dot ? `${a.manifest.name}, needs attention` : a.manifest.name;
+  // An app at work, or waiting for the person's answer, has the same small mark its row has (sidebar/RunMark.tsx); the dot is for the rest.
+  // Where the app has a row of its own in the sidebar, that row has the mark and the icon stays quiet.
+  const kind = islands.value[a.id]?.kind;
+  const rowed = !rail && openRows.value.some((r) => r.appId === a.id);
+  const runs = appRuns.value.get(a.id);
+  const at = kind === "needs" || runs === "needs" ? "needs" as const : kind === "working" || runs === "working" ? "working" as const : null;
+  const phase = counted || rowed ? null : at;
+  const dot = !counted && !at && attention(a.id);
+  const name = counted ? `${a.manifest.name}, ${n} new` : phase ? `${a.manifest.name}, ${PHASE_WORDS[phase]}` : dot ? `${a.manifest.name}, needs attention` : a.manifest.name;
   return (
     <span class="app-wrap" data-grow={grow?.size} data-grow-stage={grow?.stage} data-grid-cell="">
       <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={name} title={grow ? `${a.manifest.name}: ${grow.sentence}` : a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined}
         tabIndex={tab} data-grid-focus="" {...btn.props}>
         <AppIcon src={api.iconUrl(a.id)} size={big ? 28 : rail ? 24 : 18} fallback={categoryIcon(a)} />
-        {counted ? <span ref={badge} class="sb-badge num" aria-hidden="true"><RollingNumber value={n > 99 ? "99+" : n} /></span> : dot && <span class="dot" aria-hidden="true" />}
+        {counted ? <span ref={badge} class="sb-badge num" aria-hidden="true"><RollingNumber value={n > 99 ? "99+" : n} /></span> : phase ? <span class="app-run"><RunMark phase={phase} agent={a.id === AGENT_APP} /></span> : dot && <span class="dot" aria-hidden="true" />}
       </button>
       <UpdateButton appId={a.id} class="upd-corner" tabIndex={tab} />
       {btn.menu}
@@ -226,7 +219,7 @@ function PendingAppButton({ a, big, tab }: { a: SetupApp; big?: boolean; tab?: 0
         <AppIcon src={a.icon ?? ""} size={big ? 28 : 18} fallback={a.glyph ?? "box"} />
       </button>
       <span class="upd-btn upd-corner sb-pending-mark" data-state={busy ? "busy" : undefined} aria-hidden="true">
-        {busy ? <Spinner size={10} /> : <Icon name="download" size={11} stroke={1.8} />}
+        {busy ? <Spinner size={10} /> : <Icon name="download" size={12} />}
       </span>
     </span>
   );
@@ -458,7 +451,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         {!rail && (
           <>
             <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${workspaceName}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
-              {team?.logoSvg || team?.color ? <TeamMark org={team} /> : <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} />}<span class="t">{workspaceName}</span><Icon name="down" size={11} color="var(--sb-label3)" />
+              {team?.logoSvg || team?.color ? <TeamMark org={team} /> : <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} />}<span class="t">{workspaceName}</span><Icon name="down" size={12} color="var(--sb-label3)" />
             </button>
             <span class="grow window-drag-space" />
             <SidebarMenuButton open={menu?.kind === "layout"} onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })} />
@@ -552,8 +545,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </div>
       )}
       {!rail && !tabScope && <SidebarWidgets />}
+      {!rail && !locked && !detached && labPieces.value && <SidebarPieces />}
       {!rail && <SidePanel />}
-      {!rail && <RunCard />}
 
       {!rail && lay !== "browser" && lay !== "thread" && apps_.length + pending.length > 0 && (
         <RovingStrip count={row.shown.length + pending.length + 1} class="sb-apps" label="Apps" data-mini-region="shell.sidebar.apps" data-mini-region-label="Apps">
@@ -590,7 +583,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         <button type="button" class="acct-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "acct"} aria-label={`Account and organisation: ${acctLabel}`} title={t?.active?.account ? undefined : "You"} onClick={(e) => setMenu({ kind: "acct", ...upAt(e as any, 290) })}>
           <Avatar name={userName} size={20} />
           {/* The workspace is named at the top: with no organisation the avatar alone stands for the person, never a second "Personal". */}
-          {!rail && t?.active?.account && <><span class="t">{acctLabel}</span><Icon name="down" size={11} color="var(--sb-label3)" /></>}
+          {!rail && t?.active?.account && <><span class="t">{acctLabel}</span><Icon name="down" size={12} color="var(--sb-label3)" /></>}
         </button>
       </div>
 

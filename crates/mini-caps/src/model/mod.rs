@@ -6,7 +6,7 @@
 //! inside this process and never leave it.
 //!
 //! `complete` (CONTRACT § 3) takes `{provider?, model?, task?, system?, messages, tools?, maxTokens?, temperature?,
-//! stream?, thinking?, cache?, promptCacheKey?, tail?}` and streams chunks `text`, `tool_use`, `thinking`,
+//! stream?, thinking?, cache?, promptCacheKey?, tail?, laterTools?}` and streams chunks `text`, `tool_use`, `thinking`,
 //! `thinking_block`, `redacted_thinking`, `done` (with `usage.cachedInputTokens` when the provider reports a cache
 //! read) and `error`.
 //!
@@ -24,6 +24,10 @@
 //! * `tail?: string`: text that changes every turn (goal state, a correction). It is sent after the whole
 //!   conversation and after the cache breakpoint: at the end of the last message when the person wrote it, else (after
 //!   tool results) as a text of its own. So it never changes the system prompt or the cached prefix.
+//! * `laterTools?`: every tool the caller may load during the conversation, defined like `tools`, always the same list. A
+//!   tool result says which it loaded with `tools: [name]`, and `tools` holds what is loaded by now. Anthropic's own API
+//!   (Claude 4.5 and later) gets them with `defer_loading` and a `tool_reference` in that result, so loading one does not
+//!   change the start of the request and the cache holds. Every other provider gets `tools` alone.
 //! * Retries (PAR8): a request that gets 408, 429, 5xx (529 `overloaded` included), a dropped connection or an
 //!   `overloaded` / rate-limit error before any output is tried again after 2, 6 and 15 s, or the provider's
 //!   `Retry-After` when longer (not beyond 60 s). The wait ends at once when the caller goes away.
@@ -48,6 +52,7 @@ use tokio::sync::mpsc;
 use wire::*;
 
 const KV_NS: &str = "core:models";
+const ANTHROPIC_URL: &str = "https://api.anthropic.com";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const MAX_ERROR_BODY: u64 = 64 * 1024;
 /// Where an Ollama provider without a `baseUrl` is reached.
@@ -390,7 +395,7 @@ struct Plan {
     fallback: FallbackPlan,
 }
 
-fn plan_for(p: &Provider, model: &str, req: Request, env: &dyn HostEnv, allow_fallbacks: bool) -> MiniResult<Plan> {
+fn plan_for(p: &Provider, model: &str, mut req: Request, env: &dyn HostEnv, allow_fallbacks: bool) -> MiniResult<Plan> {
     let key = p.credential(env)?;
     let mut headers: Vec<(String, String)> = vec![("content-type".into(), "application/json".into())];
     let mut push = |k: &str, v: String| headers.push((k.to_string(), v));
@@ -406,6 +411,8 @@ fn plan_for(p: &Provider, model: &str, req: Request, env: &dyn HostEnv, allow_fa
             }
             push("anthropic-version", ANTHROPIC_VERSION.into());
             push("accept", "text/event-stream".into());
+            // Only Anthropic's own address: a gateway or another server may not know these fields.
+            req.defer = !p.gateway && !req.later_tools.is_empty() && p.base_url.as_deref().is_none_or(|u| u.trim_end_matches('/') == ANTHROPIC_URL) && wire::anthropic_takes_later_tools(model);
             let body = anthropic_body(&req, model);
             if allow_fallbacks {
                 fallback = FallbackPlan::Anthropic { req: Box::new(req), model: model.to_string() };
@@ -413,7 +420,7 @@ fn plan_for(p: &Provider, model: &str, req: Request, env: &dyn HostEnv, allow_fa
             (
                 format!(
                     "{}/v1/messages",
-                    p.base_url.as_deref().unwrap_or("https://api.anthropic.com")
+                    p.base_url.as_deref().unwrap_or(ANTHROPIC_URL)
                 ),
                 body,
             )
@@ -549,10 +556,22 @@ impl Drop for Hangup {
     }
 }
 
-/// Does a 400 look like it is about an optional field we added (thinking, caching)? Then another body is tried.
+fn about_later_tools(msg: &str) -> bool {
+    let m = msg.to_ascii_lowercase();
+    ["defer_loading", "tool_reference", "tool reference"].iter().any(|k| m.contains(k))
+}
+
+/// What to try after a 400: always without the tools that load on the way, and first with nothing else changed when the
+/// refusal names them.
+pub fn anthropic_retries(mut req: Request, model: &str, msg: &str) -> Vec<Value> {
+    let deferred = std::mem::take(&mut req.defer) && about_later_tools(msg);
+    deferred.then(|| anthropic_body(&req, model)).into_iter().chain(anthropic_fallbacks(&req, model)).collect()
+}
+
+/// Does a 400 look like it is about an optional field we added (thinking, caching, tools that load on the way)? Then another body is tried.
 fn about_optional_fields(msg: &str) -> bool {
     let m = msg.to_ascii_lowercase();
-    ["thinking", "think", "budget_tokens", "adaptive", "effort", "reasoning", "prompt_cache_key", "cache_control", "signature"].iter().any(|k| m.contains(k))
+    about_later_tools(msg) || ["thinking", "think", "budget_tokens", "adaptive", "effort", "reasoning", "prompt_cache_key", "cache_control", "signature"].iter().any(|k| m.contains(k))
 }
 
 enum StreamEnd {
@@ -736,7 +755,7 @@ fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tx: mpsc
             if status == 400 && about_optional_fields(&msg) {
                 let queue = fallbacks.get_or_insert_with(|| match std::mem::replace(&mut plan.fallback, FallbackPlan::None) {
                     FallbackPlan::None => std::collections::VecDeque::new(),
-                    FallbackPlan::Anthropic { req, model } => anthropic_fallbacks(&req, &model).into(),
+                    FallbackPlan::Anthropic { req, model } => anthropic_retries(*req, &model, &msg).into(),
                     FallbackPlan::OpenAi => openai_fallback(&plan.body).into_iter().collect(),
                     FallbackPlan::Ollama => {
                         let mut b = plan.body.clone();
@@ -747,12 +766,12 @@ fn pump(agent: ureq::Agent, mut plan: Plan, policy: retry::RetryPolicy, tx: mpsc
                     }
                 });
                 if let Some(next_body) = queue.pop_front() {
-                    tracing::info!(provider = %plan.provider_id, "provider refused the thinking or caching settings; trying without them");
+                    tracing::info!(provider = %plan.provider_id, "provider refused an optional setting (thinking, caching, tools loaded on the way); trying without them");
                     plan.body = next_body;
                     continue;
                 }
             }
-            if retry::retriable_status(status) && wait(hint, &ready) {
+            if retry::retriable_status(status) && (hint.is_some() || !retry::out_of_credit(&body)) && wait(hint, &ready) {
                 continue;
             }
             let mut detail = json!({ "provider": plan.provider_id, "status": status, "attempts": tries + 1 });
@@ -856,7 +875,28 @@ pub(crate) fn local_agent_turn(request: &Request) -> MiniResult<LocalTurn> {
         ),
         conversation: request.prompt_cache_key.clone(),
         messages,
+        project: None,
     })
+}
+
+/// The app that may give a local agent a project folder: the person picks the folder for a chat there.
+const AGENT_APP: &str = "dev.mini.agent";
+
+/// The project folder a request names for a local agent (`project: { folder, edit }`), found in the workspace. Any app may use
+/// a model, so only the Agent app may name one: a folder means files changed on this computer.
+fn local_project(asked: &Value, app: Option<&str>, env: &dyn HostEnv, context: &Context) -> MiniResult<Option<LocalProject>> {
+    if asked.is_null() {
+        return Ok(None);
+    }
+    if app != Some(AGENT_APP) {
+        return Err(MiniError::forbidden("Only the Agent app can give a coding agent a project folder."));
+    }
+    let name = asked["folder"].as_str().ok_or_else(|| MiniError::invalid("`project.folder` must be the name of a folder"))?;
+    let workspace = env.workspace_folder(context).ok_or_else(|| MiniError::invalid("this workspace has no folder"))?;
+    Ok(Some(LocalProject {
+        folder: crate::roots::project_folder(&workspace, name)?,
+        edit: asked["edit"].as_bool() == Some(true),
+    }))
 }
 
 impl Capability for ModelCap {
@@ -1017,7 +1057,9 @@ impl Capability for ModelCap {
                         if !provider.models.contains(&model) {
                             return Err(MiniError::invalid("Refresh this account's catalog and select one of its models."));
                         }
-                        let turn = local_agent_turn(&req)?;
+                        let mut turn = local_agent_turn(&req)?;
+                        let (asked, app, env, context) = (call.args["project"].clone(), call.app_id.clone(), call.env.clone(), call.context.clone());
+                        turn.project = blocking(move || local_project(&asked, app.as_deref(), env.as_ref(), &context)).await?;
                         let result = call
                             .env
                             .local_model_complete(
@@ -1033,6 +1075,9 @@ impl Capability for ModelCap {
                         use futures_util::StreamExt;
                         let CapOutput::Stream(stream) = result else { return Ok(result) };
                         return json(collect(stream.collect().await)?);
+                    }
+                    if !call.args["project"].is_null() {
+                        return Err(MiniError::invalid("Only a coding agent works in a project folder. Choose one for this chat."));
                     }
                     let plan = plan_for(provider, &model, req, call.env.as_ref(), !text_only)?;
 
@@ -1191,6 +1236,30 @@ mod local_agent_tests {
     fn a_local_turn_without_a_cache_key_names_no_conversation() {
         let turn = turn(json!({ "messages": [{ "role": "user", "content": "Hello" }] })).unwrap();
         assert_eq!(turn.conversation, None);
+    }
+
+    #[test]
+    fn only_the_agent_app_gives_a_local_agent_a_project_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("stock")).unwrap();
+        let env = crate::testutil::FakeEnv::temp();
+        *env.workspace.lock().unwrap() = Some(dir.path().to_path_buf());
+        let context = crate::testutil::ctx("local:test");
+        let ask = |project: Value, app: Option<&str>| local_project(&project, app, env.as_ref(), &context);
+        let agent = Some("dev.mini.agent");
+        let found = ask(json!({"folder":"stock"}), agent).unwrap().unwrap();
+        assert!(found.folder.ends_with("stock") && !found.edit, "changing files without asking has to be asked for: {found:?}");
+        assert!(ask(json!({"folder":"stock","edit":true}), agent).unwrap().unwrap().edit);
+        assert!(!ask(json!({"folder":"stock","edit":"yes"}), agent).unwrap().unwrap().edit);
+        assert_eq!(ask(Value::Null, Some("dev.other.app")).unwrap(), None, "a turn without a folder is as before");
+        for app in [None, Some("dev.other.app"), Some("dev.mini.builder")] {
+            assert_eq!(ask(json!({"folder":"stock"}), app).unwrap_err().code, ErrorCode::Forbidden, "{app:?}");
+        }
+        for project in [json!({}), json!("stock"), json!({"folder":"../stock"}), json!({"folder":7})] {
+            assert_eq!(ask(project.clone(), agent).unwrap_err().code, ErrorCode::InvalidInput, "{project}");
+        }
+        *env.workspace.lock().unwrap() = None;
+        assert!(ask(json!({"folder":"stock"}), agent).is_err(), "a workspace without a folder has no projects");
     }
 
     #[test]

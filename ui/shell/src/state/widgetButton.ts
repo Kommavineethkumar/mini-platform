@@ -2,7 +2,7 @@
 // top bar's card and the menu bar. One path, so one set of checks: only an action the widget's own app declared runs, as the person,
 // with the usual approvals. The surfaces differ only in how they say what happened.
 import type { WidgetAction } from "@mini/types";
-import { api } from "../api/client";
+import { api, explain, HostError } from "../api/client";
 import { undoOf } from "../frame/palette/barUndo";
 import { appById, failToast, toast } from "./store";
 import { recordWidgetUse } from "./usage";
@@ -16,14 +16,15 @@ const DONE_MAX = 80;
 export type ButtonPress = { status: "done"; undo?: NonNullable<WidgetAction["undo"]> } | { status: "pending" } | { status: "refused"; why: string };
 
 /**
- * What takes a press back: the button's own `undo`, else what the action answered (`undo: {action, input}`, docs/CONTRACT.md "Undo
- * from the bar"). An answer is held to the same app: only an action it declares, and never one that sends something out of Mini.
+ * What takes a press back: what the action answered (`undo: {action, input}`, docs/CONTRACT.md "Undo from the bar"), which knows what
+ * was there, else the button's own `undo`, written when the card was drawn. An answer is held to the same app: only an action it
+ * declares, and never one that sends something out of Mini. `undo: null` says that nothing changed, so there is nothing to take back.
  */
 export function undoFor(appId: string, action: Pick<WidgetAction, "undo">, output: unknown): WidgetAction["undo"] {
-  if (action.undo) return action.undo;
+  if (output && typeof output === "object" && (output as { undo?: unknown }).undo === null) return undefined;
   const u = undoOf(output);
   const def = u && appById.peek().get(appId)?.manifest.actions?.find((a) => a.id === u.action);
-  return u && def && def.sideEffect !== "external" ? { id: u.action, input: u.input } : undefined;
+  return u && def && def.sideEffect !== "external" ? { id: u.action, input: u.input } : action.undo;
 }
 
 /** Run it and say how it ended. Rejects when the host could not be asked or the action failed. */
@@ -62,4 +63,44 @@ export async function runWidgetButton(appId: string, action: WidgetAction, refre
     if (action.done) say(action.done.slice(0, DONE_MAX), back ? () => { void runWidgetButton(appId, { ...back, label: "Undo" }, refresh); } : undefined);
     return true;
   } catch (e) { failToast(e); return false; }
+}
+
+/**
+ * Add several things at once: a list pasted into a widget's box (the kit's widgetAddBox.tsx), one after the other so that they keep their
+ * order and an app that saves one thing at a time is never asked for two. Answers for each why it was not done, or null; the box says
+ * that beside the words, so a notice only counts what was done. One Undo takes all of them back, the last first.
+ */
+export async function runWidgetMany(appId: string, list: readonly WidgetAction[], refresh: () => void, say: SayDone = sayInNotice): Promise<(string | null)[]> {
+  const why: (string | null)[] = [], back: NonNullable<WidgetAction["undo"]>[] = [];
+  let added = 0, waiting = 0, away = "";
+  for (const a of list) {
+    // The host itself did not answer: it will not for the next one either.
+    if (away) { why.push(away); continue; }
+    try {
+      const r = await pressWidgetButton(appId, a);
+      if (r.status === "refused") { why.push(r.why); continue; }
+      why.push(null);
+      if (r.status === "pending") { waiting++; continue; }
+      added++;
+      if (r.undo) back.push(r.undo);
+    } catch (e) {
+      why.push(explain(e));
+      if (!(e instanceof HostError)) away = explain(e);
+    }
+  }
+  if (waiting) toast(`${waiting} waiting for your approval in Requests.`);
+  if (!added) return why;
+  refresh();
+  // An Undo that left some of them would not be one.
+  say(`${added} added`, back.length === added ? () => { void takeBack(appId, back, refresh); } : undefined);
+  return why;
+}
+
+async function takeBack(appId: string, back: readonly NonNullable<WidgetAction["undo"]>[], refresh: () => void): Promise<void> {
+  let left = 0;
+  for (const u of [...back].reverse()) {
+    try { if ((await pressWidgetButton(appId, u)).status !== "done") left++; } catch { left++; }
+  }
+  refresh();
+  if (left) toast(left === back.length ? "They could not be taken back." : `${left} of ${back.length} could not be taken back.`, { icon: "warn" });
 }

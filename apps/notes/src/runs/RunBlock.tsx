@@ -237,7 +237,7 @@ export function RunBlock({ kind, noteId, text, shared, client: given }: RunBlock
   return (
     <section class={`run-block${open ? "" : " closed"}`} aria-label={region} data-mini-region="editor/run" data-mini-region-label="Run block">
       <div class="run-head">
-        <Pill icon={kind === "recipe" ? "list" : "book"}>{words.label}</Pill>
+        <Pill icon={kind === "recipe" ? "wand" : "book"}>{words.label}</Pill>
         <span class="run-sub">{words.sub}</span>
         <span class="run-actions">
           {busy

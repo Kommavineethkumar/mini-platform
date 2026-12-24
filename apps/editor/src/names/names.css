@@ -3,19 +3,23 @@
 .ed .cm-name-link * { color: inherit; }
 
 .ed .cm-tooltip:has(> .ed-name-card), .ed .cm-tooltip.ed-name-card { margin-top: var(--sp-1); }
-.ed .ed-name-card { max-width: min(560px, calc(100vw - 48px)); padding: var(--sp-2) var(--sp-25); box-sizing: border-box; font-family: var(--font); font-size: var(--fs-body); line-height: 1.45; color: var(--ink); }
+.ed .ed-name-card { max-width: min(560px, calc(100vw - 48px)); padding: var(--sp-2) var(--sp-25); box-sizing: border-box; font-family: var(--font); font-size: var(--fs-body); line-height: var(--lh); color: var(--ink); }
 .ed .ed-name-card p { margin: 0; max-width: 46ch; overflow-wrap: anywhere; }
 .ed .ed-name-busy { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed .ed-name-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-2); }
 .ed .ed-name-acts .kbd { margin-left: var(--sp-05); }
 .ed .ed-name-head { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 .ed .ed-name-head b { color: var(--ink); font-weight: var(--fw-semibold); }
-.ed .ed-name-card pre { margin: var(--sp-15) 0 0; max-height: 240px; overflow: auto; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.55; tab-size: 2; }
+.ed .ed-name-card pre { margin: var(--sp-15) 0 0; max-height: 240px; overflow: auto; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh); tab-size: 2; }
 .ed .ed-name-field { display: block; max-width: 100%; height: calc(28px * var(--text-scale)); box-sizing: border-box; border: 0; border-radius: var(--r-sm); padding: 0 var(--sp-2); background: var(--field); box-shadow: var(--field-ring); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); }
 .ed .ed-name-field:focus { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 .ed .ed-name-said { margin-top: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
 .ed .ed-name-card p.ed-name-said { margin-top: var(--sp-15); }
 .ed .ed-name-said.warn { color: var(--warn-ink); }
+
+.ed .ed-name-card pre.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ed .ed-name-card p.ed-name-by { margin-top: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); }
+.ed .ed-name-card p.ed-name-more { margin-top: var(--sp-15); font-size: var(--fs-sm); }
 
 /* The list and the place it shows, side by side; one over the other in a narrow pane. */
 .ed .qo.names { width: min(980px, calc(100% - 24px)); height: min(520px, calc(100% - var(--sp-10))); max-height: none; container-type: inline-size; }
@@ -31,6 +35,15 @@
 /* A line shown at its name can be scrolled sideways, under its number. */
 .ed .names-text .cm-editor .cm-gutters { background: var(--ground-solid); }
 .ed .names-text .cm-content { padding-bottom: 40vh; /* style-ok: the last lines can be shown in the middle too */ }
+/* Where the list is from, and the way to a better one. */
+.ed .names-by { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--muted); }
+.ed .names-tests { margin: var(--sp-2) 0 0; padding: var(--sp-1) var(--sp-25); border-top: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--muted); }
+.ed .names .fif-hit .tx { flex: 0 1 auto; }
+.ed .names .fif-hit .set { flex: none; margin-left: auto; font-family: var(--font); font-size: var(--fs-meta); color: var(--muted); }
+.ed .names-more { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); font-size: var(--fs-meta); color: var(--muted); }
+.ed .names .qo-foot .keys { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.ed .names .qo-foot .btn:last-child { margin-left: auto; }
+.ed .names .qo-foot .names-quiet + .btn { margin-left: 0; }
 .ed .names-gone { margin: 0; padding: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
 .ed .names-quiet { margin-left: auto; }
 .ed .names-quiet .mini-check { font-size: inherit !important; align-items: center !important; /* style-ok: the kit's tick sets both on itself */ }
@@ -39,6 +52,24 @@
   .ed .names .qo-list { flex: 1 1 56%; border-right: 0; border-bottom: 1px solid var(--hair); }
   .ed .names-look { flex: 1 1 44%; }
 }
+
+/* A new name across files: Replace in every file's list, with what trying it out said above it. */
+.ed .rename .grow { flex: 1; }
+.ed .rename .qo-in { padding-right: var(--sp-2); }
+.ed .ren-tried, .ed .ren-more { flex: none; padding: var(--sp-1) var(--sp-35); font-size: var(--fs-meta); color: var(--muted); }
+.ed .ren-tried p, .ed .ren-more { display: flex; align-items: center; gap: var(--sp-15); margin: 0; }
+.ed .ren-tried :is(svg, .mini-spinner) { flex: none; }
+.ed .ren-tried[data-bad] p { color: var(--warn-ink); font-weight: var(--fw-semibold); }
+.ed .ren-tried ul { margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-5); list-style: none; }
+.ed .ren-tried li { margin-top: var(--sp-05); overflow-wrap: anywhere; }
+.ed .ren-tried li button { border: 0; padding: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.ed .ren-tried li button:hover { text-decoration: underline; }
+.ed .ren-tried li button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed .ren-more { border-top: 1px solid var(--hair); padding-block: var(--sp-15); }
+/* Not ticked, the word is still found at a glance. */
+.ed .rename .rep-hit.off del { background: color-mix(in srgb, var(--warn) 24%, transparent); }
+.ed .rep-title .t { flex: 1; min-width: 0; font-weight: var(--fw-semibold); }
+.ed .rep-group + .rep-group { margin-top: var(--sp-2); border-top: 1px solid var(--hair); padding-top: var(--sp-1); }
 
 .ed .qo.name-find .res { cursor: default; }
 .ed .qo.name-find .res .n { font-family: var(--mono); font-size: var(--fs-sm); }

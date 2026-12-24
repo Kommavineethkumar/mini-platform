@@ -18,7 +18,7 @@ export function ReaderControls({ prefs, onChange, onAsk, typeset, onRewrite }: {
   const face = (font: ReaderPrefs["font"], label: string) => ({ value: font, label: <span class={`rd-face ${font}`}>{label}</span> });
   return (
     <div class="rd-set">
-      <Segmented label="Font" value={prefs.font} onChange={(font) => change({ font })} items={[face("sans", "Sans"), face("serif", "Serif"), face("mono", "Mono")]} />
+      <Segmented kind="choice" label="Font" value={prefs.font} onChange={(font) => change({ font })} items={[face("sans", "Sans"), face("serif", "Serif"), face("mono", "Mono")]} />
       <div class="rd-size">
         <span class="rd-a" aria-hidden="true">A</span>
         <Range ariaLabel="Text size" min={14} max={28} step={1} value={prefs.size} showValue={false} onInput={(size) => change({ size })} />
@@ -26,7 +26,7 @@ export function ReaderControls({ prefs, onChange, onAsk, typeset, onRewrite }: {
         <span class="rd-now" aria-hidden="true">{prefs.size}</span>
       </div>
       <div class="rd-papers">{sw("light", "Light")}{sw("sepia", "Sepia")}{sw("dark", "Dark")}</div>
-      {typeset && <Segmented label="Layout" value={prefs.paged ? "pages" : "scroll"} onChange={(v) => change({ paged: v === "pages" })} items={[{ value: "scroll", label: "Scroll" }, { value: "pages", label: "Pages" }]} />}
+      {typeset && <Segmented kind="choice" label="Layout" value={prefs.paged ? "pages" : "scroll"} onChange={(v) => change({ paged: v === "pages" })} items={[{ value: "scroll", label: "Scroll" }, { value: "pages", label: "Pages" }]} />}
       {typeset && <Checkbox label="Justify text" sub="Hyphenated, where the page says its language" checked={prefs.justify !== false} onChange={(justify) => change({ justify })} />}
       {onRewrite && <Button size="sm" icon="wand" onClick={onRewrite}>Rewrite it for me</Button>}
       {onAsk && <Button size="sm" icon="agent" onClick={onAsk}>Ask the agent about this article</Button>}

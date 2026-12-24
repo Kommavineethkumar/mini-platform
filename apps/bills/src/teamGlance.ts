@@ -22,7 +22,7 @@ const using = (row: Pick<Row, "users">, me: Me, uses = true): string[] => row.us
 function item(row: Row, me: Me, today: string): LauncherItem {
   const { sub } = row, cost = price(sub.amount, sub.currency, sub.varies), names = using(row, me);
   const facts = [
-    ["Cost", `${cost} ${howOften(sub)}${changeText(row, price) && `, ${changeText(row, price)} on ${dateText(row.past[0]?.until ?? today, today)}`}`], ["Now", stateText(row, today)], ["Looked after by", who(sub.owner, me)], ["Used by", names.length > 5 ? `${names.slice(0, 5).join(", ")} and ${names.length - 5} more` : names.join(", ")],
+    ["Cost", `${cost} ${howOften(sub)}${changeText(row, price) && `, ${changeText(row, price)} on ${dateText(row.past[0]?.until ?? today, today)}`}`], ["Now", stateText(row, today)], ["Looked after by", `${who(sub.owner, me)}${row.offer ? ", until someone else does" : ""}`], ["Seats", row.seats ? String(row.seats) : ""], ["Used by", names.length > 5 ? `${names.slice(0, 5).join(", ")} and ${names.length - 5} more` : names.join(", ")],
   ] as const;
   return {
     id: `team:${row.key}`, title: sub.name, subtitle: stateText(row, today), icon: needsMe(row, me) ? "bell" : "users", tags: [{ text: cost }],
@@ -47,8 +47,8 @@ export function teamWaiting(c: TeamCopy, own: ReadonlySet<string>, today: string
 }
 
 export interface TeamSub {
-  key: string; name: string; now: string; cost: number; currency: string; howOften: string; costChanges: boolean; lookedAfterBy: string;
-  state: "running" | "to decide" | "to cancel" | "cancelled"; renewsOn?: string; cancelBy?: string; about?: string; costBefore?: { cost: number; currency: string; until: string }[]; usedBy?: string[]; notNeededBy?: string[]; askedWhoUsesIt?: { by: string; on: string; waitsForThePerson: boolean };
+  key: string; name: string; now: string; cost: number; currency: string; howOften: string; costChanges: boolean; lookedAfterBy: string; needsSomeoneToLookAfterIt?: true;
+  state: "running" | "to decide" | "to cancel" | "cancelled"; freeUntil?: string; renewsOn?: string; cancelBy?: string; about?: string; costBefore?: { cost: number; currency: string; until: string }[]; seats?: number; usedBy?: string[]; notNeededBy?: string[]; askedWhoUsesIt?: { by: string; on: string; waitsForThePerson: boolean };
 }
 export interface Asked { key: string; name: string; cost: number; currency: string; howOften: string; askedBy: string; askedOn: string; whatFor?: string; wouldUse?: string[]; notNeededBy?: string[]; notNow?: string }
 export interface TeamSubs { summary: string; place?: string; readOn?: string; subscriptions: TeamSub[]; askedFor?: Asked[]; count: number; untrusted?: typeof TEAM_WORDS }
@@ -61,9 +61,9 @@ export function teamList(c: TeamCopy | "none" | null, today: string): TeamSubs {
   const subscriptions = rows.slice(0, LIMIT).map((r): TeamSub => {
     const { sub, where } = r, used = using(r, me), not = using(r, me, false), q = questionOf(r, today), cash = cashOf(sub.currency);
     return {
-      key: r.key, name: sub.name, now: stateText(r, today), cost: sub.amount / 10 ** cash.scale, currency: sub.currency, howOften: howOften(sub), costChanges: !!sub.varies, lookedAfterBy: who(sub.owner, me), state: STATE[where],
+      key: r.key, name: sub.name, now: stateText(r, today), cost: sub.amount / 10 ** cash.scale, currency: sub.currency, howOften: howOften(sub), costChanges: !!sub.varies, lookedAfterBy: who(sub.owner, me), ...(r.offer ? { needsSomeoneToLookAfterIt: true as const } : {}), state: STATE[where], ...(r.trial ? { freeUntil: r.trial } : {}),
       ...(where === "over" ? {} : { renewsOn: where === "running" ? r.next : r.renewal, ...(where === "running" ? {} : { cancelBy: r.by }) }),
-      ...(sub.about ? { about: sub.about } : {}), ...(r.past.length ? { costBefore: r.past.map((p) => ({ cost: p.amount / 10 ** cashOf(p.currency).scale, currency: p.currency, until: p.until })) } : {}), ...(used.length ? { usedBy: used } : {}), ...(not.length ? { notNeededBy: not } : {}), ...(q ? { askedWhoUsesIt: { by: who(q.by, me), on: q.on, waitsForThePerson: asksUse(r, me, today) } } : {}),
+      ...(sub.about ? { about: sub.about } : {}), ...(r.past.length ? { costBefore: r.past.map((p) => ({ cost: p.amount / 10 ** cashOf(p.currency).scale, currency: p.currency, until: p.until })) } : {}), ...(r.seats ? { seats: r.seats } : {}), ...(used.length ? { usedBy: used } : {}), ...(not.length ? { notNeededBy: not } : {}), ...(q ? { askedWhoUsesIt: { by: who(q.by, me), on: q.on, waitsForThePerson: asksUse(r, me, today) } } : {}),
     };
   });
   const wishes = wishesOf(c.entries), open = wishes.filter((w) => !w.wish.no).length, asks = rows.filter((r) => asksUse(r, me, today)).length;

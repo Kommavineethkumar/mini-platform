@@ -1,6 +1,6 @@
 // Beside the list for the launcher's answer about the days ahead (palette/glance.ts): the day as a small agenda, and what
 // can be done with it.
-import { Button, textPx } from "@mini/kit";
+import { Button } from "@mini/kit";
 import type { AgendaLine, GlanceData } from "./glance";
 import "./glance.css";
 
@@ -9,7 +9,7 @@ const SAID: Record<NonNullable<AgendaLine["is"]>, string> = { over: "Over", late
 export function GlanceDetail({ data, onRun, onJoin }: { data: GlanceData; onRun: () => void; onJoin: () => void }) {
   if (data.glance === "reminder") return null; // NextDetail.tsx
   if (data.glance !== "sum") {
-    return <div class="muted" style={{ fontSize: textPx(12.5) }}>{data.glance === "gap" ? `Opens this day in ${data.open.name}.` : "Joins the call of this event."}</div>;
+    return <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{data.glance === "date" ? `Opens it in ${data.open.name}.` : data.glance === "gap" ? `Opens this day in ${data.open.name}.` : "Joins the call of this event."}</div>;
   }
   const { agenda, open, join } = data;
   return (

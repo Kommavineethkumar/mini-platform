@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
-import { dayKey, gapsOn, lookAt, readEvents, readGlance, readRoutines, readTasks, readTodos, together, type Glance } from "./dayGlance";
+import { dayKey, gapsOn, lookAt, readDates, readEvents, readGlance, readRoutines, readTasks, readTodos, together, type Glance } from "./dayGlance";
 import { askGlance, glanceSources } from "./dayGlanceAsk";
 import { parseQuickAdd } from "./quickAdd";
 
@@ -89,6 +89,15 @@ describe("free time", () => {
     expect(said(gapsOn(day(12, 24), [], NOW))).toEqual(["11:30-18:00"]);
     expect(gapsOn(day(12, 26), [], NOW)).toEqual([]);
   });
+  it("goes by the person's own hours where Schedule has them, without lunch, and none on their day off", () => {
+    const working = new Map([["2026-12-24", { off: false, parts: [{ from: 600, to: 780 }, { from: 840, to: 1140 }] }], ["2026-12-25", { off: true, parts: [] }], ["2026-12-26", { off: false, parts: [{ from: 1200, to: 1440 }] }]]);
+    expect(said(gapsOn(day(12, 24), [], NOW, working))).toEqual(["11:30-13:00", "14:00-19:00"]);
+    expect(gapsOn(day(12, 25), [], NOW, working)).toEqual([]);
+    expect(said(gapsOn(day(12, 26), [], NOW, working))).toEqual(["20:00-00:00"]);
+    // A day nothing is known of goes by the common hours.
+    expect(said(gapsOn(day(12, 28), [], NOW, working))).toEqual(["08:00-18:00"]);
+    expect(lookAt(read("free tomorrow") as Glance, { ...events([]), working }, NOW)).toMatchObject({ gaps: [], afterGap: { day: day(12, 26) } });
+  });
   const loose = read("free") as Glance;
   it("asked without a day, answers with the first day that has any", () => {
     const full = events([ev("a", "Workshop", "2026-12-24T08:00", "2026-12-24T18:00")]);
@@ -102,6 +111,24 @@ describe("free time", () => {
     const g = read("free 14 jan") as Glance;
     const look = lookAt(g, events([ev("a", "Standup", "2027-01-14T09:00", "2027-01-14T09:15")], { truncated: true }, day(1, 14, 0, 0, 2027)), NOW);
     expect([look.gaps, look.incomplete]).toEqual([[], true]);
+  });
+});
+
+describe("dates of the apps picked in Schedule", () => {
+  const date = (o: object = {}) => ({ app: "dev.mini.trips", appName: "Trips", icon: "map", id: "t1", title: "Tuscany", day: "2026-12-26", until: "2026-12-28", detail: "Florence", open: { view: "main", params: { trip: "t1" } }, ...o });
+  const at = (list: object[], from = day(12, 24)) => readDates({ dates: list }, from, NOW).things;
+  it("are things of their day that open in their own app", () => {
+    expect(at([date()])).toEqual([{ kind: "date", ref: "t1", title: "Tuscany", appId: "dev.mini.trips", day: day(12, 26), at: null, end: null, late: false, over: false, who: "", where: "Trips · Florence", date: { appName: "Trips", icon: "map", params: { trip: "t1" } } }]);
+    expect(at([date({ until: undefined, day: "2026-12-24", time: "09:40", minutes: 90 })])[0]).toMatchObject({ at: day(12, 24, 9, 40), end: day(12, 24, 11, 10), over: true });
+    // One that runs over the days asked about stands on the first of them; one that is over is not there.
+    expect([at([date()], day(12, 27)).map((t) => t.day), at([date()], day(12, 29))]).toEqual([[day(12, 27)], []]);
+    expect(at([date({ open: { view: "list", params: { a: 1 } } })])[0]?.date?.params).toEqual({});
+    expect(at([date({ title: "" }), date({ day: "soon" }), date({ app: 7 }), null as unknown as object])).toEqual([]);
+  });
+  it("are part of a day and a week, and of nothing else that is asked", () => {
+    const known = together([readDates({ dates: [date()] }, day(12, 24), NOW)]);
+    const titles = (q: string) => { const l = lookAt(read(q) as Glance, known, NOW); return [...l.things, ...(l.after ? [l.after] : [])].map((t) => t.title); };
+    expect(["14 jan", "this week", "saturday", "what's next", "due", "free saturday"].map(titles)).toEqual([[], ["Tuscany"], ["Tuscany"], [], [], []]);
   });
 });
 
@@ -129,6 +156,21 @@ describe("asking", () => {
   const ALL = [act("schedule.events.list.v1", "s", "Schedule"), act("teamboard.tasks.list.v1", "b", "Board"), act("notes.todos.dated.v1", "n", "Notes"), act("platform.reminder.list.v1", "p", "Platform tools"), act("recipes.routines.list.v1", "r", "Recipes")];
   const ok = (output: unknown): InvokeResponse => ({ status: "ok", output, invocation: "i" });
   const ctx = { workspace: "w" };
+  it("asks Schedule for the working hours only about free time, and does without when it cannot say", async () => {
+    const HOURS = { ...ALL[0], id: "schedule.hours.read.v1" } as (typeof ALL)[number], own = { own: true, days: [{ day: "2026-12-24", off: true, hours: [] }] };
+    const run = async (q: string, hours: () => unknown) => {
+      const calls: string[] = [];
+      const r = await askGlance(read(q) as Glance, [...ALL, HOURS], async (x) => { calls.push(x.action); return x.action === HOURS.id ? ok(hours()) : ok({ events: [] }); }, ctx, NOW);
+      return { r, asked: calls.includes(HOURS.id) };
+    };
+    expect((await run("today", () => own)).asked).toBe(false);
+    const free = await run("free today", () => own);
+    expect([free.asked, free.r.known.working?.get("2026-12-24")]).toEqual([true, { off: true, parts: [] }]);
+    for (const none of [() => ({ ...own, own: false }), () => null, () => { throw new Error("no"); }]) {
+      const { r } = await run("free today", none);
+      expect([r.known.working, r.failed, r.missing]).toEqual([undefined, [], []]);
+    }
+  });
   it("asks only read-only actions that this question needs, in this workspace", async () => {
     const calls: InvokeRequest[] = [];
     await askGlance(read("due") as Glance, ALL, async (r) => { calls.push(r); return ok({}); }, ctx, NOW);
@@ -139,6 +181,14 @@ describe("asking", () => {
   it("names an app that fails and leaves out one that is not here", async () => {
     const r = await askGlance(read("today") as Glance, ALL.slice(0, 2), async (x) => { if (x.action.startsWith("schedule")) throw new Error("no"); return ok({ ...BOARD, tasks: [task("a", "2026-12-24")] }); }, ctx, NOW);
     expect([r.failed, r.missing, r.known.things.map((t) => t.hit?.workspace)]).toEqual([["Schedule"], ["event"], ["w"]]);
+  });
+  it("asks Schedule for the picked apps' dates, names one that kept silent, and does without them", async () => {
+    const list = [ALL[0] as ActionInfo, act("schedule.dates.day.v1", "s", "Schedule")];
+    const go = (dates: () => InvokeResponse) => askGlance(read("tomorrow") as Glance, list, async (r) => (r.action === "schedule.dates.day.v1" ? dates() : ok({ events: [] })), ctx, NOW);
+    const r = await go(() => ok({ dates: [{ app: "dev.mini.bills", appName: "Bills", id: "b", title: "Rent", day: "2026-12-25" }], silent: ["Trips"] }));
+    expect([r.known.things.map((t) => t.title), r.failed, r.missing]).toEqual([["Rent"], ["Trips"], []]);
+    const none = await go(() => { throw new Error("no"); });
+    expect([none.known.things, none.failed, none.missing]).toEqual([[], [], []]);
   });
   it("asks whose tasks they are only on a board that is shared", async () => {
     const asked: unknown[] = [];

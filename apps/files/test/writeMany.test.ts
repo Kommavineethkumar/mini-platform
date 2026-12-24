@@ -90,3 +90,33 @@ it("keeps the newest few for 30 days", async () => {
 it("is declared as changing files, never as deleting", () => {
   for (const id of ["files.write.many.v1", "files.write.many.undo.v1"]) expect(manifest.actions.find((a) => a.id === id)?.sideEffect).toBe("local");
 });
+
+it("a disk that fills up leaves no empty files behind, and says why in plain words", async () => {
+  const f = fakeCtx();
+  const cap = f.ctx.cap.bind(f.ctx);
+  // As the host does it: the file is made, then its text is refused.
+  f.ctx.cap = (async (capability: string, op: string, args: { path: string; content?: string }) => {
+    if (op !== "create" || args.path.endsWith("/a.md")) return cap(capability, op, args);
+    await cap(capability, op, { ...args, content: "" });
+    throw Object.assign(new Error("file: No space left on device (os error 28)"), { code: "internal" });
+  }) as typeof f.ctx.cap;
+  const out = await write(f, "D", [file("a.md"), file("b.md"), file("c.md")]);
+  expect(out).toMatchObject({ written: 1, skippedCount: 2, skipped: [{ name: "b.md", reason: "There is no space left on the disk." }, { name: "c.md" }] });
+  expect(here(f)).toEqual(["D/a.md"]);
+});
+
+it("an undo that could move nothing says so, and can be tried again", async () => {
+  const f = fakeCtx();
+  const out = await write(f, "D", [file("a.md"), file("b.md")]);
+  const cap = f.ctx.cap.bind(f.ctx);
+  let shut = true;
+  f.ctx.cap = (async (capability: string, op: string, args: never) => {
+    if (op === "rename" && shut) throw Object.assign(new Error("file: permission denied by the operating system"), { code: "forbidden" });
+    return cap(capability, op, args);
+  }) as typeof f.ctx.cap;
+  await expect(undo(f, out)).rejects.toMatchObject({ message: "Nothing was moved to Trash. a.md: This folder can’t be changed." });
+  expect(here(f)).toEqual(["D/a.md", "D/b.md"]);
+  expect((await worker["files.trash.list.v1"](undefined, f.ctx)).items).toEqual([]);
+  shut = false;
+  expect(await undo(f, out)).toMatchObject({ putAway: 2 });
+});

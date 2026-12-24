@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deckText, parseList } from "../src/paste";
+import { deckText, parseList, withoutLines } from "../src/paste";
 
 const pairs = (text: string, use?: Parameters<typeof parseList>[1]) => parseList(text, use).rows.map((r) => [r.front, r.back]);
 
@@ -28,7 +28,7 @@ describe("reading a pasted list", () => {
   });
   it("leaves quotes that belong to a sentence alone", () => {
     expect(pairs('"Hello" - "Hola"\n"Bye"')).toEqual([['"Hello"', '"Hola"']]);
-    expect(parseList('"Hello" - "Hola"\n"Bye"').bad).toEqual([{ line: 2, text: '"Bye"', why: "No front and back found." }]);
+    expect(parseList('"Hello" - "Hola"\n"Bye"').bad).toEqual([{ line: 2, text: '"Bye"', why: "No front and back found.", front: '"Bye"' }]);
   });
   it("does not take a comma of a sentence for a split", () => {
     const list = parseList("Rome, the capital, is old\nParis");
@@ -71,6 +71,15 @@ describe("reading a pasted list", () => {
     const list = parseList(`cat - \nok - yes\nlong - ${"x".repeat(1001)}\n\n   \n`);
     expect(list.rows).toEqual([{ line: 2, front: "ok", back: "yes" }]);
     expect(list.bad.map((b) => [b.line, b.why])).toEqual([[1, "No front and back found."], [3, "Keep each side to 1,000 characters."]]);
+  });
+  it("knows a line that is only a front, and takes such lines out of the list again", () => {
+    const text = "1. Who signs a contract?\n2. gato - cat\n3. Where are the keys -\n4. A refund:\n\n5. perro\tdog", { bad, rows } = parseList(text);
+    expect(rows.map((r) => r.front)).toEqual(["gato", "perro"]); expect(bad.map((b) => b.front)).toEqual(["Who signs a contract?", "Where are the keys", "A refund"]);
+    expect(withoutLines(text, bad)).toBe("2. gato - cat\n\n5. perro\tdog"); expect(parseList(withoutLines(text, bad))).toMatchObject({ rows: [{ front: "gato" }, { front: "perro" }], bad: [] });
+    const asked = "Q: one\nand more\nQ: two\nA: 2", alone = parseList(asked).bad;
+    expect(alone.map((b) => b.front)).toEqual(["one\nand more"]); expect(withoutLines(asked, alone)).toBe("Q: two\nA: 2");
+    // One that is too long for a side is no front.
+    expect(parseList(`a - b\n${"x".repeat(1001)}`).bad.map((b) => b.front)).toEqual([undefined]);
   });
   it("is empty for nothing", () => { expect(parseList(" \n\n")).toEqual({ rows: [], bad: [], mark: null, marks: [] }); });
   it("reads 5,000 lines in a moment", () => {

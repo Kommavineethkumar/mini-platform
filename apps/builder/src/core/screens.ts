@@ -58,6 +58,18 @@ export function aboutScreen(name: string, planned: readonly { name: string; abou
   return (plan?.about ?? "").replace(REACHED, "");
 }
 
+interface Named { name: string; about: string }
+
+/**
+ * The app's screens by the names on its tabs, which are the words the person sees ("This week", where the page only says
+ * "week"). What each is for comes from the plan: by name, else by place when there are as many. Without tabs, as planned.
+ */
+export function screensSeen(planned: readonly Named[], names: readonly string[]): Named[] {
+  if (names.length < 2) return [...planned];
+  const inStep = planned.length === names.length;
+  return names.map((name, i) => ({ name, about: aboutScreen(name, planned) || (inStep ? aboutScreen(planned[i]?.name ?? "", planned) : "") }));
+}
+
 /** One screen's records point at another's: a deal names its company. `word` is the field that does. */
 export interface ScreenLink { from: number; to: number; word: string }
 

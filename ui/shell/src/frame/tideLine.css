@@ -46,7 +46,7 @@
 .tide-ic { display: flex; flex: none; color: var(--muted); }
 .tide-item.warn .tide-ic { color: var(--danger); }
 .tide-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.tide-text { color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
+.tide-text { color: var(--ink); line-height: var(--lh); overflow-wrap: anywhere; }
 .tide-when, .tide-why { color: var(--muted); font-size: var(--fs-meta); }
 .tide-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .tide-x, .tide-keep { flex: none; width: var(--hit-sm); height: var(--hit-sm); color: var(--muted); }

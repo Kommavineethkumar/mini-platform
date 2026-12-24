@@ -4,9 +4,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill, useListMotion } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
-import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
+import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { agentNoesOf, askWhereOn, downloadFroms, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, popupFroms, taskAnswersOf } from "../askWhere";
 import { agentNoNote } from "../core/agentNo";
+import { type Lasting, answeredLine, askTitle, askedInside, lastsLine } from "../core/askAnswer";
 import { popupFromLine, popupOpenedLine, popupsOpenedFrom, popupViaLine } from "../core/askPopup";
 import { downloadFromLine, downloadsStartedFrom } from "../core/askDownload";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
@@ -15,16 +16,17 @@ import { earlyAnchorOf, pageOriginOf } from "../askEarly";
 import { noteSystemYes, systemNoteFor } from "../askSystem";
 import { authFromFor } from "../askAuth";
 import { dialogFromFor, dialogLoopFor, stopPageAsking } from "../askDialog";
-import { authFromLines } from "../core/askAuth";
+import { AUTH_OPEN_LINE, authFromLines, authFromOf, authUnprotected } from "../core/askAuth";
 import { PAGE_LOOP_BUTTON, PAGE_LOOP_LINE, dialogFromLine } from "../core/askDialog";
 import { ASK_WHERE_UNKNOWN, FILE_UNDO_CELL, askCostCell, askUndoCell, askWhatCell, fileCostCell, fileKinds, fileWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
-import { askedFromOf, grantFor, prompts, rememberAnswer, settlePrompt } from "../live";
+import { askedFromOf, grantFor, prompts, quietToast, rememberAnswer, settlePrompt } from "../live";
 import { wv, type AnchorArgs } from "../webview";
 import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
 import { signedInThrough } from "../signIns";
 import { VAULT_LOOKING, VAULT_WAITING, vaultGlance, vaultRefusal } from "../core/loginOffer";
+import { useFocusBack } from "./focusFell";
 
 /** "Sam's task is waiting for you" line for a prompt an agent run handed to the person. */
 const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span class="muted"> · {p.waiting.label} is waiting for your answer</span> : null);
@@ -53,27 +55,40 @@ export function PermissionBar(props: { prompt: PermissionPrompt; extra: number; 
   return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} privateTab={props.privateTab} profile={props.profile} evalPage={props.evalPage} anchorPage={props.anchorPage} /> : <PermissionBarClassic {...props} />;
 }
 
-function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean }) {
+/** The line after an answer names the site and where to change it: a little longer on screen than other lines. */
+const ANSWERED_MS = 6000;
+
+function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember = !privateTab, tab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean; tab?: TaskTab }) {
   const [remember, setRemember] = useState(true);
+  // A part of the page from another site asks in its own name: the page the person is on is named beside it.
+  const inside = askedInside(prompt, tab?.url);
   // A permission an agent run handed over is the person's yes for that task only: it is never remembered for the site.
   const forRun = !!prompt.waiting;
   if (forRun) canRemember = false;
-  const answer = async (allow: boolean) => {
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useRef(false);
+  const lasting = { run: forRun, remember: remember && canRemember };
+  const answer = async (allow: boolean, lasting: Lasting) => {
+    if (done.current) return;
+    done.current = true;
     settlePrompt(prompt.requestId, allow ? "allowed" : "blocked");
     // The Browser keeps the answers itself (site info lists them and can take them back), so the engine is not asked to remember.
     // A request for several permissions at once (camera and microphone) is answered for all of them, so each is remembered.
-    if (remember && canRemember) for (const p of permissionsOfKey(permissionKey(prompt))) rememberAnswer(prompt.origin, p, allow ? "allow" : "deny", profile);
+    if (lasting.remember) for (const p of permissionsOfKey(permissionKey(prompt))) rememberAnswer(prompt.origin, p, allow ? "allow" : "deny", profile);
     // If the engine has already given up on the question (its time limit), the yes still holds for the task when the page asks again.
     if (forRun && allow) grantFor(prompt.tabId, prompt.origin, prompt.permission);
-    await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));
+    // What was answered is said only once the page has it.
+    await wv.answerPermission(prompt.wvId, prompt.requestId, allow).then(() => { quietToast(answeredLine(prompt, allow, lasting, tab?.url), undefined, ANSWERED_MS); }, failed("The page didn't get your answer."));
   };
+  // Escape says no to this request and keeps nothing, whatever the box says: the same as leaving it until the page stops waiting.
+  useAskKeys(ref, done, () => void answer(false, { run: forRun, remember: false }));
   return (
-    <div class="prompt-bar" role="alertdialog" aria-label="Permission request">
+    <div ref={ref} class="prompt-bar" role="alertdialog" aria-label={askTitle(prompt, tab?.url)} tabIndex={-1}>
       <span class="prompt-ic"><Icon name="shield" size={15} /></span>
-      <span class="prompt-t"><b>{originLabel(prompt.origin)}</b> wants to {permissionPhrase(prompt.permission)}{waitingLine(prompt)}{extra > 0 && <span class="muted"> · {extra} more waiting</span>}</span>
+      <span class="prompt-t"><b>{originLabel(prompt.origin)}</b>{inside && <>, a part of this page on <b>{inside}</b>,</>} wants to {permissionsPhrase(prompt)}{waitingLine(prompt)}{extra > 0 && <span class="muted"> · {extra} more waiting</span>}<span class="prompt-lasts muted">{lastsLine(prompt, lasting, tab?.url)}</span></span>
       {canRemember && <div class="prompt-rem"><Checkbox checked={remember} onChange={setRemember} label="Remember for this site" /></div>}
-      <Button size="sm" onClick={() => void answer(false)}>Block</Button>
-      <Button size="sm" kind="primary" onClick={() => void answer(true)}>Allow</Button>
+      <Button size="sm" onClick={() => void answer(false, lasting)}>Block</Button>
+      <Button size="sm" kind="primary" onClick={() => void answer(true, lasting)}>Allow</Button>
     </div>
   );
 }
@@ -88,6 +103,32 @@ export function cardMayTakeFocus(doc: Pick<Document, "activeElement" | "body"> &
   const focused = doc.activeElement;
   if (focused && focused !== doc.body) return false;
   return typeof doc.hasFocus !== "function" || doc.hasFocus();
+}
+
+/**
+ * The keyboard on a request over the page, card or bar. It takes focus itself, not a button, so a stray Enter allows nothing and Tab
+ * goes to its controls. Only from nothing (the page or the body), never from a field the person is typing in; and only while the
+ * Browser's own window has focus (cardMayTakeFocus), so a request in a pane the person is not in never pulls focus out of the pane
+ * they are in: it takes focus when they come back to this one. Escape is the safe answer, unless focus is in something else.
+ */
+function useAskKeys(ref: { current: HTMLElement | null }, done: { current: boolean }, onNo: () => void) {
+  const no = useRef(onNo);
+  no.current = onNo;
+  useEffect(() => {
+    const el = ref.current;
+    const take = () => { if (el && !done.current && cardMayTakeFocus(document)) el.focus({ preventScroll: true }); };
+    take();
+    window.addEventListener("focus", take);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const at = document.activeElement;
+      if (at && at !== document.body && !el?.contains(at)) return;
+      e.preventDefault();
+      no.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); window.removeEventListener("focus", take); };
+  }, []);
 }
 
 export type AskAnswer = "once" | "task" | "deny";
@@ -274,24 +315,7 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, profile, eval
     settlePrompt(prompt.requestId, ASK_OUTCOME[a]);
     await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));
   };
-  useEffect(() => {
-    const el = ref.current;
-    // Take focus only from nothing (the page or the body): never from a field the person is typing in. Round twenty-six: and only
-    // while the Browser's own window has focus (cardMayTakeFocus), so a card in a pane the person is not in never pulls focus out
-    // of the pane they are in; the shell marks that pane's header instead. It takes focus when they come back to this pane.
-    const take = () => { if (el && !done.current && cardMayTakeFocus(document)) el.focus({ preventScroll: true }); };
-    take();
-    window.addEventListener("focus", take);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const at = document.activeElement;
-      if (at && at !== document.body && !el?.contains(at)) return;
-      e.preventDefault();
-      void answer("deny");
-    };
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); window.removeEventListener("focus", take); };
-  }, []);
+  useAskKeys(ref, done, () => void answer("deny"));
   // The label names the full asking host (the bold part on screen is its registrable domain), and the page when a frame asked.
   const label = framed ? `${originLabel(prompt.origin)}, embedded in ${framed.page}, wants to ${what}` : `${originLabel(prompt.origin)} wants to ${what}`;
   // The Cost cell names the site that asked, an embedded frame's own when a frame asked: that is who gets it.
@@ -317,7 +341,7 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, profile, eval
             {at.held && <div class="ask-held muted" data-held="">{ASK_HELD_LINE}</div>}
           </dd></div>
           <div class="ask-cell" data-cell="cost"><dt>Cost</dt><dd>{askCostCell(prompt, asker)}</dd></div>
-          <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="history" size={12} /><span>{askUndoCell(taskSite, !!(prompt.waiting || taskTab.agent))}</span></dd></div>
+          <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="undo" size={12} /><span>{askUndoCell(taskSite, !!(prompt.waiting || taskTab.agent))}</span></dd></div>
         </dl>
         {macNote && <div class="ask-os muted" data-os-note=""><span class="ask-os-ic"><Icon name="laptop" size={12} /></span><span>{macNote}</span></div>}
         {(prompt.waiting || extra > 0) && <div class="ask-sub muted">
@@ -456,19 +480,22 @@ interface Login { id: string; title: string; username?: string }
  * HTTP sign-in asked by a site. A dialog over the page, so the page is occluded while it is open. Saved logins for the site are
  * offered from the vault: the vault fills the answer itself, so the password never reaches the Browser. Typing one is also fine;
  * it is sent to the engine and not kept.
- * With the Labs switch `labsAskWhere` on, it also says where it asked from (askAuth.ts): the control just used, and the site that
- * asks when it is not the page's own. Lines only: the logins, the buttons and what the engine is told are unchanged.
+ * It says when another site than the page's own asks, and when what is typed would travel unprotected. With the Labs switch
+ * `labsAskWhere` on, it also names the control just used (askAuth.ts). Lines only: the logins, the buttons and what the engine is told are unchanged.
  */
-export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
+export function AuthDialog({ prompt, pageUrl }: { prompt: AuthPrompt; pageUrl?: string }) {
   const [user, setUser] = useState("");
   const [pass, setPass] = useState("");
   const [logins, setLogins] = useState<Login[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [vaultWait, setVaultWait] = useState(false);
   const [vaultLooking, setVaultLooking] = useState(false);
   const host = bareHost(prompt.host);
-  const from = authFromFor(prompt.requestId);
+  // Another site asking under this page is said for everyone: a password is about to go there. The control used stays with the switch.
+  const from = authFromFor(prompt.requestId) ?? authFromOf(prompt, pageUrl, undefined, null);
+  const open = authUnprotected(prompt, pageUrl);
   const fromLines = from ? authFromLines(from) : [];
   useOcclusion(true, "auth");
   // Vault asks the person before it lists this site's logins and can wait up to 120 s (CR SEC2): say so meanwhile; typing stays
@@ -505,9 +532,10 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   const what = prompt.isProxy ? `the network proxy at ${originLabel(host)}` : originLabel(host);
   const sub = prompt.realm ? `${prompt.isProxy ? "The proxy" : "The site"} calls this “${prompt.realm}”.` : `${prompt.isProxy ? "The proxy" : "The site"} asks for a user name and password.`;
   return (
-    <Dialog width={400} title={`Sign in to ${what}`} sub={prompt.waiting ? `${sub} ${prompt.waiting.label} is waiting for your answer.` : sub} onClose={() => void send(true)} label="Sign in"
+    <Dialog width={400} title={`Sign in to ${what}`} sub={prompt.waiting ? `${sub} ${prompt.waiting.label} is waiting for your answer.` : sub} onClose={() => void send(true)}
       footer={<><Button onClick={() => void send(true)}>Cancel</Button><Button kind="primary" onClick={() => void send(false)} disabled={!user || busy}>Sign in</Button></>}>
       {fromLines.map((l) => <div key={l.kind} class="br-dialog-from" data-known="yes" data-auth-from={l.kind}><span class="br-dialog-from-ic"><Icon name={l.kind === "control" ? "cursor" : "globe"} size={13} /></span><span>{l.text}</span></div>)}
+      {open && <div class="br-dialog-from" data-auth-open=""><span class="br-dialog-from-ic"><Icon name="warn" size={13} /></span><span>{AUTH_OPEN_LINE}</span></div>}
       {logins.length > 0 && (
         <div style={{ margin: "0 -8px var(--sp-2)" }}>
           <div class="sec-title">Saved logins</div>
@@ -515,13 +543,16 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
         </div>
       )}
       <Field label="User name" value={user} onInput={setUser} autoFocus onEnter={() => user && void send(false)} />
-      <Field label="Password" type="password" value={pass} onInput={setPass} onEnter={() => user && void send(false)} hint="Sent only to this site. The Browser doesn't keep it." />
+      <Field label="Password" type="password" value={pass} onInput={setPass} onEnter={() => user && void send(false)} hint={`Sent only to ${what}. The Browser doesn't keep it.`} />
       {/* Vault asks the person to approve this use and waits for the answer: say so while it does. */}
       <div role="status" aria-live="polite">{(vaultWait || vaultLooking) && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-15)" }}>{vaultWait ? VAULT_WAITING : VAULT_LOOKING}</div>}</div>
       {msg && <div role="status" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{msg}</div>}
     </Dialog>
   );
 }
+
+/** Under the title of a page's message: the words below are not Mini's. */
+export const PAGE_WORDS_LINE = "The page wrote this message, not Mini.";
 
 const DIALOG_WORDS: Record<DialogPrompt["dialog"], { title: (h: string) => string; ok: string; cancel?: string }> = {
   alert: { title: (h) => `${h} says`, ok: "Close" },
@@ -550,12 +581,16 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
     settlePrompt(prompt.requestId, accept ? "accepted" : "dismissed");
     await wv.answerDialog(prompt.wvId, prompt.requestId, accept, accept && prompt.dialog === "prompt" ? answer.current : undefined).catch(dialogAnswerFailed);
   };
-  const message = prompt.dialog === "beforeunload" ? "Changes you made may not be saved." : prompt.message;
+  const leaving = prompt.dialog === "beforeunload";
+  // The page can write anything here, "Mini needs your password" too: its words stand apart, under a line that says whose they are.
+  const whose = leaving ? undefined : prompt.message.trim() ? PAGE_WORDS_LINE : "The page gave no message.";
   return (
-    <Dialog width={400} title={words.title(host || "This page")} sub={prompt.waiting ? `${prompt.waiting.label} is waiting for your answer.` : undefined} onClose={() => void send(false)} label="Page message"
+    <Dialog width={400} title={words.title(host || "This page")} sub={[whose, prompt.waiting && `${prompt.waiting.label} is waiting for your answer.`].filter(Boolean).join(" ") || undefined} onClose={() => void send(false)}
       footer={<>{words.cancel && <Button onClick={() => void send(false)}>{words.cancel}</Button>}<Button kind={prompt.dialog === "beforeunload" ? "danger" : "primary"} onClick={() => void send(true)}>{words.ok}</Button></>}>
       {from && <div class="br-dialog-from" data-known={"unknown" in from ? "no" : "yes"}><span class="br-dialog-from-ic"><Icon name="cursor" size={13} /></span><span>{dialogFromLine(from)}</span></div>}
-      <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "var(--fs-body)", maxHeight: 240, overflow: "auto" }}>{message}</div>
+      {leaving
+        ? <div class="page-leave">{host ? `Changes you made on ${host} may not be saved.` : "Changes you made may not be saved."}</div>
+        : !!prompt.message.trim() && <blockquote class="page-words">{prompt.message}</blockquote>}
       {looping && <div role="note" style={{ marginTop: "var(--sp-25)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)", color: "var(--muted)", fontSize: "var(--fs-sm)" }}><span>{PAGE_LOOP_LINE}</span><Button size="sm" kind="ghost" onClick={() => stopPageAsking(prompt.tabId, failed("The page didn't get your answer."))}>{PAGE_LOOP_BUTTON}</Button></div>}
       {prompt.dialog === "prompt" && <div style={{ marginTop: "var(--sp-25)" }}><Field label="Your answer" value={text} onInput={next => { answer.current = next; setText(next); }} autoFocus onEnter={() => void send(true)} /></div>}
     </Dialog>
@@ -579,12 +614,20 @@ const answerFile = async (prompt: FilePrompt, pick: boolean) => {
 
 function FileBarClassic({ prompt, host }: { prompt: FilePrompt; host: string }) {
   const kinds = fileKinds(prompt.accept);
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useRef(false);
+  const answer = (pick: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    void answerFile(prompt, pick);
+  };
+  useAskKeys(ref, done, () => answer(false));
   return (
-    <div class="prompt-bar" role="alertdialog" aria-label="File request">
+    <div ref={ref} class="prompt-bar" role="alertdialog" aria-label={`${host || "This page"} wants ${prompt.multiple ? "files" : "a file"}`} tabIndex={-1}>
       <span class="prompt-ic"><Icon name="upload" size={15} /></span>
       <span class="prompt-t"><b>{host || "This page"}</b> wants {prompt.multiple ? "files" : "a file"}{kinds}{waitingLine(prompt)}</span>
-      <Button size="sm" onClick={() => void answerFile(prompt, false)}>Cancel</Button>
-      <Button size="sm" kind="primary" onClick={() => void answerFile(prompt, true)}>{prompt.multiple ? "Choose files" : "Choose file"}</Button>
+      <Button size="sm" onClick={() => answer(false)}>Cancel</Button>
+      <Button size="sm" kind="primary" onClick={() => answer(true)}>{prompt.multiple ? "Choose files" : "Choose file"}</Button>
     </div>
   );
 }
@@ -619,21 +662,7 @@ function AskFile({ prompt, host, tab, evalPage, anchorPage }: { prompt: FileProm
     done.current = true;
     await answerFile(prompt, pick);
   };
-  useEffect(() => {
-    const el = ref.current;
-    const take = () => { if (el && !done.current && cardMayTakeFocus(document)) el.focus({ preventScroll: true }); };
-    take();
-    window.addEventListener("focus", take);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const a = document.activeElement;
-      if (a && a !== document.body && !el?.contains(a)) return;
-      e.preventDefault();
-      void answer(false);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("keydown", onKey); window.removeEventListener("focus", take); };
-  }, []);
+  useAskKeys(ref, done, () => void answer(false));
   const site = host || "This page";
   const wants = prompt.multiple ? "files" : "a file";
   return (
@@ -650,7 +679,7 @@ function AskFile({ prompt, host, tab, evalPage, anchorPage }: { prompt: FileProm
             {at.held && <div class="ask-held muted" data-held="">{ASK_HELD_LINE}</div>}
           </dd></div>
           <div class="ask-cell" data-cell="cost"><dt>Cost</dt><dd>{fileCostCell(prompt.multiple, host)}</dd></div>
-          <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="history" size={12} /><span>{FILE_UNDO_CELL}</span></dd></div>
+          <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="undo" size={12} /><span>{FILE_UNDO_CELL}</span></dd></div>
         </dl>
         {prompt.waiting && <div class="ask-sub muted">{prompt.waiting.label} is waiting for your answer.</div>}
       </div>

@@ -4,7 +4,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { mini } from "@mini/sdk";
-import { formatShortcut, Button, Disclosure, EmptyPanel, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, useFocusScope, useListMotion } from "@mini/kit";
+import { formatShortcut, Button, Disclosure, EmptyPanel, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, NO_WORKING_DAYS, WORKING_HOURS, readWorkingDays, useFocusScope, useListMotion } from "@mini/kit";
+import type { WorkingDays } from "@mini/kit";
 import { namesById } from "./boardPeople";
 import { assignedUserId, assigneeKind, assigneeName, explain, indexFromY } from "./core";
 import type { Column, Person, Task } from "./core";
@@ -17,9 +18,9 @@ import type { DateBoard } from "./planDates";
 import { NOT_ADDED, WAITS, ask, place as here } from "./PlanTime";
 import { placeAll, placedWords, takeBackAll } from "./planPlaces";
 import type { PlacedTask } from "./planPlaces";
-import { ADD_EVENT, BOARD_APP, OPEN_TIME, PLANNED, UNDO_EVENT, addInput, canPlan, openDay, plannedAt, readTimes } from "./taskTime";
+import { ADD_EVENT, BOARD_APP, OPEN_TIME, PLANNED, UNDO_EVENT, addInput, canPlan, openDay, planTask, plannedAt, readTimes } from "./taskTime";
 import type { PlannedSlot } from "./taskTime";
-import { DEFAULT_LENGTH, LENGTHS, addPicks, busyOn, dropPicks, fitWords, freeMinutes, goneTodos, isMine, leftOver, leftOverWords, lengthWords, markTodo, movedWords, picksOn, placePick, planGroups, plannedNext, quickDays, setLength, settleDay, spansOn, todayTasks, whenDue } from "./todayPicks";
+import { DEFAULT_LENGTH, LENGTHS, addPicks, busyOn, dropPicks, fitWords, freeMinutes, goneTodos, isMine, leftOver, leftOverWords, lengthWords, markTodo, movedWords, picksOn, placePick, planGroups, plannedAsk, plannedTimes, quickDays, setLength, settleDay, spansOn, todayTasks, whenDue } from "./todayPicks";
 import type { Free, Kept, Planned, Span, TodayTask } from "./todayPicks";
 import type { Changed } from "./severalTasks";
 import { isBlocked, openBlockers } from "./triage";
@@ -54,12 +55,15 @@ export interface PlanTodayProps {
   onClose: () => void;
 }
 
-/** What the other apps say about today: which are installed, when the person is busy, and which of `picked` have a time already. */
-function useAround(day: string, picked: string) {
+/** What the other apps say about today: which are installed, when the person works and is busy, and which of `picks` have a time already. */
+function useAround(day: string, picks: readonly Planned[]) {
+  const picked = picks.map((x) => x.id).sort().join("\n"), holds = useRef(picks);
+  holds.current = picks;
   const [ids, setIds] = useState<ReadonlySet<string>>(() => new Set());
   const [busy, setBusy] = useState<Span[] | "unread" | null>(null);
-  const [planned, setPlanned] = useState<ReadonlyMap<string, PlannedSlot>>(() => new Map());
+  const [planned, setPlanned] = useState<ReadonlyMap<string, readonly PlannedSlot[]>>(() => new Map());
   const [able, setAble] = useState(false);
+  const [working, setWorking] = useState<WorkingDays>(NO_WORKING_DAYS);
   const again = useRef<() => Promise<void>>(async () => {});
   const [now, setNow] = useState(() => new Date());
   useEffect(() => mini.activeInterval(() => setNow(new Date()), TICK_MS), []);
@@ -71,18 +75,20 @@ function useAround(day: string, picked: string) {
       const answer = await mini.cap<{ actions?: { id?: unknown }[] }>("actions.invoke", "list", {}).catch(() => null);
       if (!current()) return;
       const have = new Set((Array.isArray(answer?.actions) ? answer.actions : []).map((a) => String(a?.id)));
-      const can = canPlan(answer), tasks = picked ? picked.split("\n") : [];
+      const can = canPlan(answer), wanted = holds.current;
       setIds(have); setNow(new Date());
-      if (!have.has(EVENTS)) { setBusy(null); setPlanned(new Map()); setAble(false); return; }
-      const [events, times] = await Promise.all([
+      if (!have.has(EVENTS)) { setBusy(null); setPlanned(new Map()); setAble(false); setWorking(NO_WORKING_DAYS); return; }
+      const [events, times, hours] = await Promise.all([
         mini.call<unknown>(EVENTS, { from: day, to: day, limit: 100 }).catch(() => null),
-        can && tasks.length ? ask(PLANNED, { app: BOARD_APP, tasks }) : null,
+        can && wanted.length ? ask(PLANNED, plannedAsk(BOARD_APP, wanted)) : null,
+        have.has(WORKING_HOURS) ? mini.call<unknown>(WORKING_HOURS, { from: day, to: day }).catch(() => null) : null,
       ]);
       if (!current()) return;
       setBusy(busyOn(events, day) ?? "unread");
-      setPlanned(plannedNext(times, tasks, Date.now()));
+      setWorking(readWorkingDays(hours));
+      setPlanned(plannedTimes(times, wanted.map((x) => x.id), Date.now()));
       // One that does not say what is planned already is not asked to plan it again.
-      setAble(can && (times !== null || !tasks.length));
+      setAble(can && (times !== null || !wanted.length));
     };
     again.current = read;
     void read();
@@ -91,7 +97,7 @@ function useAround(day: string, picked: string) {
     window.addEventListener("focus", onFocus);
     return () => { live = false; offShown(); window.removeEventListener("focus", onFocus); };
   }, [day, picked]);
-  return { schedule: ids.has(EVENTS), able, focus: ids.has(FOCUS), busy, planned, read: () => again.current(), minute: now.getHours() * 60 + now.getMinutes() };
+  return { schedule: ids.has(EVENTS), able, focus: ids.has(FOCUS), busy, working, planned, read: () => again.current(), minute: now.getHours() * 60 + now.getMinutes() };
 }
 
 /** A date moved from here: the row keeps its place and says so until this view closes. */
@@ -109,7 +115,7 @@ export function PlanToday(p: PlanTodayProps) {
   const root = useRef<HTMLElement>(null);
   useFocusScope(root, { onEscape: () => p.onClose(), trap: true, first: ["[data-pt-add]", ".tb-lab-head button"] });
   const picks = kept ? picksOn(kept, day) : [];
-  const around = useAround(day, picks.filter((x) => !x.todo).map((x) => x.id).sort().join("\n"));
+  const around = useAround(day, picks);
   const list = useMemo(() => todayTasks(picks, p.tasks, p.doneColumn, p.todos.said), [kept, day, p.tasks, p.doneColumn, p.todos.said]);
   const open = list.filter((x) => !x.done);
   const [said, setSaid] = useState<Said | null>(null);
@@ -301,10 +307,11 @@ export function PlanToday(p: PlanTodayProps) {
 
   // ---- the other apps
   const inPlan = spansOn(open.flatMap((x) => around.planned.get(x.task.id) ?? []), day);
-  const elsewhere = new Set(open.flatMap((x) => { const at = around.planned.get(x.task.id); return at && at.day !== day ? [x.task.id] : []; }));
-  // Schedule's working days are Monday to Friday: at the weekend there are no working hours to count.
-  const weekend = [0, 6].includes(new Date(`${day}T12:00`).getDay());
-  const free: Free = !around.schedule || around.busy === null || weekend ? { kind: "none" } : around.busy === "unread" ? { kind: "unread" } : { kind: "free", minutes: freeMinutes(around.busy, around.minute, inPlan), now: around.minute };
+  const elsewhere = new Set(open.flatMap((x) => { const at = around.planned.get(x.task.id)?.[0]; return at && at.day !== day ? [x.task.id] : []; }));
+  // Working days are Monday to Friday, or the person's own (Schedule, "My working hours"): on a day off there are no working hours to count.
+  const own = around.working.get(day);
+  const dayOff = own ? own.off : [0, 6].includes(new Date(`${day}T12:00`).getDay());
+  const free: Free = !around.schedule || around.busy === null || dayOff ? { kind: "none" } : around.busy === "unread" ? { kind: "unread" } : { kind: "free", minutes: freeMinutes(around.busy, around.minute, inPlan, own?.parts), now: around.minute, end: own?.parts.at(-1)?.to };
   const toPlace = around.able ? open.filter((x) => !x.todo && !around.planned.has(x.task.id)) : [];
   const inHand = useRef(false);
   /** One press at a time, and nothing is shown of it once this view has gone. */
@@ -325,7 +332,7 @@ export function PlanToday(p: PlanTodayProps) {
     const was = here();
     setSaid(null); setBatch(null); setPut(null);
     void withSchedule("add", async () => {
-      const r = await placeAll(toPlace.map((x) => ({ id: x.task.id, title: x.task.title, minutes: x.minutes })), {
+      const r = await placeAll(toPlace.map((x) => ({ ...planTask(x.task, mini.context), minutes: x.minutes })), {
         still: () => was === here(),
         next: async (minutes) => { const times = readTimes(await ask(OPEN_TIME, { minutes, limit: 1 }), Date.now()); return times === null ? undefined : times[0] ?? null; },
         add: async (t, slot) => {
@@ -473,7 +480,7 @@ export function PlanToday(p: PlanTodayProps) {
             onDragOver={(e) => { if (!dragging.current) return; e.preventDefault(); const at = indexAt(e.clientY); setDrop((d) => (d === at ? d : at)); }}
             onDrop={(e) => { const id = dragging.current; if (!id) return; e.preventDefault(); const before = others()[indexAt(e.clientY)]?.task.id ?? null; dragging.current = null; setDrop(null); place(id, before); }}>
             {list.flatMap((x, i) => {
-              const { task: t } = x, at = around.planned.get(t.id);
+              const { task: t } = x, at = around.planned.get(t.id)?.[0];
               const facts = [x.done ? "Done" : x === next ? "Next" : "", at && !x.done ? plannedAt(at, day) : "", x.done ? "" : whenDue(t.due, day), x.done ? "" : column(t), x.done ? "" : held(t), withWhom(t), x.todo ? "Notes" : ""].filter(Boolean);
               const why = x.todo && !saving.has(t.id) ? notes.get(t.id) : undefined;
               const here = drop !== null && others()[drop]?.task.id === t.id, last = drop !== null && i === list.length - 1 && drop >= others().length;
@@ -512,7 +519,7 @@ export function PlanToday(p: PlanTodayProps) {
             <span class="pt-acts"><Button size="sm" kind="ghost" label={`Remove ${x.todo.title} from Today`} onClick={() => { want.current = () => root.current?.querySelector<HTMLElement>(".pt-today-h"); change((k) => dropPicks(k, day, [x.id])); }}>Remove</Button><Button size="sm" label={`Open the note of ${x.todo.title}`} onClick={() => openNote(x.todo)}>Open note</Button></span>
           </p>)}
           {around.schedule && open.length > 0 && <div class="pt-foot">
-            <Button kind="primary" icon="cal" busy={!!putting} onClick={toPlace.length ? putAll : () => mini.ui.openView(openDay([...around.planned.values()].sort((a, b) => a.start - b.start)[0]?.day ?? day, Date.now()))}>{putting === "add" ? "Finding open times…" : toPlace.length ? "Put it in my schedule" : "Open my schedule"}</Button>
+            <Button kind="primary" icon="cal" busy={!!putting} onClick={toPlace.length ? putAll : () => mini.ui.openView(openDay([...around.planned.values()].flat().sort((a, b) => a.start - b.start)[0]?.day ?? day, Date.now()))}>{putting === "add" ? "Finding open times…" : toPlace.length ? "Put it in my schedule" : "Open my schedule"}</Button>
             {toPlace.length > 0 && !putting && open.some((x) => x.todo) && <p class="muted pt-hint">To-dos from your notes are not put in the schedule from here.</p>}
             {put && !putting && put.text && <SaidLine text={put.text} onUndo={put.made.length ? undoPut : undefined} />}
           </div>}
@@ -532,7 +539,7 @@ export function PlanToday(p: PlanTodayProps) {
         const i = list.indexOf(menuTask), id = menuTask.task.id, close = () => setRowMenu(null);
         const button = () => root.current?.querySelector<HTMLElement>(`[data-pt-pick="${CSS.escape(id)}"] .mini-ib`) ?? null;
         return <Popover x={rowMenu.x} y={rowMenu.y} width={220} label={menuTask.task.title} onClose={close}>
-          <MenuItem icon="note" onClick={() => { close(); openIt(menuTask.task, menuTask.todo); }}>{menuTask.todo ? "Open note" : "Open task"}</MenuItem>
+          <MenuItem icon={menuTask.todo ? "note" : "kanban"} onClick={() => { close(); openIt(menuTask.task, menuTask.todo); }}>{menuTask.todo ? "Open note" : "Open task"}</MenuItem>
           {around.focus && !menuTask.done && <MenuItem icon="play" onClick={() => { close(); void startFocus(menuTask); }}>Start focus</MenuItem>}
           {i > 0 && <MenuItem icon="up" shortcut={formatShortcut("Alt+ArrowUp")} onClick={() => { close(); step(id, -1, button()); }}>Move up</MenuItem>}
           {i < list.length - 1 && <MenuItem icon="down" shortcut={formatShortcut("Alt+ArrowDown")} onClick={() => { close(); step(id, 1, button()); }}>Move down</MenuItem>}

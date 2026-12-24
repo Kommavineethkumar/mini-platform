@@ -11,7 +11,7 @@
 }
 .bd-sb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .bd-sb-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-1); }
-.bd-sb-title { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); font-weight: inherit; }
+.bd-sb-title { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .bd-sb-sum { margin: 0; color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .bd-sb-list { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
 .bd-sb-list + .bd-sb-list { padding-top: var(--sp-1); border-top: 1px solid var(--hair); }

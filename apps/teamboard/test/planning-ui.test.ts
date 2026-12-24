@@ -211,7 +211,7 @@ it("opens the task a teammate's link names, here or on its own project's board, 
     return impl(a, m, p, b);
   });
   await open("task:far");
-  expect(sdk.mini.ui.openView).toHaveBeenCalledWith({ view: "main", params: { task: "far" }, context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_2" } });
+  expect(sdk.mini.ui.openView).toHaveBeenCalledWith({ view: "main", params: { task: "far" }, context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_2" }, beside: true });
   expect(sdk.mini.ui.toastError).not.toHaveBeenCalled();
   for (const key of ["task:gone", "board:b1", "task:../a1"]) await open(key);
   expect(sdk.mini.ui.toastError).toHaveBeenCalledTimes(3);
@@ -1559,7 +1559,7 @@ it.each(["open", "newer selection", "wrong workspace"] as const)("routes a Shell
     await flush();
     if (outcome === "open") {
       expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({
-        view: "main", context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_other" }, params: { task: "target" },
+        view: "main", context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_other" }, params: { task: "target" }, beside: true,
       });
       expect(sheet()).toBeNull();
     } else {

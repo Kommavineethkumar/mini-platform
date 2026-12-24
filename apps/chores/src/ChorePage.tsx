@@ -3,10 +3,12 @@
 import { AsideTime, Button, ErrorNote, IconButton, ListRow, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { moveRows } from "./ChoreList";
 import type { ChoreRow } from "./core";
 import { capital, fullDate } from "./days";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { useSettled } from "./motion";
+import { useRowStops } from "./rowStops";
 import type { Entry } from "./worker";
 import { chores, explain } from "./useChores";
 
@@ -27,6 +29,7 @@ export function ChorePage({ row, today, version, onDone, onDoneOn, onResume, onM
   const page = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   const times = useRef<HTMLElement>(null), shown = all ? history : history?.slice(0, SHOWN);
+  useRowStops(times);
   useListMotion(times, shown?.map((e) => e.date) ?? [], { ready: !!history });
   const state = useRef<HTMLParagraphElement>(null);
   useSettled(state, `${row.when} ${row.doneToday}`);
@@ -45,7 +48,6 @@ export function ChorePage({ row, today, version, onDone, onDoneOn, onResume, onM
           : <Button icon={row.doneToday ? "check" : undefined} disabled={row.doneToday} onClick={() => onDone(row)}>{row.doneToday ? "Done today" : "Done"}</Button>}
         <Button haspopup="dialog" onClick={() => onDoneOn(row)}>Done on another day</Button>
         {!paused && <Button haspopup="menu" onClick={(e) => onMenu(menuAt(e, row, "not-now"))}>Not now</Button>}
-        <span class="ch-grow" />
         <IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
       </div>
       {!paused && row.due && <AsideTime host={mini} date={{ id: row.id, title: row.name, day: row.due < today ? today : row.due, open: { view: "main", params: { chore: row.id } } }} />}
@@ -56,8 +58,8 @@ export function ChorePage({ row, today, version, onDone, onDoneOn, onResume, onM
         {error ? <ErrorNote error={error} /> : !history ? slow && <Skeleton height={34} />
           : history.length === 0 ? <p class="muted ch-none">No dates yet. Press Done once it is done, or give the day it was last done.</p>
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-          : <ul class="ch-history" role="list">{shown?.map((e) => (
-              <li key={e.date} data-flip-key={e.date}><ListRow wrap title={fullDate(e.date)} sub={e.note} meta="Change" aria-label={`Change ${fullDate(e.date)}${e.note ? `, ${e.note}` : ""}`} onClick={() => onEntry(row, e)} /></li>
+          : <ul class="ch-history" role="list" onKeyDown={moveRows}>{shown?.map((e) => (
+              <li key={e.date} data-flip-key={e.date}><ListRow wrap data-col="open" title={fullDate(e.date)} sub={e.note} meta="Change" aria-label={`Change ${fullDate(e.date)}${e.note ? `, ${e.note}` : ""}`} onClick={() => onEntry(row, e)} /></li>
             ))}</ul>}
         {history && history.length > SHOWN && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${history.length}`}</Button>}
       </section>

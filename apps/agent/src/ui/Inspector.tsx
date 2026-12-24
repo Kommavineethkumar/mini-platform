@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { agoInline } from "./agoInline";
+import { Rewind } from "./RunReceipt";
 import { FilesTree } from "./FilesTree";
 import { GraphHandoffOffer } from "./GraphHandoffOffer";
 import { easyWords } from "../core/easy-steps";
@@ -11,6 +12,7 @@ import { downloadText } from "./export";
 // context and permission rules), the rules that applied in the run (AGT-17), the agent's health as this view knows it,
 // and the open bot's health.
 import { Button, Dialog, EmptyPanel, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Tabs, ago, useSettle, SETTLE_SM } from "@mini/kit";
+import { useArrive } from "./motion";
 import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { guideCovers } from "../core/team/guide";
@@ -31,7 +33,8 @@ import { messageBox } from "./keyFocus";
 import { DiffView } from "./DiffView";
 import { PathName } from "./PathName";
 import { TimelinePane } from "./TimelinePane";
-import { PlanCard } from "./PlanReviewCards";
+import { PlanCard } from "./PlanCard";
+import { planActions } from "./planActions";
 import { ConsumedContextView } from "./ContextReviewPanel";
 import { MemorySection } from "./ChatMemory";
 import { TaskGraphCard } from "./TaskGraphCard";
@@ -61,13 +64,10 @@ const checkpointScope = (c: Controller) => {
 type CheckpointActions = { current: () => boolean; claim: () => boolean; release: () => void; busy: boolean };
 
 function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?: Run; conv?: Conversation; actions: CheckpointActions }) {
-  const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
-  const mounted = useRef(false);
-  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   if (!run) return empty(inspectorRunId(s)
     ? "Details for this run aren’t available."
-    : "No run yet. Send a message and its steps, cost and checkpoints show here.");
+    : "No run yet. Send a message and its steps, cost and changes show here.");
   const [label, kind] = RUN_STATUS[run.status] ?? [run.status, "neutral"];
   const tools = run.steps.filter((x) => x.kind === "tool");
   const t = run.tokens;
@@ -82,23 +82,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
     ...(run.easy ? [["Easy steps", easyWords(run.easy)] as [string, string]] : []),
     ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${agoInline(run.startedAt)}`],
   ];
-  const cps = (conv?.checkpoints ?? []).slice().reverse();
-  const restore = async (id: string) => {
-    const current = () => mounted.current && actions.current();
-    if (!current() || !c.state.conv?.checkpoints?.some(cp => cp.id === id) || !actions.claim()) return;
-    setBusy(id);
-    setNote("");
-    try {
-      const r = await c.restoreCheckpointFiles(id);
-      const outcome = r.errors.length ? `Restored ${r.restored}; ${r.errors.join(" ")}` : r.restored ? `Restored ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed restoring.";
-      if (current()) setNote([outcome, r.recordWarning].filter(Boolean).join(" "));
-    } catch (e) {
-      if (current()) setNote(errText(e));
-    } finally {
-      actions.release();
-      if (mounted.current) setBusy("");
-    }
-  };
+  const cps = (conv?.checkpoints ?? []).filter((cp) => cp.files.length > 0).reverse();
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
@@ -119,7 +103,7 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
       {run.error && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{run.error}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         <Button size="sm" onClick={() => { if (!downloadText(`${run.id}.jsonl`, runTrace(run), "application/x-ndjson")) setNote("Could not export trace."); }}>Export trace</Button>
-        <Button size="sm" icon="popout" onClick={() => openRun(c, run.id)}>See steps</Button>
+        <Button size="sm" icon="history" onClick={() => openRun(c, run.id)}>See steps</Button>
         {s.session.running && s.session.runId === run.id && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop run</Button>}
       </div>
       {run.consumedContext && (
@@ -129,14 +113,13 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
         </div>
       )}
       <div>
-        {head("Checkpoints")}
-        {cps.length === 0 ? empty("None yet. A checkpoint is kept when a run changes files.") : (
-          <ul class="ag-checkpoint-list" aria-label="Checkpoints" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0 }}>
+        {head("Changes you can undo")}
+        {cps.length === 0 ? empty("None yet. Files and notes the agent changes show here.") : (
+          <ul class="ag-checkpoint-list" aria-label="Changes you can undo" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0 }}>
             {cps.map((cp) => (
               <li key={cp.id}>
                 <Icon name="history" size={12} />
-                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{cp.label} <span class="muted ag-row-sub">{cp.files.length} file{cp.files.length === 1 ? "" : "s"} · {agoInline(cp.createdAt)}</span></span>
-                {cp.files.length > 0 && <Button size="sm" kind="ghost" disabled={actions.busy || s.session.running} label={`Restore files of checkpoint ${cp.label}`} onClick={() => void restore(cp.id)}>{busy === cp.id ? "Restoring…" : "Restore files"}</Button>}
+                <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{cp.label} <span class="muted">· {agoInline(cp.createdAt)}</span><Rewind c={c} cp={cp} locked={actions.busy || !!s.session.running} /></span>
               </li>
             ))}
           </ul>
@@ -186,7 +169,7 @@ function GoalCard({ goal, c, chatId }: { goal: Goal; c: Controller; chatId: stri
     `Continuations: ${goal.usage.continuations} / ${goal.limits.maxContinuations}`,
   ];
   return (
-    <section aria-label="Goal" style={{ border: "1px solid var(--agent-line)", borderRadius: "var(--r-xl)", background: "var(--raised)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 }}>
+    <section aria-label="Goal" style={{ border: "1px solid transparent", borderRadius: "var(--r-xl)", background: "var(--raised)", boxShadow: "var(--c-card-sh, var(--card-shadow))", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 }}>
       {head("Goal")}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}>
         <div style={{ flex: 1, fontWeight: 650, overflowWrap: "anywhere" }}>{goal.objective}</div>
@@ -313,7 +296,7 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
             c.mini.context.workspace, c.mini.context.project])} observe={() => c.previewTaskGraphProgress(graph.id)} />
       )}
       {savedProgress}
-      {conv && plan && <PlanCard key={JSON.stringify([conv.id, plan.id])} plan={plan} busy={s.session.running} onApprovePlan={(mode) => c.approvePlan(conv.id, plan, mode).catch(e => { fail(e); return false; })} onRevisePlan={(feedback) => c.revisePlan(conv.id, plan, feedback).catch(e => { fail(e); return false; })} />}
+      {conv && plan && <PlanCard key={JSON.stringify([conv.id, plan.id])} plan={plan} busy={s.session.running} noAsk={s.mode === "full"} actions={planActions(c, conv.id)} />}
       {todo.length > 0 && <div>{head("Checklist")}<TodoList items={todo} /></div>}
     </>
   );
@@ -369,7 +352,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
       const r = await c.restoreCheckpointFiles(cp.id, { paths: [path], ...(reviewed ? { reviewed: [reviewed] } : {}) });
       const conflict = reviewed ? undefined : r.reviewedFiles?.find(file => file.path === path);
       const outcome = r.errors.length ? r.errors.join(" ") : r.restored ? "Reverted to how it was before the run." : r.steps?.find((x) => x.op === "skip")?.reason ?? "Nothing needed reverting.";
-      note = conflict ? { text: "This file was changed after the run. Reverting it overwrites that change.", conflict }
+      note = conflict ? { text: "This file was changed later. Reverting it replaces that change.", conflict }
         : { text: [outcome, r.recordWarning].filter(Boolean).join(" ") };
     } catch (e) {
       note = { text: errText(e) };
@@ -417,7 +400,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
                 {!note && <span style={{ flex: 1 }} />}
                 {note?.conflict
                   ? <Button size="sm" kind="ghost" disabled={actions.busy || s.session.running} label={`Revert ${shownMasked(path)} anyway`} onClick={() => void revert(path, note.conflict)}>Revert anyway</Button>
-                  : <Button size="sm" kind="ghost" icon="history" disabled={actions.busy || s.session.running} label={`Revert ${shownMasked(path)}`} onClick={() => void revert(path)}>{busy === path ? "Reverting…" : "Revert"}</Button>}
+                  : <Button size="sm" kind="ghost" icon="undo" disabled={actions.busy || s.session.running} label={`Revert ${shownMasked(path)}`} onClick={() => void revert(path)}>{busy === path ? "Reverting…" : "Revert"}</Button>}
               </div>
             )}
           </div>
@@ -514,7 +497,7 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
                     <PathName path={f.path} />
                     <span class="muted num ag-ctx-file-meta">{f.bytes.toLocaleString("en-US")} bytes · loaded {agoInline(f.loadedAt)}</span>
                   </span>
-                  <IconButton icon="popout" size={12} label={`Open ${f.path} in Editor`} onClick={() => openFileAt(c, f.path, undefined, undefined, chatKinFrom(conv, s.runs))} />
+                  <IconButton icon="code" size={12} label={`Open ${f.path} in Editor`} onClick={() => openFileAt(c, f.path, undefined, undefined, chatKinFrom(conv, s.runs))} />
                 </li>
               ))}
             </ul>
@@ -699,7 +682,7 @@ function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation 
       ) : empty("No runs yet.")}
       {h?.circuitOpen && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{h.circuitReason ?? "It failed too many times in a row and no longer runs by itself."}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
-        <Button size="sm" icon="wand" onClick={() => c.openBotStudio(conv.id)}>Open bot settings</Button>
+        <Button size="sm" icon="gear" onClick={() => c.openBotStudio(conv.id)}>Open bot settings</Button>
         {h?.circuitOpen && <Button size="sm" disabled={s.session.running} onClick={() => void c.resetBotCircuitBreaker(conv.id).catch(fail)}>Let it run again</Button>}
       </div>
     </>
@@ -804,7 +787,7 @@ function InspectorMore({ items, attention, onPick }: { items: { value: Inspector
   const close = () => setAt(null);
   return (
     <span class="ag-more-wrap">
-      <IconButton icon="more" size={13} label="More sections" title={attention ? `More sections (${attention})` : undefined} haspopup="menu" expanded={!!at}
+      <IconButton icon="more" size={14} label="More sections" title={attention ? `More sections (${attention})` : undefined} haspopup="menu" expanded={!!at}
         onClick={(e) => {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
           if (at) close(); else setAt({ x: Math.max(0, r.right - SECTIONS_WIDTH), y: r.bottom + 4 });
@@ -875,6 +858,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   // Over the thread (`sheet`) it takes the keyboard when the keyboard opened it. Closed from inside, the keyboard goes back
   // to where it was, or to the header's Details button.
   const panel = useRef<HTMLElement>(null);
+  useArrive(panel);
   const cameFrom = useRef<HTMLElement | null>(null);
   const shown = !!s.inspectorOpen;
   useEffect(() => {
@@ -942,7 +926,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
         <div class="ag-insp-head" data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", padding: "var(--sp-15) var(--sp-2) 0 var(--sp-25)", flex: "none" }}>
           <InspectorTabs tabs={shownTabs} tab={tab} onChange={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
           <InspectorMore items={moreSections} attention={open > 0 && tab !== "issues" ? issuesTabLabel(open) : undefined} onPick={(t) => { if (t !== tab) visit.current++; c.toggleInspector(true, t); }} />
-          <IconButton icon="x" size={13} label="Close inspector" onClick={close} />
+          <IconButton icon="x" size={14} label="Close inspector" onClick={close} />
         </div>
         <div ref={body} class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={panelName}>
           {run?.bgTasks?.length ? <BackgroundTasks c={c} run={run} /> : null}
@@ -950,7 +934,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
             <>
               {agentsRun && runId && agentsRun.id !== runId && (
                 <div class="ag-agents-earlier" role="note">
-                  <span>Sub-agents of an earlier run.</span>
+                  <span>Helpers of an earlier run.</span>
                   {run ? <LinkButton onClick={() => c.set({ agentFocus: undefined })}>Show the latest run</LinkButton>
                     : <span>The latest run’s details aren’t available.</span>}
                 </div>

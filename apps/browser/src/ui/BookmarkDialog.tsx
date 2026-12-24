@@ -7,6 +7,7 @@ import type { BookmarkFolder } from "../core/types";
 import { suggestFolder } from "../core/bookmarkFolderHint";
 import { displayHost, normalizeWebUrl } from "../core/url";
 import { useOcclusion } from "../tabActions";
+import { useFocusBack } from "./focusFell";
 
 const NO_FOLDER = "";
 
@@ -45,6 +46,7 @@ export function BookmarkDialog(props: {
   const updateAddress = (next: string) => { draft.current.address = next; setAddress(next); setAddressError(""); };
   const updateName = (next: string) => { draft.current.name = next; setName(next); };
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [error, setError] = useState("");
   const retired = useRef(false);
   const saveRetired = useRef(false);

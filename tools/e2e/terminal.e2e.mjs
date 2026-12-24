@@ -36,8 +36,9 @@ try {
   await check("default settings (Renderer = auto): auto-starts a first session; prompt and command output read from the terminal buffer, the painted screen not blank", async () => {
     const v = await t.open("dev.mini.terminal", { w: 1000, h: 560 });
     try {
-      await v.frame.waitForSelector(".srow");
-      assert.equal(await v.frame.locator(".srow").count(), 1);
+      // One session stands in its tab alone; the Sessions list comes with the second.
+      await v.frame.waitForSelector('.tab-strip [role="tab"]');
+      assert.equal(await v.frame.locator('.tab-strip [role="tab"]').count(), 1);
       const pane = v.frame.locator(".pane-term:not(.hidden)");
       await waitBuffer(PROMPT);
       const kind = await pane.getAttribute("data-renderer");
@@ -62,8 +63,8 @@ try {
 
   const { page, frame } = await t.open("dev.mini.terminal", { w: 1000, h: 560, settings: DOM_RENDERER });
   await check("the DOM renderer shows the first session (reattached) and a prompt", async () => {
-    await frame.waitForSelector(".srow");
-    assert.equal(await frame.locator(".srow").count(), 1);
+    await frame.waitForSelector('.tab-strip [role="tab"]');
+    assert.equal(await frame.locator('.tab-strip [role="tab"]').count(), 1);
     await waitText(frame, PROMPT);
   });
 
@@ -82,7 +83,7 @@ try {
   });
 
   await check("a second session, switching, and background sessions keep running", async () => {
-    await frame.click('aside[aria-label="Sessions"] button[aria-label="New terminal session"]');
+    await frame.click('button[aria-label^="New tab ("]');
     await frame.waitForFunction(() => document.querySelectorAll(".srow").length === 2);
     await frame.click(".pane-term:not(.hidden) .xterm");
     await page.keyboard.type("echo second-session\n");

@@ -3,6 +3,7 @@ import { RAIL_W } from "./sidebarSlide";
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
 import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { JSX } from "preact";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
 import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion, useExit } from "@mini/kit";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
@@ -15,9 +16,13 @@ import { stampSender } from "../state/intents";
 import { applyIsland } from "../state/island";
 import { findItem, type ViewItem } from "../state/layout";
 import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
-import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
+import { expectBesideOpen } from "../state/besideOpen";
+import { isHere, sayNoRoomBeside } from "../state/otherWorkspace";
+import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, isRuntimeWindow, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
+import { startGoalFor } from "./goalCommands";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
+import { openFolderSetup } from "../state/workspaceFolder";
 import { openLedgerLinkInPane } from "./PaneTouch";
 import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
@@ -51,6 +56,8 @@ import { viewForgot, viewSaid } from "../state/viewRows";
 import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
 import { takesPages } from "../state/pageTakers";
 import { phonePadForgot, phonePadSaid } from "../state/phonePadStore";
+import { openWord, wordsIn } from "../state/teamWordsStore";
+import { knownWords } from "@mini/types/wordMarks";
 import { peopleOnItems } from "../state/itemPeople";
 import { askShared, sharedDid, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
 import { onRenewTokens } from "../state/frameTokens";
@@ -581,12 +588,17 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     /** The scope this frame was last told (serialised), so an unchanged one is not sent twice. */
     let scopeSent = "";
     let sharedSent = "";
+    /** This document marks the team's words, and what it was told of them last. */
+    const wantsWords = signal(false);
+    let wordsSent = "[]";
     /** The Room this frame was last told (Customs, labs; the Agent only): "" while it was told none. */
     let roomSent = "";
     /** The organisation this frame was last told it belongs to: "" while it was told none. */
     let teamSent = "";
     const teamNow = () => teamLook(reg.ctx.context, contexts.value);
     const scopePayload = () => frameCollabScopes(app.id, contexts.value, reg.ctx.context, appCollabMode.value[app.id]);
+    /** The words this view may mark: only for an app that came with Mini, in the workspace in front, and never in a personal copy. */
+    const wordsFor = () => { const scope = app.firstParty === true ? scopePayload()?.scope : null; return scope && scope.kind !== "personal" ? wordsIn(scope) : null; };
     const handler = async (msg: AppMessage) => {
       const { item: it, app: a, hidden: hid } = live.current;
       switch (msg.type) {
@@ -609,6 +621,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           glass.report([]); // ...and its glass panels went with it
           sharedSent = ""; sharedForgot(item.id); takesPages(item.id, null); // ...and the item it showed
           phonePadForgot(item.id); // ...and its pad on the phone
+          wantsWords.value = false; wordsSent = "[]"; // ...and the words it marked
           dropHold(); // ...and its menu: a reload mid-overlay must not leave the pages held
           setKeepClear(item.id, null); // ...and its message box
           clearLassoSelection(a.id); // ...and so did its selection
@@ -722,10 +735,14 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           sharedSaid(it.id, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
           break;
         case "shared.did": // also from a view just put aside: its save can end after that
-          sharedDid(it.id, msg.words, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
+          sharedDid(it.id, msg.words, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: msg.whole && reg.ctx.context ? { ...reg.ctx.context, project: undefined } : reg.ctx.context });
           break;
         case "phone.show": // a hidden view keeps its pad: it may present while the person shows something else
           phonePadSaid(it.id, a.id, msg.pad, (press) => post(reg.ctx, { type: "phone.press", press }));
+          break;
+        case "words.want": wantsWords.value = true; break;
+        case "words.open": // a hidden view opens nothing, and no app opens the list that is not given it
+          if (!hid && wantsWords.peek() && wordsFor()) openWord({ word: msg.word });
           break;
         case "shared.ask": // a hidden view opens nothing
           if (!hid) askShared(it.id, msg.act);
@@ -757,8 +774,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const params = stampSender(stampKinSource(msg.params, a.id), a.id);
           // `undoName` (AGT-11): the shell says what opened in a pane, with Undo (`openViewUndoable`).
           // `arrive`: a pane this adds arrives with the light (state/glowOpen.ts).
+          // `beside`: a view in another place in a pane beside, and the window stays (state/otherWorkspace.ts `openAppBeside`).
           const open = (asked: Parameters<typeof openView>[0]) => {
-            const req = msg.arrive ? { ...asked, arrive: msg.arrive } : asked;
+            const req = { ...asked, ...(msg.arrive ? { arrive: msg.arrive } : {}), ...(msg.beside ? { beside: true } : {}) };
             return msg.undoName ? openViewUndoable(req, msg.undoName, a.manifest.name) : openView(req);
           };
           // "Only if open" (CONTRACT § 5): new params for a view that is open, never an open or a focus change. Nothing open: nothing.
@@ -779,22 +797,32 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             // Dashboard, which answers through the same path as the Requests page; the person still presses on the card.
             const inPlace = answerInPlace(a.id, msg.view, params as Record<string, unknown> | undefined, pendingRequests.peek(), Date.now());
             if (inPlace) reviewRequestId.value = inPlace;
+            // A goal pressed on the Dashboard's first card whose app is not here yet: added and opened as first run does it.
+            else if (startGoalFor(a.id, msg.view, params)) break;
             // Round two hundred and fourteen (TRUST-SPEC.md 6.11): a link to one Trust line (a step's "Allowed by your yes"
             // mark) opens the ledger's sheet over the pane whose app the line reaches, with a split pane open, not Settings.
             else if (msg.view === "settings" && !msg.context && !msg.slot && !msg.newInstance && !msg.instance && openLedgerLinkInPane(params)) break;
             // An app with no model to use (`settings {section: "models", connect}`): the sheet over it, not a trip to Settings.
             else if (msg.view === "settings" && !msg.context && openConnectModel(params)) break;
+            // An app in a workspace with no folder (`settings {section: "workspaces", edit, focus: "folder"}`): asked over it too.
+            else if (msg.view === "settings" && !msg.context && openFolderSetup(params)) break;
             else open({ appId: "core", viewId: msg.view, params, ...routing, ...(otherPaneOf(layout.peek(), it.id) ? { placement: "beside" as const } : {}) });
           }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
           else {
             const appId = msg.app;
             // The host's own `view.open` does not say how the pane arrives, so the ask waits for it here.
-            const unasked = msg.arrive ? expectGlowOpen(appId, msg.view) : undefined;
-            void tokenR.then((initial) => {
-              if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params, ...routing });
-              unasked?.();
-            }).catch((e) => { unasked?.(); failToast(e); });
+            const ask = (besideIn?: Context) => {
+              const unasked = [msg.arrive ? expectGlowOpen(appId, msg.view) : undefined, besideIn ? expectBesideOpen(appId, msg.view, besideIn) : undefined];
+              const unask = () => { for (const f of unasked) f?.(); };
+              void tokenR.then((initial) => {
+                if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params, ...routing });
+                unask();
+              }).catch((e) => { unask(); failToast(e); });
+            };
+            // A window of its own never shows another place, and the main window, which opens it, does not know it was to go beside.
+            if (msg.beside && isRuntimeWindow && !isHere(msg.context)) sayNoRoomBeside(() => ask());
+            else ask(msg.beside ? msg.context : undefined);
           }
           break;
         }
@@ -950,7 +978,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         }
         case "collab.status":
-          recordCollabStatus(it.id, { room: msg.room, status: msg.status, readOnly: msg.readOnly, peers: msg.peers });
+          recordCollabStatus(it.id, { room: msg.room, status: msg.status, readOnly: msg.readOnly, peers: msg.peers, ...(msg.waiting ? { waiting: msg.waiting } : {}) });
           break;
         case "app.error":
           // Dismissing the small "ran into a problem" note quiets later small notes only: a page left blank always says so.
@@ -999,6 +1027,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             ...(msg.editable ? { editable: true } : {}),
             ...(place ? { place } : {}),
             ...(msg.whereFrom ? { whereFrom: true as const } : {}),
+            ...(msg.addTo ? { addTo: msg.addTo } : {}),
           });
           break;
         }
@@ -1040,6 +1069,14 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       if (wire === sharedSent) return;
       sharedSent = wire;
       post(reg.ctx, { type: "shared.info", ...info });
+    });
+    // The team's words, for an app that marks them where people write to each other.
+    const stopWords = effect(() => {
+      if (!wantsWords.value) return;
+      const words = knownWords(wordsFor() ?? []), wire = JSON.stringify(words);
+      if (wire === wordsSent) return;
+      wordsSent = wire;
+      post(reg.ctx, { type: "words", words });
     });
     // The desktop refused a lift (a window that cannot lift a page): the app's boxes stop counting and the app is told, so it
     // puts its own page away like for any other pop-up. `liftsAtRest` reads the signal, so this runs when it flips.
@@ -1118,7 +1155,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
       markUnsaved(item.id, false);
-      stop(); stopScope(); stopShared(); sharedForgot(item.id); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopShared(); stopWords(); sharedForgot(item.id); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);
@@ -1157,31 +1194,31 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         </div>
       )}
       {phase === "ready" && oldUnsaved && !fault?.blank && (
-        <div class="mini-toast frame-fault" role="alert">
+        <FrameSays class="mini-toast frame-fault" role="alert">
           <span class="ti"><Icon name="warn" size={15} /></span>
           {oldUnsaved === "saving"
             ? <span class="tt">Your latest change in {app.manifest.name} may not be saved<span class="ts">Keep it open, copy what you need, then make the change again.</span></span>
             : <span class="tt">{app.manifest.name} couldn't open what you saved<span class="ts">Reload it before you add anything. What you add now isn't kept.</span></span>}
           {oldUnsaved === "reading" && <span class="ta"><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Reload</Button></span>}
           <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={() => setOldUnsaved(null)}><Icon name="x" size={13} /></button>
-        </div>
+        </FrameSays>
       )}
       {phase === "ready" && fault && !fault.blank && !faultQuiet.current && !oldUnsaved && (
-        <div class="mini-toast frame-fault" role="status">
+        <FrameSays class="mini-toast frame-fault" role="status">
           <span class="ti"><Icon name="warn" size={15} /></span>
           {labPremended.value
             ? <span class="tt" title={fault.message || undefined}><span class="tl">{faultNote(app.manifest.name).head}</span><span class="ts">{faultNote(app.manifest.name).line}</span></span>
             : <span class="tt" title={fault.message || undefined}><span class="tl">{app.manifest.name} ran into a problem</span><span class="ts">Reload if something looks wrong.</span></span>}
           <span class="ta"><Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Reload</Button></span>
           <button type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={() => { faultQuiet.current = true; setFault(null); }}><Icon name="x" size={13} /></button>
-        </div>
+        </FrameSays>
       )}
       {phase === "ready" && fault?.blank && labPremended.value && (() => {
         // Pre-mended (STA-11 after start): the three-part card. The one fix is Reload, which only reloads this frame; the
         // app's own message is its text, not Mini's, so it waits behind Details.
         const w = stoppedCard(app.manifest.name, { again: fault.again, message: fault.message, version: app.version });
         return (
-          <div class="frame-note frame-note-card" data-testid="frame-stopped">
+          <FrameSays class="frame-note frame-note-card" data-testid="frame-stopped">
             <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
               <div style={{ width: "100%", maxWidth: 520 }}>
                 <ErrorCard title={w.title} happened={w.happened} safe={w.safe} todo={w.todo} details={w.details}
@@ -1189,18 +1226,18 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
                   attrs={{ "data-stopped": fault.again ? "again" : "once" }} />
               </div>
             </div>
-          </div>
+          </FrameSays>
         );
       })()}
       {phase === "ready" && fault?.blank && !labPremended.value && (
-        <div class="frame-note">
+        <FrameSays class="frame-note">
           <StatePanel kind="error" title={`${app.manifest.name} stopped working`} message={fault.message || "Its page ran into a problem and has nothing left to show."} action={{ label: "Reload", onClick: () => setAttempt((n) => n + 1) }} />
-        </div>
+        </FrameSays>
       )}
       {phase === "error" && labPremended.value && (
         // Pre-mended (STA-11): the three-part card. The frame never got its token or its init, so the app had no way to
         // reach Mini and could not change anything; the other frames are separate documents and keep running.
-        <div class="frame-note frame-note-card" data-testid="frame-error">
+        <FrameSays class="frame-note frame-note-card" data-testid="frame-error">
           <ErrorState
             title={`${app.manifest.name} could not start`}
             error={err || "It stopped before it was ready."}
@@ -1208,13 +1245,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             onRetry={() => setAttempt((n) => n + 1)}
             autoRetry={false}
           />
-        </div>
+        </FrameSays>
       )}
       {phase === "error" && !labPremended.value && (
         // The kit's error state, as on every page: the same icon tile, title, reason and retry in every theme.
-        <div class="frame-note" role="alert">
+        <FrameSays class="frame-note" role="alert">
           <StatePanel kind="error" title={`${app.manifest.name} could not start`} message={err} action={{ label: "Try again", onClick: () => setAttempt((n) => n + 1) }} />
-        </div>
+        </FrameSays>
       )}
     </>
   );
@@ -1226,6 +1263,13 @@ const SLOW_BOOT_MS = 6000;
 const SILENT_MS = 2500;
 const slowWords = (name: string) =>
   connection.value === "online" && !hostQuiet.value ? `${name} is taking longer than usual to open.` : `Mini is not answering. ${name} opens once it does.`;
+
+/** What the shell says over a frame that stopped or did not start. Reload takes it away at once, and it fades off the app that starts again (kit exit.ts). */
+function FrameSays(props: Omit<JSX.HTMLAttributes<HTMLDivElement>, "ref">) {
+  const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
+  return <div {...props} ref={ref} />;
+}
 
 /** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). Both fade off the
  *  app's first picture (kit exit.ts), each from as much of it as had come in, so a quick start shows no icon at all. */

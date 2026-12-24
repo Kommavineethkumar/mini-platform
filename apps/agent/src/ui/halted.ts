@@ -67,7 +67,7 @@ export function haltedBatch(run: Run): Batch | undefined {
   }
   const fan = [...run.steps].reverse().find((s) => s.virtualKind === "fanout" && s.children?.length);
   if (fan?.children) {
-    return { noun: ["sub-task", "sub-tasks"], items: fan.children.map((k) => ({ text: k.task, state: k.status === "done" ? "done" : k.status === "error" ? "failed" : "left" })) };
+    return { noun: ["part", "parts"], items: fan.children.map((k) => ({ text: k.task, state: k.status === "done" ? "done" : k.status === "error" ? "failed" : "left" })) };
   }
   return undefined;
 }
@@ -87,9 +87,14 @@ function reasonWords(run: Run): [why: string, lead: string] | undefined {
       ? [`Stopped at the token budget (${run.budget.toLocaleString("en-US")} tokens).`, `Reached the token budget (${run.budget.toLocaleString("en-US")} tokens).`]
       : ["Stopped at the token budget.", "Reached the token budget."];
     case "cost_budget":
-      if (run.costBudgetUsd) return [`Stopped at the $${run.costBudgetUsd.toFixed(2)} spending limit.`, `Reached the $${run.costBudgetUsd.toFixed(2)} spending limit.`];
-      return ["Stopped at the cost budget.", "Reached the cost budget."];
-    case "max_cost": return ["Stopped at the cost budget.", "Reached the cost budget."];
+      if (run.costBudgetUsd) {
+        const limit = `$${run.costBudgetUsd.toFixed(2)} spending limit`;
+        // It stops before the step that could pass the limit, so what it spent is often less: do not say it was reached then.
+        const under = run.cost !== undefined && run.cost.usd < run.costBudgetUsd * 0.99;
+        return [`Stopped at the ${limit}.`, under ? `The next step could go over the ${limit}.` : `Reached the ${limit}.`];
+      }
+      return ["Stopped at the spending limit.", "Reached the spending limit."];
+    case "max_cost": return ["Stopped at the goal's spending limit.", "Reached the goal's spending limit."];
     case "spend_limit": return ["Stopped at the spending limit you set on its board.", "Reached the spending limit you set on its board."];
     case "stop_point": return ["Ended at your stop point.", "You ended it at your stop point."];
     case "max_tokens": return ["Stopped at the goal's token limit.", "Reached the goal's token limit."];

@@ -133,7 +133,7 @@ describe("Approvals queue", () => {
 
   it("counts every kind and opens the first listing with its scan and permissions", async () => {
     mount();
-    await findText("4 waiting.");
+    await findText("2 listings of 4 waiting.");
     for (const t of ["Listings2", "Agent requests1", "Devices1"]) expect(root.textContent?.replace(/\s+/g, "")).toContain(t.replace(/\s+/g, ""));
     // Nothing waits there, so it is not a choice.
     expect(root.querySelector('[role="group"][aria-label="Kind of request"]')?.textContent).not.toContain("Runs with partners");
@@ -398,6 +398,8 @@ describe("Approvals queue", () => {
     await findText("Ask old");
     const rows = [...root.querySelectorAll('[aria-label="Requests"] [role="listitem"]')].map((r) => r.textContent ?? "");
     expect(rows.map((r) => /Ask (\w+?)Ada/.exec(r)?.[1])).toEqual(["old", "mid", "new"]);
+    // Each row is a button inside its list item, so it is said to be a button.
+    expect(root.querySelectorAll('[aria-label="Requests"] > [role="listitem"] > button:not([role])')).toHaveLength(3);
     expect(rows[0]).toContain("Waiting 3 days");
     expect(rows[1]).toContain("Waiting 5 hours");
     expect(rows[2]).toContain("Waiting 3 minutes");
@@ -478,21 +480,23 @@ describe("Approvals queue", () => {
     expect(state.posts).toEqual([]);
   });
 
-  it("folds the filters when one kind waits, keeping the chips and Waiting/Decided in the page, and opens them when several do", async () => {
-    const filters = () => [...root.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find((b) => b.textContent?.trim() === "Filters");
+  it("shows the kinds plainly, and only while there is more than one to choose from", async () => {
+    const kinds = () => root.querySelector('[aria-label="Kind of request"]');
     state.listings = []; state.devices = [];
     mount();
     await findText("Send email");
-    expect(filters()?.getAttribute("aria-expanded")).toBe("false");
-    expect(root.querySelector('[aria-label="Kind of request"]')?.closest("[hidden]")).not.toBeNull();
+    await findText("1 waiting.");
+    expect(kinds()).toBeNull();
     expect(buttons("Decided")).toHaveLength(1);
     act(() => render(null, root));
     clearPortalGetCache();
     state.listings = [listing("l1", "Focus timer")];
     mount();
     await findText("Focus timer 0.1.0");
-    await vi.waitFor(() => expect(filters()?.getAttribute("aria-expanded")).toBe("true"));
-    expect(root.querySelector('[aria-label="Kind of request"]')?.closest("[hidden]")).toBeNull();
+    await findText("1 listing of 2 waiting.");
+    expect(kinds()?.closest("[hidden]")).toBeNull();
+    expect(kinds()?.textContent).toContain("Agent requests");
+    expect(buttons("Filters")).toHaveLength(0);
   });
 
   it("still counts the other kinds when the listings source fails", async () => {
@@ -507,6 +511,10 @@ describe("queue helpers", () => {
   it("totals and words the waiting count", () => {
     expect(totalWaiting(c)).toBe(4);
     expect(waitingLine(c)).toBe("4 waiting.");
+    // Which of them the list shows, while there are others.
+    expect(waitingLine(c, "known", "devices")).toBe("1 device of 4 waiting.");
+    expect(waitingLine(c, "known", "joint")).toBe("4 waiting.");
+    expect(waitingLine({ ...c, listings: 0, devices: 0 }, "known", "agent")).toBe("1 waiting.");
     const none = { listings: 0, agent: 0, devices: 0, joint: 0, project: 0 };
     expect(waitingLine(none)).toBe("Nothing waiting.");
     // Nothing is not said before it is known.
@@ -539,5 +547,8 @@ describe("queue helpers", () => {
   it("titles a listing like the vision row", () => {
     expect(listingTitle({ name: "Focus timer", packageId: "p", version: "0.1.0" })).toBe("Focus timer 0.1.0");
     expect(listingSub({ requestedBy: "u", requestedByName: "Tomasz Wren", scopeName: "Platform" }, () => "?")).toBe("Tomasz Wren · Platform");
+    // The portal names a deleted account "Unknown"; an older one sends no name at all.
+    expect(listingSub({ requestedBy: "u", requestedByName: "Unknown", scopeName: "Platform" }, () => "?")).toBe("A former member · Platform");
+    expect(listingSub({ requestedBy: "u", requestedByName: "" }, () => "Priya Nair")).toBe("Priya Nair");
   });
 });

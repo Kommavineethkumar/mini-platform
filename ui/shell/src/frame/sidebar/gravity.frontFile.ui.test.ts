@@ -69,7 +69,7 @@ describe("a file open in the Editor makes a sunk tab relevant (lab on, Most used
     act(() => noteFront("editor-view", design, EDITOR));
     act(() => render(h(Both, {}), root));
     const g = offer();
-    expect(g?.getAttribute("aria-label")).toBe("Sunk tabs related to audit design.md");
+    expect(g?.getAttribute("aria-label")).toBe("Tabs in Later related to audit design.md");
     expect(g?.querySelector(".th-rs-t")?.textContent).toBe("“Elasticsearch bulk API” moved to Later and is related to audit design.md.");
     expect([...(g?.querySelectorAll("li") ?? [])].map((li) => li.textContent)).toEqual(["Elasticsearch bulk APIcited in audit design.md"]);
     expect(later()?.getAttribute("aria-label")).toBe("Later, 2 tabs not opened lately");
@@ -108,7 +108,7 @@ describe("Not now lets the next reason speak (lab on, Most used)", () => {
     act(() => noteFront("editor-view", design, EDITOR));
     act(() => noteFront("notes-view", reading));
     act(() => render(h(Both, {}), root));
-    expect(offer()?.getAttribute("aria-label")).toBe("Sunk tabs related to audit design.md");
+    expect(offer()?.getAttribute("aria-label")).toBe("Tabs in Later related to audit design.md");
     act(() => button("Not now")?.click());
     expect(offer()?.querySelector(".th-rs-t")?.textContent).toBe("“Weather” moved to Later and is related to Weather reading, which is open in another pane.");
     // Nothing moved: both tabs are still in Later until a press.
@@ -126,6 +126,6 @@ describe("Not now lets the next reason speak (lab on, Most used)", () => {
     act(() => { focusedId.value = "browser-view"; });
     expect(offer()).toBeNull();
     act(() => noteFront("notes-view", reading));
-    expect(offer()?.getAttribute("aria-label")).toBe("Sunk tabs related to Weather reading");
+    expect(offer()?.getAttribute("aria-label")).toBe("Tabs in Later related to Weather reading");
   });
 });

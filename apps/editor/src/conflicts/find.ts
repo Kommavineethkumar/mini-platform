@@ -77,7 +77,7 @@ export function plainName(label: string, branch: string | null): string {
   const name = /^[^\s:]+(?=:)/.exec(label)?.[0] ?? label;
   if (name === "HEAD") return branch ?? "";
   if (/^(?:ours|theirs|current|incoming|updated upstream)$/i.test(name)) return "";
-  if (/^stashed changes$/i.test(name)) return "what you stashed";
+  if (/^stashed changes$/i.test(name)) return "what you set aside";
   if (/^[0-9a-f]{40,64}$/.test(name)) return `commit ${name.slice(0, 7)}`;
   // A commit being applied: its message says more than its number.
   const said = /^[0-9a-f]{7,64}(?:\.\.\. (.+)| \((.+)\))$/.exec(name);

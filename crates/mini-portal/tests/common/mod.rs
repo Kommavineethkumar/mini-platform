@@ -51,11 +51,7 @@ pub fn start_closed(
         .expect("portal starts");
     // Where it listens, whatever public URL its settings hold.
     let base = format!("http://{}/portal/v1", portal.addr());
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .proxy(None)
-        .build()
-        .into();
+    let agent = agent();
     // The code the server printed is not recoverable (only its hash is kept), so make a known one the way an operator would.
     let setup_code = rt
         .block_on(
@@ -99,11 +95,7 @@ pub fn start_federated(insecure: bool, public_url: Option<String>) -> TestPortal
         .expect("portal starts");
     // Where it listens, whatever public URL it was given.
     let base = format!("http://{}/portal/v1", portal.addr());
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .proxy(None)
-        .build()
-        .into();
+    let agent = agent();
     let setup_code = rt
         .block_on(
             portal
@@ -156,6 +148,13 @@ fn send_retrying(
         }
     }
     res.expect("request")
+}
+
+/// The client the tests call a portal with. Each call opens a connection of its own: a refusal can be answered before the
+/// call's body has arrived, the server then ends that connection, and a next call on it would fail with "Peer disconnected"
+/// when the computer is busy.
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder().http_status_as_error(false).proxy(None).max_idle_connections(0).build().into()
 }
 
 impl TestPortal {

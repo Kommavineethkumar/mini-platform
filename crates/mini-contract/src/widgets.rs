@@ -26,6 +26,7 @@ pub const MAX_ITEMS: usize = 100;
 /// Row avatar limits. The seed length and the hue count are `BOT_IDENTITY_LIMITS.lookSeed` and `BOT_HUES` in `sdk/types/bot.ts`.
 pub const AVATAR_SEED_MAX: usize = 64;
 pub const AVATAR_GLYPH_MAX: usize = 16;
+pub const AVATAR_ICON_MAX: usize = 24;
 pub const AVATAR_HUES: u64 = 360;
 
 /// Budgets of the lightweight widget runtime (docs/design/app-kinds.md § 7.6). The host enforces them; the numbers are here so
@@ -338,7 +339,8 @@ pub fn catalog_widgets(manifest: &Value) -> Vec<Value> {
 
 // ---------------------------------------------------------------- WidgetData
 
-/// A row's `avatar`: `seed` 1..=64 characters, optional whole `hue` 0..=359, optional `glyph` of at most 16 characters.
+/// A row's `avatar`: `seed` 1..=64 characters, optional whole `hue` 0..=359, optional `glyph` of at most 16 characters,
+/// optional `icon` (a name) of at most 24.
 /// Unknown keys are ignored.
 fn check_avatar(v: &Value, at: &str) -> Result<(), MiniError> {
     let a = v.as_object().ok_or_else(|| inv(format!("{at}.avatar must be an object")))?;
@@ -355,6 +357,11 @@ fn check_avatar(v: &Value, at: &str) -> Result<(), MiniError> {
     if let Some(g) = a.get("glyph").filter(|g| !g.is_null()) {
         if !g.as_str().is_some_and(|s| s.chars().count() <= AVATAR_GLYPH_MAX) {
             return Err(inv(format!("{at}.avatar.glyph must be at most {AVATAR_GLYPH_MAX} characters")));
+        }
+    }
+    if let Some(i) = a.get("icon").filter(|i| !i.is_null()) {
+        if !i.as_str().is_some_and(|s| s.len() <= AVATAR_ICON_MAX) {
+            return Err(inv(format!("{at}.avatar.icon must be a name of at most {AVATAR_ICON_MAX} characters")));
         }
     }
     Ok(())
@@ -402,6 +409,13 @@ fn good_action(o: &serde_json::Map<String, Value>) -> bool {
         && text_or_none(o, "icon")
         && text_or_none(o, "done")
         && o.get("undo").is_none_or(|u| u.is_null() || u.as_object().is_some_and(|u| filled(u, "id")))
+}
+
+/// The last moment a JavaScript `Date` can hold (ms either side of 1970): past it a time would be drawn as "Invalid Date".
+const TIME_MAX: f64 = 8.64e15;
+
+fn good_time(v: &Value) -> bool {
+    v.as_f64().is_some_and(|n| n.abs() <= TIME_MAX)
 }
 
 /// The latest `WidgetData.endsAt` (year 2100), as for an activity's times (CONTRACT § 3.11).
@@ -457,14 +471,65 @@ fn check_acts(o: &serde_json::Map<String, Value>) -> MiniResult<()> {
                 && ["placeholder", "done"].iter().all(|k| text_or_none(a, k))
                 && a.get("input").is_none_or(|v| v.is_null() || v.is_object()) =>
         {
-            Ok(())
+            // `day`: the input field that takes a day read out of the words. It cannot be the one the words go to.
+            match a.get("day") {
+                None | Some(Value::Null) => Ok(()),
+                Some(Value::String(d)) if !d.is_empty() && a.get("field").and_then(Value::as_str) != Some(d.as_str()) => Ok(()),
+                Some(_) => Err(inv("add.day must name another field than add.field")),
+            }
         }
         Some(_) => Err(inv("add needs id, label and field")),
     }
 }
 
+/// Most marks and bars of a strip of days (`days`), and the longest sentence about it, in characters.
+pub const DAY_MARKS_MAX: usize = 14;
+pub const DAY_BARS_MAX: usize = 31;
+pub const DAYS_TEXT_MAX: usize = 120;
+pub const DAY_MARKS: &[&str] = &["done", "partly", "missed", "off", "today"];
+
+/// What a day looks like (`YYYY-MM-DD`). Whether the month has that many days is not asked.
+fn day_shaped(s: &str) -> bool {
+    let b = s.as_bytes();
+    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
+    let two = |i: usize| (b[i] - b'0') * 10 + (b[i + 1] - b'0');
+    b.len() == 10 && b[4] == b'-' && b[7] == b'-' && digits(0..4) && digits(5..7) && digits(8..10) && (1..=12).contains(&two(5)) && (1..=31).contains(&two(8))
+}
+
+/// `days` (of the widget or of a row): a few days as marks or bars, with the sentence that says them.
+/// The twin of `checkWidgetDays` in `sdk/js/src/widgets.ts`; both run `sdk/js/contract/widget-days.cases.json`.
+fn check_days(v: Option<&Value>, at: &str) -> MiniResult<()> {
+    let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(()) };
+    let o = v.as_object().ok_or_else(|| inv(format!("{at} must be an object")))?;
+    if !o.get("text").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= DAYS_TEXT_MAX) {
+        return Err(inv(format!("{at}.text must be a sentence of at most {DAYS_TEXT_MAX} characters")));
+    }
+    if !o.get("from").and_then(Value::as_str).is_some_and(day_shaped) {
+        return Err(inv(format!("{at}.from must be a day such as 2026-12-24")));
+    }
+    let part = |k: &str| o.get(k).filter(|v| !v.is_null());
+    let count = match (part("marks"), part("bars")) {
+        (Some(marks), None) => marks
+            .as_array()
+            .filter(|a| (2..=DAY_MARKS_MAX).contains(&a.len()) && a.iter().all(|m| m.as_str().is_some_and(|m| DAY_MARKS.contains(&m))))
+            .map(Vec::len)
+            .ok_or_else(|| inv(format!("{at}.marks must be 2 to {DAY_MARKS_MAX} of {}", DAY_MARKS.join(", "))))?,
+        (None, Some(bars)) => bars
+            .as_array()
+            .filter(|a| (2..=DAY_BARS_MAX).contains(&a.len()) && a.iter().all(|n| n.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0)))
+            .map(Vec::len)
+            .ok_or_else(|| inv(format!("{at}.bars must be 2 to {DAY_BARS_MAX} numbers from 0")))?,
+        _ => return Err(inv(format!("{at} needs marks or bars, and not both"))),
+    };
+    if part("today").is_some_and(|t| !t.as_f64().is_some_and(|n| n.fract() == 0.0 && n >= 0.0 && n < count as f64)) {
+        return Err(inv(format!("{at}.today must be the place of one of its days, from 0")));
+    }
+    Ok(())
+}
+
 /// Check a `WidgetData` value (CONTRACT § 3.7): the kind is known and the fields that kind draws are there and well-typed.
-/// Extra fields are allowed (ignored by the shell).
+/// Extra fields are allowed (ignored by the shell). The twin is `checkWidgetData` in `sdk/js/src/widgets.ts`; both run
+/// `sdk/js/contract/widget-data.cases.json`.
 pub fn validate_data(v: &Value) -> MiniResult<()> {
     let o = v.as_object().ok_or_else(|| inv("WidgetData must be an object"))?;
     let kind = o.get("kind").and_then(Value::as_str).unwrap_or("");
@@ -475,7 +540,7 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
         opt_string(o, k, 300)?;
     }
     if let Some(t) = o.get("updatedAt").filter(|t| !t.is_null()) {
-        if !t.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0) {
+        if !(good_time(t) && t.as_f64().is_some_and(|n| n >= 0.0)) {
             return Err(inv("updatedAt must be a time in milliseconds"));
         }
     }
@@ -505,7 +570,7 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
                 }
             }
             if let Some(t) = io.get("time").filter(|t| !t.is_null()) {
-                if !t.is_number() {
+                if !good_time(t) {
                     return Err(inv(format!("{at}.time must be a time in milliseconds")));
                 }
             }
@@ -516,6 +581,7 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
             }
             check_open(io.get("open"), &at)?;
             check_action(io.get("action"), &at)?;
+            check_days(io.get("days"), &format!("{at}.days"))?;
             check_more(io.get("more"), &at)?;
             if let Some(a) = io.get("avatar").filter(|a| !a.is_null()) {
                 check_avatar(a, &at)?;
@@ -570,10 +636,14 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
             if !e.get("text").is_some_and(Value::is_string) {
                 return Err(inv("an empty widget needs empty.text"));
             }
+            if !text_or_none(e, "icon") {
+                return Err(inv("empty.icon must be the name of an icon"));
+            }
             check_action(e.get("action"), "empty")?;
         }
         _ => {}
     }
+    check_days(o.get("days"), "days")?;
     check_acts(o)?;
     if let Some(f) = o.get("footer").filter(|f| !f.is_null()) {
         if !f.get("text").is_some_and(Value::is_string) {
@@ -582,8 +652,8 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
         check_open(f.get("open"), "footer")?;
     }
     if let Some(c) = o.get("chosen").filter(|c| !c.is_null()) {
-        if !c.as_object().is_some_and(|c| text_or_none(c, "text") && text_or_none(c, "gone")) {
-            return Err(inv("chosen needs text or gone"));
+        if !c.as_object().is_some_and(|c| text_or_none(c, "text") && text_or_none(c, "gone") && text_or_none(c, "ask")) {
+            return Err(inv("chosen needs text, gone or ask"));
         }
     }
     Ok(())
@@ -681,8 +751,24 @@ mod tests {
     #[test]
     fn what_was_chosen_is_checked() {
         let with = |c: Value| validate_data(&json!({"kind": "metric", "value": 1, "chosen": c}));
-        assert!(with(json!({"text": "Website"})).is_ok() && with(json!({"gone": "note"})).is_ok() && with(Value::Null).is_ok());
-        assert!(with(json!({"text": 3})).is_err() && with(json!("Website")).is_err());
+        assert!(with(json!({"text": "Website"})).is_ok() && with(json!({"gone": "note"})).is_ok() && with(json!({"ask": "note"})).is_ok() && with(Value::Null).is_ok());
+        assert!(with(json!({"text": 3})).is_err() && with(json!({"ask": true})).is_err() && with(json!("Website")).is_err());
+    }
+
+    /// The fixture shared with `sdk/js/test/widgetDays.test.ts`: the same strip of days, the same answer.
+    #[test]
+    fn days_match_the_shared_cases() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/js/contract/widget-days.cases.json");
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let all = doc["cases"].as_array().unwrap();
+        assert!(all.len() >= 18, "the fixture has {} cases", all.len());
+        for c in all {
+            let (name, problem) = (&c["name"], c["problem"].as_str().map(str::to_string));
+            let whole = validate_data(&json!({"kind": "metric", "value": 1, "days": c["days"]})).err().map(|e| e.message);
+            assert_eq!(whole, problem, "{name}");
+            let row = validate_data(&json!({"kind": "list", "items": [{"title": "A", "days": c["days"]}]})).err().map(|e| e.message);
+            assert_eq!(row, problem.map(|p| format!("items[0].{p}")), "{name} (row)");
+        }
     }
 
     #[test]
@@ -755,6 +841,23 @@ mod tests {
         let s = normalize_widget_style(&json!({"preset": "glass", "mode": "dark", "tint": "warn", "split": false}));
         assert_eq!(serde_json::to_value(&s).unwrap(), json!({"preset": "glass", "mode": "dark", "tint": "warn", "split": false}));
         assert_eq!(serde_json::to_value(WidgetStyle::default()).unwrap(), json!({"preset": "glass", "mode": "auto", "split": true}));
+    }
+
+    /// The fixture shared with `sdk/js/test/widgetData.test.ts`: what one side takes the other takes, and what is refused is refused
+    /// for the same field.
+    #[test]
+    fn widget_data_follows_the_shared_cases() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sdk/js/contract/widget-data.cases.json");
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let cases = doc["cases"].as_array().unwrap();
+        assert!(cases.len() >= 60, "the fixture has {} cases", cases.len());
+        for c in cases {
+            let (name, got) = (&c["name"], validate_data(&c["data"]).map_err(|e| e.message));
+            match c["refused"].as_str() {
+                None => assert_eq!(got, Ok(()), "{name}"),
+                Some(about) => assert!(got.as_ref().is_err_and(|m| m.contains(about)), "{name}: got {got:?}, wanted a refusal about {about}"),
+            }
+        }
     }
 
     #[test]
@@ -864,6 +967,17 @@ mod tests {
             json!({"kind": "metric", "value": 1, "add": {"id": "a.b.v1", "label": "Add", "field": "text", "input": [1]}}),
         ] {
             assert!(validate_data(&bad).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn the_box_of_a_widget_may_name_a_field_for_a_day() {
+        let with = |day: Value| json!({"kind": "metric", "value": 1, "add": {"id": "a.b.v1", "label": "Add", "field": "text", "day": day}});
+        for good in [json!("due"), Value::Null] {
+            assert!(validate_data(&with(good.clone())).is_ok(), "{good}");
+        }
+        for bad in [json!(""), json!("text"), json!(7), json!(true)] {
+            assert_eq!(validate_data(&with(bad.clone())).expect_err(&bad.to_string()).message, "add.day must name another field than add.field");
         }
     }
 

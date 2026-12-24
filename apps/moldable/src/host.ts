@@ -1,5 +1,6 @@
 // The only file that talks to the Mini SDK for the UI: builds the `Services` the app is written against.
 import { mini } from "@mini/sdk";
+import { askForFolder } from "@mini/sdk/workspaceFolder";
 import { Session } from "./core/session";
 import { hostGlobals, workspaceOver } from "./workspace";
 import { loadSamplePages } from "./pages";
@@ -65,10 +66,11 @@ export async function makeServices(): Promise<Services> {
     catch (e) { if (!isFolderHeld(e)) ws.available = false; }
     if (ws.available !== was) gate.contextChanged();
   };
+  window.addEventListener("focus", () => { if (!ws.available) void findFolder(); });
   const folder = {
     gate,
     openLibrary: () => { mini.ui.openView(libraryTarget()); },
-    chooseFolder: () => { mini.ui.openView({ app: "core", view: "settings", params: { section: "workspaces" } }); },
+    chooseFolder: () => { askForFolder(mini); },
   };
   const [, tools] = await Promise.all([
     // A folder taken back is still there: the banner says why it is not read, in place of "No workspace folder yet".
@@ -91,6 +93,7 @@ export async function makeServices(): Promise<Services> {
     onWhere: (f) => mini.collab.onScope(f),
     open: async () => (await import("./teamBook")).openTeamBook(mini.collab, { kv: mini.kv, workspace: mini.context?.workspace, did: (words, item) => mini.shared.did(words, item) }),
     openViews: async () => (await import("./teamViews")).openTeamViews(mini.collab),
+    openValue: async (key) => (await import("./teamValue")).openTeamValue(mini.collab, key),
     openPins: async () => (await import("./teamPins")).openTeamPins(mini.collab),
     session: () => new Session(hostGlobals(ws, listActions)),
     items: { show: (item) => mini.shared.show(item), onOpen: (f) => mini.shared.onOpen(f), onInfo: (f) => mini.shared.onInfo(f), discuss: () => mini.shared.discuss(), did: (words, item) => mini.shared.did(words, item), onActive: (f) => mini.onActive(f) },

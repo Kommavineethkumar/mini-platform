@@ -41,7 +41,7 @@ class Mini {
   }
   /** The same action as the open app runs it. */
   here<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], made?: Made): Promise<Actions[K]["output"]> {
-    return (worker[action] as (i: unknown, c: unknown) => Promise<Actions[K]["output"]>)(input, this.groups.ctx(made));
+    return this.groups.run((ctx) => (worker[action] as (i: unknown, c: unknown) => Promise<Actions[K]["output"]>)(input, ctx), made, input as object);
   }
   undo(u: Undo): Promise<unknown> { return this.here(u.action as keyof Actions, u.input as never, { undo: true }); }
   async rows(): Promise<GroupRow[]> { return (await this.run("sharedcosts.groups.list.v1", { archived: true })).groups; }
@@ -137,6 +137,19 @@ describe("changes", () => {
     await until(async () => (await asha.whats(flat)).includes("Internet"));
     expect((await asha.full(flat)).entries.map((e) => [e.what, e.addedBy])).toEqual(expect.arrayContaining([["Internet", "Ben"], ["Rent", undefined]]));
     expect((await asha.rows())[0]?.myBalance).toBe(580);
+  });
+  it("carry the items of a bill, for each to correct, and back into one's own group", async () => {
+    const made = await ben.here("sharedcosts.cost.add.v1", { group: flat, what: "Dinner", amount: 110, paidBy: "Ben", items: [{ what: "Pizza", amount: 60, for: ["Asha", "Ben"] }, { what: "Wine", amount: 40, for: ["Cara"] }] });
+    asha.groups.show(flat);
+    const seen = async () => (await asha.full(flat)).entries.find((e) => e.what === "Dinner");
+    await until(async () => !!(await seen()));
+    expect((await seen())?.items).toEqual(made.entry.items);
+    await asha.here("sharedcosts.cost.update.v1", { id: made.entry.id, items: [{ what: "Pizza", amount: 60, for: ["Asha", "Ben"] }, { what: "Wine", amount: 40, for: ["Cara", "Asha"] }] });
+    ben.groups.show(flat);
+    await until(async () => (await ben.full(flat)).entries.some((e) => e.items?.[1]?.for.length === 2));
+    expect((await ben.full(flat)).entries.find((e) => e.what === "Dinner")?.shares?.map((s) => [s.person, s.part])).toEqual([["Asha", 55], ["Ben", 33], ["Cara", 22]]);
+    await asha.groups.stop(flat);
+    expect((await seen())?.items?.map((i) => i.for)).toEqual([["Me", "Ben"], ["Cara", "Me"]]);
   });
   it("are refused outside the open app, with a sentence and nothing changed", async () => {
     const { id } = only(await ben.full(flat)), kept = JSON.stringify([...ben.host.kv]), why = "“Flat” is shared with Mini HQ. Open Shared costs to change it.";
@@ -236,6 +249,52 @@ describe("changes", () => {
     expect(await until(async () => (await cara.rows())[0])).toMatchObject({ trip: "trip1" });
     await asha.undo(linked.undo);
     await until(async () => (await ben.rows()).every((g) => !g.trip));
+  });
+  it("are not taken back by an undo from before a teammate's change, whatever this person did after it", async () => {
+    const mine = await asha.here("sharedcosts.group.update.v1", { group: flat, budget: 800 });
+    await until(async () => (await ben.rows()).some((g) => g.budget?.amount === 800));
+    const theirs = await ben.here("sharedcosts.group.update.v1", { group: flat, budget: 1500 });
+    await until(async () => (await asha.rows()).some((g) => g.budget?.amount === 1500));
+    const name = await asha.here("sharedcosts.group.update.v1", { group: flat, name: "Our flat" });
+    expect(await said(asha.undo(mine.undo as Undo))).toBe("A teammate changed this since, so it was not undone.");
+    expect((await asha.rows())[0]).toMatchObject({ name: "Our flat", budget: { amount: 1500 } });
+    // The last thing they did themselves can still be taken back.
+    await asha.undo(name.undo as Undo);
+    await until(async () => (await ben.rows()).some((g) => g.name === "Flat"));
+    // The group reads as Ben left it, so what he did can be taken back too.
+    await ben.undo(theirs.undo as Undo);
+    await until(async () => (await asha.rows()).some((g) => g.budget?.amount === 800));
+  });
+  it("to the budget reach everyone, and what was done names no amount", async () => {
+    ben.did.length = 0;
+    await ben.here("sharedcosts.group.update.v1", { group: flat, budget: "90,000" });
+    expect(await until(async () => (await asha.rows()).find((g) => g.budget))).toMatchObject({ id: flat, budget: { amount: 90_000 } });
+    const less = await asha.here("sharedcosts.group.update.v1", { group: flat, budget: 80_000 });
+    await until(async () => (await ben.rows()).some((g) => g.budget?.amount === 80_000));
+    await asha.undo(less.undo as Undo);
+    await until(async () => (await ben.rows()).some((g) => g.budget?.amount === 90_000));
+    await ben.here("sharedcosts.group.update.v1", { group: flat, budget: "" });
+    await until(async () => (await asha.rows()).every((g) => !g.budget));
+    expect(ben.did.map((d) => d.replace(`${flat} `, ""))).toEqual(["set a budget", "took away the budget"]);
+  });
+  it("to the day to settle up by reach everyone, and it is in the Schedule of who still owes", async () => {
+    const ben_ = (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "";
+    ben.did.length = 0;
+    const set = await ben.here("sharedcosts.group.update.v1", { group: flat, settleBy: "2190-03-31" });
+    expect(await until(async () => (await asha.rows()).find((g) => g.settleBy))).toMatchObject({ id: flat, settleBy: "2190-03-31" });
+    const days = async (m: Mini): Promise<string[]> => (await m.run("sharedcosts.dates.list.v1", { from: "2190-03-01", to: "2190-03-31" })).dates.map((d) => `${d.day} ${d.title}`);
+    // Nobody is taken for the one who owes before they said who they are, and who gets money back has nothing to do.
+    expect([await days(ben), await days(asha)]).toEqual([[], []]);
+    await ben.groups.iAm(flat, { id: ben_ });
+    expect([await days(ben), await days(asha)]).toEqual([["2190-03-31 Settle up, Flat"], []]);
+    const other = await asha.here("sharedcosts.group.update.v1", { group: flat, settleBy: "2190-03-30" });
+    await until(async () => (await days(ben))[0]?.startsWith("2190-03-30"));
+    expect(await said(ben.undo(set.undo as Undo))).toContain("since");
+    await asha.undo(other.undo as Undo);
+    await until(async () => (await days(ben))[0]?.startsWith("2190-03-31"));
+    await ben.here("sharedcosts.group.update.v1", { group: flat, settleBy: "" });
+    await until(async () => (await asha.rows()).every((g) => !g.settleBy));
+    expect(ben.did.map((d) => d.replace(`${flat} `, "")).filter((d) => d.includes("day"))).toEqual(["set a day to settle up by", "took away the day to settle up by"]);
   });
 
   it("wait without a connection, and go out after it", async () => {
@@ -434,7 +493,7 @@ describe("a group that goes", () => {
     expect(row).toMatchObject({ id: flat, people: ["Me", "Ben", "Cara"], myBalance: 580 });
     expect(row?.shared).toBeUndefined();
     expect((await asha.whats(flat)).sort()).toEqual(["Internet", "Rent"]);
-    expect([...team.rooms.values()].map((r) => r.size)).toEqual([0, 0]);
+    expect([...team.rooms.values()].map((r) => r.size)).toEqual([0, 0, 0]);
     // It is hers to change without the team, and to share again.
     await asha.run("sharedcosts.cost.add.v1", { group: flat, what: "Soap", amount: 3, paidBy: "me" });
     await asha.groups.share(flat);
@@ -470,6 +529,71 @@ describe("a group that goes", () => {
     team.tell("groups");
     await later(20);
     expect((await ben.rows()).find((g) => g.id === own)).toMatchObject({ name: "Bens own", people: ["Me", "Zoe"] });
+  });
+});
+
+describe("a cost that was deleted", () => {
+  beforeEach(async () => { await bothHave(); });
+  const gone = async (who: Mini) => { const past = who.groups.past(flat); await past?.open(); return past?.deleted((of) => who.groups.inRoom(flat, of)) ?? []; };
+  const rent = async (who: Mini): Promise<EntryOut> => (await who.full(flat)).entries.find((e) => e.what === "Rent") as EntryOut;
+
+  it("is kept with who deleted it, and comes back for everyone as it was", async () => {
+    asha.groups.show(flat); ben.groups.show(flat);
+    const was = await rent(asha);
+    await ben.here("sharedcosts.entry.delete.v1", { id: was.id });
+    await until(async () => !(await asha.whats(flat)).length);
+    const [it] = await gone(asha);
+    expect(it).toMatchObject({ of: `e.${was.id}`, by: { name: "Ben" }, mine: false });
+    if (!it) return;
+    expect(asha.groups.goneOut(flat, it.of, it.value)).toEqual(was);
+    await asha.groups.bringBack(flat, it);
+    await until(async () => (await ben.whats(flat)).length === 1);
+    expect(await rent(asha)).toEqual(was);
+    expect(asha.did.at(-1)).toBe(`${flat} brought back a cost`);
+    expect(await gone(ben)).toEqual([]);
+  });
+  it("comes back once when two people press at the same moment, and with somebody who was taken out since", async () => {
+    asha.groups.show(flat); ben.groups.show(flat);
+    await asha.here("sharedcosts.cost.add.v1", { group: flat, what: "Gas", amount: 60, paidBy: "Cara", splitBetween: ["Ben", "Cara"] } as never);
+    const gas = (await asha.full(flat)).entries.find((e) => e.what === "Gas") as EntryOut;
+    await asha.here("sharedcosts.entry.delete.v1", { id: gas.id });
+    await asha.here("sharedcosts.entry.delete.v1", { id: (await rent(asha)).id });
+    await asha.here("sharedcosts.person.remove.v1", { group: flat, person: "Cara" });
+    await until(async () => (await ben.full(flat)).people.length === 2);
+    const [a, b] = await Promise.all([gone(asha), gone(ben)]), of = `e.${gas.id}`;
+    expect(a).toHaveLength(2);
+    await Promise.all([asha.groups.bringBack(flat, a.find((g) => g.of === of) as never), ben.groups.bringBack(flat, b.find((g) => g.of === of) as never)]);
+    await until(async () => (await asha.whats(flat)).length === 1 && (await ben.whats(flat)).length === 1);
+    expect((await ben.full(flat)).people.map((p) => p.name)).toContain("Cara");
+    expect(ben.told).toEqual([]);
+  });
+  it("is not kept when it was only taken back, and no longer once the deletion is undone", async () => {
+    asha.groups.show(flat);
+    const added = await asha.here("sharedcosts.cost.add.v1", { group: flat, what: "Gas", amount: 60, paidBy: "Cara" });
+    await asha.undo(added.undo);
+    expect(await gone(asha)).toEqual([]);
+    const deleted = await asha.here("sharedcosts.entry.delete.v1", { id: (await rent(asha)).id });
+    expect(await gone(asha)).toHaveLength(1);
+    await asha.undo(deleted.undo);
+    expect(await gone(asha)).toEqual([]);
+    expect(await asha.whats(flat)).toEqual(["Rent"]);
+  });
+  it("does not wait for a connection to be deleted, and who may only look reads what was deleted", async () => {
+    const vic = mini("u4", "Vic", "viewer");
+    asha.groups.show(flat); ben.groups.show(flat);
+    await until(async () => (await vic.rows()).some((g) => !g.shared?.notRead));
+    await until(() => ben.groups.inRoom(flat, "g"));
+    ben.person.now({ online: false });
+    await ben.here("sharedcosts.entry.delete.v1", { id: (await rent(ben)).id });
+    expect(await ben.whats(flat)).toEqual([]);
+    ben.person.now({ online: true });
+    await until(async () => !(await vic.whats(flat)).length);
+    vic.groups.show(flat);
+    await until(() => vic.groups.inRoom(flat, "g"));
+    const [it] = await until(async () => { const all = await gone(vic); return all.length ? all : null; });
+    expect(vic.groups.past(flat)?.canWrite).toBe(false);
+    expect(await said(vic.groups.bringBack(flat, it as never))).toContain("not change it");
+    expect(await gone(asha)).toHaveLength(1);
   });
 });
 
@@ -611,8 +735,13 @@ describe("a cost that comes every month", () => {
     for (const m of [asha, ben]) await until(async () => (await months(m)).length === 2);
     expect((await asha.full(flat)).entries).toHaveLength(3);
   });
-  it("has its days in the Schedule of everyone in the group", async () => {
-    for (const m of [asha, ben]) expect((await m.run("sharedcosts.dates.list.v1", { from: "2190-03-01", to: "2190-03-31" })).dates.map((d) => [d.day, d.title, d.open.params])).toEqual([["2190-03-31", "Net, Flat", { group: flat }]]);
+  it("has its days in the Schedule of everyone it is for, once they have said who they are", async () => {
+    expect((await ben.run("sharedcosts.dates.list.v1", { from: "2190-03-01", to: "2190-03-31" })).dates).toEqual([]);
+    await ben.groups.iAm(flat, { id: (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "" });
+    await asha.here("sharedcosts.cost.add.v1", { group: flat, what: "Lessons", amount: 20, date: "2026-11-30", for: ["me"], monthly: true });
+    expect((await asha.run("sharedcosts.dates.list.v1", { from: "2190-03-01", to: "2190-03-31" })).dates).toHaveLength(2);
+    await until(async () => (await ben.full(flat)).entries.length === (await asha.full(flat)).entries.length);
+    for (const m of [asha, ben]) expect((await m.run("sharedcosts.dates.list.v1", { from: "2190-03-01", to: "2190-03-31" })).dates.map((d) => [d.day, d.title, d.open.params]).filter(([, title]) => m === ben || title !== "Lessons, Flat")).toEqual([["2190-03-31", "Net, Flat", { group: flat }]]);
   });
   it("goes on coming when the group is no longer shared", async () => {
     await asha.groups.stop(flat);

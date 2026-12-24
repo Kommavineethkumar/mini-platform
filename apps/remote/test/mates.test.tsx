@@ -2,7 +2,7 @@
 // "Your team" on the paired phone: the wire both ends share (src/mates.ts) and the card (ui/Mates.tsx).
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MATES_MAX, MATES_STATUS, MATES_TEXT_MAX, hereSays, matesCommand, matesItem, parseMatesDigest, parseMatesWire, type Mate, type MatesDigest, type MatesWire } from "../src/mates";
 import { normalizeSnapshot } from "../src/model";
 import type { RemoteCommandResult } from "../src/protocol";
@@ -19,6 +19,13 @@ describe("the wire", () => {
     expect(parseMatesWire({ mates: 1, place: "p-1", press: "look", cmd: "c1", text: "x" })).toEqual({ mates: 1, place: "p-1", press: "look", cmd: "c1" });
     for (const bad of [null, {}, { ...w, mates: 2 }, { ...w, place: "" }, { ...w, to: "user:u b" }, { ...w, text: " \n" }, { ...w, press: "delete" }, { ...w, cmd: 4 }]) expect(parseMatesWire(bad)).toBeNull();
     expect(parseMatesWire({ ...w, text: "x".repeat(MATES_TEXT_MAX + 9) })).toMatchObject({ text: "x".repeat(MATES_TEXT_MAX) });
+  });
+  it("carries an ask, and what can be asked, and drops what does not fit", () => {
+    const w: MatesWire = { mates: 1, place: "p-1", press: "ask", to: "m-1", item: "i-1", cmd: "c1" };
+    expect([parseMatesWire({ ...w, text: "x" }), parseMatesWire({ ...w, item: "a b" }), parseMatesWire({ ...w, to: 1 })]).toEqual([w, null, null]);
+    const d = digest({ people: [{ ...ben, ask: true }], item: { id: "i-1", title: "Launch plan", shows: true }, heard: "Ben is coming." });
+    expect(parseMatesDigest(d)).toEqual(d);
+    expect(parseMatesDigest({ ...d, people: [{ ...ben, ask: 1 }], item: { id: "i-1", title: "" }, heard: 3 })).toEqual(digest({ people: [ben] }));
   });
   it("is taken out of the status items, so the top bar never shows it, and keeps only people", () => {
     const other = { appId: "dev.mini.mail", appName: "Mail", text: "3" };
@@ -72,16 +79,42 @@ describe("the card", () => {
   it("keeps the words when it did not go, and never sends them to somebody of another team", async () => {
     await show(digest({ read: "all" }));
     await press("Write to someone");
-    expect(sent).toEqual([]);
+    await show(digest({ read: "all", last: { cmd: "c1", ok: true, say: "" } }));
     await press("Ben");
     await type("Hi");
     await press("Send");
-    await show(digest({ read: "all", last: { cmd: "c1", ok: false, say: "Not sent. You are offline." } }));
+    await show(digest({ read: "all", last: { cmd: "c2", ok: false, say: "Not sent. You are offline." } }));
     expect([root.querySelector("textarea")?.value, said(), button("Send").disabled]).toEqual(["Hi", "Not sent. You are offline.", false]);
     await show(digest({ place: "p-2", where: "Sales", people: [cy], read: "all" }));
     expect([root.querySelector("textarea"), names()]).toEqual([null, ["Cy"]]);
     await press("Cy");
     expect(root.querySelector("textarea")?.value).toBe("Hi");
+  });
+  it("reads the people again each time it is opened, with those it knows on screen", async () => {
+    await show(digest({ people: [ben, priya, cy], read: "all" }));
+    await press("Write to someone");
+    expect([sent.map((s) => s.press), names(), root.textContent?.includes("Reading who else")]).toEqual([["look"], ["Ben", "Priya", "Cy"], false]);
+    await show(digest({ read: "all", last: { cmd: "c1", ok: true, say: "" } }));
+    expect(names()).toEqual(["Ben", "Priya"]);
+    await press("Close");
+    await press("Write to someone");
+    expect(sent.map((s) => s.cmd)).toEqual(["c1", "c2"]);
+  });
+  it("does not wait for ever for an answer that never comes", async () => {
+    vi.useFakeTimers();
+    try {
+      await show(digest({ read: "all" }));
+      await press("Write to someone");
+      await show(digest({ read: "all", last: { cmd: "c1", ok: true, say: "" } }));
+      await press("Ben");
+      await type("Hi");
+      await press("Send");
+      expect(button("Send").disabled).toBe(true);
+      await act(async () => { vi.advanceTimersByTime(20_000); });
+      expect([said(), root.querySelector("textarea")?.value, button("Send").disabled]).toEqual(["Your computer has not answered yet. Look there before you try again.", "Hi", false]);
+      await show(digest({ read: "all", last: { cmd: "c2", ok: true, say: "Sent to Ben." } }));
+      expect([root.querySelector("textarea"), said()]).toEqual([null, "Sent to Ben."]);
+    } finally { vi.useRealTimers(); }
   });
   it("goes back a step with Escape, and says why a phone may not", async () => {
     answer = { ok: false, status: "denied", error: { code: "forbidden", message: "x" } } as RemoteCommandResult;
@@ -99,13 +132,29 @@ describe("the card", () => {
     const many = Array.from({ length: MATES_MAX }, (_, i): Mate => ({ id: `x-${i}`, name: `Person ${i}`, line: "" }));
     await show(digest({ people: many, read: "part" }));
     await press("Write to someone");
+    await show(digest({ people: many, read: "part", last: { cmd: "c1", ok: true, say: "" } }));
     expect(root.textContent).toContain(`The first ${MATES_MAX} people are listed.`);
     await type("person 41", "input");
     expect(names()).toEqual(["Person 41"]);
     await type("zoe", "input");
     expect(root.textContent).toContain("Nobody here by that name.");
-    await show(digest({ read: "part" }));
+    await show(digest({ read: "part", last: { cmd: "c1", ok: true, say: "" } }));
     expect(root.textContent).toContain("Not everyone could be read.");
+  });
+  it("asks one who is here to look at what is open on the computer", async () => {
+    const item = { id: "i-1", title: "Launch plan", shows: true as const }, d = digest({ read: "all", people: [{ ...ben, ask: true }, priya], item });
+    await show(d);
+    await press("Write to someone");
+    await show({ ...d, last: { cmd: "c1", ok: true, say: "" } });
+    await press("Priya");
+    expect(button("to look at it with you")).toBeUndefined();
+    await press("Back");
+    await press("Ben");
+    expect([document.activeElement, root.querySelector("#mt-ask")?.textContent]).toEqual([button("Ask Ben to look at it with you"), "You have Launch plan open on your computer. Ben will see that."]);
+    await press("Ask Ben to look at it with you");
+    expect(sent[1]).toEqual({ mates: 1, place: "p-1", cmd: "c2", press: "ask", to: "m-1", item: "i-1" });
+    await show(digest({ read: "all", last: { cmd: "c2", ok: true, say: "Asked Ben to look at Launch plan." }, heard: "Ben is coming." }));
+    expect([root.querySelector("textarea"), said()]).toEqual([null, "Asked Ben to look at Launch plan. Ben is coming."]);
   });
   it("cannot be opened while the computer is away", async () => {
     await show(digest(), false);

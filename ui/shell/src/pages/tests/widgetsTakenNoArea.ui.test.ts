@@ -154,6 +154,11 @@ describe("which refusals name no area, and which area it must have been", () => 
 
   it("gives plain words only with the switch on, and only for a refusal that names no area", () => {
     expect(plainRefusal({ text: NO_AREA })).toBe("Mini can't read this widget's data right now.");
+    // Today's host says it in words, with no id: which area it was is found from the grants, and the card keeps the host's sentence.
+    const said = "System Monitor is not allowed to see Mini's own resource use. You can allow it on System Monitor's page in the Library.";
+    expect(refusedWithoutArea({ text: said })).toBe(true);
+    expect(refusedWithoutArea({ text: said, code: "capability_not_granted", detail: { capability: "host.metrics" } })).toBe(false);
+    expect(plainRefusal({ text: said })).toBeUndefined();
     expect(plainRefusal({ text: "System Monitor has not been allowed to use host.metrics." })).toBeUndefined();
     expect(plainRefusal({ text: "That took too long and was stopped." })).toBeUndefined();
     labTouch.value = false;

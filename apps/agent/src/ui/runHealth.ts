@@ -18,7 +18,7 @@ export const ERROR_CLASS_WORDS: Record<ErrorClass, string> = {
 };
 /** One phrase per `STOPPED_BY_LIMIT_REASONS` entry. */
 export const LIMIT_WORDS: Record<string, string> = {
-  max_steps: "it hit its step limit", cost_budget: "it hit its cost budget", max_cost: "it hit its cost budget", budget: "it hit its cost budget",
+  max_steps: "it hit its step limit", cost_budget: "it reached its spending limit", max_cost: "it reached its spending limit", budget: "it reached its token budget",
   output_limit: "it hit its output limit", max_tokens: "it hit its output limit", max_minutes: "it hit its time limit", max_continuations: "it hit its continuation limit",
 };
 

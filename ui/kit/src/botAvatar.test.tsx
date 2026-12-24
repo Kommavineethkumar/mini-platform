@@ -6,7 +6,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { render } from "preact";
 import { afterEach, describe, expect, it } from "vitest";
-import { BOT_AVATAR_FLAT_MAX, BOT_AVATAR_SIZES, BOT_AVATAR_STATES, BotAvatar, type BotAvatarState, botAvatarLabel, botLook } from "./botAvatar";
+import { BOT_AVATAR_FLAT_MAX, BOT_AVATAR_SIZES, BOT_AVATAR_STATES, BotAvatar, type BotAvatarState, botAvatarLabel, botLook, botMark } from "./botAvatar";
+import { BOT_ICON_ANY, botIconHue, botIconUrl } from "./botIcons";
 import { contrastRatio, type Rgb } from "./contrast";
 import { applyFrameHidden } from "./motion";
 
@@ -91,8 +92,9 @@ describe("BotAvatar: states", () => {
   it("draws the ring and badge the design names for each state", () => {
     const at = (state: BotAvatarState) => { const el = draw({ seed: "s", state, size: 40 }); return [el.dataset.ring, el.dataset.badge]; };
     expect(at("idle")).toEqual([undefined, undefined]);
-    expect(at("thinking")).toEqual(["dots", undefined]);
-    expect(at("working")).toEqual(["arc", undefined]);
+    // Drawn as an icon, the badge says it all (the stylesheet hides the ring); as an orb, the ring does (it hides these two badges).
+    expect(at("thinking")).toEqual(["dots", "think"]);
+    expect(at("working")).toEqual(["arc", "work"]);
     expect(at("needs-you")).toEqual(["solid", "dot"]);
     expect(at("trouble")).toEqual(["notched", "alert"]);
     expect(at("paused")).toEqual([undefined, "pause"]);
@@ -180,6 +182,38 @@ describe("BotAvatar: a glyph or a picture in place of the artwork", () => {
     const el = draw({ seed: "s", src: "blob:picture", state: "paused", size: 20 });
     expect(el.querySelector("img.mini-bot-pic")).not.toBeNull();
     expect(el.dataset.badge).toBe("pause");
+  });
+});
+
+describe("BotAvatar: one of Mini's bot icons", () => {
+  const icon = (el: HTMLElement) => el.querySelector<HTMLImageElement>(".mini-bot-icon");
+  it("draws the icon it is given, and one picked by the seed for a name nobody knows", () => {
+    const el = draw({ seed: "s", icon: "mail" });
+    expect(el.dataset.icon).toBe("mail");
+    expect(icon(el)?.getAttribute("src")).toBe(botIconUrl("mail", botIconHue("mail")));
+    expect(icon(el)?.getAttribute("alt")).toBe("");
+    for (const name of [undefined, "", "constructor", "nobody"]) expect(BOT_ICON_ANY).toContain(draw({ seed: "s", icon: name }).dataset.icon);
+    expect(draw({ seed: "s" }).dataset.icon).toBe(draw({ seed: "s" }).dataset.icon);
+  });
+  it("wears the chosen hue, else the icon's own, else the seed's", () => {
+    expect(botMark("s", 120, "mail")).toEqual({ icon: "mail", hue: 120 });
+    expect(botMark("s", undefined, "mail").hue).toBe(botIconHue("mail"));
+    expect(botMark("s").hue).toBe(botLook("s").hue);
+    // A second bot from one template moved on to another seed so as not to look like the first: its hue moves with it.
+    expect(botMark("tpl:morning~2", undefined, "morning").hue).toBe(botLook("tpl:morning~2").hue);
+  });
+  it("gives way to a glyph, a picture and an orb that was asked for", () => {
+    for (const p of [{ glyph: "R" }, { src: "data:image/png;base64,AAAA" }, { orb: true }]) {
+      const el = draw({ seed: "s", icon: "mail", state: "working", size: 40, ...p });
+      expect(el.dataset.icon).toBeUndefined();
+      expect(icon(el)).toBeNull();
+      expect([el.dataset.ring, el.dataset.badge]).toEqual(["arc", undefined]);
+    }
+  });
+  it("keeps the outline of an icon drawn for the bot: no ring, its state on the badge", () => {
+    const el = draw({ seed: "s", src: "data:image/png;base64,AAAA", drawn: true, state: "working", size: 40 });
+    expect(el.hasAttribute("data-drawn")).toBe(true);
+    expect([el.dataset.ring, el.dataset.badge]).toEqual([undefined, "work"]);
   });
 });
 

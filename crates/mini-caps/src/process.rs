@@ -7,7 +7,12 @@
 //! per app, for at most two hours each. The latest 64 records per app are retained;
 //! completed records are evicted oldest first. Tables are in-memory and disappear
 //! with the host. Children use kill_on_drop and process-group cleanup.
+//!
+//! `run` and `start` reach whatever the person's own account reaches. `runClosed` / `startClosed` and `runOnline` /
+//! `startOnline` run the same command in a closed space ([`crate::sandbox`]), as operations of their own so that a yes
+//! to one is never a yes to a wider one (a rule names the operation). `limits` says what this computer can enforce.
 use crate::roots::Roots;
+use crate::sandbox::{self, Guard, Plan, Reach};
 use crate::util::*;
 use mini_contract::*;
 use serde_json::{json, Value};
@@ -51,6 +56,12 @@ pub fn kill_owned_by(owner: &str) -> usize {
     asked
 }
 
+/// Can this computer hold a command in to the workspace folder, with no internet (`runClosed`)? True only once the sandbox's
+/// own try to get out has failed here. The first call makes that try, so not from an async task.
+pub fn holds_commands_in(profile: &std::path::Path) -> bool {
+    sandbox::support(profile, Reach::Closed).is_ok()
+}
+
 /// Background tasks of `owner` that have not yet ended (a killed task counts until its supervisor records it).
 pub fn running_owned_by(owner: &str) -> usize {
     live_tables().iter().map(|table| lock(table).values().filter(|t| t.owner == owner && t.state == "running").count()).sum()
@@ -88,9 +99,64 @@ struct Task {
     kill: Option<tokio::sync::oneshot::Sender<()>>,
     /// Set by [`kill_owned_by`]; a placeholder that is still spawning reads it when its kill sender is ready.
     stopping: bool,
+    /// Protected files a closed command changed, and Mini put back.
+    put_back: Vec<String>,
 }
 struct GroupGuard(Option<u32>);
 impl Drop for GroupGuard { fn drop(&mut self) { kill_group(self.0); } }
+
+/// How often a running closed command is checked for changes to files other programs act on ([`Guard`]).
+const LOOK_EVERY: Duration = Duration::from_millis(250);
+/// What a command that changed one is told.
+const PROTECTED: &str = "Stopped: it tried to change files that other programs act on by themselves (such as git's settings or hooks). Mini put them back.";
+
+/// A command in the closed space, from before it starts until all of it has ended. However it ends (also when the caller
+/// is gone), what it started is stopped and the protected files are put back.
+struct ClosedRun {
+    guard: Guard,
+    leader: Option<u32>,
+    done: bool,
+    /// Holds the command's own temp folder, which goes with it.
+    _plan: Plan,
+}
+impl ClosedRun {
+    fn finish(&mut self) -> Vec<String> {
+        if std::mem::replace(&mut self.done, true) { return Vec::new(); }
+        kill_group(self.leader);
+        sandbox::end_all(self.leader);
+        self.guard.put_back()
+    }
+    /// [`Self::finish`] off the async threads: it reads the process list and the guarded files.
+    async fn finished(mut self) -> Vec<String> {
+        tokio::task::spawn_blocking(move || self.finish()).await.unwrap_or_default()
+    }
+}
+impl Drop for ClosedRun { fn drop(&mut self) { self.finish(); } }
+
+/// Comes back when the command has changed a protected file; never for one that runs outside the closed space.
+async fn breach(closed: Option<&ClosedRun>) {
+    let Some(run) = closed else { return std::future::pending().await };
+    loop {
+        tokio::time::sleep(LOOK_EVERY).await;
+        if !run.guard.changed().is_empty() { return; }
+    }
+}
+
+/// `(in the background, how far it may reach)` for an operation that starts a command. `None`: not held by [`sandbox`]. `run`
+/// and `start` reach everything; `confined` and `confinedStart` are held to one project folder by [`crate::confine`].
+fn starts(op: &str) -> Option<(bool, Option<Reach>)> {
+    Some(match op {
+        "run" => (false, None),
+        "start" => (true, None),
+        "runClosed" => (false, Some(Reach::Closed)),
+        "startClosed" => (true, Some(Reach::Closed)),
+        "runOnline" => (false, Some(Reach::Online)),
+        "startOnline" => (true, Some(Reach::Online)),
+        "confined" => (false, None),
+        "confinedStart" => (true, None),
+        _ => return None,
+    })
+}
 async fn drain<R: AsyncRead + Unpin>(mut reader: R, tasks: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Task>>>, id: String, tag: &'static [u8]) {
     let mut buf = [0; 8192];
     while let Ok(n) = reader.read(&mut buf).await {
@@ -132,7 +198,7 @@ async fn read_capped<R: AsyncRead + Unpin>(mut r: R, out: &mut Vec<u8>, truncate
     }
 }
 
-/// `command` held to `folder` ([`crate::confine`]), with the environment it needs, and the ports it may use on this computer. The
+/// `command` held to `folder` ([`crate::confine`]), which is a real path, with the environment it needs, and the ports it may use on this computer. The
 /// first is the program's own (`PORT`); the others are for what it starts (`mini app try` runs an app with its server).
 pub fn in_project(command: &str, folder: &std::path::Path, network: bool, port: Option<u16>) -> MiniResult<(tokio::process::Command, Vec<u16>)> {
     let mut ports = (0..CONFINED_PORTS).map(|_| crate::util::free_port()).collect::<MiniResult<Vec<u16>>>()?;
@@ -205,11 +271,11 @@ impl Capability for ProcessCap {
         "host.process"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["run", "start", "status", "read", "kill", "confined", "confinedStart", "runtime"]
+        &["run", "start", "runClosed", "startClosed", "runOnline", "startOnline", "limits", "status", "read", "kill", "confined", "confinedStart", "runtime"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
-            "status" | "read" => SideEffect::None,
+            "status" | "read" | "limits" => SideEffect::None,
             // Held to one folder with no network by the system (confine.rs): it changes that folder and nothing else.
             "confined" | "confinedStart" => SideEffect::Local,
             _ => SideEffect::External,
@@ -224,7 +290,11 @@ impl Capability for ProcessCap {
                 let mut table = lock(&tasks);
                 let task = table.get_mut(id).filter(|t| t.owner == owner).ok_or_else(|| MiniError::not_found("Unknown process task"))?;
                 return match call.op.as_str() {
-                    "status" => json(json!({"state": task.state, "exitCode": task.code, "startedAt": task.started, "endedAt": task.ended})),
+                    "status" => {
+                        let mut out = json!({"state": task.state, "exitCode": task.code, "startedAt": task.started, "endedAt": task.ended});
+                        if !task.put_back.is_empty() { out["putBack"] = json!(task.put_back); }
+                        json(out)
+                    }
                     "kill" => {
                         if let Some(kill) = task.kill.take() { let _ = kill.send(()); }
                         json(json!({}))
@@ -239,15 +309,20 @@ impl Capability for ProcessCap {
                     }
                 };
             }
+            if call.op == "limits" {
+                let profile = call.env.profile_dir();
+                return json(blocking(move || Ok(sandbox::describe(&profile))).await?);
+            }
             if call.op == "runtime" {
                 // Asked for by an action the person approves (Platform tools, `platform.project.language.v1`).
                 let r = crate::runtimes::all().iter().find(|r| call.args["name"] == json!(r.id)).ok_or_else(|| MiniError::invalid("`name` must be node or python"))?;
                 crate::runtimes::ensure(r).await?;
                 return json(json!({ "ready": true, "label": r.label, "version": r.version }));
             }
-            if !matches!(call.op.as_str(), "run" | "start" | "confined" | "confinedStart") {
+            let confined = matches!(call.op.as_str(), "confined" | "confinedStart");
+            let Some((background, reach)) = starts(&call.op) else {
                 return Err(unknown_op("host.process", &call.op));
-            }
+            };
             let args = &call.args;
             let command = arg_str(args, "command")?;
             if command.is_empty() || command.contains('\0') {
@@ -287,7 +362,7 @@ impl Capability for ProcessCap {
             // Working directory: confined when the grant has roots, else the workspace folder (or home).
             let env = call.env.as_ref();
             let ctx = &call.context;
-            let roots = Roots::from_constraints(&call.constraints, env, ctx, false)?;
+            let roots = Roots::from_constraints(&call.constraints, env, ctx, reach.is_some())?;
             let cwd: PathBuf = match (&roots, opt_str(args, "cwd")) {
                 (Some(r), Some(c)) => {
                     let p = r.user_path(c, env, ctx)?;
@@ -321,39 +396,40 @@ impl Capability for ProcessCap {
                 return Err(MiniError::invalid("`cwd` is not a folder"));
             }
 
-            // `confined`: only `cwd` can be changed, and no network unless `network: true`, which the caller must have asked
-            // the person about (Platform tools does, with an action of its own).
-            let confined = matches!(call.op.as_str(), "confined" | "confinedStart");
-            let background = matches!(call.op.as_str(), "start" | "confinedStart");
             let mut ports = Vec::new();
-            let mut cmd = if confined {
+            let mut closed: Option<ClosedRun> = None;
+            let mut cmd = if let Some(reach) = reach {
+                let root = roots.as_ref().and_then(|r| r.holding(&cwd)).ok_or_else(|| MiniError::forbidden("`cwd` is outside the folders this app may use"))?.to_path_buf();
+                let (profile, cwd, program, argv) = (env.profile_dir(), cwd.clone(), command.to_string(), argv.clone());
+                let (cmd, run) = blocking(move || {
+                    let mode = sandbox::support(&profile, reach)?;
+                    let plan = Plan::new(&root, &cwd, &profile, reach)?;
+                    let cmd = plan.command(mode, &program, &argv)?;
+                    Ok((cmd, ClosedRun { guard: Guard::new(&plan, mode), leader: None, done: false, _plan: plan }))
+                }).await?;
+                closed = Some(run);
+                cmd
+            } else if confined {
+                // Only `cwd` can be changed, and no network unless `network: true`, which the caller must have asked the
+                // person about (Platform tools does, with an action of its own).
                 if roots.is_none() || opt_str(args, "cwd").is_none_or(|c| c.trim().is_empty() || c == ".") {
                     return Err(MiniError::invalid("Name the project's own folder in `cwd`: a confined program can change only that folder."));
                 }
+                // This runs without asking, so its folder is never one that git, Mini or an editor acts on. `cwd` is the real
+                // path: a link to such a folder, left by an earlier command, is seen for what it is.
+                if roots.as_ref().and_then(|r| r.holding(&cwd)).is_none_or(|root| sandbox::is_kept(root, &cwd)) {
+                    return Err(MiniError::forbidden("A project's folder cannot be one that other programs act on, such as .git."));
+                }
                 let network = args.get("network").and_then(Value::as_bool) == Some(true);
-                let (c, own) = in_project(command, &cwd, network, None)?;
+                let (mut cmd, own) = in_project(command, &cwd, network, None)?;
                 ports = own;
-                c
-            } else if command == "mini" {
-                // This program itself: it may not be on PATH.
-                tokio::process::Command::new(std::env::current_exe().map_err(|e| io_err(e, "command"))?)
+                cmd.args(&argv).current_dir(crate::util::start_folder(cwd.clone()));
+                cmd
             } else {
-                tokio::process::Command::new(command)
-            };
-            if !confined {
-                cmd.env_clear();
-            }
-            cmd.args(&argv)
-                .current_dir(crate::util::start_folder(cwd.clone()))
-                .stdin(if stdin_data.is_some() {
-                    Stdio::piped()
-                } else {
-                    Stdio::null()
-                })
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .kill_on_drop(true);
-            if !confined {
+                // `mini` is this program itself: it may not be on PATH.
+                let program = if command == "mini" { std::env::current_exe().map_err(|e| io_err(e, "command"))? } else { PathBuf::from(command) };
+                let mut cmd = tokio::process::Command::new(program);
+                cmd.args(&argv).current_dir(crate::util::start_folder(cwd.clone())).env_clear();
                 for k in PASS_ENV {
                     if let Some(v) = std::env::var_os(k) {
                         cmd.env(k, v);
@@ -361,6 +437,20 @@ impl Capability for ProcessCap {
                 }
                 #[cfg(unix)]
                 cmd.process_group(0);
+                cmd
+            };
+            cmd.stdin(if stdin_data.is_some() {
+                    Stdio::piped()
+                } else {
+                    Stdio::null()
+                })
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true);
+            // `mini call` run by a command of an agent says so (mini/src/main.rs), and the host then refuses what it asks the person
+            // about every time (CONTRACT § 4.2): a command that was allowed once is not a yes to that.
+            if call.actor.is_agentic() || call.app_id.as_deref() == Some("dev.mini.agent") {
+                cmd.env("MINI_RUN_BY_AGENT", "1");
             }
             // A background start reserves its slot (a placeholder counted as running) under the lock, then spawns
             // without it: simultaneous starts still cannot exceed the cap, and a slow fork/exec does not stall
@@ -381,13 +471,14 @@ impl Capability for ProcessCap {
                         if let Some(id) = oldest { table.remove(&id); }
                     }
                     let id = format!("bg-{}", rand::random::<u128>());
-                    table.insert(id.clone(), Task { owner: owner.clone(), state: "running", started: now_ms(), ended: None, code: None, bytes: Default::default(), cursor: 0, kill: None, stopping: false });
+                    table.insert(id.clone(), Task { owner: owner.clone(), state: "running", started: now_ms(), ended: None, code: None, bytes: Default::default(), cursor: 0, kill: None, stopping: false, put_back: Vec::new() });
                     Some(id)
                 } else { None };
                 let spawned = cmd.spawn().map_err(|e| match e.kind() {
                     std::io::ErrorKind::NotFound => {
                         MiniError::not_found(format!("`{command}` is not installed"))
                     }
+                    _ if reach.is_some() => MiniError::internal(format!("Not run: Mini could not set the limits up for this command ({e}).")),
                     _ => io_err(e, "command"),
                 });
                 let mut child = match spawned {
@@ -398,6 +489,7 @@ impl Capability for ProcessCap {
                     }
                 };
                 let pid = child.id();
+                if let Some(run) = &mut closed { run.leader = pid; }
                 if let Some(id) = reservation {
                     let (kill, killed) = tokio::sync::oneshot::channel();
                     if let Some(t) = lock(&tasks).get_mut(&id) {
@@ -413,17 +505,22 @@ impl Capability for ProcessCap {
                         if let (Some(data), Some(mut si)) = (stdin_data, child.stdin.take()) {
                             tokio::spawn(async move { let _ = si.write_all(&data).await; });
                         }
+                        let mut stopped = false;
                         let (state, status) = tokio::select! {
                             r = child.wait() => ("exited", r.ok()),
                             _ = killed => { kill_group(pid); let _ = child.start_kill(); ("killed", child.wait().await.ok()) },
+                            _ = breach(closed.as_ref()) => { stopped = true; kill_group(pid); let _ = child.start_kill(); ("killed", child.wait().await.ok()) },
                             _ = tokio::time::sleep(Duration::from_millis(lifetime)) => { kill_group(pid); let _ = child.start_kill(); ("timed_out", child.wait().await.ok()) },
                         };
                         kill_group(pid);
                         group.0 = None;
+                        let put_back = match closed { Some(run) => run.finished().await, None => Vec::new() };
                         let mut so = so; let mut se = se;
                         if tokio::time::timeout(Duration::from_secs(2), &mut so).await.is_err() { so.abort(); }
                         if tokio::time::timeout(Duration::from_secs(2), &mut se).await.is_err() { se.abort(); }
                         if let Some(t) = lock(&tasks).get_mut(&id) {
+                            if stopped || !put_back.is_empty() { append_capped(&mut t.bytes, &mut t.cursor, b"[mini] ", PROTECTED.as_bytes()); }
+                            t.put_back = put_back;
                             t.state = state; t.code = status.and_then(|s| s.code()); t.ended = Some(now_ms()); t.kill = None;
                         }
                     });
@@ -436,6 +533,7 @@ impl Capability for ProcessCap {
             let mut group = GroupGuard(pid);
             let (mut stdout, mut out_trunc, mut stderr, mut err_trunc) = (Vec::new(), false, Vec::new(), false);
             let mut timed_out = false;
+            let mut put_back = Vec::new();
             let status = {
                 let (si, so, se) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
                 let feed = async move {
@@ -447,7 +545,9 @@ impl Capability for ProcessCap {
                 let so = read_capped(so.expect("piped"), &mut stdout, &mut out_trunc);
                 let se = read_capped(se.expect("piped"), &mut stderr, &mut err_trunc);
                 let deadline = tokio::time::sleep(Duration::from_millis(timeout_ms));
-                tokio::pin!(feed, so, se, deadline);
+                let caught = breach(closed.as_ref());
+                tokio::pin!(feed, so, se, deadline, caught);
+                let mut stopped = false;
                 let (mut fed, mut so_done, mut se_done) = (false, false, false);
                 let exited = loop {
                     tokio::select! {
@@ -456,6 +556,7 @@ impl Capability for ProcessCap {
                         _ = &mut so, if !so_done => so_done = true,
                         _ = &mut se, if !se_done => se_done = true,
                         _ = &mut deadline => break None,
+                        _ = &mut caught, if !stopped => { stopped = true; kill_group(pid); let _ = child.start_kill(); }
                     }
                 };
                 // Exited or timed out, nothing the command started outlives the run.
@@ -482,6 +583,7 @@ impl Capability for ProcessCap {
                 let _ = tokio::time::timeout(Duration::from_secs(2), rest).await;
                 status
             };
+            if let Some(run) = closed { put_back = run.finished().await; }
             #[cfg(unix)]
             let signal = {
                 use std::os::unix::process::ExitStatusExt;
@@ -489,14 +591,19 @@ impl Capability for ProcessCap {
             };
             #[cfg(not(unix))]
             let signal: Option<i32> = None;
-            json(json!({
+            let mut out = json!({
                 "code": status.and_then(|s| s.code()),
                 "signal": signal,
                 "stdout": String::from_utf8_lossy(&stdout),
                 "stderr": String::from_utf8_lossy(&stderr),
                 "timedOut": timed_out,
                 "truncated": { "stdout": out_trunc, "stderr": err_trunc },
-            }))
+            });
+            if !put_back.is_empty() {
+                out["putBack"] = json!(put_back);
+                out["note"] = json!(PROTECTED);
+            }
+            json(out)
         })
     }
 }

@@ -170,7 +170,18 @@ describe("to-dos from notes in Plan today", () => {
     await open(); await press(named("Add Call the bank to Today")); await press(named("Add Task now to Today"));
     expect(plan()?.querySelector(".pt-foot")?.textContent).toBe("Put it in my scheduleTo-dos from your notes are not put in the schedule from here.");
     const asked = h.invoke.mock.calls.filter(([id]) => id === "schedule.about.list.v1");
-    expect(asked.at(-1)?.[1]).toEqual({ app: "dev.mini.teamboard", tasks: ["now"] });
+    expect(asked.at(-1)?.[1]).toEqual({ app: "dev.mini.teamboard", tasks: ["now"], todos: [{ id: picked()?.[0], noteId: "n1", text: "Call the bank" }] });
+  });
+
+  it("counts one that has a time in the schedule once", async () => {
+    await mount();
+    h.actions = [...h.actions, "schedule.events.list.v1", "schedule.time.open.v1", "schedule.event.create.v1", "schedule.event.undo.v1", "schedule.about.list.v1"];
+    const call = h.call.getMockImplementation(), at = { start: `${DAY}T15:00`, end: `${DAY}T18:00` };
+    h.call.mockImplementation(async (id: string, input: unknown) => (id === "schedule.events.list.v1" ? { events: [{ title: "A private event", ...at }], now: "", truncated: false } : call?.(id, input)));
+    h.invoke.mockImplementation(async (_id: string, input: { todos?: { id: string; text: string }[] }) => ({ status: "ok", output: { events: (input.todos ?? []).map((t) => ({ task: t.id, eventId: "e1", ...at })) } }));
+    await open(); await press(named("Add Call the bank to Today"));
+    expect(sentence()).toBe("1 task, 30 min. You have 3 hr 30 min free before 6 PM.");
+    expect(plan()?.querySelector(".pt-pick .pt-m")?.textContent).toBe("Next · Planned 3:00 PM · Due today · Notes");
   });
 
   it("starts Focus for one without a link to a task that is not there", async () => {

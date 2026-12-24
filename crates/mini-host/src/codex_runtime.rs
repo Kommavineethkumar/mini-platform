@@ -1,5 +1,5 @@
 //! Codex's app server: one thread per started process and one `turn/start` per turn.
-//! Codex runs its own commands in a read-only sandbox. When it wants more than that it asks, the person
+//! Codex runs its own commands in a read-only sandbox, or in a project folder in one that can write there. When it wants more than that it asks, the person
 //! is asked, and their answer is sent back. Its commands, file changes, tool calls and plan are passed
 //! on for the run to show.
 use crate::acp_registration::rpc;
@@ -46,10 +46,21 @@ pub(crate) async fn open(
 }
 
 /// The request that gives Codex `text` as the person's next message on `thread`.
-pub(crate) fn prompt(id: u64, thread: &str, text: &str) -> Value {
-    json!({"id":id,"method":"turn/start","params":{
-        "threadId":thread,"input":[{"type":"text","text":text,"textElements":[]}]
-    }})
+///
+/// With `edit`, the turn may write in the thread's folder and still has no network; `approvalPolicy` stays `on-request`, so
+/// Codex asks to go beyond that. "Same as `ReadOnly` but additionally grants write access to the current working directory",
+/// with the network off (`SandboxPolicy::WorkspaceWrite`, https://github.com/openai/codex/blob/main/codex-rs/protocol/src/protocol.rs);
+/// `.git` and `.codex` in it stay read-only (https://github.com/openai/codex/blob/main/codex-rs/core/README.md). The computer's
+/// temporary folder can be written too, which is Codex's default: without it many commands would ask to run with no sandbox.
+///
+/// It is set on each turn and not in `thread/start`: a thread started with a folder it can write makes Codex note that folder as
+/// trusted in the person's own Codex settings, for good, and load settings and hooks from it (`thread_processor.rs`, there).
+pub(crate) fn prompt(id: u64, thread: &str, text: &str, edit: bool) -> Value {
+    let mut params = json!({"threadId":thread,"input":[{"type":"text","text":text,"textElements":[]}]});
+    if edit {
+        params["sandboxPolicy"] = json!({"type":"workspaceWrite","writableRoots":[],"networkAccess":false});
+    }
+    json!({"id":id,"method":"turn/start","params":params})
 }
 
 /// One of Codex's own steps, as the run shows it. Codex ran it with its own access; Mini did not run it
@@ -318,6 +329,14 @@ mod tests {
             failure(&Value::Null),
             "The Codex turn failed or was interrupted. Check the account and try again."
         );
+    }
+
+    #[test]
+    fn only_a_project_turn_may_write_and_never_with_the_network() {
+        assert!(prompt(3, "t", "hi", false)["params"].get("sandboxPolicy").is_none(), "the thread's read-only sandbox stands");
+        let params = &prompt(3, "t", "hi", true)["params"];
+        assert_eq!(params["sandboxPolicy"], json!({"type":"workspaceWrite","writableRoots":[],"networkAccess":false}));
+        assert!(params.get("approvalPolicy").is_none(), "the thread's own rule for asking stands");
     }
 
     #[test]

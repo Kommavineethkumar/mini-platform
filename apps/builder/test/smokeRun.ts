@@ -1,0 +1,31 @@
+// A made app run in a window as the smoke run runs it (core/app/smoke.ts), for the tests of apps Builder writes itself.
+import { Window } from "happy-dom";
+import { readSmokePass, smokeDoc, type SmokePass } from "../src/core/app/smoke";
+
+const scripts = (doc: string) => [...doc.matchAll(/<script\b(?![^>]*application\/json)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
+
+export async function runApp(html: string, seed: Record<string, string>): Promise<SmokePass> {
+  const win = new Window({ url: "http://localhost:7561/" });
+  const sent: unknown[] = [];
+  Object.defineProperty(win.HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 40 });
+  Object.defineProperty(win, "parent", { configurable: true, value: { postMessage: (message: unknown) => sent.push(message) } });
+  const doc = smokeDoc(html, seed, "chan", { settleMs: 0, stepMs: 0 });
+  win.document.write(doc.replace(/<script\b(?![^>]*application\/json)[^>]*>[\s\S]*?<\/script>/g, ""));
+  const w = win as unknown as Record<string, unknown>;
+  // happy-dom has no Option constructor; every browser does.
+  // biome-ignore lint/complexity/useArrowFunction: the page calls it with new, which an arrow function does not allow
+  const Option = function (words: string, value: string) { const el = win.document.createElement("option"); el.textContent = words; el.setAttribute("value", value); return el; };
+  // A page's own names (document, Option, scrollTo) are the window's; its code runs as the page runs it.
+  for (const code of scripts(doc)) {
+    // The page's own script, run in the test's window
+    new Function("window", "document", "localStorage", "navigator", "Option", "scrollTo", "getComputedStyle", "__mb", `${code}`)(win, win.document, undefined, win.navigator, Option, () => {}, win.getComputedStyle.bind(win), w.__mb);
+    await Promise.resolve();
+  }
+  win.dispatchEvent(new win.Event("load"));
+  for (let i = 0; i < 400; i++) {
+    const got = sent.map((m) => (m as { payload?: unknown }).payload ?? m).map((m) => { try { return readSmokePass(typeof m === "string" ? JSON.parse(m) : m); } catch { return null; } }).find(Boolean);
+    if (got) { await win.happyDOM.abort(); return got; }
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error("The smoke run did not report.");
+}

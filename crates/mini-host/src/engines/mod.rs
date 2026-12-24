@@ -27,6 +27,7 @@ pub mod cookies;
 pub mod devmode;
 pub mod discover;
 pub mod er1;
+pub mod kept_downloads;
 pub mod launchcheck;
 pub mod sites;
 
@@ -87,7 +88,7 @@ const BASE_OPS: &[&str] = &[
 ];
 /// Ops added by § 3.6.
 const ENGINE_OPS: &[&str] = &[
-    "adopt", "syncCookies", "setMuted", "setBlocked", "edit", "hitTest", "cancelDownload", "answerDownload",
+    "adopt", "syncCookies", "setMuted", "setBlocked", "edit", "hitTest", "cancelDownload", "answerDownload", "keepDownload",
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
@@ -2241,6 +2242,10 @@ impl WebviewRouter {
             }
             mini_contract::webview_download::DownloadAnswer::parse(&args)?;
         }
+        // The host's own work on a file an engine finished: no engine, and no page, takes part.
+        if op == mini_contract::webview_download::KEEP_OP {
+            return Ok(CapOutput::Json(kept_downloads::keep(&eng.state()?, call).await?));
+        }
         if op == "create" {
             mini_contract::webview_download::hold_requested(&args)?;
         }
@@ -2662,7 +2667,7 @@ impl Capability for WebviewRouter {
             "navigate" | "eval" | "fillCredentials" => SideEffect::External,
             // Acting on a page, and answering what a page asks for, is acting on the outside world.
             "edit" | "input" | "answerDialog" | "answerPermission" | "answerAuth" | "answerFileChooser" | "answerDownload" => SideEffect::External,
-            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "setAppearance" | "clearStore" | "data.clear" | "print" => SideEffect::Local,
+            "syncCookies" | "adopt" | "setMuted" | "setBlocked" | "cancelDownload" | "keepDownload" | "cookies.import" | "cookies.sync" | "setStorePolicy" | "setAppearance" | "clearStore" | "data.clear" | "print" => SideEffect::Local,
             _ => SideEffect::None,
         }
     }

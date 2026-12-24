@@ -73,7 +73,7 @@ const words = (o: HTMLElement) => ({ title: o.querySelector(".a")?.textContent ?
 const called = (title: string) => options().filter((o) => words(o).title === title);
 const only = (title: string) => { const rows = called(title); expect(rows.map((r) => r.textContent), title).toHaveLength(1); return must(rows[0]); };
 const pick = async (title: string) => { const o = only(title); act(() => { o.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); }); field().focus(); };
-const menu = () => [...root.querySelectorAll<HTMLElement>('.lp-actions [role="option"]')].map((o) => (o.textContent ?? "").replace(/↵.*$/, ""));
+const menu = () => [...root.querySelectorAll<HTMLElement>('.lp-actions [role="option"]')].map((o) => (o.textContent ?? "").replace(/Enter$/, ""));
 const choose = async (what: string) => { await key("k", { ctrlKey: true }); await type(what, document.activeElement as HTMLInputElement); await key("Enter"); await flush(20); };
 const opened = () => layout.value.items.map((i) => [i.appId, (i.params as Record<string, unknown> | undefined)?.[SHARED_PARAM]]);
 
@@ -274,5 +274,78 @@ describe("the floating launcher", () => {
     expect(payload.command).toBe(`team.open:${discussionEntryId(CANVAS, "a")}`);
     act(() => handlePaletteDispatch(payload)); await flush(20);
     expect(opened()).toEqual([[CANVAS, "a"]]);
+  });
+});
+
+describe("what the team did, asked for in words", () => {
+  const list = () => root.querySelector("#pal-list")?.textContent ?? "";
+  const titles = () => options().map((o) => words(o).title);
+  const week = () => { onShelf("a", "Launch plan"); put("shelf", discussionEntryId(CANVAS, "a"), { app: CANVAS, view: "main", key: "a", title: "Launch plan", by: "u_priya", byName: "Priya", at: Date.now() - 2 * HOUR, pos: 0 }); changed("b", "Budget"); };
+
+  it("is a group that says what was understood, newest first, who did what, and Return opens it", async () => {
+    week(); await show(); await search("from priya");
+    expect(list()).toContain("From Priya");
+    expect(titles().slice(0, 2)).toEqual(["Budget", "Launch plan"]);
+    expect(words(only("Budget")).all).toContain("Priya added a card 1 h ago · Canvas");
+    expect(words(only("Launch plan")).all).toContain("Priya put it on the team shelf 2 h ago · Canvas");
+    await key("Enter");
+    expect(opened()).toEqual([[CANVAS, "b"]]);
+  });
+
+  it("asks nobody anything for it, and has the same second actions as any team row", async () => {
+    week(); await show(); const before = portal.asked.length;
+    await search("what priya shared in canvas");
+    expect(list()).toContain("What Priya shared in Canvas");
+    expect(called("Budget")).toEqual([]);
+    expect(portal.asked).toHaveLength(before);
+    await pick("Launch plan"); await key("k", { ctrlKey: true });
+    expect(menu().slice(0, 3)).toEqual(["Open", "Discuss", "Copy link"]);
+  });
+
+  it("lists decisions by their words, and Return opens where one was made", async () => {
+    talk("a", "Launch plan", ["Launch on Monday", "Pricing stays"]);
+    await show(); await search("what did we decide about pricing");
+    expect(list()).toContain("Decided about “pricing”");
+    expect(titles()[0]).toBe("Pricing stays");
+    expect(words(only("Pricing stays")).all).toContain("Decided in Launch plan, marked by Priya");
+    await key("Enter");
+    expect(discussionSheet.value).toMatchObject({ mode: "item", item: { key: "a" } });
+  });
+
+  it("says so when there is nothing, and Return looks wider", async () => {
+    week(); await show(); await search("what priya shared last month");
+    expect(titles()[0]).toBe("Nothing shared by Priya last month");
+    expect(list()).toContain("Show everything from Priya");
+    await key("Enter"); await flush(260);
+    expect(field().value).toBe("from Priya");
+    expect(titles().slice(0, 2)).toEqual(["Budget", "Launch plan"]);
+  });
+
+  it("is offered on a teammate's own row, and among what one can type", async () => {
+    contexts.value = tree("member", team); wirePeopleHere(); has("a", "Launch plan"); changed("b", "Budget");
+    await show(); await search("priya"); await pick("Priya"); await choose("see what they shared");
+    await flush(260);
+    expect(field().value).toBe("from Priya");
+    expect(titles()[0]).toBe("Budget");
+    await search("?");
+    expect(called("what the team shared this week")).toHaveLength(1);
+  });
+
+  it("shows the first ones, and the rest when asked", async () => {
+    for (let i = 0; i < 12; i++) changed(`k${i}`, `Item ${i}`);
+    await show(); await search("what did the team change today");
+    expect(titles().filter((t) => t.startsWith("Item "))).toHaveLength(8);
+    await pick("Show 4 more"); await key("Enter");
+    expect(titles().filter((t) => t.startsWith("Item "))).toHaveLength(12);
+  });
+
+  it("is no search in a personal workspace, and says when the team cannot be reached", async () => {
+    week(); await show({ active: mine }); await search("from priya");
+    expect(list()).not.toContain("From Priya");
+    await search("?");
+    expect(list()).not.toContain("what the team shared");
+    act(() => render(null, root)); portal.down = true;
+    await show(); await search("shared with me");
+    expect(list()).toContain("Mini cannot reach your team right now");
   });
 });

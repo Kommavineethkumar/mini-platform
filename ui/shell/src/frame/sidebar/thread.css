@@ -19,7 +19,7 @@
 .th-tab-actions .sb-ib[data-dot]::after { content: ""; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: var(--r-round); background: var(--sb-accent); }
 .th-head { display: flex; flex-direction: column; gap: var(--sp-15); }
 .th-app { display: flex; align-items: center; gap: var(--sp-15); padding: 0 0 0 var(--sp-1); min-width: 0; }
-.th-app .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.005em; }
+.th-app .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .th-app .sb-ib { color: var(--sb-label2); }
 /* The app's own colour, pulled toward the label colour: alone, a dark accent on the dark sidebar's hover fill is under 2:1. */
 .th-app .sb-ib:hover:not(:disabled) { color: color-mix(in oklch, var(--th-accent, var(--sb-accent)) 55%, var(--sb-label)); }
@@ -46,11 +46,11 @@
 .th-auto { width: 5px; height: 5px; border-radius: var(--r-round); flex: none; background: var(--th-accent, var(--sb-accent)); }
 
 /* The split as a small proportional map: a cell per column (its fr weight is inline), the dock as a strip under it. */
-.th-map { display: grid; gap: 3px; padding: 3px; border-radius: var(--r-md); background: var(--sb-fill); box-shadow: inset 0 0 0 1px var(--sb-sep); }
+.th-map { display: grid; gap: 3px; padding: 3px; border-radius: var(--r-md); background: var(--sb-fill); }
 .th-cell { min-width: var(--hit-sm, 24px); display: flex; align-items: center; gap: 5px; min-height: var(--hit-sm, 24px); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--sb-fill2); color: var(--sb-label2); font-size: var(--fs-meta); text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .th-cell:hover { background: var(--sb-fill3); color: var(--sb-label); }
 .th-cell .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.th-cell[aria-pressed="true"] { background: var(--sb-sel); color: var(--sb-label); font-weight: 550; box-shadow: var(--sb-selshadow); }
+.th-cell[aria-pressed="true"] { background: var(--sb-sel); color: var(--sb-label); font-weight: var(--fw-medium); box-shadow: var(--sb-selshadow); }
 .th-cell[aria-pressed="true"]:hover { background-image: linear-gradient(var(--sb-fill), var(--sb-fill)); }
 /* A chosen segment carries the ring on its selection fill, where the accent alone is under 3:1: the label colour is mixed in. */
 .th-lens [role="radio"][aria-checked="true"]:focus-visible, .th-cell[aria-pressed="true"]:focus-visible { outline-color: color-mix(in oklch, var(--focus-ring) 65%, var(--sb-label)); }
@@ -67,7 +67,7 @@
 /* Related sunk tabs: a quiet panel under the sort control offering tabs that sank but relate to the row in front. Nothing
    moves until Bring back is pressed. */
 .th-resurface, .th-sank { margin: var(--sp-1) var(--sp-4) var(--sp-15); padding: var(--sp-2); border-radius: var(--r-md); background: var(--sb-fill); color: var(--sb-label2); font-size: var(--fs-meta); }
-.th-rs-t { margin: 0 0 var(--sp-1); color: var(--sb-label); line-height: 1.4; }
+.th-rs-t { margin: 0 0 var(--sp-1); color: var(--sb-label); line-height: var(--lh); }
 .th-rs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .th-rs-list li { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .th-rs-list .t { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sb-label); }

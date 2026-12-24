@@ -1,5 +1,5 @@
 /* Capital: Linear / Raycast restraint using @mini/kit tokens; zero ambient glows, glass, or hardcoded colours. */
-:root { font-family: var(--font); color: var(--ink); background: var(--ground); font-size: calc(13.5px * var(--text-scale)); }
+:root { font-family: var(--font); color: var(--ink); background: var(--ground); font-size: var(--fs-body); }
 * { box-sizing: border-box; }
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 body { margin: 0; background-color: var(--ground); background-image: none; color: var(--ink); -webkit-font-smoothing: antialiased; }
@@ -8,9 +8,15 @@ body { margin: 0; background-color: var(--ground); background-image: none; color
 .capital.in-shell { padding-top: var(--sp-35); }
 
 .masthead { margin-bottom: 18px; }
-.masthead h1 { font-family: var(--font-display, var(--font)); font-size: calc(22px * var(--text-scale)); font-weight: var(--fw-semibold); margin: var(--sp-05) 0 var(--sp-1); letter-spacing: -.015em; }
+.masthead h1 { font-family: var(--font-display, var(--font)); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); margin: var(--sp-05) 0 var(--sp-1); letter-spacing: var(--track-head); }
 .masthead p { margin: 0; font-size: var(--fs-body); color: var(--muted); }
 h2 { margin-top: 0; }
+
+/* A filled part (the tabs, a plain button, a chip, a tile) shows its edge by its fill alone. Under more contrast it gets a line as well;
+   forced colours draw real borders further down. */
+:root { --cap-edge: 0 0 transparent; }
+@media (prefers-contrast: more) { :root { --cap-edge: inset 0 0 0 1px var(--hair); } }
+:root[data-contrast="more"] { --cap-edge: inset 0 0 0 1px var(--hair); }
 
 /* Section switcher: crisp flat segmented control */
 .sections {
@@ -57,7 +63,7 @@ h2 { margin-top: 0; }
   border: 0;
   border-radius: var(--c-thumb-r, var(--r-sm));
   padding: 5px 11px;
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   background: transparent;
   box-shadow: none;
@@ -75,11 +81,11 @@ h2 { margin-top: 0; }
 /* Kit icon buttons (.ib) and menu rows (.mi) keep the kit's own look; :where() keeps these rules' specificity as it was. */
 button:where(:not(.ib, .mi)) {
   font: inherit;
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-body);
   font-weight: var(--fw-medium);
   border: 0;
   background: var(--fill2);
-  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair));
+  box-shadow: var(--c-btn-sh, var(--cap-edge));
   border-radius: var(--c-btn-r, var(--r-sm));
   padding: 7px var(--sp-3);
   color: var(--ink);
@@ -87,7 +93,7 @@ button:where(:not(.ib, .mi)) {
   white-space: nowrap;
   transition: background var(--t-swap, 0ms), color var(--t-swap, 0ms);
 }
-button:where(:not(.ib, .mi)):hover:not(:disabled) { background: var(--hover); box-shadow: var(--c-btn-hov-sh, inset 0 0 0 1px var(--hair2)); }
+button:where(:not(.ib, .mi)):hover:not(:disabled) { background: var(--sel-strong); box-shadow: var(--c-btn-hov-sh, var(--cap-edge)); }
 /* Primary is the kit's accent button, the same blue as every other app's main action. */
 button.primary { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); box-shadow: var(--fill-shadow); }
 button.primary:hover:not(:disabled) { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); filter: brightness(1.07); box-shadow: var(--fill-shadow); }
@@ -102,18 +108,18 @@ section {
   margin: var(--sp-3) 0;
 }
 section > h2, .card-head > h2, .week-nav > h2, .cw-top h2 {
-  font-size: calc(14.5px * var(--text-scale));
+  font-size: var(--fs-lead);
   font-weight: var(--fw-semibold);
-  letter-spacing: -.01em;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--track-title);
   margin: 0 0 var(--sp-35);
   color: var(--ink);
 }
 section h3 {
   margin: 18px 0 var(--sp-2);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-  letter-spacing: 0;
-  text-transform: none;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-semibold);
+  letter-spacing: .01em;
   color: var(--muted);
 }
 
@@ -154,9 +160,9 @@ input[type="file"]::file-selector-button {
   margin-right: var(--sp-25); padding: var(--sp-1) var(--sp-3);
   border: 0; border-radius: var(--c-btn-r, var(--r-sm));
   background: var(--fill2); color: var(--ink);
-  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair)); cursor: default;
+  box-shadow: var(--c-btn-sh, var(--cap-edge)); cursor: default;
 }
-input[type="file"]::file-selector-button:hover { background: var(--hover); box-shadow: var(--c-btn-hov-sh, inset 0 0 0 1px var(--hair2)); }
+input[type="file"]::file-selector-button:hover { background: var(--sel-strong); box-shadow: var(--c-btn-hov-sh, var(--cap-edge)); }
 section > label { margin-top: var(--sp-3); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 section > button + button, section > button + label { margin-left: 0; }
@@ -169,21 +175,21 @@ section > button + button, section > button + label { margin-left: 0; }
 /* Ledger rows */
 article {
   padding: var(--sp-3) var(--sp-2);
-  border-top: 1px solid var(--hair);
+  border-top: 1px solid var(--hair-0);
   overflow-wrap: anywhere;
   transition: background var(--t-swap, 0ms);
 }
 article:hover { background: var(--c-row-hov-c, var(--hover)); }
-article strong { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--ink); }
+article strong { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
 article .time { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: var(--fw-medium); }
-article p { margin: var(--sp-1) 0 var(--sp-2); font-size: calc(12.5px * var(--text-scale)); color: var(--muted); font-variant-numeric: tabular-nums; }
+article p { margin: var(--sp-1) 0 var(--sp-2); font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* A row that can be acted on: what it says, then its buttons at the end of the line; in a narrow pane the buttons go under it. */
 article.cap-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
 article.cap-row > .row-main { flex: 1 1 220px; min-width: 0; } /* style-ok: the least that keeps a title readable beside the buttons */
 article.cap-row > .row-main p { margin-bottom: 0; }
 /* What is already closed steps back, so the hours still open stand out. */
-article.is-done :is(strong, .time) { color: var(--muted); font-weight: var(--fw-medium); }
+article.is-done :is(strong, .time) { color: var(--muted); font-weight: var(--fw-regular); }
 /* The first row needs no line over it when nothing stands above, and the card ends where its last row does. */
 section > h2 + article.cap-row { border-top: 0; }
 section > article.cap-row:last-child { margin-bottom: calc(-1 * var(--sp-2)); }
@@ -207,15 +213,15 @@ section > .mini-check { margin-top: 0; padding-bottom: var(--sp-25); }
   padding: var(--sp-3) var(--sp-35);
   border-radius: var(--c-card-r, var(--r-md));
   background: var(--wash);
-  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
+  box-shadow: var(--c-card-sh, var(--cap-edge));
 }
-.kpi-l { font-size: var(--fs-sm); font-weight: var(--fw-medium); letter-spacing: 0; text-transform: none; color: var(--muted); }
+.kpi-l { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .kpi-v {
   font-variant-numeric: tabular-nums;
-  font-size: calc(22px * var(--text-scale));
+  font-size: calc(var(--fs-head) * 1.1);
   font-weight: var(--fw-semibold);
-  line-height: 1.15;
-  letter-spacing: -.02em;
+  line-height: var(--lh-tight);
+  letter-spacing: var(--track-head);
   color: var(--ink);
 }
 
@@ -227,7 +233,7 @@ section > .mini-check { margin-top: 0; padding-bottom: var(--sp-25); }
   gap: 5px var(--sp-3);
   margin: 0;
   padding: var(--sp-2) 0;
-  border-top: 1px solid var(--hair);
+  border-top: 1px solid var(--hair-0);
   font-size: var(--fs-body);
   color: var(--ink);
 }
@@ -250,13 +256,13 @@ progress::-moz-progress-bar { background: var(--ink2); border-radius: var(--r-xs
   padding: 5px var(--sp-25);
   border-radius: var(--c-chip-r, var(--r-sm));
   background: var(--c-chip-c, var(--fill2));
-  box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
-  font-size: calc(12.5px * var(--text-scale));
+  box-shadow: var(--c-chip-sh, var(--cap-edge));
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .splits b { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--ink); }
 
-.error { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); font-size: calc(12.5px * var(--text-scale)); }
+.error { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); font-size: var(--fs-sm); }
 dialog {
   border: 1px solid transparent;
   border-radius: var(--c-dlg-r, var(--r-xl));
@@ -275,10 +281,10 @@ form.top-form > :nth-child(2) { flex: 2 1 260px; } /* style-ok: a line of instru
 form.top-form > button { align-self: end; }
 
 /* Capital in plain sentences (Labs): the week as a few sentences above the numbers; each number opens what it rests on. */
-.cw { margin: var(--sp-3) 0 var(--sp-4); padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
-.cw-h { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.cw { margin: var(--sp-3) 0 var(--sp-4); padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); box-shadow: var(--c-card-sh, var(--cap-edge)); }
+.cw-h { margin: 0 0 var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .cw-list { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
-.cw-text { margin: 0; font-size: var(--fs-lead); line-height: 1.45; color: var(--ink); }
+.cw-text { margin: 0; max-width: 68ch; font-size: var(--fs-lead); line-height: var(--lh); color: var(--ink); }
 .cw-n {
   display: inline;
   padding: 0;
@@ -407,7 +413,7 @@ form.close-form { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 /* A form's buttons side by side: the main one, then the way out. */
 .form-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 
-.timeline-count { margin-left: var(--sp-15); padding: .5px var(--sp-15); border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: 500; vertical-align: 1px; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--fill2); }
+.timeline-count { margin-left: var(--sp-15); padding: .5px var(--sp-15); border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: var(--fw-medium); letter-spacing: 0; vertical-align: 1px; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--fill2); }
 
 /* The kit's toast stack (the Undo) is a section too, and draws its own cards. */
 .capital > .mini-toasts { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }

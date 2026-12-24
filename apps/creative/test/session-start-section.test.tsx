@@ -219,6 +219,31 @@ it("waits to become slim until nobody is typing, so the field does not move unde
   expect(section()?.classList.contains("slim")).toBe(true);
 });
 
+it("stays where it is while Undo is offered over the foot of the board, and gives its place to a line that says more", async () => {
+  await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" }, [card, { ...card, id: "c2", value: { ...card.value, text: "Customer day" } }]);
+  const screen = root.querySelector<HTMLElement>("main.session") as HTMLElement, lines = () => [...screen.children].filter((n) => n.matches(".creative-notice-slot, .start"));
+  const before = section(), above = [...screen.children], remove = async (id: string) => {
+    const c = root.querySelector<HTMLElement>(`[data-card="${id}"]`) as HTMLElement;
+    await act(async () => { c.focus(); c.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true })); });
+  };
+  expect(lines()).toEqual([before]);
+  await remove("c1");
+  await vi.waitFor(() => expect(root.querySelector(".creative-undo-float .creative-undo")?.textContent).toContain("Undo"));
+  // Nothing came or went among the screen's own parts, so nothing moved; it is read out as before.
+  expect(section()).toBe(before);
+  expect(above.every((n, i) => screen.children[i] === n) && screen.children.length === above.length).toBe(true);
+  expect(root.querySelector(".creative-undo-float [aria-live=polite]")?.textContent).toContain("Card deleted");
+  (fx.room as ReturnType<typeof fakeRoom>).batch.mockImplementationOnce(async () => { throw new Error("No network"); });
+  await remove("c2");
+  await vi.waitFor(() => expect(lines()[0]?.textContent).toContain("The card was not deleted"));
+  expect([section(), lines().length, lines()[0]?.classList.contains("in-place")]).toEqual([null, 1, true]);
+  // What went wrong is the one thing said then.
+  expect(root.querySelector(".creative-undo")).toBeNull();
+  await act(async () => { lines()[0]?.querySelector<HTMLButtonElement>(".mini-banner-dismiss button")?.click(); });
+  await vi.waitFor(() => expect(section()?.classList.contains("slim")).toBe(true));
+  expect(lines()).toEqual([section()]);
+});
+
 describe("the host's timer, to be read from across a room", () => {
   const withTimer = (minutes: number, ago = 0) => ({ ...hosting(), state: { ...(hosting().state as object), timer: { label: "", startedAt: Date.now() - ago, endsAt: Date.now() - ago + minutes * MIN } } });
   const last = () => root.querySelector<HTMLElement>(".live-bar + .timer-last");

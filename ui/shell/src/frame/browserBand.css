@@ -114,7 +114,7 @@
   height: 52px; padding-inline: var(--sp-4); gap: var(--sp-3);
   border-radius: 0; box-shadow: none;
 }
-.bb-addr.centered .bb-field input { font-size: max(var(--field-fs), calc(16px * var(--text-scale))); }
+.bb-addr.centered .bb-field input { font-size: max(var(--field-fs), var(--fs-lg)); }
 .bb-addr.centered .bb-sug {
   margin: 0; border-top: 1px solid var(--hair); padding: var(--sp-15);
   border-radius: 0; box-shadow: none; max-height: min(420px, calc(var(--vvh) - var(--bb-top) - 64px));
@@ -176,7 +176,7 @@
 .bb-tabs { max-height: min(calc(50 * var(--dvh)), 360px); overflow-y: auto; }
 
 /* A heading inside the band's menus ("This page", "Snooze this tab"): quiet, on the same left edge as the rows' icons. */
-.bb-sec { padding: var(--sp-15) var(--sp-25) var(--sp-05) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.bb-sec { padding: var(--sp-15) var(--sp-25) var(--sp-05) var(--sp-2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 /* The zoom row keeps the menu rows' own columns (icon, 7 px, label), so its label lines up with theirs. */
 .bb-zoom { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-2); font-size: var(--fs-body); }
 .bb-zoom .bb-ic { color: var(--muted); }

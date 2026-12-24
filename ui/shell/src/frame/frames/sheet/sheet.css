@@ -158,7 +158,7 @@
 /* The avatar: a 34px circle, the well's fill and shadow. */
 :root[data-frame="sheet"] .mt-me {
   position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-top: var(--sp-1); padding: 0; border: 0; border-radius: var(--r-round);
-  background: var(--field); box-shadow: var(--mt-well-shadow); color: var(--muted); font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: 1; cursor: default;
+  background: var(--field); box-shadow: var(--mt-well-shadow); color: var(--muted); font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: var(--lh-flat); cursor: default;
 }
 /* The kit's switch paints "on" with the success green; in Matte "on" is lit like the current app's key (white thumb on lit stays 4.5:1).
    Plain class rules, no !important: each is more specific than the kit's on, hover and press rules, and press follows hover so it wins. Colours only, so the kit's ease still runs. */
@@ -186,7 +186,7 @@
   background: repeating-linear-gradient(90deg, var(--x-dash) 0 4px, transparent 4px 9px) 10px 0 / calc(100% - 20px) 1.5px no-repeat;
 }
 :root[data-frame="sheet"] .mt-grp h2 {
-  display: flex; align-items: center; height: 44px; margin: 0; padding: 0 var(--sp-05) 0 var(--sp-3); color: var(--faint); font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: 1;
+  display: flex; align-items: center; height: 44px; margin: 0; padding: 0 var(--sp-05) 0 var(--sp-3); color: var(--muted); font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: var(--lh-flat);
 }
 :root[data-frame="sheet"] .mt-grp h2 span { flex: 1; }
 :root[data-frame="sheet"] .mt-add { --hit: 24px; --draw: 36px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--r-xl); background: none; color: var(--muted); cursor: default; }
@@ -209,8 +209,8 @@
 :root[data-frame="sheet"] .mt-add:focus-visible { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: -2px; }
 :root[data-frame="sheet"] .mt-tx { flex: 1; min-width: 0; }
 :root[data-frame="sheet"] .mt-tx b, :root[data-frame="sheet"] .mt-tx small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-:root[data-frame="sheet"] .mt-tx b { font-size: calc(13.5px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: 1.3; }
-:root[data-frame="sheet"] .mt-tx small { color: var(--faint); font-size: calc(11.5px * var(--text-scale, 1)); line-height: 1.3; }
+:root[data-frame="sheet"] .mt-tx b { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: var(--lh-tight); }
+:root[data-frame="sheet"] .mt-tx small { color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-tight); }
 /* Closing a tab: a 28px key at the row's right, shown on hover or focus. */
 :root[data-frame="sheet"] .mt-x {
   --hit: 24px; --draw: 28px; position: absolute; right: 8px; top: 10px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 9px;
@@ -227,7 +227,7 @@
 :root[data-frame="sheet"] .mt-x svg { width: 15px; height: 15px; }
 :root[data-frame="sheet"] .mt-tile {
   display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: var(--frame-tile-radius); background: var(--field); box-shadow: inset 0 0 0 1px var(--x-hover);
-  color: var(--muted); font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--fs-micro); font-style: normal; font-weight: var(--fw-semibold); line-height: 1; letter-spacing: .02em;
+  color: var(--muted); font-family: var(--mono); font-size: var(--fs-micro); font-style: normal; font-weight: var(--fw-semibold); line-height: var(--lh-flat); letter-spacing: .02em;
 }
 :root[data-frame="sheet"] .mt-row[aria-current="true"] .mt-tile { background: var(--ground); }
 /* The state of a chat: an empty ring, a solid dot for a new reply, a turning dashed ring for work in progress. */
@@ -311,7 +311,7 @@
 }
 :root[data-frame="sheet"] .mt-well[data-hosted] { display: contents; }
 :root[data-frame="sheet"] .mt-ttl {
-  min-width: 0; overflow: hidden; color: var(--muted); font-size: calc(15px * var(--text-scale, 1)); font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0; overflow: hidden; color: var(--muted); font-size: var(--fs-lead); font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap;
 }
 /* The hosted well: back, forward and reload take the keys' place at 48px; the address wears the well's look and takes the free width. */
 :root[data-frame="sheet"] .mt-nav { display: flex; flex: none; align-items: center; }
@@ -323,7 +323,7 @@
 }
 :root[data-frame="sheet"] .mt-field:has(.bb-text:focus-visible, .bb-pill.open) { box-shadow: var(--mt-well-shadow), 0 0 0 var(--bw-strong) var(--focus-ring); }
 :root[data-frame="sheet"] .mt-field .bb-left { min-width: 0; }
-:root[data-frame="sheet"] .mt-field .bb-pill { max-width: none; height: 48px; margin-left: 0; padding: 0; color: var(--ink); font-size: calc(15px * var(--text-scale, 1)); font-weight: var(--fw-medium); }
+:root[data-frame="sheet"] .mt-field .bb-pill { max-width: none; height: 48px; margin-left: 0; padding: 0; color: var(--ink); font-size: var(--fs-lead); font-weight: var(--fw-medium); }
 :root[data-frame="sheet"] .mt-field .bb-right > button, :root[data-frame="sheet"] .mt-field .bb-right .bb-btn { border-radius: var(--r-round); }
 :root[data-frame="sheet"] .mt-bar[data-busy] .mt-well::after, :root[data-frame="sheet"] .mt-bar[data-busy] .mt-field::after {
   content: ""; position: absolute; left: 24px; right: 24px; bottom: 6px; height: 1.5px; pointer-events: none;
@@ -335,7 +335,7 @@
 :root[data-frame="sheet"] .mt-head { display: flex; align-items: center; height: 36px; padding: 0 var(--sp-3); }
 :root[data-frame="sheet"] .mt-tag {
   display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; height: 28px; padding: 0 var(--sp-25); border: 0; border-radius: var(--frame-key-radius); background: none; color: var(--ink);
-  cursor: grab; touch-action: none; font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium);
+  cursor: grab; touch-action: none; font-size: var(--fs-body); font-weight: var(--fw-medium);
 }
 :root[data-frame="sheet"] .mt-tag { transition: background var(--t-swap); }
 :root[data-frame="sheet"] .mt-tag:hover { background: var(--x-hover); }

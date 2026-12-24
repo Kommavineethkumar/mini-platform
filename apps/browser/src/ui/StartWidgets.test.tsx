@@ -14,9 +14,6 @@ const context = { workspace: "w1" };
 const handlers: Record<string, (v?: unknown) => void> = {};
 const settings = signal({ startWidgets: true });
 vi.mock("../state", () => ({ settings }));
-vi.mock("./StartClosed", () => ({ StartClosed: () => null })); // its own test: StartClosed.test.tsx
-vi.mock("./StartProject", () => ({ StartProject: () => null })); // its own test: StartProject.test.tsx
-vi.mock("./StartSlash", () => ({ StartSlash: () => null })); // its own test: StartSlash.test.tsx
 vi.mock("../mini", () => ({
   mini: {
     call: (...a: unknown[]) => call(...a),
@@ -94,7 +91,7 @@ describe("StartWidgets", () => {
   it("puts a quiet Open Dashboard link with them", async () => {
     call.mockResolvedValue({ v: 1, widgets: [card("a")] });
     await mount();
-    const link = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Open Dashboard"));
+    const link = root.querySelector<HTMLButtonElement>('button[aria-label="Open Dashboard"]');
     expect(link).toBeTruthy();
     await act(() => { link?.click(); });
     expect(openView).toHaveBeenCalledWith({ app: "dev.mini.dashboard", view: "main", slot: "full-page" });
@@ -238,7 +235,7 @@ describe("StartWidgets", () => {
     openView.mockImplementation(() => { throw new Error(""); });
     call.mockResolvedValue({ v: 1, widgets: [card("a")] });
     await mount();
-    const link = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Open Dashboard"));
+    const link = root.querySelector<HTMLButtonElement>('button[aria-label="Open Dashboard"]');
     await act(() => { link?.click(); });
     expect(toastError).toHaveBeenCalledWith("Couldn't open the Dashboard. Try again.");
   });

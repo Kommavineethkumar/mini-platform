@@ -41,7 +41,7 @@ export function yourPeople(people: readonly Contact[], count: number, mine: stri
     title: "Your people", updatedAt: now, private: true,
     add: { id: "people.add.v1", label: "Add a person", field: "name", done: "Added to People" },
   } satisfies Partial<WidgetData>;
-  if (!others.length) return { ...base, kind: "empty", empty: { text: "Nobody in People yet. Type a name to add the first one." } };
+  if (!others.length) return { ...base, kind: "empty", empty: { text: "Nobody in People yet. Type a name to add the first one.", icon: "users" } };
 
   const starred = others.filter((p) => p.starred).map((p) => ({ p, there: p.zone ? timeThere(p.zone, here, now) : null }));
   const rank = ({ there }: { there: There | null }): number => (!there ? 2 : goodTime(there) ? 0 : there.night ? 3 : 1);

@@ -88,7 +88,7 @@ function Card({ card, online, haptic, last, newId, send }: {
       {panel === "none" && !stopping && (
         <div class="rc-acts">
           {card.steer && <button type="button" class="tb-btn" disabled={!online} onClick={() => open("steer")}>Steer</button>}
-          <button type="button" class="tb-btn danger" disabled={!online} onClick={() => open("stop")}><Icon name="stop" size={13} />Stop</button>
+          <button type="button" class="tb-btn danger" disabled={!online} onClick={() => open("stop")}><Icon name="stop" size={14} />Stop</button>
         </div>
       )}
       {panel === "steer" && (

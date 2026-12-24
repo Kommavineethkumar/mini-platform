@@ -102,6 +102,7 @@ const USAGE: &str = "Usage:
   mini export --out FILE [--profile DIR]            save your own data, decrypted by the running host after you approve it in Mini
   mini backup --out FILE.minibackup [--no-vault] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--force] [--profile DIR]
                                                      save an encrypted backup of your data (approve it in Mini; asks for a passphrase)
+  mini backup --status [--profile DIR]              how the automatic backups are doing (set them up in Mini's Settings)
   mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--without-undo] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
                                                      add a backup's data to this computer (approve it in Mini). What is here
                                                      stays; with --newer, the newer copy wins where the two differ. --look
@@ -181,7 +182,7 @@ fn register_assets() {
         shell_build_id: mini_assets::SHELL_BUILD_ID,
         local_package_ids: || mini_assets::LOCAL_PACKAGES.iter().map(|p| p.id).collect(),
         local_package: |id| mini_assets::local_package(id).map(|p| p.bytes()),
-        local_catalog: mini_assets::LOCAL_CATALOG,
+        local_catalog_gz: mini_assets::LOCAL_CATALOG_GZ,
         third_party_licenses_gz: mini_assets::THIRD_PARTY_LICENSES_GZ,
     });
 }
@@ -790,6 +791,9 @@ impl Client {
             }
             _ => {
                 let mut r = self.agent.post(&url).header("Authorization", &auth).header("Content-Type", "application/json");
+                if std::env::var_os("MINI_RUN_BY_AGENT").is_some() {
+                    r = r.header("x-mini-run-by-agent", "1");
+                }
                 if let Some(a) = &self.as_agent {
                     r = r.header("x-mini-as-agent", a);
                 }
@@ -911,7 +915,7 @@ fn export(mut p: lexopt::Parser) -> Result<()> {
     let (status, r) = client.send("POST", "/api/v1/data/export", Some(&json!({ "waitMs": 10 * 60 * 1000 })))?;
     match status {
         200 => {
-            std::fs::write(&out, serde_json::to_vec_pretty(&r)?).with_context(|| format!("cannot write {}", out.display()))?;
+            datacmd::write_private(&out, &serde_json::to_vec_pretty(&r)?, true)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -1221,17 +1225,22 @@ fn app_dev(mut p: lexopt::Parser) -> Result<()> {
         let mut out = std::io::stdout().lock();
         writeln!(out, "{line}").and_then(|()| out.flush()).is_ok()
     });
+    // The build runs in a process group of its own, so a Ctrl+C aimed at Mini does not reach it: stop its tree on the signal. The
+    // signals are listened for before the build starts, or one that comes right after would end Mini and leave the build running.
+    let on_signal = build.is_some().then(stop_on_signal);
     // Held until the watch ends: dropping it stops the build command.
     let running = build.map(|command| appdev_build::Build::start(&folder, &command, Arc::clone(&emit))).transpose()?;
-    // The build runs in a process group of its own, so a Ctrl+C aimed at Mini does not reach it: stop its tree on the signal.
-    if let Some(build) = &running {
-        stop_build_on_signal(build.stopper());
+    if let (Some(on_signal), Some(build)) = (on_signal, &running) {
+        let _ = on_signal.send(build.stopper());
     }
     appdev_watch::watch(&folder, Duration::from_millis(400), link, |event| emit(event), || false)
 }
 
-/// Stops the build's process tree and exits when Mini gets SIGINT or SIGTERM (Ctrl-C where there are no Unix signals).
-fn stop_build_on_signal(stopper: appdev_build::Stopper) {
+/// Stops the build's process tree and exits when Mini gets SIGINT or SIGTERM (Ctrl-C where there are no Unix signals). Returns
+/// once the signals are listened for; the build to stop is sent when it has started, and a signal that came first waits for it.
+fn stop_on_signal() -> std::sync::mpsc::Sender<appdev_build::Stopper> {
+    let (build_tx, build_rx) = std::sync::mpsc::channel::<appdev_build::Stopper>();
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
             return;
@@ -1240,11 +1249,17 @@ fn stop_build_on_signal(stopper: appdev_build::Stopper) {
             let Ok(mut signals) = StopSignals::listen() else {
                 return;
             };
+            let _ = ready_tx.send(());
             signals.recv().await;
-            stopper.stop();
+            if let Ok(build) = build_rx.recv() {
+                build.stop();
+            }
             std::process::exit(130);
         });
     });
+    // An error means the thread could not listen; the build runs without it, as it did before.
+    let _ = ready_rx.recv();
+    build_tx
 }
 
 fn app_pack(mut p: lexopt::Parser) -> Result<()> {

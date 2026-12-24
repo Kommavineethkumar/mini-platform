@@ -1,6 +1,6 @@
 // What may be in the room, when a subscription renews and what is asked about it.
 import { describe, expect, it } from "vitest";
-import { changeText, ended, type Entry, entryProblem, isLong, leftOver, needsMe, newPrice, pastAfter, planned, renewalFrom, rowsOf, runsOn, search, stateText, type Sub, tell, type Told, usersText, yearly } from "../src/teamSubs";
+import { changeText, ended, type Entry, entryProblem, isLong, leftOver, needsMe, newPrice, pastAfter, planned, renewalFrom, rowsOf, runsOn, search, stateText, type Sub, tell, type Told, usersText, useText, spareText, yearly } from "../src/teamSubs";
 
 const TODAY = "2026-12-24", asha = { id: "u1", name: "Asha" }, ben = { id: "u2", name: "Ben" };
 const sub = (x: Partial<Sub> = {}): Sub => ({ kind: "sub", name: "Hosting", amount: 1800000, currency: "INR", every: 1, unit: "year", start: "2027-01-10", owner: asha, ...x });
@@ -79,6 +79,25 @@ describe("who uses it", () => {
   it("says it in a few words", () => {
     const u = (uses: boolean) => ({ id: "x", name: "X", uses, seq: 1, at: 1 });
     expect([usersText([]), usersText([u(true), u(false)]), usersText([u(true), u(true)]), usersText([u(false)])]).toEqual(["", "1 uses it", "2 use it", "1 does not need it"]);
+  });
+});
+
+describe("how many seats are paid for", () => {
+  it("takes a whole number of them, in an entry of its own", () => {
+    expect(entryProblem("n:1", { kind: "seats", count: 10 })).toBeNull();
+    for (const bad of [{ kind: "seats", count: 0 }, { kind: "seats", count: 2.5 }, { kind: "seats", count: 10, name: "x" }, { kind: "use", count: 10 }]) expect(entryProblem("n:1", bad)).not.toBeNull();
+    expect(entryProblem("n:1~u2", { kind: "seats", count: 10 })).not.toBeNull();
+    expect(rowsOf([entry("s:1", sub()), entry("n:1", { kind: "seats", count: 10 })], TODAY)[0]?.seats).toBe(10);
+    expect(leftOver([entry("n:9", { kind: "seats", count: 3 }, "u2"), entry("n:8", { kind: "seats", count: 3 }, "u1")], "u2")).toEqual(["n:9"]);
+  });
+  it("says what the answers come to beside them", () => {
+    const users = (yes: number, no = 0) => [...Array<boolean>(yes).fill(true), ...Array<boolean>(no).fill(false)].map((uses, i) => ({ id: `u${i}`, name: `P${i}`, uses, seq: 1, at: 1 }));
+    expect([useText({ seats: 10, users: users(4) }), useText({ seats: 1, users: [] }), useText({ users: users(1) })]).toEqual(["10 seats, 4 use it", "1 seat", "1 uses it"]);
+    expect([spareText({ users: users(4) }), spareText({ seats: 10, users: users(0, 2) })]).toEqual(["", ""]);
+    expect(spareText({ seats: 10, users: users(4, 1) })).toBe("As far as people have said, 6 of the 10 seats are not used.");
+    expect(spareText({ seats: 5, users: users(4) })).toBe("As far as people have said, 1 of the 5 seats is not used.");
+    expect([spareText({ seats: 3, users: users(3) }), spareText({ seats: 1, users: users(1) }), spareText({ seats: 2, users: users(3) }), spareText({ seats: 1, users: users(2) })])
+      .toEqual(["All 3 seats are used.", "The one seat is used.", "3 people use it, and 2 seats are paid for.", "2 people use it, and 1 seat is paid for."]);
   });
 });
 

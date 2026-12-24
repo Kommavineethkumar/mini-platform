@@ -175,6 +175,11 @@ export function logoProblem(svg: string): string {
 }
 
 
+/** Someone the organisation no longer has: the portal knows the id and no person behind it. */
+export const FORMER = "A former member";
+/** A name in the middle of a sentence. */
+export const midName = (name: string): string => (name === FORMER ? "a former member" : name);
+
 /** The date line under an invitation, worded for its state. An expired invitation with no usable date reads just "Expired"; other states say nothing without a date. */
 export function inviteWhen(i: { state?: string; expiresAt?: number | null; acceptedAt?: number | null; revokedAt?: number | null }): string {
   const say = (word: string, at: number | null | undefined, alone = false) => { const d = fmtDate(at); return d ? `${word} ${d}` : alone ? word : ""; };

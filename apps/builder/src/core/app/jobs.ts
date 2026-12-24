@@ -136,7 +136,7 @@ export const NOT_THERE: ReadonlyArray<readonly [RegExp, string]> = [
   [/(?<![\w$.])(?:document|window|self|globalThis|navigator|parent|top)\s*[.[]/, "the page (document, window)"],
   [/(?<![\w$.])(?:sessionStorage|indexedDB)(?![\w$])/, "any storage but localStorage"],
   [/(?<![\w$.])(?:setInterval|requestAnimationFrame|alert|confirm|prompt)\s*\(/, "setInterval or a dialog"],
-  [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|send|onOpen|people|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
+  [/(?<![\w$.])mini\s*\.\s*(?:inbox|open|send|show|watch|onOpen|people|runJob|onJobRun|tool|fs|net|model|activity)(?![\w$])/, "any mini call but mini.table, mini.fetch, mini.ask, mini.use and mini.notify"],
   [/(?<![\w$.])(?:new\s+)?Intl\s*\.\s*(?:RelativeTimeFormat|ListFormat|PluralRules|Segmenter|DisplayNames)|\b(?:dateStyle|timeStyle)\s*:/, 'dateStyle, timeStyle or Intl.RelativeTimeFormat (name the parts instead, like { weekday: "long", month: "short", day: "numeric" })'],
   // What the worker's own `Intl` (crates/mini-runtime/src/intl.js) refuses. The preview's browser has all of it, so only this says so.
   [/\b(?:currencyDisplay|notation|compactDisplay|signDisplay|currencySign|unitDisplay|trailingZeroDisplay|(?:minimum|maximum)SignificantDigits|fractionalSecondDigits|dayPeriod)\s*:/, "an Intl option Mini has only in the page: currencyDisplay, notation, signDisplay, unitDisplay or significant digits (leave it out; style, currency and fraction digits work)"],
@@ -575,13 +575,13 @@ export interface WorkerCtx {
 }
 
 /** An expression that gives the jobs' part of the worker's action table, or null when the app has no job. */
-export function jobWorkerSource(ns: string, name: string, html: string, ls: string, sites: readonly string[]): string | null {
+export function jobWorkerSource(ns: string, name: string, html: string, ls: string, sites: readonly string[], mini = pagelessMini.toString()): string | null {
   const jobs = jobsOf(html);
   if (jobs.length === 0) return null;
   const tables = tablesFor(jobs, html);
   const config: JobWorkerConfig = { tables, records: RECORD_PREFIX, rows: RECORD_LIMITS.rows, name, ls, prefix: JOB_PREFIX, offPrefix: JOB_OFF_PREFIX, atPrefix: JOB_AT_PREFIX, sites, tell: jobs.some((j) => uses(j.body, "notify")), jobs: jobs.map((j) => ({ id: j.id, title: j.title, action: jobActionId(ns, j.id), when: j.when })) };
   const bodies = jobs.map((j) => `${JSON.stringify(j.id)}:${jobFunction(j.body)}`).join(",\n");
-  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables)},(${pagelessMini.toString()}))`;
+  return `(${jobWorkerTable.toString()})(${JSON.stringify(config).replace(/</g, "\\u003c")},(${jobKit.toString()})(${JSON.stringify(KIT_LIMITS)}),{${bodies}},${tableKitSource(tables)},(${mini}))`;
 }
 
 /**
@@ -712,8 +712,9 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
         await ctx.cap("storage.kv", "set", { key, value: kit.addRun(state, { at: now, ok: false, text, ...asked }) });
         // Once for each time it stops working, not at every try until it works again.
         if (cfg.tell && why && state.runs[0]?.ok !== false) await ctx.cap("notify", "toast", { text: `${cfg.name}: "${job.title}" did not work. ${text}`, deliver: true }).catch(() => undefined);
-        // Waiting for a person is no fault: five of those in a row would have Mini pause the app's other jobs too.
-        if (held && why) return { ok: false, text };
+        // Waiting for a person is no fault, and neither is what they chose the app may read (sources.ts): five of those in a row
+        // would have Mini pause the app's other jobs too.
+        if ((held || (err as { chosen?: unknown } | null)?.chosen === true) && why) return { ok: false, text };
         throw err instanceof Error ? err : new Error(text);
       }
     };

@@ -13,7 +13,8 @@ import { lineWeight, TEXT_SIZE, type Palette } from "./render";
 import { slideOrder, slidesShown, slidesSkipped } from "./slides";
 import { Layout } from "./spatial";
 import { notesOf } from "./speakerNotes";
-import { FRAME_LABEL, labelPad, LINE, type TextMeasure } from "./textLayout";
+import { FRAME_LABEL, labelPad, LINE, textPx, type TextMeasure } from "./textLayout";
+import { timelineItems } from "./timelineDraw";
 import { apply, invert, multiply, turnOf, type Mat, type Pt } from "./transform";
 
 /** What each kind is on a slide. */
@@ -58,6 +59,9 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
   const pt = TEXT_SIZE * k, items: Item[] = [], held = new Set(descendants(layout.tree, frame));
   const centred = (words: string, r: Rect, turn: number, fill?: string): Item => ({ kind: "box", shape: "rect", ...r, turn, ...(fill ? { fill } : {}), text: { paragraphs: words, size: pt, color: pal.ink, align: "center", anchor: "middle" } });
 
+  // A timeline's ruler is on its frame, so on the slide it is behind everything (timelineDraw.ts).
+  const width = (t: string, px: number) => measure.width(t, px);
+  if (f.timeline !== undefined) items.push(...timelineItems(f, k, (p) => ({ x: p.x * k + dx, y: p.y * k + dy }), pal, width));
   for (const id of layout.tree.order) {
     // Not on the board either: a folded mind map branch, and a shape a clipping frame hides altogether.
     if (!held.has(id) || layout.hidden.has(id) || !layout.visible(id)) continue;
@@ -81,8 +85,9 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
     const words = s.kind === "frame" ? "" : s.text ?? "";
     items.push({
       kind: "box", shape, ...r, turn, ...(fill ? { fill } : {}), ...(line ? { line, lineWidth: k } : {}),
-      ...(words ? { text: { paragraphs: words, size: pt, color: isSourceLine(s) ? pal.muted : pal.ink, ...(s.kind === "text" ? {} : { align: "center" as const, anchor: "middle" as const, inset: labelPad(s.w) * k }) } } : {}),
+      ...(words ? { text: { paragraphs: words, size: textPx(s) * k, color: isSourceLine(s) ? pal.muted : pal.ink, ...(s.kind === "text" ? {} : { align: "center" as const, anchor: "middle" as const, inset: labelPad(s.w) * k }) } } : {}),
     });
+    if (s.kind === "frame" && s.timeline !== undefined && !turn) items.push(...timelineItems(s, k, (p) => ({ x: r.x + p.x * k, y: r.y + p.y * k }), pal, width));
     if (s.kind === "frame" && !turn) {
       const label = FRAME_LABEL.size * k;
       items.push({ kind: "box", shape: "rect", x: r.x, y: r.y - (FRAME_LABEL.gap * k + label * LINE), w, h: label * LINE, text: { paragraphs: s.text || FRAME_LABEL.fallback, size: label, color: pal.muted, anchor: "bottom" } });

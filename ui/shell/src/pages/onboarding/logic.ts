@@ -3,14 +3,14 @@ import type { AccountNode, CatalogEntry } from "@mini/types";
 import type { DetectedAgent, DetectedState, DetectedView, EnvProvider, InstallReview, LocalPortalStatus, ModelProvider, ProviderDiscovery } from "../../api/client";
 
 export type Start = "me" | "org" | "portal";
-export type Step = "welcome" | "workspace" | "team" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
+export type Step = "welcome" | "workspace" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
 
-/** Every run opens the same way: Welcome, name the personal workspace, then the team step. */
-const OPENING: Step[] = ["welcome", "workspace", "team"];
+/** Every run opens the same way: Welcome, which asks who it is for, then the name of the personal workspace. */
+const OPENING: Step[] = ["welcome", "workspace"];
 /** Every run closes the same way: browser engine, starter apps, the agent's model. */
 const CLOSING: Step[] = ["engine", "apps", "model"];
 /**
- * One flow. The team step picks what sits in the middle: nothing (`me`, not now), joining a portal (`org`), or starting
+ * One flow. The card picked on Welcome says what sits in the middle: nothing (`me`, not now), joining a portal (`org`), or starting
  * one on this computer or a server first (`portal`). `done` ends each.
  * The recovery key is not a step any more: it is a non-blocking pill on `done` (and in Settings, Privacy and data).
  */
@@ -60,7 +60,7 @@ export interface Progress { start: Start; step: Step; apps?: string[]; express?:
 export const PROGRESS_KEY = "mini.onboarding.progress";
 const STARTS: Start[] = ["me", "org", "portal"];
 /** Steps of older builds that are gone now: resume at the first step after Welcome instead of starting over. */
-const RETIRED = ["recovery"];
+const RETIRED = ["recovery", "team"];
 
 /** Parse stored progress; anything unknown or stale falls back to the start (`welcome`, or `undefined` when unusable). */
 export function parseProgress(raw: unknown): Progress | undefined {
@@ -232,7 +232,7 @@ export const autoConnectName = (d: ProviderDiscovery, a: AutoConnect) => d.runti
 /** Is the provider a discovered item would create already connected? */
 export const isConnected = (kind: string, providers: Pick<ModelProvider, "kind">[]) => providers.some((p) => p.kind === kind);
 /** Apps that work right away without a model (the reassuring copy on Skip). */
-export const NO_MODEL_APPS = ["Browser", "Notes", "Files", "Editor", "Terminal", "Recipes", "Vault", "Team Board"];
+export const NO_MODEL_APPS = ["Browser", "Notes", "Files", "Editor", "Terminal", "Recipes", "Vault", "Board"];
 
 // ---------------------------------------------------------------- 1-click team portal
 export const DEFAULT_LISTEN = "127.0.0.1:7420";

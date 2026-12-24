@@ -7,7 +7,7 @@
 // nothing moves from one to the other by itself.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Empty, IconButton, MenuItem, PageHead, Segmented, Select, formatShortcut, useDelayed, useListMotion } from "@mini/kit";
+import { Button, Checkbox, Empty, IconButton, MenuItem, PageHead, Segmented, Select, formatShortcut, useDelayed, useListMotion, useMakesRoom } from "@mini/kit";
 import { minutesLeftOf } from "../core/laterCopy";
 import { LATER_COPIES_MAX, isWaiting, laterOrderOf, midSentence, minutesWords, orderLater, removeLater, restoreLater, savedWords, setLaterRead, type LaterItem, type LaterList, type LaterOrder } from "../core/readLater";
 import { SAVE_LATER_KEY } from "../core/tabMenuKeys";
@@ -96,7 +96,11 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
   useEffect(() => { setSaid(null); setProblem(""); setMenu(null); }, [viewerId]);
 
   const list = useRef<HTMLUListElement>(null);
-  useListMotion(list, rows.map((x) => x.id), { ready: status === "ready", view: [view, search, order, project.on].join("\u0001") });
+  // The first page marked as read brings the choice between Unread and All: the person is still looking at the same list, so its row goes and the rest close up.
+  // The line that says what was done, with its Undo, comes a moment after the row went.
+  const saidRoom = useRef<HTMLDivElement>(null);
+  useMakesRoom(saidRoom, said?.text ?? "");
+  useListMotion(list, rows.map((x) => x.id), { ready: status === "ready", view: [picked, search, order, project.on].join("\u0001") });
 
   // A row that goes takes its own button with it: focus goes to the row now in its place, and to the heading after the last one.
   const gone = useRef<{ at: number; button: "done" | "trash" }>();
@@ -182,13 +186,13 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
       <ProjectOnlyRow project={project} noun={["page", "pages"]} />
       {(both || all.length > 1) && (
         <div class="rl-tools">
-          {both && <Segmented label="Show" value={view} onChange={setPicked} items={[{ value: "unread", label: "Unread" }, { value: "all", label: "All" }]} />}
+          {both && <Segmented kind="choice" label="Show" value={view} onChange={setPicked} items={[{ value: "unread", label: "Unread" }, { value: "all", label: "All" }]} />}
           {(all.length > LATER_SEARCH_FROM || search) && <ListFilterField value={search} onInput={setSearch} label="Search Read later" placeholder="Search Read later" count={isSearching ? `${rows.length} found` : undefined} />}
           {(rows.length > 1 || isSearching) && <div class="rl-order"><Select ariaLabel="Order of the pages" value={order} onChange={(v) => setLaterPrefs({ order: laterOrderOf(v) })} options={ORDERS} /></div>}
         </div>
       )}
       {copies >= LATER_COPIES_MAX && <p class="muted">{LATER_COPIES_MAX} pages have a saved copy, the most Mini keeps. A new one takes the place of the page you read longest ago.</p>}
-      <div class="rl-said" role="status">{said && <>{said.text}<Button size="sm" kind="ghost" onClick={() => void undo(said)}>Undo</Button></>}</div>
+      <div ref={saidRoom} class="rl-said" role="status">{said && <><span>{said.text}</span><Button size="sm" kind="ghost" onClick={() => void undo(said)}>Undo</Button></>}</div>
       {problem && <p role="alert">{problem}</p>}
       {status === "ready" && !waiting && all.length > 0 && !isSearching && <p class="muted">Nothing is waiting. These are the pages you have read.</p>}
       {status === "ready" && !rows.length && (isSearching
@@ -201,9 +205,9 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
           {menuRow.copyAt && reader && <MenuItem icon="globe" onClick={() => { closeMenu(); onOpen(menuRow); }}>Open the page</MenuItem>}
           {onOpenBackground && <MenuItem icon="plus" onClick={() => { closeMenu(); onOpenBackground(menuRow); }}>Open in new tab</MenuItem>}
-          {onOpenBeside && <MenuItem icon="split" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
+          {onOpenBeside && <MenuItem icon="beside" onClick={() => { closeMenu(); onOpenBeside(menuRow.url); }}>Open beside this tab</MenuItem>}
           <MenuItem icon="copy" onClick={() => { closeMenu(); void copyAddress(menuRow.url); }}>Copy address</MenuItem>
-          {teamPagesStatus.value === "ready" && !teamPlace.value.readOnly && <MenuItem icon="users" onClick={() => { closeMenu(); askTeamPage({ url: menuRow.url, title: shownName(menuRow) }); }}>Add to team reading list…</MenuItem>}
+          {teamPagesStatus.value === "ready" && !teamPlace.value.readOnly && <MenuItem icon="share" onClick={() => { closeMenu(); askTeamPage({ url: menuRow.url, title: shownName(menuRow) }); }}>Add to team reading list…</MenuItem>}
           <MenuItem icon="trash" onClick={() => { closeMenu(); remove(menuRow); }}>Remove</MenuItem>
         </Popup>
       )}
@@ -227,7 +231,7 @@ function MyPages({ viewerId, reader, onOpen, onOpenBackground, onOpenBeside, hea
                     onClick={(e) => { const opener = e.currentTarget as HTMLElement; setMenu(menu?.id === x.id ? null : { id: x.id, ...anchorBelow(opener, ROW_MENU_WIDTH), opener }); }} />
                   <span class="rl-trash" data-later="trash"><IconButton icon="trash" label={`Remove ${name}`} size={13} onClick={() => remove(x)} /></span>
                 </span>
-                <span class="row-acts rl-done" data-later="done"><Button size="sm" kind="ghost" icon={read ? "rotate-left" : "check"} label={`${read ? "Mark as unread" : "Mark as read"}: ${name}`} title={read ? "Mark as unread (E)" : "Mark as read (E)"} onClick={() => mark(x)}><span class="rl-word">{read ? "Mark as unread" : "Mark as read"}</span></Button></span>
+                <span class="row-acts rl-done" data-later="done"><Button size="sm" kind="ghost" icon={read ? "undo" : "check"} label={`${read ? "Mark as unread" : "Mark as read"}: ${name}`} title={read ? "Mark as unread (E)" : "Mark as read (E)"} onClick={() => mark(x)}><span class="rl-word">{read ? "Mark as unread" : "Mark as read"}</span></Button></span>
               </li>
             );
           })}

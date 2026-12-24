@@ -6,7 +6,10 @@ import { CORE, columns, type ViewItem } from "./layout";
 import { mountedFrames, parked, startFrameLifecycle } from "./frames";
 import { canSplitWorkspaces, loadOtherApps, openBesideIn, openOtherWorkspace, otherFrames, otherWorkspaces, resetOtherWorkspaceForTests, showInOther } from "./otherWorkspace";
 import { innerIdOf, otherPaneOf, paneIdOf, parseOther } from "./otherWorkspaceModel";
-import { activeContext, apps, closeView, contexts, focusView, focusedId, itemTitle, layout, openView, titles, winW } from "./store";
+import { expectBesideOpen, resetBesideOpen } from "./besideOpen";
+import * as store from "./store";
+import { TEAM_FRAME_APP, TEAM_FRAME_VIEW } from "./teamFrameLink";
+import { activeContext, apps, closeView, contexts, focusView, focusedId, handleEvent, itemTitle, layout, openView, titles, toasts, winW } from "./store";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 
@@ -33,7 +36,7 @@ beforeEach(async () => {
   resetOtherWorkspaceForTests();
   await loadOtherApps(TEAM);
 });
-afterEach(() => { for (const i of [...layout.value.items]) closeView(i.id); layout.value = { mode: 1, items: [] }; parked.value = []; contexts.value = null; apps.value = []; titles.value = {}; vi.restoreAllMocks(); });
+afterEach(() => { for (const i of [...layout.value.items]) closeView(i.id); layout.value = { mode: 1, items: [] }; parked.value = []; contexts.value = null; apps.value = []; titles.value = {}; toasts.value = []; resetBesideOpen(); vi.restoreAllMocks(); });
 
 describe("what the pane keeps", () => {
   it("reads the address, app and view, and nothing that is not one", () => {
@@ -99,6 +102,100 @@ describe("opening one", () => {
     const item = must(layout.value.items.find((i) => i.id === own));
     expect(item.appId).toBe("notes");
     expect(mountedFrames.value.get(own)?.context).toBeUndefined();
+  });
+});
+
+describe("an app asks for a view beside (openView with `beside`)", () => {
+  const PROJECT = { ...TEAM, project: "acc/site" };
+  const said = () => toasts.value.at(-1);
+  const ask = (extra: object = {}) => openView({ appId: "board", viewId: "main", params: { task: "a" }, context: TEAM, beside: true, ...extra });
+  beforeEach(() => { contexts.value = tree([{ id: "acc/design", name: "Design team", projects: [{ id: "acc/site", name: "Website" }] as never[] }]); });
+
+  it("shows it in a pane of its own, and the window stays", async () => {
+    expect(ask()).toBeNull();
+    await settle();
+    expect(shown().map((i) => i.appId)).toEqual(["notes", CORE]);
+    expect(parseOther(shown()[1]?.params)).toEqual({ context: TEAM, app: "board", view: "main", params: { task: "a" } });
+    expect(activeContext.value).toEqual({ workspace: "local:me" });
+    expect(toasts.value).toEqual([]);
+  });
+
+  it("changes nothing for the place the window is in", async () => {
+    openView({ appId: "browser", context: { workspace: "local:me" }, beside: true });
+    await settle();
+    expect(shown().map((i) => i.appId)).toEqual(["browser"]);
+  });
+
+  it("goes there at once in a window that only ever has one pane", async () => {
+    winW.value = 500;
+    const go = vi.spyOn(api, "setActive").mockRejectedValue(new Error("offline"));
+    ask();
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith(expect.objectContaining({ workspace: "acc/design" })));
+    expect(toasts.value.some((t) => t.action === "Go there instead")).toBe(false);
+  });
+
+  it("with no room says so, and goes there only on the person's press", async () => {
+    ask({ params: { task: "b" } });
+    ask({ params: { task: "c" } });
+    await settle();
+    const full = shown().map((i) => i.id);
+    expect(full).toHaveLength(3);
+    ask();
+    await settle();
+    expect(shown().map((i) => i.id)).toEqual(full);
+    expect(said()).toMatchObject({ text: "There is no room to show that beside this.", action: "Go there instead" });
+    expect(activeContext.value).toEqual({ workspace: "local:me" });
+    const go = vi.spyOn(api, "setActive").mockRejectedValue(new Error("offline"));
+    said()?.onAction?.();
+    await vi.waitFor(() => expect(go).toHaveBeenCalledWith(expect.objectContaining({ workspace: "acc/design" })));
+  });
+
+  it("refuses a workspace or project that is not the person's, after one more look at the list", async () => {
+    const look = vi.spyOn(api, "contexts").mockImplementation(async () => contexts.value as never);
+    ask({ context: { workspace: "acc/nowhere" } });
+    await vi.waitFor(() => expect(said()?.text).toBe("That workspace is not one of yours."));
+    ask({ context: { ...TEAM, project: "gone" } });
+    await vi.waitFor(() => expect(said()?.text).toBe("That project is not one of yours."));
+    expect(look).toHaveBeenCalledTimes(2);
+    expect(shown().map((i) => i.id)).toEqual(["n"]);
+    expect(activeContext.value).toEqual({ workspace: "local:me" });
+  });
+
+  it("does not host Mini's own pages, or the view only Mini may open", async () => {
+    const own = vi.spyOn(store.hooks, "openBeside");
+    vi.spyOn(api, "setActive").mockRejectedValue(new Error("offline"));
+    openView({ appId: CORE, viewId: "settings", context: TEAM, beside: true });
+    openView({ appId: TEAM_FRAME_APP, viewId: TEAM_FRAME_VIEW, context: TEAM, beside: true });
+    expect(own).not.toHaveBeenCalled();
+    expect(shown().some((i) => i.appId === CORE && i.viewId === "other-workspace")).toBe(false);
+  });
+
+  it("another app's view goes beside only once the host sends it back, and only for the place that was asked", async () => {
+    const back = (context: object) => handleEvent({ type: "view.open", at: 0, appId: "board", viewId: "main", params: { task: "a" }, context } as never);
+    const beside = vi.spyOn(store.hooks, "openBeside");
+    vi.spyOn(api, "setActive").mockRejectedValue(new Error("offline"));
+    const refused = expectBesideOpen("board", "main", { ...TEAM, project: "site" });
+    refused();
+    back(PROJECT);
+    expect(beside).not.toHaveBeenCalled(); // the host said no to that one: this open is somebody else's
+    expectBesideOpen("board", "main", { ...TEAM, project: "site" });
+    back(TEAM);
+    expect(beside).not.toHaveBeenCalled();
+    back(PROJECT); // completed by the host, still the same place
+    expect(beside).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(parseOther(shown()[1]?.params)?.context).toEqual(PROJECT);
+    back(PROJECT);
+    expect(beside).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the project, not only its workspace, and drops the mark once the window is there", async () => {
+    await loadOtherApps(PROJECT);
+    const id = must(openBesideIn(PROJECT, { app: "board", view: "main", params: {} }));
+    const title = () => itemTitle(must(layout.value.items.find((i) => i.id === id))).app;
+    expect(title()).toBe("Board in Website");
+    contexts.value = { ...(contexts.value as object), active: PROJECT } as never;
+    expect(title()).toBe("Board");
   });
 });
 

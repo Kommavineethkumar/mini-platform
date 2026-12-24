@@ -321,7 +321,7 @@
 .mb-mode[data-on] {
   color: var(--ink);
   background: var(--sel);
-  font-weight: var(--fw-medium, 500);
+  font-weight: var(--fw-medium);
 }
 
 .mb-send {
@@ -519,7 +519,7 @@ button.mb-stat:hover {
 }
 
 .mb-stat .k {
-  font-size: var(--fs-micro);
+  font-size: var(--fs-meta);
   color: var(--muted);
 }
 
@@ -613,7 +613,7 @@ button.mb-stat:hover {
   gap: var(--sp-15);
   margin: 0;
   padding: 0 var(--sp-05);
-  font-size: var(--fs-micro);
+  font-size: var(--fs-meta);
   font-weight: var(--fw-semibold);
   color: var(--muted);
 }
@@ -697,6 +697,7 @@ button.mb-stat:hover {
   background: var(--accent);
   color: var(--on-accent, #fff);
   font-size: var(--fs-micro);
+  font-weight: var(--fw-semibold);
   letter-spacing: 0;
   animation: mb-pop-in var(--dur-slow) var(--ease-pop) backwards;
 }
@@ -794,7 +795,8 @@ button.mb-stat:hover {
 
 .mb-row .when {
   font-size: var(--fs-sm);
-  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
 
 .mb-row.is-held {
@@ -912,6 +914,7 @@ button.mb-stat:hover {
 .mb-answer code,
 .mb-answer pre {
   font-family: var(--mono);
+  font-feature-settings: var(--mono-features);
   font-size: var(--fs-sm);
   background: var(--fill2);
   border-radius: var(--r-xs);
@@ -999,7 +1002,7 @@ button.mb-stat:hover {
 
 .mb-req-text .app,
 .mb-act-text .sub {
-  font-size: var(--fs-micro);
+  font-size: var(--fs-meta);
   color: var(--muted);
 }
 

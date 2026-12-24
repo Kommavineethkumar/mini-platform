@@ -149,7 +149,7 @@ describe("haltedSummary with a mask", () => {
     const r = run({ todo: undefined, steps: [step("Read the booking", { risk: "read" }), fan] });
     const before = structuredClone(r);
     const h = must(haltedSummary(r, 3, shownMasked));
-    expect(h.counts).toBe("1 of 3 sub-tasks is done, 1 failed; 1 is left.");
+    expect(h.counts).toBe("1 of 3 parts is done, 1 failed; 1 is left.");
     expect(h.left).toEqual(["Fill card •••• 1111"]);
     expect(r).toEqual(before);
   });

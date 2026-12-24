@@ -168,7 +168,7 @@ describe("Start › Your apps", () => {
     await act(async () => { render(h(App, { initial: draftOf("focus"), host: host() }), root); });
     await press("Start from a template");
     await until(() => root.querySelector(".bd-start") === null && document.querySelector('[role="dialog"]') !== null, "the template picker");
-    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Compose");
+    expect(root.querySelector('.bd-side [aria-current="page"]')?.textContent).toContain("Set up your app");
     // Leaving the picker without choosing goes back to where it was opened from.
     await press("Cancel");
     expect(root.querySelector(".bd-start")).not.toBeNull();
@@ -316,14 +316,14 @@ describe("keyboard shortcuts and the stage", () => {
   it("offers Phone, Tablet and Wide with a label of the width, and Reload", async () => {
     await act(async () => { render(h(App, { initial: await appDraft(), host: host() }), root); });
     await until(() => root.querySelector(".bd-stage-view") !== null, "the stage");
-    const tab = (n: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === n);
+    const size = (n: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent?.trim() === n);
     // Wide is the whole pane, which the switch says already; a phone or a tablet says its width.
     expect(root.querySelector(".bd-stage-size")?.textContent).toBe("");
     // The label and the switch it names are one unit, so a narrow bar never puts them on different rows.
     const device = root.querySelector(".bd-stage-device");
     expect(device?.querySelector(".bd-stage-size")).toBeTruthy();
-    expect(device?.querySelector('[role="tablist"]')).toBeTruthy();
-    await act(async () => { tab("Tablet")?.click(); });
+    expect(device?.querySelector('[role="radiogroup"]')).toBeTruthy();
+    await act(async () => { size("Tablet")?.click(); });
     expect(root.querySelector(".bd-stage-view")?.classList.contains("tablet")).toBe(true);
     expect(root.querySelector(".bd-stage-size")?.textContent).toBe("768 px wide");
     expect(named("Reload the app", root)).toBeTruthy();

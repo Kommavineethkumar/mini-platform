@@ -84,6 +84,7 @@ export function WrongView({ pane, failed }: { pane: Pane; failed: Failed }) {
             {name && <code title={name}>{name}</code>}
             <IconButton icon="x" label="Close" onClick={pane.onClose} />
           </div>
+          <div class="sr-only" role="status">{step.at === "asking" ? `Asking ${ready?.model.name ?? "your model"}…` : step.at === "ready" ? [step.got.happened, step.got.why].filter(Boolean).join(" ") : ""}</div>
           <div class="say-body">
             {local
               ? <div class="say-got"><p class="say-does"><b>{local.happened}</b> {local.why}</p><Tries pane={pane} tries={local.tries} onNote={setNote} /></div>
@@ -103,11 +104,11 @@ export function WrongView({ pane, failed }: { pane: Pane; failed: Failed }) {
                 <p>{`Values that look like keys or passwords are replaced with ${HIDDEN_WORD}. That is a help, not a guarantee, so look it over.`}</p>
               </Consent>
             )}
-            {step.at === "asking" && <div class="say-wait" role="status"><Spinner /><span>{`Asking ${ready?.model.name ?? "your model"}…`}</span><Button size="sm" onClick={back}>Cancel</Button></div>}
+            {step.at === "asking" && <div class="say-wait"><Spinner /><span>{`Asking ${ready?.model.name ?? "your model"}…`}</span><Button size="sm" onClick={back}>Cancel</Button></div>}
             {step.at === "failed" && <div class="say-failed"><p role="alert">{step.why}</p><Button size="sm" onClick={press}>Try again</Button></div>}
             {step.at === "ready" && (
               <section class="say-got say-answer" aria-label={`From ${step.from}`}>
-                <div role="status">
+                <div>
                   {step.got.happened && <><h3>What happened</h3><p>{step.got.happened}</p></>}
                   {step.got.why && <><h3>Why</h3><p>{step.got.why}</p></>}
                 </div>

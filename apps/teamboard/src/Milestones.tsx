@@ -67,7 +67,7 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
                   </span>
                   {m.status === "closed" && <Pill kind="ok" icon="check">Closed</Pill>}
                   <ProgressMark done={p.done} total={p.total} />
-                  <Icon name="right" size={13} />
+                  <Icon name="right" size={14} />
                 </button>
               </li>
             );
@@ -253,7 +253,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
         if (saved?.id !== milestone.id || (patch.title !== undefined && saved.title !== patch.title) ||
           !savedDescription || (patch.dueDate !== undefined && saved.dueDate !== patch.dueDate) ||
           (patch.status !== undefined && saved.status !== patch.status)) {
-          if (active.current) setError("Team Board could not confirm this save. Your draft is still here. Check the milestone before saving again.");
+          if (active.current) setError("Board could not confirm this save. Your draft is still here. Check the milestone before saving again.");
           return;
         }
       } else {
@@ -263,7 +263,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
         const matchesDescription = echoed == null ? !details : typeof echoed === "string" && echoed.trim() === details;
         if (!saved || typeof saved.id !== "string" || !saved.id.trim() || saved.title !== name ||
           saved.dueDate !== (due || null) || saved.status !== "open" || !matchesDescription) {
-          if (active.current) setError("Team Board could not confirm milestone creation. Your draft is still here. Check the milestone list before trying again.");
+          if (active.current) setError("Board could not confirm milestone creation. Your draft is still here. Check the milestone list before trying again.");
           return;
         }
       }
@@ -282,7 +282,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
     try {
       const reply = await api.deleteMilestone(milestone.id);
       if (!reply || typeof reply !== "object" || !("ok" in reply) || reply.ok !== true) {
-        throw new Error("Team Board could not confirm this milestone deletion. Your draft is still here. Check the milestones before trying again.");
+        throw new Error("Board could not confirm this milestone deletion. Your draft is still here. Check the milestones before trying again.");
       }
       finish();
     } catch (e) { if (active.current) setError(explain(e)); } finally { end(); }

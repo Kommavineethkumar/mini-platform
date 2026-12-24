@@ -49,7 +49,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   background: transparent;
   color: var(--muted);
   border-radius: var(--c-btn-r, var(--r-sm));
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 .toolbar.unified nav button:hover, .location nav button:hover {
@@ -130,7 +130,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   outline: 0;
   background: transparent;
   color: var(--ink);
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-sm);
 }
 .search-row input::placeholder { color: var(--faint); }
 
@@ -194,12 +194,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-body);
 }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .row-meta {
   flex: none;
-  font-size: calc(11.5px * var(--text-scale));
+  font-size: var(--fs-meta);
   color: var(--muted);
 }
 /* One right edge for the sizes and one for the dates before them: in the list's own type, a size no wider than "99.9 MB" keeps that room. */
@@ -254,9 +254,11 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
   padding: 0 var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
+/* The line of facts (or the bar of tabs) under the name is the same header, so the one line goes under both. */
+.preview-head:has(+ .preview-meta, + .git-diff > .git-bar, + .preview-content > :is(.pv, .kd, .tv, .note) > :is(.preview-meta, .tv-bar):first-child, + .preview-content > .note > .pv > .note-bar) { border-bottom: 0; }
 .preview-title { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .preview-title h2 { margin: 0; font-family: inherit; letter-spacing: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
-.preview-path { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: calc(11.5px * var(--text-scale)) var(--mono); }
+.preview-path { flex: 0 4 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: var(--fs-meta) var(--mono); }
 .preview-title .mk-swap { flex: none; color: var(--muted); }
 
 .preview-meta {
@@ -268,21 +270,23 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
   padding: 0 var(--sp-3);
   border-bottom: 1px solid var(--hair);
   color: var(--muted);
-  font-size: calc(11.5px * var(--text-scale));
+  font-size: var(--fs-meta);
 }
 .preview-content { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 
 .text-preview { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 /* As tall as its text: at the height of the pane, a long file lost the space under its last line. */
 .text-preview > pre { height: max-content; min-height: 100%; box-sizing: border-box; }
-.text-preview pre { flex: 1; min-width: 0; margin: 0; padding: var(--sp-4) 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.65; color: var(--ink2); }
+.text-preview pre { flex: 1; min-width: 0; margin: 0; padding: var(--sp-4) 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh-loose); color: var(--ink2); }
 .text-preview pre.markdown { font-family: var(--sans); font-size: var(--fs-body); }
 .numbered-code { box-sizing: border-box; display: flex; flex: 1; align-self: flex-start; min-width: 0; min-height: 100%; padding: var(--sp-35) 0; }
-.numbered-code pre { margin: 0; padding-top: 0; padding-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.65; }
+.numbered-code pre { margin: 0; padding-top: 0; padding-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh-loose); }
 .numbered-code .code { flex: 1; min-width: 0; padding-left: var(--sp-35); padding-right: 18px; color: var(--ink2); }
 
 /* A line of code carries its own number, so the two stay side by side when a long line wraps. Only the parts near what is in sight are laid out (NumberedCode.tsx). */
 .numbered-code .lined { --gutter: calc(max(34px, var(--digits) * 1ch) + 2 * var(--sp-25)); counter-reset: line; padding-left: 0; background: linear-gradient(var(--hair), var(--hair)) var(--gutter) 0 / 1px 100% no-repeat; }
+/* The gutter's line runs the whole height of the pane: the space over the first line and under the last is the text's own. */
+.numbered-code .code.lined { margin-block: calc(-1 * var(--sp-35)); padding-block: var(--sp-35); }
 .numbered-code .code-part { display: block; content-visibility: auto; }
 .numbered-code .code-line { display: block; position: relative; min-height: 1lh; padding-left: calc(var(--gutter) + 1px + var(--sp-35)); counter-increment: line; }
 .numbered-code .code-line::before { content: counter(line); position: absolute; left: 0; width: calc(var(--gutter) - var(--sp-25)); text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; }
@@ -297,12 +301,12 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .json-node > summary:hover > svg { color: var(--ink); }
 .json-leaf { padding-left: var(--sp-4); }
 .json-label { color: var(--progress-ink); }
-.json-kind { color: var(--faint); font-size: var(--fs-meta); }
+.json-kind { color: var(--muted); font-size: var(--fs-meta); }
 .json-leaf code { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
 .json-children { margin-left: var(--sp-15); padding-left: var(--sp-3); border-left: 1px solid var(--hair); }
-.json-truncated { display: block; padding: var(--sp-1) 0; color: var(--faint); font-family: var(--sans); font-size: calc(11.5px * var(--text-scale)); }
-.text-preview textarea { flex: 1; min-width: 0; min-height: 200px; resize: none; border: 0; outline: 0; padding: var(--sp-4) 18px; background: transparent; color: var(--ink); font: var(--fs-sm)/1.65 var(--mono); tab-size: 2; }
-.outline { display: flex; flex-direction: column; gap: 5px; width: min(180px, 32%); flex: none; overflow: auto; border-right: 1px solid var(--hair); padding: var(--sp-3); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); }
+.json-truncated { display: block; padding: var(--sp-1) 0; color: var(--muted); font-family: var(--sans); font-size: var(--fs-meta); }
+.text-preview textarea { flex: 1; min-width: 0; min-height: 200px; resize: none; border: 0; outline: 0; padding: var(--sp-4) 18px; background: transparent; color: var(--ink); font: var(--fs-sm)/var(--lh-loose) var(--mono); tab-size: 2; }
+.outline { display: flex; flex-direction: column; gap: 5px; width: min(180px, 32%); flex: none; overflow: auto; border-right: 1px solid var(--hair); padding: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
 /* The line between the two is the text's, so it runs down the whole file and not just its first screen. */
 .text-preview > .outline { border-right: 0; }
 .text-preview > .outline + * { border-left: 1px solid var(--hair); }
@@ -314,6 +318,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 /* Centred, the line stood over the middle of the whole table: out of sight when the table is wider than the pane. */
 .csv-wrap caption { padding: 0 var(--sp-2) var(--sp-2); color: var(--muted); text-align: left; }
 .csv-wrap th, .csv-wrap td { border-bottom: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2); text-align: left; vertical-align: top; }
+.csv-wrap tbody tr:last-child > td { border-bottom: 0; }
 .csv-wrap .fig { white-space: nowrap; font-variant-numeric: tabular-nums; } /* a date was broken at its hyphens */
 .csv-wrap th { position: sticky; top: 0; background: linear-gradient(var(--wash), var(--wash)), var(--cover); /* solid under every look: the rows pass under it */ color: var(--ink); font-weight: var(--fw-semibold); }
 
@@ -327,11 +332,11 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-25);
-  border-radius: var(--c-card-r, var(--r-md));
+  border-radius: var(--c-card-r, var(--r-xl));
   background: var(--c-card-c, var(--raised));
   box-shadow: var(--c-card-sh, var(--card-shadow));
 }
-/* The card opens its checkpoint: it answers the pointer as a row does. Trash's cards open nothing, and stay still. */
+/* The card opens its checkpoint, or shows what an item in Trash is: it answers the pointer as a row does. */
 .checkpoint-card:has(> button.checkpoint-main:hover) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .checkpoint-card.inspected { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 /* Restore shows on the card in use (hover, focus, inspected); it stays in the tab order and clickable at rest. */
@@ -343,10 +348,11 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .checkpoint-main span { display: flex; flex-direction: column; min-width: 0; gap: var(--sp-05); }
 /* The sheet is narrow: a label and where a file came from take a second line rather than losing their end. */
 .checkpoint-main strong, .checkpoint-main small { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
-.checkpoint-main small { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); }
+.checkpoint-main strong { font-weight: var(--fw-medium); }
+.checkpoint-main small { color: var(--muted); font-size: var(--fs-meta); }
 .diff-panel { margin-top: var(--sp-3); border-top: 1px solid var(--hair); padding-top: var(--sp-25); }
-.diff-panel > strong { font-size: var(--fs-sm); }
-.diff-panel pre { max-height: 38vh; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: 7px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2); font-family: var(--mono); font-size: calc(11.5px * var(--text-scale)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-panel > strong { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.diff-panel pre { max-height: 38vh; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: 7px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2); font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .restore-copy { color: var(--muted); }
 .hidden-narrow { display: none !important; }
 .narrow .file-column { flex: 1; border-right: 0; }
@@ -366,6 +372,8 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 @media (pointer: coarse) { .file-row { min-height: 44px; contain-intrinsic-size: auto 44px; } }
 
 .name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid transparent; border-radius: var(--c-field-r, var(--r-md)); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); color: inherit; font: inherit; }
+.name-ending { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.name-ending .btn { flex: none; }
 
 
 /* ---- the bar knows the pane: a dry run drawn in the pane while the command bar is on one of Files' actions (BarDryRun.tsx).
@@ -402,7 +410,10 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 }
 
 /* Trash and the folder chooser (Move to…, Copy to…). */
-.trash-main { cursor: default; }
+.trash-card { flex-wrap: wrap; }
+.trash-look { flex-basis: 100%; min-width: 0; }
+.trash-look > p { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.trash-words { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; max-height: 12em; overflow: auto; padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); font-family: var(--mono); white-space: pre-wrap; }
 .picker-where { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); min-width: 0; }
 .picker-where .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .picker-where:focus { outline: none; }
@@ -412,8 +423,8 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .picker-list .file-row { content-visibility: visible; flex: none; }
 
 /* When a file last changed, in plain words, before its size; it gives way first when the column is narrow. */
-.row-date { color: var(--faint); }
-.file-row.selected .row-date { color: var(--muted); }
+.row-date { color: var(--muted); }
+.file-row.selected .row-date { color: var(--ink2); }
 .file-list { container-type: inline-size; }
 /* In em: with larger text the date goes sooner, while the name still has room. */
 @container (max-width: 18.5em) { .row-date { display: none; } }
@@ -438,6 +449,7 @@ p.error-note, .error-note:has(> svg) { display: flex; align-items: flex-start; g
 .file-sub mark { background: none; color: var(--ink); font-weight: var(--fw-semibold); }
 
 /* A quiet count and size of what the list shows, under the list. */
+.through { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--line); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .folder-summary {
   margin: 0;
   padding: var(--sp-1) var(--sp-3) var(--sp-2);

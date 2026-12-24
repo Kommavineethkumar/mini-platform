@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
-import { FIRST_SCRIPT } from "../src/core/samples";
+import { EXAMPLE_TITLE, EXAMPLE_VIEW, FIRST_SCRIPT } from "../src/core/samples";
 import { App } from "../src/ui/App";
 import { click, fakeServices, key, menuItem, mount, must, settle } from "./ui-helpers";
 
@@ -280,30 +280,37 @@ describe("navigation", () => {
 });
 
 describe("Coach", () => {
-  const ticks = () => current!.qa(".mo-coach li.done").length;
-  const run = async (mode: "Run" | "Run and inspect" = "Run") => { click(current!.q(".mo-toolbar")!.querySelectorAll<HTMLElement>("button")[mode === "Run" ? 0 : 1]); await settle(); };
+  const coach = () => current!.q(".mo-coach")?.textContent ?? "";
+  const run = async () => { click(current!.q(".mo-toolbar")!.querySelectorAll<HTMLElement>("button")[1]); await settle(); };
 
-  it("ticks its steps as the person runs, adds a view, and runs again", async () => {
-    const { services } = await open();
-    expect(current!.q(".mo-coach")).not.toBeNull();
-    expect(ticks()).toBe(0);
-    await run("Run and inspect");
-    expect(ticks()).toBe(1);
-
-    click(current!.byText(".mo-coach button", "Add a view"));
+  it("opens a working example view with one press, then one changed word makes it the person's own", async () => {
+    const { services, store } = await open();
+    expect(coach()).toContain("For people who write a little JavaScript.");
+    click(current!.byText(".mo-coach button", "Open an example view"));
     await settle();
-    expect((editor() as HTMLTextAreaElement).value).toContain("defineView");
-    expect(ticks()).toBe(1);
-    await run("Run and inspect");
-    expect(services.session.listTools()).toHaveLength(1);
-    expect(ticks()).toBe(2);
-    expect(current!.q(".mo-coach")!.textContent).not.toContain("Find it in Tools");
+    expect((editor() as HTMLTextAreaElement).value).toBe(EXAMPLE_VIEW);
+    // The chart is what the pane shows, with nothing else to press.
+    expect(current!.q('.mo-tabs [role="tab"][aria-selected="true"]')!.textContent).toBe(EXAMPLE_TITLE);
+    expect(coach()).toContain('change "status" to "customer"');
+    expect(store.data.get("play:history")).toEqual([EXAMPLE_VIEW]);
 
-    await run("Run and inspect");
-    expect(ticks()).toBe(3);
-    expect(current!.q(".mo-coach")!.textContent).toContain("That tab is your tool. Find it in Tools.");
-    // the new tool's view is the pane's selected tab
-    expect(current!.q('.mo-tabs [role="tab"][aria-selected="true"]')!.textContent).toBe("By status");
+    typeInto(editor(), EXAMPLE_VIEW.replace('by = "status"', 'by = "customer"'));
+    await settle();
+    await run();
+    expect(services.session.listTools()).toHaveLength(1);
+    expect(coach()).toContain("That view is yours");
+    click(current!.byText(".mo-coach button", "Done"));
+    await settle();
+    expect(current!.q(".mo-coach")).toBeNull();
+  });
+
+  it("keeps the script the example takes the place of", async () => {
+    const { store } = await open();
+    typeInto(editor(), "1 + 1");
+    await settle();
+    click(current!.byText(".mo-coach button", "Open an example view"));
+    await settle();
+    expect(store.data.get("play:history")).toEqual([EXAMPLE_VIEW, "1 + 1"]);
   });
 
   it("Skip dismisses it for good", async () => {

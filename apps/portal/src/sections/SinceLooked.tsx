@@ -8,6 +8,7 @@ import { LinkButton, Pill, ago } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import * as api from "../portal";
 import { useResource } from "../kitx";
+import { Reveal } from "../moves";
 import { useSession } from "../session";
 import { HEALTH_LABEL, isHealth, type ProjectRow } from "../projects";
 import { checkinsMoved, checkinsSince, closedLately, lookedKey, lookedPrefix, movedSince, newsWords, parseLooked, projectNews, sinceWords, takeLooked, toForget, type Looked, type LookedScope } from "../sinceLooked";
@@ -16,6 +17,7 @@ import { snapshotLabel } from "../collab";
 import type { OrgTask } from "../types";
 import { bare } from "../util";
 import { openBoard } from "./Projects";
+import { List } from "../moves";
 
 /** The project has been in sight this long: what is on it counts as looked at even when the window just goes away. */
 export const SIGHT_MS = 20_000;
@@ -188,7 +190,7 @@ export function SinceLooked({ row, tasks, onTab }: { row: ProjectRow; tasks: Org
   return (
     <div class="pt-since">
       <LinkButton icon="history" expanded={open} onClick={() => setOpen(!open)}>{`${sinceWords(base.at, Date.now())}: ${words}`}</LinkButton>
-      {open && <ul class="portal-list" aria-label="What changed since you last looked">
+      <Reveal shows={open ? "open" : ""}>{open && <List class="portal-list" aria-label="What changed since you last looked">
         {items.slice(0, LIST_MAX).map((i) => (
           <li key={i.key} class="portal-row">
             <button type="button" class="portal-rowbtn" onClick={i.go}>
@@ -201,7 +203,7 @@ export function SinceLooked({ row, tasks, onTab }: { row: ProjectRow; tasks: Org
         ))}
         {unnamed && <li class="portal-row"><LinkButton onClick={() => onTab("milestones")}>Open the milestones</LinkButton></li>}
         {items.length > LIST_MAX && <li class="portal-row muted" style={{ fontSize: "var(--fs-sm)" }}>{items.length - LIST_MAX} more. They are on the board and in the tabs below.</li>}
-      </ul>}
+      </List>}</Reveal>
     </div>
   );
 }

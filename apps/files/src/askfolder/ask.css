@@ -8,17 +8,17 @@
 
 .ask-form { display: flex; align-items: flex-end; gap: var(--sp-15); flex: none; margin: 0 var(--sp-3) var(--sp-3); padding: var(--sp-1); border-radius: var(--r-lg); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); }
 .ask-form:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); }
-.ask-form textarea { box-sizing: border-box; flex: 1; min-width: 0; min-height: 0; padding: var(--sp-1) var(--sp-15); border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: 1.45; }
+.ask-form textarea { box-sizing: border-box; flex: 1; min-width: 0; min-height: 0; padding: var(--sp-1) var(--sp-15); border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh); }
 .ask-form textarea::placeholder { color: var(--faint); }
 
 .ask-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-3) var(--sp-4); }
-.ask-body :is(h3, h4) { margin: 0; font-family: inherit; letter-spacing: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.ask-body :is(h3, h4) { margin: 0; font-family: inherit; letter-spacing: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .ask-body h3 { padding: 0 0 var(--sp-15); }
 .ask-body h4 { padding: var(--sp-4) 0 var(--sp-15); }
-.ask-note { margin: var(--sp-3) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.ask-note { margin: var(--sp-3) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 
 .ask-start { display: flex; flex-direction: column; gap: var(--sp-2); }
-.ask-start p { margin: 0; line-height: 1.55; color: var(--ink2); }
+.ask-start p { margin: 0; line-height: var(--lh-loose); color: var(--ink2); }
 .ask-start .ask-note { color: var(--muted); }
 .ask-starters { display: flex; flex-wrap: wrap; gap: var(--sp-15); padding-top: var(--sp-15); }
 .ask-starters .btn { max-width: 100%; height: auto; min-height: 26px; white-space: normal; text-align: start; }
@@ -38,7 +38,7 @@
 .ask-where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
 .ask-sub { flex-shrink: 4; }
 .ask-sub::before { content: "in "; }
-.ask-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
+.ask-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; white-space: pre-line; }
 .ask-words mark { padding: 0 1px; border-radius: var(--r-xs); background: color-mix(in srgb, var(--warn) 24%, transparent); color: var(--ink); }
 .ask-source:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ask-source.current { background: var(--c-row-sel-c, var(--sel)); }
@@ -47,15 +47,15 @@
 .ask-source.faded .ask-open:not(:hover, :focus-visible) .ask-words mark { background: none; }
 
 /* The answer, with its sources in the line. */
-.ask-body .ask-q { padding: var(--sp-05) 0 var(--sp-2); color: var(--ink); font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.35; overflow-wrap: anywhere; }
-.ask-answer { outline: 0; font-size: var(--fs-title); line-height: 1.6; overflow-wrap: anywhere; user-select: text; }
+.ask-body .ask-q { padding: var(--sp-05) 0 var(--sp-2); color: var(--ink); font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.ask-answer { outline: 0; font-size: var(--fs-title); line-height: var(--lh-loose); overflow-wrap: anywhere; user-select: text; }
 .ask-answer:focus-visible { border-radius: var(--r-sm); outline: 2px solid var(--focus-ring); outline-offset: 4px; }
 .ask-answer p { margin: 0 0 var(--sp-2); }
 .ask-answer .item { position: relative; margin-bottom: var(--sp-1); padding-inline-start: var(--sp-4); }
 .ask-answer .item::before { content: "•"; position: absolute; inset-inline-start: var(--sp-05); color: var(--muted); }
 .ask-answer code { font-family: var(--mono); font-size: var(--fs-body); }
 .ask-answer .ask-note { font-size: var(--fs-sm); }
-.ask-cite, .ask-n { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font: inherit; font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; line-height: 1; }
+.ask-cite, .ask-n { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font: inherit; font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; line-height: var(--lh-flat); }
 .ask-cite { position: relative; margin-inline-start: var(--sp-05); vertical-align: 1px; cursor: pointer; }
 /* A small mark in a line of text, with a larger place to press. */
 .ask-cite::after { content: ""; position: absolute; inset: -4px -2px; }
@@ -69,10 +69,10 @@
 /* What would go, and the button that sends it: always in sight under the passages. */
 .ask-foot { flex: none; padding: var(--sp-25) var(--sp-3); border-top: 1px solid var(--hair); }
 .ask-send { display: flex; align-items: center; gap: var(--sp-2); min-height: 30px; }
-.ask-send p { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-sm); line-height: 1.45; }
+.ask-send p { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-sm); line-height: var(--lh); }
 .ask-send small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .ask-send .btn { flex: none; }
-.ask-problem { display: flex; gap: var(--sp-15); margin: 0 0 var(--sp-2); color: var(--warn-ink); font-size: var(--fs-sm); line-height: 1.5; }
+.ask-problem { display: flex; gap: var(--sp-15); margin: 0 0 var(--sp-2); color: var(--warn-ink); font-size: var(--fs-sm); line-height: var(--lh); }
 .ask-problem > svg { flex: none; margin-top: var(--sp-05); }
 .ask-problem.calm { color: var(--muted); }
 

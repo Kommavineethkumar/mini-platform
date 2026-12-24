@@ -179,6 +179,9 @@ export interface SkillOfferUi {
   runIds: string[];
   phase: "offer" | "drafting" | "preview" | "saving" | "saved" | "meet" | "admitting";
   draft?: SkillDraft;
+  /** Written from this chat (`Controller.saveChatAsSkill`): its steps are open to read, and `leftOut` says what was kept out of them. */
+  fromChat?: boolean;
+  leftOut?: import("../core/skillFromChat").LeftOut[];
   error?: string;
   /** A bot that could do this on its own, or one of theirs that already does (core/bot-offer.ts). It exists only once admitted. */
   bot?: BotProposal | BotMatch;
@@ -405,6 +408,12 @@ export interface SkillsSheetState {
   edit?: SkillEditState;
   /** A starter skill's copy being put back: asked first, then `working`. */
   reset?: { name: string; phase: "confirm" | "working" };
+  /** One skill's words on screen, to read. `orders`: parts of them read like orders to an AI. */
+  read?: { id: string; name: string; skill?: import("../core/types").SkillBody; orders?: boolean; working?: boolean };
+  /** One of the person's own being removed: asked first, then `working`. */
+  remove?: { name: string; phase: "confirm" | "working" };
+  /** What Remove just took away, for Undo beside the notice. */
+  removed?: SkillDraft;
   /** A skill being added from a file: read, then shown for review (`controllerSkillAdd.ts`). */
   add?: SkillAddState;
   /** The skill a file just added, listed first so it can be tried at once. */
@@ -493,8 +502,10 @@ export interface UiState {
    * still on `to` with `items` items (no message sent, no other switch).
    */
   replayPeekBack?: { convId: string; from: string; fromLabel: string; to: string; toLabel: string; items: number; n: number };
-  /** AGT-22: the open chat's checkpoint picker is shown (its turns, "Rewind to here", "Add a checkpoint"). */
+  /** The list of the open chat's messages to go back to, and the points the person saved, is shown (ui/Checkpoints.tsx). */
   checkpointsOpen?: boolean;
+  /** Going back to before this message is being asked about (ui/GoBack.tsx); nothing has changed yet. */
+  goBack?: { convId: string; itemId: string; /** The saved point it was picked from. */ label?: string };
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
@@ -589,6 +600,8 @@ export interface UiState {
   /** The saved setups (core/setups.ts), the one the open chat has, and the sheet that lists them. */
   setups: Setup[];
   setup?: Setup;
+  /** The project folder picked for the new chat on screen; a chat that exists has its own (`Conversation.projectFolder`). */
+  projectFolder?: string;
   setupsSheet: { open: boolean; edit?: Setup; isNew?: boolean; saving?: boolean; error?: string; notice?: string };
   /** The Automatic checks sheet is open (ui/Hooks.tsx). It reads its own lists. */
   hooksOpen?: boolean;
@@ -685,6 +698,8 @@ export interface UiState {
   suggestionDismissed?: string[];
   // ---- v2: modes, navigation, the queue behind a run, templates, Bot Studio
   /** What the next message does: act, plan first, or review (the open chat's, or the setting for a new chat). */
+  /** "Plan before big jobs" as chosen for the new chat, before it has a chat to keep it. Another new chat starts without. */
+  newChatPlan?: boolean;
   interactionMode: InteractionMode;
   /** The open chat's task graph (Prompt 23, `Conversation.activeGraphId`), and whether this window is running it. */
   taskGraph?: TaskGraph;
@@ -700,6 +715,8 @@ export interface UiState {
   agentFocus?: AgentFocus;
   /** Ask the chat view to open the "New worktree thread" dialog (the palette and its shortcut set it). */
   worktreeDialog?: boolean;
+  /** The "Import or export chats" window is open. */
+  importChats?: boolean;
   /** Ask the chat view to open Compare branches for the open chat (the palette sets it). */
   branchCompare?: boolean;
   studioOpen: boolean;
@@ -717,7 +734,7 @@ export interface UiState {
   /** A kept answer the thread is to scroll to once its chat is on screen. */
   keptOpen?: { chat: string; item: string };
   /** What was just removed, with the way to put it back (UndoNote.tsx). */
-  undoNote?: { id: number; text: string; undo: () => Promise<void> };
+  undoNote?: { id: number; text: string; /** May answer with what to say after it. */ undo: () => Promise<string | void> };
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
   deadLetters: DeadLetterEntry[];
   /** Why the last read of `deadLetters` failed, so a list that could not be read is not shown as an empty one. */

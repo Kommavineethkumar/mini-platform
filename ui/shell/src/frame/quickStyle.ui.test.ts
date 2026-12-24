@@ -193,11 +193,11 @@ describe("the controls", () => {
     await open();
     const presets = buttons(".qs-preset");
     expect(presets).toHaveLength(8);
-    expect(presets.find((b) => b.getAttribute("aria-label")?.startsWith("Three columns"))!.disabled).toBe(true);
-    act(() => presets.find((b) => b.getAttribute("aria-label") === "Single stage")!.click());
+    expect(presets.find((b) => b.getAttribute("aria-label")?.startsWith("Three equal columns"))!.disabled).toBe(true);
+    act(() => presets.find((b) => b.getAttribute("aria-label") === "One view")!.click());
     await settle();
     expect(layout.value.mode).toBe(1);
-    act(() => buttons(".qs-preset").find((b) => b.getAttribute("aria-label") === "Even split (50 / 50)")!.click());
+    act(() => buttons(".qs-preset").find((b) => b.getAttribute("aria-label") === "Two equal halves (50 / 50)")!.click());
     await settle();
     expect(layout.value.mode).toBe(2);
     const before = layout.value.items.map((i) => i.viewId);

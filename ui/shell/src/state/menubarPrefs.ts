@@ -10,7 +10,8 @@ import { appById, eventTaps, readSetting, failToast, toast } from "./store";
 
 export const MENUBAR_KEY = "menubar.surface";
 
-export interface MenubarWidgetRef { app: string; widget: string }
+/** `input`: what the person chose it to show (state/widgetOptions.ts); absent, it shows what it shows by itself. A widget stands here once. */
+export interface MenubarWidgetRef { app: string; widget: string; input?: Record<string, unknown> }
 export interface MenubarActionRef { appId: string; id: string }
 export interface MenubarPrefs {
   widgets: MenubarWidgetRef[];
@@ -59,10 +60,12 @@ export function parseMenubarPrefs(raw: unknown): MenubarPrefs {
   if (!r) return EMPTY_MENUBAR;
   const arr = (v: unknown) => (Array.isArray(v) ? v : []);
   const refs = (v: unknown) => arr(v).flatMap((x) => { const o = rec(x); return o && id(o.app) && id(o.widget) ? [{ app: o.app, widget: o.widget }] : []; });
+  // A list from before widgets had choices has no `input`, and reads as it did.
+  const placed = arr(r.widgets).flatMap((x) => refs([x]).map((ref): MenubarWidgetRef => { const input = rec(rec(x)?.input); return input && Object.keys(input).length ? { ...ref, input } : ref; }));
   const off = uniq(refs(r.offWidgets), wKey, HIDDEN_MAX);
   const actions = arr(r.actions).flatMap((x) => { const o = rec(x); return o && id(o.appId) && id(o.id) ? [{ appId: o.appId, id: o.id }] : []; });
   return {
-    widgets: uniq(refs(r.widgets), wKey, GLANCE_WIDGETS_MAX),
+    widgets: uniq(placed, wKey, GLANCE_WIDGETS_MAX),
     ...(off.length ? { offWidgets: off } : {}),
     actions: uniq(actions, aKey, GLANCE_ACTIONS_MAX),
     hideActivities: uniq(arr(r.hideActivities).filter(id), (x) => x, HIDDEN_MAX),
@@ -103,6 +106,18 @@ export function addMenubarWidget(p: MenubarPrefs, w: MenubarWidgetRef): MenubarP
   const off = p.offWidgets ?? [];
   return off.some((x) => same(x, w)) ? withOff(p, off.filter((x) => !same(x, w))) : p;
 }
+/**
+ * Set what one of the widgets there shows, where it stands. A default widget with a choice is one the person placed; without one it is a
+ * default again. The same prefs back when it is not there or nothing changes.
+ */
+export function setMenubarInput(p: MenubarPrefs, w: MenubarWidgetRef, input: Record<string, unknown> | undefined): MenubarPrefs {
+  const at = p.widgets.findIndex((x) => same(x, w)), bare = { app: w.app, widget: w.widget };
+  if (at < 0 && (!isMenubarDefaultWidget(w) || !input || menubarWidgetsFull(p) || p.offWidgets?.some((x) => same(x, w)))) return p;
+  if (JSON.stringify(p.widgets[at]?.input) === JSON.stringify(input)) return p;
+  if (!input && isMenubarDefaultWidget(w)) return { ...p, widgets: p.widgets.filter((_, i) => i !== at) };
+  const next = input ? { ...bare, input } : bare;
+  return { ...p, widgets: at < 0 ? [...p.widgets, next] : p.widgets.map((x, i) => (i === at ? next : x)) };
+}
 /** `apps` says which default widgets had no room: they stay out, so taking one widget away never brings another in. */
 export function removeMenubarWidget(p: MenubarPrefs, w: MenubarWidgetRef, apps: WidgetApps = new Map()): MenubarPrefs {
   const shown = withMenubarDefaults(p, apps);
@@ -130,10 +145,10 @@ type ManifestOf = (appId: string) => Pick<Manifest, "widgets" | "topbar"> | unde
  * The placed widgets and pinned actions that can be drawn now. An app that is gone or turned off, a widget that no longer lists the
  * `menubar` placement and an action the app no longer declares are left out; the stored choice stays, so it returns with the app.
  */
-export function placedInMenubar(p: MenubarPrefs, manifestOf: ManifestOf): { widgets: { appId: string; widget: string; title: string }[]; actions: { appId: string; id: string; label: string; icon?: string }[] } {
+export function placedInMenubar(p: MenubarPrefs, manifestOf: ManifestOf): { widgets: { appId: string; widget: string; title: string; input?: Record<string, unknown> }[]; actions: { appId: string; id: string; label: string; icon?: string }[] } {
   const widgets = p.widgets.flatMap((w) => {
     const def = manifestOf(w.app)?.widgets?.find((x) => x.id === w.widget);
-    return def && supportsPlacement(def, "menubar") ? [{ appId: w.app, widget: w.widget, title: def.title }] : [];
+    return def && supportsPlacement(def, "menubar") ? [{ appId: w.app, widget: w.widget, title: def.title, ...(w.input ? { input: w.input } : {}) }] : [];
   });
   const actions = p.actions.flatMap((a) => {
     const def = manifestOf(a.appId)?.topbar?.actions?.find((x) => x.id === a.id);
@@ -150,30 +165,61 @@ export const menubarPrefs = signal<MenubarPrefs>(EMPTY_MENUBAR);
 export const menubarChoices = computed(() => withMenubarDefaults(menubarPrefs.value, appById.value));
 
 let wired = false;
+/** The choices were read once: before that, what is here is not what the person has. */
+let known = false;
+let generation = 0, pending = 0;
+let saveQueue = Promise.resolve();
+async function readStored(): Promise<MenubarPrefs> {
+  return parseMenubarPrefs(readSetting<unknown>(await api.coreSettings() as Record<string, unknown>, MENUBAR_KEY, null));
+}
+const show = (next: MenubarPrefs): void => { if (JSON.stringify(next) !== JSON.stringify(menubarPrefs.peek())) menubarPrefs.value = next; };
+async function load(): Promise<void> {
+  if (pending) return; // what is being saved is newer than any answer
+  const mine = ++generation;
+  try {
+    const next = await readStored();
+    if (mine !== generation) return;
+    known = true;
+    show(next);
+  } catch { /* offline: keep what is shown */ }
+}
 /** Read the saved choices and keep them fresh (another window may change them). */
 export function wireMenubarPrefs(): void {
   if (wired) return;
   wired = true;
-  const load = async () => {
-    const s = await api.coreSettings().catch(() => null);
-    if (!s) return;
-    const next = parseMenubarPrefs(readSetting<unknown>(s as Record<string, unknown>, MENUBAR_KEY, null));
-    if (JSON.stringify(next) !== JSON.stringify(menubarPrefs.peek())) menubarPrefs.value = next;
-  };
   void load();
   eventTaps.add((ev) => {
+    if (ev.type === "hello" && !known) void load();
     if (ev.type !== "settings.changed") return;
     const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
     if (!keys.length || keys.includes(MENUBAR_KEY)) void load();
   });
 }
 
-/** Keep `next` and store it; on failure the earlier choices come back and the person is told. */
-export async function saveMenubar(next: MenubarPrefs): Promise<void> {
-  const before = menubarPrefs.peek();
-  if (next === before) return;
+/** Choices made before the stored ones were read knew of none of them: they join those. */
+const joined = (had: MenubarPrefs, next: MenubarPrefs): MenubarPrefs => parseMenubarPrefs({
+  widgets: [...had.widgets, ...next.widgets], offWidgets: [...(had.offWidgets ?? []), ...(next.offWidgets ?? [])], actions: [...had.actions, ...next.actions],
+  hideActivities: [...had.hideActivities, ...next.hideActivities], hideStatus: [...had.hideStatus, ...next.hideStatus],
+});
+let stored: MenubarPrefs = EMPTY_MENUBAR;
+/** Show `next` and store it, one save after the other; on failure the choices the host has come back and the person is told. */
+export function saveMenubar(next: MenubarPrefs): Promise<void> {
+  if (next === menubarPrefs.peek()) return saveQueue;
+  if (!pending) stored = menubarPrefs.peek();
+  const mine = ++generation, early = !known;
   menubarPrefs.value = next;
-  try { await api.saveCoreSettings({ [MENUBAR_KEY]: isMenubarDefault(next) ? null : next }); } catch (e) { menubarPrefs.value = before; failToast(e); }
+  ++pending;
+  saveQueue = saveQueue.then(async () => {
+    let to = next;
+    if (early) {
+      if (!known) { stored = await readStored(); known = true; }
+      to = joined(stored, next);
+      if (mine === generation) show(to);
+    }
+    await api.saveCoreSettings({ [MENUBAR_KEY]: isMenubarDefault(to) ? null : to });
+    stored = to;
+  }).catch((e: unknown) => { if (mine === generation) show(stored); failToast(e); }).finally(() => { --pending; });
+  return saveQueue;
 }
 /** Nothing placed, nothing pinned, nothing hidden, and the default widgets back. */
 export const resetMenubar = () => saveMenubar(EMPTY_MENUBAR);
@@ -181,7 +227,7 @@ export const resetMenubar = () => saveMenubar(EMPTY_MENUBAR);
 // ---------------------------------------------------------------- the Customize dialog's rows
 
 export interface CustomizeRows {
-  widgets: { app: string; widget: string; title: string; appName: string; on: boolean }[];
+  widgets: { app: string; widget: string; title: string; appName: string; on: boolean; input?: Record<string, unknown> }[];
   actions: { appId: string; id: string; title: string; icon?: string; appName: string; on: boolean }[];
   /** Apps that can post activities or status items (the `notify` capability), plus any app already hidden. */
   apps: { appId: string; name: string; activities: boolean; status: boolean }[];
@@ -193,7 +239,10 @@ export function customizeRows(p: MenubarPrefs, apps: readonly AppLike[]): Custom
   const on = apps.filter((a) => a.enabled);
   return {
     widgets: on.flatMap((a) => (a.manifest.widgets ?? []).filter((w) => supportsPlacement(w, "menubar"))
-      .map((w) => ({ app: a.id, widget: w.id, title: w.title, appName: a.manifest.name, on: hasMenubarWidget(p, { app: a.id, widget: w.id }) }))),
+      .map((w) => {
+        const there = p.widgets.find((x) => same(x, { app: a.id, widget: w.id }));
+        return { app: a.id, widget: w.id, title: w.title, appName: a.manifest.name, on: !!there, ...(there?.input ? { input: there.input } : {}) };
+      })),
     actions: on.flatMap((a) => (a.manifest.topbar?.actions ?? [])
       .map((x) => ({ appId: a.id, id: x.id, title: x.title, icon: x.icon, appName: a.manifest.name, on: hasMenubarAction(p, { appId: a.id, id: x.id }) }))),
     apps: on.filter((a) => (a.manifest.capabilities ?? []).some((c) => c.id === "notify") || p.hideActivities.includes(a.id) || p.hideStatus.includes(a.id))

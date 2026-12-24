@@ -13,13 +13,14 @@ import { gravityOn } from "../gravity";
 import { pagePlaceItems } from "../core/pagePlace";
 import { peekLink } from "../peekLink";
 import { saveLinkForLater } from "../readLater";
+import { canAddCard, collectPicture, collectWords } from "../collectCard";
 import { OPEN_LINKED_PDF_LABEL, OPEN_PDF_LABEL, openPdfInReader, pdfInLink, pdfInTab } from "../openPdf";
 import { pagePlace } from "../pagePlaceRun";
 import { automationOf, engineById, engines } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
 import { agentSiteOf } from "../core/agentStorageRows";
 import { canAddImageToChat, canOfferImageActions } from "../core/pageImage";
-import { addPageImageToChat, copyPageImage, savePageImage } from "../pageImage";
+import { addPageImageToChat, sendPageImage, copyPageImage, savePageImage } from "../pageImage";
 import { loadReadPages, readOnlyFor, readPages, setReadPage, tabTakesReadMark } from "../agentReadPages";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
@@ -91,10 +92,16 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
   // parentId: the new tab remembers the page it was opened from (Kin), like a link that opens a new tab.
   const openLinkRow = <MenuItem icon="plus" onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open link in new tab</MenuItem>;
   // Read later never holds a page of a private tab, so its links are not offered there either.
-  const laterLinkRow = tab && !privateTab ? <MenuItem icon="clock" onClick={() => run(() => saveLinkForLater(hit.linkUrl ?? "", tab))}>Read link later</MenuItem> : null;
+  const laterLinkRow = tab && !privateTab ? <MenuItem icon="book" onClick={() => run(() => saveLinkForLater(hit.linkUrl ?? "", tab))}>Read link later</MenuItem> : null;
   const copyLinkRow = <MenuItem icon="link" onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>;
+  // The picture, or the words, onto a collection: at rest where the menu has room for it. A picture goes before words selected elsewhere.
+  const collectable = canAddCard(tab) && (!!imageSrc || !!hit.selectionText);
+  const collectAtRest = !hasLink && !(imageSrc && hit.selectionText);
+  const collectRow = collectable ? <MenuItem icon="layers" onClick={() => run(() => (imageSrc ? collectPicture(tabId, imageSrc, atPoint) : collectWords(tabId, hit.selectionText ?? "")))}>{imageSrc ? "Add image to collection…" : "Add selection to collection…"}</MenuItem> : null;
   // A PDF, behind the link or as the page itself: the one app that reads it is a press away (openPdf.ts, never from a private tab).
   const linkedPdf = pdfInLink(tab, hit.linkUrl);
+  // "Send to…" for a picture. With words selected too, it waits under "More…" with the link rows.
+  const sendImageRow = imageSrc && canAddImageToChat(tab) ? <MenuItem icon="send" onClick={() => run(() => sendPageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Send image to…</MenuItem> : null;
   return <Popup label="Page actions" x={menu.x} y={menu.y} width={280} onClose={claim}>
     <MenuItem icon="left" disabled={info?.canBack === false} onClick={() => run(() => control(tabId, "back"))}>Back</MenuItem>
     <MenuItem icon="right" disabled={info?.canForward === false} onClick={() => run(() => control(tabId, "forward"))}>Forward</MenuItem>
@@ -111,8 +118,10 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       <MenuItem icon="copy" onClick={() => run(() => copyPageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Copy image</MenuItem>
       <MenuItem icon="download" onClick={() => run(() => savePageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Save image</MenuItem>
       {canAddImageToChat(tab) && <MenuItem icon="agent" onClick={() => run(() => addPageImageToChat(tabId, { srcUrl: imageSrc }, atPoint))}>Add to chat</MenuItem>}
+      {!hit.selectionText && sendImageRow}
     </>}
     {!!hit.selectionText && <MenuItem icon="copy" onClick={() => copy(hit.selectionText!)}>Copy</MenuItem>}
+    {collectAtRest && collectRow}
     {placeItems.length > 0 && <>
       <MenuSep />
       {placeItems.map((p) => <MenuItem key={p.action} icon="pin" onClick={() => run(async () => {
@@ -127,13 +136,15 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
     {onLiveCard && <MenuItem icon="eye" onClick={() => run(() => onLiveCard(atPoint))}>Make a live card from this…</MenuItem>}
     {!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
     <span ref={revealed} hidden />
+    {!!hit.selectionText && sendImageRow}
+    {!collectAtRest && collectRow}
     {linkedImage && <>
       {!linkOpenAtRest && openLinkRow}
       {previewRow}
       {copyLinkRow}
     </>}
     {hasLink && !laterAtRest && laterLinkRow}
-    {hasLink && <MenuItem icon="columns" onClick={() => run(async () => {
+    {hasLink && <MenuItem icon="beside" onClick={() => run(async () => {
         if (tabs.peek().activeId !== tabId) return;
         let stayed = true;
         const stopWatching = tabs.subscribe(state => { if (state.activeId !== tabId) stayed = false; });
@@ -167,7 +178,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       <MenuItem icon="eye" shortcut={formatShortcut("Mod+Shift+C")} onClick={() => run(() => inspectTab(tabId, { mode: "point", x: Math.round(menu.pageX), y: Math.round(menu.pageY) }))}>Inspect element</MenuItem>
     </>}
     {/* Directly below Inspect. */}
-    {offerAgentStorage && onAgentStorage && <MenuItem icon="box" onClick={() => run(onAgentStorage)}>Agent storage</MenuItem>}
+    {offerAgentStorage && onAgentStorage && <MenuItem icon="db" onClick={() => run(onAgentStorage)}>Agent storage</MenuItem>}
     </>}
   </Popup>;
 }

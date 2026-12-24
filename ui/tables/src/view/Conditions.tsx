@@ -23,7 +23,7 @@ export function Conditions({ sheet, only, onOnly }: ConditionsProps) {
       {only.map((f, i) => { const text = sayFilter(sheet, f); return (
         <span key={`${f.column} ${f.is}`} class="tb-cond">
           <button type="button" class="tb-word" aria-haspopup="dialog" aria-expanded={open?.at === i} aria-label={`Only where ${text}. Change this condition`} title={text} onClick={(e) => setOpen({ at: i, column: f.column, ...under(e.currentTarget) })}>{capped(text)}</button>
-          <button type="button" class="tb-drop" aria-label={`Remove: ${text}`} title="Remove this condition" onClick={() => { setOpen(null); set(i, null); }}><Icon name="x" size={11} /></button>
+          <button type="button" class="tb-drop" aria-label={`Remove: ${text}`} title="Remove this condition" onClick={() => { setOpen(null); set(i, null); }}><Icon name="x" size={12} /></button>
         </span>
       ); })}
       {open && <Popover role="dialog" x={open.x} y={open.y} width={width} label={`Only where ${sheet.columns[open.column]?.name ?? ""} is`} onClose={() => setOpen(null)}>

@@ -7,7 +7,7 @@ body { background: var(--ground); color: var(--ink); }
 :where(.cookbook, .mini-dialog) :where(h1, h2, h3, p, ul, ol) { margin: 0; padding: 0; }
 .cookbook ul, .mini-dialog ul { list-style: none; }
 .cookbook h1 { font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
-.cookbook h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.cookbook h2 { font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
 .cookbook h3 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 /* The name of a screen takes the focus from the app, to be read out, and is no control: no ring. */
 .cookbook h1:is(:focus, :focus-visible) { outline: none; }
@@ -21,7 +21,11 @@ body { background: var(--ground); color: var(--ink); }
 /* What stands under the tabs: it settles as one (motion.ts). */
 .panel { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .waiting { display: grid; gap: var(--sp-3); }
-.first { display: flex; flex-direction: column; justify-content: center; min-height: calc(70 * var(--dvh)); }
+.first { min-height: calc(70 * var(--dvh)); }
+.first .mini-empty-panel-extra { width: 100%; max-width: 560px; }
+.first-week { display: grid; gap: var(--sp-4); justify-items: center; box-sizing: border-box; width: min(560px, 100%); margin-inline: auto; }
+.picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--sp-2) var(--sp-5); width: 100%; margin: 0; padding: 0; border: 0; text-align: start; }
+.first-plan { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: var(--sp-3); text-align: start; }
 .starters, .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .starters { justify-content: center; }
 .do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
@@ -40,7 +44,7 @@ body { background: var(--ground); color: var(--ink); }
 .rows { display: flex; flex-direction: column; }
 .rows > * + * { border-top: var(--bw) solid var(--hair-0); }
 .rows .mini-lr { margin-inline: calc(-1 * var(--sp-3)); min-height: calc(var(--sp-10) + var(--sp-4)); padding-block: var(--sp-2); }
-.rows .mini-lr-title { font-size: var(--fs-title); font-weight: var(--fw-medium); }
+.rows .mini-lr-title { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .sentinel { height: 1px; }
 
 /* Who would like one of the team's dishes, or when it comes. One's own wish stands out in weight, not only in colour. */
@@ -57,7 +61,7 @@ body { background: var(--ground); color: var(--ink); }
 .serves > :first-child { width: calc(112px * var(--text-scale)); }
 .serves .mini-linkbtn { padding-bottom: var(--sp-15); }
 .ingredients li { padding: var(--sp-2) 0; border-top: var(--bw) solid var(--hair-0); }
-.ingredients li:first-child { border-top: 0; }
+.ingredients :is(li:first-child, .ingredient-head) { border-top: 0; }
 .ingredients .ingredient-head:not(:first-child), .ticks .ingredient-head:not(:first-child) { padding-top: var(--sp-4); }
 .steps { list-style: none; counter-reset: step; display: grid; gap: var(--sp-4); }
 .steps li { counter-increment: step; display: grid; grid-template-columns: calc(24px * var(--text-scale)) minmax(0, 1fr); font-size: var(--fs-title); line-height: var(--lh); }
@@ -90,9 +94,9 @@ body { background: var(--ground); color: var(--ink); }
 .offered { margin-top: var(--sp-2); }
 .read-note { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--info-wash); }
 .sticky { position: sticky; bottom: 0; padding-block: var(--sp-3) calc(var(--sp-3) + var(--bottom-inset)); background: var(--ground); border-top: var(--bw) solid var(--hair); }
-.understood { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.understood { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); }
 .understood :is(th, td) { padding: var(--sp-1) var(--sp-3) var(--sp-1) 0; text-align: start; vertical-align: top; border-top: var(--bw) solid var(--hair-0); }
-.understood thead th { border-top: 0; color: var(--muted); font-weight: var(--fw-medium); }
+.understood thead th { border-top: 0; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .understood td:first-child { width: 35%; }
 /* A toast stands above the buttons at the bottom, not on them. */
 .cookbook:has(.cook-nav, .sticky) { --toast-bottom: 84px; padding-bottom: 0; }
@@ -112,7 +116,7 @@ body { background: var(--ground); color: var(--ink); }
 .meal-main { flex: 1; min-width: 0; min-height: max(36px, var(--row)); display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 var(--sp-2); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
 .meal-main:hover { background: var(--hover); }
 .meal-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.meal-name { font-size: var(--fs-title); font-weight: var(--fw-medium); }
+.meal-name { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .meal-shopped { display: inline-flex; align-items: center; align-self: center; gap: var(--sp-05); font-size: var(--fs-sm); }
 .day-add { color: var(--muted); }
 .hint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
@@ -134,6 +138,11 @@ body { background: var(--ground); color: var(--ink); }
 .faces { display: inline-flex; gap: var(--sp-05); }
 
 /* ---------------------------------------------------------------- planning */
+/* What is left over, above the shared week. */
+.lines-up { display: grid; gap: var(--sp-2); }
+.lines-up li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.lines-up .line-text { min-width: 0; overflow-wrap: anywhere; }
+.lines-up .do { display: flex; gap: var(--sp-2); margin-inline-start: auto; }
 .ticks.options { padding: var(--sp-05) var(--sp-2); }
 .options { max-height: min(280px, calc(38 * var(--dvh))); overflow-y: auto; margin-inline: calc(-1 * var(--sp-2)); }
 .picked { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
@@ -151,14 +160,15 @@ body { background: var(--ground); color: var(--ink); }
 .add-line > .inp { min-height: var(--hit-lg); height: auto; }
 .groups { display: grid; gap: var(--sp-5); }
 .groups:empty { display: none; }
-.groups h2 { font-size: var(--fs-sm); color: var(--muted); padding-bottom: var(--sp-1); border-bottom: var(--bw) solid var(--hair-0); }
+.group-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); padding-bottom: var(--sp-1); border-bottom: var(--bw) solid var(--hair-0); font-size: var(--fs-sm); }
+.groups h2 { font-size: var(--fs-meta); letter-spacing: .01em; color: var(--muted); }
 .items > li + li { border-top: var(--bw) solid var(--hair-0); }
 .item { display: flex; align-items: center; gap: var(--sp-1); }
 .items .mini-check { flex: 1; min-width: 0; padding-block: var(--sp-3); }
 .items .mini-check > span:last-child { flex: 1; min-width: 0; }
 .item-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-25); font-size: var(--fs-title); line-height: var(--lh-tight); }
 .item-name { font-weight: var(--fw-medium); }
-.item-amount { color: var(--ink2); }
+.item-amount { color: var(--ink2); font-variant-numeric: tabular-nums; }
 .item-got { color: var(--muted); font-size: var(--fs-sm); }
 .panel > .mini-seg { align-self: flex-start; }
 .mini-seg .side-place { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }

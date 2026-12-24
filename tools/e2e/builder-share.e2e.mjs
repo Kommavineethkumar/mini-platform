@@ -188,8 +188,8 @@ await run(async () => {
 
   await check("someone outside gets the app as a file, and chooses it without knowing its path", async () => {
     await asha.share();
-    await asha.press("Someone outside?");
-    await asha.says("never your records");
+    await asha.press("Send as a file");
+    await asha.says("Your records are not in the file");
     await asha.picture("9-sender-file");
     const [download] = await Promise.all([asha.view.waitForEvent("download"), asha.press("Save the file")]);
     file = join(tmp, download.suggestedFilename());

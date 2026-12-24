@@ -9,7 +9,7 @@ import type { MoreRow } from "../MoreMenu";
 import { pathSafety, WORKSPACE } from "../policy";
 import { AskPanel } from "./AskPanel";
 import type { Passage } from "./find";
-import { AGENT_ASK } from "./request";
+import { askAgent } from "./askAgent";
 import { reveal, unlight } from "./reveal";
 import { createSession, type AskWays, type Session, type Turn } from "./session";
 
@@ -45,13 +45,7 @@ const waysIn = (workspace: string | undefined): AskWays => {
       read: async (path) => { here(); return pathSafety(path).blocked ? undefined : textOf(await mini.fs.read(`${WORKSPACE}/${path}`, { encoding: "base64" })); },
       breathe: () => new Promise((done) => setTimeout(done, 0)),
     },
-    // The only thing this app asks of another one (manifest: `actions.invoke`, this action alone).
-    ask: async (input, how) => {
-      here();
-      const reply = await mini.invokeOrWait(AGENT_ASK, input, how);
-      if (reply.status === "ok") return reply.output;
-      throw Object.assign(new Error(reply.status === "denied" ? reply.error.message : "Nobody decided in time."), { code: reply.status === "denied" ? reply.error.code : "request_expired" });
-    },
+    ask: async (input, how) => { here(); return askAgent(input, how); },
   };
 };
 
@@ -129,7 +123,7 @@ export function useAsk(needs: AskNeeds): Asking {
   };
   return {
     leave,
-    rows: [{ key: "ask", label: "Ask this folder…", icon: "chat", onSelect: start }],
+    rows: [{ key: "ask", label: "Ask this folder…", icon: "agent", onSelect: start }],
     panel: mine && <AskPanel key={here} host={{
       session: mine.session, text: mine.text, open: mine.open, covered: needs.covered, copy: needs.copy, close,
       keepText: (text) => { mine.text = text; },

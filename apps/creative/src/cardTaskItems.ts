@@ -9,8 +9,11 @@ import type { Person } from "./model";
  */
 export type CardTask = { t: "task"; card: string; title: string; by: Person; at: number } & ({ state: "making" } | { state: "made"; task: string });
 
+/** A card's task as it is read (cardTasks.ts `tasksOf`). `from`: the card was made from this very task, as its own source says. That is
+ *  never written: the room keeps only the tasks made from a card. */
+export type CardTaskHere = CardTask & { from?: true };
 /** One that is made, so there is a task to ask the Board about. */
-export type MadeCardTask = Extract<CardTask, { state: "made" }>;
+export type MadeCardTask = Extract<CardTaskHere, { state: "made" }>;
 
 export const CARD_TASK_PREFIX = "task:";
 export const cardTaskId = (card: string): string => `${CARD_TASK_PREFIX}${card}`;

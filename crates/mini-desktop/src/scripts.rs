@@ -474,6 +474,13 @@ pub fn glance_watch_script(open: bool, resend: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceWatch && window.__MINI_SHELL__.glanceWatch({})", js_json(&msg))
 }
 
+/// The menu bar window the person keeps open lost the keyboard: it is still on screen, and the person is elsewhere:
+/// `window.__MINI_SHELL__.glanceWatch({open: true, left: true})`.
+pub fn glance_watch_left_script() -> String {
+    let msg = json!({ "open": true, "left": true });
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceWatch && window.__MINI_SHELL__.glanceWatch({})", js_json(&msg))
+}
+
 /// The window became key (`true`) or resigned key (`false`): `window.__MINI_SHELL__.windowKey(on)` dims or restores the
 /// shell's chrome (ui/shell/src/state/windowKey.ts).
 pub fn window_key_script(on: bool) -> String {
@@ -496,15 +503,16 @@ pub fn full_screen_script(on: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen({on})")
 }
 
-/// Tell the island page its shape: whether it sits in a notch, how tall the notch is, and whether it is expanded.
-/// `window.__MINI_SHELL__.islandShape({notch, safeTop, expanded})`.
-pub fn island_shape_script(notch: bool, safe_top: f64, expanded: bool) -> String {
-    let msg = json!({ "notch": notch, "safeTop": safe_top, "expanded": expanded });
+/// Tell the island page its shape: whether it sits in a notch, how tall the notch is, how wide it is at rest (the window
+/// is already bigger when the card opens), and whether it is expanded.
+/// `window.__MINI_SHELL__.islandShape({notch, safeTop, width, expanded})`.
+pub fn island_shape_script(notch: bool, safe_top: f64, width: f64, expanded: bool) -> String {
+    let msg = json!({ "notch": notch, "safeTop": safe_top, "width": width, "expanded": expanded });
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.islandShape && window.__MINI_SHELL__.islandShape({})", js_json(&msg))
 }
 
 /// Tell the menu bar window whether it is on screen, whether it stays open by itself (`kept`), the latest background snapshot, and
-/// the point it unfolds from (`crate::window_state::popover_origin`), if it is to.
+/// the point it unfolds from (`crate::window_state::popover_origin`), if it is to; one that closes goes back into it.
 pub fn menubar_shown_script(shown: bool, kept: bool, snapshot: &Value, unfold: Option<(f64, bool)>) -> String {
     let mut msg = json!({ "shown": shown, "kept": kept, "snapshot": snapshot });
     if let Some((x, below)) = unfold {
@@ -1256,6 +1264,7 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         let mb = menubar_shown_script(true, true, &json!({"locked": false}), None);
         assert!(!mb.contains("unfold"));
         assert!(menubar_shown_script(true, false, &json!({}), Some((180.0, true))).contains(r#""unfold":{"below":true,"x":180.0}"#));
+        assert!(menubar_shown_script(false, false, &json!({}), Some((180.0, false))).contains(r#""shown":false"#) && glance_watch_left_script().contains(r#""left":true"#));
         assert!(mb.contains("menubarShown({") && mb.contains("\"shown\":true") && mb.contains("\"kept\":true"));
         let cmd = app_menu_command_script("newTab");
         assert_eq!(cmd, "window.__MINI_SHELL__ && window.__MINI_SHELL__.appMenuCommand && window.__MINI_SHELL__.appMenuCommand(\"newTab\")");
@@ -1269,5 +1278,11 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         );
         let odd = system_app_failed_script("a\"b</script>\u{2028}");
         assert!(odd.contains("systemAppFailed({\"name\":\"a\\\"b") && !odd.contains('\u{2028}'), "{odd}");
+    }
+
+    #[test]
+    fn the_island_is_told_how_wide_it_is_at_rest() {
+        let s = island_shape_script(true, 32.0, 504.0, true);
+        assert!(s.contains(r#""width":504"#) && s.contains(r#""expanded":true"#) && s.contains(r#""safeTop":32"#), "{s}");
     }
 }

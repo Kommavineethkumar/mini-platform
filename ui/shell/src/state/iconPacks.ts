@@ -31,7 +31,7 @@ export interface IconPackInfo {
 /** What each pack is called. A pack added to the settings record does not compile until it is named here. */
 const NAMED: Record<IconPack, Omit<IconPackInfo, "id">> = {
   jelly: { name: "Jelly", about: "Soft, glossy shapes in each app's own colour." },
-  classic: { name: "Classic", about: "Each app's own icon, as it came." },
+  classic: { name: "Classic", about: "Each app's own icon, as it came. Bots are coloured orbs." },
 };
 
 /** Every pack, in the order they are offered. */

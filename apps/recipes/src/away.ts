@@ -32,8 +32,8 @@ export interface Away<R extends AwayRoutine = AwayRoutine> {
 /** The first time there is no "last time": the day before is what it tells. */
 export const FIRST_LOOK_MS = 24 * 3_600_000;
 
-/** A run on its schedule or for its event. One left out on purpose (skipped, held for Focus) did nothing to tell. */
-export const byItself = (r: Pick<RunRecord, "via" | "event" | "status">): boolean => (r.via === "schedule" || !!r.event) && r.status !== "skipped";
+/** A run on its schedule or for its event. One left out on purpose (skipped, held for Focus) did nothing to tell, and one that waits for an answer is not over: its row asks. */
+export const byItself = (r: Pick<RunRecord, "via" | "event" | "status">): boolean => (r.via === "schedule" || !!r.event) && r.status !== "skipped" && r.status !== "waiting";
 /** A run is news from when it ended: one that was going when the person looked is told the next time. */
 export const endOf = (r: Pick<RunRecord, "at" | "durationMs">): number => r.at + Math.max(0, r.durationMs);
 

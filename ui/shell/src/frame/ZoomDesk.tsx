@@ -184,7 +184,7 @@ function ZoomDesk() {
         <h2 id="zd-t" class="zd-title">The desk</h2>
         <span class="zd-count">{cards.length} {cards.length === 1 ? "room" : "rooms"}</span>
         <span class="grow" />
-        {canUndoDeskMove.value && <button type="button" class="zd-btn" onClick={() => undoDeskMove()}><Icon name="refresh" size={14} />Undo move</button>}
+        {canUndoDeskMove.value && <button type="button" class="zd-btn" onClick={() => undoDeskMove()}><Icon name="undo" size={14} />Undo move</button>}
         <button type="button" class="zd-btn primary" onClick={closeDesk}>Back in</button>
       </header>
       <p id="zd-help" class="zd-help">

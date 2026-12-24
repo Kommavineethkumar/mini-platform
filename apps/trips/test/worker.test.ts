@@ -21,7 +21,7 @@ async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"
   if (!action.includes("widget") && !action.includes("launcher")) expect(misfit(JSON.parse(JSON.stringify(out)), (schema ?? {}) as Schema), action).toBeNull();
   return out;
 }
-const undo = (u: Undo | undefined) => host.run(worker, u?.action ?? "", u?.input);
+const undo = (u: Undo | null | undefined) => host.run(worker, u?.action ?? "", u?.input);
 const add = async (name = "Tuscany", x: Partial<Actions["trips.add.v1"]["input"]> = {}) => (await run("trips.add.v1", { name, from: "2027-05-14", to: "2027-05-21", ...x })).trip;
 const get = (trip?: string, bookings = true) => run("trips.get.v1", { ...(trip ? { trip } : {}), bookings });
 const hotel = { type: "stay" as const, title: "Hotel Giotto", from: "2027-05-14", fromTime: "15:00", to: "2027-05-17", toTime: "11:00", code: "HX7K2P", place: "Via Roma 12", phone: "+39 055 123", note: "Late arrival is fine" };
@@ -68,6 +68,23 @@ describe("trips", () => {
     const t = await get();
     expect(t.outside).toEqual([]);
     expect(t.days[6]?.entries[0]?.text).toBe("Uffizi");
+  });
+  it("changes one detail back and leaves the ones changed later", async () => {
+    const { id } = await add();
+    const renamed = await run("trips.update.v1", { trip: id, name: "Umbria" });
+    const noted = await run("trips.update.v1", { trip: id, note: "Bring boots", from: "2027-05-15" });
+    await undo(renamed.undo);
+    expect((await get()).trip).toMatchObject({ name: "Tuscany", note: "Bring boots", from: "2027-05-15" });
+    await run("trips.update.v1", { trip: id, places: "Pisa" });
+    await undo(noted.undo);
+    expect((await get()).trip).toMatchObject({ from: "2027-05-14", to: "2027-05-21", places: "Pisa" });
+    expect((await get()).trip.note).toBeUndefined();
+  });
+  it("brings the words for when it is back with the dates", async () => {
+    const { id } = await add("Grandma", { from: undefined, to: undefined, when: "Some time in May" });
+    const { undo: back } = await run("trips.update.v1", { trip: id, from: "2027-05-15" });
+    await undo(back);
+    expect((await get(id)).trip).toMatchObject({ status: "open", when: "Some time in May" });
   });
   it("moves the plan along with the first day when asked, and back", async () => {
     const { trip } = await run("trips.add.v1", { name: "Oslo", from: "2027-06-01", to: "2027-06-03" });
@@ -202,7 +219,7 @@ describe("the packing list", () => {
     await add();
     await run("trips.packing.add.v1", { items: ["Hat", "Map", "Kite"] });
     expect(await run("trips.packing.tick.v1", { item: "hat" })).toMatchObject({ changed: ["Hat"], progress: { packed: 1, total: 3 } });
-    expect((await run("trips.packing.tick.v1", { item: "hat" })).undo).toBeUndefined();
+    expect((await run("trips.packing.tick.v1", { item: "hat" })).undo).toBeNull();
     await run("trips.packing.tick.v1", { item: "map" });
     const home = await run("trips.packing.tick.v1", { all: true, packed: false });
     expect(home.progress).toEqual({ packed: 0, total: 3 });
@@ -284,6 +301,22 @@ describe("the widget", () => {
     expect((await widget()).items?.map((i) => [i.title, i.subtitle])).toEqual([["Hotel Giotto", "Fri 14 May, 15:00 · Check in"], ["Packing", "1 of 2 packed"], ["Dinner", "Fri 14 May, 20:00"], ["Hotel Giotto", "Mon 17 May, 11:00 · Check out"]]);
     host.clock.set(new Date(2027, 4, 14, 16));
     expect(await widget()).toMatchObject({ glance: { text: "Day 1 of 8" }, items: [{ title: "Dinner", subtitle: "Today, 20:00" }, { title: "Packing" }, { title: "Hotel Giotto" }] });
+  });
+  it("set to one trip, it shows that one with what is left to pack, until it is over or deleted", async () => {
+    await add();
+    const trip = await add("Lisbon", { from: "2027-07-01", to: "2027-07-04" });
+    await run("trips.packing.add.v1", { trip: "Lisbon", items: ["Hat", "Map"] });
+    await run("trips.packing.tick.v1", { trip: "Lisbon", item: "hat" });
+    const one = async (id: string) => { const w = await run("trips.widget.next.v1", { trip: id }); expect(checkWidgetData(w)).toBeNull(); return w; };
+    const w = await one(trip.id);
+    expect(w).toMatchObject({ title: "Lisbon", unit: "days", chosen: { text: "Lisbon" }, add: { input: { trip: trip.id } } });
+    expect(w.items?.map((i) => [i.title, i.subtitle, i.action?.icon])).toEqual([["Packing", "1 of 2 packed", undefined], ["Map", undefined, "check"]]);
+    const all = await run("trips.widget.trips.v1", {});
+    expect(all.choices.map((c) => [c.label, c.hint])).toEqual([["Tuscany", "In 9 days"], ["Lisbon", expect.stringMatching(/^In /)]]);
+    expect(await one("nope")).toMatchObject({ title: "Tuscany", chosen: { gone: "trip" } });
+    host.clock.set(new Date(2027, 6, 9, 9));
+    expect(await one(trip.id)).toMatchObject({ kind: "empty", chosen: { gone: "trip" } });
+    expect((await run("trips.widget.trips.v1", {})).none).toMatch(/^Plan a trip/);
   });
   it("becomes the packing list in the last days: a tick packs, Undo takes it out again", async () => {
     await add();

@@ -1,9 +1,9 @@
 // Access reviews (PO7): an admin starts a review of who can reach the organisation or one workspace, records keep or
 // remove for each person with a reason, and closes it. Removals are carried out by the portal when the review closes.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, DateField, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, Who, ago } from "@mini/kit";
+import { Button, DateField, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, ErrorState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, ErrorState, LoadingRows, Note, Who, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { REVIEW_NOTE_MAX, canCloseReview, decisionError, reviewProgress, reviewScopeLabel, reviewScopes } from "../governance";
 import { ROLE_LABEL, type OrgRole } from "../perms";
@@ -184,7 +184,7 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
                     )}
                   </div>
                   {open && (
-                    <span style={{ display: "inline-flex", gap: "var(--sp-1)", flex: "none" }}>
+                    <span style={{ display: "inline-flex", gap: "var(--sp-2)", flex: "none" }}>
                       <Button size="sm" kind={i.decision === "keep" ? "primary" : undefined} onClick={() => beginDecision(i, "keep")} label={`Keep ${i.name || i.email}${i.decision === "keep" ? " (chosen)" : ""}`}>Keep</Button>
                       <Button size="sm" kind={i.decision === "remove" ? "danger" : undefined} onClick={() => beginDecision(i, "remove")} label={`Remove ${i.name || i.email}${i.decision === "remove" ? " (chosen)" : ""}`}>Remove</Button>
                     </span>
@@ -233,10 +233,10 @@ function DecideDialog({ review, item, draft, onClose, onDone }: { review: Access
           composing.current = false;
           if (!life.sending && event.target instanceof HTMLTextAreaElement) setNote(event.target.value);
         }}>
-        <TextArea label="Reason" rows={3} value={note} onInput={setNote} disabled={busy} placeholder={decision === "keep" ? "For example: on the support rota" : "For example: moved to another team"} />
+        <TextArea label="Reason" required invalid={show && !!err} describedBy="review-reason-e" rows={3} value={note} onInput={setNote} disabled={busy} placeholder={decision === "keep" ? "For example: on the support rota" : "For example: moved to another team"} />
       </div>
       <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
-        {show && err ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{err}</span> : <span>Kept in the activity log with your name.</span>}
+        {show && err ? <span id="review-reason-e" role="alert" style={{ color: "var(--danger-ink)" }}>{err}</span> : <span>Kept in the activity log with your name.</span>}
         <span class="num" style={{ marginLeft: "auto" }}>{note.length} of {REVIEW_NOTE_MAX}</span>
       </div>
     </Dialog>

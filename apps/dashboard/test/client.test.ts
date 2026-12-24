@@ -59,8 +59,8 @@ describe("other host data", () => {
     const { agentId: _id, ...rest } = withId;
     expect(rest).toEqual(parseRequests([row()])[0]);
   });
-  it("activity leaves out another app's reads of the Dashboard's own widgets", () => {
-    const rows = parseActivity([{ id: "r", at: 1, kind: "action", action: "dashboard.widgets.read.v1", summary: "dev.mini.browser: Read Dashboard widgets" }, { id: "e", at: 2, kind: "action", action: "notes.create.v1", summary: "x" }]);
+  it("activity leaves out another app's reads of the Dashboard's own widgets, and Focus's of its timer", () => {
+    const rows = parseActivity([{ id: "r", at: 1, kind: "action", action: "dashboard.widgets.read.v1", summary: "dev.mini.browser: Read Dashboard widgets" }, { id: "t", at: 1, kind: "action", action: "focus.session.status.v1", summary: "dev.mini.focus: Session Status" }, { id: "e", at: 2, kind: "action", action: "notes.create.v1", summary: "x" }]);
     expect(rows.map((r) => r.id)).toEqual(["e"]);
   });
   it("activity leaves out one app reading from another, and names an app as people do", () => {
@@ -68,6 +68,10 @@ describe("other host data", () => {
     const rows = parseActivity([row("read", "none"), row("wrote", "write"), row("broke", "none", "error"), row("mine", "none", "ok", "agent")]);
     expect(rows.map((r) => r.id)).toEqual(["wrote", "broke", "mine"]);
     expect(rows.map((r) => [r.actorKind, r.byApp])).toEqual([["app", "dev.mini.notes"], ["app", "dev.mini.notes"], ["agent", "dev.mini.notes"]]);
+  });
+  it("activity leaves out what the Agent looks for as it opens, so opening it is not taken for a question asked", () => {
+    const row = (id: string, runId: string) => ({ id, at: 1, kind: "capability.call", action: "cap:host.fs.stat", summary: "Agent used host.fs.stat", result: "ok", actor: { kind: "agent", appId: "dev.mini.agent", runId } });
+    expect(parseActivity([row("opened", "Load slash commands"), row("asked", "run_1")]).map((r) => r.id)).toEqual(["asked"]);
   });
   it("activity rows read well", () => {
     const [a] = parseActivity({ events: [{ id: "e1", at: 9, kind: "action", summary: "dev.mini.notes: Create a note", result: "ok", actor: { kind: "agent" }, appId: "dev.mini.notes" }] });

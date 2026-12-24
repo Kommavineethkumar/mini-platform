@@ -12,6 +12,8 @@ agent-progress-checkpoints = []
 
 [dependencies]
 mini-contract = { workspace = true }
+# Holds a team app's own server to its files (`app_servers`).
+mini-caps = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

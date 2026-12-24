@@ -1,7 +1,7 @@
 // A file, an event on Schedule or a download as what starts a routine (Labs, `labsWhen`; docs/design/recipes-when.md): what it
 // waits for, in words, and why a run started. What an answer can take from each is in events.ts, beside the events that apps
 // send. Pure: the host watches the folder, Schedule knows the events, the Browser tells of a download.
-import { DOWNLOAD_EVENT, type EventRef, FILE_EVENT, MEETING_EVENT, RECORD, eventPast, eventWhen } from "./events";
+import { DOWNLOAD_EVENT, type EventRef, FILE_EVENT, MEETING_EVENT, PAGE_EVENT, RECORD, eventPast, eventWhen } from "./events";
 import { type RecordStart, readRecordStart, recordEvent } from "./recordStart";
 
 export type When =
@@ -18,7 +18,7 @@ export const eventOf = (r: { when?: Pick<When, "on">; triggerOnEvent?: string })
 /** The same for what words and answers are taken from: something in an app the person made says itself what it is (recordStart.ts). */
 export function waitsOn(r: { when?: Pick<When, "on">; triggerOnEvent?: string; record?: RecordStart }): EventRef | undefined {
   const start = r.triggerOnEvent === RECORD ? readRecordStart(r.record) : null;
-  return start ? recordEvent(start, false) : eventOf(r);
+  return start ? recordEvent(start) : eventOf(r);
 }
 export const BEFORE_CHOICES = [0, 5, 10, 15, 30, 60] as const;
 /** More starts than this inside `FLOOD_MS` switches a routine off: it may be starting itself. */
@@ -96,7 +96,10 @@ export function whenTail(w: When): string {
 }
 export const whenWords = (w: When): string => `When ${whenTail(w)}`;
 /** After "when", for either kind: "a PDF arrives in Invoices", "a page is bookmarked". Empty for a routine with only a time. */
-export const waitWords = (r: { when?: When; triggerOnEvent?: string; record?: RecordStart }): string => { const e = waitsOn(r); return r.when ? whenTail(r.when) : e ? eventWhen(e) : ""; };
+export const waitWords = (r: { when?: When; triggerOnEvent?: string; watch?: { title: string }; record?: RecordStart }): string => {
+  const e = waitsOn(r);
+  return r.when ? whenTail(r.when) : r.triggerOnEvent === PAGE_EVENT && r.watch ? `“${shown(r.watch.title, "a page you watch")}” changes` : e ? eventWhen(e) : "";
+};
 
 export interface EventFile { name: string; path: string; size?: number }
 /** What a step can use as `{{event.…}}`. Every value is text somebody else may have written. */

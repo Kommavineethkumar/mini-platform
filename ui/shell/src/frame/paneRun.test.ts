@@ -7,6 +7,7 @@ import type { PaletteItem } from "../state/rank";
 import { schemaToFields, initialValues } from "../state/schema";
 import { reviewRequestId, toasts } from "../state/store";
 import { labBar, labBarAnswers } from "../state/labs";
+import { launcherChanges } from "../state/launcherUndo";
 import { barAnswers } from "./palette/barAnswers";
 import { clearLabUse, quietDays } from "../state/labUse";
 import { BAR_OWN_CAP } from "./palette/bar";
@@ -210,5 +211,27 @@ describe("recent answers are scoped to this opt-in and the bar", () => {
     answer.next = result;
     expect(await runAction(list, {})).toBe("ok");
     expect(barAnswers.value).toEqual([]);
+  });
+});
+
+describe("what is kept to be taken back", () => {
+  afterEach(() => { launcherChanges.value = []; });
+  it("names what was pressed and on which thing when the app has no words, with Undo whether the bar's lab is on or not", async () => {
+    answer.next = { status: "ok", output: { undo: { action: "x.back.v1", input: { id: "1" }, title: "Take back “Rent” paid" } } };
+    for (const on of [false, true]) {
+      labBar.value = on;
+      await runAction(act("x", "notes"), {}, { viaBar: true, what: "Mark as paid: Rent" });
+      expect(toasts.value.at(-1)).toMatchObject({ text: "Mark as paid: Rent.", action: "Undo", private: true });
+    }
+    expect(launcherChanges.value.map((c) => c.line)).toEqual(["Mark as paid: Rent", "Mark as paid: Rent"]);
+  });
+  it("is not one more change when it is itself a way back, or when nothing takes it back", async () => {
+    labBar.value = false;
+    answer.next = { status: "ok", output: { undo: { action: "x.back.v1" } } };
+    await runAction(act("x", "notes"), {}, { said: "Put it back.", takesBack: true });
+    answer.next = { status: "ok", output: {} };
+    await runAction(act("x", "notes"), {}, {});
+    expect(launcherChanges.value).toEqual([]);
+    expect(toasts.value.at(-1)?.action).toBeUndefined();
   });
 });

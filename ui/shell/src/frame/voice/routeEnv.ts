@@ -2,7 +2,7 @@
 import { activityState, type RouteEnv } from "../../state/islandActivities";
 import { applyIsland } from "../../state/island";
 import { appById, focusView, islands, layout, navigate, openView, reviewRequestId, livePending, failToast, toast } from "../../state/store";
-import { offerUndo, undoFor } from "../../state/widgetButton";
+import { offerUndo, sayInNotice, undoFor } from "../../state/widgetButton";
 import { buttonAllowed } from "../../state/widgetsModel";
 import { getPages } from "../../state/pages";
 import { appCommand } from "../appCommand";
@@ -37,15 +37,15 @@ export const routeEnv: RouteEnv = {
     }
     return undefined;
   },
-  // The Undo a widget's button has (state/widgetButton.ts). A press that turned the button into its opposite (Pause, now Resume) needs
+  // The words the button has for it, and the Undo a widget's button has (state/widgetButton.ts). A press that turned the button into its opposite (Pause, now Resume) needs
   // no notice: the way back stands in its place. The entry's own change comes with the events, so it is given a moment.
   ran: (entry, button, answer) => {
     const back = undoFor(entry.appId, {}, answer);
-    if (!back) return;
+    if (!back) { if (button.done) sayInNotice(button.done); return; }
     setTimeout(() => {
       const now = activityState.peek().items[entry.key]?.actions;
       if (back.id !== button.action && now?.some((x) => x.action === back.id)) return;
-      offerUndo(entry.appId, `${button.label}: done`, answer);
+      offerUndo(entry.appId, button.done ?? `${button.label}: done`, answer);
     }, SETTLE_MS);
   },
 };

@@ -5,6 +5,7 @@
 import type { JSX } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Icon, IconButton, motionLevel, peerHue, peerInitials, type CollabPeerLike } from "@mini/kit";
+import { StripFold } from "./StripFold";
 import { mini } from "@mini/sdk";
 import { hashOf } from "./lightUp";
 import type { Person } from "./model";
@@ -246,7 +247,7 @@ function DaysOn({ session, me: sessionMe, peers, canRun, readonly = false, onGat
         {!done && !folded && <span class="days-hint muted">{PART_HINT[at.part.k]}</span>}
         <span class="grow" />
         {canRun && !done && !folded && <Button size="sm" kind="ghost" onClick={() => setAsking(true)}>Change</Button>}
-        <IconButton icon={folded ? "down" : "up"} label={folded ? "Show the days" : "Fold the days away"} onClick={() => fold(!folded)} />
+        <StripFold what="the days" folded={folded} onFold={fold} />
       </div>
 
       {/* The four parts as one line: each part as long as its time, filled as far as the session has gone. */}

@@ -8,6 +8,7 @@ import { apiFor, whoAmI } from "./api";
 import { AssigneeMark, BotRun } from "./parts";
 import { onOpenRow, onSidebarActivate, publishSidebar } from "./sidebar";
 import { dueGroups } from "./dueGroups";
+import { DueRead, useDueRead } from "./DueRead";
 import { useLiveSync } from "./live";
 import { HandedOver } from "./HandedOver";
 import { nameHere } from "./everywhere";
@@ -27,6 +28,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const [tasks, setTasks] = useState<MyTask[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [quickAddUser, setQuickAddUser] = useState("");
+  const reading = useDueRead();
   const [meId, setMeId] = useState("");
   const [handing, setHanding] = useState(false);
   const [text, setText] = useState("");
@@ -55,7 +57,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     try {
       const list = await api.orgTasks({ assignee: "me" });
       if (!current()) return;
-      if (!Array.isArray(list)) throw new Error("Team Board received an incomplete assigned-task list.");
+      if (!Array.isArray(list)) throw new Error("Board received an incomplete assigned-task list.");
       scope.confirmed = list;
       setTasks(list);
       setError(null);
@@ -119,22 +121,23 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   useEffect(() => { try { mini.ui?.setTitle?.("My tasks", "Board"); } catch { /* not hosted */ } }, []);
 
   const add = async (draft: string) => {
-    const title = draft.trim();
+    const typed = draft.trim(), read = reading.of(typed), title = read?.title ?? typed;
     const assignee = userAddress(quickAddUser);
     if (!scope.active || !title || submission.current || !assignee) return;
     const previousIds = new Set((scope.confirmed ?? tasks ?? []).map(task => task.id));
     submission.current = true;
     setAdding(true);
     try {
-      const created = await api.createTask({ title, assignee });
+      const created = await api.createTask({ title, assignee, ...(read ? { due: read.due } : {}) });
       if (!scope.active) return;
       const expectedTitle = title.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
       if (typeof created?.id !== "string" || !created.id.trim() || previousIds.has(created.id) ||
           created.title !== expectedTitle || created.assignee !== assignee || created.workspaceId !== bare(ctx.workspace) ||
           created.projectId !== (bare(ctx.project) || null)) {
-        throw new Error("Team Board could not confirm this new task. Your draft is still here. Refresh My tasks before trying again.");
+        throw new Error("Board could not confirm this new task. Your draft is still here. Refresh My tasks before trying again.");
       }
       setText(current => current === draft ? "" : current);
+      reading.reset();
       mini.ui.toast(hereName ? `Task added in ${hereName}.` : "Task added.");
       void load();
     } catch (e) { if (scope.active) mini.ui.toastError(explain(e)); }
@@ -150,13 +153,14 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       return false;
     }
     const sameBoard = workspace === bare(ctx.workspace) && project === bare(ctx.project);
-    // My Tasks spans the organisation; a task id alone would open the current board, not the assigned task's board.
+    // My Tasks spans the organisation; a task id alone would open the current board, not the assigned task's board. That board
+    // comes beside this one, so looking at one task does not move the reader away (an older Mini goes there).
     mini.ui.openView({
       view: "main", params: { task: t.id },
       ...(!sameBoard ? { context: {
         account: ctx.account, org: bare(ctx.org), workspace: ctx.account ? `${ctx.account}/${workspace}` : workspace,
         ...(project ? { project } : {}),
-      } } : {}),
+      }, beside: true } : {}),
     });
     return true;
   }, [scope, ctx.account, ctx.org, ctx.workspace, ctx.project]);
@@ -168,7 +172,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     const current = matches?.length === 1 ? matches[0] : undefined;
     if (!current || current.done || bare(current.scope.workspace.id) !== bare(shown.scope.workspace.id) ||
         bare(current.scope.project?.id) !== bare(shown.scope.project?.id)) {
-      mini.ui.toastError("Team Board could not confirm that assignment. Refresh My tasks and try again.");
+      mini.ui.toastError("Board could not confirm that assignment. Refresh My tasks and try again.");
       return;
     }
     openTask(current);
@@ -183,7 +187,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     const rows = scope.confirmed?.filter(task => task.id === id);
     const task = rows?.length === 1 ? rows[0] : undefined;
     if (!workspace || !task || task.done || task.workspaceId !== workspace || bare(task.scope.workspace.id) !== workspace) {
-      mini.ui.toastError("Team Board could not confirm that assignment. Refresh My tasks and try again.");
+      mini.ui.toastError("Board could not confirm that assignment. Refresh My tasks and try again.");
       return false;
     }
     return openTask(task);
@@ -212,6 +216,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
               e.preventDefault();
               void add(e.currentTarget.value);
             }} />
+          <DueRead read={reading.of(text)} onKeep={reading.keep} />
         </div>
       )}
       <WhereNote every={every} />

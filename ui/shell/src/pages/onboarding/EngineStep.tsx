@@ -1,6 +1,6 @@
 // First-run step "How should Mini browse?": Built-in (recommended), WebKit where offered, Chromium for developers.
 import type { ComponentChildren } from "preact";
-import { Icon, Pill, Tile, textPx } from "@mini/kit";
+import { Icon, Pill, Tile } from "@mini/kit";
 import { LeadTile } from "../../frame/LeadTile";
 import { googleNotice, type EngineCard } from "../settings/engineLogic";
 
@@ -14,7 +14,7 @@ export function EngineChoice({ card, selected, onPick }: { card: EngineCard; sel
       <LeadTile><Tile icon={icon} size={34} radius={10} /></LeadTile>
       <span class="onb-engine-tx">
         <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-          <span style={{ fontSize: textPx(13.5), fontWeight: "var(--fw-semibold)" }}>{card.title}</span>
+          <span style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{card.title}</span>
           {card.tag && <Pill kind="ok">{card.tag}</Pill>}
         </span>
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{card.sub}</span>

@@ -68,6 +68,13 @@ export function teamSource(s: CardSource): CardSource | null {
   return { app: BOARD, ...title, back: { view: "main", params: { task } } };
 }
 
+/** The Board task a card was made from; null for a card from anywhere else. The team's rule reads it in a personal session too: it names
+ *  exactly one task and nothing more, and a task is always kept on the card itself. */
+export function sourceTask(card: { source?: unknown }): { task: string; title?: string } | null {
+  const s = sourceOn(card, true), task = s?.app === BOARD ? s.back?.params?.task : undefined;
+  return typeof task === "string" ? { task, ...(s?.title ? { title: s.title } : {}) } : null;
+}
+
 /** The source a card itself carries, as it may be shown here. `shared`: other people can open this session. */
 export function sourceOn(card: { source?: unknown }, shared: boolean): CardSource | null {
   if (card.source === undefined) return null;
@@ -92,7 +99,7 @@ export function sourceWords(s: CardSource): string {
   const name = appNameOf(openedBy(s));
   return name === ANOTHER_APP ? "Another app" : name;
 }
-export const sourceIcon = (s: CardSource): string => (s.ref ? { page: "globe", document: "book", note: "note", chat: "agent" }[s.ref.kind] : appIconOf(s.app));
+export const sourceIcon = (s: CardSource): string => (s.ref ? { page: "globe", document: "book", note: "note", chat: "agent", file: "image" }[s.ref.kind] : appIconOf(s.app));
 /** What the button does, in full: "Open where this came from: Fix login, Board". */
 export function sourceName(s: CardSource): string {
   const what = s.ref?.kind === "page" ? sourceLabel(s.ref.title || !s.title ? s.ref : { ...s.ref, title: s.title })

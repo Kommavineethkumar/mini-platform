@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
-import type { ComponentChildren, RefObject } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
+import type { ComponentChildren, ComponentType, RefObject } from "preact";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep, useMakesRoom } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
-import { MAX_NAME } from "../core/draftCreate";
 import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
+import { APP_IDEAS, type OfferedIdea } from "../core/appIdeas";
 import { neverMade } from "../core/neverMade";
 import type { ProjectInfo } from "../core/persist";
 import { type AppMark, faceFrom } from "../core/appIcon";
@@ -17,11 +17,17 @@ import { rowOf } from "../core/sideRows";
 import { copyText } from "./clipboard";
 import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
-import { useFolds } from "./motion";
 import { useReplace } from "./useReplace";
+import type { SeedOffer } from "../core/seed";
+import { SeedOffers } from "./SeedCard";
+import { AppIdeaCard } from "./AppIdeas";
 import { StarterPicture } from "./StarterPictures";
 import { READY, READY_CARDS } from "../core/ready";
 import { ReadyChoice, useReadyChoice } from "./ReadyChoice";
+import { drawFrame } from "./repaint";
+import type { ReadyShelfProps } from "./ReadyShelf";
+import { type OwnStartProps, useOwnStart } from "./OwnStart";
+import { type SheetStartProps, useSheetStart } from "./SheetStart";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
 import { agoInside } from "./when";
 
@@ -45,17 +51,6 @@ export const NEW_FOR_MS = 24 * 60 * 60_000;
 export const isNewApp = (a: Pick<ProjectInfo, "createdAt">, now = Date.now()): boolean =>
   typeof a.createdAt === "number" && now - a.createdAt >= 0 && now - a.createdAt < NEW_FOR_MS;
 
-/** The name a duplicate is kept under: "Tally copy", "Tally copy 2", … never the same as an app already kept, and within the name limit. */
-export function duplicateName(name: string, taken: readonly string[] = []): string {
-  const base = (name.trim() || "Untitled app").replace(/ copy(?: \d+)?$/, "");
-  const used = new Set(taken.map((t) => t.trim().toLowerCase()));
-  for (let n = 1; ; n++) {
-    const tag = n === 1 ? " copy" : ` copy ${n}`;
-    const candidate = `${base.slice(0, MAX_NAME - tag.length).trimEnd()}${tag}`;
-    if (!used.has(candidate.toLowerCase())) return candidate;
-  }
-}
-
 /** The full time an app was last changed, for the tooltip on "Edited 5 min ago": "Last edited Thursday, 17 December 2026 at 14:32". */
 export function editedOn(at: number): string {
   try {
@@ -63,11 +58,11 @@ export function editedOn(at: number): string {
   } catch { return "Last edited"; }
 }
 
-const IDEAS: ReadonlySet<string> = new Set([...[...WORK_STARTERS, ...HOME_STARTERS].map((x) => x.text), ...SURPRISES]);
+const IDEAS: ReadonlySet<string> = new Set([...[...WORK_STARTERS, ...HOME_STARTERS, ...APP_IDEAS].map((x) => x.text), ...SURPRISES]);
 
 /** The line under the describe box: how to send; for a word or two, a nudge to say more; for an idea as it came, that it can be changed. */
-export function startHint(text: string): string {
-  if (IDEAS.has(text.trim())) return "Change any of it first, or make it as it is";
+export function startHint(text: string, offers: readonly SeedOffer[] = []): string {
+  if (IDEAS.has(text.trim()) || offers.some((o) => o.words === text.trim())) return "Change any of it first, or make it as it is";
   const words = text.trim().split(/\s+/).filter(Boolean).length;
   return words > 0 && words < 4
     ? "A few more words help: what it keeps track of, or who it's for"
@@ -87,6 +82,8 @@ export interface StartScreenProps {
   model: ModelStatus | null;
   onSend: (ask: string) => void;
   onContinue: () => void;
+  /** Ideas made from the apps on this Mini (core/appIdeas.ts): each takes the place of a starter. */
+  appIdeas?: readonly OfferedIdea[];
   /** Mini's "Connect a model" sheet (Settings › Models in an older Mini). Absent outside Mini, where the line has no action. */
   onChooseModel?: () => void;
   /** Builder's page in the Library, where its model grant lives. Absent outside Mini. */
@@ -108,6 +105,8 @@ export interface StartScreenProps {
   onNameApp?: (id: string) => void;
   /** Keeps a copy of the app as a new app of its own; the one it came from does not change. */
   onDuplicateApp?: (id: string) => void;
+  /** Copy the app to another workspace (Labs): Mini's own window asks which. Absent: the lab is off, or there is no other. */
+  onCarryApp?: (id: string) => void;
   onDeleteApp?: (id: string) => void;
   /** Clears the apps whose first version never came, all at once. */
   onClearNeverMade?: () => void;
@@ -116,6 +115,13 @@ export interface StartScreenProps {
   onPrefs?: (change: (now: StartPrefs) => StartPrefs) => void;
   /** Opens a ready-made app as a new app of the person's own (core/ready). Absent: a starter only fills the box. */
   onUseReady?: (id: string) => Promise<void>;
+  /** The list of all ready-made apps, opened from outside Start (Mini's launcher): on one of them, or on all. A new `key` opens it again. */
+  shelf?: { key: number; id?: string };
+  theme?: "light" | "dark";
+  /** Makes an app from a spreadsheet, with its rows beside it (ui/SheetStart.tsx). Absent: Start takes no file. */
+  onUseSheet?: SheetStartProps["onMake"];
+  /** Makes an app from a list of fields (ui/OwnStart.tsx). Absent: Start does not offer it. */
+  onUseOwn?: OwnStartProps["onMake"];
   /** The apps that teammates show while they make them (ui/TeamShelf.tsx), under "Your apps". */
   team?: ComponentChildren;
   /** What the team already has that is like the words in the box (ui/TeamSame.tsx), right under it. */
@@ -133,18 +139,26 @@ export interface StartScreenProps {
    * note by the box, with the way back to that app when there is one, that the person can dismiss.
    */
   origin?: { text: string; icon: string; back?: string; onBack?: () => void; onDismiss: () => void; trail?: ComponentChildren };
+  /**
+   * The project the app is for (Labs: Projects, core/forProject.ts), in the place of `origin` and never beside it. What is made goes in it.
+   * `about` is what the project is for, when Mini sent it: it goes along with the words unless the person leaves it out.
+   */
+  forProject?: { name: string; color: string; about?: string; onLeaveOut?: () => void; onDismiss: () => void };
   /** Make an app from a sketch (Trail, Labs; ui/ArrivedSketch.tsx): the screen drawn on the board, under the note. */
   sketch?: ComponentChildren;
+  /** Make an app from this (Labs; ui/SeedCard.tsx): what another app handed over, above the box, and the apps that suit it, under it. */
+  seed?: { card: ComponentChildren; offers: readonly SeedOffer[] };
   /** Why a send from another app was not filled in, in plain words. */
   problem?: string;
   onDismissProblem?: () => void;
 }
 
 /** The pictures of what you can make, each a button. `titled`: pressing one puts its words in the box, and the title says which. */
-function StarterCards({ onPick, titled, aria }: { onPick: (ex: (typeof WORK_STARTERS)[number], from: HTMLElement) => void; titled?: boolean; aria?: (ex: (typeof WORK_STARTERS)[number]) => Record<string, unknown> }) {
+function StarterCards({ onPick, titled, aria, ideas = [], onIdea }: { onPick: (ex: (typeof WORK_STARTERS)[number], from: HTMLElement) => void; titled?: boolean; aria?: (ex: (typeof WORK_STARTERS)[number]) => Record<string, unknown>; ideas?: readonly OfferedIdea[]; onIdea?: (text: string, from: HTMLElement) => void }) {
   return (
     <ul class="bd-start-cards">
-      {WORK_STARTERS.map((ex) => (
+      {ideas.map((idea) => <AppIdeaCard key={idea.label} idea={idea} onPick={(from) => onIdea?.(idea.text, from)} />)}
+      {WORK_STARTERS.slice(0, WORK_STARTERS.length - ideas.length).map((ex) => (
         <li key={ex.label}>
           <button type="button" class="bd-start-card" data-picture={ex.picture} title={titled ? ex.text : undefined} onClick={(e) => onPick(ex, e.currentTarget)} {...aria?.(ex)}
             aria-labelledby={`bd-start-${ex.picture}`} aria-describedby={`bd-start-${ex.picture}-gives`}>
@@ -172,7 +186,8 @@ export function StartScreen(p: StartScreenProps) {
   };
   const boxRef = useEnterSend(send);
   const [moreIdeas, setMoreIdeas] = useState(false);
-  const fold = useFolds();
+  const ideas = useRef<HTMLElement>(null);
+  useMakesRoom(ideas, moreIdeas ? "more" : "", ":scope > .bd-start-chips");
   // The open app is a card under Your apps. Continue is for work that has no card: a draft with no app yet, or one not in the list.
   const openCard = p.openId !== undefined && p.apps?.some((a) => a.id === p.openId) === true;
   const resume = recent !== undefined && !openCard && !(p.openId !== undefined && p.apps === null);
@@ -190,10 +205,13 @@ export function StartScreen(p: StartScreenProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
   // An idea, Clear and "Make “…”" take the place of what is in the box; the person's own words can be put back.
-  const { replace: fill, undo: putBack } = useReplace(text, setText, boxRef, (was) => !IDEAS.has(was.trim()));
+  const { replace: fill, undo: putBack } = useReplace(text, setText, boxRef, (was) => !IDEAS.has(was.trim()) && !p.seed?.offers.some((o) => o.words === was.trim()));
 
   // A starter that is a finished app asks which the person wants: that app, or its words in the box.
   const choice = useReadyChoice(p.onUseReady, fill);
+  const sheet = useSheetStart(p.onUseSheet && { onMake: p.onUseSheet, words: text, onWords: fill, prominent: noModel, ...(model?.access === "ready" ? { onAsk: onSend } : {}) });
+  const own = useOwnStart(p.onUseOwn && { onMake: p.onUseOwn, prominent: noModel });
+  const ways = sheet.step || own.step || <div class="bd-start-ways">{sheet.entry}{own.entry}</div>;
   // With no model a press makes the ready-made app at once: there is nothing to choose. A second press waits for the first.
   const making = useRef(false);
   const useReady = (id: string) => {
@@ -201,6 +219,16 @@ export function StartScreen(p: StartScreenProps) {
     making.current = true;
     void p.onUseReady?.(id).finally(() => { making.current = false; });
   };
+
+  // All of the ready-made apps (ui/ReadyShelf.tsx), read when it is opened.
+  const [shelf, setShelf] = useState<{ id?: string } | null>(null);
+  const [Shelf, setShelfView] = useState<ComponentType<ReadyShelfProps> | null>(null);
+  const openShelf = (id?: string) => {
+    setShelf(id ? { id } : {});
+    if (!Shelf) import("./ReadyShelf").then((m) => setShelfView(() => m.ReadyShelf), () => setShelf(null));
+  };
+  useEffect(() => { if (p.shelf && p.onUseReady) openShelf(p.shelf.id); }, [p.shelf?.key]);
+  const seeAll = p.onUseReady && <Button kind="ghost" size="sm" haspopup="dialog" label="See all ready-made apps" onClick={() => openShelf()}>See all</Button>;
 
   // Your apps: a renamed app keeps the keyboard; a deleted one hands it to the app that took its place, or to the box above.
   // Watched from here, since the list itself goes with the last app.
@@ -213,8 +241,8 @@ export function StartScreen(p: StartScreenProps) {
     <main ref={start} class="bd-start" aria-labelledby="bd-start-h">
       <div class="bd-start-col">
         <div class="bd-start-intro">
-          <h1 id="bd-start-h" class="bd-start-h">What do you want to make?</h1>
-          <p class="bd-start-sub muted">Say it in a sentence. You get an app you can try straight away.</p>
+          <h1 id="bd-start-h" class="bd-start-h">{p.seed ? "What should it become?" : "What do you want to make?"}</h1>
+          <p class="bd-start-sub muted">{p.seed ? "Pick one below, or say it in your own words." : "Say it in a sentence. You get an app you can try straight away."}</p>
         </div>
         {p.problem && (
           <Banner tone="warn" role="status" title={p.problem}
@@ -222,13 +250,11 @@ export function StartScreen(p: StartScreenProps) {
         )}
         {/* One of these at a time, the one that can cost the person their work first. */}
         {p.trouble}
+        {noModel && ways}
         {noModel && p.onUseReady && (
           <section class="bd-start-ideas" aria-labelledby="bd-start-ready-h">
-            <div class="bd-start-ideas-head"><h2 id="bd-start-ready-h" class="bd-start-cap muted small">Start with one that is ready to use</h2></div>
+            <div class="bd-start-ideas-head"><h2 id="bd-start-ready-h" class="bd-start-cap muted small">Start with one that is ready to use</h2>{seeAll}</div>
             <StarterCards onPick={(ex) => useReady(READY_CARDS[ex.picture])} />
-            <ChipGroup class="bd-start-chips" label="More ready-made apps">
-              {READY.filter((r) => !(r.id in READY_CARDS)).map((r) => <Chip key={r.id} title={r.has.join(". ")} onClick={() => useReady(r.id)}>{r.name}</Chip>)}
-            </ChipGroup>
           </section>
         )}
         {!p.trouble && model?.access === "denied" && (
@@ -249,26 +275,32 @@ export function StartScreen(p: StartScreenProps) {
           </div>
         )}
         {p.origin && p.sketch}
+        {!p.origin && p.forProject && <ForProjectNote {...p.forProject} toBox={() => boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true })} />}
+        {p.seed?.card}
         {noModel && <p class="bd-start-model muted small">{p.onUseReady ? "Or describe your own. " : ""}Builder needs a model to write it.{onChooseModel && <>{" "}<LinkButton size="inline" onClick={onChooseModel}>Connect a model</LinkButton></>}</p>}
-        <div class="bd-start-box" ref={boxRef}>
+        <div class="bd-start-box" ref={boxRef} onPaste={sheet.onPaste}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
             value={text} onInput={setText} />
           <div class="bd-start-foot">
-            <span class="muted small bd-start-hint" aria-live="polite">{noModel && text.trim() ? "Connect a model first. Your words stay here." : startHint(text)}</span>
+            <span class="muted small bd-start-hint" aria-live="polite">{noModel && text.trim() ? "Connect a model first. Your words stay here." : startHint(text, p.seed?.offers)}</span>
             {putBack ? <Button kind="ghost" size="sm" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>
               : text && <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>}
-            <Button kind={noModel ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
+            <Button kind={noModel || sheet.step || own.step ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
           </div>
         </div>
+        {p.seed && !noModel && <SeedOffers offers={p.seed.offers} words={text} onPick={fill} />}
+        {!noModel && ways}
         {p.same?.(text)}
         {/* An idea only fills the box, which needs a model: until there is one, its picture makes the ready-made app, above. */}
-        {!noModel && <section class="bd-start-ideas" aria-labelledby="bd-start-ideas-h" data-more={moreIdeas ? "" : undefined}>
+        {!noModel && !p.seed && <section ref={ideas} class="bd-start-ideas" aria-labelledby="bd-start-ideas-h" data-more={moreIdeas ? "" : undefined}>
           <div class="bd-start-ideas-head">
-            <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">{p.onUseReady ? "Or start with a ready-made app" : "Or start from an idea"}</h2>
+            <h2 id="bd-start-ideas-h" class="bd-start-cap muted small">{!p.onUseReady ? "Or start from an idea" : p.appIdeas?.length ? "Or start with one of these" : "Or start with a ready-made app"}</h2>
+            {seeAll}
             <Button kind="ghost" size="sm" icon="wand" title="Put a random idea in the box" onClick={() => fill(surprise(text))}>Surprise me</Button>
-            <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={(e) => { fold((e.currentTarget as HTMLElement).closest<HTMLElement>(".bd-start-ideas"), moreIdeas, ".bd-start-chips"); setMoreIdeas(!moreIdeas); }}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
+            <Button kind="ghost" size="sm" expanded={moreIdeas} onClick={() => setMoreIdeas(!moreIdeas)}>{moreIdeas ? "Fewer ideas" : "More ideas"}</Button>
           </div>
-          <StarterCards titled={!p.onUseReady} aria={(ex) => choice.aria(READY_CARDS[ex.picture])} onPick={(ex, from) => choice.press(READY_CARDS[ex.picture], ex.text, from)} />
+          <StarterCards titled={!p.onUseReady} aria={(ex) => choice.aria(READY_CARDS[ex.picture])} onPick={(ex, from) => choice.press(READY_CARDS[ex.picture], ex.text, from)}
+            ideas={p.appIdeas} onIdea={(text, from) => choice.press(undefined, text, from)} />
           {choice.open && !choice.fromChip && <ReadyChoice {...choice.open} />}
           {moreIdeas && (
             <ChipGroup class="bd-start-chips" label="More ideas">
@@ -294,8 +326,35 @@ export function StartScreen(p: StartScreenProps) {
           <button type="button" class="bd-start-end-btn" onClick={() => setKeysOpen(true)}>Keyboard shortcuts <span class="kbd" aria-hidden="true">?</span></button>
         </div>
       </div>
+      {shelf && Shelf && p.onUseReady && (
+        <Shelf theme={p.theme ?? "light"} {...(shelf.id ? { at: shelf.id } : {})} onUse={p.onUseReady} onClose={() => setShelf(null)}
+          {...(noModel ? {} : { onDescribe: (words: string) => { setShelf(null); fill(words); } })} />
+      )}
+      {sheet.over}
       {keysOpen && <KeysDialog keys={START_KEYS} onClose={() => setKeysOpen(false)} />}
     </main>
+  );
+}
+
+/** The project the app is for: one line by the box, and under it, when it goes along, what the project is for, to read or to leave out. */
+function ForProjectNote({ name, color, about, onLeaveOut, onDismiss, toBox }: NonNullable<StartScreenProps["forProject"]> & { toBox: () => void }) {
+  return (
+    <div class="bd-start-for" role="note">
+      <div class="bd-start-origin">
+        <span class="bd-start-for-dot" aria-hidden="true" style={color ? { background: color } : undefined} />
+        <span class="bd-start-origin-text ell" title="What you make goes in this project">For {name}</span>
+        <IconButton icon="x" size={14} label={`Don't make it for ${name}`} onClick={() => { onDismiss(); toBox(); }} />
+      </div>
+      {about && (
+        <div class="bd-start-for-about muted small">
+          <details>
+            <summary>What {name} is for goes along with your words</summary>
+            <p>{about}</p>
+          </details>
+          <Button kind="ghost" size="sm" onClick={() => { onLeaveOut?.(); toBox(); }}>Leave it out</Button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -418,7 +477,7 @@ function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput:
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Name and icon and Delete are in its menu. */
-function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, onClearNeverMade, notice, noticeAct, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
+function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onCarryApp, onDeleteApp, onClearNeverMade, notice, noticeAct, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   // Until the person picks, the family that holds the open app is the one shown, so its card is in sight.
@@ -462,7 +521,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
             <span class="bd-app-name">{label ?? (query.trim()
               ? highlightParts(appName(a), query).map((p, i) => p.hit ? <mark key={i} class="bd-app-hit">{p.text}</mark> : p.text)
               : appName(a))}</span>
-            {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
+            {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={12} /></span>}
           </span>
           <span class="bd-app-meta muted small">
             {a.id === openId ? <><span class="bd-app-now">Open now</span>{" "}</> : unmade(a) ? <><span class="bd-app-unmade">Not made yet</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
@@ -505,7 +564,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
         )}
         {searchable && (
           <>
-            <Segmented label="Sort apps" value={order} onChange={setOrder}
+            <Segmented kind="choice" label="Sort apps" value={order} onChange={setOrder}
               items={[{ value: "recent", label: "Recent" }, { value: "name", label: "A–Z" }]} />
             <AppsSearch value={query} onInput={setQuery} count={all?.length} onPick={() => { const first = list?.[0]; if (first) open(first.id); }} />
           </>
@@ -534,7 +593,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
               {/* The picture is only a look at the app: the Open button below stretches over it, so a press anywhere opens. */}
               {pic && (
                 <span class="bd-app-pic" aria-hidden="true">
-                  <iframe title={`A look at ${appName(a)}`} tabIndex={-1} sandbox="" srcDoc={pic.doc} loading="lazy" referrerpolicy="no-referrer" />
+                  <iframe title={`A look at ${appName(a)}`} tabIndex={-1} sandbox="" srcDoc={pic.doc} onLoad={(e) => drawFrame(e.currentTarget)} loading="lazy" referrerpolicy="no-referrer" />
                 </span>
               )}
               {appBody(a)}
@@ -563,6 +622,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           <MenuItem icon="doc" onClick={() => { const a = all?.find((x) => x.id === menu.id); setMenu(null); if (a) void copyName(a); }}>Copy name</MenuItem>
           <MenuItem icon="pin" onClick={() => { togglePin(menu.id); setMenu(null); }}>{pins.includes(menu.id) ? "Unpin" : "Pin to top"}</MenuItem>
           {onDuplicateApp && !all?.some((a) => a.id === menu.id && unmade(a)) && <MenuItem icon="copy" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onDuplicateApp(id); }}>Duplicate</MenuItem>}
+          {onCarryApp && all?.find((a) => a.id === menu.id)?.mark && <MenuItem icon="layers" onClick={() => { const id = menu.id; setMenu(null); setCopied(null); onCarryApp(id); }}>Copy to another workspace…</MenuItem>}
           {onDeleteApp && (
             <MenuItem icon="trash" danger onClick={() => { setDeleting(all?.find((a) => a.id === menu.id) ?? null); setMenu(null); }}>Delete…</MenuItem>
           )}

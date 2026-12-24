@@ -34,6 +34,20 @@ describe("a live entry's button", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(invoke).toHaveBeenLastCalledWith({ action: MORE.action, input: { minutes: -5 } });
   });
+  it("says the button's own words once it worked, with Undo only when there is one", async () => {
+    show([{ ...MORE, done: "5 minutes added" }]);
+    const invoke = vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: { undo: { action: MORE.action, input: { minutes: -5 } } } } as never);
+    await press("more");
+    expect(said()).toEqual([{ text: "5 minutes added", action: "Undo" }]);
+    toasts.value = [];
+    invoke.mockResolvedValue({ status: "ok", output: {} } as never);
+    await press("more");
+    expect(said()).toEqual([{ text: "5 minutes added", action: undefined }]);
+    toasts.value = [];
+    invoke.mockResolvedValue({ status: "denied", error: { message: "Not now." } } as never);
+    await press("more");
+    expect(said()).toEqual([{ text: "Not now.", action: undefined }]);
+  });
   it("says nothing when the opposite button now stands in its place", async () => {
     vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: { undo: { action: RESUME.action, input: {} } } } as never);
     routeAct(routeEnv, "action", "a.focus/block", "pause", activityState.value, [], HERE);

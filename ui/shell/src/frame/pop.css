@@ -2,7 +2,7 @@
    `.pop.shell` inherits `.shell`'s unified translucent plane from styles.css / native.css so sidebar, bar and gutter match. */
 .pop { position: fixed; inset: 0; display: flex; flex-direction: column; }
 .pop:not(.shell) { background: var(--ground); }
-.pop-bar { flex: none; min-height: max(38px, calc(var(--hit-sm) + 4px)); display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-2) 0 var(--sp-3); font-size: calc(12.5px * var(--text-scale)); cursor: default; user-select: none; -webkit-user-select: none; white-space: nowrap; min-width: 0; border-bottom: 0; -webkit-app-region: drag; }
+.pop-bar { flex: none; min-height: max(38px, calc(var(--hit-sm) + 4px)); display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-2) 0 var(--sp-3); font-size: var(--fs-body); cursor: default; user-select: none; -webkit-user-select: none; white-space: nowrap; min-width: 0; border-bottom: 0; -webkit-app-region: drag; }
 .pop-bar button, .pop-bar .nodrag { -webkit-app-region: no-drag; }
 .pop-bar .ico { color: var(--muted); display: flex; }
 .pop-bar .app { color: var(--ink); font-weight: var(--fw-semibold); }

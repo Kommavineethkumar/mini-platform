@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OFFLINE_TEXT, Session, SKELETON_DELAY_MS } from "../src/Session";
 
-const fx = vi.hoisted(() => ({ room: undefined as unknown as Promise<unknown> }));
+const fx = vi.hoisted(() => ({ room: undefined as unknown as Promise<unknown>, phase: "idle" }));
 vi.mock("@mini/sdk", async original => {
   const sdk = await original<typeof import("@mini/sdk")>();
   const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", async original => {
       collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: () => fx.room },
       settings: {}, on: () => () => {}, ui: { setTitle: () => {} },
     },
-    liveSession: () => ({ snapshot: () => snap, subscribe: () => () => {}, close() {}, lookAt: vi.fn() }),
+    liveSession: () => ({ snapshot: () => { snap.phase = fx.phase; return snap; }, subscribe: () => () => {}, close() {}, lookAt: vi.fn() }),
   };
 });
 
@@ -110,6 +110,7 @@ it("shows three placeholder lanes and one hidden status line once loading takes 
 });
 
 it("says once, calmly, that the person is offline, with no Try again the room cannot offer, and clears when back", async () => {
+  fx.phase = "ended";
   const room = fakeRoom("live");
   fx.room = Promise.resolve(room);
   await draw();
@@ -202,6 +203,7 @@ it("puts the offline line in a slot that eases open, with its words there at onc
     await wait(600);
     expect(root.querySelectorAll(".creative-notice-exit")).toHaveLength(0);
   } finally {
+    fx.phase = "idle";
     rect.mockRestore();
     document.documentElement.removeAttribute("data-motion");
   }

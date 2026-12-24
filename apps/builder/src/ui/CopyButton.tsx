@@ -19,9 +19,9 @@ export function CopyButton({ text, label, word = "Copy", kind = "", small = true
   return (
     <>
       <button type="button" class={`btn ${kind} ${small ? "sm" : ""} copy`} aria-label={label} onClick={onClick}>
-        <span class="swap" data-on={state === "idle"}><Icon name="copy" size={13} />{word}</span>
-        <span class="swap" data-on={state === "done"}><Icon name="check" size={13} />Copied</span>
-        <span class="swap" data-on={state === "failed"}><Icon name="warn" size={13} />Not copied</span>
+        <span class="swap" data-on={state === "idle"}><Icon name="copy" size={14} />{word}</span>
+        <span class="swap" data-on={state === "done"}><Icon name="check" size={14} />Copied</span>
+        <span class="swap" data-on={state === "failed"}><Icon name="warn" size={14} />Not copied</span>
       </button>
       <span class="sr" role="status" aria-live="polite">{state === "done" ? "Copied" : state === "failed" ? "Could not copy" : ""}</span>
     </>

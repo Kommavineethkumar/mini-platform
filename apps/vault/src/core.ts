@@ -41,7 +41,14 @@ export function typedSite(text: string): string | null {
   if (/^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(site)) return site;
   return !/\s/.test(site) && siteUrl(site) ? `https://${site}` : null;
 }
+/** The name a login gets when none is typed: its site, and whose it is when the vault has another one there. */
+export function loginName(site: string, username: string, items: Item[]): string {
+  const name = siteLabel(site);
+  const user = username.trim();
+  return name && user && items.some(item => item.name.toLowerCase() === name.toLowerCase()) ? `${name} (${user})` : name;
+}
 export const kindLabel = (kind: string): string => kind === "login" ? "Login" : kind === "api_key" ? "API key" : "Secure note";
+export const kindIcon = (kind: string): string => kind === "login" ? "globe" : kind === "api_key" ? "key" : "note";
 const filterOrder: Filter[] = ["login", "api_key", "note", "totp", "old"];
 // A chip is offered only when it would split the list (some items match, not all); the chosen one always stays. "old" also
 // shows when every login is: it is there to say so.

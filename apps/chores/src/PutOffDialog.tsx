@@ -17,7 +17,7 @@ export function PutOffDialog({ row, today, onSave, onClose }: { row: ChoreRow; t
     try { await onSave(to); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   return (
-    <Dialog title="Put off until a day" sub={row.name} width={380} onClose={onClose}
+    <Dialog title="Put off until a day" sub={row.name} width={380} typed={[to]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Put off</BusyButton></>}>
       <form class="ch-form" onSubmit={(e) => e.preventDefault()} onKeyDown={onEnter(() => void save())}>
         <DateField label="Due again on" value={to} min={addDays(today, 1)} onInput={setTo} width={170} />

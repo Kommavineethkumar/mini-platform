@@ -1557,6 +1557,10 @@ CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, reci
     Migration { name: "message_reactions", hooks: &[], sql: "CREATE TABLE IF NOT EXISTS message_reactions(message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, emoji TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(message_id, emoji, user_id)) WITHOUT ROWID;" },
     // When its author corrected a message, or took it back (docs/design/collaboration-framework.md § Correcting a message).
     Migration { name: "message_changes", hooks: &[message_change_columns], sql: "SELECT 1;" },
+    // Messages kept at the top of their conversation (docs/design/collaboration-framework.md § Kept at the top).
+    Migration { name: "message_pins", hooks: &[], sql: "CREATE TABLE IF NOT EXISTS message_pins(conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, by_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL, PRIMARY KEY(conversation_id, message_id)) WITHOUT ROWID;" },
+    // What somebody asked their teammates to look at, for the inbox's "Waiting on others" (`org_notifications_look`).
+    Migration { name: "looks_asked", hooks: &[notifications_shape], sql: "SELECT 1;" },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {
@@ -1867,10 +1871,12 @@ const SETTLED: &str = "settled";
 const HANDED: [&str; 2] = ["Handed over to", "Giving this back."];
 /// The note that asks whoever has the task to give it back.
 const ASKED_BACK: &str = "Can I have this back?";
-/// Notes that ask something of whoever has the task: to give it back, or to change what was not approved.
-const WANTED: [&str; 2] = [ASKED_BACK, "Sent back."];
+/// Notes that ask something of whoever has the task: to give it back, or to change what was not approved or is not finished yet.
+const WANTED: [&str; 3] = [ASKED_BACK, "Sent back.", "Not finished yet."];
 /// The note that asks somebody to look at work that stays with the person who did it.
 const TO_REVIEW: [&str; 1] = ["Ready for review."];
+/// SQL for a notification of a "Ready for review.": the index `org_notifications_look` is of these.
+const LOOK_ASKED: &str = "state IS NULL AND instr(body, 'Ready for review.') = 1";
 /// SQL for a comment's notification whose text starts with one of `firsts` and names the person it is for.
 fn note_to_reader(firsts: &[&str]) -> String {
     let any = firsts.iter().flat_map(|f| ["@{", "@{user:"].map(|at| format!("instr(body, '{f} {at}' || recipient_id || '}}') = 1"))).collect::<Vec<_>>().join(" OR ");
@@ -1926,6 +1932,7 @@ fn notifications_shape(c: &Connection) -> MiniResult<()> {
         "CREATE INDEX IF NOT EXISTS org_notifications_inbox ON org_notifications(org_id,recipient_id,created_at DESC);
          CREATE INDEX IF NOT EXISTS org_notifications_task ON org_notifications(task_id);
          CREATE INDEX IF NOT EXISTS org_notifications_conversation ON org_notifications(conversation_id);
+         CREATE INDEX IF NOT EXISTS org_notifications_look ON org_notifications(org_id,sender_id,created_at DESC) WHERE {LOOK_ASKED};
          DELETE FROM org_notifications AS o WHERE {ONE_PER_TASK} AND EXISTS
            (SELECT 1 FROM org_notifications n WHERE n.kind = o.kind AND n.task_id = o.task_id AND n.recipient_id = o.recipient_id
               AND (n.created_at > o.created_at OR (n.created_at = o.created_at AND n.rowid > o.rowid)));
@@ -5636,7 +5643,7 @@ impl SqliteTx<'_> {
     /// A task changed hands or was finished: what gave it to somebody it no longer waits on (its assignment, and the hand-over
     /// notes of `ui/briefs/src/handover.ts` that name them) is read and `settled`. Assigning it again starts a new row.
     pub fn notifications_settle(&mut self, task: &str, assignee: Option<&Address>, done: bool) -> MiniResult<()> {
-        let (theirs, review) = (note_to_reader(&[HANDED, WANTED].concat()), note_to_reader(&TO_REVIEW));
+        let (theirs, review) = (note_to_reader(&[&HANDED[..], &WANTED].concat()), note_to_reader(&TO_REVIEW));
         self.exec(
             &format!(
                 "UPDATE org_notifications SET read_at = COALESCE(read_at, ?4), state = '{SETTLED}' WHERE task_id = ?1 AND state IS NULL AND ( \
@@ -5665,11 +5672,31 @@ impl SqliteTx<'_> {
         )?;
         Ok(())
     }
-    /// `user` sent the work back: what asked them to look at it is read.
-    pub fn notifications_reviewed(&mut self, task: &str, user: &str) -> MiniResult<()> {
+    /// `user` looked at the task's comments up to the one with id `upto`: what teammates wrote to them there is read. What waits
+    /// for an answer stays: the task or a request for it, and a question.
+    pub fn notifications_looked(&mut self, task: &str, user: &str, upto: &str) -> MiniResult<()> {
+        let waits = note_to_reader(&[&HANDED[..], &WANTED, &TO_REVIEW].concat());
         self.exec(
-            &format!("UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND {}", note_to_reader(&TO_REVIEW)),
-            params![task, user, mini_contract::now_ms()],
+            &format!(
+                "UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND kind = 'mention' AND NOT {waits} \
+                 AND instr(body, '?') = 0 AND instr(body, '\u{ff1f}') = 0 \
+                 AND comment_id IN (SELECT c.id FROM task_comments c JOIN task_comments last ON last.id = ?4 AND last.task_id = c.task_id \
+                   WHERE c.task_id = ?1 AND (c.created_at, c.id) <= (last.created_at, last.id))"
+            ),
+            params![task, user, mini_contract::now_ms(), upto],
+        )?;
+        Ok(())
+    }
+    /// `user` sent the work back, or said that it looks good: what asked them to look at it is read, up to the time of the request
+    /// they answered where they answered one.
+    pub fn notifications_reviewed(&mut self, task: &str, user: &str, upto: Option<i64>) -> MiniResult<()> {
+        self.exec(
+            &format!(
+                "UPDATE org_notifications SET read_at = ?3 WHERE task_id = ?1 AND recipient_id = ?2 AND read_at IS NULL AND {} \
+                 AND (?4 IS NULL OR comment_id IN (SELECT id FROM task_comments WHERE task_id = ?1 AND created_at <= ?4))",
+                note_to_reader(&TO_REVIEW)
+            ),
+            params![task, user, mini_contract::now_ms(), upto],
         )?;
         Ok(())
     }
@@ -5684,6 +5711,23 @@ impl SqliteTx<'_> {
             "SELECT created_at FROM org_notifications WHERE kind = 'task_assigned' AND task_id = ?1 AND recipient_id = ?2",
             params![task_id, holder],
             |r| r.get(0),
+        )
+    }
+    /// Tasks of `org` that `user` asked a teammate to look at and that waits for their word: the task, who was asked and when, newest first.
+    /// `answers` is how a comment starts that is one. A task that is done was settled, so it is not here.
+    pub fn looks_asked(&mut self, org: &str, user: &str, answers: &[&str], limit: usize) -> MiniResult<Vec<(String, String, i64)>> {
+        let answered = answers.iter().map(|a| format!("instr(c.body, '{a}') = 1")).collect::<Vec<_>>().join(" OR ");
+        self.many(
+            &format!(
+                "SELECT task_id, recipient_id, MAX(created_at) AS asked FROM org_notifications AS n \
+                 WHERE org_id = ?1 AND sender_id = ?2 AND {LOOK_ASKED} AND {} \
+                 AND EXISTS (SELECT 1 FROM org_members m WHERE m.org_id = n.org_id AND m.user_id = n.recipient_id) \
+                 AND NOT EXISTS (SELECT 1 FROM task_comments c WHERE c.task_id = n.task_id AND c.author_id = n.recipient_id AND c.from_address IS NULL AND c.created_at >= n.created_at AND ({answered})) \
+                 GROUP BY task_id, recipient_id ORDER BY asked DESC, task_id LIMIT ?3",
+                note_to_reader(&TO_REVIEW)
+            ),
+            params![org, user, limit as i64],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
     }
     /// The newest `limit` comments of a task from `since` on, oldest first.
@@ -8065,6 +8109,9 @@ impl SqliteTx<'_> {
             conversation_row,
         )
     }
+    pub fn conversation_rename(&mut self, id: &str, title: &str) -> MiniResult<()> {
+        self.exec("UPDATE conversations SET title = ?2 WHERE id = ?1", params![id, title]).map(|_| ())
+    }
     pub fn conversation_by_id(&mut self, id: &str) -> MiniResult<Option<ConversationRow>> {
         self.one(&format!("SELECT {CONVERSATION_COLS} FROM conversations WHERE id = ?1"), params![id], conversation_row)
     }
@@ -8205,6 +8252,29 @@ impl SqliteTx<'_> {
         };
         Ok(n > 0)
     }
+    /// `(message, who, when)` of what is kept at the top of a conversation, the newest first.
+    pub fn message_pins(&mut self, conversation: &str) -> MiniResult<Vec<(MessageRow, String, i64)>> {
+        let kept: Vec<(String, String, i64)> = self.many(
+            "SELECT message_id, by_id, at FROM message_pins WHERE conversation_id = ?1 ORDER BY at DESC, message_id",
+            params![conversation],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let mut out = Vec::with_capacity(kept.len());
+        for (id, by, at) in kept {
+            if let Some(m) = self.message_by_id(&id)? {
+                out.push((m, by, at));
+            }
+        }
+        Ok(out)
+    }
+    /// Keeps a message at the top (by whom, when) or takes it down; whether that changed anything.
+    pub fn message_pin_set(&mut self, conversation: &str, message: &str, keep: Option<(&str, i64)>) -> MiniResult<bool> {
+        let n = match keep {
+            Some((by, at)) => self.exec("INSERT OR IGNORE INTO message_pins(conversation_id, message_id, by_id, at) VALUES(?1, ?2, ?3, ?4)", params![conversation, message, by, at])?,
+            None => self.exec("DELETE FROM message_pins WHERE conversation_id = ?1 AND message_id = ?2", params![conversation, message])?,
+        };
+        Ok(n > 0)
+    }
     pub fn message_by_client_id(&mut self, conversation: &str, sender: &str, client_id: &str) -> MiniResult<Option<MessageRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let sql = SQL.get_or_init(|| {
@@ -8218,6 +8288,17 @@ impl SqliteTx<'_> {
             format!("SELECT {MESSAGE_COLS} FROM messages WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3")
         });
         self.many(sql, params![conversation, since, limit as i64], message_row)
+    }
+    /// The questions with answers to pick that `from` asked since then, newest first.
+    pub fn messages_asked(&mut self, org: &str, from: &Address, since: i64, limit: usize) -> MiniResult<Vec<MessageRow>> {
+        static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let sql = SQL.get_or_init(|| {
+            format!(
+                "SELECT {MESSAGE_COLS_M} FROM messages m JOIN conversations c ON c.id = m.conversation_id \
+                 WHERE m.from_address = ?1 AND m.at >= ?2 AND m.subject = 'question' AND c.org_id = ?3 ORDER BY m.at DESC LIMIT ?4"
+            )
+        });
+        self.many(sql, params![from.to_string(), since, org, limit as i64], message_row)
     }
     pub fn message_latest_bot_to(&mut self, org: &str, to: &Address, since: i64) -> MiniResult<Option<MessageRow>> {
         static SQL: std::sync::OnceLock<String> = std::sync::OnceLock::new();

@@ -44,7 +44,7 @@ export function forkPaletteCommands(now = Date.now()): Row[] {
     if (back !== null) {
       rows.push({
         name: FORK_BACK, title: `Back to ${back}`, sub: "Go back to the desk this copy was made from; the copy stays in Rooms",
-        keywords: [...KEYS, "back", "go back", "return", "room", "desk"], icon: "refresh", available: () => live() && forkBackTo(f) !== null,
+        keywords: [...KEYS, "back", "go back", "return", "room", "desk"], icon: "history", available: () => live() && forkBackTo(f) !== null,
       });
     }
     rows.push({

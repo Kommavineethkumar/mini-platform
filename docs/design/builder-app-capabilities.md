@@ -14,6 +14,7 @@ internet and the AI model live in `apps/builder/src/core/app/reach.ts`.
 | `await mini.ask("question", { system })` | `model` | Yes |
 | `await mini.open("https://site.example/page")` | none | Yes, each time, in Mini's own dialog (see "Opening a website") |
 | `await mini.send("task", { title, notes, due })` (Labs) | none | Yes, each time, in Mini's own dialog (see [builder-app-sends.md](builder-app-sends.md)) |
+| `await mini.show("note", id)` (Labs) | none | No: it only opens the note, task, event or file in its own app, on a press (see [builder-app-opens.md](builder-app-opens.md)) |
 
 `mini.fetch` resolves to a small response: `ok`, `status`, `url`, `headers.get(name)`, `await text()`, `await json()`.
 A `body` that is not text is sent as JSON. `mini.ask` resolves to the model's answer as plain text (one request to the

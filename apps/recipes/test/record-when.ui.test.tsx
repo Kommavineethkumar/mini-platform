@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import type { Recipe, Routine } from "../src/core";
-import { madeTables } from "../src/made";
+import { madeTables, nameMade } from "../src/made";
 import { madeIdeas } from "../src/madeIdeas";
 import { type ActionInfo, type RoutineRow, api } from "../src/ui/api";
 import { Editor } from "../src/ui/Editor";
@@ -74,7 +74,8 @@ it("shows an idea before anything is kept, and keeps its recipe with the routine
   const idea = madeIdeas(madeTables(actions), () => true, [])[0]!;
   const t = await show(sheet({ recipe: { ...idea.recipe, id: "x" }, idea: true, onKeep: () => api.keepNew(idea.recipe), start: idea.start }));
   expect(root.textContent).toContain("Nothing runs until you save it.");
-  expect(root.textContent).toContain("Add a task to Board");
+  expect(root.textContent).toContain("Adds a task to Board for a customer in Customer list.");
+  expect(root.textContent).toContain("May leave this computerCreates a team board task"); // what it may do, as for any routine
   expect(t.keep).not.toHaveBeenCalled();
   await press("Save");
   expect(t.keep).toHaveBeenCalledTimes(1);
@@ -95,7 +96,7 @@ it("lists ideas for the apps the person made, and puts them away for good", asyn
 });
 
 it("offers the app's steps in plain words, with a choice as a list and a date as a day", async () => {
-  await show(<Editor recipe={{ ...recipe, actions: ["app.customers.people.add.v1"], steps: [{ action: "app.customers.people.add.v1", input: { name: "{{who}}", stage: "New", due: "{{tomorrow}}" } }] }} actions={actions} onClose={vi.fn()} onSaved={vi.fn()} />);
+  await show(<Editor recipe={{ ...recipe, actions: ["app.customers.people.add.v1"], steps: [{ action: "app.customers.people.add.v1", input: { name: "{{who}}", stage: "New", due: "{{tomorrow}}" } }] }} actions={nameMade(actions)} onClose={vi.fn()} onSaved={vi.fn()} />);
   const texts = [...root.querySelectorAll(".rc-checks label")].map((l) => l.textContent);
   expect(texts.some((x) => x?.startsWith("Add a customer"))).toBe(true);
   expect(texts.some((x) => x?.startsWith("Find customers"))).toBe(true);

@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import type { GlanceModel } from "../../state/glanceModel";
 import * as presenter from "../../state/glancePresenter";
 import * as bridge from "../../state/desktopBridge";
-import { PARTS } from "./unfoldShape";
+import { FOLD_RATE, LENGTH, PARTS } from "./unfoldShape";
 import { picturePending } from "../../state/screenPicture";
 import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { platformKind } from "@mini/kit";
@@ -512,6 +512,22 @@ describe("the menu bar popover", () => {
     expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { recent: "b" } });
   });
 
+  it("says that a session is on and how long is left, then how long ago it ended, and opens it in Mini", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    try {
+      const t = Date.now(), MIN = 60_000;
+      await show(model({ recent: [{ key: "s", appId: "dev.mini.creative", appName: "Creative", title: "Retro", time: { start: t - 5 * MIN, end: t + 12 * MIN } }] }));
+      const row = () => must(root.querySelector<HTMLElement>(".mb-row[aria-label^=Retro]"));
+      expect(row().getAttribute("aria-label")).toBe("Retro, Creative, On now · 12 min left");
+      await act(() => { vi.advanceTimersByTime(2 * MIN); });
+      expect(row().querySelector(".when")?.textContent).toBe("On now · 10 min left");
+      await act(() => { vi.advanceTimersByTime(13 * MIN); });
+      expect(row().querySelector(".when")?.textContent).toBe("3 min ago");
+      await tap(row());
+      expect(send).toHaveBeenLastCalledWith({ kind: "open", target: { recent: "s" } });
+    } finally { vi.useRealTimers(); }
+  });
+
   it("goes on in one of the Agent's chats right here, and opens it in Mini when it has to stay there", async () => {
     const recent = [{ key: "b", appId: "dev.mini.agent", appName: "Agent", title: "Plan the open day", here: true as const }];
     const row = () => [...root.querySelectorAll<HTMLElement>(".mb-row")].find((r) => r.textContent?.includes("Plan the open day"));
@@ -957,6 +973,88 @@ describe("the window comes out of Mini's icon (labs.unfold)", () => {
     expect(layer()).toBe(el);
     await session({ shown: false });
     expect([phase(), layer()]).toEqual([null, null]);
+  });
+
+  describe("and goes back into it when it closes", () => {
+    const ICON = { unfold: { x: 180, below: false } };
+    type Fake = { part: string | null; currentTime: number; playbackRate: number; plays: number; cancelled: boolean };
+    let moving: Fake[], folding: ReturnType<typeof vi.spyOn>, folded: ReturnType<typeof vi.spyOn>, undo: () => void;
+    const wait = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+    beforeEach(() => {
+      folding = vi.spyOn(bridge, "menubarFolding").mockImplementation(() => {});
+      folded = vi.spyOn(bridge, "menubarFolded").mockImplementation(() => {});
+      moving = [];
+      const proto = HTMLElement.prototype as { animate?: unknown }, was = proto.animate;
+      proto.animate = function (this: HTMLElement) {
+        const a = { part: this.getAttribute("data-p"), currentTime: 0, playbackRate: 1, plays: 0, cancelled: false, cancel() { a.cancelled = true; }, play() { a.plays += 1; } };
+        moving.push(a);
+        return a;
+      };
+      // The length of the motion comes from the styles, which are not there in a test.
+      const real = window.getComputedStyle.bind(window);
+      const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => (el.matches(".mu-p") ? { animationDuration: "0.56s", animationDelay: "0.05s" } as CSSStyleDeclaration : real(el, pseudo)));
+      undo = () => { proto.animate = was; styles.mockRestore(); };
+    });
+    afterEach(() => { undo(); vi.restoreAllMocks(); });
+
+    it("runs the opening backwards and faster, says when the glass covers it, and then that it is gone", async () => {
+      await reopen({});
+      expect(layer()).toBeNull();
+      const t0 = performance.now();
+      await session({ shown: false, ...ICON });
+      expect([phase(), root.querySelector(".mb-pop.is-open") !== null]).toEqual(["play", true]); // still up, with everything on it
+      expect(moving).toHaveLength(PARTS.length + 3);
+      for (const a of moving) expect([a.currentTime, a.playbackRate, a.plays]).toEqual([610, -FOLD_RATE, 1]);
+      expect(folded).not.toHaveBeenCalled();
+      while (!folded.mock.calls.length && performance.now() - t0 < 2000) await wait(5);
+      // Fast enough not to hold anyone up: the window has the keyboard until then.
+      expect(LENGTH / FOLD_RATE).toBeLessThan(200);
+      expect(folding).toHaveBeenCalledTimes(1);
+      expect(folded).toHaveBeenCalledTimes(1);
+      expect(must(folding.mock.invocationCallOrder[0])).toBeLessThan(must(folded.mock.invocationCallOrder[0]));
+      // Nothing of it shows until it opens again.
+      expect(phase()).toBe("folded");
+      expect(root.querySelector(".mb-pop.is-open")).toBeNull();
+      await session(ICON);
+      expect(phase()).toBe("play");
+      expect(covered).not.toHaveBeenCalled();
+    });
+
+    it("opened again half way, it turns round where it is, and is never taken away", async () => {
+      await reopen({});
+      await session({ shown: false, ...ICON });
+      const el = layer();
+      await wait(40);
+      for (const a of moving) a.currentTime = 400;
+      await session(ICON);
+      expect(layer()).toBe(el);
+      for (const a of moving) expect([a.currentTime, a.playbackRate, a.plays, a.cancelled]).toEqual([400, 1, 2, false]);
+      await wait(400);
+      expect(folded).not.toHaveBeenCalled();
+      expect(covered).toHaveBeenCalled();
+      expect(phase()).toBe("done");
+    });
+
+    it("closed while it still comes out, it goes back from there", async () => {
+      await reopen(ICON);
+      for (const a of moving) a.currentTime = 200;
+      await session({ shown: false, ...ICON });
+      for (const a of moving) expect([a.currentTime, a.playbackRate]).toEqual([200, -FOLD_RATE]);
+      await wait(90);
+      expect(folded).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not keep the desktop waiting where nothing moves", async () => {
+      await reopen({});
+      document.documentElement.setAttribute("data-motion", "reduced");
+      await session({ shown: false, ...ICON });
+      expect(folded).toHaveBeenCalledTimes(1);
+      expect([phase(), layer()]).toEqual([null, null]);
+      folded.mockClear();
+      await session(ICON); await session({ shown: false }); // the desktop just closes it
+      expect(folded).not.toHaveBeenCalled();
+      expect(layer()).toBeNull();
+    });
   });
 
   it("a key ends it at once and tells the desktop that the window is there", async () => {

@@ -62,15 +62,19 @@ export * from "./tasks";
 export * from "./untrusted";
 // What every app that shows a bot agrees on: a listed look, a bot's picture (docs/CHANGE_REQUESTS.md, the bot experience).
 export * from "./bot";
+export * from "./botIcon";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
 import type { ProjectEnv } from "./projectEnv";
+import type { PlaceAsk, PlaceCopied } from "./placeCopy";
 import type { PickItem } from "./projectPick";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
+import type { KnownWord } from "./wordMarks";
 import type { SharedAsk, SharedInfo, SharedItem, ShownItem } from "./sharedItem";
+import type { PickedItem } from "./sharedPick";
 import type { PagesInto } from "./pageDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
@@ -100,6 +104,12 @@ export interface ActionDef {
   view?: string;
   /** `"sealed"`: returns the person's sealed content; CLI, MCP and cross-app callers need an approval (D7). */
   reads?: "sealed";
+  /**
+   * `"every-time"`: the person is asked before every single run Mini's Agent starts, whatever a rule, a mode or an earlier yes says,
+   * and only from a chat they are in. Outside agents, other apps and runs with nobody there are refused. The worker's
+   * `describeCall` handler says what the run will do (CONTRACT § 4.2).
+   */
+  asks?: "every-time";
   /** Hints for the approval card (TRUST-SPEC.md 5.8, TRUST-HOST.md Part 2). All optional; the host states the cells. */
   card?: ActionCardHint;
   /** What the action would do, as one sentence with `{key}` placeholders from its input, drawn by the shell from what was typed
@@ -273,12 +283,40 @@ export interface WidgetAction {
  * A one-line box in the widget: what the person types is sent as `field` of the action's input, with `input` beside it.
  * It is the way to capture something without opening the app ("Add a task").
  */
-export interface WidgetAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
+export interface WidgetAdd {
+  id: string; label: string; field: string;
+  /**
+   * The field of the action's input that takes a day, `YYYY-MM-DD`. A day in the words ("Pay rent tomorrow", "Call Priya 28 Dec") is then
+   * read on this device and shown in the box; it goes to this field and the rest of the words to `field`. The person can leave it in the
+   * words with a press. An older Mini sends the words as they are.
+   */
+  day?: string;
+  placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
- * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it.
+ * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it,
+ * `icon` the name of one of the icons Mini draws for bots.
  */
-export interface WidgetAvatar { seed: string; hue?: number; glyph?: string }
+export interface WidgetAvatar { seed: string; hue?: number; glyph?: string; icon?: string }
+/**
+ * What a day was, for a strip of marks. `done`: all of it. `partly`: some of it. `missed`: it was asked for and not done. `off`: nothing was
+ * asked for. `today`: still open today. Each has a shape of its own, so none is told by its color alone.
+ */
+export type WidgetDayMark = "done" | "partly" | "missed" | "off" | "today";
+/**
+ * A few days as a small picture: how it is going, beside how it is now. Give `marks` (2 to 14 days, done or not) or `bars` (2 to 31 days, how
+ * much on each, from 0), oldest first. Leave the whole thing out while there is nothing to see yet. An older Mini does not draw it.
+ */
+export interface WidgetDays {
+  /** The picture in one sentence of at most 120 characters: "5 of the last 7 days". It is what a screen reader says, and stands under the picture where there is room. */
+  text: string;
+  /** The first day, `YYYY-MM-DD`. Mini writes the letters of the weekdays from it. */
+  from: string;
+  marks?: WidgetDayMark[];
+  bars?: number[];
+  /** Which one is today, counted from 0. Without it the last one is; for days ahead it is 0. */
+  today?: number;
+}
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
   /**
@@ -298,6 +336,8 @@ export interface WidgetItem {
   action?: WidgetAction;
   /** Other things to do with this row, at most four ("Move to tomorrow"): a "More" menu on the row, opened by its button or a right click. */
   more?: WidgetAction[];
+  /** The last days of this row, as marks on its second line. The row's `subtitle` keeps its place when both do not fit. */
+  days?: WidgetDays;
   /** `true`: this item is replaced by a bar when the widget is redacted. `false`: it may show. Marking any item stops the whole-widget redaction (AK9). */
   private?: boolean;
 }
@@ -322,8 +362,11 @@ export interface WidgetData {
   /** markdown (no HTML) */
   markdown?: string;
   progress?: { value: number; max: number; label?: string };
+  /** The last days (or the next ones) of what the widget is about, any kind. Where the rows on the card have days of their own, those are drawn instead. */
+  days?: WidgetDays;
   footer?: { text: string; open?: WidgetOpen };
-  empty?: { text: string; action?: WidgetAction };
+  /** `icon`: what stands beside the words; without it, the glance's icon. Use `check` only when all is done ("Nothing due today"), never for "Connect an account". */
+  empty?: { text: string; icon?: string; action?: WidgetAction };
   /** Buttons for the widget as a whole, any kind, at most three: "Pause", "Lock now". The first is also offered in the menu bar. */
   actions?: WidgetAction[];
   /** A box to type one line into, any kind. */
@@ -347,7 +390,7 @@ export interface IntentBack { view: string; params: Record<string, unknown> }
 export interface IntentDataMap {
   "share.text": { text: string; title?: string; back?: IntentBack };
   "share.url": { url: string; title?: string; excerpt?: string; back?: IntentBack };
-  "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
+  "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string; /** What it is called, for a person. */ title?: string; /** The page a picture is on. */ url?: string; back?: IntentBack };
   "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string; /** Ask for a temporary preview over the page the Browser is showing; only `true` counts. Honoured for a personal profile with a live web page in front; otherwise a normal tab opens. */ peek?: boolean };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
   "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string; back?: IntentBack };
@@ -482,6 +525,8 @@ export interface InvokeRequest {
    * `outcome_unknown` or `idempotency_key_reused`). A host older than this field ignores it and runs the call.
    */
   idempotencyKey?: string;
+  /** The person is in the chat this call comes from. Counted only for Mini's own Agent calling from its open view (CONTRACT § 4.2). */
+  attended?: boolean;
 }
 /** `from`: 1 to 8 lower-case hosts the stained text came from; `to`: the site it would reach. Also on a request as `detail.stain`. */
 /**
@@ -779,7 +824,7 @@ export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
 /** `allow_task_where`: a task yes bound to the request's place (`detail.bind`); `allow_task_site` binds only to a site. */
 export type Decision = "allow_once" | "allow_task" | "allow_task_site" | "allow_task_where" | "allow_always" | "deny" | "answer";
 /** Where a task yes can be bound, on a request that asks (`detail.bind`, TRUST-HOST.md). */
-export interface RequestBind { kind: "site" | "path" | "recipient"; value: string }
+export interface RequestBind { kind: "site" | "path" | "recipient" | "command"; value: string }
 /** Effective org policy (`GET /api/v1/policy`, CONTRACT § 4 "Org policy"). */
 export interface OrgPolicyInfo {
   org: string | null; account: string | null; role: string | null; fetchedAt: number | null; stale: boolean;
@@ -808,7 +853,11 @@ export interface ApprovalRequest {
 
 /** Who made a browsing-history visit (D7). A private tab is never recorded, so there is no `private` value. */
 export interface HistoryActor { kind: "person" | "agent"; run?: string; app?: string }
-export interface HostHistoryEntry { id: string; url: string; title: string; visitedAt: number; actor: HistoryActor }
+export interface HostHistoryEntry {
+  id: string; url: string; title: string; visitedAt: number; actor: HistoryActor;
+  /** The workspace the visit was made in, when the Browser said it (Labs: History by workspace). Answered to the shell and the Browser only, never to an agent. */
+  workspace?: string;
+}
 
 export interface ActivityEvent {
   id: string; at: number; actor: Actor; appId?: string; kind: string; action?: string; summary: string;
@@ -964,6 +1013,8 @@ export type BridgeMessage =
   | { mini: 1; type: "beside.list"; id: string }
   | { mini: 1; type: "beside.list.result"; re: string; views: ({ kind: "page"; itemId: string; tabId: string; title: string; host: string } | { kind: "note"; itemId: string; noteId: string; title: string })[] }
   | { mini: 1; type: "beside.note"; note: { id: string; title: string } | null }
+  // The Browser only (Labs `labs.pieces`, docs/design/live-pieces.md): its live pieces, how many the sidebar has and how tall, an address for a tab, or that a piece's window can close.
+  | { mini: 1; type: "pieces"; side?: number; height?: number; open?: { url: string; profile?: string }; close?: true }
   // An app's own shared room in the person's other workspaces and projects (`mini.places`, CONTRACT § 5): app → shell `places.count` asks
   // how many there are, `places.read` reads `room` in them, on the person's press; shell → app the answers. Only for the apps the shell lists.
   | { mini: 1; type: "places.count"; id: string }
@@ -997,7 +1048,7 @@ export type BridgeMessage =
   // `undoName` (this app's own views and Mini's pages): the shell says "Opened “name” in a pane", with Undo while the panes
   // are as that open left them (a new pane only); 1 to 200 characters, no control characters.
   // `arrive: "glow"`: a pane this adds arrives with a line of light across it; anything else, or a view already open, opens as usual.
-  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string; ifOpen?: boolean; arrive?: "glow" }
+  | { mini: 1; type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; undoName?: string; ifOpen?: boolean; arrive?: "glow"; /** With a `context` that is not the window's: in a pane beside, and the window stays. */ beside?: boolean }
   /** The app asks the shell to close its own view (`mini.ui.close()`); the shell decides. */
   | { mini: 1; type: "closeView" }
   // `secondAction`: a second button after `action` (only with one); a press of either sends `command toast.action {action}`.
@@ -1091,12 +1142,16 @@ export type BridgeMessage =
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
-  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none. An older shell ignores what an app sends.
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. An older shell ignores what an app sends.
   | { mini: 1; type: "shared.show"; item: ShownItem | null }
   | { mini: 1; type: "shared.ask"; act: SharedAsk }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
-  | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem }
+  | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
+  // `mini.shared.pick` (app → shell, right after a press in that frame): the person chooses one of the team's items in Mini's own list. The
+  // answer has the one they chose, or `null`: closed, not asked by a press, or another list is open. An older shell does not answer.
+  | { mini: 1; type: "shared.pick"; id: string; title?: string }
+  | { mini: 1; type: "shared.picked"; re: string; item: PickedItem | null }
   // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
   // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.
   | { mini: 1; type: "pages.into"; into: PagesInto | null }
@@ -1104,6 +1159,11 @@ export type BridgeMessage =
   // nothing); shell → app, the button that was pressed. `mini.phone`. An older shell ignores the first.
   | { mini: 1; type: "phone.show"; pad: PhonePad | null }
   | { mini: 1; type: "phone.press"; press: string }
+  // The team's own words (CONTRACT § 5, "The team's words"): app → shell, this view marks them, and one was pressed; shell → app, the
+  // explained words of the workspace the view works in (none: an empty list). `mini.words`. An older shell ignores the first two.
+  | { mini: 1; type: "words.want" }
+  | { mini: 1; type: "words.open"; word: string }
+  | { mini: 1; type: "words"; words: KnownWord[] }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
   | { mini: 1; type: "settings"; settings: Record<string, unknown> }
   // shell → app. A frame that is hidden is `lifecycle: hidden`; `discarding` gives it about 300 ms to save.
@@ -1145,10 +1205,15 @@ export type BridgeMessage =
   // after the person pressed Allow in that chat, remembers their yes for the two. Heard only from an Agent frame with the lab on, and
   // answered with `command labs.projects.ask {re, answer}` (`@mini/types/projectNames`).
   | { mini: 1; type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
+  // Projects (labs, core setting `labs.projects`): an app made one of its own things (`id`, as its sidebar row has it) for a project: the one
+  // named, or without it the one the window is in. The shell puts it in once it is listed, only for the sender's own app, in the workspace in
+  // front, and says nothing back.
+  | { mini: 1; type: "project.keep"; id: string; project?: string }
   // Projects (labs, core setting `labs.projects`): the person pressed "Add to project…" in an app. The app names its own things by their
   // sidebar ids; the shell takes the app from the frame, opens its own picker, and tells the app nothing of it. Offered only while the
   // shell says `command labs.projects.pick {on: true}`, which it says to the apps on its list (`@mini/types/projectPick`).
-  | { mini: 1; type: "project.pick"; items: PickItem[]; at?: { x: number; y: number } }
+  // With `here` they go in the project the window is in, without the picker and with the shell's Undo; heard only from Schedule.
+  | { mini: 1; type: "project.pick"; items: PickItem[]; at?: { x: number; y: number }; here?: true }
   // "Choose from People" beside a box for names (`@mini/types/contactPick`). The shell opens its own list of the person's contacts, and
   // hands over the name of the one they press with `command contact.picked {id, name}`. Heard only from the apps the shell told
   // `command contact.pick.may {on: true}`, right after a press in that frame. A list closed without a press is not told.
@@ -1161,6 +1226,15 @@ export type BridgeMessage =
   // while someone else may be looking. `open` opens one where it lives, only in a place that view was told about. Heard only from Schedule.
   | { mini: 1; type: "schedule.others"; from: string; to: string }
   | { mini: 1; type: "schedule.others.open"; place: string; id: string; day: string }
+  // Copy to another workspace (labs, the Files setting `labsOtherWorkspace`): Files names what the person means and the shell asks which
+  // workspace in its own panel. Heard only from the Files frame the person is using, offered while the shell says `command
+  // labs.places.copy {on: true}`, and answered with `command labs.places.picked {id, to?, name?}`: one destination, after the press.
+  | ({ mini: 1; type: "place.pick" } & PlaceAsk)
+  // Copy to another workspace (labs): what Files made there, what an Undo took back, and a press on Show. Heard only for a destination the
+  // shell handed that frame.
+  | ({ mini: 1; type: "place.copied" } & PlaceCopied)
+  | { mini: 1; type: "place.undone"; id: string; paths: string[] }
+  | { mini: 1; type: "place.show"; id: string }
   // Stain (labs, the Agent's `labsStain`): a press on a mark in a Notes or Editor Preview. The value and site exactly as the shell
   // told that frame with `command labs.stain {on, values}`; the shell only opens its "What Stain kept" sheet focused on that value,
   // only from Notes or the Editor, with the lab on, for a value it told that frame. The press itself forgets nothing.
@@ -1276,7 +1350,7 @@ export type BridgeMessage =
   | { mini: 1; type: "contextMenu"; id?: string; items: { id?: string; label?: string; icon?: string; danger?: boolean; disabled?: boolean; separator?: boolean }[]; x?: number; y?: number }
   // Intents (CONTRACT § 3.8): the shell shows its chooser and answers with intent.result. `place` (Living seams, labs) is where in
   // the app the send was made, read from `mini.seam.place` (ids only, `./seam` `parseSeamPlace`), for the seam's ledger to lead back to.
-  | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean> }
+  | { mini: 1; type: "intent.send"; id: string; intent: string; data: unknown; choose?: boolean; place?: Record<string, string | number | boolean>; arrive?: "glow" }
   | { mini: 1; type: "intent.result"; re: string; ok: boolean; handler: string | null; output?: unknown; error?: MiniError; status?: string }
   // Add-ons (CONTRACT § 5 "Add-ons in an app's menu"): the rows add-ons add to one of the app's own points, and running one of them.
   | { mini: 1; type: "links.of"; id: string; ids: string[] }
@@ -1314,7 +1388,7 @@ export type BridgeMessage =
   | { mini: 1; type: "collab.scope"; re?: string; scope: CollabScope; teamScope?: CollabScope }
   | { mini: 1; type: "collab.scope.get"; id: string }
   | { mini: 1; type: "collab.local"; room: string; scopeKey: string; payload: WireLocal }
-  | { mini: 1; type: "collab.status"; room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; peers: { id: string; name: string; role: CollabRole; hue: number; editing?: string }[] }
+  | { mini: 1; type: "collab.status"; room: string; status: "loading" | "live" | "offline" | "closed"; readOnly: boolean; /** Changes kept on this device until the Portal takes them; left out when there are none. */ waiting?: number; peers: { id: string; name: string; role: CollabRole; hue: number; editing?: string }[] }
   | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
   // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).
   | { mini: 1; type: "announce"; text: string; priority?: "polite" | "assertive" }

@@ -72,3 +72,12 @@ it("“Focus for an hour” sets an hour and waits in the intention, starts noth
   await act(async () => host.hand({ startWith: "hour" })); await flush();
   expect(host.store().get("focus.session")).toEqual(session);
 });
+
+it("leaves out what the card with today's plan offers already, so each thing is there once", async () => {
+  const at = (h: number) => new Date(2026, 5, 3, h).getTime();
+  host.state.settings = { labsPlannedNext: true };
+  host.state.actions.set("schedule.blocks.list.v1", () => ({ now: Date.now(), blocks: [{ id: "b", title: "Call the printer", start: at(11), end: at(12), day: "2026-06-03", taskId: "tsk_b" }] }));
+  await mount();
+  expect(root.querySelector(".planned")?.textContent).toContain("Call the printer");
+  expect(rows().map((r) => r.querySelector(".lab-task-t")?.textContent)).toEqual(["Finish the pitch"]);
+});

@@ -8,6 +8,7 @@ import { api, explain } from "../../api/client";
 import { checkHit, hitTarget, type CrossHit } from "../../state/crossSearch";
 import { columns } from "../../state/layout";
 import { protection, showsLock } from "../../state/lock";
+import { takesBack } from "../../state/launcherUndo";
 import { noteOpened } from "../../state/openedLately";
 import { noteRecdoAction } from "../../state/recdoStore";
 import { recordAction } from "../../state/usage";
@@ -59,20 +60,21 @@ async function forEach<T extends { hit: CrossHit }>(list: readonly T[], one: (x:
 }
 
 /** The one notice. `act`: Undo, or the way to what was made. */
-function tell(t: Pick<Tally, "waiting" | "out">, w: Pick<Went, "said" | "already">, act?: { label: string; undo?: true; run: () => void }): void {
+function tell(t: Pick<Tally, "waiting" | "out">, w: Pick<Went, "said" | "already">, act?: { label: string; undo?: true; run: () => unknown }): void {
   if (t.waiting.length) void refreshRequests().catch(() => {});
   const request = t.waiting[0], review = request ? { label: "Review", run: () => { reviewRequestId.value = request; } } : null;
-  const first = act ?? review;
+  const first = act?.undo ? { ...act, run: takesBack(w.said ?? "", act.run) } : act ?? review;
   toast(wentWords({ ...w, waiting: t.waiting.length, out: t.out }), {
     icon: t.out.length ? "warn" : t.waiting.length ? "shield" : "check", private: true, ttl: 10_000,
-    ...(first ? { action: first.label, onAction: first.run } : {}), ...(act?.undo ? { undo: true } : {}), ...(act && review ? { second: review } : {}),
+    ...(first ? { action: first.label, onAction: () => void first.run() } : {}), ...(act?.undo ? { undo: true } : {}), ...(act && review ? { second: review } : {}),
   });
 }
 
 /** Take back what was done, the last first. */
-async function takeBack(list: readonly { hit: CrossHit; back: () => Promise<Ran> }[]): Promise<void> {
+async function takeBack(list: readonly { hit: CrossHit; back: () => Promise<Ran> }[]): Promise<boolean> {
   const t = await forEach([...list].reverse(), (x) => x.back());
   tell(t, { said: t.ok.length ? `Put ${counted(t.ok)} back.` : null });
+  return t.ok.length + t.waiting.length > 0;
 }
 
 async function each(v: EachVerb, hits: readonly CrossHit[], c: GroupContext, actions: readonly ActionInfo[], asked: boolean): Promise<void> {
@@ -88,7 +90,7 @@ async function each(v: EachVerb, hits: readonly CrossHit[], c: GroupContext, act
     return r;
   });
   const undo = backs.length > 0 && backs.length === t.ok.length;
-  tell(t, { said: t.ok.length ? saidOf(v, counted(t.ok)) : null, already: { n: e.already, was: wasOf(v) } }, undo ? { label: "Undo", undo: true, run: () => void takeBack(backs) } : undefined);
+  tell(t, { said: t.ok.length ? saidOf(v, counted(t.ok)) : null, already: { n: e.already, was: wasOf(v) } }, undo ? { label: "Undo", undo: true, run: () => takeBack(backs) } : undefined);
 }
 
 /** Close them as the × of their rows does: the Browser keeps each, and Undo brings them all back. */
@@ -103,7 +105,7 @@ async function closeAll(hits: readonly CrossHit[]): Promise<void> {
     return { is: "ok", output: answer };
   });
   const undo = backs.length > 0 && backs.length === t.ok.length;
-  tell(t, { said: t.ok.length ? `Closed ${counted(t.ok)}.` : null }, undo ? { label: "Undo", undo: true, run: () => void takeBack(backs) } : undefined);
+  tell(t, { said: t.ok.length ? `Closed ${counted(t.ok)}.` : null }, undo ? { label: "Undo", undo: true, run: () => takeBack(backs) } : undefined);
 }
 
 /** Those that may be handed to another app. Its app says which chats are private only when one is read, so each chat is read first. */
@@ -172,7 +174,7 @@ function nextView(target: { appId: string; params: Record<string, unknown> }, op
 
 async function openAll(hits: readonly CrossHit[], c: GroupContext, actions: readonly ActionInfo[]): Promise<void> {
   const deps = { actions, invoke: api.invoke, context: () => contexts.peek()?.active, installed };
-  const web = (h: CrossHit) => h.kind === "bookmark" || h.kind === "history";
+  const web = (h: CrossHit) => h.kind === "bookmark" || h.kind === "teampage" || h.kind === "history";
   // A thing that has gone since says so instead of opening something else in its place.
   const checked = await Promise.all(hits.map(async (hit) => ({ hit, no: web(hit) ? stopped(hit) : await checkHit(hit, deps).then((r) => (r.ok ? null : r.message)) })));
   const gone = checked.flatMap(({ hit, no }) => (no ? [{ hit, why: no }] : []));

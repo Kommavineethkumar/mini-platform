@@ -10,8 +10,8 @@
 // which time suits and a form that was never saved are nobody else's to open.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type MiniShared, type SharedItem } from "@mini/sdk";
-import { LIMITS, addDays, dayKey, firstIndexFrom, lastDay, nthDay, startOfDay, startOnDay, type ScheduleEvent } from "./model";
-import { DAY } from "./talk";
+
+export { dayToOpen } from "./dayToOpen";
 
 export const SHARED_EVENT_WORDS = {
   gone: "That event is no longer on this schedule.",
@@ -22,18 +22,6 @@ export const SHARED_EVENT_WORDS = {
 
 /** `mini.shared`, when this Mini has it. */
 const sharedApi = (): MiniShared | undefined => (mini as { shared?: MiniShared }).shared;
-
-/** The local day an event is opened on when only its id is known, or null when every date of it was deleted. */
-export function dayToOpen(e: ScheduleEvent, now: number): string | null {
-  if ((e.repeat ?? "none") === "none") return dayKey(e.start);
-  const length = e.end - e.start, last = lastDay(e) ?? Infinity, today = startOfDay(now);
-  const startOf = (k: number) => (nthDay(e, k) > last ? null : startOnDay(e, dayKey(nthDay(e, k))));
-  // An event may run past midnight, so one that is on now can have started some days ago.
-  const from = firstIndexFrom(e, addDays(today, -Math.ceil(length / DAY))), most = from + (e.skipped?.length ?? 0) + LIMITS.maxDays + 2;
-  for (let k = from; k <= most && nthDay(e, k) <= last; k++) { const start = startOf(k); if (start !== null && start + length > now) return dayKey(start); }
-  for (let k = firstIndexFrom(e, Math.min(last, today)); k >= 0; k--) { const start = startOf(k); if (start !== null && start <= now) return dayKey(start); }
-  return null;
-}
 
 /**
  * Names `item` while it is open, and opens a teammate's key once `ready` (the schedule was read) and nothing else is `busy` in

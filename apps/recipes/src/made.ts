@@ -82,3 +82,8 @@ export function madeTitle(action: Pick<MadeAction, "id" | "appId">, tables: read
     default: return undefined;
   }
 }
+/** The actions as the host lists them, the ones of made apps under those titles. The ones left out of the picker keep their own. */
+export function nameMade<A extends MadeAction & { title: string }>(actions: readonly A[]): A[] {
+  const tables = madeTables(actions);
+  return actions.map((a) => { const title = tables.length ? madeTitle(a, tables) : undefined; return title ? { ...a, title } : a; });
+}

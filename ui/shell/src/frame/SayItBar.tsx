@@ -92,7 +92,7 @@ function DoneLine() {
       <p class="si-done-line"><Icon name="check" size={12} /> Done: {done.said}.</p>
       {offer.ok ? (
         <div class="si-done-undo">
-          <Button size="sm" icon="history" disabled={busy} describedBy="si-undo-what" onClick={() => void undoSayIt()}>{busy ? "Undoing…" : "Undo"}</Button>
+          <Button size="sm" icon="undo" disabled={busy} describedBy="si-undo-what" onClick={() => void undoSayIt()}>{busy ? "Undoing…" : "Undo"}</Button>
           <span class="si-note" id="si-undo-what">{sayUndoWords(offer)}. Say “undo that” or press <Kbd>{formatShortcut("Mod+Z")}</Kbd>, for {left} more minute{left === 1 ? "" : "s"}.</span>
         </div>
       ) : null}

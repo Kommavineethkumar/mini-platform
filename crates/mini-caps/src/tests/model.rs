@@ -2402,3 +2402,62 @@ mod hangup {
         closed_within(&closed_b, "the other call, once it is given up on too");
     }
 }
+
+/// Tools loaded on the way: `find_tools` loaded `notes_add`, `files_read` was loaded by a call the history no longer has.
+fn with_later_tools() -> Request {
+    let tool = |n: &str| json!({"name": n, "description": n, "inputSchema": {"type": "object"}});
+    let mut r = Request::parse(&json!({
+        "system": "sys",
+        "messages": [
+            {"role": "user", "content": "add a note"},
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "find_tools", "input": {"query": "add a note"}}]},
+            {"role": "user", "content": [{"type": "tool_result", "toolUseId": "t1", "content": "Loaded 1 tool: notes_add.", "tools": ["notes_add", "gone_tool"]}]},
+        ],
+        "tools": [tool("files_read"), tool("find_tools"), tool("notes_add")],
+        "laterTools": [tool("files_read"), tool("mail_send"), tool("notes_add")],
+    }))
+    .unwrap();
+    r.defer = true;
+    r
+}
+
+#[test]
+fn a_tool_loaded_on_the_way_stays_out_of_the_start_of_an_anthropic_request() {
+    let mut r = with_later_tools();
+    let body = anthropic_body(&r, "claude-sonnet-4-5");
+    let tools: Vec<(&str, bool, bool)> = body["tools"].as_array().unwrap().iter().map(|t| (t["name"].as_str().unwrap(), t["defer_loading"] == true, t["cache_control"].is_object())).collect();
+    assert_eq!(tools, [("files_read", false, false), ("find_tools", false, true), ("mail_send", true, false), ("notes_add", true, false)]);
+    assert_eq!(body["messages"][2]["content"][0]["content"], json!([{"type": "tool_reference", "tool_name": "notes_add"}]));
+    assert_eq!(body["messages"][2]["content"][1]["text"], "Loaded 1 tool: notes_add.");
+
+    // Without it (another server, an older model) the request is what it was: the loaded tools, and the words.
+    r.defer = false;
+    let plain = anthropic_body(&r, "claude-sonnet-4-5");
+    assert_eq!(plain["tools"].as_array().unwrap().len(), 3);
+    assert!(!plain.to_string().contains("defer_loading"));
+    assert_eq!(plain["messages"][2]["content"][0]["content"], "Loaded 1 tool: notes_add.");
+    assert!(!openai_body(&r, "gpt-4o", true).to_string().contains("mail_send"));
+
+    // Refused all the same: the same request without it comes first, and no later try has it.
+    let r2 = with_later_tools();
+    let tries = crate::model::anthropic_retries(r2.clone(), "claude-sonnet-4-5", "tools.2.defer_loading: Extra inputs are not permitted");
+    assert_eq!(tries, [plain]);
+    assert!(crate::model::anthropic_retries(r2, "claude-sonnet-4-5", "thinking is not supported").is_empty());
+
+    // A request without tools (a summary) names none.
+    r.defer = true;
+    r.tools.clear();
+    let none = anthropic_body(&r, "claude-sonnet-4-5").to_string();
+    assert!(!none.contains("tool_reference") && !none.contains("defer_loading"));
+}
+
+#[test]
+fn claude_4_5_and_later_take_tools_that_load_on_the_way() {
+    use crate::model::wire::anthropic_takes_later_tools as takes;
+    for m in ["claude-opus-4-5", "claude-sonnet-4-5-20250929", "claude-haiku-4.5", "claude-opus-5-5", "claude-newname-5", "claude-opus-4-6[1m]"] {
+        assert!(takes(m), "{m}");
+    }
+    for m in ["claude-3-7-sonnet-20250219", "claude-opus-4-20250514", "claude-opus-4-1", "claude-sonnet-4", "gpt-5", "claude-test"] {
+        assert!(!takes(m), "{m}");
+    }
+}

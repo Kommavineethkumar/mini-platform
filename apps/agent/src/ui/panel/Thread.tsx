@@ -8,7 +8,9 @@ import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
+import { runFailureWords } from "../runFailure";
 import { AfterChanges } from "../afterChanges";
+import { UseAnswer } from "../answerBack";
 import { AgentFaceStack } from "../agents/AgentFace";
 import { elapsedWords, flatFamily, runFamily, type AgentNode } from "../agents/family";
 import { reviewRequest } from "../askBridge";
@@ -25,7 +27,10 @@ import { useSentMotion } from "../motion";
 import { stepTitleMasked } from "../numbersShown";
 import { AskCard, LiveDur, QuietLiveSteps, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
 import { runEnd } from "../run/summary";
+import { ReceiptCard } from "../ReceiptCard";
+import { reviewOf } from "../../core/receipt";
 import { SurfaceCard } from "../SurfaceCard";
+import { PutBack } from "../PutBack";
 import { UnreadReply } from "../UnreadReply";
 import { AgentsUsed, ResultCards, runEnded } from "./Results";
 
@@ -237,7 +242,7 @@ export function Activity({ c, run, open: shown, onOpen, omit }: { c: Controller;
       {others.length ? (
         <button type="button" class="pn-act-line" aria-expanded={open} aria-controls={open ? id : undefined} title={going ? `${now} · ${steps(tools.length)} so far` : undefined} onClick={() => setOpen(!open)}>
           {inner}
-          <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
+          <Icon name={open ? "down" : "right"} size={12} color="var(--faint)" />
         </button>
       ) : (
         <div class="pn-act-line">{inner}</div>
@@ -368,6 +373,7 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
       <ReplyBy s={s} conv={conv} live={live || run.status === "waiting"} />
       <Activity c={c} run={run} open={stepsOpen} onOpen={setStepsOpen} omit={omit} />
       {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
+      {tools.map((st) => { const receipt = reviewOf(st); return receipt ? <ReceiptCard key={st.id} review={receipt} c={c} /> : null; })}
       <ResultCards c={c} run={run} />
       {writing && [...answered].map(([id, lines]) => <Answered key={id} lines={lines} />)}
       {writing && <StreamingReply c={c} run={run} />}
@@ -376,8 +382,9 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
         : <Fragment key={p.stepId}><Answered lines={answered.get(p.stepId)} />{p.stepId === agentAt && used}</Fragment>))}
       {(writing || !agentAt || !placed.has(agentAt)) && used}
       {!writing && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
+      <PutBack c={c} run={run} showSources />
       {needs}
-      {run.status === "error" && run.error && <div class="pn-error">{run.error}</div>}
+      {run.status === "error" && run.error && <div class="pn-error" title={run.error}>{runFailureWords(run.error)?.text ?? run.error}</div>}
     </div>
     </>
   );
@@ -421,11 +428,11 @@ export function PastTurn({ c, s, turn, conv, loaded = 0 }: { c: Controller; s: U
         <span class="pn-past-t">{prompt}</span>
         {status && <span class="visually-hidden">{STATUS_LABEL[status] ?? status}</span>}
         {agents.length > 0 && <AgentFaceStack s={s} agents={agents} max={2} size="xs" />}
-        {agents.length > 0 && <span class="visually-hidden">{agents.length === 1 ? "Used 1 sub-agent" : `Used ${agents.length} sub-agents`}</span>}
+        {agents.length > 0 && <span class="visually-hidden">{agents.length === 1 ? "Used 1 helper" : `Used ${agents.length} helpers`}</span>}
         {/* How long it took is read out; on screen it waits for the opened turn's activity line, at every width. */}
         {took && <span class="pn-past-dur visually-hidden">Took {took}</span>}
         <time class="pn-past-at num" dateTime={new Date(turn.at).toISOString()}>{ago(turn.at)}</time>
-        <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
+        <Icon name={open ? "down" : "right"} size={12} color="var(--faint)" />
       </button>
       {open && (
         <div id={id} class="pn-past-body">
@@ -521,7 +528,7 @@ export function AllowedLine({ c, run, request }: { c: Controller; run: Run; requ
         <Icon name="shield" size={12} />
         <span class="pn-allowed-t">Allowed for this task</span>
         <span class="pn-allowed-n num">{n ? n : "Nothing extra"}</span>
-        <Icon name={open ? "down" : "right"} size={9} color="var(--faint)" />
+        <Icon name={open ? "down" : "right"} size={12} color="var(--faint)" />
       </button>
       {open && (
         <div id={id} class="pn-allowed-body">
@@ -595,6 +602,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
         <TurnRuns c={c} s={s} turn={current} conv={conv} needs={inTurn && run ? { runId: run.id, node: handoff } : undefined} />
       </div>
       <AfterChanges c={c} s={s} runIds={current.runIds} />
+      <UseAnswer c={c} s={s} runIds={current.runIds} />
       {!inTurn && handoff}
       {run && <AllowedLine c={c} run={run} request={waiting?.request ?? child?.step.request ?? leftOpen} />}
       {leftOpen && (

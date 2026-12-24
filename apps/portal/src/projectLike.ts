@@ -1,4 +1,4 @@
-// "Start another like this…" on a project: what a new project takes over from an old one, the days its dates move, the words for
+// A new project, from nothing or like one there is ("New project", "Start another like this…"): what it takes over from an old one, the days its dates move, the words for
 // it, and the making of it, which stops at the first failure and goes on later without making a thing twice. No UI imports:
 // sections/StartLike.tsx reads, draws and sends. The Portal checks every step again.
 //
@@ -6,7 +6,7 @@
 // items, check-ins, discussions and access are never read here, so none of them can come along.
 import { unclear } from "@mini/briefs/answer";
 import { isAdminRole } from "./perms";
-import { addDays } from "./projects";
+import { addDays, isClosed, type ProjectRow } from "./projects";
 import { inTurn } from "./teamItems";
 import type { MeWorkspace, Milestone, Project } from "./types";
 import type { BoardTask } from "./portal";
@@ -28,6 +28,15 @@ export function placesToStart(role: string, workspaces: readonly MeWorkspace[], 
   if (role === "guest") return [];
   const own = (p: Place) => Number(p.id === bare(here));
   return workspaces.filter((w) => isAdminRole(role) || w.role === "admin").map((w) => ({ id: bare(w.id), name: w.name })).sort((a, b) => own(b) - own(a));
+}
+
+/** The projects a new one can start from, those still going first. A name used twice says its workspace too. */
+export function projectsToLike(rows: readonly ProjectRow[]): { row: ProjectRow; id: string; label: string }[] {
+  const named = rows.flatMap((row) => { const name = line(row.name, MAX.name); return row.projectId && name ? [{ row, id: row.projectId, name }] : []; });
+  return named.map(({ row, id, name }) => {
+    const twice = named.some((o) => o.id !== id && o.name.toLowerCase() === name.toLowerCase());
+    return { row, id, label: twice ? `${name} (${line(row.workspaceName, MAX.name)})` : name };
+  }).sort((a, b) => Number(isClosed(a.row)) - Number(isClosed(b.row)) || a.label.localeCompare(b.label));
 }
 
 // ---------------------------------------------------------------- dates
@@ -105,6 +114,9 @@ export function bringFrom(old: { targetDate?: string | null | undefined; descrip
     from: target ? { day: target, target: true } : last ? { day: last, target: false } : null,
   };
 }
+
+/** Starting from nothing. */
+export const NOTHING: Bring = bringFrom({ milestones: [], tasks: [], ownColumns: [] });
 
 export interface Choice { name: string; workspace: string; targetDate: string; milestones: boolean; tasks: boolean; columns: boolean; description: boolean }
 

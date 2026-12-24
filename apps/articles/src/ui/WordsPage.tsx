@@ -1,6 +1,6 @@
 // "Your words": the one place where a person sees and changes what comes first and what is left out, with what each word caught. The same
 // page for one site, opened from there, holds the words for that site alone. Beside it, the posts that were left out.
-import { Button, Field, IconButton } from "@mini/kit";
+import { Button, Field, IconButton, listStep, useListMotion } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Post, WordKind, WordSeen } from "../core/types";
 import { needleOf, wordProblem } from "../core/wordMatch";
@@ -23,10 +23,30 @@ function Head({ store, title, sub }: { store: Store; title: string; sub: string 
   );
 }
 
+/** A list of words is one stop for Tab: the button the keyboard was on last, else the first. The arrow keys go from word to word. */
+function useWordStops() {
+  const list = useRef<HTMLUListElement>(null), last = useRef<Element | null>(null);
+  const buttons = () => [...(list.current?.querySelectorAll<HTMLElement>("button") ?? [])];
+  const set = () => { const all = buttons(), stop = all.find((b) => b === last.current) ?? all[0]; for (const b of all) b.tabIndex = b === stop ? 0 : -1; };
+  useLayoutEffect(set);
+  return {
+    ref: list,
+    onFocusIn: (e: FocusEvent) => { last.current = e.target as Element; set(); },
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const all = buttons(), to = listStep(e.key, all.indexOf(e.target as HTMLElement), all.length);
+      if (to === null) return;
+      e.preventDefault();
+      all[to]?.focus();
+    },
+  };
+}
+
 interface SectionProps { store: Store; kind: WordKind; words: WordSeen[]; title: string; sub: string; label: string; button: string; siteId?: string; note?: string | null; children?: preact.ComponentChildren }
 function Section({ store, kind, words, title, sub, label, button, siteId, note, children }: SectionProps) {
   const [text, setText] = useState(""), [problem, setProblem] = useState<string | null>(null), [busy, setBusy] = useState(false);
-  const box = useRef<HTMLElement>(null);
+  const box = useRef<HTMLElement>(null), stops = useWordStops();
+  useListMotion(box, words.map((w) => w.id));
   const add = async () => {
     if (busy) return;
     const why = wordProblem(text.trim());
@@ -53,9 +73,9 @@ function Section({ store, kind, words, title, sub, label, button, siteId, note, 
       </div>
       {words.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari
-        <ul role="list" class="words-list">
+        <ul role="list" class="words-list" {...stops}>
           {words.map((w, i) => (
-            <li key={w.id} class="word">
+            <li key={w.id} data-flip-key={w.id} class="word">
               <div>
                 <span class="word-text" dir="auto">{w.text}</span>
                 <span class="row-facts">{!siteId && w.siteId && <span dir="auto">{`Only from ${store.state.sites.find((s) => s.id === w.siteId)?.title}`}</span>}<span>{caughtWords(w.caught)}</span></span>
@@ -129,7 +149,7 @@ export function LeftPage({ store, state, reading, onOpen }: { store: Store; stat
     <div class="words mini-settle-sm" key="left">
       <Head store={store} title="Left out by your words" sub="These posts did not come under New in the last two weeks. They wait under their sites." />
       <div class="words-to"><Button size="sm" onClick={() => store.go({ at: "words" })}>Change your words</Button></div>
-      {state.left.length ? <Rows>{part("left-today", "Today", today)}{part("left-before", "Earlier", before)}</Rows> : <div class="end blank"><p class="end-title">Nothing is left out</p><p class="end-sub">Every new post came under New.</p></div>}
+      {state.left.length ? <Rows keys={[...today, ...before].map((p) => keyOf({ kind: "post", siteId: p.siteId, id: p.id }))}>{part("left-today", "Today", today)}{part("left-before", "Earlier", before)}</Rows> : <div class="end blank"><p class="end-title">Nothing is left out</p><p class="end-sub">Every new post came under New.</p></div>}
     </div>
   );
 }

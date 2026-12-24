@@ -312,6 +312,42 @@ async fn run(
     .await
 }
 
+/// An app's own tests run in Node, which has more than a worker here does. A worker that trips over the difference while it loads takes
+/// every action, widget and search of its app with it, so each one that is built is loaded in the real runtime.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_app_worker_that_is_built_loads() {
+    let apps = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps");
+    let exec = QuickJsExecutor::new(Limits::default());
+    let (mut loaded, mut broken) = (0, Vec::new());
+    for entry in std::fs::read_dir(apps).unwrap().flatten() {
+        let Ok(worker) = std::fs::read_to_string(entry.path().join("dist/worker.js")) else {
+            continue;
+        };
+        let mut a = app(&worker, json!([action("nobody.has.this.v1")]));
+        // The runtime keeps compiled code by app and hash: with the same ones for all, only the first would be loaded.
+        a.app.id = format!("dev.test.{}", entry.file_name().to_string_lossy());
+        a.app.sha256 = a.app.id.clone();
+        // It gets as far as looking for the action only once the whole module has run.
+        let said = run(
+            &exec,
+            &a,
+            "nobody.has.this.v1",
+            json!({}),
+            Arc::new(FakeEnv::default()),
+        )
+        .await
+        .expect_err("no app has it")
+        .message;
+        if said.contains("nobody.has.this.v1") {
+            loaded += 1;
+        } else {
+            broken.push(format!("{}: {said}", entry.file_name().to_string_lossy()));
+        }
+    }
+    assert!(broken.is_empty(), "these workers do not load: {broken:#?}");
+    println!("{loaded} workers loaded");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn abort_controller_notifies_once_and_honors_removal() {
     let a = app(
@@ -1754,6 +1790,104 @@ async fn values_cross_the_bridge_with_json_semantics() {
             .unwrap(),
         json!([1, 2])
     );
+}
+
+/// A text cut in the middle of an emoji costs that half character, never the answer, the call or the log line it is in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn half_an_emoji_never_costs_the_whole_answer() {
+    let a = app(
+        r#"const cut = "note 😀".slice(0, 6);
+        export default {
+            async "calc.list.v1"() { return { notes: [{ preview: "one" }, { preview: cut }, { preview: "three 😀" }], [cut]: 1 }; },
+            async "calc.host.v1"(_, ctx) {
+                console.log("said", cut, { cut });
+                await ctx.cap("storage.kv", "set", { key: "k", value: { cut } });
+                const back = (await ctx.cap("storage.kv", "get", { key: "k" })).value.cut;
+                const echoed = (await ctx.invoke("other.echo.v1", { cut })).echo.cut;
+                await ctx.widgets.update("pinned", { cut }, { cut });
+                for await (const part of ctx.capStream("model", "complete", { cut })) if (part.type === "done") break;
+                const refused = await ctx.invoke("other." + cut + ".v1").catch((e) => e.code);
+                return { back, echoed, refused, same: cut.isWellFormed(), url: new URL("https://a.test/?q=" + cut).href };
+            },
+            async "calc.fail.v1"() { throw Object.assign(new Error("could not read " + cut), { code: "invalid_input", detail: { cut } }); },
+            async "calc.throw.v1"() { throw { cut }; },
+        };"#,
+        json!([
+            action("calc.list.v1"),
+            action("calc.host.v1"),
+            action("calc.fail.v1"),
+            action("calc.throw.v1"),
+        ]),
+    );
+    let env = Arc::new(FakeEnv::default());
+    let exec = QuickJsExecutor::new(Limits::default());
+    let cut = "note \u{fffd}";
+
+    let out = run(&exec, &a, "calc.list.v1", json!({}), env.clone()).await;
+    assert_eq!(
+        out.unwrap(),
+        json!({ "notes": [{ "preview": "one" }, { "preview": cut }, { "preview": "three 😀" }], cut: 1 })
+    );
+    let out = run(&exec, &a, "calc.host.v1", json!({}), env.clone()).await;
+    assert_eq!(
+        out.unwrap(),
+        json!({ "back": cut, "echoed": cut, "refused": "not_found", "same": false, "url": "https://a.test/?q=note%20%EF%BF%BD" })
+    );
+    assert_eq!(env.pushed.lock().unwrap()[0].2, json!({ "cut": cut }));
+    let logged = env
+        .activity
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(|e| e.detail["logs"][0]["text"].as_str().map(String::from));
+    let logged = logged.expect("the log line is kept");
+    assert!(logged.starts_with(&format!("said {cut} {{")), "{logged}");
+
+    let e = run(&exec, &a, "calc.fail.v1", json!({}), env.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(e.message, format!("could not read {cut}"));
+    assert_eq!(e.detail.unwrap()["detail"], json!({ "cut": cut }));
+    let e = run(&exec, &a, "calc.throw.v1", json!({}), env)
+        .await
+        .unwrap_err();
+    assert_eq!(e.message, format!("worker threw {{\"cut\":\"{cut}\"}}"));
+}
+
+/// How long a large ordinary answer takes to come back: 20 000 notes of plain and accented text, and one object of 20 000 names.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore]
+async fn large_answer_perf() {
+    let _serial = serial().await;
+    let a = app(
+        r#"const words = ["Rent and power", "Café à la carte", "Trip 😀 plan", "A plain preview of about sixty letters, as a list shows it."];
+        const notes = Array.from({ length: 20000 }, (_, i) => ({ id: "note_" + i, title: words[i % 4] + " " + i, preview: words[(i + 1) % 4].repeat(3),
+            updatedAt: 1766000000000 + i, pinned: i % 7 === 0, tags: ["home", words[i % 3]], size: i * 1.5 }));
+        const byId = Object.fromEntries(notes.map((n) => [n.id, n.title]));
+        export default { async "calc.list.v1"() { return { notes }; }, async "calc.names.v1"() { return byId; } };"#,
+        json!([action("calc.list.v1"), action("calc.names.v1")]),
+    );
+    let env = Arc::new(FakeEnv::default());
+    let exec = QuickJsExecutor::new(Limits::default());
+    for name in ["calc.list.v1", "calc.names.v1"] {
+        let mut samples = Vec::new();
+        let mut bytes = 0;
+        for i in 0..60 {
+            let t = Instant::now();
+            let out = run(&exec, &a, name, json!({}), env.clone()).await.unwrap();
+            if i >= 10 {
+                samples.push(t.elapsed());
+            }
+            bytes = out.to_string().len();
+        }
+        samples.sort();
+        eprintln!(
+            "perf [{name}, {bytes} bytes]: min {:?}, p50 {:?}, p99 {:?}",
+            samples[0],
+            percentile(&samples, 0.50),
+            percentile(&samples, 0.99)
+        );
+    }
 }
 
 /// The encoder and decoder are native; they answer what the standard ones do.

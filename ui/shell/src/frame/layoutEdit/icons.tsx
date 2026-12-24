@@ -1,12 +1,10 @@
 import { ICONS } from "@mini/kit";
-// The layout editor's own glyphs (24 px grid, stroke), from docs/design/layout-editor/mocks.html: the kit has no undo, redo,
+// The layout editor's own glyphs (24 px grid, stroke), from docs/design/layout-editor/mocks.html: the kit has no
 // bold, grip or scope icons. Used by the always-loaded top-band button too, so this file stays tiny.
-// eye, eyeoff, info, check and x come from the kit family (ICONS), so the two sets cannot drift apart.
-const KIT = { eye: "eye", eyeoff: "eyeoff", info: "info", check: "check", x: "x" } as const;
+// eye, eyeoff, info, check, x, undo and redo come from the kit family (ICONS), so the two sets cannot drift apart.
+const KIT = { eye: "eye", eyeoff: "eyeoff", info: "info", check: "check", x: "x", undo: "undo", redo: "redo" } as const;
 const PATHS = {
   layout: "M4 4h7v9H4z M13 4h7v5h-7z M13 11h7v9h-7z M4 15h7v5H4z",
-  undo: "M9 14L4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-3",
-  redo: "M15 14l5-5-5-5 M20 9H10a6 6 0 0 0 0 12h3",
   up: "M12 19V5 M6 11l6-6 6 6",
   down: "M12 5v14 M6 13l6 6 6-6",
   grip: "M9 6h.01 M9 12h.01 M9 18h.01 M15 6h.01 M15 12h.01 M15 18h.01",
@@ -25,7 +23,7 @@ export type EdIconName = keyof typeof PATHS | keyof typeof KIT;
 
 export function EdIcon({ name, size = 16, class: cls }: { name: EdIconName; size?: number; class?: string }) {
   const kit = name in KIT ? ICONS[KIT[name as keyof typeof KIT]] : undefined;
-  const w = name === "grip" ? 2.6 : 1.75;
+  const w = name === "grip" ? 2.6 : 2;
   return (
     <svg class={`ed-ic${cls ? ` ${cls}` : ""}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={w} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       {kit !== undefined ? <g dangerouslySetInnerHTML={{ __html: kit }} /> : <path d={PATHS[name as keyof typeof PATHS]} />}

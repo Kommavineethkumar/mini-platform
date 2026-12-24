@@ -87,10 +87,10 @@ describe("EnvironmentList", () => {
     expect(state.refreshEnvironments).not.toHaveBeenCalled();
   });
 
-  test("lists This Mac first, then remotes with their link labels, then Add environment…", () => {
+  test("lists This Mac first, then remotes with their link labels, then Add a computer…", () => {
     mock.environments.value = [LOCAL, remote("env_1", "Studio", { state: "offline" }), remote("env_2", "Lab", { state: "revoked" })];
     mountList();
-    expect(root.querySelector("fieldset")?.getAttribute("aria-label")).toBe("Environment");
+    expect(root.querySelector("fieldset")?.getAttribute("aria-label")).toBe("Computers");
     const items = [...root.querySelectorAll('[role="menuitem"]')].map((e) => e.textContent ?? "");
     expect(items).toHaveLength(4);
     expect(items[0]).toContain("This Mac");
@@ -98,7 +98,7 @@ describe("EnvironmentList", () => {
     expect(items[1]).toContain("offline");
     expect(items[2]).toContain("Lab");
     expect(items[2]).toContain("pair again");
-    expect(items[3]).toContain("+ Add environment…");
+    expect(items[3]).toContain("Add a computer…");
     expect(state.setEnvironmentMenuOpen).toHaveBeenCalledWith(true);
     expect(state.refreshEnvironments).toHaveBeenCalled();
   });
@@ -137,7 +137,7 @@ describe("EnvironmentList", () => {
 
   test("Add rejects an empty name and an empty link without calling the API", async () => {
     mountList();
-    await click(byText("+ Add environment…", root));
+    await click(byText("Add a computer…", root));
     expect(document.activeElement).toBe(field("Name"));
     await click(byText("Add", root));
     const alerts = [...root.querySelectorAll('[role="alert"]')].map((e) => e.textContent);
@@ -151,17 +151,17 @@ describe("EnvironmentList", () => {
   test("Cancel retires the old Add request before the form redraws", async () => {
     state.addEnvironment.mockResolvedValue(remote("env_9", "Office"));
     mountList();
-    await click(byText("+ Add environment…", root));
+    await click(byText("Add a computer…", root));
     await type(field("Name"), "Old choice");
     await type(field("Pairing link"), "mini://pair/old-fixture");
-    const old = must(root.querySelector('form[aria-label="Add environment"]'), "Add form");
+    const old = must(root.querySelector('form[aria-label="Add a computer"]'), "Add form");
     const cancel = must(byText("Cancel", root), "Cancel button");
     await act(async () => {
       cancel.click();
       old.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     expect(state.addEnvironment).not.toHaveBeenCalled();
-    await click(byText("+ Add environment…", root));
+    await click(byText("Add a computer…", root));
     await type(field("Name"), "New choice");
     await type(field("Pairing link"), "mini://pair/new-fixture");
     await click(byText("Add", root));
@@ -171,7 +171,7 @@ describe("EnvironmentList", () => {
   test("Add shows the server's message on failure", async () => {
     state.addEnvironment.mockRejectedValue(Object.assign(new Error("That link has expired."), { code: "link_expired" }));
     mountList();
-    await click(byText("+ Add environment…", root));
+    await click(byText("Add a computer…", root));
     await type(field("Name"), "  Office  ");
     await type(field("Pairing link"), "mini://pair/abc");
     await click(byText("Add", root));
@@ -183,15 +183,15 @@ describe("EnvironmentList", () => {
   test("Add refreshes the list and closes the form on success, and Cancel returns to the list", async () => {
     state.addEnvironment.mockResolvedValue(remote("env_9", "Office"));
     mountList();
-    await click(byText("+ Add environment…", root));
+    await click(byText("Add a computer…", root));
     await click(byText("Cancel", root));
-    expect(byText("+ Add environment…", root)).toBeTruthy();
-    await click(byText("+ Add environment…", root));
+    expect(byText("Add a computer…", root)).toBeTruthy();
+    await click(byText("Add a computer…", root));
     await type(field("Name"), "Office");
     await type(field("Pairing link"), "mini://pair/abc");
     await click(byText("Add", root));
     expect(state.refreshEnvironments).toHaveBeenCalledTimes(2);
-    expect(byText("+ Add environment…", root)).toBeTruthy();
+    expect(byText("Add a computer…", root)).toBeTruthy();
     expect(state.switchEnvironment).not.toHaveBeenCalled();
   });
 
@@ -204,7 +204,7 @@ describe("EnvironmentList", () => {
     expect(state.removeEnvironment).not.toHaveBeenCalled();
     expect(state.askConfirm).toHaveBeenCalledTimes(1);
     const ask = state.askConfirm.mock.calls[0]?.[0] as { body: string; confirm: string; run: () => Promise<void> };
-    expect(ask.body).toBe("Remove Studio? This Mini will need to be paired again to reconnect.");
+    expect(ask.body).toBe("Remove Studio? You need a new pairing link to connect to it again.");
     expect(ask.confirm).toBe("Remove");
     state.removeEnvironment.mockResolvedValue(undefined);
     await act(async () => { await ask.run(); });
@@ -328,7 +328,7 @@ describe("the add form inside the real menu Popover", () => {
   const key = (target: Element, k: string) => act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
   const openForm = async (onClose = vi.fn()) => {
     mount(h(Popover, { x: 0, y: 0, onClose }, h(EnvironmentList, { onClose })));
-    await click(byText("+ Add environment", document));
+    await click(byText("Add a computer", document));
     return onClose;
   };
 
@@ -350,9 +350,9 @@ describe("the add form inside the real menu Popover", () => {
     const onClose = await openForm();
     key(field("Name", document), "Escape");
     expect(document.querySelector("form")).toBeNull();
-    expect(byText("+ Add environment", document)).toBeTruthy();
+    expect(byText("Add a computer", document)).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(byText("+ Add environment", document));
+    expect(document.activeElement).toBe(byText("Add a computer", document));
   });
 
   test("Tab steps from Name to Pairing link and back without closing the menu", async () => {
@@ -377,17 +377,17 @@ describe("the add form inside the real menu Popover", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  test("Cancel returns to the list with focus on + Add environment…", async () => {
+  test("Cancel returns to the list with focus on Add a computer…", async () => {
     await openForm();
     await click(byText("Cancel", document));
     expect(document.querySelector("form")).toBeNull();
-    expect(document.activeElement).toBe(byText("+ Add environment", document));
+    expect(document.activeElement).toBe(byText("Add a computer", document));
   });
 
   test("two submits in the same tick add once", async () => {
     state.addEnvironment.mockReturnValue(new Promise(() => {}));
     mountList();
-    await click(byText("+ Add environment…", root));
+    await click(byText("Add a computer…", root));
     await type(field("Name", document), "Office");
     await type(field("Pairing link", document), "mini://pair/abc");
     const form = root.querySelector("form") as HTMLFormElement;
@@ -401,7 +401,7 @@ describe("the add form inside the real menu Popover", () => {
   test("a refresh failure after a successful add is not shown as an add error, and the form closes", async () => {
     state.addEnvironment.mockResolvedValue(undefined);
     mountList();
-    await click(byText("+ Add environment…", root));
+    await click(byText("Add a computer…", root));
     await type(field("Name", document), "Office");
     await type(field("Pairing link", document), "mini://pair/abc");
     state.refreshEnvironments.mockRejectedValueOnce(new Error("offline"));

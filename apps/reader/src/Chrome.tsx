@@ -8,6 +8,8 @@ import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit
 import { ariaKeys, shownKeys, type CommandId } from "./keys";
 import type { OutlineItem } from "./reading/queries";
 import type { DocState } from "./session";
+import { ResultRows } from "./view/ResultRows";
+import type { FindOptions } from "./view/find";
 
 // `root` reaches the outer element (Preact keeps `ref` itself from a function component); callers without it render as before.
 export function Glass({ children, hidden, class: cls = "", root, ...rest }: { children: ComponentChildren; hidden?: boolean; class?: string; root?: Ref<HTMLDivElement>; [k: string]: unknown }) {
@@ -275,7 +277,7 @@ export function Appearance({ prefs, view, spreadsAllowed, onChange, onRotate, on
           {!spreadsAllowed && <p class="hint">Needs a wider window</p>}
           {/* The popover stays open, so a page can be turned more than once. */}
           <div class="pop-row"><span>Rotate</span>
-            <span class="segs"><button type="button" aria-label="Rotate left" onClick={() => onRotate(-1)}><Icon name="rotate-left" size={16} /></button><button type="button" aria-label="Rotate right" aria-keyshortcuts={ariaKeys("rotateRight")} onClick={() => onRotate(1)}><Icon name="rotate-right" size={16} /></button></span></div>
+            <span class="segs"><button type="button" aria-label="Rotate left" title="Rotate left" onClick={() => onRotate(-1)}><Icon name="rotate-left" size={16} /></button><button type="button" aria-label="Rotate right" title="Rotate right" aria-keyshortcuts={ariaKeys("rotateRight")} onClick={() => onRotate(1)}><Icon name="rotate-right" size={16} /></button></span></div>
         </div>
       ) : (
         <div class="pop-sec col">
@@ -326,6 +328,8 @@ function useRows(count: number, current: number) {
 /** A result row: the page it is on, as the reader names it, and the text around the match. */
 export interface ResultHit { label: string; snippet: string }
 
+const ANY_WORDS: FindOptions = { matchCase: false, wholeWord: false };
+
 export type SidebarTab = "outline" | "pages" | "results";
 
 /** `H` is whichever search filled the list: the reading model's or the pages'. */
@@ -351,6 +355,12 @@ export interface SidebarProps<H extends ResultHit> {
   incompleteSearch?: string;
   onPage: (n: number) => void;
   onHit: (h: H) => void;
+  /** The match Find is at, by its place in `hits`: its row is marked and kept in sight. */
+  currentHit?: number;
+  /** What a match had to keep to, so the words marked in a row are the ones found. */
+  findOpts?: FindOptions;
+  /** Why this PDF has nothing to search, in place of "No matches": a scan has no words of its own. */
+  noWords?: string;
   onClose: () => void;
   /** Opens the find bar: the Results tab's empty line offers it as a button. */
   onFind?: () => void;
@@ -376,7 +386,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
     : p.textFailed ? "No usable PDF bookmarks. Reader couldn’t check the text for headings."
     : "This PDF has no contents list.";
   const outlineRows = useRows(p.outline.length, p.chapter ? p.outline.indexOf(p.chapter) : -1);
-  const hitRows = useRows(p.hits.length, -1);
+  const hitRows = useRows(p.hits.length, p.currentHit ?? -1);
   const onTabKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
@@ -405,7 +415,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
           {/* Results is offered once there is a query, or while it is the open tab; its count only above nothing. */}
           {(p.query || tab === "results") && <button type="button" role="tab" aria-selected={tab === "results"} tabIndex={tab === "results" ? 0 : -1} class={tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady && !p.incompleteSearch && p.totalHits > 0 ? ` (${p.totalHits}${p.atLeast ? "+" : ""})` : ""}</button>}
         </div>
-        <button type="button" class="tool plain" aria-label="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
+        <button type="button" class="tool plain" aria-label="Close sidebar" title="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body" ref={body} role="tabpanel" data-mini-region="sidebar/body" data-mini-region-label="Sidebar content">
         {tab === "outline" && p.bookmarks}
@@ -423,13 +433,13 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
           : !p.textReady ? <EmptyPanel size="compact" icon={null} title={p.progress} />
           : p.hits.length ? (
             <ul class="results" {...hitRows.props}>
-              {p.hits.map((h, i) => <li key={i}><button type="button" tabIndex={hitRows.tabIndex(i)} onClick={() => p.onHit(h)}><span class="pg">p. {h.label}</span><span class="sn">{h.snippet}</span></button></li>)}
+              <ResultRows hits={p.hits} query={p.query} opts={p.findOpts ?? ANY_WORDS} current={p.currentHit ?? -1} tabIndex={hitRows.tabIndex} onHit={p.onHit} />
               {p.searching ? <li class="more">{p.searching}</li>
                 : p.atLeast ? <li class="more">Showing the first {p.hits.length}.</li>
                 : p.totalHits > p.hits.length && <li class="more">Showing the first {p.hits.length} of {p.totalHits}.</li>}
               {p.incompleteSearch && <li class="more">{p.incompleteSearch}</li>}
             </ul>
-          ) : <EmptyPanel size="compact" icon={null} title={p.searching || p.incompleteSearch || `No matches for “${p.query}”.`} />}
+          ) : <EmptyPanel size="compact" icon={null} title={p.noWords || p.searching || p.incompleteSearch || `No matches for “${p.query}”.`} />}
       </div>
     </aside>
   );

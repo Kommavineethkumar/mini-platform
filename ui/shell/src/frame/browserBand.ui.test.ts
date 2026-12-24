@@ -291,6 +291,17 @@ it("the pill opens an address field; typing asks the app for suggestions; Return
   expect(q('[data-testid="band-address"]')).toBeNull(); // closed
 });
 
+it("a page the app offers by its bare address says why it is offered", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  suggestRows = [{ kind: "url", title: "pier.test/times", url: "https://pier.test/times", label: "Go", sub: "Linked in Harbor walk · Note" }];
+  act(() => { input.value = "harbor"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  expect(must(q('[role="option"]')).textContent).toContain("Linked in Harbor walk · Note");
+});
+
 describe("searching one site from the address field", () => {
   const site = (over: Record<string, unknown> = {}) => ({ kind: "site", title: "Search Wikipedia", url: "https://en.wikipedia.org/", label: "Press Tab", scope: { id: "wikipedia", name: "Wikipedia", tab: true, ...over } });
   const web1 = { kind: "search", title: "wiki", url: "https://s.test/?q=wiki", label: "Search the web", complete: "wikitravel.test/" };
@@ -1530,12 +1541,14 @@ describe("the address dropdown keeps the page live: a backdrop hold and a click 
   });
 });
 
-it("writes the page's colour as three variables on the root while a Browser is hosted, and removes them after", () => {
+it("writes the page's colour as three variables on the shell, never the root, while a Browser is hosted, and removes them after", () => {
   const vars = ["--card-strip", "--card-ink", "--card-ink-muted"];
-  const read = () => vars.map((v) => document.documentElement.style.getPropertyValue(v));
+  const on = (el: HTMLElement) => vars.map((v) => el.style.getPropertyValue(v));
+  const read = () => on(must(must(q(".topband")).closest<HTMLElement>(".shell")));
   show({ mode: 1, items: [web] });
   publish("b1", state({ color: "#f1f3f4" }));
   expect(read().every((v) => v !== "")).toBe(true);
+  expect(on(document.documentElement)).toEqual(["", "", ""]);
   show({ mode: 1, items: [notes] });
   expect(read()).toEqual(["", "", ""]);
 });

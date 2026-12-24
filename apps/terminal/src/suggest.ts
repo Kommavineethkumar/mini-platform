@@ -2,7 +2,7 @@
 // of shared commands (shareRoom.ts), each under the person who wrote it: nobody writes over anyone else's. A suggestion is text. It goes
 // only to the prompt of whoever presses for it, and never runs by that.
 import type { CollabRoom } from "@mini/sdk";
-import { NOTE_MAX, coverSnippet, coverText, isRec, isShareKey, newId, plainName, readAt, secretsInSnippet, wroteKey } from "./commandShare";
+import { NOTE_MAX, coverSnippet, coverText, isRec, isShareKey, newId, once, plainName, readAt, secretsInSnippet, wroteKey } from "./commandShare";
 import { STEP_COMMAND_MAX, command, oneLine } from "./runbook";
 import type { Rules, Shared } from "./runbookRoom";
 
@@ -71,13 +71,14 @@ export interface SuggestRoom {
 }
 
 export function suggestionsOf(room: CollabRoom<Shared, never>, { me, name, called, since, fair, does }: Rules) {
+  const readTip = once(readSuggestion), readPick = once(readWorked);
   /** By the key of the share: what worked first, then the oldest. */
   const suggestions = (): Map<string, TeamSuggestion[]> => {
     const of = new Map<string, (TeamSuggestion & { writer: string; seq: number })[]>(), worked = new Map<string, Worked>();
     for (const e of room.entries()) {
-      const share = markedShare(e.id, e.by), w = share ? readWorked(e.value) : null;
+      const share = markedShare(e.id, e.by), w = share ? readPick(e.value) : null;
       if (share && w) worked.set(share, w);
-      const s = isSuggestKey(e.id, e.by) ? readSuggestion(e.value) : null;
+      const s = isSuggestKey(e.id, e.by) ? readTip(e.value) : null;
       if (s) of.set(s.share, [...of.get(s.share) ?? [], { key: e.id, writer: e.by, by: called(e.by, s.by), mine: e.by === me, at: since(s, e), got: e.at, seq: e.seq, waiting: !!e.pending, command: s.command, note: s.note, worked: false }]);
     }
     return new Map([...of].map(([share, list]) => {
@@ -86,8 +87,10 @@ export function suggestionsOf(room: CollabRoom<Shared, never>, { me, name, calle
     }));
   };
 
-  /** My own under one shared command. */
-  const mineUnder = (share: string): string[] => room.entries().filter((e) => e.by === me && (e.id === workedKey(share) || (isSuggestKey(e.id, me) && readSuggestion(e.value)?.share === share))).map((e) => e.id);
+  /** All that stands under one shared command, and my own of it. */
+  const allUnder = (share: string) => room.entries().filter((e) => e.id === workedKey(share) || (isSuggestKey(e.id, e.by) && readTip(e.value)?.share === share));
+  const under = (share: string): string[] => allUnder(share).map((e) => e.id);
+  const mineUnder = (share: string): string[] => allUnder(share).filter((e) => e.by === me).map((e) => e.id);
   /** My suggestions for what is shared no more, and my marks for a suggestion that is gone. A teammate's are theirs to remove. */
   const leftovers = (): string[] => {
     if (room.status !== "live") return [];
@@ -118,5 +121,5 @@ export function suggestionsOf(room: CollabRoom<Shared, never>, { me, name, calle
       else await room.remove(workedKey(share));
     }),
   };
-  return { ...actions, suggestions, mineUnder, leftovers };
+  return { ...actions, suggestions, mineUnder, under, leftovers };
 }

@@ -62,7 +62,7 @@ export function NotesPanel({ frame, frameName, notes, deck, copyable, readOnly, 
     <aside class="notes-panel" aria-label="Speaker notes" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(e.target); } }}>
       <header class="notes-panel-head">
         <span class="notes-panel-title"><Icon name="note" size={14} /><span>{frame ? frameName : "Speaker notes"}</span></span>
-        <button type="button" class="ib notes-panel-close" aria-label="Close speaker notes" title="Close (Escape)" onClick={(e) => close(e.currentTarget)}><Icon name="x" size={13} /></button>
+        <button type="button" class="ib notes-panel-close" aria-label="Close speaker notes" title="Close (Escape)" onClick={(e) => close(e.currentTarget)}><Icon name="x" size={14} /></button>
       </header>
       {frame ? (
         <textarea

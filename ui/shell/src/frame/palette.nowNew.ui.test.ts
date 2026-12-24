@@ -4,10 +4,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, focusedId, layout, newWorkspaceOpen, openWorkspaceSearch, paletteOpen, paletteSeed, peerWindows, titles, toasts } from "../state/store";
+import { apps, contexts, focusedId, layout, newWorkspaceOpen, openWorkspaceSearch, paletteOpen, paletteSeed, peerWindows, titles, toasts } from "../state/store";
 import { parked } from "../state/frames";
 import { runtimeBus } from "../state/runtimeBus";
 import { usageInfo } from "../state/usage";
+import { folderSetup } from "../state/workspaceFolder";
 import { dispatchPalettePayload, paletteSession } from "../state/desktopBridge";
 import { handlePaletteDispatch } from "./commands";
 import { sidebarCreate } from "./sidebar/commands";
@@ -216,6 +217,43 @@ describe("new", () => {
     await until(() => toasts.value.length > 0);
     expect(layout.value.items.some((i) => i.appId === "core" && i.viewId === "settings")).toBe(true);
     expect(toasts.value.at(-1)?.text).toBe("Give this workspace a folder first. New files go in it.");
+  });
+  it("asks for a folder over what is open, then makes the file it was asked for", async () => {
+    contexts.value = { local: [{ id: "local:ws_1", name: "Personal" }], accounts: [], active: { workspace: "local:ws_1" } } as never;
+    const open = layout.value.items.length;
+    handlePaletteDispatch({ kind: "make", make: "choose-folder", next: "file", name: "plan.md" });
+    await until(() => folderSetup.value !== null);
+    expect([layout.value.items.length, calls]).toEqual([open, []]);
+    folderSetup.value?.then?.();
+    await until(() => calls.length > 0);
+    expect(calls).toEqual([{ action: "files.create.v1", input: { path: "plan.md" } }]);
+    folderSetup.value = null; contexts.value = null;
+  });
+
+  const creative = () => layout.value.items.find((i) => i.appId === "dev.mini.creative");
+  it("opens Creative with the name and the kind of a session, and starts none", async () => {
+    apps.value = [...apps.value, app("creative", "Creative")] as never;
+    await show("new brainstorm Pricing ideas");
+    expect(made()).toEqual(["New brainstorm: Pricing ideas"]);
+    expect(selected()).toBe("New brainstorm: Pricing ideas");
+    await key("Enter");
+    await until(() => !!creative());
+    expect(creative()?.params).toEqual({ begin: { title: "Pricing ideas", kind: "brainstorm" } });
+    expect([calls, vi.mocked(sidebarCreate).mock.calls]).toEqual([[], []]);
+  });
+
+  it("takes a session from the floating launcher with one of four kinds and a short name, and nothing else", async () => {
+    apps.value = [...apps.value, app("creative", "Creative")] as never;
+    await show("new retro Week 52", { standalone: true }); await key("Enter");
+    const pick = { kind: "make", make: "session", name: "Retro Week 52", session: "review" };
+    expect(dispatchPalettePayload).toHaveBeenCalledWith(pick);
+    expect(creative()).toBeUndefined();
+    handlePaletteDispatch(pick);
+    await until(() => !!creative());
+    expect(creative()?.params).toEqual({ begin: { title: "Retro Week 52", kind: "review" } });
+    handlePaletteDispatch({ kind: "make", make: "session", name: "x".repeat(500), session: "party", params: { session: "s1" } });
+    await until(() => JSON.stringify(creative()?.params).includes("xxx"));
+    expect(creative()?.params).toEqual({ begin: { title: "x".repeat(120) } });
   });
 
   it("is handed to the main window from the floating launcher", async () => {

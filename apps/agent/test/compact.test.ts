@@ -234,7 +234,7 @@ describe("/compact", () => {
     const kv = new Map<string, unknown>();
     const reqs: any[] = [];
     const mini = {
-      context: { workspace: "w" }, settings: {}, on: () => () => {},
+      context: { workspace: "w" }, settings: { planFirst: false }, on: () => () => {},
       kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) },
       model: { models: async () => [{ id: "m1", provider: "p", default: true, contextWindow: 4000 }] },
       cap: async (c: string, op: string) => (c === "storage.kv" && op === "compareExchange" ? Promise.reject(Object.assign(new Error("No such operation."), { code: "not_found" })) : c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
@@ -245,7 +245,8 @@ describe("/compact", () => {
       },
       actions: { list: async () => [] }, ui: { setTitle() {}, island() {}, openView() {} }, invoke: async () => ({ status: "ok", output: {} }),
     };
-    const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "w" }, theme: "light" } as never);
+    const c = new Controller(mini as never, { settings: { planFirst: false }, // this window is so small that one tool more would have it summarized before the test asks
+       token: "t", hostUrl: "h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "w" }, theme: "light" } as never);
     await c.load({ openLast: false });
     await c.send("/compact");
     expect(c.state.error).toMatch(/nothing to summarize/i);

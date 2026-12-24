@@ -266,7 +266,7 @@ it("previews every new name, will not start on a clash, then renames and takes i
   await type("Put instead", "plan");
   expect(sheet()?.textContent).toContain("Same new name as “plan.md”.");
   expect(start()?.disabled).toBe(true);
-  await press([...(sheet()?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [])].find((b) => b.textContent === "Number them"));
+  await press([...(sheet()?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].find((b) => b.textContent === "Number them"));
   await type("Name for all of them", "Meeting");
   expect([...(sheet()?.querySelectorAll(".pick-new") ?? [])].map((el) => el.textContent)).toEqual(["Meeting 1.md", "Meeting 2.md"]);
   expect(start()?.disabled).toBe(false);
@@ -294,7 +294,7 @@ it("asks before unsaved edits go with a moved file, and a rename keeps them open
   expect(picked()).toEqual(["agenda.md", "notes.md"]);
   await press(buttonIn(bar(), "Rename…"));
   await settle();
-  await press([...document.body.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === "Add before or after"));
+  await press([...document.body.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Add before or after"));
   await type("Words to add", "May ");
   await press([...document.body.querySelectorAll<HTMLButtonElement>('[aria-label="Rename 2 items"] .btn.primary')][0]);
   await settle();

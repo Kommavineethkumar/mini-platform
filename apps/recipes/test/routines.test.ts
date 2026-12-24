@@ -37,7 +37,7 @@ describe("P0 R1: a step the mode skipped is not an ok run", () => {
     await withRecipe(ctx, { title: "Read it", mode: "read", steps: [{ action: "notes.create.v1", input: { text: "z" } }, { action: "notes.list.v1" }], actions: ["notes.*"] });
     const r = await worker["recipes.run.v1"]({ id: "read-it" }, ctx);
     expect(r.status).toBe("partial");
-    expect(r.summary).toMatch(/^Skipped create: local steps need Ask or Full mode/);
+    expect(r.summary).toMatch(/^Skipped Create \(Notes\): local steps need Ask or Full mode/);
     await withRecipe(ctx, { title: "Full run", mode: "full" });
     const f = await worker["recipes.run.v1"]({ id: "full-run" }, ctx);
     expect(f.status).toBe("ok");
@@ -71,7 +71,7 @@ describe("P0 R1: a step the mode skipped is not an ok run", () => {
       { action: "c.d.v1", label: "Post it", status: "denied", ms: 0 },
       { action: "e.f.v1", status: "ok", ms: 0 },
     ] as any;
-    expect(summarizeRun("partial", steps, recipe)).toBe("Skipped b: external steps need Full mode; Post it was not allowed (1/3 steps done)");
+    expect(summarizeRun("partial", steps, recipe)).toBe("Skipped B (a): external steps need Full mode; Post it was not allowed (1/3 steps done)");
   });
 });
 

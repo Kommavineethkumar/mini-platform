@@ -69,6 +69,8 @@ const area = () => root.querySelector("textarea");
 const fields = () => [...root.querySelectorAll<HTMLInputElement>("input")];
 const words = () => [...root.querySelectorAll(".rlist-word")].map((w) => w.textContent);
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
+/** Which of the list a run is: so that all of them can be undone together (list-runs.test.ts). */
+const part = (n: number, name: string) => [[], [], { id: expect.stringMatching(/^list_/), n, name }] as const;
 const line = () => root.querySelector(".rlist-line")?.textContent;
 /** `api.run` that waits for the test to answer each call. */
 function held() {
@@ -87,11 +89,11 @@ it("runs once for each pasted value, one after another, with the other inputs th
   await type(must(fields().find((f) => f.type === "text")), "work");
   expect(run).not.toHaveBeenCalled();
   await press("Run 3 times");
-  expect(run).toHaveBeenCalledExactlyOnceWith("save-page", { url: "https://a.test", tag: "work" }, false);
+  expect(run).toHaveBeenCalledExactlyOnceWith("save-page", { url: "https://a.test", tag: "work" }, false, ...part(0, "https://a.test"));
   expect(words()).toEqual(["Running", "Waiting", "Waiting"]);
   await answer();
   expect(run).toHaveBeenCalledTimes(2);
-  expect(run).toHaveBeenLastCalledWith("save-page", { url: "https://b.test", tag: "work" }, false);
+  expect(run).toHaveBeenLastCalledWith("save-page", { url: "https://b.test", tag: "work" }, false, ...part(1, "https://b.test"));
   expect(words()).toEqual(["Done", "Running", "Waiting"]);
   expect(root.querySelector(".rlist-at")?.textContent).toBe("1 of 3 run");
   await answer(new Error("The page did not load."));
@@ -106,7 +108,8 @@ it("runs once for each pasted value, one after another, with the other inputs th
   // Only the failed one goes again.
   await press("Try the one that failed again");
   expect(run).toHaveBeenCalledTimes(4);
-  expect(run).toHaveBeenLastCalledWith("save-page", { url: "https://b.test", tag: "work" }, false);
+  // No run of it was kept, so the worker is told that the person said so (list-go-on.test.tsx).
+  expect(run).toHaveBeenLastCalledWith("save-page", { url: "https://b.test", tag: "work" }, false, [], [], { id: expect.stringMatching(/^list_/), n: 1, name: "https://b.test", again: true });
   await answer();
   expect(line()).toBe("3 done");
   expect(store.has(KEY.last + RECIPE.id)).toBe(false); // a list is not a run by hand to repeat
@@ -185,9 +188,9 @@ it("nothing runs when a step's app is not there, an input is missing or the list
   await show({ ...RECIPE, inputs: [PAGE, { name: "tag", label: "Tag", type: "text", required: true }] });
   await press("Run for a list…");
   expect(must(button("Run")).disabled).toBe(true);
-  await type(area(), Array.from({ length: 51 }, (_, i) => `https://a.test/${i}`).join("\n"));
+  await type(area(), Array.from({ length: 101 }, (_, i) => `https://a.test/${i}`).join("\n"));
   expect(must(button("Run")).disabled).toBe(true);
-  expect(root.textContent).toContain("up to 50 runs. Take 1 out.");
+  expect(root.textContent).toContain("up to 100. Take 1 out.");
   await type(area(), "https://a.test");
   await press("Run 1 time");
   expect(root.querySelector('[role="alert"]')?.textContent).toBe("Tag is required.");

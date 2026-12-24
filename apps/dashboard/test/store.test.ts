@@ -225,6 +225,18 @@ describe("Store", () => {
     s.dispose();
   });
 
+  it("says the title of the one tile that was sent here", async () => {
+    const tiles = [["t_1", "pinned"], ["t_2", "unknown"]].map(([id, widget]) => ({ id, tile: { kind: "widget", app: "dev.mini.notes", widget }, at: 1 }));
+    const kv = memoryKv({ [DOC_KEY]: { items: [], customs: {}, edited: true } });
+    const s = new Store({ host: fakeHost(), kv: Object.assign(kv, { list: async (prefix = "") => [...kv.data.keys()].filter((k) => k.startsWith(prefix)), delete: async (k: string) => { kv.data.delete(k); } }), saveDelayMs: 60_000, clock: manual() });
+    await s.load();
+    s.decls.value = [{ appId: "dev.mini.notes", appName: "Notes", id: "pinned", title: "Pinned notes", action: "x", sizes: ["m"], defaultSize: "m", refreshSec: 60 }];
+    const said: string[] = [];
+    for (const t of tiles) { kv.data.set(INBOX_PREFIX + t.id, t); await s.pullInbox(); said.push(s.toastText.value ?? ""); }
+    expect(said).toEqual(["Added “Pinned notes” to your Dashboard", "Added a tile to your Dashboard"]);
+    s.dispose();
+  });
+
   it("keeps queued entries on failed document saves and retries without losing an intervening edit", async () => {
     const entry = queueSpec([], { title: "Queued", action: "notes.list.v1", template: "list" }).entry!;
     const key = INBOX_PREFIX + entry.id;
@@ -329,6 +341,46 @@ describe("Store", () => {
       await s.runAction(inst?.id ?? "", add);
       expect(s.toastUndo.value).toBeUndefined();
     }
+    s.dispose();
+  });
+
+  it("takes the answer's undo before the button's own, and offers none when nothing changed", async () => {
+    let output: unknown;
+    const def = (id: string) => ({ id, appId: "dev.mini.notes", title: id, sideEffect: "local" as const }), ran: string[] = [];
+    const host = fakeHost({ async actions() { return [def("notes.tick.v1"), def("notes.untick.v1"), def("notes.back.v1")]; }, async invokePerson(a) { ran.push(a); return output; } });
+    const s = new Store({ host, kv: memoryKv(), saveDelayMs: 0, clock: manual() });
+    await s.load();
+    const inst = s.doc.value?.items[0]?.id ?? "", tickOff = { id: "notes.tick.v1", label: "Mark done", done: "Marked done", undo: { id: "notes.untick.v1" } };
+    for (const [answer, back] of [[{}, "notes.untick.v1"], [{ undo: { action: "notes.back.v1" } }, "notes.back.v1"], [{ undo: null }, undefined]] as const) {
+      output = answer;
+      await s.runAction(inst, tickOff);
+      const undo = s.toastUndo.value;
+      expect(!!undo).toBe(!!back);
+      undo?.(); await tick();
+      if (back) expect(ran.at(-1)).toBe(back);
+    }
+    s.dispose();
+  });
+
+  it("adds a pasted list one by one, says once how many with one Undo, and answers why one was not added", async () => {
+    const ran: [string, unknown][] = [];
+    const def = (id: string) => ({ id, appId: "dev.mini.notes", title: id, sideEffect: "local" as const });
+    const host = fakeHost({
+      async actions() { return [def("notes.todo.add.v1"), def("notes.todo.remove.v1")]; },
+      async invokePerson(a, i) {
+        ran.push([a, i]);
+        const { text } = i as { text: string };
+        if (text === "Eggs") throw new Error("That note is no longer here.");
+        return a === "notes.todo.add.v1" ? { undo: { action: "notes.todo.remove.v1", input: { text } } } : {};
+      },
+    });
+    const s = new Store({ host, kv: memoryKv(), saveDelayMs: 0, clock: manual() });
+    await s.load();
+    const list = ["Milk", "Eggs", "Bread"].map((text) => ({ id: "notes.todo.add.v1", label: "Add a to-do", input: { text }, done: "Added" }));
+    expect(await s.runMany(s.doc.value?.items[0]?.id ?? "", list)).toEqual([null, "That note is no longer here.", null]);
+    expect(s.toastText.value).toBe("2 added");
+    s.toastUndo.value?.(); await tick(); await tick();
+    expect(ran.slice(3)).toEqual([["notes.todo.remove.v1", { text: "Bread" }], ["notes.todo.remove.v1", { text: "Milk" }]]);
     s.dispose();
   });
 

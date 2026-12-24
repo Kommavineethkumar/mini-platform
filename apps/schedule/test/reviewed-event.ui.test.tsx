@@ -105,7 +105,7 @@ it.each([
       payload: update.mock.calls.map(([, event]) => [event.title, event.start, event.end]),
     }).toEqual({
       date: dayKey(intendedDay),
-      payload: [["Reviewed calendar date", atMinute(intendedDay, 10 * 60 + 30), atMinute(intendedDay, 11 * 60 + 30)]],
+      payload: [["Reviewed calendar date", atMinute(intendedDay, 9 * 60), atMinute(intendedDay, 10 * 60)]],
     });
     expect(privateUpdate).not.toHaveBeenCalled();
 

@@ -14,6 +14,8 @@ export const KEYS = {
   full: "f",
   /** In a session, outside a field: the search for a card, when it shows. */
   search: "s",
+  /** In a session, outside a field: things from the other apps, to bring in as cards (BringIn.tsx). */
+  bring: "b",
   /** On the list, outside a field: the title of a new session. */
   create: "n",
   /** On a card. */
@@ -69,6 +71,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
     rows: [
       { keys: [KEYS.find], what: "Go to the add field of the first lane shown", writes: true },
       { keys: [shown(KEYS.search)], what: "Go to Find a card, when it shows" },
+      { keys: [shown(KEYS.bring)], what: "Bring in tasks, notes and pages from your other apps", writes: true },
       { keys: [KEYS.help], what: "Show these keyboard shortcuts" },
       { keys: [shown(KEYS.full)], what: "Open or close Full view, while a card is on screen" },
       { keys: [UNDO_KEYS], what: "Undo the latest step, while its notice shows", writes: true },

@@ -2,7 +2,7 @@
 // Undo. Right before a file goes it is looked at on the disk again: one that changed since it was chosen stays.
 import type { Look, Now } from "../copies/run";
 import { runJob, type JobResult, type JobSteps, type JobWatch } from "../pick/job";
-import { undoTidy, type TidyDisk } from "../tidy/run";
+import { undoMade, type FolderDisk } from "../pick/made";
 import type { FileNow } from "./photo";
 import { doneWords, type Final } from "./plan";
 
@@ -10,7 +10,7 @@ const why = (file: FileNow, now: Now): string | undefined => !now.exists ? "It i
   : now.size !== file.size || (!!file.mtime && !!now.mtime && now.mtime !== file.mtime) ? "It changed since you chose, so it was left alone." : undefined;
 
 export interface Ran { result: JobResult; /** The folder made for them, which an Undo takes away again when it is empty. */ made?: string }
-export async function runFinal(final: Final, steps: JobSteps, disk: TidyDisk, look: Look, watch: JobWatch): Promise<Ran> {
+export async function runFinal(final: Final, steps: JobSteps, disk: FolderDisk, look: Look, watch: JobWatch): Promise<Ran> {
   const { way, files, to } = final, known = new Map(files.map((file) => [file.path, file]));
   let made: string | undefined;
   if (to !== undefined && files.length) {
@@ -28,9 +28,9 @@ export async function runFinal(final: Final, steps: JobSteps, disk: TidyDisk, lo
     trash: async (path) => { await checked(path); return steps.trash(path); },
   }, watch);
   // Stopped, or nothing could go: the folder made for them would only stand there empty.
-  if (made && !result.done.length) { await undoTidy({ ...result, made: [made] }, steps, disk, watch).catch(() => undefined); made = undefined; }
+  if (made && !result.done.length) { await undoMade({ ...result, made: [made] }, steps, disk, watch).catch(() => undefined); made = undefined; }
   const whole = !result.stopped && !result.failed.length && result.done.length === files.length;
   return { result: whole ? { ...result, said: doneWords(final) } : result, ...(made ? { made } : {}) };
 }
-export const undoFinal = (job: JobResult, made: string | undefined, steps: JobSteps, disk: TidyDisk, watch: JobWatch): Promise<JobResult> =>
-  undoTidy({ ...job, made: made ? [made] : [] }, steps, disk, watch);
+export const undoFinal = (job: JobResult, made: string | undefined, steps: JobSteps, disk: FolderDisk, watch: JobWatch): Promise<JobResult> =>
+  undoMade({ ...job, made: made ? [made] : [] }, steps, disk, watch);

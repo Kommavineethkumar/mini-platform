@@ -24,7 +24,7 @@ const row = { ownerTeamId: "eng", ownerTeamName: "Engineering", revision: 1 };
 const chosen = { reference: { ownerTeamId: "eng", revision: 1, actionId: "mini.fixture.service-record" },
   contract: { input: "serviceKey", output: "status", sideEffect: "read", scope: "fixture.service-record.read", description: "Read the status of a synthetic service." }, grantsAccess: false };
 
-it("previews only the selected revision, refuses substituted revisions, and pages without writes", async () => {
+it("previews only the selected version, refuses substituted versions, and pages without writes", async () => {
   const v2 = { ...row, revision: 2 };
   request.mockImplementation(async (_acct, _method, path) => {
     if (path.endsWith("/eng/1")) return chosen;
@@ -33,16 +33,16 @@ it("previews only the selected revision, refuses substituted revisions, and page
     return { offered: [row], next: { afterOwner: "eng", afterRevision: 1 } };
   });
   await show();
-  await click("Preview Engineering · revision 1");
+  await click("Preview Engineering · version 1");
   await vi.waitFor(() => expect(root.textContent).toContain("serviceKey"));
   expect(root.textContent).toContain("does not give anyone permission");
   await click("Next page");
   expect(root.textContent).not.toContain("serviceKey");
-  await click("Preview Engineering · revision 2");
-  await vi.waitFor(() => expect(root.textContent).toContain("did not return the selected action revision"));
+  await click("Preview Engineering · version 2");
+  await vi.waitFor(() => expect(root.textContent).toContain("did not return the selected action version"));
   expect(root.textContent).not.toContain("serviceKey");
   await click("Previous page");
-  await vi.waitFor(() => expect(button("Preview Engineering · revision 1")).toBeTruthy());
+  await vi.waitFor(() => expect(button("Preview Engineering · version 1")).toBeTruthy());
   expect(request.mock.calls.every(call => call[1] === "GET")).toBe(true);
 });
 
@@ -53,10 +53,10 @@ it("drops an in-flight preview when the account changes", async () => {
     return { offered: account === "test-recipient" ? [row] : [], next: null };
   });
   await show();
-  await click("Preview Engineering · revision 1");
+  await click("Preview Engineering · version 1");
   await show("support", "other-account");
   await act(async () => finish(chosen));
-  await vi.waitFor(() => expect(root.textContent).toContain("No action revisions"));
+  await vi.waitFor(() => expect(root.textContent).toContain("No action versions"));
   expect(root.textContent).not.toContain("serviceKey");
 });
 
@@ -80,7 +80,7 @@ it("requires review and refuses sharing if the chosen team changes before confir
   await show("eng", "publisher", true);
   await click("Manage shared actions");
   await chooseAudience("support");
-  await click("Review sharing revision 1");
+  await click("Review sharing version 1");
   expect(root.textContent).toContain("serviceKey");
   expect(request.mock.calls.every(args => args[1] === "GET")).toBe(true);
   name = "Other team name";
@@ -102,16 +102,16 @@ it("does not share a contract after canceling its review before repaint", async 
   await show("eng", "publisher", true);
   await click("Manage shared actions");
   await chooseAudience("support");
-  await click("Review sharing revision 1");
+  await click("Review sharing version 1");
   const stale = button("Confirm sharing");
   const cancel = button("Cancel review");
   if (!stale || !cancel) throw new Error("Missing contract review controls");
   await act(async () => { cancel.click(); stale.click(); });
   expect(request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
 
-  await click("Review sharing revision 1");
+  await click("Review sharing version 1");
   await click("Confirm sharing");
-  await vi.waitFor(() => expect(root.textContent).toContain("Revision 1 shared with Support."));
+  await vi.waitFor(() => expect(root.textContent).toContain("Version 1 shared with Support."));
   expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
 });
 
@@ -144,35 +144,35 @@ it.skipIf(!loopback)("shares and retires from one account and previews both exac
   await show(from, "publisher", true);
   await click("Manage shared actions");
   await chooseAudience(to);
-  await click("Review sharing revision 1");
+  await click("Review sharing version 1");
   expect(request.mock.calls.filter(args => args[1] === "POST")).toHaveLength(0);
   await click("Confirm sharing");
   await vi.waitFor(() => expect(root.textContent).toContain("Refresh management to check"));
   await click("Refresh management");
-  await vi.waitFor(() => expect(button("Review retirement of revision 1")).toBeTruthy());
+  await vi.waitFor(() => expect(button("Review retirement of version 1")).toBeTruthy());
   expect(request.mock.calls.filter(args => args[1] === "POST")).toHaveLength(1);
   await chooseAudience(to);
-  await click("Review sharing revision 2");
+  await click("Review sharing version 2");
   await click("Confirm sharing");
-  await vi.waitFor(() => expect(root.textContent).toContain("Revision 2 shared with Support."));
+  await vi.waitFor(() => expect(root.textContent).toContain("Version 2 shared with Support."));
   await show(to);
-  await click("Preview Engineering · revision 1");
+  await click("Preview Engineering · version 1");
   await vi.waitFor(() => expect(root.textContent).toContain("serviceKey"));
-  await click("Preview Engineering · revision 2");
+  await click("Preview Engineering · version 2");
   await vi.waitFor(() => expect(root.textContent).toContain("recordId"));
   await show(from, "publisher", true);
   await click("Manage shared actions");
-  await click("Review retirement of revision 1");
+  await click("Review retirement of version 1");
   expect(request.mock.calls.filter(args => args[1] === "DELETE")).toHaveLength(0);
   await click("Confirm retirement");
-  await vi.waitFor(() => expect(root.textContent).toContain("Revision 1 retired."));
+  await vi.waitFor(() => expect(root.textContent).toContain("Version 1 retired."));
   await show(to);
-  await vi.waitFor(() => expect(button("Preview Engineering · revision 2")).toBeTruthy());
-  expect(button("Preview Engineering · revision 1")).toBeUndefined();
+  await vi.waitFor(() => expect(button("Preview Engineering · version 2")).toBeTruthy());
+  expect(button("Preview Engineering · version 1")).toBeUndefined();
   expect(request.mock.calls.filter(args => args[0] === "test-recipient").every(args => args[1] === "GET")).toBe(true);
 });
 
-it("does not present an incomplete permission contract as the exact shared revision", async () => {
+it("does not present an incomplete permission contract as the exact shared version", async () => {
   let incomplete = true;
   request.mockImplementation(async (_acct, method, path) => {
     expect(method).toBe("GET");
@@ -180,11 +180,11 @@ it("does not present an incomplete permission contract as the exact shared revis
     return { offered: [row], next: null };
   });
   await show();
-  await click("Preview Engineering · revision 1");
+  await click("Preview Engineering · version 1");
   await vi.waitFor(() => expect(root.textContent).toContain("Portal did not return a complete action contract"));
   expect(root.querySelector('[aria-label="Exact action contract"]')).toBeNull();
   incomplete = false;
-  await click("Preview Engineering · revision 1");
+  await click("Preview Engineering · version 1");
   await vi.waitFor(() => expect(root.querySelector('[aria-label="Exact action contract"]')?.textContent).toContain("fixture.service-record.read"));
   expect(root.textContent).not.toContain("Portal did not return a complete action contract");
 });
@@ -210,24 +210,24 @@ it("retries a failed next action page at the same cursor", async () => {
   const priorAttempts = paths.length;
   expect(priorAttempts).toBeGreaterThan(0);
   await click("Retry action page");
-  await vi.waitFor(() => expect(button("Preview Engineering · revision 2")).toBeDefined());
+  await vi.waitFor(() => expect(button("Preview Engineering · version 2")).toBeDefined());
   expect(root.textContent).not.toContain("Action page temporarily unavailable");
   expect(paths.length).toBeGreaterThan(priorAttempts);
   expect(new Set(paths).size).toBe(1);
   await click("Previous page");
-  await vi.waitFor(() => expect(button("Preview Engineering · revision 1")).toBeDefined());
+  await vi.waitFor(() => expect(button("Preview Engineering · version 1")).toBeDefined());
 });
 
-it("refreshes the shared action list after a teammate changes the offered revision", async () => {
+it("refreshes the shared action list after a teammate changes the offered version", async () => {
   let offered = row;
   request.mockImplementation(async () => ({ offered: [offered], next: null }));
   await show("support", "fixture-fresh-list");
-  await vi.waitFor(() => expect(button("Preview Engineering · revision 1")).toBeDefined());
+  await vi.waitFor(() => expect(button("Preview Engineering · version 1")).toBeDefined());
   expect(request.mock.calls).toHaveLength(1);
   offered = { ...row, revision: 2 };
   await click("Refresh actions");
-  await vi.waitFor(() => expect(button("Preview Engineering · revision 2")).toBeDefined());
-  expect(button("Preview Engineering · revision 1")).toBeUndefined();
+  await vi.waitFor(() => expect(button("Preview Engineering · version 2")).toBeDefined());
+  expect(button("Preview Engineering · version 1")).toBeUndefined();
   expect(request.mock.calls).toHaveLength(2);
   expect(request.mock.calls[1]).toEqual(request.mock.calls[0]);
   expect(request.mock.calls[1]?.[1]).toBe("GET");

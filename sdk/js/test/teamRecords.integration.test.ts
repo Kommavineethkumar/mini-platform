@@ -40,6 +40,23 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben sees what Asha added and changed, b
     expect(asha.state().news).toBe(0);
     await ben.readNews();
     expect(ben.state().news).toBe(0);
+    // Asha removes one; Ben brings it back, with the real Portal's own word on who removed it.
+    await asha.store("deals").remove("a");
+    await until("what Asha removed, at Ben's", () => ben.state().news === 1);
+    expect(ben.news()).toMatchObject([{ id: "a", by: "Asha", gone: true, value: { name: "Acme Ltd" } }]);
+    await ben.putBack("deals", "a");
+    await until("Acme back at Asha's", async () => (await asha.store("deals").load()).some((r) => r.id === "a" && r.value.name === "Acme Ltd"));
+    expect(ben.state().news).toBe(0);
+    // What they say about it: the real Portal keeps it beside the tables, tells the others, and lets a viewer only read.
+    await asha.comment("deals", "a", "Who calls them, @Ben?");
+    for (const r of [ben, vic]) await until("the comment", () => r.comments("deals", "a").length === 1);
+    expect(ben.news()).toMatchObject([{ id: "a", by: "Asha", said: { text: "Who calls them, @Ben?" } }]);
+    await ben.comment("deals", "a", "I do.");
+    await until("the answer at Asha's", () => asha.comments("deals", "a").length === 2);
+    expect(asha.comments().map((c) => [c.by, c.mine, c.text])).toEqual([["Asha", true, "Who calls them, @Ben?"], ["Ben", false, "I do."]]);
+    await expect(vic.comment("deals", "a", "Me too")).rejects.toThrow(/look at these records/);
+    await ben.uncomment(ben.comments("deals", "a").at(-1)?.key ?? "");
+    await until("Ben's answer to be gone", () => asha.comments("deals", "a").length === 1);
     ben.close();
     await until("Ben to be gone at Asha's", () => !asha.state().here.includes("Ben"), 60_000);
   } finally { for (const r of opened) r.close(); await t.end(); }

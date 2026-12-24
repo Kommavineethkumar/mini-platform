@@ -3,7 +3,7 @@
 // user message and never saved in the chat. Both are fenced and labelled as data, and both are budgeted in tokens.
 import type { MemoryConfig } from "./config";
 import { tokenEstimate } from "./text";
-import { unconfirmed } from "./upkeep";
+import { pageTask, unconfirmed } from "./upkeep";
 import type { MemoryContext, MemoryItem, ScopeKind } from "./types";
 
 const ORDER: ScopeKind[] = ["person", "workspace", "project", "chat"];
@@ -15,7 +15,9 @@ const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 
 /** One item as the model reads it. */
 export function line(i: MemoryItem): string {
-  const body = i.type === "episode" ? `${i.text}${i.detail ? ` → ${i.detail}` : ""} (${day(i.createdAt)})` : i.text;
+  // The outcome of a task that read a page may be the page's words: said to exist, and read only when it is asked for.
+  const outcome = !i.detail ? "" : pageTask(i) ? " → (its outcome came from a web page; agent.memory.recall.v1 has it)" : ` → ${i.detail}`;
+  const body = i.type === "episode" ? `${i.text}${outcome} (${day(i.createdAt)})` : i.text;
   return `- [${i.type}${i.scope === "person" ? "" : ` · ${i.scope}`}${unconfirmed(i) ? ` · ${UNCONFIRMED}` : ""}${i.conflictWith?.length ? ` · ${DISPUTED}` : ""}] ${fence(body)}`;
 }
 
@@ -127,7 +129,7 @@ export function publicItem(i: MemoryItem, ctx?: MemoryContext): PublicItem {
   return {
     id: i.id, type: i.type, scope: i.scope, text: i.text, ...(i.detail ? { detail: i.detail } : {}), status: i.status, pinned: i.pinned, by: i.author, when: day(i.createdAt),
     source: { kind: i.source.kind, ...(i.source.runId ? { runId: i.source.runId } : {}), ...(i.source.chatId ? { chatId: i.source.chatId } : {}), ...(i.source.web?.length ? { sites: i.source.web } : {}) },
-    ...(i.why ? { why: i.why } : {}), ...(unconfirmed(i) ? { unconfirmed: true as const } : {}), ...(i.conflictWith?.length ? { conflictsWith: i.conflictWith } : {}), ...(i.type === "episode" && i.expiresAt ? { keptUntil: day(i.expiresAt) } : {}),
+    ...(i.why ? { why: i.why } : {}), ...(unconfirmed(i) || pageTask(i) ? { unconfirmed: true as const } : {}), ...(i.conflictWith?.length ? { conflictsWith: i.conflictWith } : {}), ...(i.type === "episode" && i.expiresAt ? { keptUntil: day(i.expiresAt) } : {}),
     ...(i.aliases?.length ? { aliases: i.aliases } : {}), ...(i.about ? { about: { kind: i.about.kind, name: i.about.name } } : {}),
     ...(i.digest ? { digest: { period: i.digest.period, from: day(i.digest.from), to: day(i.digest.to - 1) } } : {}),
   };

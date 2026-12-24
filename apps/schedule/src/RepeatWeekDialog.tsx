@@ -48,7 +48,7 @@ function Row({ copy, checked, disabled, hour12, solo, onTick }: { copy: Copy; ch
     <li>
       <Checkbox checked={checked} disabled={disabled || copy.cannot !== null} onChange={onTick}
         label={<span class="rw-row"><span class="rw-time">{timeSaid(copy.from.value, hour12)}</span> <span class="rw-title">{copy.value.title}</span>
-          {!solo && copy.goes === "me" && <span class="rw-own"><Icon name="lock" size={11} /> Only me</span>}</span>}
+          {!solo && copy.goes === "me" && <span class="rw-own"><Icon name="lock" size={12} /> Only me</span>}</span>}
         sub={notes.length > 0 ? notes.map((n) => <span key={n.text} class={n.warn ? "rw-note warn" : "rw-note"}>{n.warn && <span class="rw-mark"><Icon name="warn" size={12} /></span>}{n.text}</span>) : undefined} />
     </li>
   );

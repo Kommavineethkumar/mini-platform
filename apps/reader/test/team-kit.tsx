@@ -154,7 +154,7 @@ export async function openReader(mini: object, path: string, bytes: Uint8Array =
   });
   const [{ render, h }, { act }, { App }] = await Promise.all([import("preact"), import("preact/test-utils"), import("../src/App")]);
   // Fetched on demand in the app; here before the next person's modules take the place of these.
-  await Promise.all([import("../src/team/TeamMarks"), import("../src/ReviewPanel"), import("../src/looks/Looks"), import("../src/looks/ReviewsHere"), import("../src/tasks/ReviewTasks")]);
+  await Promise.all([import("../src/team/TeamMarks"), import("../src/ReviewPanel"), import("../src/looks/Looks"), import("../src/looks/ReviewsHere"), import("../src/tasks/ReviewTasks"), import("../src/reviewwork/ReviewWork")]);
   const root = document.createElement("div");
   document.body.append(root);
   await act(async () => { render(h(App, {}), root); });

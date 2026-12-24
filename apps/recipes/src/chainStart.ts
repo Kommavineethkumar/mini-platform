@@ -6,6 +6,8 @@ import { type Creator, type Recipe, type Routine, type RunRecord, newId } from "
 import type { SentEvent } from "./eventStart";
 import { FINISHED, fillFor } from "./events";
 
+/** Why a run may start what waits for it: whose it is, and what came before. */
+export interface Then { by: Creator; chain?: ChainSoFar; root?: string }
 /** How a chain got here: the routines that ran in it, and what it began with when that was an event. */
 export interface ChainSoFar { ran: string[]; count: number; root?: string; first: { title: string; runId: string } }
 
@@ -26,7 +28,7 @@ const LEFT_OUT = { again: "It already ran in this chain, so it did not run again
  * Start each routine that waits for this run, and say which ones began (kept with the run, for its undo). `chain`: what came
  * before it, absent when it is the first. Never fails the run that finished.
  */
-export async function startNext(d: NextDeps, run: RunRecord, recipe: Recipe, values: Readonly<Record<string, string>>, o: { routineId?: string; by: Creator; chain?: ChainSoFar; root?: string }): Promise<{ id: string; label: string }[]> {
+export async function startNext(d: NextDeps, run: RunRecord, recipe: Recipe, values: Readonly<Record<string, string>>, o: Then & { routineId?: string }): Promise<{ id: string; label: string }[]> {
   const began: { id: string; label: string }[] = [];
   const how = finishedHow(run);
   if (!how) return began;

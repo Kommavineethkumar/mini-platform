@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.checkin",
   "name": "Check-ins",
-  "version": "0.17.0",
+  "version": "0.22.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -81,7 +81,7 @@
     },
     {
       "id": "checkin.widget.latest.v1",
-      "title": "Latest check-ins",
+      "title": "Show the latest check-ins in a widget",
       "description": "Shows recent check-ins and release readiness.",
       "input": {
         "type": "object",
@@ -287,7 +287,7 @@
     {
       "id": "checkin.days.remind.v1",
       "title": "Remind on a check-in day",
-      "description": "Runs on the timer a person turned on for a project's check-in days: half an hour before, it shows one line in Mini unless they have checked in or said Not today. Called any other way it does nothing.",
+      "description": "Runs on the timer a person turned on. For a project's check-in days it shows one line in Mini half an hour before, unless they have checked in or said Not today. In a personal workspace it shows one line at the time they chose, unless they have checked in that day. Called any other way it does nothing.",
       "input": {
         "type": "object",
         "properties": {
@@ -475,7 +475,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board or a blocker to the list of a meeting you pick, or take it back, only when you press, and show your own check-in reminder when you turned it on"
+      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board or a blocker to the list of a meeting you pick, in your notes or, when you choose it, the one everyone in the meeting sees, or take it back, only when you press, and show your own check-in reminder when you turned it on"
     },
     {
       "id": "shell.views",

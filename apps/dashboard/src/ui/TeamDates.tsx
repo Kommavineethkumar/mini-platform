@@ -7,6 +7,7 @@ import { dayShown, leftWords, type TeamDate } from "../core/dates";
 import type { Store } from "../store";
 import { teamDates, type TeamDates } from "../teamDatesState";
 import { modal, toBar } from "./ctx";
+import { useWanted } from "./goto";
 import { MoreMenu } from "./MoreMenu";
 import { audience, showsAll } from "./Redacted";
 import { SiteLink } from "./SiteLink";
@@ -28,6 +29,7 @@ function Card({ store, team, list, now }: { store: Store; team: TeamDates; list:
   const box = useRef<HTMLElement>(null), lines = useRef<HTMLUListElement>(null);
   const shown = all ? list : list.slice(0, SHOWN), writes = team.canWrite.value;
   useListMotion(lines, shown.map((d) => d.key));
+  useWanted("dates", (key) => { if (!shown.some((d) => d.key === key)) setAll(true); });
   // A date can go under the keyboard: removed here, by somebody else, or at midnight. The next one takes it over, and after the last one the bar.
   useKeepFocus(box);
   useLayoutEffect(() => {
@@ -63,7 +65,7 @@ function Card({ store, team, list, now }: { store: Store; team: TeamDates; list:
 function Line({ store, team, d, now, writes }: { store: Store; team: TeamDates; d: TeamDate; now: number; writes: boolean }) {
   const near = d.left === 0 || d.left === 1;
   return (
-    <li class="cu-line line-in" data-date={d.key} data-flip-key={d.key}>
+    <li class="cu-line line-in" data-date={d.key} data-flip-key={d.key} tabIndex={-1}>
       <span class={near ? "cu-left num cu-near" : "cu-left num"}>{leftWords(d.left)}</span>
       <span class="cu-what">
         <span class="tt-text" dir="auto">{d.title}</span>

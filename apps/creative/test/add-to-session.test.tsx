@@ -88,6 +88,16 @@ const notice = () => root.querySelector(".creative-notice")?.textContent ?? "";
 const cardsOf = (s: Shared) => s.ids().map((id) => s.value(id)).filter((v): v is Card => v?.t === "card");
 
 describe("the sheet", () => {
+  it("marks the places while a key was what came last, so the ring shows where the arrow keys are", async () => {
+    await mount([info("a")], { a: sharedRoom() });
+    await send(fromBoard());
+    const places = sheet()?.querySelector<HTMLElement>(".add-where");
+    expect(places?.hasAttribute("data-keys")).toBe(false);
+    await act(async () => { rows()[0]?.querySelector("input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    expect(places?.hasAttribute("data-keys")).toBe(true);
+    await act(async () => { rows()[0]?.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    expect(places?.hasAttribute("data-keys")).toBe(false);
+  });
   it("starts a new session with the cards the person kept, in its first lane", async () => {
     const { sessions } = await mount();
     await send(fromBoard());
@@ -109,7 +119,8 @@ describe("the sheet", () => {
     expect(sheet()).toBeNull();
     expect(wordsIn("ideas")).toEqual(["Fix login", "Write the notes"]);
     expect(notice()).toContain("2 cards from Board added to Ideas.");
-    expect(root.querySelector("header.bar")?.textContent).toContain("From Board: In review");
+    // The title over it is the column's name already, so the line does not say it again.
+    expect(root.querySelector("header.bar")?.textContent).toMatch(/From Board(?!:)/);
     expect(cardsOf(board).every((c) => c.by?.id === ANA.id)).toBe(true);
   });
 
@@ -223,7 +234,7 @@ describe("the sheet", () => {
     for (const how of [{ initial: true }, { initial: true, resume: true }, { initial: false, redelivered: true }]) { await send(words, how); expect(sheet()).toBeNull(); }
     // A fresh press asks again.
     await send(words, { initial: false, resume: false, redelivered: false });
-    expect(text()).toContain("All 2 cards will be added.");
+    expect(text()).toContain("Both cards will be added.");
   });
 
   it("says a send it cannot use on the list, and offers nothing", async () => {

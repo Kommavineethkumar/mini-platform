@@ -8,7 +8,7 @@ import { awayNow, awaySheet, closeAway, goAway, readCoverers, readMyDue } from "
 import { canHand, openHand } from "../state/handWorkStore";
 import { placeName } from "../state/starters";
 import { toast } from "../state/store";
-import { myStatus } from "../state/teamStatus";
+import { amAway, myStatus } from "../state/teamStatus";
 import { STATUS_MAX, endOn, monday, statusSays } from "../state/teamStatusLogic";
 import "./cover.css";
 
@@ -24,7 +24,7 @@ function Away({ scope }: { scope: CollabScope }) {
   const [words, setWords] = useState(was?.text ?? "Away"), [day, setDay] = useState(was?.day ?? myStatus.peek()?.day ?? monday(now).day ?? "");
   const [who, setWho] = useState(was?.cover.id ?? NOBODY), [note, setNote] = useState(was?.cover.note ?? "");
   const [people, setPeople] = useState<{ id: string; name: string }[] | null>(null), [unread, setUnread] = useState(false), [due, setDue] = useState<DueTask[]>([]);
-  const [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [turn, setTurn] = useState(0);
+  const [first] = useState(() => !amAway.peek()), [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [turn, setTurn] = useState(0);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => { setUnread(false); readCoverers(scope).then((p) => { if (live.current) setPeople(p); }, () => { if (live.current) setUnread(true); }); }, [turn]);
@@ -51,6 +51,7 @@ function Away({ scope }: { scope: CollabScope }) {
     if (why) { setError(`Not saved. ${why}`); return; }
     closeAway();
     toast(known ? `${known.name} covers for you, and finds it on Home` : `Your team sees that you are away`, { icon: "check" });
+    if (first) void import("../state/beforeYouGo").then((m) => m.offerGoing()).catch(() => {});
   };
 
   return (

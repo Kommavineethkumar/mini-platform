@@ -46,7 +46,6 @@ export function EverywhereList({ every, ctx, today }: { every: Everywhere; ctx: 
   const loading = reads.filter((r) => r.state === "loading"), failed = reads.filter((r) => r.state === "failed");
   const never = reads.filter((r) => r.never), more = reads.filter((r) => r.more);
   const wait = !tasks.length && loading.length > 0, settled = every.sources.length > 0 && !loading.length;
-  const away = tasks.some((t) => !onThisBoard(t, ctx));
 
   // "N more" gives way to the rows it opened: the keyboard goes to the first of them.
   useEffect(() => {
@@ -59,7 +58,7 @@ export function EverywhereList({ every, ctx, today }: { every: Everywhere; ctx: 
   // The button leaves while the place is read again: the list keeps the keyboard.
   const again = (sources: Source[]) => { for (const s of sources) every.retry(s); box.current?.focus({ preventScroll: true }); };
 
-  const open = (t: EveryTask) => mini.ui.openView({ view: "main", params: { task: t.id }, ...(onThisBoard(t, ctx) ? {} : { context: contextOf(t) }) });
+  const open = (t: EveryTask) => mini.ui.openView({ view: "main", params: { task: t.id }, ...(onThisBoard(t, ctx) ? {} : { context: contextOf(t), beside: true }) });
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys are a second way between the tasks inside it
@@ -73,7 +72,6 @@ export function EverywhereList({ every, ctx, today }: { every: Everywhere; ctx: 
           ))}
         </ChipGroup>
       )}
-      {away && <p class="every-note">A task in another workspace opens there, and this window moves with it.</p>}
       {offline() && failed.length > 1 ? (
         <div class="every-failed" role="status">
           <p>You are offline, so {listed(failed.map((r) => r.source.name))} could not be read.</p>
@@ -94,7 +92,7 @@ export function EverywhereList({ every, ctx, today }: { every: Everywhere; ctx: 
           {g.shown.map((t) => {
             const d = dueInfo(t.due, today), name = names.get(t.place.key) ?? t.place.name;
             return (
-              <div key={t.key} data-flip-key={t.key}><button type="button" class="mine" title={onThisBoard(t, ctx) ? undefined : `Opens in ${name}. This window moves there.`} onClick={() => open(t)}>
+              <div key={t.key} data-flip-key={t.key}><button type="button" class="mine" title={onThisBoard(t, ctx) ? undefined : `Opens ${name} beside this`} onClick={() => open(t)}>
                 <span class="every-dot" aria-hidden="true">{dot(t.place.key)}</span>
                 <span class="mine-main">
                   <span class="mine-title" title={t.title}>{t.title}</span>

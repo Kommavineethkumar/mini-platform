@@ -8,11 +8,11 @@
 .aloud-bar .aloud-play:focus-visible { outline-offset: 2px; }
 .aloud-at { min-width: 4.5em; padding-inline: var(--sp-15); color: var(--muted); text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .aloud-bar .aloud-speed { min-width: 44px; font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
-.aloud-say { margin: 0; padding: var(--sp-1) var(--sp-15) 0; line-height: 1.45; text-align: center; overflow-wrap: anywhere; }
+.aloud-say { margin: 0; padding: var(--sp-1) var(--sp-15) 0; line-height: var(--lh); text-align: center; overflow-wrap: anywhere; }
 .aloud-say:empty { display: none; }
 .aloud-options { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-15); padding: var(--sp-2); }
 .aloud-head { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
-.aloud-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+.aloud-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
 
 /* The More row where nothing can be read: its reason under its name, and still there to be pressed for what to do. */
 .pop.more button.aloud-none { height: auto; min-height: 32px; padding-block: var(--sp-1); }

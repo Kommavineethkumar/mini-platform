@@ -15,7 +15,7 @@
 .hm-pick > .btn { grid-column: 1 / -1; }
 .hm-state { margin-top: var(--sp-05); display: flex; align-items: baseline; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
 .hm-why { min-width: 0; overflow-wrap: anywhere; }
-.hm-state > svg { flex: none; align-self: flex-start; margin-top: var(--sp-05); }
+.hm-state > svg { flex: none; align-self: flex-start; margin-top: var(--icon-top-14); }
 .hm-state b { font-weight: var(--fw-semibold); color: var(--ink); }
 .hm-told { flex: 1 1 100%; margin: 0; font-size: var(--fs-sm); color: var(--ink); overflow-wrap: anywhere; }
 .hm-told:empty { display: none; }
@@ -32,3 +32,5 @@
   .hm-pick { grid-template-columns: minmax(0, 1fr); }
 }
 .hm-said { color: var(--muted); font-size: var(--fs-sm); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+/* "2 to look over", beside the heading of "Handed to others". */
+.handed-look { color: var(--ink); font-weight: var(--fw-medium); }

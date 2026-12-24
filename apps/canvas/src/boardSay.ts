@@ -31,6 +31,16 @@ const whichWords = (names: readonly string[]): string => (names.length === 1 && 
 /** "Rectangle: First step selected.", "3 shapes selected." or "Nothing selected." */
 export const selectedWords = (names: readonly string[]): string => (names.length ? `${whichWords(names)} selected.` : "Nothing selected.");
 
+/**
+ * What is heard on going to a shape with Page Down or Page Up: what it is and where, as its row in Layers says it, and how
+ * far through the board it is. "Sticky note: Ship it, in Frame: Plan. 3 of 12." `more` is what else is on it now: its dots.
+ */
+export function walkedWords(name: string, where: string, { holds, more }: { holds?: number; more?: string }, at: number, n: number, stuck: boolean): string {
+  const inside = holds === undefined ? "" : holds ? `, ${holds} ${holds === 1 ? "shape" : "shapes"} inside` : ", empty";
+  const place = n === 1 ? "The only shape." : `${stuck ? `${at === 0 ? "The first shape" : "The last shape"}, ` : ""}${at + 1} of ${n}.`;
+  return `${name}${inside}${where}${more ? `, ${more}` : ""}. ${place}`;
+}
+
 /** "Rectangle: First step deleted. Undo takes it back." */
 export const deletedWords = (names: readonly string[]): string => `${whichWords(names)} deleted. Undo brings ${names.length === 1 ? "it" : "them"} back.`;
 

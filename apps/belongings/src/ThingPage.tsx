@@ -100,7 +100,7 @@ export function ThingPage({ row, today, version, currency, adding, team, onEdit,
       </section>}
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${row.name}`} onClose={() => setMenu(null)}>
         {row.lent && !row.gone && <><MenuItem icon="edit" onClick={pick(() => onLend(row))}>Change the loan…</MenuItem><MenuSep /></>}
-        {team?.can && !team.sees && !row.gone && <><MenuItem icon="users" onClick={pick(team.onShare)}>{`Share with ${team.name}…`}</MenuItem><MenuSep /></>}
+        {team?.can && !team.sees && !row.gone && <><MenuItem icon="share" onClick={pick(team.onShare)}>{`Share with ${team.name}…`}</MenuItem><MenuSep /></>}
         {!row.gone && <MenuItem icon="box" onClick={pick(() => onGone(row, true))}>Sold or gone</MenuItem>}
         <MenuItem icon="trash" danger onClick={pick(() => onDelete(row))}>Delete</MenuItem>
       </Popover>}

@@ -72,20 +72,35 @@ it("says who voted in short words: every name up to five, then two names and a c
   for (const n of [1, 3, 6]) expect(votedBy(Array.from({ length: n }, (_, i) => `P${i}`))).not.toContain("!");
 });
 
-it("shows who voted at the top of the card's menu, as a line to read and not a stop", async () => {
+const names = () => [...document.body.querySelectorAll<HTMLElement>('[role="dialog"][aria-label="Who voted"] li')].map((l) => l.querySelector(".who-voted-name")?.textContent);
+
+it("shows who voted at the top of the card's menu, and opens their names with their pictures", async () => {
   await open();
   await act(() => { more("Hack week").click(); });
   const row = items()[0];
   expect(row?.textContent?.trim()).toBe("Voted by Asha, Ben and Cy");
-  expect(row?.getAttribute("aria-disabled")).toBe("true");
-  expect(row?.tagName).not.toBe("BUTTON");
-  // The arrow keys skip it and land on the first action.
-  const menu = document.body.querySelector<HTMLElement>("[role=menu]") as HTMLElement;
-  await act(() => { menu.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
-  expect(document.activeElement?.textContent?.trim()).not.toContain("Voted by");
-  // Pressing it does nothing and keeps the menu open.
   await act(() => { row?.click(); });
-  expect(items()[0]?.textContent?.trim()).toBe("Voted by Asha, Ben and Cy");
+  expect(items()).toHaveLength(0);
+  expect(names()).toEqual(["Asha", "Ben", "Cy"]);
+  const list = document.body.querySelector('[role="dialog"][aria-label="Who voted"]');
+  expect(list?.querySelector(".who-voted-n")?.textContent).toBe("3 votes");
+  expect([...(list?.querySelectorAll(".who-voted-face") ?? [])].map((f) => [f.textContent, f.getAttribute("aria-hidden")])).toEqual([["A", "true"], ["B", "true"], ["C", "true"]]);
+});
+
+it("opens the names when the vote button is held, and letting go is not a vote; a short press still votes", async () => {
+  await open();
+  const button = card("Hack week").querySelector<HTMLElement>("button.vote") as HTMLElement;
+  const send = (type: string, at = 5) => act(() => { button.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: at, clientY: 5 })); });
+  await send("pointerdown");
+  await vi.waitFor(() => expect(names()).toEqual(["Asha", "Ben", "Cy"]));
+  await send("pointerup");
+  await act(() => { button.click(); });
+  const room = fx.room as unknown as ReturnType<typeof fakeRoom>;
+  expect(room.update).not.toHaveBeenCalled();
+  await send("pointerdown");
+  await send("pointerup");
+  await act(async () => { button.click(); });
+  expect(room.update).toHaveBeenCalledTimes(1);
 });
 
 it("adds nothing to the menu when nobody voted", async () => {

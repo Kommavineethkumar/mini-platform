@@ -108,7 +108,7 @@ describe("bar previews", () => {
     twoPanes();
     act(() => render(h(Palette, {}), root)); await flush();
     await type("focus left 67");
-    await select("Arrange: Focus left (67 / 33)");
+    await select("Arrange: Wide left (67 / 33)");
     expect(boxes("to")).toEqual([[100, 50, 800, 800], [900, 50, 400, 800]]);
   });
 

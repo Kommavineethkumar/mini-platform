@@ -74,8 +74,8 @@ function Editor({ g }: { g: GuideState }) {
     <div ref={root} class="gd" role="dialog" aria-label="Your how-to guide" tabIndex={-1} onKeyDown={onKey}>
       <div class="gd-bar">
         <span class="gd-bar-t">{howMany(now.steps.length)}</span>
-        <IconButton icon="rotate-left" label="Undo" shortcut="Mod+Z" disabled={busy || !g.history.past.length} onClick={() => { setAlso(""); undoGuide(); }} />
-        <IconButton icon="rotate-right" label="Redo" shortcut="Mod+Shift+Z" disabled={busy || !g.history.next.length} onClick={() => { setAlso(""); redoGuide(); }} />
+        <IconButton icon="undo" label="Undo" shortcut="Mod+Z" disabled={busy || !g.history.past.length} onClick={() => { setAlso(""); undoGuide(); }} />
+        <IconButton icon="redo" label="Redo" shortcut="Mod+Shift+Z" disabled={busy || !g.history.next.length} onClick={() => { setAlso(""); redoGuide(); }} />
         <IconButton icon="x" label="Close" disabled={busy} onClick={leave} />
       </div>
       <div class="gd-scroll" data-under={at ? "" : undefined}>

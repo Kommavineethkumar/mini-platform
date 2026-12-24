@@ -46,12 +46,12 @@ it("can refresh verification checkpoints after a teammate accepts the delivery",
     .mockResolvedValueOnce({ ...ready, acceptedRevision: null, canPropose: false });
   try {
     await act(() => render(h(VerificationCheckpoints, { account: "fixture", viewer: "viewer", order: "order", onClose: vi.fn() }), root));
-    await vi.waitFor(() => expect(root.textContent).toContain("No accepted revision can receive a verification report."));
+    await vi.waitFor(() => expect(root.textContent).toContain("No accepted version can receive a verification report."));
     expect(root.querySelector("select")).toBeNull();
     const refresh = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Refresh verifications");
     expect(refresh?.disabled).toBe(false);
     await act(() => { refresh?.click(); refresh?.click(); });
-    await vi.waitFor(() => expect(root.textContent).toContain("Accepted revision 1."));
+    await vi.waitFor(() => expect(root.textContent).toContain("Accepted version 1."));
     expect(root.querySelector("select")).not.toBeNull();
     expect(retryRead.mock.calls).toEqual(Array.from({ length: 2 }, () => ["fixture", "GET", "/work-orders/order/verification-checkpoints"]));
   } finally {
@@ -96,7 +96,7 @@ it("does not reserve a teammate verification review after cancelling, even when 
   }
 });
 
-it.each([1, 2])("keeps an unsent verification outcome only for the exact accepted binding (new revision number: %s)", async nextNumber => {
+it.each([1, 2])("keeps an unsent verification outcome only for the exact accepted binding (new version number: %s)", async nextNumber => {
   const root = document.body.appendChild(document.createElement("div"));
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   const select = () => root.querySelector("select");
@@ -130,7 +130,7 @@ it.each([1, 2])("keeps an unsent verification outcome only for the exact accepte
     expect(button("Review verification report")?.disabled).toBe(true);
     await act(async () => { move(changed); await changedRead; });
     await vi.waitFor(() => expect(button("Refresh verifications")?.disabled).toBe(false));
-    expect(root.textContent).toContain(`Accepted revision ${nextNumber}.`);
+    expect(root.textContent).toContain(`Accepted version ${nextNumber}.`);
     expect(select()?.value).toBe("");
     expect(button("Review verification report")?.disabled).toBe(true);
     expect(button("Send for review")).toBeUndefined();

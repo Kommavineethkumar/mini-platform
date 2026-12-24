@@ -13,7 +13,7 @@ import { Main, meterScale } from "../src/ui/Main";
 
 const voice = vi.hoisted(() => ({ state: null as unknown as VoiceSessionState, call: (async () => undefined) as (...a: unknown[]) => Promise<unknown>, kv: new Map<string, unknown>() }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  on: () => () => {}, activities: { onOpen: () => () => {} },
+  context: { workspace: "local:mine" }, on: () => () => {}, activities: { onOpen: () => () => {} },
   app: async () => null, cap: async () => [], invoke: async () => ({ status: "denied" }),
   kv: { get: async (k: string) => voice.kv.get(k), set: async () => undefined, compareExchange: async (k: string, _was: unknown, v: unknown) => { voice.kv.set(k, v); return true; } },
   ui: { setTitle: () => {}, toastError: () => {}, openView: async () => undefined },
@@ -255,6 +255,13 @@ describe("a first look", () => {
     const later = await mount({ history: [{ id: "h1", text: "Hello", at: Date.now(), agent: "done", reply: "" }] });
     expect(later.querySelectorAll(".starter, .lead")).toHaveLength(0);
   });
+  it("is not for somebody who keeps requests of their own: those come next instead, also with nothing recent", async () => {
+    voice.kv.set("voice.often", ["What is on today"]);
+    const el = await mount({});
+    voice.kv.delete("voice.often");
+    expect(el.querySelectorAll(".starter, .lead")).toHaveLength(0);
+    expect([...el.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Ask often"]);
+  });
 });
 
 describe("Live screen at rest", () => {
@@ -277,7 +284,7 @@ describe("Live screen at rest", () => {
     expect(el.querySelector(".mini-banner")?.textContent).toContain("Agent app is not installed");
     const talk = el.querySelector('[data-mini-region="talk"]');
     expect(talk?.textContent).toContain("Works while Mini is the active window.");
-    expect(talk?.querySelector("[title]")?.getAttribute("title")).toContain("Wayland does not allow it.");
+    expect(talk?.querySelector("[title]:not(.orb)")?.getAttribute("title")).toContain("Wayland does not allow it.");
   });
 });
 
@@ -301,7 +308,7 @@ describe("a card for something that can be tried again", () => {
   });
   it("offers Say it again beside Try again only while the recording is still there", async () => {
     const calls = heardCalls();
-    const error = { kind: "transcribe" as const, message: "The speech provider took too long." };
+    const error = { kind: "transcribe" as const, message: "The speech service took too long." };
     const el = await mount({ phase: "error", face: "error", error: stillHeard(error) });
     expect(el.querySelector('[role="alert"]')?.textContent).toContain("Voice still has what you said, for 5 minutes");
     await press(el, "Try again");

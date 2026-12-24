@@ -24,7 +24,7 @@ const LOADING: Read = { state: "loading", tasks: [] };
 
 /** Mini is locked or the person is presenting: what belongs to other workspaces stays off the screen. */
 const watched = (): boolean => { try { return !!(mini.audience?.presenting || mini.audience?.locked); } catch { return false; } };
-function useWatched(): boolean {
+export function useWatched(): boolean {
   const [on, setOn] = useState(watched);
   useEffect(() => mini.on("audience", () => setOn(watched())), []);
   return on;
@@ -39,7 +39,7 @@ async function readSource(s: Source): Promise<Read> {
   const digest = await loadDigest(viewPerson, s.place.id);
   return digest ? localRead(digest, s.place) : { state: "ready", tasks: [], never: true };
 }
-const inTime = <T,>(p: Promise<T>): Promise<T> => {
+export const inTime = <T,>(p: Promise<T>): Promise<T> => {
   let late: ReturnType<typeof setTimeout>;
   return Promise.race([p, new Promise<never>((_, no) => { late = setTimeout(() => no(new Error("It took too long to answer.")), LATE_MS); })]).finally(() => clearTimeout(late));
 };

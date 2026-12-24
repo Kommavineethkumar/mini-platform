@@ -1,5 +1,5 @@
 // What is new to this person among the shared files (Labs, `labsShelf`), and the words for it. Pure: no SDK, no page.
-// What they looked at is kept on this device (device.ts) and never sent: nobody is told who has seen what.
+// These marks are kept on this device (device.ts) and never sent. That somebody opened a file is told apart from them: opened.ts.
 import type { Need } from "./asks";
 import { looked, plural, type Marks, type SharedFile, TOKEN } from "./shelf";
 

@@ -134,6 +134,7 @@ describe("parking lot", () => {
     const stack: Row = { id: stackId("c2"), value: { t: "stack", card: "c2", onto: "c1", by, at: t0 + 125_000 } };
     const room = await open({ labsPark: true, labsStacks: true }, [...rows(), stack]);
     await click(named("More for Weekly demo"));
+    await click(items().find((i) => i.textContent?.trim() === "More for this card"));
     await click(items().find((i) => i.textContent?.trim() === "Park the stack for later"));
     expect(room.batch).toHaveBeenCalledWith([
       { op: "set", id: parkId("c1"), value: expect.objectContaining({ t: "park", card: "c1" }) },

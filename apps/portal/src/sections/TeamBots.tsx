@@ -7,7 +7,7 @@ import { Async, EmptyState, Note, Page, SearchBox, confirmDialog, copyText, run,
 import { useSession } from "../session";
 import { Fold } from "../fold";
 import { bare, fmtTime, plural } from "../util";
-import { LIMITS, MODES, TEAM_BOT_IDENTITY, addToMyAgent, botAccessLine, blankBot, botFace, botInput, filterBots, formFromBot, modeLabel, newLookSeed, oneLine, openInAgent, validateBot, type BotForm, type FormLook } from "../bots";
+import { LIMITS, MODES, TEAM_BOT_IDENTITY, addToMyAgent, botAccessLine, blankBot, botDrawn, botInput, filterBots, formFromBot, modeLabel, newLookSeed, oneLine, openInAgent, validateBot, type BotForm, type FormLook } from "../bots";
 import type { TeamBot, Workspace } from "../types";
 import { Rows } from "../moves";
 
@@ -69,7 +69,7 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
               <PageHead icon="zap" title="Team bots" sub="Ready-made agent roles your organisation publishes. Add one to your own agent in a click."
                 right={canPublish && bots.length > 0 ? <Button kind="primary" icon="plus" onClick={() => setEditing({ bot: null })}>New team bot</Button> : undefined} />
               {!canPublish && <Note icon="lock">Developers, admins and owners publish team bots. You can add any of them to your agent.</Note>}
-              {bots.length > 0 && <div style={{ display: "flex" }}><SearchBox value={q} onInput={setQ} placeholder="Search bots" page /></div>}
+              {bots.length > 0 && <div class="portal-toolbar"><SearchBox value={q} onInput={setQ} placeholder="Search bots" page /></div>}
               {bots.length === 0 ? (
                 <EmptyState icon="zap" title="No team bots yet" sub={canPublish ? "Publish a role your team keeps repeating: a release manager, a triager, a weekly summariser." : "When someone publishes a bot for your team it appears here."}
                   action={canPublish ? <Button kind="primary" onClick={() => setEditing({ bot: null })}>New team bot</Button> : undefined} />
@@ -111,18 +111,18 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
   };
   return (
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
-        <BotAvatar {...botFace(bot)} size="lg" />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h3 style={{ margin: 0, fontSize: "var(--pt-fs-lead)", fontWeight: 650, overflowWrap: "anywhere" }}>{bot.name}</h3>
+      <div class="pt-bothead">
+        <BotAvatar {...botDrawn(bot)} size="lg" />
+        <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{bot.name}</h3>
+        {bot.canEdit && <span class="pt-bothead-acts">
+          <IconButton icon="edit" label={`Edit ${bot.name}`} onClick={onEdit} />
+          <IconButton icon="trash" label={`Delete ${bot.name}`} onClick={onDelete} />
+        </span>}
+        <div class="pt-bothead-words">
           <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{bot.role}</div>
           {bot.tagline && <div class="portal-tagline" style={{ fontSize: "var(--pt-fs-sm)", overflowWrap: "anywhere" }}>{bot.tagline}</div>}
           {access && <div class="muted" data-testid="bot-access" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)", overflowWrap: "anywhere" }}>{access}</div>}
         </div>
-        {bot.canEdit && <>
-          <IconButton icon="edit" label={`Edit ${bot.name}`} onClick={onEdit} />
-          <IconButton icon="trash" label={`Delete ${bot.name}`} onClick={onDelete} />
-        </>}
       </div>
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         {access && <Pill kind="ok">You can use</Pill>}
@@ -133,11 +133,11 @@ export function BotCard({ bot, scope, access, onAdd, onEdit, onDelete }: { bot: 
         </span>}
         <Pill icon={bot.workspaceId ? "layers" : "org"}>{scope}</Pill>
       </div>
-      <Button size="sm" kind="ghost" style={{ alignSelf: "flex-start" }} expanded={open}
+      <Button class="pt-flush" size="sm" kind="ghost" style={{ alignSelf: "flex-start" }} expanded={open}
         label={`${open ? "Hide details for" : "Show details for"} ${bot.name}`} onClick={() => setOpen(!open)}>
         {open ? "Hide details" : "Show details"}
       </Button>
-      <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere",
+      <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", lineHeight: "var(--lh)", whiteSpace: "pre-wrap", overflowWrap: "anywhere",
         ...(open ? {} : { display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 3, overflow: "hidden" }) }}>
         <span class="sr-only">Instructions: </span>{bot.instructions}
       </div>
@@ -230,16 +230,16 @@ export function BotSheet({ org, bot, workspaces, roster, onClose, onSaved }: {
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={save}>{bot ? "Save bot" : "Publish bot"}</Button></>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
         {closeBlocked && <p role="status">Unsaved team bot changes. Keep editing or use Cancel to discard them.</p>}
-        <Field label="Name" value={f.name} autoFocus onInput={(v) => set("name", v)} error={e("name")} hint={hint("name", "Shown on the card and as the bot's title in the agent.")} />
-        <Field label="Role" value={f.role} placeholder="Release manager" onInput={(v) => set("role", v)} error={e("role")} hint={hint("role", "One line on what it is for.")} />
+        <Field label="Name" required value={f.name} autoFocus onInput={(v) => set("name", v)} error={e("name")} hint={hint("name", "Shown on the card and as the bot's title in the agent.")} />
+        <Field label="Role" required value={f.role} placeholder="Release manager" onInput={(v) => set("role", v)} error={e("role")} hint={hint("role", "One line on what it is for.")} />
         <Field label="Tagline" value={f.tagline} placeholder="One line under the name" onInput={(v) => set("tagline", oneLine(v).slice(0, TEAM_BOT_IDENTITY.tagline))} error={e("tagline")} hint={`${f.tagline.length} / ${TEAM_BOT_IDENTITY.tagline}`} />
         <LookControl look={f.look} fallbackSeed={bot?.id ?? "new"} onChange={(l) => set("look", l)} error={e("glyph")} />
         <div>
-          <TextArea label="Instructions" rows={7} value={f.instructions} onInput={(v) => set("instructions", v)} placeholder="Every morning, read the Engineering board and post a summary of what moved…" />
-          <div class="hint" style={{ color: e("instructions") ? "var(--danger-ink)" : undefined }} role={e("instructions") ? "alert" : undefined}>{e("instructions") ?? `${f.instructions.trim().length} / ${LIMITS.instructions}`}</div>
+          <TextArea label="Instructions" required invalid={!!e("instructions")} describedBy="teambot-instructions-e" rows={7} value={f.instructions} onInput={(v) => set("instructions", v)} placeholder="Every morning, read the Engineering board and post a summary of what moved…" />
+          <div id="teambot-instructions-e" class="hint" style={{ color: e("instructions") ? "var(--danger-ink)" : undefined }} role={e("instructions") ? "alert" : undefined}>{e("instructions") ?? `${f.instructions.trim().length} / ${LIMITS.instructions}`}</div>
         </div>
         <div>
-          <Segmented<BotForm["mode"]> label="How it acts by default" value={f.mode} onChange={(v) => set("mode", v)} items={MODES.map((m) => ({ value: m.value, label: m.label }))} />
+          <Segmented<BotForm["mode"]> kind="choice" label="How it acts by default" value={f.mode} onChange={(v) => set("mode", v)} items={MODES.map((m) => ({ value: m.value, label: m.label }))} />
           <div class="hint">{MODES.find((m) => m.value === f.mode)?.sub} Members can change this in their agent.</div>
         </div>
         {/* Most bots need none of these: they open by themselves when the bot already uses one or one needs fixing. */}
@@ -249,8 +249,8 @@ export function BotSheet({ org, bot, workspaces, roster, onClose, onSaved }: {
             <Field label="Recommended model (optional)" mono value={f.model} placeholder="Leave empty to use the member's choice" onInput={(v) => set("model", v)} error={e("model")} hint={hint("model", "A suggestion; the member's agent may use another.")} />
             <Field label="Schedule hint (optional)" value={f.schedule} placeholder="Every weekday at 9:00" onInput={(v) => set("schedule", v)} error={e("schedule")} hint={hint("schedule", "Text only. The member sets up the schedule in their agent.")} />
             <div>
-              <TextArea label="Allowed actions (optional, one per line)" rows={4} mono value={f.actions} onInput={(v) => set("actions", v)} placeholder="One action per line" />
-              <div class="hint" style={{ color: e("actions") ? "var(--danger-ink)" : undefined }} role={e("actions") ? "alert" : undefined}>{e("actions") ?? "The bot may only use these actions. Empty leaves it to the member's agent rules."}</div>
+              <TextArea label="Allowed actions (optional, one per line)" invalid={!!e("actions")} describedBy="teambot-actions-e" rows={4} mono value={f.actions} onInput={(v) => set("actions", v)} placeholder="One action per line" />
+              <div id="teambot-actions-e" class="hint" style={{ color: e("actions") ? "var(--danger-ink)" : undefined }} role={e("actions") ? "alert" : undefined}>{e("actions") ?? "The bot may only use these actions. Empty leaves it to the member's agent rules."}</div>
             </div>
           </div>
         </Fold>
@@ -287,10 +287,10 @@ function LookControl({ look, fallbackSeed, onChange, error }: { look: FormLook; 
       </div>
       <div>
         <label class="lbl" for={`${id}-glyph`}>Mark</label>
-        <input id={`${id}-glyph`} class="inp" style={{ width: 150 }} value={look?.glyph ?? ""} placeholder="A letter or emoji" aria-invalid={error ? true : undefined}
+        <input id={`${id}-glyph`} class="inp" style={{ width: 150 }} value={look?.glyph ?? ""} placeholder="A letter or emoji" aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-glyph-e` : undefined}
           onInput={(ev) => { const g = ev.currentTarget.value; if (g.trim()) change({ glyph: g }); else onChange(look ? { seed: look.seed, ...(look.hue !== undefined ? { hue: look.hue } : {}) } : null); }} />
       </div>
-      {error && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {error && <div id={`${id}-glyph-e`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
       {!look && <div class="hint">Drawn from the bot itself until you pick a face.</div>}
     </fieldset>
   );

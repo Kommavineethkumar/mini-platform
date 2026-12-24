@@ -134,7 +134,7 @@ export function BringList({ store, to, title, shared, last: before, current }: B
               <ListRow title={<bdi>{b.title}</bdi>} tip={b.title} sub={[thingWhere(b.what), to.day && b.day === undefined && "Every time", changedSaid(b, changed.get(b.id), before, Date.now())].filter(Boolean).join(" · ")}
                 lead={<span class="bring-mark"><Icon name={thingIcon(b.what)} size={14} /></span>} onClick={() => void open(b)} aria-label={`Open “${b.title}”`} />
               <RowMenu label={`More for “${cut(b.title, 60)}”`} name="What to do with this" groups={[
-                to.day ? [b.day === undefined ? { icon: "cal", words: "Only this time", run: () => void every(b, false) } : { icon: "refresh", words: "Have it ready every time", run: () => void every(b, true) }] : [],
+                to.day ? [b.day === undefined ? { icon: "cal", words: "Only this time", run: () => void every(b, false) } : { icon: "sync", words: "Have it ready every time", run: () => void every(b, true) }] : [],
                 [{ icon: "trash", words: "Remove from this meeting", run: () => void remove(b) }],
               ]} />
             </li>

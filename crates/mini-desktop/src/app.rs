@@ -1250,6 +1250,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::Window(WindowOp::Title(t)) => native.set_window_title(&win, &t),
                         ShellIpc::Window(WindowOp::Unsaved(on)) => unsaved.set(&win, on),
                         ShellIpc::Window(WindowOp::Float(on)) => native.set_pop_float(&win, on),
+                        ShellIpc::Window(WindowOp::Fit(h)) => native.fit_piece(target, &win, h),
                         ShellIpc::Window(WindowOp::FullScreen(on)) => native.set_full_screen(&win, on),
                         ShellIpc::Window(WindowOp::PageKeyboard(instance)) => native.focus_page_of(&win, &instance),
                         ShellIpc::Windows => {
@@ -1344,7 +1345,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         }
                         ShellIpc::MenubarUnfolding if win == MENUBAR_WINDOW => native.unveil_menubar(),
                         ShellIpc::MenubarUnfolded if win == MENUBAR_WINDOW => native.menubar_unfolded(),
-                        ShellIpc::MenubarDrag | ShellIpc::MenubarKeep | ShellIpc::MenubarHold { .. } | ShellIpc::MenubarAsking { .. } | ShellIpc::MenubarMicSettings | ShellIpc::MenubarUnfolding | ShellIpc::MenubarUnfolded => tracing::debug!(%win, "a menu bar message from a window that is not the menu bar's"),
+                        ShellIpc::MenubarFolding if win == MENUBAR_WINDOW => native.menubar_folding(),
+                        ShellIpc::MenubarFolded if win == MENUBAR_WINDOW => native.menubar_folded(),
+                        ShellIpc::MenubarDrag | ShellIpc::MenubarKeep | ShellIpc::MenubarHold { .. } | ShellIpc::MenubarAsking { .. } | ShellIpc::MenubarMicSettings | ShellIpc::MenubarUnfolding | ShellIpc::MenubarUnfolded | ShellIpc::MenubarFolding | ShellIpc::MenubarFolded => tracing::debug!(%win, "a menu bar message from a window that is not the menu bar's"),
                         ShellIpc::MenubarToggle => {
                             if native.toggle_menubar(target, MenubarAsk::Key(bgrt.icon_rect())) {
                                 bgrt.icon_opened();

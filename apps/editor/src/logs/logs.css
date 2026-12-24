@@ -92,7 +92,7 @@
 .lg-kind { display: flex; align-items: center; gap: var(--sp-4); width: 100%; min-height: 52px; padding: var(--sp-2); box-sizing: border-box; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .lg-kind:hover { background: var(--hover); }
 .lg-kind > svg:last-child { flex: none; color: var(--muted); }
-.lg-times { flex: none; width: 7ch; text-align: end; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.lg-times { flex: none; width: 7ch; text-align: end; font-variant-numeric: tabular-nums; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
 .lg-kind-t { display: flex; flex: 1; flex-direction: column; gap: var(--sp-05); min-width: 0; }
 .lg-kind-w { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font-family: var(--mono); line-height: var(--lh); }
 .lg-gap { color: var(--muted); }

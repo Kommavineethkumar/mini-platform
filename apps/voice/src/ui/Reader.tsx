@@ -10,6 +10,9 @@ import { KEPT_DAYS, type KeptPlace } from "../core/readKept";
 import { UpNext } from "./UpNext";
 import { READ_RATES, type OpenText, type Reader as ReaderState } from "./useReader";
 import { sendTo } from "./sendTo";
+import { KeepAs } from "./WriteDown";
+import { BEFORE_MAX, dayNamed, keepRequest, wordsAt } from "../core/keepThis";
+import { sourceOpenLabel, sourceView, type SourceRef } from "@mini/sdk/source";
 import { installable } from "../core/installs";
 import type { Host } from "../platform/host";
 import "./reader.css";
@@ -17,10 +20,10 @@ import "./reader.css";
 const openModels = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } });
 
 type Packs = Pick<Host, "packs">;
-export function ReadAloud({ reader, host, onVoice, onDownload }: { reader: ReaderState; host: Packs; /** Open the setting that picks the voice. */ onVoice: () => void; /** Open the list of voices that can be downloaded. */ onDownload: () => void }) {
+export function ReadAloud({ reader, host, lost = null, onLost = () => {}, onVoice, onDownload }: { reader: ReaderState; host: Packs; lost?: { source?: SourceRef } | null; onLost?: () => void; /** Open the setting that picks the voice. */ onVoice: () => void; /** Open the list of voices that can be downloaded. */ onDownload: () => void }) {
   const none = reader.hasVoice === false ? <NeedsVoice reader={reader} host={host} onDownload={onDownload} /> : null;
   const [adding, setAdding] = useState(false);
-  if (!reader.text || !reader.state) return <ReadStart reader={reader} none={none} />;
+  if (!reader.text || !reader.state) return <ReadStart reader={reader} none={none} lost={lost} onLost={onLost} />;
   // What is up next stands outside the text's own part, which starts afresh with each text.
   return (
     <div class="vbody reader">
@@ -49,7 +52,7 @@ function NeedsVoice({ reader, host, onDownload }: { reader: ReaderState; host: P
         <span class="rd-tile" aria-hidden="true"><Icon name="speaker" size={18} /></span>
         <div class="grow wide">
           <h2 class="title">Mini needs a voice to read aloud</h2>
-          <p class="sub">{canDownload ? "This computer has none of its own. Download one, and what it reads never leaves this computer." : "This computer has none of its own. Add a provider that can speak, such as OpenAI, in Settings › Models. What it reads is sent there."}</p>
+          <p class="sub">{canDownload ? "This computer has none of its own. Download one, and what it reads never leaves this computer." : "This computer has none of its own. Add an AI service that can speak, such as OpenAI, in Settings › Models. What it reads is sent there."}</p>
         </div>
         {canDownload
           ? <Button size="sm" kind="primary" icon="download" onClick={onDownload}>Download a voice</Button>
@@ -61,7 +64,7 @@ function NeedsVoice({ reader, host, onDownload }: { reader: ReaderState; host: P
 
 // ------------------------------------------------------------------ start
 
-function ReadStart({ reader, none }: { reader: ReaderState; none: VNode | null }) {
+function ReadStart({ reader, none, lost, onLost }: { reader: ReaderState; none: VNode | null; /** Something kept led back to a text that is gone, and where that text came from. */ lost: { source?: SourceRef } | null; onLost: () => void }) {
   const [gone, setGone] = useState("");
   const go = () => {
     const what = readPasted(reader.draft);
@@ -72,6 +75,9 @@ function ReadStart({ reader, none }: { reader: ReaderState; none: VNode | null }
   const goOn = async (p: KeptPlace) => { setGone(""); if (!(await reader.openKept(p))) setGone(`“${p.title}” is no longer kept here. Send it to Voice again to hear it.`); };
   return (
     <div class="vbody read-start">
+      {lost && <Banner role="status" onDismiss={onLost} {...(lost.source ? { action: <Button size="sm" onClick={() => { const { source } = lost; onLost(); if (source) mini.ui.openView(sourceView(source)); }}>{sourceOpenLabel(lost.source)}</Button> } : {})}>
+        That text is no longer kept in Voice.{lost.source ? " It is still where it came from." : ""}
+      </Banner>}
       {none ?? <section class="vcard">
         <div>
           <h2 class="title">Read something aloud</h2>
@@ -161,6 +167,23 @@ function useBlocks(doc: Readable, now: number): VNode[] {
   });
 }
 
+/** "Keep this": the sentence that was being read when it was pressed, and one press on what it becomes. The reading goes on meanwhile. */
+function KeepThis({ text, at, onClose }: { text: OpenText; at: number; /** `said`: what became of it, "" when it was put away. */ onClose: (said: string) => void }) {
+  const [before, setBefore] = useState(0);
+  const box = useRef<HTMLElement>(null);
+  const words = wordsAt(text.doc, at, before);
+  useEffect(() => { box.current?.querySelector<HTMLElement>("fieldset button")?.focus({ preventScroll: true }); }, []);
+  return (
+    <section ref={box} class="rd-keep" aria-label="Keep this" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(""); } }}>
+      <div class="rd-keep-t"><q>{words}</q><IconButton icon="x" size={13} label="Close" onClick={() => onClose("")} /></div>
+      <div class="rd-keep-b">
+        <KeepAs text={words} when={dayNamed(words, Date.now()) ?? null} request={(to) => keepRequest(to, words, text.what, text.name, at, Date.now())} onDone={onClose} />
+        {before < Math.min(BEFORE_MAX, at) && <LinkButton size="inline" onClick={() => setBefore(before + 1)}>Add the sentence before</LinkButton>}
+      </div>
+    </section>
+  );
+}
+
 /** A person who scrolls to read ahead is left alone this long before the text follows the voice again. */
 const HANDS_OFF_MS = 4000;
 
@@ -171,6 +194,9 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
   const body = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const on = isReading(s) || reader.coming, app = appLabel(what.from);
+  /** The sentence that is being kept, and what became of the last one. */
+  const [keeping, setKeeping] = useState<number | null>(null), [keptSaid, setKeptSaid] = useState("");
+  useEffect(() => { if (!keptSaid) return; const t = setTimeout(() => setKeptSaid(""), 6000); return () => clearTimeout(t); }, [keptSaid]);
   const marked = s.phase === "done" || (s.phase === "ready" && s.at === 0) ? -1 : s.at;
   const blocks = useBlocks(doc, marked);
 
@@ -197,8 +223,11 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
     box.scrollTo?.({ top: box.scrollTop + r.top - b.top - b.height * 0.3, behavior: reducedMotion() ? "auto" : "smooth" });
   }, [marked]);
 
-  const live = useRef({ busy: reader.busy, can: !none, on });
-  live.current = { busy: reader.busy, can: !none, on };
+  const canKeep = marked >= 0 && !reader.coming;
+  const keep = () => { if (!canKeep) return; reader.keepPlace(); setKeptSaid(""); setKeeping(marked); };
+  const keepDone = (said: string) => { setKeeping(null); setKeptSaid(said); bar.current?.querySelector<HTMLElement>(".rd-keepit")?.focus({ preventScroll: true }); };
+  const live = useRef({ busy: reader.busy, can: !none, on, keep });
+  live.current = { busy: reader.busy, can: !none, on, keep };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || inField(e.target)) return;
@@ -207,7 +236,7 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
         if (e.target instanceof HTMLElement && e.target.closest("button, a, summary")) return;
         e.preventDefault();
         if (!e.repeat && (live.current.on || (!live.current.busy && live.current.can))) reader.toggle();
-      } else if (e.key === "ArrowRight") { e.preventDefault(); reading.forward(); } else if (e.key === "ArrowLeft") { e.preventDefault(); reading.back(); }
+      } else if (e.key === "ArrowRight") { e.preventDefault(); reading.forward(); } else if (e.key === "ArrowLeft") { e.preventDefault(); reading.back(); } else if (e.key.toLowerCase() === "k") { e.preventDefault(); live.current.keep(); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -259,6 +288,7 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
             : "There was no sound. This device may have no voice installed. Try again, or choose another voice."}
         </Banner>
       )}
+      {!none && keeping !== null && <KeepThis key={keeping} text={text} at={keeping} onClose={keepDone} />}
       {none ?? <div ref={bar} class="rd-bar">
         <div class="rd-line" aria-hidden="true"><i style={{ transform: `scaleX(${s.phase === "done" ? 1 : s.at / Math.max(1, doc.sentences.length)})` }} /></div>
         <div class="rd-ctl">
@@ -266,9 +296,10 @@ function ReaderView({ reader, text, state: s, none, onVoice, onAdd }: { reader: 
           <Button class="rd-play" kind="primary" icon={on ? "pause" : s.phase === "done" ? "refresh" : "play"} busy={s.phase === "starting"} disabled={(reader.busy || reader.hasVoice === null) && !on} onClick={reader.toggle}>{play}</Button>
           <IconButton icon="right" label="Forward a sentence" shortcut="ArrowRight" disabled={s.phase === "done" || s.at >= doc.sentences.length - 1} onClick={() => reading.forward()} />
           <span class="rd-gap" />
+          {canKeep && <Button class="rd-keepit" kind="ghost" icon="bookmark" title="Keep the sentence being read as a note, a task or an event (K)" onClick={keep}>Keep this</Button>}
           <Select ariaLabel="Speed" width={76} value={String(reader.rate)} options={READ_RATES.map((r) => ({ value: String(r), label: `${r}×` }))} onChange={(x) => reader.setRate(Number(x))} />
         </div>
-        <p class="sub num rd-say">{readingLine(s, doc, reader.rate, reader.busy && !on, reader.coming)}{doc.code && s.phase !== "done" && " · Code is shown, not read"}</p>
+        <p class="sub num rd-say">{keptSaid ? <span role="status">{keptSaid}</span> : <>{readingLine(s, doc, reader.rate, reader.busy && !on, reader.coming)}{doc.code && s.phase !== "done" && " · Code is shown, not read"}</>}</p>
         {reader.sentTo && <p class="sub rd-say">Read by {reader.sentTo}. The text is sent there to be spoken.</p>}
       </div>}
     </div>

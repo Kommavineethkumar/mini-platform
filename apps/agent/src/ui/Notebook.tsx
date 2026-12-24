@@ -81,8 +81,8 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
           <span class={`nb-said ${by === "inferred" ? "inferred" : "you"}`}>{by === "inferred" ? "Inferred" : "Your words"}</span>
           <span>{saidByWords(it)} · {whereWords(it, chat)}</span>
         </div>
-        {waiting && <div class="nb-why"><Icon name="warn" size={11} />{waiting}</div>}
-        {used && <div class="nb-usedline"><Icon name="eye" size={11} />Used in the last answer</div>}
+        {waiting && <div class="nb-why"><Icon name="warn" size={12} />{waiting}</div>}
+        {used && <div class="nb-usedline"><Icon name="eye" size={12} />Used in the last answer</div>}
       </div>
       <div class="nb-acts">
         {proposed ? (
@@ -93,19 +93,19 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
         ) : waiting ? (
           <>
             <Button size="sm" kind="primary" onClick={() => void c.keepHeldMemory(it.id)}>Keep</Button>
-            <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
+            <IconButton icon="trash" size={14} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
           </>
         ) : struck ? (
           <>
             <Button size="sm" onClick={() => void c.strikeMemory(it.id, false)}>Restore</Button>
-            <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
+            <IconButton icon="trash" size={14} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
           </>
         ) : (
           <>
-            {!it.digest && <IconButton icon="edit" size={13} label={`Edit: ${it.text}`} onClick={() => { if (!busy.current && draft.current === undefined) changeEdit(it.text); }} />}
-            <IconButton icon="minus" size={13} label={`Strike out: ${it.text}`} disabled={protectEdit} title={editHint}
+            {!it.digest && <IconButton icon="edit" size={14} label={`Edit: ${it.text}`} onClick={() => { if (!busy.current && draft.current === undefined) changeEdit(it.text); }} />}
+            <IconButton icon="minus" size={14} label={`Strike out: ${it.text}`} disabled={protectEdit} title={editHint}
               onClick={() => beforeLeavingLine(() => void c.strikeMemory(it.id, true))} />
-            <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} disabled={protectEdit} title={editHint}
+            <IconButton icon="trash" size={14} label={`Forget: ${it.text}`} disabled={protectEdit} title={editHint}
               onClick={() => beforeLeavingLine(() => void c.forgetMemory(it.id))} />
           </>
         )}
@@ -137,7 +137,7 @@ export function Notebook({ c, s, hold }: { c: Controller; s: UiState; hold: bool
     <div ref={book} class="nb" aria-label="Notebook">
       <div class="nb-tools">
         <button type="button" class="pick" aria-pressed={showUsed} disabled={!usedIds} onClick={() => setShowUsed(!showUsed)}>
-          <Icon name="eye" size={11} />Show what the last answer used
+          <Icon name="eye" size={12} />Show what the last answer used
         </button>
         <span class="muted nb-count" role="status">
           {usedStatus}

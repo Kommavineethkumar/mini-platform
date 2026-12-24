@@ -12,7 +12,7 @@ html.livecard-root, html.livecard-root body, html.livecard-root #root { backgrou
 /* Room for the line at the foot (how old it is), so it never lies over the last row. */
 .lcw-body[data-plain]:has(+ .lcw-old) { padding-bottom: calc(var(--sp-3) + var(--sp-6)); }
 .lcw-body .mini-pagecopy { border-radius: 0; }
-.lcw-name { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
+.lcw-name { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 /* Read earlier, when the tab was last awake. */
 .lcw-body[data-kept] { opacity: .85; }
 .lcw-old, .lcw-bar {

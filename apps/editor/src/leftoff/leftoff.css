@@ -1,5 +1,5 @@
 /* Where you left off in the code (Labs; LeftOffCard.tsx): a few quiet lines and what to do next. */
-.ed .leftoff { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink2); font-size: var(--fs-sm); line-height: 1.5; text-align: left; }
+.ed .leftoff { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); text-align: left; }
 .ed .leftoff.corner { position: absolute; z-index: 16; /* style-ok: over the selection bar, 15, and under the panels, 38 */ top: var(--sp-3); right: var(--sp-4); width: min(400px, calc(100% - 2 * var(--sp-3))); max-height: calc(100% - 2 * var(--sp-3)); overflow: auto; box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
 .ed .leftoff-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
 .ed .leftoff h3 { margin: 0; color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
@@ -8,7 +8,7 @@
 .ed .leftoff dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .ed .leftoff dd b { color: var(--ink); font-weight: var(--fw-medium); }
 .ed .leftoff dd code { color: var(--ink); font-family: var(--mono); }
-.ed .leftoff-when { color: var(--muted); white-space: nowrap; }
+.ed .leftoff-when { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ed .leftoff-file { padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; cursor: pointer; border-radius: var(--r-sm); }
 .ed .leftoff-file:hover { text-decoration-color: currentColor; }
 .ed .leftoff-file:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

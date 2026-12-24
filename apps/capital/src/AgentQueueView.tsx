@@ -1,10 +1,12 @@
 import { mini } from "@mini/sdk";
+import { useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Act, explain, type Row, type ShownRow } from "./core";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { DryGhost, type DryMark } from "./BarDryRun";
 import { filterCounts, matchesFilter, matchesTitle, QUEUE_FILTERS, type QueueFilter, timeAgo } from "./agentQueueFilters";
 import { isTyping } from "./backlogFind";
+import { useRowStops } from "./rowStops";
 import { useShownRow } from "./showRow";
 import "./BacklogFind.css";
 import "./agentQueue.css";
@@ -28,7 +30,9 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
   const over = (task: Row) => task.status === "completed" || task.status === "cancelled";
   const shown = tasks.filter(task => matchesFilter(task, filter) && matchesTitle(task, query)).sort((a, b) => Number(over(a)) - Number(over(b)));
   const list = useRef<HTMLElement>(null);
+  useRowStops(list);
   useShownRow(list, showRow, shown, () => { setFilter("all"); setQuery(""); });
+  useListMotion(list, shown.map(task => String(task.id)), { view: `${filter}|${query}` });
   const searching = query.trim() !== "";
   // Chips only once there is something to sort; a group with nothing in it stays out unless it is the one chosen.
   const chips = QUEUE_FILTERS.filter(f => f.id === "all" || f.id === filter || counts[f.id] > 0);
@@ -64,7 +68,7 @@ export function AgentQueueView({dryMark = null, showRow = null, tasks, act, onEr
     {(chips.length > 2 || filter !== "all") && <ul class="aq-chips" aria-label="Show tasks">{chips.map(f => <li key={f.id}><button type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}<span class="aq-n">{counts[f.id]}</span></button></li>)}</ul>}
     {tasks.length === 0 && !dryMark?.ghost && <p class="quiet">No tasks yet. Write one down here, then press Hand to Agent when you want the Agent to start on it.</p>}
     {tasks.length > 0 && shown.length === 0 && <p class="quiet aq-empty">{searching ? "No task title matches your search." : emptyWords}{" "}<button type="button" class="aq-all" onClick={() => { setFilter("all"); setQuery(""); search.current?.focus(); }}>Show all</button></p>}
-    {dryMark?.ghost && <DryGhost ghost={dryMark.ghost}/>}{shown.map(task => <article key={task.id} data-row={String(task.id)} class={`cap-row${dryMark?.id === task.id ? " dry-mark" : ""}`}><div class="row-main"><strong>{String(task.title)}</strong><p>{TASK_WORDS[String(task.status)] ?? String(task.status)}{task.statusMessage ? ` · ${String(task.statusMessage)}` : ""}{timeAgo(task.updatedAt ?? task.createdAt) && <span class="aq-age" title={`Last changed ${new Date(String(task.updatedAt ?? task.createdAt)).toLocaleString()}`}>{` · ${timeAgo(task.updatedAt ?? task.createdAt)}`}</span>}</p></div><div class="row-acts">{over(task) ? null : handed(task)
+    {dryMark?.ghost && <DryGhost ghost={dryMark.ghost}/>}{shown.map(task => <article key={task.id} data-row={String(task.id)} data-flip-key={String(task.id)} class={`cap-row${dryMark?.id === task.id ? " dry-mark" : ""}`}><div class="row-main"><strong>{String(task.title)}</strong><p>{TASK_WORDS[String(task.status)] ?? String(task.status)}{task.statusMessage ? ` · ${String(task.statusMessage)}` : ""}{timeAgo(task.updatedAt ?? task.createdAt) && <span class="aq-age" title={`Last changed ${new Date(String(task.updatedAt ?? task.createdAt)).toLocaleString()}`}>{` · ${timeAgo(task.updatedAt ?? task.createdAt)}`}</span>}</p></div><div class="row-acts">{over(task) ? null : handed(task)
       ? <button type="button" aria-label={`Mark complete: ${String(task.title)}`} onClick={() => setStatus(task, "completed", "Completed")}>Mark complete</button>
       : <button type="button" aria-label={`Hand to Agent: ${String(task.title)}`} onClick={() => void handoff(task)}>Hand to Agent</button>}{" "}
       <MoreMenu label={`More for ${String(task.title)}`} items={taskItems(task)}/></div></article>)}

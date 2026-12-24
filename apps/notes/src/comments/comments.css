@@ -31,9 +31,12 @@
 .notes .nc-change { line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
 .notes .nc-change del { padding: 0 1px; border-radius: var(--r-xs); background: var(--danger-wash); color: var(--danger-ink); text-decoration: line-through; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .notes .nc-change ins { padding: 0 1px; border-radius: var(--r-xs); background: var(--ok-wash); color: var(--ok-ink); text-decoration: underline; text-underline-offset: 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+/* A word taken out and the one in its place stand apart. */
+.notes .nc-change del + ins { margin-left: var(--sp-05); }
 .notes .nc-label { display: block; margin: var(--sp-2) 0 var(--sp-1); font-weight: var(--fw-medium); }
 .notes .nc-write > .nc-label:first-child { margin-top: 0; }
-.notes .nc-write > .nc-note:empty { display: none; }
+/* What is said of the new wording comes and goes; the field under it stays where it is. */
+.notes .nc-says { min-height: 1.45em; }
 .notes .nc-why { width: 100%; box-sizing: border-box; }
 .notes .nc-peek { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--ink2); line-height: 1.45; }
 .notes .nc-peek b { font-weight: var(--fw-medium); color: var(--ink); }
@@ -52,7 +55,7 @@
 .notes .nc-write + .nc-note { margin-top: var(--sp-2); }
 .notes .nc-field { position: relative; }
 .notes .nc-field textarea { width: 100%; height: auto; min-height: 0; box-sizing: border-box; padding: var(--sp-2) var(--sp-25); resize: vertical; }
-.notes .nc-people { position: absolute; z-index: 2; /* style-ok: over the buttons under the box */ top: 100%; left: 0; right: 0; margin-top: var(--sp-05); padding: var(--sp-05); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); }
+.notes .nc-people { position: absolute; z-index: 2; /* style-ok: over the buttons under the box */ top: 100%; left: 0; right: 0; margin-top: var(--sp-05); padding: var(--sp-05); border: 1px solid transparent; border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); }
 .notes .nc-person { min-height: var(--hit-sm); padding: var(--sp-1) var(--sp-2); box-sizing: border-box; border-radius: var(--r-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .notes .nc-person:hover { background: var(--hover); }
 .notes .nc-person[aria-selected="true"] { background: var(--sel); }
@@ -61,7 +64,7 @@
 .notes .foot .nc-count { flex: none; border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: pointer; }
 .notes .foot .nc-count:hover { color: var(--ink); text-decoration: underline; }
 .notes .foot .nc-count:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
-.nc-bubble { position: fixed; z-index: 5; /* style-ok: over the note's text, under the kit's menus and dialogs */ display: flex; padding: 1px; /* style-ok: as the table's bar */ border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); animation: mini-fade var(--dur-fast) var(--ease); }
+.nc-bubble { position: fixed; z-index: 5; /* style-ok: over the note's text, under the kit's menus and dialogs */ display: flex; padding: 1px; /* style-ok: as the table's bar */ border: 1px solid transparent; border-radius: var(--r-md); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); animation: mini-fade var(--dur-fast) var(--ease); }
 .nc-bubble .btn { padding-inline: var(--sp-2); }
 
 /* The marks: a wash behind the words, stronger for the comment being read. */

@@ -168,7 +168,7 @@ mini.handle<{ title: string }, { title: string }>("captour.title.v1", ({ title }
 
 ## Calling other apps' actions
 
-Declare `actions.invoke` and call the action by id. The target's rules apply, with **your app** as the actor, so a rule can make the call ask or deny, and without one it simply runs. See [`actions.invoke`](capabilities.md#actionsinvoke) for the worker example. If the other app is not installed you get `not_found`: catch it and offer a fallback, and never assume a particular app exists.
+What Mini's own apps offer, with every field and a line to copy, is in [What Mini's apps offer](actions-list.md). Declare `actions.invoke` and call the action by id. The target's rules apply, with **your app** as the actor, so a rule can make the call ask or deny, and without one it simply runs. See [`actions.invoke`](capabilities.md#actionsinvoke) for the worker example. If the other app is not installed you get `not_found`: catch it and offer a fallback, and never assume a particular app exists.
 
 ## What an external agent sees
 
@@ -181,7 +181,7 @@ Connect Claude Code with `claude mcp add mini -- mini mcp --name "Claude Code"` 
 An agent never calls a capability directly. It reaches one in two ways:
 
 1. **Your app's actions (preferred).** An action is typed, named for the task and says when to use it, so an agent picks it correctly and the person reads a request they understand ("Add a reading to Water log", not "write a key").
-2. **The Platform tools app.** The bundled app `dev.mini.platform` offers the raw capabilities as `platform.*` actions: `platform.web.fetch.v1`, `platform.command.run.v1`, `platform.git.status.v1`, `platform.store.set.v1`, `platform.model.ask.v1`, `platform.reminder.set.v1`, `platform.notify.v1`, `platform.activity.recent.v1` and the rest. `platform.guide.v1` returns the guide: what each capability does, when to use it and which tool to call. Over MCP the same guide is the core tool `mini_capabilities`.
+2. **The Platform tools app.** The bundled app `dev.mini.platform` offers the raw capabilities as `platform.*` actions: `platform.web.fetch.v1`, `platform.command.run.v1` (held to the workspace folder, no internet; `platform.command.online.v1` and `platform.command.outside.v1` reach further and ask for it), `platform.git.status.v1`, `platform.store.set.v1`, `platform.model.ask.v1`, `platform.reminder.set.v1`, `platform.notify.v1`, `platform.activity.recent.v1` and the rest. `platform.guide.v1` returns the guide: what each capability does, when to use it and which tool to call. Over MCP the same guide is the core tool `mini_capabilities`.
 
    It also reaches what Mini itself does for a team. An item your app names with `mini.shared.show` is one an agent can find: `platform.team.items.v1` lists what is on the team shelf, being discussed or handed over in the workspace or project the person is in, and with `show: "on_screen"` the items their window shows now, so that "hand this to Ben" works in your app as soon as it names its item, and `platform.team.discussion.read.v1` reads what was said about one item. `platform.team.discussion.reply.v1`, `platform.team.discussion.resolve.v1`, `platform.team.item.handover.v1`, `platform.team.item.done.v1`, `platform.team.shelf.keep.v1` and `platform.team.shelf.remove.v1` do what the person could do there; the person is asked each time, and teammates see the agent's name beside theirs. The agent sees what that person sees. Your app does nothing more for it.
 

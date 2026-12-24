@@ -1,7 +1,10 @@
 // Turning Mini actions into model tools: sanitized names (with a map back), schemas passed through,
 // read-mode filtering, and the agent's own actions excluded.
 import { PLATFORM_APP_ID, PLATFORM_GUIDE_ACTION } from "@mini/types";
+import { COMING_UP, SOURCES } from "./coming-up";
+import { RECEIPT_REVIEW } from "./receipt";
 import { RECIPES_APP, RECIPE_LOOKUPS } from "./recipeOffer";
+import { isTableRead } from "./tableAsks";
 import { AGENT_APP_ID, type ActionInfo, type Mode, type ModelMessage, type ToolSpec } from "./types";
 
 const MAX_NAME = 64;
@@ -49,15 +52,20 @@ export interface ToolMap {
  */
 export const RECALL_TOOLS = new Set(["agent.conversations.search.v1", "agent.conversations.read.v1"]);
 /**
- * The Agent's own actions the model may call: its memory, skills and a look at earlier chats. Everything else the Agent app
+ * The Agent's own actions the model may call: its memory, skills, a look at earlier chats and one at the days ahead. Everything else the Agent app
  * exposes (ask, cancel, lists, widgets) is for other callers and stays out of the model's tools.
  */
-export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1", ...RECALL_TOOLS]);
+export const OWN_TOOLS = new Set(["agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.files.v1", "agent.skill.read.v1", COMING_UP, ...RECALL_TOOLS]);
+/** Offered like an app's action: found and loaded when a job needs it, and only in a chat, where the person can see the card it makes. */
+const CARD_TOOLS = new Set([RECEIPT_REVIEW]);
 export const PROGRESSIVE_TOOL_THRESHOLD = 48;
 /** The reserved tool name the host gives to the connect action (`mini_connect` in `mcp_client.rs`). */
 export const CONNECT_TOOL = "mini_connect";
-/** Always loaded under progressive discovery, like the agent's own tools: the model can ask what Mini can do before it activates anything. */
-const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id)) || isPlatformGuide(a) || (a.appId === RECIPES_APP && RECIPE_LOOKUPS.has(a.id));
+/**
+ * Always loaded under progressive discovery, like the agent's own tools: the model can ask what Mini can do before it activates anything.
+ * Not the look at the days ahead: with every step of every chat it cost 3% (`pnpm eval:agent`), and `find_tools` brings it when a day or a week is asked about.
+ */
+const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && a.id !== COMING_UP) || isPlatformGuide(a) || (a.appId === RECIPES_APP && RECIPE_LOOKUPS.has(a.id));
 const isPlatformGuide = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && a.id === PLATFORM_GUIDE_ACTION;
 /** A Platform tools action an allowlist must name even when it only reads. The guide is documentation and stays open. */
 const platformGated = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && !isPlatformGuide(a);
@@ -71,11 +79,20 @@ export interface ToolFilter {
   memory?: boolean;
   /** Leave out the earlier-chat search and read (`RECALL_TOOLS`): they are for the person's own chats, not a bot's or a mail chat's run. */
   recall?: boolean;
+  /** Offer what answers with a card in the chat (`CARD_TOOLS`). Not to a helper, whose steps are not in it, nor in a Room: it reads three apps in one call. */
+  cards?: boolean;
+  /**
+   * Leave out the look at the days ahead (`COMING_UP`). It reads several apps in one call, so what is held back app by app would
+   * not be: a run in a Room (Customs) reads the apps themselves, whose results are walled one by one.
+   */
+  comingUp?: boolean;
   /**
    * Bot or caller action allowlist. Mutations must match; an app's reads remain available. Platform tools are the
    * exception: its reads (activity log, scratch storage, git) must match too, and only its guide is always offered.
    */
   allowedActions?: string[];
+  /** Offer what Tables answers from a file: only in a run of the person's own message (core/tableAsks.ts). Left out: never. */
+  tables?: boolean;
 }
 
 /** `notes.create.v1` (or its tool name) is that action; a trailing `*` is any action starting so (`notes.*`); `*` alone is any. */
@@ -128,6 +145,11 @@ export function initialActiveTools(offered: ActionInfo[], allTools: ToolMap, his
         const used = allTools.byName.get(block.name);
         if (used) usedIds.add(used.id);
       }
+      // One that was loaded and not used stays loaded, or the list would change with the next message.
+      if (block.type === "tool_result") for (const name of block.tools ?? []) {
+        const loaded = allTools.byName.get(name);
+        if (loaded) usedIds.add(loaded.id);
+      }
     }
   }
   const activeActionIds = new Set(offered.filter((a) => usedIds.has(a.id) || alwaysActive(a)).map((a) => a.id));
@@ -139,6 +161,11 @@ export function initialActiveTools(offered: ActionInfo[], allTools: ToolMap, his
       nameOf: new Map([...allTools.nameOf].filter(([id]) => activeActionIds.has(id))),
     },
   };
+}
+
+/** What a run may load on the way: every tool that is not there from the start. The same list whatever was loaded so far. */
+export function laterTools(allTools: ToolMap): ToolSpec[] {
+  return allTools.specs.filter((s) => { const a = allTools.byName.get(s.name); return !!a && !alwaysActive(a); });
 }
 
 /** Activate all tools in `requested` namespaces into `tools`, returning the newly loaded tool names. */
@@ -199,16 +226,20 @@ export function refreshTools(offered: ActionInfo[], allTools: ToolMap, tools: To
 /** Which actions the model may see. Read mode offers only `sideEffect: "none"`. */
 export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[] {
   const exclude = new Set(f.excludeApps ?? [AGENT_APP_ID]);
+  // Worth its place only with something to join, and an allowlist has to name it: it reads the person's reminders too, a platform read.
+  const joins = f.comingUp !== false && SOURCES.filter((s) => actions.some((a) => a?.id === s.list && a.appId === s.appId)).length > 1;
   return actions.filter((a) => {
     if (!a || typeof a.id !== "string") return false;
     if (exclude.has(a.appId)) {
       const memoryOk = f.memory !== false || !a.id.startsWith("agent.memory.");
       const recallOk = (f.memory !== false && f.recall !== false) || !RECALL_TOOLS.has(a.id);
-      const ownTool = a.appId === AGENT_APP_ID && OWN_TOOLS.has(a.id) && memoryOk && recallOk;
+      const aheadOk = a.id !== COMING_UP || (joins && (f.allowedActions === undefined || matchesAllowedAction(a, f.allowedActions)));
+      const ownTool = a.appId === AGENT_APP_ID && ((OWN_TOOLS.has(a.id) && memoryOk && recallOk && aheadOk) || (CARD_TOOLS.has(a.id) && f.cards === true));
       if (!ownTool) return false;
     }
     // A run draws on its own board with its own tools (core/liveboard/). These are how the apps carry that, how agents from outside draw, and how a person keeps their kits.
     if (/^canvas\.((live)?board|kit)\./.test(a.id)) return false;
+    if (isTableRead(a) && f.tables !== true) return false;
     if (isConnectAction(a)) {
       // Starting a program is not a read, and its side effect is "none" only because the host asks the person itself.
       // So read mode never offers it and an allowlist has to name it, or a bot or mail run would get it for free.

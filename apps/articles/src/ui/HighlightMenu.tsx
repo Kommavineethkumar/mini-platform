@@ -31,7 +31,7 @@ export function NoteDialog({ store, article, h, onClose }: { store: Store; artic
   const [saving, setSaving] = useState(false);
   const save = async () => { setSaving(true); if (note.trim() === (h.note ?? "") || await changeHighlight(store, article, h.id, { note })) onClose(); else setSaving(false); };
   return (
-    <Dialog title={h.note ? "Change the note" : "Add a note"} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={saving} onClick={() => void save()}>Save note</Button></>}>
+    <Dialog title={h.note ? "Change the note" : "Add a note"} width={420} typed={[note]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={saving} onClick={() => void save()}>Save note</Button></>}>
       <div class="mark-note-edit">
         <p class="mark-quote" data-color={h.color} dir="auto">{h.text}</p>
         <TextArea ariaLabel="Your note" placeholder="What you want to remember about it" rows={4} maxLength={Math.max(HIGHLIGHTS.note, h.note?.length ?? 0)} value={note} onInput={setNote} />

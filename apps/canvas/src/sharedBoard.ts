@@ -46,6 +46,9 @@ export function boardDid(ops: readonly DocOp[]): void {
   sharedApi()?.did?.(words);
 }
 
+/** Something was said of the board on screen that is no edit of it (FrameState.tsx): what, after the person's name. */
+export const frameDid = (words: string): void => { sharedApi()?.did?.(words); };
+
 export function useSharedBoard(o: {
   room: CanvasRoom | null; board: string | null | undefined; title?: string | null;
   /** Is the canvas this view works in shared with a team? */

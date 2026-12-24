@@ -95,6 +95,13 @@ export function draftFromConfig(g: GatewayConfig): GatewayDraft {
 
 export type GatewayErrors = Partial<Record<"monthly" | "daily" | "defaultModel" | "providers", string>> & { workspaces?: Record<string, string>; provider?: Record<number, string> };
 
+/** What is wrong with one provider, and in which of its two fields. */
+export function providerProblem(p: Pick<ProviderDraft, "baseUrl" | "secret">): { field: "baseUrl" | "secret"; problem: string } | undefined {
+  const url = p.baseUrl.trim(), key = p.secret.trim();
+  if (url && !/^https:\/\/\S+$/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?$/.test(url)) return { field: "baseUrl", problem: "Use an https:// address (http:// only for localhost)." };
+  if (p.secret && (key.length < 8 || /\s/.test(key))) return { field: "secret", problem: "A key is at least 8 characters without spaces." };
+}
+
 export function validateGateway(d: GatewayDraft): GatewayErrors {
   const e: GatewayErrors = {};
   if (dollarsToMicros(d.monthlyUsd) === null) e.monthly = "Enter an amount in dollars, like 250 or 12.50. Leave empty for no limit.";
@@ -105,9 +112,8 @@ export function validateGateway(d: GatewayDraft): GatewayErrors {
   else if (def && allowed.length && !allowed.includes(def)) e.defaultModel = "The default must be one of the allowed models.";
   for (const [ws, v] of Object.entries(d.workspaceUsd)) if (dollarsToMicros(v) === null) (e.workspaces ??= {})[ws] = "Enter an amount in dollars.";
   d.providers.forEach((p, i) => {
-    const url = p.baseUrl.trim();
-    if (url && !/^https:\/\/\S+$/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/\S*)?$/.test(url)) (e.provider ??= {})[i] = "Use an https:// address (http:// only for localhost).";
-    else if (p.secret && (p.secret.trim().length < 8 || /\s/.test(p.secret.trim()))) (e.provider ??= {})[i] = "A key is at least 8 characters without spaces.";
+    const wrong = providerProblem(p);
+    if (wrong) (e.provider ??= {})[i] = wrong.problem;
   });
   if (d.enabled && d.providers.length === 0) e.providers = "Add an upstream provider before turning the gateway on.";
   return e;

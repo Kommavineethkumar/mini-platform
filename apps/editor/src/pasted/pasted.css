@@ -1,7 +1,7 @@
 /* The places a pasted text names: Quick open's panel with a heading, files as quiet group rows, one line of words for each place. */
 .ed .qo.pasted { width: min(620px, calc(100% - 24px)); outline: none; }
 .ed .pasted-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); flex: none; }
-.ed .pasted-head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
+.ed .pasted-head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .ed .pasted .qo-list { outline: none; }
 .ed .pasted .qo-list:focus-visible [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ed .pasted-file { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-2) var(--sp-05); min-width: 0; font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }

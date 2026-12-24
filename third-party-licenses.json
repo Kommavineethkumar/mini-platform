@@ -9682,6 +9682,7 @@
         "apps/moldable",
         "apps/notes",
         "apps/people",
+        "apps/platform",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
@@ -9701,6 +9702,7 @@
         "ui/bring",
         "ui/genui",
         "ui/kit",
+        "ui/past",
         "ui/shell",
         "ui/tables"
       ],
@@ -9752,6 +9754,7 @@
         "apps/moldable",
         "apps/notes",
         "apps/people",
+        "apps/platform",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
@@ -9771,6 +9774,7 @@
         "ui/bring",
         "ui/genui",
         "ui/kit",
+        "ui/past",
         "ui/shell",
         "ui/tables"
       ],
@@ -10054,6 +10058,7 @@
         "apps/moldable",
         "apps/notes",
         "apps/people",
+        "apps/platform",
         "apps/portal",
         "apps/reader",
         "apps/recipes",
@@ -10073,6 +10078,7 @@
         "ui/bring",
         "ui/genui",
         "ui/kit",
+        "ui/past",
         "ui/shell",
         "ui/tables"
       ],

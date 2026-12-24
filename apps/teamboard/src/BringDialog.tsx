@@ -3,7 +3,8 @@
 // after another, with a count and a stop. What an earlier import added can be taken back from here.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BusyButton, Button, Checkbox, Dialog, Disclosure, ErrorNote, LinkButton, Segmented, Select } from "@mini/kit";
-import { BringFiles } from "@mini/bring/drop";
+import { useGiven } from "@mini/bring/brought";
+import { BringFiles, type BroughtFile } from "@mini/bring/drop";
 import { refusalWords } from "@mini/bring/text";
 import type { Brought, TableRole, TableRoles } from "./bringBasket";
 import { importInto, planOnBoard, takeBack } from "./bringBoard";
@@ -36,6 +37,8 @@ export interface BringDialogProps {
   isTied: (task: string) => boolean;
   /** Tasks came or went. With `undo` they can be taken back. */
   onDone: (message: string, undo?: string) => void;
+  /** A file chosen already, in Mini's "Bring something in". */
+  brought?: BroughtFile[] | undefined;
   /** Opened to take this import back. */
   takeBackId?: string | undefined;
   onClose: () => void;
@@ -105,6 +108,8 @@ export function BringDialog(p: BringDialogProps) {
       setFile(next);
     } catch (e) { if (turn === choosing.current && live.current) { setFile(null); setError(refusalWords(e)); } }
   };
+
+  useGiven(p.brought, (files) => choose(files[0]?.file));
 
   const read = useMemo((): { b: Brought } | { why: string } | null => {
     if (!file) return null;

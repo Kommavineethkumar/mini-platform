@@ -156,7 +156,7 @@ it("tells someone who can vote how, while the recap has no votes", async () => {
   await act(() => { recap()?.querySelector<HTMLButtonElement>(".recap-toggle")?.click(); });
   const nudge = recap()?.querySelector<HTMLElement>(".recap-nudge");
   expect(recap()?.textContent).toContain("No votes yet.");
-  expect(nudge?.textContent).toBe("Press Vote on the cards you like most.");
+  expect(nudge?.textContent).toBe("No votes yet. Press Vote on the cards you like most.");
   expect(nudge?.querySelector(".recap-nudge-vote")?.getAttribute("aria-hidden")).toBe("true");
   expect(nudge?.textContent).not.toContain("!");
 });

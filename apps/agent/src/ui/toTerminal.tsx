@@ -54,7 +54,7 @@ export function CodeToTerminal({ code, lang }: { code: string; lang: string }) {
   const line = on ? terminalLine(code, lang) : undefined;
   // A `mini call` line has its own button in this place while Copy as call is on.
   if (!line || (copyCallOn() && isCallLine(code))) return null;
-  return <IconSwapButton class="md-copy" icon="term" activeIcon="check" size={13} label={PUT_TIP} activeLabel="Put in Terminal" onClick={() => putInTerminal(line)} />;
+  return <IconSwapButton class="md-copy" icon="term" activeIcon="check" size={14} label={PUT_TIP} activeLabel="Put in Terminal" onClick={() => putInTerminal(line)} />;
 }
 
 /** The same for a command a run already ran, in words. Nothing when it is not one line, or there is no Terminal. */
@@ -62,5 +62,5 @@ export function CommandToTerminal({ command }: { command: string }) {
   const on = here.use();
   const line = on ? terminalLine(command, "sh") : undefined;
   if (!line) return null;
-  return <IconSwapButton class="sm ag-to-term" kind="ghost" icon="term" activeIcon="check" size={13} label={PUT_TIP} activeLabel="Put in Terminal" onClick={() => putInTerminal(line)}>Put in Terminal</IconSwapButton>;
+  return <IconSwapButton class="sm ag-to-term" kind="ghost" icon="term" activeIcon="check" size={14} label={PUT_TIP} activeLabel="Put in Terminal" onClick={() => putInTerminal(line)}>Put in Terminal</IconSwapButton>;
 }

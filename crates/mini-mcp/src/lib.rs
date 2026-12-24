@@ -880,6 +880,7 @@ impl McpServer {
             stain: None,
             claim: claim_of(params),
             idempotency_key: key_of(params),
+            attended: false,
         };
         Ok(self.invoke(actor, request).await)
     }
@@ -1089,6 +1090,7 @@ impl McpServer {
             stain: None,
             claim: None,
             idempotency_key: None,
+            attended: false,
         };
         let kept = self.waiter.is_some().then(|| request.clone());
         let missing = || {
@@ -1154,7 +1156,7 @@ mod tests {
         let now = 2_000_000_000_000;
         let call = |expires_at: i64| PendingCall {
             actor: Actor::External { agent_id: "ag_1".into(), name: "A".into() },
-            request: InvokeRequest { action: "a.b.v1".into(), input: json!({"blob": "x".repeat(1024)}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None },
+            request: InvokeRequest { action: "a.b.v1".into(), input: json!({"blob": "x".repeat(1024)}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false },
             expires_at,
         };
         let mut m = HashMap::new();

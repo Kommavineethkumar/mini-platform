@@ -1,0 +1,52 @@
+/* Keep a PDF's dates (Labs: labsKeepDates; src/dates/). Tokens only. The ring is the pen of passon.css in the colour it gives a
+   day on Schedule, on the panel's own ground here, so it is mixed with the panel's ink. Kept or not is also said by aria-pressed. */
+.date-leaf { position: relative; box-sizing: border-box; display: flex; flex-direction: column; width: 2.5em; height: 2.75em; padding: 0; border: 1px solid var(--field-line); border-radius: var(--r-sm); background: var(--field); color: var(--ink); font: inherit; font-size: var(--fs-lg); line-height: 1; overflow: visible; cursor: pointer; }
+/* The leaves under this one. */
+.date-leaf::before { content: ""; position: absolute; inset: auto 3px -4px; height: 3px; border: 1px solid var(--hair2); border-top: 0; border-radius: 0 0 var(--r-xs) var(--r-xs); }
+/* Room to press: the leaf is as wide as a finger needs only with its margin. */
+.date-leaf::after { content: ""; position: absolute; inset: -4px; }
+.date-month { display: flex; align-items: center; justify-content: center; height: 1.25em; border-bottom: 1px solid var(--hair2); border-radius: var(--r-xs) var(--r-xs) 0 0; background: var(--fill2); color: var(--ink2); font-size: var(--fs-micro); letter-spacing: .06em; text-transform: uppercase; }
+.date-n { flex: 1; display: flex; align-items: center; justify-content: center; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.date-ring { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); overflow: visible; pointer-events: none; }
+.date-ring path { fill: none; stroke: color-mix(in oklab, var(--warn) 58%, var(--ink)); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.date-ring .date-tick { stroke-width: 2.4; }
+/* On the start screen, by its number alone. */
+.date-coming-n > .date-ring { inset: 0; width: 100%; height: 100%; }
+.date-pencil { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 3; stroke-linecap: round; opacity: .55; }
+.date-leaf:hover .date-pencil, .date-leaf:focus-visible .date-pencil { stroke: var(--warn); stroke-dasharray: none; opacity: 1; }
+.date-leaf:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.date-leaf[data-past] :is(.date-n, .date-month) { color: var(--muted); }
+.date-leaf[data-past] .date-ring { opacity: .6; }
+
+/* The row: the leaf at its side, all else beside it. */
+.fact[data-leaf] { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+.fact[data-leaf] > * { grid-column: 2; }
+.fact[data-leaf] > .date-leaf { grid-column: 1; grid-row: 1; margin: var(--sp-15) 0 var(--sp-1) var(--sp-1); }
+/* A date with no day of its own keeps the others' edge. */
+.labs-list:has(> .fact[data-leaf]) > .fact:not([data-leaf]) { padding-inline-start: calc(var(--fs-lg) * 2.5 + var(--sp-1)); }
+
+.date-words { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-2); }
+/* Words written beside the day, not a form: the line under them shows that they can be changed. */
+.date-label { box-sizing: border-box; width: 100%; min-height: 24px; padding: 0; border: 0; border-bottom: 1px solid var(--field-line); border-radius: 0; background: transparent; color: var(--ink); font: italic var(--fw-medium) var(--fs-body)/1.4 var(--sans); text-overflow: ellipsis; }
+.date-label:hover { border-bottom-color: var(--ink); }
+.date-label:focus { border-bottom-color: var(--focus-ring); outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.date-more { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.date-more .chip[data-on] { background: var(--accent-fill); color: var(--on-accent); }
+.date-missing:hover { background: transparent; }
+
+/* The start screen's one line. */
+.date-coming { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 100%; box-sizing: border-box; min-height: 32px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); line-height: 1.4; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.date-coming:hover { background: var(--hover); }
+.date-coming:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.date-coming-n { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2em; height: 1.75em; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* As on the page (passon.css): each path is one unit long to its dashes. */
+  :root:not([data-motion="reduced"]) .date-ring[data-fresh] path { stroke-dasharray: 1; animation: date-draw calc(var(--dur-slow) * 3) var(--ease) both; }
+}
+@keyframes date-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@media (forced-colors: active) {
+  .date-ring path { stroke: Highlight; forced-color-adjust: none; }
+  .date-pencil { stroke: ButtonText; opacity: 1; }
+  .date-more .chip[data-on] { outline: 1px solid Highlight; }
+}

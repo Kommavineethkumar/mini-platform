@@ -46,7 +46,7 @@ export function BotPicker({ label, value, savedTitle, optional, onChange }: {
   const note = state.kind === "loading" ? "Loading bots…" : state.kind === "unavailable" ? "The Agent app isn't available, so bots can't be listed. A saved bot is kept." : bots.length === 0 ? "No bots yet. Create one in the Agent app." : null;
   const chosen = bots.find((b) => b.id === value);
   const choose = (id: string) => onChange(id, bots.find((b) => b.id === id)?.title ?? (id === value ? savedTitle ?? "" : ""));
-  const face = (b: BotInfo) => <BotAvatar seed={b.look.seed} hue={b.look.hue} glyph={b.look.glyph} src={pictures[b.id]} size="sm" />;
+  const face = (b: BotInfo) => <BotAvatar seed={b.look.seed} hue={b.look.hue} glyph={b.look.glyph} icon={b.look.icon} drawn={b.look.drawn} src={pictures[b.id]} size="sm" />;
   const options: ListboxOption[] = [
     ...((optional || !value) ? [{ value: "", label: optional ? "No Bot" : "Select a Bot" }] : []),
     ...bots.map((b) => ({ value: b.id, label: b.title, sub: botOptionSub(b), lead: face(b), disabled: !!botUnavailable(b) && b.id !== value })),

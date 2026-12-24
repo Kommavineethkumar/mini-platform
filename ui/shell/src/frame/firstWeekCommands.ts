@@ -1,12 +1,13 @@
 // First-week steps (state/firstWeek.ts): the palette's one "Suggested" step and its "Not now", while the first week lasts and
 // a step is open. commands.ts lists these and hands names starting `firstWeek.` to `runFirstWeekCommand`.
 import { doWeekStep, skipWeekStep, theWeekStep } from "../state/firstWeek";
-import { WEEK_STEPS } from "../state/firstWeekModel";
+import { SUGGESTED_GROUP_KEY, WEEK_STEPS } from "../state/firstWeekModel";
 
 export const FIRST_WEEK_DO = "firstWeek.do";
 export const FIRST_WEEK_SKIP = "firstWeek.skip";
-/** The group the bar shows them in. */
-export const SUGGESTED_GROUP_KEY = "firstWeek";
+export { SUGGESTED_GROUP_KEY };
+/** While they show, the pane's app leads with only this many of its own actions, so what everyone can use is in sight too. */
+export const FIRST_WEEK_OWN = 3;
 
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 

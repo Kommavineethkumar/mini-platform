@@ -13,14 +13,14 @@
 //! Inside the worker, `ctx.cap(...)` and `ctx.invoke(...)` are bridged to the host's
 //! [`HostEnv::cap`] / [`HostEnv::invoke`]; their futures run on the host's tokio runtime.
 
-use convert::ConvertError;
+use convert::{ConvertError, Text};
 use mini_contract::{
     now_ms, ActivityEvent, Actor, CapOutput, Context, ErrorCode, Handler, HostEnv, InstalledApp,
     InvokeRequest, InvokeResponse, MiniError, MiniResult, RunStats, WorkerExecutor,
 };
 use rquickjs::{
-    function::Async, Array, AsyncContext, AsyncRuntime, CatchResultExt, CaughtError, Ctx, Function,
-    Module, Object, Promise, TypedArray, Value as JsValue,
+    function::Async, Array, AsyncContext, AsyncRuntime, CatchResultExt, CaughtError, Coerced, Ctx,
+    Function, Module, Object, Promise, TypedArray, Value as JsValue,
 };
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -1004,33 +1004,6 @@ fn arg_stopped<'js>(
     }
 }
 
-/// The UTF-8 of a JS string, U+FFFD for each lone surrogate (what `TextEncoder.encode` answers).
-fn utf8_bytes(text: &rquickjs::String<'_>) -> rquickjs::Result<Vec<u8>> {
-    let ctx = text.ctx().as_raw().as_ptr();
-    let mut len = std::mem::MaybeUninit::uninit();
-    // SAFETY: `text` is a live string of `ctx`; the C string is copied and freed before anything else runs.
-    let mut bytes = unsafe {
-        let ptr = rquickjs::qjs::JS_ToCStringLen(ctx, len.as_mut_ptr(), text.as_raw());
-        if ptr.is_null() {
-            return Err(rquickjs::Error::Exception);
-        }
-        let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), len.assume_init()).to_vec();
-        rquickjs::qjs::JS_FreeCString(ctx, ptr);
-        bytes
-    };
-    // QuickJS writes a lone surrogate as the three bytes ED A0..BF xx, which UTF-8 never contains otherwise.
-    let mut i = 0;
-    while i + 2 < bytes.len() {
-        if bytes[i] == 0xED && bytes[i + 1] >= 0xA0 {
-            bytes[i..i + 3].copy_from_slice(&[0xEF, 0xBF, 0xBD]);
-            i += 3;
-        } else {
-            i += 1;
-        }
-    }
-    Ok(bytes)
-}
-
 impl Bridge {
     fn remaining(&self) -> Duration {
         self.deadline.saturating_duration_since(Instant::now())
@@ -1188,6 +1161,7 @@ impl Bridge {
             stain: None,
             claim: None,
             idempotency_key: None,
+            attended: false,
         };
         let fut = self.env.invoke(actor, req);
         self.on_host(async move {
@@ -1283,7 +1257,7 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
     let s = slot.clone();
     g.set(
         "__mini_log",
-        Function::new(ctx.clone(), move |level: String, text: String| {
+        Function::new(ctx.clone(), move |Text(level): Text, Text(text): Text| {
             if let Ok(b) = active(&s) {
                 b.log(&level, &text);
             }
@@ -1295,7 +1269,7 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
         Function::new(
             ctx.clone(),
             Async(
-                move |ctx: Ctx<'js>, capability: String, op: String, args: JsValue<'js>| {
+                move |ctx: Ctx<'js>, Text(capability): Text, Text(op): Text, args: JsValue<'js>| {
                     // The args are read now, while the worker's statement runs, as `JSON.stringify(args)` was.
                     let call = active(&s).map(|b| (read_arg(&ctx, args, b.max_value_bytes), b));
                     async move {
@@ -1314,7 +1288,7 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
         "__mini_stream_open",
         Function::new(
             ctx.clone(),
-            move |ctx: Ctx<'js>, capability: String, op: String, args: JsValue<'js>| {
+            move |ctx: Ctx<'js>, Text(capability): Text, Text(op): Text, args: JsValue<'js>| {
                 let call = active(&s).map(|b| (read_arg(&ctx, args, b.max_value_bytes), b));
                 match call {
                     Ok((Ok(args), b)) => envelope(&ctx, b.stream_open(capability, op, args)),
@@ -1354,7 +1328,7 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
         "__mini_invoke",
         Function::new(
             ctx.clone(),
-            Async(move |ctx: Ctx<'js>, action: String, input: JsValue<'js>| {
+            Async(move |ctx: Ctx<'js>, Text(action): Text, input: JsValue<'js>| {
                 let call = active(&s).map(|b| (read_arg(&ctx, input, b.max_value_bytes), b));
                 async move {
                     match call {
@@ -1371,7 +1345,7 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
         "__mini_widget_update",
         Function::new(
             ctx.clone(),
-            move |ctx: Ctx<'js>, widget: String, input: JsValue<'js>, data: JsValue<'js>| {
+            move |ctx: Ctx<'js>, Text(widget): Text, input: JsValue<'js>, data: JsValue<'js>| {
                 let b = match active(&s) {
                     Ok(b) => b,
                     Err(e) => return envelope(&ctx, Err(e)),
@@ -1408,7 +1382,7 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
     // Time-zone questions for the `Intl` shim (intl.js): undefined for a name that is not an IANA zone.
     g.set(
         "__mini_tz",
-        Function::new(ctx.clone(), |zone: String, epoch_ms: f64| {
+        Function::new(ctx.clone(), |Text(zone): Text, epoch_ms: f64| {
             tz::lookup(&zone, epoch_ms)
         })?,
     )?;
@@ -1442,15 +1416,21 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
     // `URL` in the prelude: the parts of an address in the prelude's order, or undefined when it is none.
     g.set(
         "__mini_url",
-        Function::new(ctx.clone(), |text: String, base: rquickjs::function::Opt<Option<String>>| {
-            weburl::parse(&text, base.0.flatten().as_deref())
-        })?,
+        Function::new(
+            ctx.clone(),
+            |Text(text): Text, base: rquickjs::function::Opt<Option<Text>>| {
+                weburl::parse(&text, base.0.flatten().map(|t| t.0).as_deref())
+            },
+        )?,
     )?;
     g.set(
         "__mini_url_set",
-        Function::new(ctx.clone(), |href: String, part: String, value: String| {
-            weburl::set(&href, &part, &value)
-        })?,
+        Function::new(
+            ctx.clone(),
+            |Text(href): Text, Text(part): Text, Text(value): Text| {
+                weburl::set(&href, &part, &value)
+            },
+        )?,
     )?;
     g.set(
         "__mini_sha256",
@@ -1488,7 +1468,7 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
         Function::new(
             ctx.clone(),
             |ctx: Ctx<'js>, text: rquickjs::String<'js>| -> rquickjs::Result<TypedArray<'js, u8>> {
-                TypedArray::new(ctx, utf8_bytes(&text)?)
+                TypedArray::new(ctx, convert::utf8_bytes(&text)?)
             },
         )?,
     )?;
@@ -1498,23 +1478,23 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, slot: &Slot) -> rquickjs::Result<()> {
 fn caught_to_error<'js>(ctx: &Ctx<'js>, e: CaughtError<'js>) -> MiniError {
     match e {
         CaughtError::Exception(exc) => {
-            let message = exc
-                .message()
-                .unwrap_or_else(|| "worker threw an error".into());
-            let stack = exc.stack();
             let obj: &Object<'js> = exc.as_object();
-            let name: Option<String> = obj.get::<_, Option<String>>("name").ok().flatten();
-            let code = obj
-                .get::<_, Option<String>>("code")
-                .ok()
-                .flatten()
+            // As `exc.message()` and `exc.stack()` read them, but half an emoji does not cost the whole text.
+            let coerced = |key: &str| {
+                let read = obj.get::<_, Option<Coerced<rquickjs::String>>>(key);
+                read.ok().flatten().and_then(|s| convert::text(&s.0).ok())
+            };
+            let message = coerced("message").unwrap_or_else(|| "worker threw an error".into());
+            let stack = coerced("stack");
+            let plain = |key: &str| obj.get::<_, Option<Text>>(key).ok().flatten().map(|t| t.0);
+            let name = plain("name");
+            let code = plain("code")
                 .and_then(|c| serde_json::from_value::<ErrorCode>(Value::String(c)).ok());
             let detail_in: Option<Value> = obj
                 .get::<_, JsValue<'js>>("detail")
                 .ok()
                 .filter(|v| !v.is_undefined())
-                .and_then(|v| ctx.json_stringify(v).ok().flatten())
-                .and_then(|s| s.to_string().ok())
+                .and_then(|v| convert::stringified(ctx, v))
                 .and_then(|s| serde_json::from_str(&s).ok());
             let mut detail = serde_json::Map::new();
             if let Some(s) = stack {
@@ -1530,12 +1510,8 @@ fn caught_to_error<'js>(ctx: &Ctx<'js>, e: CaughtError<'js>) -> MiniError {
                 .with_detail(Value::Object(detail))
         }
         CaughtError::Value(v) => {
-            let text = ctx
-                .json_stringify(v)
-                .ok()
-                .flatten()
-                .and_then(|s| s.to_string().ok())
-                .unwrap_or_else(|| "worker threw a value".into());
+            let text =
+                convert::stringified(ctx, v).unwrap_or_else(|| "worker threw a value".into());
             MiniError::new(ErrorCode::WorkerError, format!("worker threw {text}"))
         }
         CaughtError::Error(e) => MiniError::new(ErrorCode::WorkerError, e.to_string()),

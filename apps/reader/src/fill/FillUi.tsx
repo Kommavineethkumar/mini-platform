@@ -45,13 +45,13 @@ export function FillUi({ desk, session, page, onClose }: { desk: FillDesk; sessi
           {TOOLS.map((t) => <button key={t.tool} type="button" class="fill-tool" aria-pressed={desk.tool === t.tool || (t.tool === "signature" && desk.tool === "initials")} onClick={(e) => { desk.setTool(t.tool); if (e.detail === 0) desk.pressPaper(page()); }}>{t.icon === "text" || t.icon === "sign" ? <Glyph name={t.icon} /> : <Icon name={t.icon} size={15} />}<span>{t.label}</span></button>)}
         </div>}
         <div class="fill-end">
-          <IconButton icon="rotate-left" label="Undo" shortcut={formatShortcut("mod+z")} disabled={!desk.past.back.length && !desk.typing} onClick={() => desk.undo()} />
+          <IconButton icon="undo" label="Undo" shortcut={formatShortcut("mod+z")} disabled={!desk.past.back.length && !desk.typing} onClick={() => desk.undo()} />
           <IconButton icon="more" label="More for this form" haspopup="menu" expanded={!!menu} onClick={() => { const r = bar.current?.querySelector(".fill-end")?.getBoundingClientRect(); setMenu(menu || !r ? null : { x: Math.max(8, r.right - 258), y: r.top - 10 }); }} />
           <Button kind="primary" size="sm" onClick={finish}>Done</Button>
         </div>
       </div>
       {menu && <Popover x={menu.x} y={menu.y} up width={250} label="More for this form" onClose={() => setMenu(null)}>
-        <MenuItem icon="rotate-right" shortcut={formatShortcut("shift+mod+z")} disabled={!desk.past.next.length} onClick={() => { setMenu(null); desk.redo(); }}>Redo</MenuItem>
+        <MenuItem icon="redo" shortcut={formatShortcut("shift+mod+z")} disabled={!desk.past.next.length} onClick={() => { setMenu(null); desk.redo(); }}>Redo</MenuItem>
         {known > 0 && <MenuItem icon="user" onClick={() => { setMenu(null); desk.fillKnown(); }}>Fill in {known} from your details</MenuItem>}
         {desk.permits.place && <MenuItem icon="edit" onClick={() => { setMenu(null); desk.setTool("initials"); }}>Add your initials</MenuItem>}
         <MenuSep />

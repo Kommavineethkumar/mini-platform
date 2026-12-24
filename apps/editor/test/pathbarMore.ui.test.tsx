@@ -19,10 +19,11 @@ const kvHost = vi.hoisted(() => {
     delete: vi.fn(async (k: string, ws?: string) => { data.delete(`${ws}|${k}`); }),
   };
 });
+const openView = vi.hoisted(() => vi.fn());
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
   settings: {}, fs: mocks, kv: kvHost, cap, context: { workspace: "ws-a" }, view: { params: {} }, handle: () => () => {},
-  ui: { setTitle: () => {}, toast: () => {} },
+  ui: { setTitle: () => {}, toast: () => {}, openView },
   sidebar: { set: async () => 0, on: () => () => {} },
   on: (event: string, cb: (data: unknown) => void) => { listeners.set(event, cb); return () => { listeners.delete(event); }; },
 } }));
@@ -158,4 +159,21 @@ it("shows one notice above the file at a time, and N more notices shows the rest
   expect(root.textContent).toContain("Could not save the draft");
   expect(root.textContent).toContain("Source: https://example.org/page");
   expect(root.querySelector(".ed-more-notices")).toBeNull();
+});
+
+it("names the way to compare a file Changes, and shows it from there", async () => {
+  await openUtil();
+  const tab = [...root.querySelectorAll<HTMLElement>('.phead [role="tab"]')].find((b) => b.textContent === "Changes");
+  expect(tab).toBeTruthy();
+  await act(async () => { tab?.click(); }); await flush();
+  expect(root.textContent).toContain("No unsaved changes");
+});
+
+it("without a folder, says what to do and opens Settings on this workspace's folder", async () => {
+  mocks.list.mockRejectedValue(Object.assign(new Error("No folder is available for this app."), { code: "forbidden", detail: { reason: "no_workspace_folder" } }));
+  await act(async () => { render(null, root); }); await act(async () => { render(<App />, root); }); await flush();
+  expect(root.textContent).toContain("No workspace folder yet");
+  const go = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Open Workspace settings");
+  await act(async () => { go?.click(); });
+  expect(openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings", params: expect.objectContaining({ section: "workspaces", edit: "ws-a", focus: "folder" }) }));
 });

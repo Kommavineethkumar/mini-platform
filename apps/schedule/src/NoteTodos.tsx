@@ -32,6 +32,8 @@ export function NoteTodos({ value, of, fit, now }: { value: ScheduleEvent; of: T
     const at = known.get(t.key)?.done === false ? known.get(t.key)?.note?.at : undefined;
     mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId: t.task, ...(at ? { todo: at } : {}) } });
   };
+  // Without Notes there is no note to open: a press would only be refused.
+  const gone = fit.notes === "missing";
   const allDone = of.every((t) => known.get(t.key)?.done);
   return (
     <div class="todo-block">
@@ -42,7 +44,7 @@ export function NoteTodos({ value, of, fit, now }: { value: ScheduleEvent; of: T
             <li key={t.key} class={done ? "todo-row done" : "todo-row"}>
               <span class="todo-text">
                 <span class="todo-title" title={t.title}>{t.title}</span>
-                <span class="todo-sub">{k && <span role="status">{done ? <><Icon name="check" size={12} />Done</> : dueSaid(k, now)}</span>}<LinkButton size="inline" label={`Open the note of ${t.title}`} onClick={() => open(t)}>Open note</LinkButton></span>
+                <span class="todo-sub">{k && <span role="status">{done ? <><Icon name="check" size={12} />Done</> : dueSaid(k, now)}</span>}{!gone && <LinkButton size="inline" label={`Open the note of ${t.title}`} onClick={() => open(t)}>Open note</LinkButton>}</span>
               </span>
               {k && tickOff && lineOf(k.note?.at) && <Button size="sm" type="button" kind={done ? "ghost" : undefined} busy={busy === t.key} disabled={busy !== null && busy !== t.key}
                 label={done ? `Undo: open ${t.title} again` : `Tick off ${t.title}`} title={done ? undefined : "Ticks it in its note now"} onClick={() => void press(t.key, !done)}>{done ? "Undo" : "Tick it off"}</Button>}
@@ -50,6 +52,7 @@ export function NoteTodos({ value, of, fit, now }: { value: ScheduleEvent; of: T
           );
         })}
       </ul>
+      {gone && <p class="fit-by" role="status">Notes is not installed or is turned off, so these cannot be opened or ticked here.</p>}
       {problem && <p class="todo-problem" role="alert">{problem}</p>}
       {fit.focusHere && !allDone && <div class="task-row"><StartFocus value={value} /></div>}
     </div>

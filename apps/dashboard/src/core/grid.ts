@@ -15,11 +15,11 @@ export function columnsFor(width: number): Cols {
 }
 
 /** Cells a size covers in a grid that is `cols` wide: wider widgets shrink to the grid, never overflow it. `low`: what it shows is
- *  one line across a full row (the Greeting), so extra large takes a single row where the grid has all its columns. `rest`: it has
+ *  one line across a full row (the Greeting), so extra large takes a single row, and a narrow grid does not open on empty space. `rest`: it has
  *  nothing to show but one line saying so, at any size: one row until there is something. */
 export function cellsFor(size: Size, cols: Cols, low = false, rest = false): { w: number; h: number } {
   const [w, h] = SIZE_CELLS[size];
-  return { w: Math.min(w, cols), h: rest || (low && size === "xl" && cols === 4) ? 1 : h };
+  return { w: Math.min(w, cols), h: rest || (low && size === "xl") ? 1 : h };
 }
 
 export interface Placed { id: string; col: number; row: number; w: number; h: number }
@@ -44,6 +44,12 @@ export function pack(items: { id: string; size: Size; low?: boolean; rest?: bool
     rows = Math.max(rows, r + h);
   }
   return { placed, rows };
+}
+
+/** The first `band` widgets packed by themselves, and the rest under them from row `from`. */
+export function packBand(items: Parameters<typeof pack>[0], cols: Cols, band: number): PackResult & { from: number } {
+  const top = pack(items.slice(0, band), cols), under = pack(items.slice(band), cols), from = under.rows ? top.rows : 0;
+  return { placed: [...top.placed, ...under.placed.map((p) => ({ ...p, row: p.row + top.rows }))], rows: top.rows + under.rows, from };
 }
 
 export interface Metrics { width: number; cols: Cols; gap: number; rowH: number }

@@ -7,6 +7,7 @@ import { ME, NOTE_MAX } from "./group";
 import { decimalsToShow, example } from "./money";
 import { useSaid } from "./motion";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
+import { useSaving } from "./useSaving";
 import { called, capital, stateWords } from "./words";
 
 export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }: {
@@ -15,7 +16,7 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
   const [next] = g.payments, write = (n: number): string => n.toFixed(decimalsToShow(minorOf(n, g.currency), g.currency));
   const [from, setFrom] = useState(entry?.from ?? next?.from ?? g.people[0]?.name ?? ""), [to, setTo] = useState(entry?.to ?? next?.to ?? g.people[1]?.name ?? "");
   const [amount, setAmount] = useState(entry ? write(entry.amount) : next ? write(next.amount) : ""), [date, setDate] = useState(entry?.date ?? desk.today), [note, setNote] = useState(entry?.note ?? "");
-  const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), { busy, begin, end } = useSaving();
   const fields: PaymentFields = { from: personCalled(g, from)?.id, to: personCalled(g, to)?.id, amount, date, note };
   const read = paymentFrom(fields, within(g), desk.today, { id: "", at: 0 });
 
@@ -26,15 +27,15 @@ export function PaymentForm({ desk, group: g, entry, onSave, onDelete, onClose }
   };
   async function save(): Promise<void> {
     if ("help" in read) { setProblem(read); return; }
-    setBusy(true);
-    try { await onSave(fields); } catch (e) { setProblem({ at: "all", help: messageOf(e) }); setBusy(false); }
+    if (!begin()) return;
+    try { await onSave(fields); } catch (e) { setProblem({ at: "all", help: messageOf(e) }); end(); }
   }
   const change = (run: () => void): void => { setProblem(null); run(); };
   const marks = (at: Place) => (problem?.at === at ? { invalid: true, describedBy: "payment-says" } : {});
   const after = "ok" in read ? `${capital(`after this ${left(from, 1)}`)}; ${left(to, -1)}.` : "", said = useSaid(problem ? "" : after);
   const people = g.people.map((p) => ({ value: p.name, label: p.me ? ME : p.name }));
   return (
-    <Dialog title={entry ? "Edit payment" : "Record a payment"} sub="Write down money one of you gave another. Mini moves no money." width={440} onClose={onClose} footer={
+    <Dialog title={entry ? "Edit payment" : "Record a payment"} sub="Write down money one of you gave another. Mini moves no money." width={440} typed={[from, to, amount, date, note]} onClose={onClose} footer={
       <>
         <p id="payment-says" class="sentence" data-problem={problem ? "" : undefined}>{problem?.help ?? after}</p>
         <p class="sr-only" role="status">{said}</p>

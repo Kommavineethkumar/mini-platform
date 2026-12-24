@@ -53,6 +53,12 @@ describe("discussions", () => {
     expect(rows({ entries: [entry("read")], unread: () => 0 })).toEqual([]);
     expect(rows({ entries: [entry("mine", { last: { id: "me", name: "Ana" } })], unread: () => 2 })).toEqual([]);
   });
+  it("puts the discussions that are their own before the others, after what was handed over", () => {
+    const handed = entry("handed", { with: { to: { id: "me", name: "Ana" }, by: { id: "sara", name: "Sara" }, at: NOW - 50 * MIN }, lastAt: NOW - 50 * MIN });
+    const r = rows({ entries: [entry("new"), entry("own", { lastAt: NOW - 40 * MIN }), handed], yours: (e) => e.id !== entry("new").id });
+    expect(keys(r)).toEqual(["handed", "own", "new"]);
+    expect(r[1]).not.toHaveProperty("yours");
+  });
   it("puts what was handed to this person first, until something newer is said", () => {
     const hand = { to: { id: "me", name: "Ana" }, by: { id: "sara", name: "Sara" }, at: NOW - 50 * MIN };
     const handed = entry("handed", { with: hand, lastAt: hand.at });

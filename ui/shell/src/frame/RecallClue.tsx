@@ -110,7 +110,7 @@ function PanePicker({ entry, picks, onToggle, onRestore, onCancel, when }: { ent
         {entry.dock && <div class="rcl-pick-dock">{toggle(cols, paneLabel(entry, cols, recallAppName))}</div>}
       </div>
       <div class="rcl-pick-acts">
-        <Button size="sm" kind="primary" icon="refresh" disabled={!n} onClick={onRestore}>{n === views.length ? "Restore all" : n ? `Restore these (${n})` : "Restore these"}</Button>
+        <Button size="sm" kind="primary" icon="history" disabled={!n} onClick={onRestore}>{n === views.length ? "Restore all" : n ? `Restore these (${n})` : "Restore these"}</Button>
         <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>
       </div>
     </div>

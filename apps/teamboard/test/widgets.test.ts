@@ -24,7 +24,7 @@ describe("Board widgets", () => {
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
     for (const w of manifest.widgets) expect(se[w.action]).toBe("none");
     expect(manifest.widgets.map((w) => w.id)).toEqual(["due-soon", "my-open", "today"]);
-    expect(manifest.intents.map((i) => [i.intent, i.action ?? `view:${i.view}`])).toEqual([["create.task", "teamboard.task.create.v1"], ["share.url", "view:main"], ["task.link", "view:main"], ["share.text", "view:main"]]);
+    expect(manifest.intents.map((i) => [i.intent, i.action ?? `view:${i.view}`])).toEqual([["show.task", "view:main"], ["create.task", "teamboard.task.create.v1"], ["share.url", "view:main"], ["task.link", "view:main"], ["share.text", "view:main"]]);
   });
 
   it("Due soon: overdue first, done and far-off tasks left out, tinted by urgency", () => {
@@ -95,8 +95,8 @@ describe("Board widgets", () => {
     const { task: made } = await worker["teamboard.task.create.v1"]({ title: "Ship it", column: "doing", assignee: "me" }, ctx);
     const action = box(await worker["teamboard.widget.mine.v1"](undefined, ctx), made.id);
     expect(action).toEqual({
-      id: "teamboard.task.update.v1", label: "Mark done", icon: "check", input: { id: made.id, column: "done" }, done: "Marked done",
-      undo: { id: "teamboard.task.update.v1", input: { id: made.id, column: "doing" } },
+      id: "teamboard.task.update.v1", label: "Mark done", icon: "check", input: { id: made.id, column: "done", base: { column: "doing" } }, done: "Marked done",
+      undo: { id: "teamboard.task.update.v1", input: { id: made.id, column: "doing", base: { column: "done" } } },
     });
     await worker["teamboard.task.update.v1"](must(action).input, ctx);
     const after = await worker["teamboard.widget.mine.v1"](undefined, ctx);
@@ -112,19 +112,29 @@ describe("Board widgets", () => {
     // 2026-11-07 is a Saturday: tomorrow is the 8th, next week's Monday the 9th.
     const w = myOpenWidget(board([task("late", "todo", "2026-11-05"), task("begun", "doing", "2026-11-07"), task("next", "todo", "2026-11-08"), task("far", "todo", "2026-11-20"), task("free", "todo", null)]), undefined, NOW);
     expect(checkWidgetData(w)).toBeNull();
-    const start = (id: string) => ["Start", { id, column: "doing" }, { id, column: "todo" }];
+    const start = (id: string) => ["Start", { id, column: "doing", base: { column: "todo" } }, { id, column: "todo", base: { column: "doing" } }];
     expect(more(w, "late")).toEqual([
-      ["Move to tomorrow", { id: "late", due: "2026-11-08" }, { id: "late", due: "2026-11-05" }],
-      ["Move to next week", { id: "late", due: "2026-11-09" }, { id: "late", due: "2026-11-05" }], start("late"),
+      ["Move to tomorrow", { id: "late", due: "2026-11-08", base: { due: "2026-11-05" } }, { id: "late", due: "2026-11-05", base: { due: "2026-11-08" } }],
+      ["Move to next week", { id: "late", due: "2026-11-09", base: { due: "2026-11-05" } }, { id: "late", due: "2026-11-05", base: { due: "2026-11-09" } }], start("late"),
     ]);
     expect(w.items?.find((i) => i.id === "late")?.more?.map((a) => a.hint)).toEqual(["Sun 8 Nov", "Mon 9 Nov", undefined]);
     expect(more(w, "begun")?.map((a) => a[0])).toEqual(["Move to tomorrow", "Move to next week"]);
     expect(more(w, "next")?.map((a) => a[0])).toEqual(["Move to next week", "Start"]);
     expect(more(w, "far")).toEqual([start("far")]);
     expect(more(w, "free")?.map((a) => a[0])).toEqual(["Due tomorrow", "Due next week", "Start"]);
-    expect(more(w, "free")?.[0]?.[2]).toEqual({ id: "free", due: null });
+    expect(more(w, "free")?.[0]?.[2]).toEqual({ id: "free", due: null, base: { due: "2026-11-08" } });
     // On a Sunday next week starts tomorrow, so it is said once.
     expect(more(myOpenWidget(board([task("late", "doing", "2026-11-05")]), undefined, NOW + 86_400_000), "late")?.map((a) => a[0])).toEqual(["Move to tomorrow"]);
+  });
+
+  it("counts the days ahead by the calendar, also over the night the clocks go back", () => {
+    const tz = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      // Half past midnight on Saturday 31 October 2026: the next night has 25 hours.
+      const now = new Date(2026, 9, 31, 0, 30).getTime();
+      expect(dueSoonWidget(board([task("a", "todo", "2026-11-07")]), { days: 7 }, now, ME.id).value).toBe(1);
+    } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz; }
   });
 
   it("offers a row only what this person may do with it", () => {
@@ -171,7 +181,7 @@ describe("Board widgets", () => {
     const p = fakePortal();
     const ctx = p.ctxFor({ kind: "user" });
     const mine = await worker["teamboard.widget.mine.v1"](undefined, ctx);
-    expect(mine).toMatchObject({ kind: "empty", add: { id: "teamboard.task.create.v1", field: "title", input: { assignee: "me" }, done: "Task added" } });
+    expect(mine).toMatchObject({ kind: "empty", add: { id: "teamboard.task.create.v1", field: "title", day: "due", input: { assignee: "me" }, done: "Task added" } });
     await worker["teamboard.task.create.v1"]({ ...mine.add?.input, title: "Call the venue" }, ctx);
     expect((await worker["teamboard.widget.mine.v1"](undefined, ctx)).items?.map((i) => i.title)).toEqual(["Call the venue"]);
     const due = await worker["teamboard.widget.due.v1"](undefined, ctx);

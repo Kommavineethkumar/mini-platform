@@ -1,8 +1,7 @@
 // Arrange PDF pages (Labs): the part that needs a browser and the disk. A file is read through Mini, its pages are drawn on
 // this device, and the new file is written beside the first. Nothing is sent anywhere.
 import { mini } from "@mini/sdk";
-// The one place that starts pdf.js, with its worker and its way round a frame that allows none. Reader owns it; both apps carry the same built piece.
-import { openPdf, type PdfDocument } from "../../../reader/src/pdf";
+import type { PdfDocument } from "../../../reader/src/pdf";
 import { formatBytes, nextFreeName } from "../core";
 import { finishedPage } from "../papers/draw";
 import { pageFor, writePdf } from "../papers/pdf";
@@ -14,6 +13,7 @@ import { MOST_ALL, MOST_FILE } from "./deck";
 import { arrange, factsOf, hasNotes, type Facts } from "./pdf/arrange";
 import { PdfProblem, type Pieces } from "./pdf/objects";
 import { PdfFile } from "./pdf/open";
+import { asSource, putAway, showPdf } from "./shown";
 import { isEmpty, printOf, sideOf, type Seen } from "./see";
 
 export class Stopped extends Error {}
@@ -21,7 +21,7 @@ const PIECE = 4 * 1024 * 1024;
 
 export interface Opened { file: PdfFile; bytes: number; facts: Facts; /** What is drawn. */ shown: PdfDocument; close: () => void }
 
-async function readAll(path: string, size: number, go: () => boolean, far: (share: number) => void): Promise<Uint8Array> {
+export async function readAll(path: string, size: number, go: () => boolean, far: (share: number) => void): Promise<Uint8Array> {
   const out = new Uint8Array(size);
   let next = 0, got = 0;
   // A few pieces at a time: most of the wait is on the way here.
@@ -41,22 +41,9 @@ async function readAll(path: string, size: number, go: () => boolean, far: (shar
   return out;
 }
 
-/** What pdf.js draws from: it asks for the bytes it needs, which are here already. */
-const asSource = (pieces: Pieces) => ({ length: pieces.length, initial: pieces.read(0, 65_536), reads: 0, read: async (from: number, to: number) => pieces.read(from, to) });
-
-/**
- * One opening or closing at a time, across sheets too. pdf.js refuses to open a document on its worker while another one is
- * still being closed there, which would look like a damaged file.
- */
-let gate: Promise<unknown> = Promise.resolve();
-function inTurn<T>(work: () => Promise<T>): Promise<T> {
-  const mine = gate.then(work);
-  gate = mine.catch(() => {});
-  return mine;
-}
-const show = (pieces: Pieces) => inTurn(() => openPdf(asSource(pieces)));
-/** A close that never ends does not hold up what comes after it. */
-const putAway = (doc: PdfDocument) => inTurn(() => Promise.race([doc.destroy().catch(() => {}), new Promise<void>((ok) => { setTimeout(ok, 3000); })]));
+/** Show a finished file, one opening at a time (smallpdf/ too). */
+export const show = (pieces: Pieces) => showPdf(asSource(pieces));
+export { putAway };
 
 /** Opens a PDF, or a picture as a PDF of one page. `held` is what the others take already. */
 export async function openFile(path: string, held: number, go: () => boolean, far: (share: number) => void): Promise<Opened> {
@@ -76,7 +63,7 @@ export async function openFile(path: string, held: number, go: () => boolean, fa
   // Drawn from what would be saved, so a page that comes out wrong is seen here and not after sending it.
   const { pieces } = arrange(file.pages.map((_, page) => ({ file, page, turn: 0 as const })), name);
   let shown: PdfDocument;
-  try { shown = await show(pieces); } catch { throw new PdfProblem("damaged", "Its pages could not be read. The file may be damaged."); }
+  try { shown = await showPdf(asSource(pieces)); } catch { throw new PdfProblem("damaged", "Its pages could not be read. The file may be damaged."); }
   const close = () => void putAway(shown);
   if (!go()) { close(); throw new Stopped(); }
   if (shown.numPages !== file.pages.length) { close(); throw new PdfProblem("damaged", "Its pages could not be read. The file may be damaged."); }
@@ -84,7 +71,7 @@ export async function openFile(path: string, held: number, go: () => boolean, fa
 }
 
 export interface Drawn { url: string; w: number; h: number }
-async function draw(shown: PdfDocument, at: number, long: number): Promise<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; page: Awaited<ReturnType<PdfDocument["getPage"]>> }> {
+export async function draw(shown: PdfDocument, at: number, long: number): Promise<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; page: Awaited<ReturnType<PdfDocument["getPage"]>> }> {
   const page = await shown.getPage(at + 1), whole = page.getViewport({ scale: 1 }), viewport = page.getViewport({ scale: Math.min(6, long / Math.max(whole.width, whole.height, 1)) });
   const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
   canvas.width = Math.max(1, Math.round(viewport.width)); canvas.height = Math.max(1, Math.round(viewport.height));
@@ -117,7 +104,7 @@ export async function lookCloser({ shown }: Opened, at: number): Promise<Drawn> 
 /** The new file is opened once before it is kept: a PDF that can't be read is never left behind. */
 async function sound(pieces: Pieces, pages: number): Promise<void> {
   let doc: PdfDocument | undefined;
-  try { doc = await show(pieces); await doc.getPage(pages); if (doc.numPages !== pages) throw new Error("count"); }
+  try { doc = await showPdf(asSource(pieces)); await doc.getPage(pages); if (doc.numPages !== pages) throw new Error("count"); }
   catch { throw new Error("The new PDF did not come out right, so nothing was saved."); }
   finally { if (doc) void putAway(doc); }
 }

@@ -108,7 +108,7 @@ function Cell({ cell, s, c }: { cell: ComparedCell; s: ComparedSource; c: Contro
   const inner = (
     <>
       <span class="cmp-words">{cell.quote}</span>
-      <span class="cmp-found"><Icon name="check" size={11} />Found in the source{cell.page ? `, p. ${cell.page}` : ""}</span>
+      <span class="cmp-found"><Icon name="check" size={12} />Found in the source{cell.page ? `, p. ${cell.page}` : ""}</span>
     </>
   );
   return (

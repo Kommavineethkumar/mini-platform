@@ -32,7 +32,7 @@ afterEach(tearDown);
 
 it("shows the point the meeting is at, and goes on to the next with one press; nothing with the switch off", async () => {
   await start();
-  expect(card()?.querySelector(".du-words")?.textContent).toBe("Point 1 of 2DateThen Support hours");
+  expect(card()?.querySelector(".du-words")?.textContent).toBe("Point 1 of 2 · About 22 min eachDateThen Support hours");
   await press("Done with “Date”");
   await settle();
   expect(card()?.querySelector(".du-words")?.textContent).toBe("Point 2 of 2Support hours");
@@ -64,6 +64,23 @@ it("keeps what is being typed with its point when somebody else ticks that one o
   await settle();
   expect(written()).toContainEqual(expect.objectContaining({ text: "The 14th", about: "Date" }));
   expect(written()).not.toContainEqual(expect.objectContaining({ about: "Support hours" }));
+});
+
+it("keeps what was typed, and which point it was for, while the person looks at the Agenda", async () => {
+  await start();
+  await type(line(), "The 14th");
+  await press("Agenda");
+  await settle();
+  expect(card()).toBeNull();
+  await act(async () => { lab.talk.write([{ op: "set", id: tickId(pointId(key(1), asha.id)), value: { done: true } }], asha.id); });
+  await press("Week");
+  await settle();
+  expect(line().value).toBe("The 14th");
+  expect(card()?.querySelector(".du-point")?.textContent).toBe("Date");
+  await press("Write it down");
+  await settle();
+  expect(written()).toContainEqual(expect.objectContaining({ text: "The 14th", about: "Date" }));
+  expect(card()?.querySelector(".du-point")?.textContent).toBe("Support hours");
 });
 
 it("says whose words are there first, and writes over them only when asked again", async () => {

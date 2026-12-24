@@ -9,10 +9,19 @@ import { DAYS_BEFORE, LOOK_EVERY, MOST_AT_ONCE, type RecordKind, type RecordStar
 
 const KINDS: readonly RecordKind[] = ["added", "becomes", "due"];
 const rowsOf = (tables: readonly MadeTable[]) => tables.flatMap((t) => KINDS.flatMap((kind) => { const start = recordStart(t, kind); return start ? [{ t, start, label: recordLabel(t, kind) }] : []; }));
-export const recordRowCount = (tables: readonly MadeTable[]): number => rowsOf(tables).length;
+
+/** What the list of events (parts.tsx `EventTrigger`) is given for these apps. Undefined when there are none. */
+export const recordPicker = (tables: readonly MadeTable[], now: RecordStart | undefined, onPick: (r: RecordStart) => void) => {
+  if (!tables.length && !now) return undefined;
+  const t = tables.find((x) => x.list === now?.list);
+  return {
+    count: rowsOf(tables).length, ...(now ? { now: `${now.app} · ${t ? recordLabel(t, now.kind) : now.one}` } : {}), finds: (q: string) => findsRecords(tables, q),
+    rows: (q: string, done: () => void) => <RecordRows tables={tables} q={q} value={now} onPick={(r) => { onPick(r); done(); }} />,
+  };
+};
 
 /** Each made app with what can happen in it. Null when a search finds none. */
-export function RecordRows({ tables, q, value, onPick }: { tables: readonly MadeTable[]; q: string; value: RecordStart | undefined; onPick: (r: RecordStart) => void }) {
+function RecordRows({ tables, q, value, onPick }: { tables: readonly MadeTable[]; q: string; value: RecordStart | undefined; onPick: (r: RecordStart) => void }) {
   const s = q.trim().toLowerCase();
   const apps = new Map<string, ReturnType<typeof rowsOf>>();
   for (const r of rowsOf(tables)) if (!s || `${r.label} ${r.t.app}`.toLowerCase().includes(s)) apps.set(r.t.appId, [...(apps.get(r.t.appId) ?? []), r]);
@@ -31,7 +40,7 @@ export function RecordRows({ tables, q, value, onPick }: { tables: readonly Made
     </>
   );
 }
-export const findsRecords = (tables: readonly MadeTable[], q: string): boolean => { const s = q.trim().toLowerCase(); return rowsOf(tables).some((r) => `${r.label} ${r.t.app}`.toLowerCase().includes(s)); };
+const findsRecords = (tables: readonly MadeTable[], q: string): boolean => { const s = q.trim().toLowerCase(); return rowsOf(tables).some((r) => `${r.label} ${r.t.app}`.toLowerCase().includes(s)); };
 
 /** What it waits for exactly, and what that comes to today. */
 export function RecordFields({ value, table, onChange }: { value: RecordStart; /** Undefined: the app is gone, or keeps something else now. */ table: MadeTable | undefined; onChange: (r: RecordStart) => void }) {

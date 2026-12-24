@@ -8,22 +8,22 @@ const NO_ANSWER = "Mini did not answer. Try again in a moment.";
 /** What went wrong, in the words it came with; one that never reached Mini names an address nobody can use, so it is said plainly. */
 export const said = (e: unknown): string => (code(e) === "network_error" || /https?:\/\//i.test(msg(e)) ? NO_ANSWER : msg(e) || NO_ANSWER);
 
-export const SETUP: VoiceError = { kind: "setup", message: "Set up a voice model in Settings › Models. Add an OpenAI provider, or a local Whisper server that speaks the OpenAI API." };
+export const SETUP: VoiceError = { kind: "setup", message: "To understand you, Voice needs a speech model. Add one in Settings › Models, such as OpenAI or Whisper on this computer." };
 
 /** What the island's one line says before the provider's own words. The card has it in its title. */
-const NOT_READ = "The speech provider could not transcribe that: ";
+const NOT_READ = "The speech service could not turn that into text: ";
 /** A failed `model/transcribe` call. */
 export function explainTranscribe(e: unknown): VoiceError {
-  if (/has no API key/i.test(msg(e))) return { kind: "transcribe", message: "The speech provider has no API key yet. Add one in Settings › Models." };
+  if (/has no API key/i.test(msg(e))) return { kind: "transcribe", message: "The speech service has no API key yet. Add one in Settings › Models." };
   switch (code(e)) {
     case "not_found": return SETUP;
     case "capability_not_granted":
     case "capability_not_declared": return { kind: "transcribe", message: "Voice is not allowed to use your speech model. Allow its Model permission in Settings › Permissions." };
     case "upstream_error": return { kind: "transcribe", message: `${NOT_READ}${msg(e)}` };
     case "invalid_input": return { kind: "transcribe", message: msg(e) };
-    case "timeout": return { kind: "transcribe", message: "The speech provider took too long. Try a shorter message." };
+    case "timeout": return { kind: "transcribe", message: "The speech service took too long. Try a shorter message." };
     case "network_error": return { kind: "transcribe", message: "Can't reach Mini right now. Is it still running?" };
-    case "request_denied": return { kind: "transcribe", message: "Sending your voice to the speech provider was not allowed." };
+    case "request_denied": return { kind: "transcribe", message: "Sending your voice to the speech service was not allowed." };
     case "request_expired": return { kind: "transcribe", message: "Nobody answered the approval request in time." };
     default: return { kind: "transcribe", message: said(e) };
   }
@@ -118,7 +118,7 @@ export function explainWebSpeech(errorCode: string): VoiceError {
     case "service-not-allowed": return explainMic({ name: "NotAllowedError" });
     case "audio-capture": return explainMic({ name: "NotFoundError" });
     case "no-speech": return { kind: "no_speech", message: "I didn't hear anything. Check that the right microphone is selected, then try again." };
-    case "network": return { kind: "transcribe", message: "Browser speech recognition needs an internet connection and could not reach its service. Set up a voice model in Settings › Models to transcribe locally or with your own provider." };
+    case "network": return { kind: "transcribe", message: "Browser speech recognition needs an internet connection and could not reach its service. Or add a speech model in Settings › Models: one on this computer, or your own AI service." };
     default: return { kind: "transcribe", message: `Browser speech recognition stopped: ${errorCode}.` };
   }
 }

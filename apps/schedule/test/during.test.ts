@@ -26,7 +26,12 @@ describe("what its card says", () => {
   const left = { outcomes: [{ id: "o" } as unknown as Decided], steps: [{ id: "s" }, { id: "t" }] as unknown as NextStep[] };
   it("is at the first point that is open, also when a later one was done first", () => {
     expect(duringOf({ points: [point("a", true), point("b"), point("c", true), point("d")], left, end: at(11), now: at(10) })).toMatchObject({ at: { id: "b" }, after: { id: "d" }, done: 2, count: 4, kept: "1 decision, 2 next steps", late: "" });
-    expect(duringOf({ points: [point("a", true)], left: NOTHING, end: at(11), now: at(10, 58) })).toEqual({ at: null, after: null, done: 1, count: 1, kept: "", late: "" });
+    expect(duringOf({ points: [point("a", true)], left: NOTHING, end: at(11), now: at(10, 58) })).toEqual({ at: null, after: null, done: 1, count: 1, kept: "", pace: "", late: "" });
+  });
+  it("shares out the time that is left over the points that are", () => {
+    const pace = (points: TalkPoint[], now: number) => duringOf({ points, left: NOTHING, end: at(11), now }).pace;
+    expect([pace([point("a", true), point("b"), point("c"), point("d")], at(10, 35)), pace([point("a")], at(10)), pace([point("a"), point("b")], at(10, 56))]).toEqual(["About 8 min each", "", ""]);
+    expect(pace(Array.from({ length: 9 }, (_, i) => point(String(i))), at(10, 53))).toBe("Under a minute each");
   });
   it("says what is open in the last five minutes", () => {
     const late = (now: number, points = [point("a"), point("b")]) => duringOf({ points, left: NOTHING, end: at(11), now }).late;

@@ -1620,7 +1620,8 @@ describe("Checkpoints rewind", () => {
     await type(must(host.querySelector<HTMLInputElement>('[aria-label="Filter and search workspace files"]')), "kickoff");
     await vi.waitFor(() => expect(host.querySelectorAll(".file-row.with-sub")).toHaveLength(2));
     const subs = [...host.querySelectorAll(".file-sub")].map(el => el.textContent);
-    expect(subs).toEqual(["notes · the kickoff is on Monday", "Workspace"]);
+    // Found by its name first, then by the words in it.
+    expect(subs).toEqual(["Workspace", "notes · the kickoff is on Monday"]);
   });
 
   it("keeps Files search when parent navigation is canceled or confirmed", async () => {

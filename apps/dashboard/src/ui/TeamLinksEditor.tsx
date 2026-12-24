@@ -28,7 +28,10 @@ export function TeamLinksEditor({ add }: { /** Start at the box for a new link. 
   const [naming, setNaming] = useState<{ key: string; text: string; url: string; was: TeamLink; seq: number; urlSeq: number; problem: string; bad?: "title" | "url" } | null>(null);
   const saving = useRef(false);
   const next = useRef<{ key: string; act: string } | null>(null);
-  useListMotion(list, links.map((l) => l.key));
+  // The line with Undo stands where the link was, and the rows make room for a link that is being changed.
+  const drawn = links.map((l) => l.key);
+  if (gone && writes) drawn.splice(Math.min(gone.at, drawn.length), 0, `gone:${gone.key}`);
+  useListMotion(list, drawn, { layout: naming?.key ?? "" });
 
   // An empty list has one thing to do; otherwise the sheet opens where sheets do.
   useEffect(() => {
@@ -115,14 +118,14 @@ export function TeamLinksEditor({ add }: { /** Start at the box for a new link. 
     setNaming(null);
   };
   const undoLine = gone && (
-    <li class="te-gone" key={`gone:${gone.key}`}>
+    <li class="te-gone" key={`gone:${gone.key}`} data-flip-key={`gone:${gone.key}`}>
       <span><bdi>{gone.title}</bdi> is removed for everyone.</span>
       <Button size="sm" kind="ghost" label={`Undo removing ${gone.title}`} onClick={undo}>Undo</Button>
     </li>
   );
   const rows = links.map((l, i) => (
     <li class="te-row" key={l.key} data-link={l.key} data-flip-key={l.key}>
-      <span class="lk-ic te-ic"><Icon name={teamIcon(l)} size={15} /></span>
+      <span class="lk-ic te-ic"><Icon name={teamIcon(l)} size={14} /></span>
       {naming?.key === l.key && writes ? (
         <form class="te-name" onSubmit={(e) => { e.preventDefault(); void saveName(); }}
           onKeyDown={(e) => { if (e.key !== "Escape" || e.isComposing) return; e.preventDefault(); next.current = { key: l.key, act: "edit" }; setNaming(null); }}>

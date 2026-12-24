@@ -252,12 +252,12 @@ it.skipIf(Boolean(process.env.MINI_P69_RECEIVER_BASE && !process.env.MINI_P69_CO
   expect(writes()[0]?.[3]).toMatchObject({ conversationId, messageId, objective:"Review release and recovery", acceptanceCondition:"Provide rollback notes and two checks" });
   await click("Check recorded counteroffer");
   await vi.waitFor(() => expect(topic()).toContain("Counteroffer recorded. No terms have been accepted."));
-  expect(topic()).toContain("Counteroffer pending · revision 2");
+  expect(topic()).toContain("Counteroffer pending · version 2");
   expect(topic()).toContain("Verify the partner release");
   expect(button("Review acceptance")).toBeUndefined();
   await click("Close proposal review");
   await click("Check for partner proposal");
-  await vi.waitFor(() => expect(topic()).toContain("Counteroffer pending · revision 2"));
+  await vi.waitFor(() => expect(topic()).toContain("Counteroffer pending · version 2"));
   expect(writes()).toHaveLength(1);
   expect(request.mock.calls.some(([, , p]) => p.endsWith("/accept"))).toBe(false);
 });
@@ -422,7 +422,7 @@ it.skipIf(!process.env.MINI_P69_RESULT_VISIT)("recipient reads exact result stat
     expect(topic()).not.toContain("Launch packet");
     expect(button("Open attached artifact")).toBeUndefined();
   } else {
-    await vi.waitFor(() => expect(topic()).toContain(`Attached result · Agreement revision ${revision}`));
+    await vi.waitFor(() => expect(topic()).toContain(`Attached result · Agreement version ${revision}`));
     expect(topic()).toContain("Launch packet");
     expect(topic()).toContain(mode === "available-v1" ? "The recipient accepted the result." : "This result has not been accepted.");
   }
@@ -513,7 +513,7 @@ it("P126 opens only the current revised result and ignores a delayed same-title 
     } };
     if (p.endsWith("/result-version-open")) return { messageId, version: 2, agreement, resultDigest: revisedDigest,
       readOnly: true, workStarted: false, resultAccepted: false, artifact: { ...artifact, content: exactBytes } };
-    throw new Error("Unexpected request during revision open");
+    throw new Error("Unexpected request during version open");
   });
   await show();
   await click("Check for partner proposal");
@@ -524,8 +524,8 @@ it("P126 opens only the current revised result and ignores a delayed same-title 
     await click("Close result details");
     await click("Check attached result");
   }
-  await vi.waitFor(() => expect(topic()).toContain("Revised result · Version 2 · Agreement revision 1"));
-  expect(topic()).toContain("This revision has not been approved.");
+  await vi.waitFor(() => expect(topic()).toContain("Revised result · Version 2 · Agreement version 1"));
+  expect(topic()).toContain("This version has not been approved.");
   expect(topic()).toContain("Launch packet");
   expect(topic()).not.toContain(exactBytes);
   expect(button("Open attached artifact")).toBeUndefined();
@@ -537,7 +537,7 @@ it("P126 opens only the current revised result and ignores a delayed same-title 
   const revisedReader = root.querySelector('section[aria-label^="Revised attached artifact:"]');
   expect(revisedReader?.getAttribute("aria-label")).toBe(`Revised attached artifact: ${artifact.title}`);
   expect(revisedReader?.textContent).toBe(exactBytes);
-  expect(topic()).toContain("This revision has not been approved.");
+  expect(topic()).toContain("This version has not been approved.");
   const opens = request.mock.calls.filter(([, , p]) => p.endsWith("/result-version-open"));
   expect(opens.map(([a, m, , body]) => [a, m, body])).toEqual([
     ["recipient", "POST", { conversationId, messageId, version: 2, resultDigest: revisedDigest }],
@@ -807,7 +807,7 @@ it("keeps an unconfirmed result approval across reopening and checks without ano
   try {
     await act(async () => { context.workspace = "other-workspace"; release(); });
     await vi.waitFor(() => expect(button("Check recorded approval")?.disabled).toBe(false));
-    expect(topic()).not.toContain("Result approval recorded for agreement revision 1.");
+    expect(topic()).not.toContain("Result approval recorded for agreement version 1.");
     expect(store.size).toBe(1);
   } finally {
     context.workspace = workspace;
@@ -826,8 +826,8 @@ it("keeps an unconfirmed result approval across reopening and checks without ano
   expect(topic()).toContain("No result approval is recorded.");
   // A late, exact receipt wins over explicitly dismissing a local check.
   recorded = { agreement, resultDigest, accepted: true, workStarted: false, acceptedAt: 2 };
-  await click("Dismiss local approval check"); await click("Confirm local dismissal");
-  await vi.waitFor(() => expect(topic()).toContain("Result approval recorded for agreement revision 1."));
+  await click("Stop checking this approval"); await click("Stop checking");
+  await vi.waitFor(() => expect(topic()).toContain("Result approval recorded for agreement version 1."));
   expect(store.size).toBe(0);
   expect(writes()).toHaveLength(1);
 });
@@ -931,9 +931,9 @@ it.skipIf(!process.env.MINI_P69_APPROVAL_CASE)("recipient explicitly accepts one
     await vi.waitFor(() => expect(topic()).toContain("No result approval is recorded."));
     expect(writes()).toHaveLength(1);
     expect(await readDecisionOnly()).toMatchObject({messageId, decision: null});
-    await click("Dismiss local approval check");
-    await click("Confirm local dismissal");
-    await vi.waitFor(() => expect(topic()).toContain("Local approval check dismissed. No approval was sent."));
+    await click("Stop checking this approval");
+    await click("Stop checking");
+    await vi.waitFor(() => expect(topic()).toContain("Mini stopped checking this approval. None was sent."));
     expect(writes()).toHaveLength(1);
     expect(await marker()).toBeUndefined();
     expect(opens()).toBe(openedForReview);
@@ -946,7 +946,7 @@ it.skipIf(!process.env.MINI_P69_APPROVAL_CASE)("recipient explicitly accepts one
     await vi.waitFor(() => expect(topic()).toContain("Portal did not confirm acceptance."));
     await reopen(); await click("Check for partner proposal");
     await click("Check recorded approval");
-    await vi.waitFor(() => expect(topic()).toContain("Result approval recorded for agreement revision 1."));
+    await vi.waitFor(() => expect(topic()).toContain("Result approval recorded for agreement version 1."));
     expect(writes()).toHaveLength(2);
     expect(opens()).toBe(openedForReview + 1);
     await vi.waitFor(async () => expect(await marker()).toBeUndefined());
@@ -954,7 +954,7 @@ it.skipIf(!process.env.MINI_P69_APPROVAL_CASE)("recipient explicitly accepts one
     await click("Close proposal review");
     await click("Check for partner proposal");
     await click("Check result approval");
-    await vi.waitFor(() => expect(topic()).toContain("Result approval recorded for agreement revision 1."));
+    await vi.waitFor(() => expect(topic()).toContain("Result approval recorded for agreement version 1."));
     expect(topic()).not.toContain("Q3 plan");
   } finally {
     render(null, root);
@@ -1215,38 +1215,38 @@ it.each(["empty", "late request", "replaced marker"] as const)(
     const key = [...store.keys()][0]!;
     const pending = store.get(key) as Record<string, unknown>;
     expect(pending).toMatchObject({ v: 2, resultDigest });
-    expect(button("Dismiss local change check")).toBeUndefined();
+    expect(button("Stop checking this change request")).toBeUndefined();
     await click("Check recorded changes");
-    await click("Dismiss local change check"); await click("Cancel");
+    await click("Stop checking this change request"); await click("Cancel");
     expect(store.get(key)).toEqual(pending);
     expect(calls("/result-change-status")).toHaveLength(2);
     expect(calls("/result-decision")).toHaveLength(1);
     if (outcome === "empty") {
-      await click("Dismiss local change check");
+      await click("Stop checking this change request");
       offline = true;
-      await click("Confirm local change dismissal");
+      await click("Stop checking the request");
       await vi.waitFor(() => expect(topic()).toContain("Portal could not verify the change request."));
       expect(store.get(key)).toEqual(pending);
-      expect(button("Dismiss local change check")).toBeUndefined();
+      expect(button("Stop checking this change request")).toBeUndefined();
       offline = false;
       await click("Check recorded changes");
     }
-    await click("Dismiss local change check");
+    await click("Stop checking this change request");
     if (outcome === "late request") saved = { agreement, resultDigest, requestedAt: 5, note, workStarted: false };
     const replacement = { ...pending, nonce: "12345678-abcd-abcd-abcd-123456789000" };
     if (outcome === "replaced marker") store.set(key, replacement);
     const beforeReads = calls("/result-change-status").length, beforeApprovals = calls("/result-decision").length;
-    await click("Confirm local change dismissal");
+    await click("Stop checking the request");
     if (outcome === "late request") {
       await vi.waitFor(() => expect(topic()).toContain("Change request recorded"));
       expect(topic()).toContain(note);
-      expect(topic()).not.toContain("Local check dismissed.");
+      expect(topic()).not.toContain("Mini stopped checking this change request.");
       await vi.waitFor(() => expect(store.has(key)).toBe(false));
     } else if (outcome === "replaced marker") {
-      await vi.waitFor(() => expect(topic()).toContain("The local change check changed."));
+      await vi.waitFor(() => expect(topic()).toContain("The saved check changed."));
       expect(store.get(key)).toEqual(replacement);
     } else {
-      await vi.waitFor(() => expect(topic()).toContain("Local check dismissed. No change request was sent again."));
+      await vi.waitFor(() => expect(topic()).toContain("Mini stopped checking this change request. None was sent again."));
       expect(store.has(key)).toBe(false);
       expect(button("Review change request")).toBeUndefined();
       expect(button("Open attached artifact")).toBeDefined();
@@ -1277,7 +1277,7 @@ it("P126 recipient recovers the exact revised approval after Mini restarts", asy
   if (installed && (!base || base.protocol !== "http:" || base.hostname !== "127.0.0.1" ||
       !binary || !workspaceId || !/^[a-f0-9]{64}$/.test(packageDigest ?? "") ||
       createHash("sha256").update(readFileSync(binary)).digest("hex") !== process.env.MINI_P69_HOST_SHA256)) {
-    throw new Error("Exact installed revision fixture required.");
+    throw new Error("Exact installed version fixture required.");
   }
   const fixture = installed && binary ? await guardedHostFixture(binary, appId,
     (code, message, status, detail) => new PortalError(code, message, status, detail)) : undefined;
@@ -1316,13 +1316,13 @@ it("P126 recipient recovers the exact revised approval after Mini restarts", asy
       else if (p.endsWith("/result-version-approval")) {
         reply = badReceipt ? pending(1, "c".repeat(64)) : pending(2);
         badReceipt = false;
-      } else throw new Error("Unexpected revision approval request");
+      } else throw new Error("Unexpected version approval request");
       if (p.endsWith("/result-versions")) publishedAt = reply.current.attachedAt;
       if (p.endsWith("/result-version-approve")) {
         expect(reply).toMatchObject({ messageId, version: 2, resultDigest, approval: { acceptedAt: expect.any(Number), workStarted: false } });
         expect(await marker()).toMatchObject({ version: 2, resultDigest, publishedAt, nonce: expect.any(String) });
         committed = true;
-        throw new Error("Fixture withheld the committed revision approval");
+        throw new Error("Fixture withheld the committed version approval");
       }
       return reply;
     });
@@ -1405,7 +1405,7 @@ it("P126 keeps original feedback readable after revocation without reopening the
   await click("Check for partner proposal");
   await click("Check attached result");
   await vi.waitFor(() => expect(topic()).toContain("This revised artifact is no longer available."));
-  expect(topic()).toContain("Approval recorded for this revision.");
+  expect(topic()).toContain("Approval recorded for this version.");
   expect(topic()).not.toContain(note);
   const reports = () => request.mock.calls.filter(([, , p]) => p.endsWith("/result-original-feedback"));
   expect(reports()).toHaveLength(0);
@@ -1445,7 +1445,7 @@ it("P126 keeps original feedback readable after revocation without reopening the
   await click("Read original feedback");
   await vi.waitFor(() => expect(topic()).toContain("Original feedback · Version 1"));
   expect(topic()).toContain(note);
-  expect(topic()).toContain("Approval recorded for this revision.");
+  expect(topic()).toContain("Approval recorded for this version.");
   expect(topic()).not.toContain("Launch packet");
   expect(reports().map(c => c[3])).toEqual(Array.from({ length: base ? 1 : 5 }, () => ({
     conversationId, messageId, version: 2, resultDigest,
@@ -1474,7 +1474,7 @@ it.each(["empty", "late approval", "new local marker", "offline"] as const)(
         version: 2, resultDigest, agreement, attachedAt: 5, reviewState: "awaitingReview", available: true, artifact,
       } };
       if (p.endsWith("/result-version-open")) return { messageId, version: 2, agreement, resultDigest,
-        readOnly: true, resultAccepted: false, workStarted: false, artifact: { ...artifact, content: "Private revision bytes" } };
+        readOnly: true, resultAccepted: false, workStarted: false, artifact: { ...artifact, content: "Private version bytes" } };
       if (p.endsWith("/result-version-approve")) throw new Error("Fixture dropped the request before delivery");
       if (p.endsWith("/result-version-approval")) {
         expect(body).toEqual({ conversationId, messageId, version: 2, resultDigest });
@@ -1496,16 +1496,16 @@ it.each(["empty", "late approval", "new local marker", "offline"] as const)(
     await vi.waitFor(() => expect(topic()).toContain("Portal did not confirm revised result approval."));
     const original = stored()?.[1];
     expect(original).toMatchObject({version: 2, resultDigest, publishedAt: 5});
-    expect(button("Dismiss local revision approval check")).toBeUndefined();
+    expect(button("Stop checking the approval of version 2")).toBeUndefined();
     await click("Check revised result approval");
-    await click("Dismiss local revision approval check"); await click("Cancel");
+    await click("Stop checking the approval of version 2"); await click("Cancel");
     expect(reads).toBe(1);
     expect(stored()?.[1]).toEqual(original);
-    await click("Dismiss local revision approval check"); await click("Confirm local revision dismissal");
+    await click("Stop checking the approval of version 2"); await click("Stop checking version 2");
     const messages = {
-      "empty": "Local revision approval check dismissed.",
+      "empty": "Mini stopped checking the approval of version 2.",
       "late approval": "Version 2 approval recorded",
-      "new local marker": "The local revision approval check changed.",
+      "new local marker": "The saved check of version 2 changed.",
       "offline": "Portal did not confirm revised result approval.",
     };
     await vi.waitFor(() => expect(topic()).toContain(messages[outcome]));
@@ -1519,7 +1519,7 @@ it.each(["empty", "late approval", "new local marker", "offline"] as const)(
     expect(reads).toBe(2);
     expect(button("Review revised result approval")).toBeUndefined();
     if (outcome === "empty") {
-      expect(topic()).not.toContain("Private revision bytes");
+      expect(topic()).not.toContain("Private version bytes");
       await click("Open revised artifact");
       await vi.waitFor(() => expect(button("Review revised result approval")).toBeTruthy());
     }
@@ -1623,7 +1623,7 @@ it.each(["unchanged", "different"] as const)("retires an unsent counteroffer pre
       const input = objective();
       expect(input).toBeTruthy();
       if (input) {
-        input.value = "My private revision";
+        input.value = "My private version";
         input.dispatchEvent(new Event("input", { bubbles: true }));
       }
     });
@@ -1640,7 +1640,7 @@ it.each(["unchanged", "different"] as const)("retires an unsent counteroffer pre
     expect(counterWrites()).toHaveLength(0);
     expect(button("Confirm counteroffer")).toBeUndefined();
     if (basis === "unchanged") {
-      expect(objective()?.value).toBe("My private revision");
+      expect(objective()?.value).toBe("My private version");
       await click("Preview counteroffer");
       expect(button("Confirm counteroffer")).toBeDefined();
     } else {

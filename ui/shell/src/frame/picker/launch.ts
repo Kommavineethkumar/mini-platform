@@ -155,11 +155,11 @@ export function launcher(d: LaunchDeps) {
       if (!isPinnable(it)) return [];
       const section = "Your launcher", data = launchOf(it);
       const out: RowAction[] = [
-        { id: "pin", section, title: more.pinned ? "Unpin from the top" : "Pin to the top", icon: "star", key: PIN_KEY, run: more.flipPin },
+        { id: "pin", section, title: more.pinned ? "Unpin from the top" : "Pin to the top", icon: "pin", key: PIN_KEY, run: more.flipPin },
         ...wordActions(it.title, { row: it.id }, d.words()),
         ...(more.setKey ? [{ id: "key", section, title: "Set a keyboard shortcut", icon: "keyboard", run: more.setKey }] : []),
       ];
-      if (data?.from !== "own") return [...out, { id: "hide", section, title: "Hide from the launcher", icon: "x", run: () => { void d.change({ do: "hide", row: it.id }).then((no) => { if (no) d.notice(no); else more.hidden(); }); } }];
+      if (data?.from !== "own") return [...out, { id: "hide", section, title: "Hide from the launcher", icon: "eyeoff", run: () => { void d.change({ do: "hide", row: it.id }).then((no) => { if (no) d.notice(no); else more.hidden(); }); } }];
       return [...out,
         { id: "edit", section, title: "Edit this command", icon: "edit", run: () => push(commandPlace(data.own, d.settings.commands, d.change, pop, d.words().words, d.actions)) },
         { id: "remove", section, title: "Delete this command", icon: "trash", danger: true, run: () => push({ kind: "ask", title: it.title, icon: "trash", danger: true, sentence: `Delete “${it.title}” from your launcher?`, submit: "Delete it", done: () => { void d.change({ do: "remove", id: data.own.id }).then((no) => { pop(); if (no) d.notice(no); }); } }) },

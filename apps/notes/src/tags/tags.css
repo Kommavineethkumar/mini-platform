@@ -76,7 +76,7 @@
 .notes .tag-note-top { display: flex; align-items: baseline; gap: var(--sp-3); }
 .notes .tag-note-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .notes .tag-note-when { flex: none; font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
-.notes .tag-note-line { font-size: var(--fs-sm); line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.notes .tag-note-line { font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
 .notes .tag-note-line mark { padding: 0 var(--sp-05); border-radius: var(--r-xs); background: var(--fill2); color: var(--ink); }
 
 /* The change, before it is made. */
@@ -97,7 +97,7 @@
 .review-lines { display: flex; flex-direction: column; gap: var(--sp-15); margin: var(--sp-1) 0 0 var(--sp-6); transition: opacity var(--dur-fast) var(--ease); }
 .review-note.out .review-lines { opacity: var(--op-disabled); }
 /* The line as it is, then as it will be: both in full, one under the other, so the eye can go down from the tag to what it becomes. */
-.review-line { font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.review-line { font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 .review-was { color: var(--muted); }
 .review-now { color: var(--ink); }
 .review-was del, .review-now ins { padding: 0 var(--sp-05); border-radius: var(--r-xs); }

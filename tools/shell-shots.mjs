@@ -879,7 +879,7 @@ try {
     const alertsCard = page.locator('[data-testid="topbar-alerts"]');
     await alertsCard.waitFor({ timeout: 8000 }).catch(() => {});
     const alertsText = await alertsCard.innerText().catch(() => "");
-    check(/Alerts in the top bar/.test(alertsText) && /Do Not Disturb/.test(alertsText) && /Terminal/.test(alertsText), "Settings > Notifications lists the alerts, Do Not Disturb and each app with a mute switch", alertsText.slice(0, 300));
+    check(/What each app may show/.test(alertsText) && /Terminal/.test(alertsText) && (await page.locator('[data-setting="dnd"]').count()) === 1, "Settings > Notifications has Do Not Disturb, and each app with a switch for its top bar alerts", alertsText.slice(0, 300));
     await snap("53-proactive-settings");
   }
 

@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DIM_LABEL, DIM_ON_SAID, heatOf, huesByName, mostVotes, stickersOf } from "../src/lightUp";
 import { RULES_ID } from "../src/model";
-import { Session } from "../src/Session";
+import { MORE_SESSION, Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown> }));
 
@@ -95,6 +95,11 @@ async function open(settings: Record<string, unknown>, extra: { id: string; valu
 }
 const card = (text: string) => [...root.querySelectorAll<HTMLElement>(".card")].find(c => c.querySelector(".card-text")?.textContent === text) as HTMLElement;
 const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')];
+/** The session's menu, and on to its second view when the row is not in the first. */
+const openMenu = async () => {
+  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
+  if (!items().some((i) => i.textContent?.trim() === DIM_LABEL)) await act(() => { items().find((i) => i.textContent?.trim() === MORE_SESSION)?.click(); });
+};
 
 describe("on the board", () => {
   it("changes nothing while the switch is off", async () => {
@@ -120,14 +125,13 @@ describe("on the board", () => {
 
   it("dims the cards without votes on this screen from the More menu, and says so", async () => {
     await open({ labsLightUp: true });
-    const more = root.querySelector<HTMLElement>('button[aria-label="More"]');
-    await act(() => { more?.click(); });
+    await openMenu();
     const row = items().find((i) => i.textContent?.trim() === DIM_LABEL);
     expect(row).toBeTruthy();
     await act(() => { row?.click(); });
     expect(root.querySelector(".lanes")?.classList.contains("dim-cold")).toBe(true);
     expect(root.querySelector('main > span.sr-only[role="status"]')?.textContent).toBe(DIM_ON_SAID);
-    await act(() => { more?.click(); });
+    await openMenu();
     await act(() => { items().find((i) => i.textContent?.trim() === DIM_LABEL)?.click(); });
     expect(root.querySelector(".lanes")?.classList.contains("dim-cold")).toBe(false);
   });
@@ -137,13 +141,13 @@ describe("on the board", () => {
     expect(root.querySelector(".lanes")?.classList.contains("lit")).toBe(false);
     expect(card("Hack week").hasAttribute("data-heat")).toBe(false);
     expect(root.querySelector(".vote-stickers")).toBeNull();
-    await act(() => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
+    await openMenu();
     expect(items().some((i) => i.textContent?.includes(DIM_LABEL))).toBe(false);
   });
 
   it("offers no dimming while the switch is off", async () => {
     await open({});
-    await act(() => { root.querySelector<HTMLElement>('button[aria-label="More"]')?.click(); });
+    await openMenu();
     expect(items().some((i) => i.textContent?.includes(DIM_LABEL))).toBe(false);
   });
 });

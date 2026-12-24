@@ -1,9 +1,11 @@
 // The page when no one is open: the days that come next, in the order they come. It is what an address book never tells.
 import type { ComponentChildren } from "preact";
+import { useRef } from "preact/hooks";
 import { dayWords } from "../core/days";
 import type { Coming } from "../types";
 import { howSoon } from "./days";
 import { Face } from "./Photo";
+import { moveRows, useRowStops } from "./rowStops";
 
 export const COMING_DAYS = 30;
 const MOST = 12;
@@ -20,16 +22,18 @@ export function SoonSaid({ list }: { list: Coming[] }) {
 }
 
 export function ComingUp({ list, photoOf, onOpen, back }: { list: Coming[]; photoOf: (id: string) => string | undefined; onOpen: (id: string) => void; back?: ComponentChildren }) {
+  const page = useRef<HTMLDivElement>(null);
+  useRowStops(page);
   return (
-    <div class="pp-page pp-coming">
+    <div class="pp-page pp-coming" ref={page}>
       <header class="pp-page-head">{back}<h1>Coming up</h1></header>
       {list.length === 0
         ? <p class="pp-quiet">No birthdays or days to remember in the next {COMING_DAYS} days. Pick someone from the list to see their card.</p>
         : (
-          <ol class="pp-soon-list">
+          <ol class="pp-soon-list" onKeyDown={moveRows}>
             {list.slice(0, MOST).map((c) => (
               <li key={`${c.id}-${c.kind}-${c.label}`}>
-                <button type="button" class="pp-soon-row" onClick={() => onOpen(c.id)}>
+                <button type="button" class="pp-soon-row" data-col="open" onClick={() => onOpen(c.id)}>
                   <Face name={c.name} size={36} photo={photoOf(c.id)} />
                   <span class="pp-soon-text"><span class="pp-row-name"><bdi>{c.name}</bdi></span><span class="pp-row-under"><bdi>{c.label}</bdi></span></span>
                   <span class="pp-soon-when"><span data-near={c.inDays <= 1 ? "" : undefined}>{capital(howSoon(c.inDays))}</span><span class="pp-quiet">{dayShown(c)}</span></span>

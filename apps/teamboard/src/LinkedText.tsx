@@ -1,6 +1,6 @@
 // Addresses people can press (links.ts): in a comment's words, and in a short list under a task's notes.
 import { useMemo, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, useTeamWords } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { appWords } from "@mini/types/itemDiscussion";
 import { itemLinkWords, type ItemLink } from "@mini/types/itemLink";
@@ -23,13 +23,13 @@ function ItemButton({ link, class: cls }: { link: ItemLink; class: string }) {
   return <button type="button" class={cls} aria-label={label} onClick={() => openItem(link)}><Icon name="link" size={12} /><span class="ell">{words}</span></button>;
 }
 
-/** A comment's words, with its mentions and its addresses. */
+/** A comment's words, with its mentions, its addresses and what the team's own words in it mean. */
 export function CommentText({ text, people }: { text: string; people: readonly { id: string; name: string }[] }) {
-  const parts = useMemo(() => splitLinks(text), [text]);
+  const parts = useMemo(() => splitLinks(text), [text]), mark = useTeamWords(mini.words), seen = new Set<string>();
   return <>{parts.map((p, i) => p.link
     ? <a key={i} href={p.link.href} title={p.link.href} target="_blank" rel="noopener noreferrer">{p.text}</a>
     : p.item ? <ItemButton key={i} link={p.item} class="note-link in-words" />
-    : <MentionText key={i} text={p.text} people={people} />)}</>;
+    : <MentionText key={i} text={p.text} people={people} mark={(words) => mark(words, seen)} />)}</>;
 }
 
 /** The addresses in a task's notes, those of Mini's own items first. A text box cannot open them, so each has a link of its own here. Nothing without any. */

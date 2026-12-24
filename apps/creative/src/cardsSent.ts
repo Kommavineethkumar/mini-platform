@@ -13,6 +13,8 @@ export interface CardsSent { n: number; from: string; lane: string; cards: reado
 export const CANNOT_ADD = "You can only look at this session, so the cards were not added.";
 /** How many cards land one after another; the rest are there with the last of them. */
 export const LAND_MAX = 8;
+/** Longer than what opens over the lanes takes to settle. */
+const SETTLE_MS = 600;
 
 export function useCardsSent(o: {
   sent: CardsSent | undefined;
@@ -60,7 +62,15 @@ export function useCardsSent(o: {
         el.style.setProperty("--land-i", String(Math.min(i, LAND_MAX - 1)));
       });
     }
-    top.scrollIntoView?.({ block: "nearest" });
+    // As many of them in sight as the lane has room for, from the first. They stay so while the notice, and the search a longer
+    // board gets, open over the lanes and take room from them, unless the person has moved on.
+    const last = cards.get(ids[ids.length - 1] ?? first);
+    const bring = () => { last?.scrollIntoView?.({ block: "nearest" }); top.scrollIntoView?.({ block: "nearest" }); };
+    bring();
     top.focus({ preventScroll: true });
+    if (typeof ResizeObserver === "undefined" || !top.parentElement) return;
+    const lane = new ResizeObserver(() => { if (document.activeElement === top) bring(); });
+    lane.observe(top.parentElement);
+    setTimeout(() => lane.disconnect(), SETTLE_MS);
   });
 }

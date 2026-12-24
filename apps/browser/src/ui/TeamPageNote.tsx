@@ -3,10 +3,13 @@
 // or have the page open, is told to nobody (../teamPages.ts, ../teamPassages.ts).
 import { useEffect, useRef } from "preact/hooks";
 import { Avatar, Button, IconButton } from "@mini/kit";
+import { isNeeded, neededNow, neededWords } from "../core/teamNeeded";
 import { isNew, type TeamRow } from "../core/teamPages";
 import { shortQuote } from "../core/teamPassages";
 import { mini } from "../mini";
 import { discussTeamPage, teamPlace } from "../teamPages";
+import { quietToast } from "../live";
+import { askTake, myTake } from "../teamTakes";
 import { goToPassage, hideTeamLine, lineAt, newPassages, readTeamPage, setLineAt, theirPassages } from "../teamPassages";
 import "./TeamPages.css";
 
@@ -22,14 +25,21 @@ export function TeamPageNote({ row, tabId, onDone }: { row: TeamRow; tabId: stri
   // The last passage was taken off while its page was read already: nothing is left to say.
   useEffect(() => { if (!n) onDone(); }, [n]);
   if (!n) return null;
+  const today = Date.now();
   const by = now?.by ?? row.by, who = by.name || "A teammate";
-  const read = async () => { const r = await readTeamPage(row); if (typeof r === "string") mini.ui.toastError(r); else onDone(); };
+  const read = async () => {
+    const r = await readTeamPage(row);
+    if (typeof r === "string") { mini.ui.toastError(r); return; }
+    onDone();
+    // Now is when somebody knows what the page was worth: once, and never for a page they said it of already.
+    if (!myTake(row.id)) quietToast("Marked as read.", { label: "Add a takeaway…", run: () => askTake(row) }, 10_000);
+  };
   return (
     <section class="prompt-bar tp-note" aria-label={`From ${who}, on the team reading list`}>
       <Avatar name={who} size={22} />
       <span class="prompt-t" dir="auto" aria-live="polite"><b>{who}</b>{now
         ? <>{now.say ? `: ${now.say} ` : " points out "}<q class="tp-q" title={now.quote}>{shortQuote(now.quote, 120)}</q></>
-        : row.why ? <>{": "}{row.why}</> : " put this page on the team reading list."}</span>
+        : row.why ? <>{": "}{row.why}</> : " put this page on the team reading list."}{!now && isNeeded(row, today) && <>{" "}<span class={`tp-needed${neededNow(row.needed, today) ? " now" : ""}`}>{`${neededWords(row.needed, today)}.`}</span></>}</span>
       <span class="tp-acts">
         {now && <Button size="sm" kind="ghost" icon="eye" label="Show the passage on the page" onClick={() => go(now.quote)}>Show</Button>}
         {n > 1 && <><span class="tp-at muted">{`${i + 1} of ${n}`}</span><Button size="sm" kind="ghost" title={steps[(i + 1) % n] ? "Go to the next passage" : "Back to why the page is here"} onClick={next}>Next</Button></>}

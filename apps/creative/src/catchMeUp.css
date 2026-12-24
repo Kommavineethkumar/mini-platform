@@ -2,7 +2,7 @@
    folds down from the header, its beats settle one after another), alive while Replay runs (a playhead crosses the ribbon
    and each dot lights in the colour of whoever did it). Under reduced motion it simply appears. */
 .creative-app .catchme {
-  flex: none; display: grid; gap: var(--sp-15); margin: var(--sp-2) var(--sp-3) 0; padding: calc(var(--sp-2) + 1px) calc(var(--sp-25) + 1px) calc(var(--sp-25) + 1px);
+  flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-15); margin: var(--sp-2) var(--sp-3) 0; padding: calc(var(--sp-2) + 1px) calc(var(--sp-25) + 1px) calc(var(--sp-25) + 1px);
   border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); font-size: var(--fs-sm);
   transform-origin: top center; animation: catchme-in var(--dur-enter) var(--ease-pop, var(--ease)) both;
 }
@@ -39,12 +39,12 @@
   position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding: 0 var(--sp-1); border-radius: var(--r-pill);
   background: var(--k-ink); color: var(--ground-solid); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh); white-space: nowrap;
 }
-.creative-app .catchme-end { position: absolute; bottom: 0; inset-inline-end: 0; color: var(--muted); font-size: var(--fs-micro); line-height: var(--lh-flat); }
+.creative-app .catchme-end { position: absolute; bottom: 0; inset-inline-end: 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-flat); }
 .creative-app .catchme-end.start { inset-inline: 0 auto; }
 .creative-app .catchme.playing .catchme-end { opacity: 0; }
 
 /* The beats: short sentences, each with its picture, settling in one after another. */
-.creative-app .catchme-beats { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.creative-app .catchme-beats { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
 .creative-app .catchme-beat { display: flex; align-items: flex-start; gap: var(--sp-15); min-width: 0; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger, var(--dur-fast)) + var(--dur-fast)); }
 .creative-app .catchme-beat > svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
 .creative-app .catchme-beat > span { min-width: 0; overflow-wrap: anywhere; }

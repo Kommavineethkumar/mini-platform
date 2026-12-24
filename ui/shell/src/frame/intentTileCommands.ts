@@ -41,7 +41,7 @@ export function intentTilePaletteCommands(): Row[] {
     name: TILE_OPEN, title: "Arrange for what you're doing…", sub: "Say what you are about to do; the panes arrange themselves and say why",
     keywords: ["arrange", "intent tiling", "describe a layout", "tile", "panes", "layout", "labs"], icon: "columns", available: () => labIntentTile.value,
   }];
-  if (undoOffered()) rows.push({ name: TILE_UNDO, title: "Undo arrangement", sub: "Put the panes back as they were before you arranged them", keywords: ["undo", "arrangement", "put back", "panes", "intent tiling"], icon: "refresh", available: undoOffered });
+  if (undoOffered()) rows.push({ name: TILE_UNDO, title: "Undo arrangement", sub: "Put the panes back as they were before you arranged them", keywords: ["undo", "arrangement", "put back", "panes", "intent tiling"], icon: "undo", available: undoOffered });
   return rows;
 }
 

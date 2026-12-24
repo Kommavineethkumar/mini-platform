@@ -11,7 +11,7 @@ import { fsx } from "../files";
 import { openTerminalIn, type Neighbours } from "../handOff";
 import { useLabSwitch } from "../labSwitch";
 import { basename, dirname, join } from "../paths";
-import type { Runnable } from "../run/model";
+import type { Run } from "../run/useRun";
 import { testResults } from "../testresults/results";
 import type { MarkOptions, RunLine } from "./scriptMarks";
 import { mayHoldTests } from "./testFiles";
@@ -58,11 +58,14 @@ export interface EditorScripts {
 }
 
 /** `front`: the saved file in front, if it is text; `reads`: whether the folder may be read; `run`: Run and fix's own way to run a command. */
-export function useScripts(view: RefObject<EditorView>, active: RefObject<string | null>, front: string | null, to: Neighbours & { look(): void }, reads: boolean, run: RefObject<((what: Runnable) => void) | null>): EditorScripts {
+export function useScripts(view: RefObject<EditorView>, active: RefObject<string | null>, front: string | null, to: Neighbours & { look(): void }, reads: boolean, run: RefObject<Pick<Run, "pick" | "here"> | null>): EditorScripts {
   const marks = useRef<{ path: string; options: MarkOptions; module: typeof import("./scriptMarks") }>();
   const here = useLabSwitch("labsRun");
   const start = useCallback((r: RunLine) => {
-    if (here && !r.needs && run.current) run.current({ name: r.what === "file" ? `${r.name} (tests)` : r.name, command: r.command, folder: r.folder, kind: r.what === "script" ? "script" : "file" });
+    const desk = here && !r.needs ? run.current : null, own = (): void => desk?.pick({ name: r.what === "file" ? `${r.name} (tests)` : r.name, command: r.command, folder: r.folder, kind: r.what === "script" ? "script" : "file" });
+    // Where Run and fix has a mark for it in the margin that is what runs, so the mark says how it went.
+    if (desk && r.what !== "file") void desk.here().then((mine) => { if (mine) desk.pick(mine); else own(); }, own);
+    else if (desk) own();
     else void openTerminalIn(r.folder, undefined, r.command);
   }, [here, run]);
   const { look, terminal } = to;
@@ -97,6 +100,7 @@ export function useScripts(view: RefObject<EditorView>, active: RefObject<string
     return runs(r) ? `Run ${what}` : `Put ${what} in Terminal`;
   };
   // A script's command is short and its own words; a test's is long, and its name says which one it is.
-  const sub = (r: RunLine) => { const is = r.what === "script" ? r.command : r.name.length > 60 ? `${r.name.slice(0, 59)}…` : r.name; return runs(r) ? is : `${is}, to run with Enter`; };
+  // With the folder of its package in front when that is not the workspace folder: "cart: adds up".
+  const sub = (r: RunLine) => { const what = r.what === "script" ? r.command : r.name.length > 60 ? `${r.name.slice(0, 59)}…` : r.name, is = r.folder ? `${basename(r.folder)}: ${what}` : what; return runs(r) ? is : `${is}, to run with Enter`; };
   return { atCaret, runs, words, sub, start };
 }

@@ -3,11 +3,22 @@
 import type { Mood } from "@mini/boardkit";
 
 export const RUN_STATES = ["working", "paused", "asking", "approval", "waiting", "done", "stopped"] as const;
-/** `doc.now`, as the Agent writes it (apps/agent core/liveboard/now.ts). */
-export interface RunNow {
-  state: (typeof RUN_STATES)[number];
+/** Something that waits on the person: a question, or a step that only they may allow. */
+export interface Asking {
   ask?: { request: string; prompt: string; choices: { id: string; label: string }[]; words?: boolean; elsewhere?: boolean };
   review?: { request: string; title: string };
+  /** Who asks, when it is a helper and not the agent itself: its id in `helpers`, or a bot the work was handed to. */
+  by?: { id: string; title: string; card?: string; bot?: boolean };
+}
+/** `doc.now`, as the Agent writes it (apps/agent core/liveboard/now.ts). */
+export interface RunNow extends Asking {
+  state: (typeof RUN_STATES)[number];
+  /** What else waits on the person at the same time. */
+  also?: Asking[];
+  /** This agent cannot look at pictures. */
+  noPictures?: boolean;
+  /** Ids of the messages whose picture it did not get to see. */
+  unseen?: string[];
   taken?: string[];
   /** Percent of the agent's memory in use, and at which it compacts. Absent: not known for this model. */
   memory?: { full: number; mark: number; /** The mark is Mini's own. */ usual?: boolean };
@@ -28,7 +39,7 @@ export interface RunNow {
 /** A stop point on the cable from one card to the next. */
 export interface RunGate { from: string; to: string; /** The card it stands in front of. */ title: string; state: (typeof GATE_STATES)[number] }
 export const GATE_STATES = ["shut", "asking", "open"] as const;
-export const HELPER_STATES = ["waiting", "working", "done", "failed", "stopped"] as const;
+export const HELPER_STATES = ["waiting", "working", "asking", "done", "failed", "stopped"] as const;
 /** Someone who helps the run: put on a card by the person, or the agent's own. */
 export interface RunHelper { id: string; card?: string; title: string; /** The agent's own. */ own?: boolean; state: (typeof HELPER_STATES)[number]; line?: string }
 /** The same as in the Agent (core/liveboard/tune.ts). */
@@ -40,12 +51,17 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const str = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
 const ids = (v: unknown): boolean => v === undefined || Array.isArray(v) && v.length <= 20 && v.every((t) => str(t, 100));
 
-export function validNow(v: unknown): v is RunNow {
-  if (!isObj(v) || !(RUN_STATES as readonly unknown[]).includes(v.state)) return false;
-  const { ask, review, taken } = v;
+function validAsking({ ask, review, by }: Record<string, unknown>): boolean {
+  if (by !== undefined && !(isObj(by) && str(by.id, 200) && str(by.title, 200) && (by.card === undefined || str(by.card, 100)))) return false;
   if (ask !== undefined && !(isObj(ask) && str(ask.request, 200) && str(ask.prompt, 600) && Array.isArray(ask.choices) && ask.choices.length <= 8 && ask.choices.every((c) => isObj(c) && str(c.id, 40) && str(c.label, 100)))) return false;
   if (review !== undefined && !(isObj(review) && str(review.request, 200) && str(review.title, 200))) return false;
-  if (!ids(taken) || !ids(v.heard) || !ids(v.late) || !ids(v.failed)) return false;
+  return true;
+}
+export function validNow(v: unknown): v is RunNow {
+  if (!isObj(v) || !(RUN_STATES as readonly unknown[]).includes(v.state)) return false;
+  const { taken, also } = v;
+  if (!validAsking(v) || also !== undefined && !(Array.isArray(also) && also.length <= 6 && also.every((a) => isObj(a) && validAsking(a) && (a.ask !== undefined || a.review !== undefined)))) return false;
+  if (!ids(taken) || !ids(v.heard) || !ids(v.late) || !ids(v.failed) || !ids(v.unseen)) return false;
   const { memory, kept, atOnce, helpers } = v, percent = (n: unknown) => typeof n === "number" && n >= 0 && n <= 100;
   if (memory !== undefined && !(isObj(memory) && percent(memory.full) && percent(memory.mark))) return false;
   if (kept !== undefined && !(isObj(kept) && str(kept.of, 100) && Array.isArray(kept.lines) && kept.lines.length <= 40 && kept.lines.every((l) => typeof l === "string" && l.length <= 300))) return false;
@@ -54,8 +70,11 @@ export function validNow(v: unknown): v is RunNow {
   const { gates, spend } = v, money = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
   if (gates !== undefined && !(Array.isArray(gates) && gates.length <= MAX_GATES && gates.every((g) => isObj(g) && str(g.from, 100) && str(g.to, 100) && str(g.title, 200) && (GATE_STATES as readonly unknown[]).includes(g.state)))) return false;
   if (spend !== undefined && !(isObj(spend) && money(spend.usd) && (spend.at === undefined || money(spend.at)))) return false;
-  return (v.state !== "asking" || ask !== undefined) && (v.state !== "approval" || review !== undefined);
+  return (v.state !== "asking" || v.ask !== undefined) && (v.state !== "approval" || v.review !== undefined);
 }
+/** Everything that waits on the person, in the order to ask it. */
+export const askingOf = (now: RunNow | undefined): Asking[] => (now?.state === "asking" || now?.state === "approval" ? [{ ask: now.ask, review: now.ask ? undefined : now.review, by: now.by }, ...(now.also ?? [])] : []);
+export const requestOf = (a: Asking | undefined): string | undefined => a?.ask?.request ?? a?.review?.request;
 
 export const moodOf = (now: RunNow | undefined): Mood => {
   switch (now?.state) {
@@ -71,7 +90,7 @@ export const isLive = (now: RunNow | undefined): boolean => !!now && now.state !
 // ---------------------------------------------------------------- paper notes
 
 /** Something said about a card, on paper beside it. `lost`: the run ended before it took it. */
-export interface Note { id: string; task: string; card: string; text: string; file?: boolean; at: number; state: "waiting" | "taken" | "lost"; takenAt?: number }
+export interface Note { id: string; task: string; card: string; text: string; file?: boolean; /** A picture that was given, to be shown on the paper. */ picture?: string; at: number; state: "waiting" | "taken" | "lost"; takenAt?: number }
 /** A note that was taken stays this long, to be seen. */
 export const NOTE_STAYS_MS = 45_000;
 const NOTES_MAX = 12;
@@ -88,8 +107,8 @@ export function heardNotes(notes: readonly Note[], task: string, now: RunNow | u
   return next.length === notes.length && next.every((n, i) => n === notes[i]) ? (notes as Note[]) : next;
 }
 /** What a note says at its foot. */
-export const noteFoot = (n: Pick<Note, "state" | "file">, paused: boolean): string =>
-  n.state === "taken" ? (n.file ? "Read" : "Taken") : n.state === "lost" ? "It ended before this" : paused ? "Waits until it goes on" : n.file ? "Reads it at the next step" : "Takes it at the next step";
+export const noteFoot = (n: Pick<Note, "state" | "file" | "picture">, paused: boolean, unseen?: "blind" | "bad"): string =>
+  n.state === "taken" ? (n.picture ? (unseen === "blind" ? "It can't look at pictures" : unseen ? "It couldn't open it" : "Seen") : n.file ? "Read" : "Taken") : n.state === "lost" ? "It ended before this" : paused ? "Waits until it goes on" : n.picture ? "Not seen yet" : n.file ? "Reads it at the next step" : "Takes it at the next step";
 
 // ---------------------------------------------------------------- what it keeps, as the person changes it
 

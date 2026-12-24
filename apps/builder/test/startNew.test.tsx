@@ -82,6 +82,17 @@ describe("the start sheet", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("offers the templates by name, and starts from the one picked", async () => {
+    const { onCreate } = await mount();
+    await act(async () => { [...document.querySelectorAll<HTMLElement>(".kind")].find((b) => b.textContent?.startsWith("App"))?.click(); });
+    const pick = document.querySelector<HTMLSelectElement>('[role="dialog"] select');
+    expect([...(pick?.options ?? [])].map((o) => o.text)).toEqual(["Focus timer and notes", "Saved snippets", "Website checker", "Task ranking", "Checklist", "Team bot"]);
+    await act(async () => { if (pick) { pick.value = "live"; pick.dispatchEvent(new Event("change", { bubbles: true })); } });
+    await typeName("Packing");
+    await press("Create");
+    expect(onCreate.mock.calls[0]).toEqual([expect.objectContaining({ blueprint: "live", name: "Packing" }), expect.anything()]);
+  });
+
   it("an add-on shows the command and no Create; a theme opens the theme maker", async () => {
     const { onCreate } = await mount();
     await act(async () => { ([...document.querySelectorAll(".kind")].find((b) => b.textContent?.startsWith("Add-on")) as HTMLElement).click(); });

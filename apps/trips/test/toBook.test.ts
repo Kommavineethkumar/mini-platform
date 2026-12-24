@@ -22,9 +22,10 @@ describe("what is still to book", () => {
     const { open: _open, ...booked } = hotel;
     expect(() => withTaker(booked, ASHA, "u1")).toThrow("“Hotel in Pisa” is booked already.");
   });
-  it("is on a person's mind when they took it or nobody did, and never when it is for others", () => {
-    const all: Booking[] = [hotel, { ...hotel, id: "a", taker: ASHA }, { ...hotel, id: "b", taker: BEN }, { ...hotel, id: "c", for: [BEN] }, { id: "d", type: "stay", title: "Booked" }];
-    expect(leftToBook(all, "u1").map((b) => b.id)).toEqual(["book000001", "a"]);
+  it("is on a person's mind when they took it, also for others, or when nobody did and it is for them", () => {
+    const all: Booking[] = [hotel, { ...hotel, id: "a", taker: ASHA }, { ...hotel, id: "b", taker: BEN }, { ...hotel, id: "c", for: [BEN] }, { ...hotel, id: "e", for: [BEN], taker: ASHA }, { id: "d", type: "stay", title: "Booked" }];
+    expect(leftToBook(all, "u1").map((b) => b.id)).toEqual(["book000001", "a", "e"]);
+    expect(leftToBook(all, "u2").map((b) => b.id)).toEqual(["book000001", "b", "c"]);
     expect(leftToBook([hotel, { id: "d", type: "stay", title: "Booked" }])).toEqual([hotel]);
     expect([toBookText(1), toBookText(2)]).toEqual(["1 thing to book", "2 things to book"]);
     expect(whatOf({ open: true, what: "Check in" })).toBe("Not booked yet");

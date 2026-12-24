@@ -40,5 +40,5 @@ export function RunStatus({ run, held = false }: { run: Run; held?: boolean }) {
 }
 const WithDesk = ({ run, desk }: { run: Run; desk: Desk }) => (useDesk(desk).phase === "idle" ? <RunButton run={run} /> : <LazyRunning run={run} desk={desk} />);
 const RunButton = ({ run }: { run: Run }) => (
-  <button type="button" class="sb ed-run" title={`Run one of this project's commands (${formatShortcut("Shift+F9")})`} aria-expanded={run.picker} aria-haspopup="dialog" onClick={run.picker ? run.closePicker : run.openPicker}><Icon name="play" size={10} />Run…</button>
+  <button type="button" class="sb ed-run" title={`Run one of this project's commands (${formatShortcut("Shift+F9")})`} aria-expanded={run.picker} aria-haspopup="dialog" onClick={run.picker ? run.closePicker : run.openPicker}><Icon name="play" size={12} />Run…</button>
 );

@@ -14,7 +14,7 @@ vi.mock("./host", async original => ({ ...await original<typeof import("./host")
 
 beforeEach(() => clearPortalGetCache());
 
-it("approves a Portal device once across the table and waiting card", async () => {
+it("shows a waiting device once, above the list, and approves it once", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const devices = ["first", "second"].map(id => ({ id, name: id, ownerName: "Teammate", userId: id, os: "macOS", miniVersion: "1", status: "pending" }));
   let release!: () => void;
@@ -32,12 +32,16 @@ it("approves a Portal device once across the table and waiting card", async () =
   setAccount("fixture");
   try {
     await act(() => render(<Devices />, root));
-    await vi.waitFor(() => expect(approvals()).toHaveLength(4));
-    const [table, other, card] = approvals();
-    await act(() => { table.click(); card.click(); });
+    await vi.waitFor(() => expect(approvals()).toHaveLength(2));
+    // Every device waits: they stand once, with no empty list under them.
+    expect(root.textContent?.match(/first/g)).toHaveLength(1);
+    expect(root.querySelector("table")).toBeNull();
+    expect(root.textContent).toContain("2 waiting for approval");
+    const [first, other] = approvals();
+    expect(first.getAttribute("aria-label")).toBe("Approve first");
+    await act(() => { first.click(); first.click(); });
     expect(posts()).toEqual(["/orgs/org/devices/first/approve"]);
-    expect(table.disabled).toBe(true);
-    expect(card.disabled).toBe(true);
+    expect(first.disabled).toBe(true);
     expect(other.disabled).toBe(false);
     await act(() => other.click());
     expect(posts()).toEqual(["/orgs/org/devices/first/approve", "/orgs/org/devices/second/approve"]);
@@ -113,7 +117,7 @@ it("does not approve or deny a device again while the denial is pending", async 
   setAccount("fixture");
   try {
     await act(() => render(<><Devices /><ConfirmHost /></>, root));
-    await vi.waitFor(() => expect(buttons("Approve")).toHaveLength(2));
+    await vi.waitFor(() => expect(buttons("Approve")).toHaveLength(1));
     await click("Deny");
     expect(buttons("Deny device")).toHaveLength(1);
     expect(document.body.textContent).toContain("This device will stay blocked from signing in to Fixture Portal.");
@@ -156,7 +160,7 @@ it("requires a fresh review rather than revoking a device that was approved befo
   setAccount("fixture");
   try {
     await act(() => render(<><Devices /><ConfirmHost /><ToastHost /></>, root));
-    await vi.waitFor(() => expect(buttons("Approve")).toHaveLength(4));
+    await vi.waitFor(() => expect(buttons("Approve")).toHaveLength(2));
     await click("Deny");
     await click("Approve", 1);
     await vi.waitFor(() => expect(buttons("Revoke")).toHaveLength(2));
@@ -191,7 +195,7 @@ it.each([true, false])("keeps a delayed device result out of a new Portal accoun
   setAccount("fixture");
   try {
     await act(show);
-    await vi.waitFor(() => expect(approvals()).toHaveLength(2));
+    await vi.waitFor(() => expect(approvals()).toHaveLength(1));
     await act(() => approvals()[0].click());
     expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
     await act(() => {
@@ -293,10 +297,12 @@ it("guides reconnecting a revoked device and only approves the new same-name pen
     await act(() => render(<Devices />, root));
     await vi.waitFor(() => expect(root.textContent).toContain("Ask them to sign in again in Mini."));
     expect(buttons("Approve again")).toHaveLength(0);
-    expect(buttons("Approve")).toHaveLength(2);
+    expect(buttons("Approve")).toHaveLength(1);
     expect(posts()).toHaveLength(0);
-    const [table, waiting] = buttons("Approve");
-    await act(() => { table.click(); waiting.click(); });
+    // The other device is in the list, and the count says what each number is of.
+    expect(root.textContent).toContain("1 waiting for approval · 1 other device");
+    const [waiting] = buttons("Approve");
+    await act(() => { waiting.click(); waiting.click(); });
     await vi.waitFor(() => expect(root.textContent).toContain("No devices are waiting."));
     expect(posts()).toEqual([["fixture", "POST", "/orgs/org/devices/new-device/approve", undefined]]);
     expect(root.textContent).toContain("Ask them to sign in again in Mini.");
@@ -326,7 +332,7 @@ it("keeps the device policy in More actions and shows the filter only when statu
     expect([...document.body.querySelectorAll('[role="menuitem"]')].some(m => m.textContent?.includes("Open device policy"))).toBe(true);
     await act(() => render(null, root));
     clearPortalGetCache();
-    devices = [...devices, { id: "b", name: "Beta", ownerName: "Teammate", userId: "b", os: "Linux", miniVersion: "1", status: "pending" }];
+    devices = [...devices, { id: "b", name: "Beta", ownerName: "Teammate", userId: "b", os: "Linux", miniVersion: "1", status: "revoked" }];
     await act(() => render(<Devices />, root));
     await vi.waitFor(() => expect(root.textContent).toContain("Beta"));
     expect(root.querySelector('[aria-label="Filter"]')).not.toBeNull();
@@ -352,6 +358,43 @@ it("finds a device by its name, owner or OS once the list is long", async () => 
     expect(names()).toEqual(["Desk PC"]);
     await act(() => { field.value = "zzz"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(root.textContent).toContain("No devices match");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});
+
+it("puts one person's waiting devices together, approves all after one question, and points out a name already in use", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const device = (id: string, name: string, userId: string, status = "pending") => ({ id, name, userId, ownerName: userId === "ben" ? "Ben" : "Cleo", os: "macOS", miniVersion: "1", status });
+  const devices = [device("a", "Laptop", "ben"), device("b", "Tablet", "ben"), device("c", "Cleo's laptop", "cleo"), device("d", "laptop", "ben", "approved")];
+  request.mockImplementation(async (_account, method, path) => {
+    if (method !== "POST") return { devices: devices.map((d) => ({ ...d })) };
+    const target = devices.find((d) => path.endsWith(`/${d.id}/approve`));
+    if (!target || target.id === "b") throw new Error("Fixture refusal");
+    target.status = "approved";
+    return {};
+  });
+  const buttons = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === label);
+  const posts = () => request.mock.calls.filter(([, method]) => method === "POST").map(([, , path]) => path);
+  setAccount("fixture");
+  try {
+    await act(() => render(<><Devices /><ConfirmHost /><ToastHost /></>, root));
+    await vi.waitFor(() => expect(buttons("Approve")).toHaveLength(3));
+    // Cleo has one device, so there is nothing to approve together.
+    expect(buttons("Approve all").map((b) => b.getAttribute("aria-label"))).toEqual(["Approve all devices for Ben"]);
+    expect(root.textContent?.match(/already uses a device with this name/g)).toHaveLength(1);
+    await act(() => buttons("Approve all")[0].click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Laptop, Tablet. Ben can then use Fixture Portal on each of them."));
+    expect(posts()).toEqual([]);
+    await act(async () => buttons("Approve all").at(-1)?.click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("1 of 2 devices approved. Try again for the rest."));
+    expect(posts()).toEqual(["/orgs/org/devices/a/approve", "/orgs/org/devices/b/approve"]);
+    // The one that was refused keeps waiting, on its own now.
+    await vi.waitFor(() => expect(buttons("Approve").map((b) => b.getAttribute("aria-label"))).toEqual(["Approve Tablet", "Approve Cleo's laptop"]));
+    expect(buttons("Approve all")).toEqual([]);
   } finally {
     await act(() => render(null, root));
     root.remove();

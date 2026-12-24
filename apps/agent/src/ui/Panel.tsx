@@ -107,9 +107,9 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
   const row = (x: ConversationSummary) => (
     <button key={x.id} type="button" role="menuitemradio" aria-checked={cur?.id === x.id} class="mrow" onClick={() => pick(x.id)}>
       <span class="l">
-        {x.bot ? <BotFace s={s} bot={x} /> : <Icon name={x.pinned ? "pin" : "agent"} size={12} color="var(--muted)" />}
+        {x.bot ? <BotFace s={s} bot={x} /> : <Icon name={x.pinned ? "pin" : "agent"} size={14} color="var(--muted)" />}
         <span class="t">{x.title}</span>
-        {x.bot && x.pinned && <Icon name="pin" size={11} color="var(--muted)" />}
+        {x.bot && x.pinned && <Icon name="pin" size={12} color="var(--muted)" />}
         {x.unread && cur?.id !== x.id && <span class="ubadge" role="img" aria-label="Unread" />}
         {!x.bot && x.updatedAt > 0 && <span class="ag-switch-when" title={new Date(x.updatedAt).toLocaleString()}>{ago(x.updatedAt)}</span>}
       </span>
@@ -119,9 +119,9 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
   return (
     <span class="ag-switch">
       <button ref={trigger} type="button" class="ag-switch-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Switch chat or bot (now ${cur?.bot ? "bot " : ""}${cur?.title ?? "a new chat"})`} onClick={() => setOpen(!open)}>
-        {cur?.bot ? <BotFace s={s} bot={cur} /> : <Icon name="agent" size={13} color="var(--muted)" />}
+        {cur?.bot ? <BotFace s={s} bot={cur} /> : <Icon name="agent" size={14} color="var(--muted)" />}
         <span class="t">{cur?.title ?? "New chat"}</span>
-        <Icon name="down" size={11} />
+        <Icon name="down" size={12} />
       </button>
       {imode !== "act" && <Pill kind="agent" icon={IMODE_INFO[imode].icon}>{IMODE_INFO[imode].label}</Pill>}
       {open && (
@@ -129,7 +129,7 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
           <div class="ag-switch-scrim" onClick={() => setOpen(false)} />
           <div ref={menu} role="menu" aria-label="Chats and bots" class="ag-switch-menu">
             {/* "New chat" and "Open in full view" are held at the menu's two ends; only the list between them scrolls. */}
-            <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); c.newChat(); }}><span class="l"><Icon name="plus" size={13} />New chat</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); c.newChat(); }}><span class="l"><Icon name="plus" size={14} />New chat</span></button>
             <div class="ag-switch-list" role="none">
               {bots.length > 0 && <div class="menu-head">Bots</div>}
               {bots.map(row)}
@@ -143,10 +143,10 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
                   <button type="button" role="menuitem" class="mrow" onClick={(event) => {
                     if (event.currentTarget.ownerDocument.activeElement === event.currentTarget) trigger.current?.focus();
                     void c.retryChatList(listRead);
-                  }}><span class="l"><Icon name="refresh" size={13} />Retry chat list</span></button>
+                  }}><span class="l"><Icon name="refresh" size={14} />Retry chat list</span></button>
                 </> : !bots.length && !chats.length && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
             </div>
-            <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); openView(c, { view: "main", slot: "full-page", params: cur ? { conversationId: cur.id } : undefined }); }}><span class="l"><Icon name="popout" size={13} />Open in full view</span><span class="s">Every chat, the details of this one, and your bots</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); openView(c, { view: "main", slot: "full-page", params: cur ? { conversationId: cur.id } : undefined }); }}><span class="l"><Icon name="popout" size={14} />Open in full view</span><span class="s">Every chat, the details of this one, and your bots</span></button>
           </div>
         </>
       )}
@@ -237,13 +237,13 @@ export function Panel({ c }: { c: Controller }) {
         <PanelSwitcher c={c} s={s} />
         <span style={{ flex: 1 }} />
         <IconButton icon="popout" label="Open chat" onClick={openFull} />
-        <IconButton icon="edit" label="New chat" onClick={() => c.newChat()} />
+        <IconButton icon="plus" label="New chat" onClick={() => c.newChat()} />
         <IconButton icon="more" label="More" haspopup="menu" expanded={!!more} active={s.memory.open}
           onClick={(e) => setMore(more ? null : (e.currentTarget as HTMLElement).getBoundingClientRect())} />
         {more && (
           <Popover x={Math.max(0, more.right - PANEL_MORE_WIDTH)} y={more.bottom + 4} width={PANEL_MORE_WIDTH} label="More" onClose={() => setMore(null)}>
             <MenuItem icon="note" check={s.memory.open} onClick={() => { setMore(null); void c.openMemory(); }}>Memory</MenuItem>
-            {run && <MenuItem icon="history" onClick={() => { setMore(null); openRun(c, run.id); }}>Open run inspector</MenuItem>}
+            {run && <MenuItem icon="eye" onClick={() => { setMore(null); openRun(c, run.id); }}>Open run inspector</MenuItem>}
             {merged && <MenuItem icon="more" onClick={() => { setMore(null); viewOptions(more); }}>View options…</MenuItem>}
           </Popover>
         )}

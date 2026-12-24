@@ -48,7 +48,7 @@ function ScopedBlockedJobs({ account, meId, org, routedToMe, workOrderId, hideEm
   const Heading = hideEmpty ? "h4" : "h2";
   return (
     <section aria-label={WAITING_TITLE} style={{ marginBottom: "var(--sp-4)" }}>
-      <Heading style={{ fontSize: hideEmpty ? "var(--fs-body)" : "var(--fs-lead)", margin: "0 0 var(--sp-2)" }}>{WAITING_TITLE}</Heading>
+      <Heading style={{ fontSize: hideEmpty ? "var(--fs-body)" : "var(--fs-title)", fontWeight: "var(--fw-semibold)", margin: "0 0 var(--sp-2)" }}>{WAITING_TITLE}</Heading>
       <Async res={visible} rows={2} isEmpty={(l) => l.length === 0} empty={<p class="muted">Nothing is waiting on a decision. A job that needs one before its deadline shows up here.</p>}>
         {(list) => (
           <Rows keys={sortDecisions(list).map((d) => JSON.stringify([d.workOrderId, d.id]))} style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>

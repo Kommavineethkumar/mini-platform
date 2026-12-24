@@ -2,8 +2,7 @@
 // the accent. The person sees it in the theme maker, and the model that made the theme is shown the same picture, light beside dark, before
 // the theme is offered. Pure: no DOM.
 import { cornersOf, type Depth } from "../themeFinish";
-import { blank, type Pixels, place, rasterise } from "./raster";
-import { readShapes, type Shape, writeShapes } from "./shapes";
+import { blank, type Pixels, place, rasterise, readShapes, type Shape, writeShapes } from "@mini/draw";
 
 /** One mode's colours, by token name (themeMake.ts `paintedOf`), with those its finish adds (themeFinish.ts). */
 export type Painted = Readonly<Record<string, string>>;

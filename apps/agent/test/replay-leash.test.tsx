@@ -2,8 +2,8 @@
 // Replay (labs, app setting `labsReplay`): a rewind tells Trust. When the person takes a step back, the Agent names the
 // steps that actually went back to the host (`actions.invoke/rewound`, one call per run), so a lasting yes that let one of
 // them run without asking asks every time again (TRUST-HOST.md Part 4). Each confirm says so before the press; a note under
-// the chat says so after, only when Trust shortened a line. Nothing is told for a step that did not go back, for the
-// checkpoint picker's rewinds, or with the lab off, and a host that can't answer changes nothing about the take-back.
+// the chat says so after, only when Trust shortened a line. Nothing is told for a step that did not go back or
+// with the lab off, and a host that can't answer changes nothing about the take-back.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,7 +13,7 @@ import { snapshotLabel } from "../src/core/replay";
 import { LEASH_BEFORE, LEASH_TASKS_MAX, leashHeadline, leashLedgerParams, leashOpenLabel, leashSub, reportRewound, rewoundBodies, stepsOfApps, stepsOfFiles } from "../src/core/replay-leash";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
-import { ReplayPanel } from "../src/ui/Replay";
+import { GoBackDialog } from "../src/ui/GoBack";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -271,7 +271,7 @@ describe("Replay tells Trust: in the Agent", () => {
     expect(rewound).toEqual([]);
   });
 
-  it("Rewind to here tells Trust about the set-aside run's files that went back; the checkpoint picker's rewind tells nothing", async () => {
+  it("going back tells Trust about the files of the run that left the chat; with the lab off it tells nothing", async () => {
     trustAnswer = () => ({ shortened: ["rule:edit", "req:task"], touched: [] });
     const a = await setup();
     const r = await a.c.rewindToMessage("m2");
@@ -280,8 +280,8 @@ describe("Replay tells Trust: in the Agent", () => {
     expect(a.rewound).toEqual([{ task: "r2", actions: ["editor.write.v1"] }]);
     expect(a.c.state.replayLeash?.shortened).toBe(2);
 
-    const b = await setup();
-    expect((await b.c.rewindToTurn("m2")).ok).toBe(true);
+    const b = await setup({ labsReplay: false });
+    expect((await b.c.goBack("m2")).ok).toBe(true);
     await settle(40);
     expect(b.files.get("src/a.ts")).toBe("v1");
     expect(b.rewound).toEqual([]);
@@ -305,14 +305,15 @@ describe("Replay tells Trust: in the Agent", () => {
     expect(rewound).toEqual([]);
   });
 
-  it("the Rewind to here check says before the press that a lasting yes will ask again; the checkpoint picker's does not", async () => {
-    const { c } = await setup();
-    await act(() => render(<ReplayPanel c={c} itemId="m2" locked={false} current={() => true} onDone={() => {}} />, root));
-    await settleUntil(() => !!root.querySelector("[data-leash-before]"));
-    expect(root.querySelector("[data-leash-before]")?.textContent).toBe(LEASH_BEFORE);
+  it("the Go back window says before the press that a lasting yes will ask again, and with the lab off it does not", async () => {
+    const a = await setup();
+    await act(() => render(<GoBackDialog c={a.c} itemId="m2" locked={false} onClose={() => {}} />, root));
+    await settleUntil(() => !!document.querySelector("[data-leash-before]"));
+    expect(document.querySelector("[data-leash-before]")?.textContent).toBe(LEASH_BEFORE);
     await act(() => render(null, root));
-    await act(() => render(<ReplayPanel c={c} itemId="m2" locked={false} current={() => true} onDone={() => {}} turn={{ kept: 1 }} />, root));
-    await settleUntil(() => !!root.textContent?.includes("Restore"));
-    expect(root.querySelector("[data-leash-before]")).toBeNull();
+    const b = await setup({ labsReplay: false });
+    await act(() => render(<GoBackDialog c={b.c} itemId="m2" locked={false} onClose={() => {}} />, root));
+    await settleUntil(() => !!document.querySelector('[aria-label="What changes"]'));
+    expect(document.querySelector("[data-leash-before]")).toBeNull();
   });
 });

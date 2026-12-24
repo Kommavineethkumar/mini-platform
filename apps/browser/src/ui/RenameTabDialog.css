@@ -3,5 +3,5 @@
 .rtd-suggest-label { font-size: var(--fs-meta); color: var(--muted); }
 .rtd-suggest .mini-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .rtd-count { display: flex; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
-.rtd-count-num { margin-left: auto; color: var(--faint); font-variant-numeric: tabular-nums; }
+.rtd-count-num { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rtd-count[data-over] .rtd-count-num { color: var(--muted); }

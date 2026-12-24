@@ -17,7 +17,7 @@ import { oneLine, webLink } from "../../../../apps/remote/src/tophone";
 import { api, explain, req } from "../api/client";
 import { lockedNow } from "./audience";
 import { dayKey, type Known, type Thing } from "./dayGlance";
-import { askGlance } from "./dayGlanceAsk";
+import { DATES_DAY, askGlance } from "./dayGlanceAsk";
 import { labPhoneToday } from "./labSignals";
 import { isPersonalWorkspace } from "./mise";
 import { startOfDay } from "./quickAdd";
@@ -120,7 +120,9 @@ async function readDay(): Promise<void> {
   reading = true;
   try {
     const now = Date.now(), at = ++asking, context = activeContext.peek(), key = dayKey(now);
-    const got = await askGlance({ ask: "day", from: startOfDay(now), to: startOfDay(now) }, await deps.actions(), deps.invoke, context, now);
+    // Dates of other apps stay on this computer: the phone gets events and what is due, as its screen says.
+    const here = (await deps.actions()).filter((a) => a.id !== DATES_DAY);
+    const got = await askGlance({ ask: "day", from: startOfDay(now), to: startOfDay(now) }, here, deps.invoke, context, now);
     // The switch went off, Mini was locked or the person went to another workspace while the apps answered.
     if (at !== asking || !labPhoneToday.peek() || lockedNow.peek() || (activeContext.peek()?.workspace ?? "") !== got.workspace) return;
     if (day.peek().day !== key) ticked = new Map();

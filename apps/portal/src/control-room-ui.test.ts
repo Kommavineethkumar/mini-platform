@@ -93,7 +93,7 @@ it("requires a new acknowledgement after this supervisor resumes and another pau
   expect(button("Resume work").disabled).toBe(true);
 });
 
-it("refreshes a refused stale resume and never retries it on the newer revision", async () => {
+it("refreshes a refused stale resume and never retries it on the newer version", async () => {
   await open();
   order = paused(3, "New pause before this browser saw the update");
   await act(async () => { button("Resume work").click(); });

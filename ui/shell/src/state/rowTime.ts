@@ -1,7 +1,7 @@
 // When what a sidebar row stands for takes place (`time`, CONTRACT § 3.4), in words. The app publishes the two times once; the words
 // are worked out here from the clock, so they stay true while the app is closed. Pure.
 import { whenWords } from "./crossSources";
-import type { SbEntry } from "./sidebarModel";
+import { timeOf, type SbEntry } from "./sidebarModel";
 
 /** A row that begins within this long is about to start. */
 export const SOON_MS = 15 * 60_000;
@@ -19,6 +19,16 @@ export interface RowWhen {
 export function timesOf(e: Pick<SbEntry, "time">): { start: number; end: number } | null {
   const t = e.time;
   return t && Number.isFinite(t.start) && Number.isFinite(t.end) && t.end > t.start ? t : null;
+}
+
+/**
+ * When a row was left off, for the lists that say where to go back to: the end of its time once that is over, now while it is on, and
+ * without a time when it was last used. Undefined while its time is still to come, or when nothing says when.
+ */
+export function leftOffAt(e: SbEntry, now: number): number | undefined {
+  const t = timesOf(e);
+  if (!t) return timeOf(e);
+  return t.start > now ? undefined : Math.min(t.end, now);
 }
 
 function leftWords(ms: number): string {

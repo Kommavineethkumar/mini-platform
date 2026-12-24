@@ -9,10 +9,11 @@ import type { Ctx } from "../src/core";
 import { type PersonalState, personalKey } from "../src/personal";
 import { trelloBoard } from "./bring-files";
 
-const h = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), save: vi.fn((_name: string, _text: string) => true), kv: new Map<string, unknown>(), command: new Set<(c: unknown) => void>() }));
+const h = vi.hoisted(() => ({ toast: vi.fn(), toastError: vi.fn(), save: vi.fn((_name: string, _text: string) => true), kv: new Map<string, unknown>(), command: new Set<(c: unknown) => void>(), handled: {} as Record<string, (input: unknown) => unknown> }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, context: { workspace: "local:ws_1" }, settings: {},
   kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async () => {} },
+  handle: (name: string, fn: (input: unknown) => unknown) => { h.handled[name] = fn; return () => {}; },
   call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView() {} },
   on: (type: string, fn: (c: unknown) => void) => { if (type === "command") h.command.add(fn); return () => { h.command.delete(fn); }; },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: async () => ({}) }, request: async () => ({ comments: [] }),
@@ -40,11 +41,19 @@ const give = async (name: string, text: string) => {
   await settle();
 };
 const pick = async (label: string, value: string) => { const s = must(document.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)); await act(async () => { s.value = value; s.dispatchEvent(new Event("change", { bubbles: true })); }); await settle(); };
-const undoToast = async () => { await act(async () => { for (const fn of [...h.command]) fn({ name: "toast.action", args: { action: "Undo" } }); }); await settle(); };
+const pressToast = async (action: string) => { await act(async () => { for (const fn of [...h.command]) fn({ name: "toast.action", args: { action } }); }); await settle(); };
 
 beforeEach(async () => { h.kv.clear(); await act(async () => render(<Board ctx={{ workspace: WS } as Ctx} />, root)); await vi.waitFor(() => expect(root.querySelector("[data-task]")).toBeTruthy()); await settle(); });
 afterEach(async () => { await act(() => render(null, root)); document.getElementById("mini-overlay-root")?.remove(); setOverlayHold(null); setOverlayReady(null); h.toast.mockReset(); h.toastError.mockReset(); h.save.mockClear(); });
 
+it("opens the window with a file brought in from Mini, and adds nothing by itself", async () => {
+  const before = stored().tasks.length;
+  let said: unknown;
+  await act(async () => { said = h.handled["file.bring"]?.({ id: "1", file: new File([JSON.stringify(trelloBoard())], "trip.json") }); });
+  expect(said).toEqual({ taken: true });
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain("6 tasks to add from “Trip to Lisbon” in Trello."), { timeout: 5000 });
+  expect(stored().tasks).toHaveLength(before);
+});
 it("shows what a Trello board would add, adds it in one press, and the toast takes it back", async () => {
   await open();
   await give("trip.json", JSON.stringify(trelloBoard()));
@@ -61,11 +70,13 @@ it("shows what a Trello board would add, adds it in one press, and the toast tak
   expect(stored().tasks).toHaveLength(9);
   expect(stored().tasks.find((t) => t.title === "Tram 28")).toMatchObject({ column: "doing", labels: ["Food places"] });
   await vi.waitFor(() => expect(root.textContent).toContain("Tram 28"));
-  expect(h.toast).toHaveBeenLastCalledWith("Added 6 tasks from “Trip to Lisbon” in Trello.", "Undo");
-  await undoToast();
+  expect(h.toast).toHaveBeenLastCalledWith("Added 6 tasks from “Trip to Lisbon” in Trello.", "Take them back");
+  await pressToast("Undo"); // on another message, such as the one after "Bring up in a meeting"
+  expect(stored().tasks).toHaveLength(9);
+  await pressToast("Take them back");
   expect(stored().tasks).toHaveLength(3);
   expect(h.toast).toHaveBeenLastCalledWith("Took back 6 tasks from “Trip to Lisbon” in Trello.");
-  await undoToast(); // pressed again: there is nothing left to take back
+  await pressToast("Take them back"); // pressed again: there is nothing left to take back
   expect(h.toast).toHaveBeenCalledTimes(2);
 });
 
@@ -88,6 +99,15 @@ it("does not add the same file twice, and takes it back later but for what was c
   await press(button("Take them back", must(dialog())));
   expect(h.toast).toHaveBeenLastCalledWith("Took back 5 tasks from “Trip to Lisbon” in Trello. 1 task was changed since, so it stays.");
   expect(stored().tasks).toHaveLength(4);
+});
+
+it("does not let a file that is dropped beside the box take the place of the app", async () => {
+  const drop = (on: EventTarget) => { const e = Object.assign(new Event("drop", { bubbles: true, cancelable: true }), { dataTransfer: { types: ["Files"], files: [new File(["Task\nPack"], "list.csv")], items: [], dropEffect: "copy" } }); on.dispatchEvent(e); return e; };
+  expect(drop(document.body).defaultPrevented).toBe(false);
+  await open();
+  await act(async () => { expect(drop(document.body).defaultPrevented).toBe(true); });
+  await settle();
+  expect(button(/^Add /, must(dialog()))).toBeUndefined();
 });
 
 it("lets the person say which column of a table is what, and which way its dates go", async () => {

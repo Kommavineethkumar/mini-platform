@@ -137,6 +137,24 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     expect(panel()).toBeNull();
   });
 
+  it("asks Mini for its window on what an added app can do, and not before it is added", async () => {
+    const settleIn = vi.fn();
+    let rows: InstalledApp[] = [];
+    await mount({ settle: settleIn, installed: async () => rows }, { ...(await appDraft()), id: "com.acme.tally-a1b2c3" });
+    const has = () => buttons(panel() ?? undefined).some((b) => b.textContent === "Make it part of your day");
+    await act(async () => { publishButton()?.click(); });
+    await settle();
+    expect(has()).toBe(false);
+    await act(async () => { publishButton()?.click(); });
+    rows = [{ id: "com.acme.tally-a1b2c3", version: "1.0.3" }];
+    await act(async () => { publishButton()?.click(); });
+    await settle();
+    expect(has()).toBe(true);
+    await press("Make it part of your day");
+    expect(settleIn).toHaveBeenCalledWith("com.acme.tally-a1b2c3");
+    expect(panel()).toBeNull();
+  });
+
   it("says which of the chat's versions is in this Mini, by the change it was made from", async () => {
     const one = await appDraft();
     const app = await commit(one.app, { html: page.replace("<main>", "<main><p>Two</p>"), header, ask: "Add two", status: "done", reply: "@@SAY done", at: 2 });
@@ -180,6 +198,8 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     expect(lines()).toBe(3);
     const more = buttons(panel() ?? root).find((b) => /more things? it does in Mini/.test(b.textContent ?? ""));
     expect(more).toBeTruthy();
+    // The panel opens on what Publish is for, though the "more" button stands above it.
+    expect((document.activeElement as HTMLElement | null)?.textContent).toBe("Add to my Mini");
     await act(async () => { more?.click(); });
     expect(lines()).toBeGreaterThan(3);
     // The same button stays, so the keyboard keeps its place.

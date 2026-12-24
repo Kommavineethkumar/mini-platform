@@ -6,7 +6,7 @@ import { BOT_LIMITS } from "../src/core/bot-limits";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
 import type { Conversation } from "../src/core/types";
 import { HUE_GAP, bringsWords, distinctSeed, takenHues } from "../src/ui/bots/draft";
-import { botLook } from "@mini/kit";
+import { botIconHue, botLook } from "@mini/kit";
 import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftProblem, editDraft, editIdentity, fillDraft, freeTitle, identityProblem, newDraft, pickTemplate, profileBot, profileDraft, profileSave, sameIdentity, templateById, TEMPLATE_PAIRS, archetypeTemplate, choiceKey, templateChoices, templateKey, templateSeed } from "../src/ui/bots/draft";
 
 const fresh = () => newDraft("seed1");
@@ -321,11 +321,11 @@ describe("a bot's profile, edited", () => {
   const full = bot({ botIdentity: { tagline: "Finds things out", about: "Reads the notes.", greeting: "Hello.", starters: ["One", "Two"], look: { seed: "s9", hue: 200, glyph: "S", picture: true } } });
 
   it("starts as the bot is: its name, its lines, its first words and its face", () => {
-    expect(profileDraft(full)).toEqual({ name: "Scout", tagline: "Finds things out", about: "Reads the notes.", greeting: "Hello.", starters: ["One", "Two"], seed: "s9", hue: 200, glyph: "S", picture: true });
+    expect(profileDraft(full)).toEqual({ name: "Scout", tagline: "Finds things out", about: "Reads the notes.", greeting: "Hello.", starters: ["One", "Two"], seed: "s9", hue: 200, glyph: "S", icon: "", picture: true, drawn: false });
   });
 
   it("draws a bot that was given no look from its id, as its avatar does, with nothing else filled in", () => {
-    expect(profileDraft(bot())).toEqual({ name: "Scout", tagline: "", about: "", greeting: "", starters: [], seed: "b1", glyph: "", picture: false });
+    expect(profileDraft(bot())).toEqual({ name: "Scout", tagline: "", about: "", greeting: "", starters: [], seed: "b1", glyph: "", icon: "", picture: false, drawn: false });
   });
 
   it("does not share its starters with the bot's record", () => {
@@ -408,14 +408,19 @@ describe("a new bot's face, kept apart from the bots that exist", () => {
     expect(d.ownSeed).toBe(distinctSeed("seed1", taken));
     expect(d.seed).toBe(d.ownSeed);
     const tpl = templateSeed("reviewer");
-    const onTemplate = pickTemplate(d, "reviewer", near(tpl));
-    expect(onTemplate.seed).toBe(distinctSeed(tpl, near(tpl)));
+    // A template wears its icon's own hue; one that a bot already has moves it on to a variant with a hue of its own.
+    const worn = [botIconHue("reviewer")];
+    const onTemplate = pickTemplate(d, "reviewer", worn);
+    expect(onTemplate.seed).toBe(distinctSeed(tpl, worn));
     expect(onTemplate.seed).not.toBe(tpl);
     // Without bots near it, a template's face is the one its row shows.
     expect(pickTemplate(d, "reviewer").seed).toBe(tpl);
     const shuffled = editDraft(d, { seed: "shuffle1", hue: undefined }, near("shuffle1"));
     expect(shuffled.seed).toBe(distinctSeed("shuffle1", near("shuffle1")));
     expect(shuffled.lookSet).toBe(true);
+    // Shuffle sends the colour with the seed (an icon may have a colour of its own); both move on together.
+    const moved = editDraft(d, { seed: "shuffle1", hue: hue("shuffle1") }, near("shuffle1"));
+    expect([moved.seed, moved.hue]).toEqual([shuffled.seed, hue(shuffled.seed)]);
     // A colour the person chose is theirs: it is not moved.
     expect(editDraft(d, { hue: (taken[0] as number) }, taken).hue).toBe(taken[0]);
     // What is created wears the draft's face.

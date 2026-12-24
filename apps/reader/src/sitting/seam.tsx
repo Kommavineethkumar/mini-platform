@@ -14,7 +14,7 @@ export interface SittingApi {
   slower: number;
 }
 
-const readToOn = (settings: unknown): boolean => !!settings && typeof settings === "object" && (settings as Record<string, unknown>).labsReadTo === true;
+export const readToOn = (settings: unknown): boolean => !!settings && typeof settings === "object" && (settings as Record<string, unknown>).labsReadTo === true;
 const settingsNow = (): unknown => { try { return mini.settings; } catch { return undefined; } };
 
 /** The switch, followed live (an older SDK, or a test without a host, reads as off). */

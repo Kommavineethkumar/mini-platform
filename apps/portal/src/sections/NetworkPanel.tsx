@@ -13,21 +13,21 @@ const S = {
   head: { display: "flex", alignItems: "center", gap: 8, padding: "10px 12px 10px 16px", borderBottom: "1px solid var(--hair)", color: "var(--muted)", fontSize: "var(--pt-fs-sm)" },
   body: { flex: 1, minHeight: 0, overflowY: "auto", padding: "16px 16px 24px", display: "flex", flexDirection: "column", gap: 18 },
   hero: { display: "flex", flexDirection: "column", gap: 8 },
-  name: { fontSize: "var(--pt-fs-title)", fontWeight: 600, color: "var(--ink)", lineHeight: 1.25 },
+  name: { fontSize: "var(--pt-fs-title)", fontWeight: "var(--fw-semibold)", color: "var(--ink)", letterSpacing: "var(--track-title)", lineHeight: "var(--lh-tight)" },
   meta: { fontSize: "var(--pt-fs-sm)", color: "var(--muted)" },
   row: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" },
   card: { border: "1px solid var(--hair)", borderRadius: 10, padding: 14, display: "flex", flexDirection: "column", gap: 8 },
   between: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  bold: { fontWeight: 600, color: "var(--ink)", fontSize: "var(--pt-fs-body)" },
-  small: { fontSize: "var(--pt-fs-sm)", color: "var(--muted)", lineHeight: 1.45 },
+  bold: { fontWeight: "var(--fw-semibold)", color: "var(--ink)", fontSize: "var(--pt-fs-body)" },
+  small: { fontSize: "var(--pt-fs-sm)", color: "var(--muted)", lineHeight: "var(--lh)" },
   track: { height: 4, borderRadius: 2, background: "var(--fill2)", overflow: "hidden" },
   divider: { height: 1, background: "var(--hair)", margin: "4px 0" },
   section: { display: "flex", flexDirection: "column", gap: 6 },
-  h: { fontSize: "var(--pt-fs-body)", fontWeight: 600, color: "var(--ink)", margin: 0 },
+  h: { fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", color: "var(--ink)", margin: 0 },
   item: { display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: 32, padding: "4px 6px", margin: "0 -6px", border: 0, borderRadius: 8, background: "none", color: "var(--ink)", font: "inherit", textAlign: "left" },
   list: { border: "1px solid var(--hair)", borderRadius: 10, overflow: "hidden" },
   listRow: { display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "9px 12px", border: 0, background: "none", color: "var(--ink)", font: "inherit", textAlign: "left" },
-  kv: { display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 16, rowGap: 8, fontSize: "var(--pt-fs-sm)", alignItems: "center" },
+  kv: { display: "grid", gridTemplateColumns: "auto 1fr", columnGap: 16, rowGap: 8, fontSize: "var(--pt-fs-sm)", fontVariantNumeric: "tabular-nums", alignItems: "center" },
   kvKey: { display: "flex", alignItems: "center", gap: 6, color: "var(--muted)" },
   grow: { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
 } satisfies Record<string, JSX.CSSProperties>;
@@ -129,7 +129,7 @@ function Details({ rows }: { rows: [icon: string, key: string, value: ComponentC
   return (
     <div style={S.kv}>
       {rows.map(([icon, key, value]) => [
-        <span key={`${key}-k`} style={S.kvKey}><Icon name={icon} size={13} />{key}</span>,
+        <span key={`${key}-k`} style={S.kvKey}><Icon name={icon} size={14} />{key}</span>,
         <span key={`${key}-v`} style={{ minWidth: 0, overflowWrap: "anywhere" }}>{value}</span>,
       ])}
     </div>
@@ -154,7 +154,7 @@ function ScoreCard({ bot }: { bot: NetBot }) {
       {score.parts.map((p) => (
         <div key={p.label} style={{ ...S.between, fontSize: "var(--pt-fs-sm)" }}>
           <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
-            <Icon name={p.points < 0 ? "warn" : "check"} size={13} color={p.points < 0 ? "var(--danger-ink)" : "var(--muted)"} />
+            <Icon name={p.points < 0 ? "warn" : "check"} size={14} color={p.points < 0 ? "var(--danger-ink)" : "var(--muted)"} />
             <span style={S.grow}>{p.label}</span>
           </span>
           <span style={{ fontVariantNumeric: "tabular-nums", color: p.points < 0 ? "var(--danger-ink)" : "var(--ink)" }}>

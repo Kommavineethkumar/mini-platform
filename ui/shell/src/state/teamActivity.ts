@@ -8,9 +8,11 @@ import { effect, signal, untracked } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { parseSharedItem } from "@mini/types/sharedItem";
 import { HostError } from "../api/client";
+import { awayNews } from "./awayHanded";
 import { parseCoreDoc, readCoreRoom, writeCoreRoom } from "./coreRooms";
-import { activeTeamScope, closeDiscussions, discussionSheet, eventIn } from "./itemDiscussions";
-import { missedOps, patchEntries } from "./itemDiscussionsLogic";
+import { activeTeamScope, closeDiscussions, discussionSheet, eventIn, indexOf } from "./itemDiscussions";
+import { missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
+import { yours } from "./itemYours";
 import { CORE } from "./layout";
 import { showOpen } from "./peopleHere";
 import { selfWindowId } from "./runtimeBus";
@@ -61,29 +63,36 @@ function put(scope: CollabScope, change: Partial<Activity>): void {
 }
 
 const reads = new Map<string, Promise<void>>();
+/** What teammates last did to one item, as far as this window knows. */
+export const changesTo = (item: { appId: string; key: string; scope: Pick<CollabScope, "key"> }): ActivityEntry[] => entriesOf(activityOf(item.scope)).filter((e) => e.app === item.appId && e.key === item.key);
+
 /** Read what the room holds since it was last read; the whole of it the first time and after a failure. One read at a time. */
 export function loadActivity(scope: CollabScope): Promise<void> {
-  const under = reads.get(scope.key);
+  const under = reads.get(scope.key), have = rooms.peek().get(scope.key), since = have?.status === "ready" ? have.head : 0;
+  // Also when a read from before the person left and came back is under way: its answer needs a room to go to.
+  if (under ? !have : !have?.slots.size && have?.status !== "ready") put(scope, { status: "loading" });
   if (under) return under;
-  const have = rooms.peek().get(scope.key), since = have?.status === "ready" ? have.head : 0;
-  if (!have?.slots.size && have?.status !== "ready") put(scope, { status: "loading" });
+  const lost = () => startedOver(since, rooms.peek().get(scope.key));
   const read = (async () => {
+    let again = false;
     try {
       const doc = await readCoreRoom(scope, "activity", since);
       const cur = rooms.peek().get(scope.key);
-      if (!doc || !cur) return;
+      again = lost();
+      if (again || !doc || !cur) return;
       // The Portal answers with the whole room also when it has started over: what was known then is older, whatever its numbers say.
-      const again = doc.whole && doc.head < cur.head, from = again || !since ? new Map<string, ActivitySlot>() : cur.slots;
-      const head = again ? doc.head : Math.max(cur.head, doc.head);
+      const anew = doc.whole && doc.head < cur.head, from = anew || !since ? new Map<string, ActivitySlot>() : cur.slots;
+      const head = anew ? doc.head : Math.max(cur.head, doc.head);
       put(scope, { status: "ready", head, slots: patchEntries(from, doc, parseSlot) });
       // Never been here, on this computer: from now on there is a "since".
       if (scope.self && untracked(() => marks.value[placeOf(scope)]) === undefined) setMark(scope, head);
     } catch (e) {
-      if (!rooms.peek().has(scope.key)) return;
+      again = lost();
+      if (again || !rooms.peek().has(scope.key)) return;
       // No longer this person's to see. Anything else is a Portal that did not answer: what is known stays.
       const closed = e instanceof HostError && (e.status === 403 || e.status === 404);
       put(scope, { status: "failed", ...(closed ? { slots: new Map() } : {}) });
-    } finally { reads.delete(scope.key); }
+    } finally { reads.delete(scope.key); if (again) await loadActivity(scope); }
   })();
   reads.set(scope.key, read);
   return read;
@@ -95,7 +104,10 @@ const readAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.t
 
 /** Up to where the person has seen the room, as of now. The sheet holds on to the one it was opened with. */
 export const seenIn = (scope: CollabScope): number => markIn(marks.value[placeOf(scope)], activityOf(scope)?.head ?? 0);
-export const changesIn = (scope: CollabScope, mark: number): ChangedItem[] => changedItems(entriesOf(activityOf(scope)), scope.self?.id, mark);
+const isYours = (scope: CollabScope) => (id: string): boolean => yours(scope, id, indexOf(scope)?.entries.get(id));
+export const changesIn = (scope: CollabScope, mark: number): ChangedItem[] => changedItems(entriesOf(activityOf(scope)), scope.self?.id, mark, isYours(scope));
+/** A teammate changed something here, at any time the room still tells of. */
+export const changedByOthers = (scope: CollabScope): boolean => entriesOf(activityOf(scope)).some((e) => e.by.id !== scope.self?.id);
 
 /** The list was looked at while it held the room up to `head`. One read before a lost connection never moves a mark back. */
 export function lookedAt(scope: CollabScope, head: number, live: boolean): void {
@@ -103,10 +115,11 @@ export function lookedAt(scope: CollabScope, head: number, live: boolean): void 
   if (was !== head && (live || head > was)) setMark(scope, head);
 }
 
-/** The home page's line for the workspace or project on screen, when teammates changed something. `shown`: what the page has already. */
+/** The home page's one line for the workspace or project on screen: what came of what the person handed over before they were away, else what teammates changed. `shown`: what the page has already. */
 export function activityNews(shown: (appId: string, key: string) => boolean): string | null {
+  if (awayNews.value) return awayNews.value;
   const scope = activeTeamScope.value, room = scope && activityOf(scope);
-  return scope?.self && room ? newsLine(entriesOf(room), scope.self.id, seenIn(scope), (e) => shown(e.app, e.key)) : null;
+  return scope?.self && room ? newsLine(entriesOf(room), scope.self.id, seenIn(scope), (e) => shown(e.app, e.key), isYours(scope)) : null;
 }
 
 // ---------------------------------------------------------------- telling the team
@@ -116,8 +129,10 @@ const session = `activity-${selfWindowId()}`.replace(/[^A-Za-z0-9_-]/g, "-").sli
 export const SETTLE_MS = 2000;
 /** One item is written at most this often from one window. */
 export const EVERY_MS = 60_000;
-/** Items with something to tell at once; more than a person does, so an app that never stops is left out. */
-const DUE_MAX = 40;
+/** Different items one app has told of in `APP_MS`: more than a person does, and a fifth of what the room keeps, so an app that never
+ *  stops cannot push out what the team did. Another app is not held up by it. */
+const APP_ITEMS = 40;
+const APP_MS = 10 * 60_000;
 /** Tries while the Portal is out of reach, one every `EVERY_MS`. After that the change is old news. */
 const TRIES = 10;
 const CONFLICTS = 3;
@@ -125,6 +140,13 @@ const CONFLICTS = 3;
 interface Due { item: DoneItem; did: string[]; tries: number; timer: ReturnType<typeof setTimeout> }
 const due = new Map<string, Due>();
 const wrote = new Map<string, number>();
+/** The items each app told of lately. */
+const told = new Map<string, { app: string; at: number }>();
+function tooMany(ref: string, app: string): boolean {
+  const now = Date.now();
+  for (const [r, t] of told) if (now - t.at >= APP_MS) told.delete(r);
+  return !told.has(ref) && [...told.values()].filter((t) => t.app === app).length >= APP_ITEMS;
+}
 
 /** Not for someone who may only look, nor for someone who keeps what they have open to themselves: an entry says who and what. */
 const may = (scope: CollabScope): boolean => scope.kind !== "personal" && scope.capabilities.canWrite && !!scope.self && showOpen.peek() === true;
@@ -133,7 +155,8 @@ function tell(item: DoneItem, words?: string): void {
   const clean = parseSharedItem(item);
   if (!clean || !may(item.scope)) return;
   const ref = sharedRef(item.scope.key, item.appId, item.key), had = due.get(ref);
-  if (!had && due.size >= DUE_MAX) return;
+  if (!had && tooMany(ref, item.appId)) return;
+  told.set(ref, { app: item.appId, at: Date.now() });
   if (had) { had.item = { ...item, ...clean }; if (words) had.did = addDid(had.did, [words]); return; }
   wait(ref, { item: { ...item, ...clean }, did: words ? [words] : [], tries: 0 });
 }
@@ -171,7 +194,9 @@ async function write({ item, did }: Due): Promise<void> {
     if (room?.status !== "ready") throw new Error("out of reach");
     const was = room.slots.get(id);
     const next = nextEntry(was?.entry, { app: item.appId, view: item.viewId, key: item.key, title: item.title, by, did }, Date.now());
-    const r = await writeCoreRoom(scope, "activity", session, [{ op: "set", id, value: activityValue(next), ifSeq: was?.seq ?? 0 }]);
+    const go = () => writeCoreRoom(scope, "activity", session, [{ op: "set", id, value: activityValue(next), ifSeq: was?.seq ?? 0 }]);
+    // No place left in the room: make it short first, or nobody's changes would be told of again.
+    const r = await go().catch(async (e) => { if (!(e instanceof HostError && e.status === 413) || !(await thin(scope))) throw e; return go(); });
     const done = r?.applied[0];
     if (done) {
       const now = rooms.peek().get(scope.key);
@@ -185,16 +210,17 @@ async function write({ item, did }: Due): Promise<void> {
   }
 }
 
-/** Whoever writes keeps the room short. What another window took out first is out. */
-async function thin(scope: CollabScope): Promise<void> {
+/** Whoever writes keeps the room short. What another window took out first is out. True when something went. */
+async function thin(scope: CollabScope): Promise<boolean> {
   const ops = thinned(rooms.peek().get(scope.key)?.slots.values() ?? []);
-  if (!ops.length) return;
+  if (!ops.length) return false;
   const r = await writeCoreRoom(scope, "activity", session, ops).catch(() => null);
   const now = rooms.peek().get(scope.key);
-  if (!r?.applied.length || !now) return;
+  if (!r?.applied.length || !now) return !!r?.applied.length;
   const slots = new Map(now.slots);
   for (const a of r.applied) slots.delete(ops[a.i]?.id ?? "");
   put(scope, { slots });
+  return true;
 }
 
 // ---------------------------------------------------------------- wiring
@@ -248,5 +274,5 @@ export function wireActivity(): void {
 /** For tests: a window that has just opened, with what is stored on this computer. */
 export function resetActivityForTests(): void {
   for (const d of due.values()) clearTimeout(d.timer);
-  due.clear(); wrote.clear(); reads.clear(); rooms.value = new Map(); marks.value = storedMarks() ?? {}; activitySheet.value = null;
+  due.clear(); wrote.clear(); told.clear(); reads.clear(); rooms.value = new Map(); marks.value = storedMarks() ?? {}; activitySheet.value = null;
 }

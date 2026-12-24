@@ -10,7 +10,7 @@ import { labSwitchOn, useLabSwitch } from "../labSwitch";
 import { lazyPanel } from "../lazyPanel";
 import type { MoreRow } from "../MoreMenu";
 import { steps, type Jobs } from "../pick/useJobs";
-import { disk } from "../tidy/useTidy";
+import { folders as disk } from "../pick/made";
 import { MANY, photosHere, photosOf, type Listed } from "./photo";
 import type { Store } from "./PhotosView";
 import { plural } from "./plan";

@@ -5,6 +5,7 @@ import type { FolderGate } from "./folderGate";
 import type { OpenPages } from "./openPages";
 import type { TeamBook } from "./teamBook";
 import type { TeamPins } from "./teamPins";
+import type { TeamValue } from "./teamValue";
 import type { TeamViews } from "./teamViews";
 
 /** A capability call: `mini.cap` in the UI, `ctx.cap` in the worker. */
@@ -80,6 +81,8 @@ export interface TeamAccess {
   open(): Promise<TeamBook>;
   /** The views it shares (teamViews.ts). */
   openViews(): Promise<TeamViews>;
+  /** What the team put in the shared view with this key, when it is one to use together (teamValue.ts). */
+  openValue(viewKey: string): Promise<TeamValue>;
   /** The results people pinned to its pages (teamPins.ts). */
   openPins(): Promise<TeamPins>;
   /**

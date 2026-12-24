@@ -6,6 +6,7 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetUnsent } from "./unsent";
 import type { Address, ChatMessage, Conversation, MailItem, Message } from "@mini/types";
 import type { Session } from "./session";
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
@@ -33,6 +34,10 @@ const world = vi.hoisted(() => ({
   readMark: null as (() => Promise<void>) | null,
   createGate: null as Promise<void> | null,
   liveMessages: null as import("@mini/sdk").MiniMessages | null,
+  /** Answers "Rename"; it gets the channel and the words. */
+  onRename: null as null | ((id: string, title: string) => Promise<string>),
+  /** Answers a read of who is on a project or workspace. */
+  onPlace: null as null | ((kind: string, id: string) => Promise<Awaited<ReturnType<typeof import("./portal").scopeMembers>>>),
 }));
 
 vi.mock("./portal", async (orig) => ({
@@ -45,6 +50,8 @@ vi.mock("./portal", async (orig) => ({
     ...(world.equalNames ? [{ userId: "dana-first", name: "Dana", email: "dana.first@acme.test" },
       { userId: "dana-second", name: "Dana", email: "dana.second@acme.test" }] : []),
   ],
+  renameChannel: async (_account: string, _org: string, id: string, title: string) => world.onRename!(id, title),
+  scopeMembers: async (kind: string, id: string) => (world.onPlace ?? (async () => []))(kind, id),
   orgFederation: async () => ({ portal: { enabled: world.outside, host: "acme.example" }, policy: { enabled: world.outside, allow: world.outside ? ["*"] : [], deny: [] }, canEdit: false }),
 }));
 
@@ -132,7 +139,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 function reset() {
   world.similarNames = false;
   world.equalNames = false;
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.nextPreview = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.linkHistoryFailure = false; world.listError = null; world.blockedList = null; world.previewGate = null; world.nextPreview = null; world.readMark = null; world.createGate = null; world.liveMessages = null; world.onPlace = null; world.onRename = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -155,7 +162,7 @@ function reset() {
 }
 
 const root = document.createElement("div");
-beforeEach(() => { reset(); world.mailError = null; document.body.append(root); });
+beforeEach(() => { reset(); forgetUnsent(); world.mailError = null; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; });
 
 function session(params: Record<string, string> = {}, role = "member"): Session {
@@ -246,7 +253,7 @@ describe("the list", () => {
       await act(() => { clear.dispatchEvent(new MouseEvent("click", { bubbles:true, detail:0 })); });
       await settle();
       expect(search.value).toBe("");
-      expect(button(/^All$/).getAttribute("aria-selected")).toBe("true");
+      expect(button(/^All$/).getAttribute("aria-checked")).toBe("true");
       expect(rows()).toHaveLength(3);
       expect(document.activeElement).toBe(search);
       expect(button(/^Clear filters$/)).toBeUndefined();
@@ -1223,6 +1230,21 @@ describe("new conversations", () => {
     expect(world.calls).toContainEqual(["create", { kind: "channel", title: "launch-room", scope: { kind: "project", id: "p1" }, members: ["user:bea"] }]);
   });
 
+  it("starts a channel for the project whose page asked for one", async () => {
+    await mount(session({ channel: "p1", at: "1" }));
+    expect(dialog().querySelector("select")!.value).toBe("project:p1");
+    await type(document.activeElement as HTMLInputElement, "launch-room");
+    await act(async () => button(/^Create channel$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["create", { kind: "channel", title: "launch-room", scope: { kind: "project", id: "p1" }, members: [] }]);
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+  });
+
+  it("starts a channel where it would start one anyway when the project asked for is not there", async () => {
+    await mount(session({ channel: "gone" }));
+    expect(dialog().querySelector("select")!.value).toBe("workspace:ws1");
+  });
+
   it("does not create a channel in the previous workspace when changing its destination and clicking immediately", async () => {
     await mount();
     await newOne();
@@ -1402,7 +1424,7 @@ describe("sending outside (PTL-03)", () => {
       await mount();
       await act(() => button(/^New$/).click());
       const dialog = must(root.querySelector('[role="dialog"]'));
-      const mail = must([...dialog.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(el => el.textContent === "Mail"));
+      const mail = must([...dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(el => el.textContent === "Mail"));
       await act(() => mail.click());
       const to = must(dialog.querySelector<HTMLInputElement>("#msg-new-to"));
       to.focus();
@@ -1461,6 +1483,136 @@ describe("members and links", () => {
     await act(async () => button(/^Add to channel$/).click());
     await settle();
     expect(world.calls).toContainEqual(["members", "c1", { add: ["user:cal"] }]);
+  });
+
+  const heading = () => root.querySelector(".msg-thread-title h2")!.textContent;
+  const field = () => document.querySelector<HTMLInputElement>("[role=dialog] input")!;
+
+  it("renames a channel for whoever started it, keeping the words when it could not be done", async () => {
+    const asked: unknown[] = [];
+    await mount();
+    await open(/^Channel: design/);
+    await act(async () => button(/^Rename channel$/).click());
+    expect(field().value).toBe("design");
+    world.onRename = async () => { throw { code: "forbidden", message: "Only the person who started this channel or an org admin can rename it." }; };
+    await type(field(), "  posters ");
+    await act(async () => button(/^Rename$/).click());
+    await settle();
+    expect(document.querySelector("[role=dialog] [role=alert]")!.textContent).toContain("only the person who started this channel");
+    expect(heading()).toBe("# design");
+    world.onRename = async (id, title) => { asked.push([id, title]); world.convs.find((c) => c.id === id)!.title = title; return title; };
+    await key(field(), "Enter");
+    await settle();
+    expect(asked).toEqual([["c1", "posters"]]);
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(heading()).toBe("# posters");
+    expect(button(/^Channel: posters/)).toBeTruthy();
+  });
+
+  it("asks for a title, refuses one Mini keeps, and asks nothing of the portal for the same one", async () => {
+    world.onRename = async () => { throw new Error("not asked"); };
+    await mount();
+    await open(/^Channel: design/);
+    await act(async () => button(/^Rename channel$/).click());
+    const said = () => document.querySelector("[role=dialog] [role=alert]")?.textContent;
+    await type(field(), " ");
+    await act(async () => button(/^Rename$/).click());
+    expect(said()).toBe("Give the channel a title.");
+    await type(field(), "comments:dev.mini.canvas:x");
+    await act(async () => button(/^Rename$/).click());
+    expect(said()).toContain("for its own discussions");
+    await type(field(), "design");
+    await act(async () => button(/^Rename$/).click());
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+  });
+
+  it("offers it to nobody else, nor for a channel joined by its name or a direct message", async () => {
+    world.convs.find((c) => c.id === "c1")!.createdBy = "bea";
+    await mount();
+    await open(/^Channel: design/);
+    expect(button(/^Rename channel$/)).toBeUndefined();
+    world.convs.find((c) => c.id === "c1")!.createdBy = "amy";
+    (world.convs.find((c) => c.id === "c1") as { open?: boolean }).open = true;
+    await open(/^Direct message: Bea Lund/);
+    expect(button(/^Rename channel$/)).toBeUndefined();
+    await open(/^Channel: design/);
+    expect(button(/^Rename channel$/)).toBeUndefined();
+  });
+
+  it("shows a name somebody else gave in the open conversation and its row", async () => {
+    await mount();
+    await open(/^Channel: design/);
+    world.convs.find((c) => c.id === "c1")!.title = "posters";
+    await act(async () => { emitPortal("portal.event", { account: "acct", orgId: "org1", action: "conversation.renamed", targetId: "c1", detail: { conversation: "c1" } }); await new Promise((r) => setTimeout(r, 450)); });
+    await settle();
+    expect(heading()).toBe("# posters");
+    expect(button(/^Channel: posters/)).toBeTruthy();
+  });
+
+  const on = (...ids: string[]) => ids.map((userId) => ({ userId, name: { amy: "Amy", bea: "Bea Lund", cal: "Cal" }[userId]!, email: `${userId}@acme.test`, role: "member" }));
+  const everyone = async (name = /^Add everyone on Studio$/) => { await act(async () => button(name).click()); await settle(); };
+  const said = () => document.querySelector(".msg-everyone [role='status']")!.textContent;
+  const chips = () => [...document.querySelectorAll(".msg-chip")].map((c) => c.textContent);
+
+  it("puts everyone on the workspace who is not in the channel in the field, and adds them only when told to", async () => {
+    world.onPlace = async () => on("amy", "bea", "cal");
+    await mount();
+    await open(/^Channel: design/);
+    await act(async () => button(/^Members$/).click());
+    await everyone();
+    expect(said()).toBe("Everyone on Studio is here already.");
+    await act(async () => button(/^Remove Cal$/).click());
+    await settle();
+    await everyone();
+    expect(chips()).toEqual(["Cal"]);
+    expect(said()).toContain("Added 1 person.");
+    expect(world.calls.some(([kind, , change]) => kind === "members" && (change as { add?: unknown }).add)).toBe(false);
+    await act(async () => button(/^Add to channel$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["members", "c1", { add: ["user:cal"] }]);
+  });
+
+  it("starts a channel with everyone on its project but one who was taken out", async () => {
+    const asked: string[] = [];
+    world.onPlace = async (kind, id) => { asked.push(`${kind}:${id}`); return on("amy", "bea", "cal"); };
+    await mount(session({ channel: "p1", at: "1" }));
+    await everyone(/^Add everyone on Launch$/);
+    expect(asked).toEqual(["project:p1"]);
+    expect(chips()).toEqual(["Bea Lund", "Cal"]);
+    await act(async () => button(/^Remove Cal$/).click());
+    const title = [...document.querySelectorAll("[role=dialog] label")].find((l) => l.textContent === "Title")!;
+    await type(document.getElementById(title.getAttribute("for")!) as HTMLInputElement, "Posters");
+    await act(async () => button(/^Create channel$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["create", expect.objectContaining({ title: "Posters", members: ["user:bea"] })]);
+  });
+
+  it("holds the button until they are in the field, and leaves them out when another place is picked meanwhile", async () => {
+    let answer!: (people: Awaited<ReturnType<typeof import("./portal").scopeMembers>>) => void;
+    world.onPlace = () => new Promise((done) => { answer = done; });
+    await mount(session({ channel: "p1", at: "1" }));
+    await everyone(/^Add everyone on Launch$/);
+    expect(button(/^Create channel$/).disabled).toBe(true);
+    const scope = [...document.querySelectorAll<HTMLSelectElement>("[role='dialog'] select")].find((x) => [...x.options].some((o) => o.value === "workspace:ws1"))!;
+    await act(async () => { scope.value = "workspace:ws1"; scope.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle();
+    expect(button(/^Create channel$/).disabled).toBe(false);
+    answer(on("bea", "cal"));
+    await settle();
+    expect(chips()).toEqual([]);
+    expect(button(/^Add everyone on Studio$/)).toBeTruthy();
+  });
+
+  it("says so when nobody else is there, or the list could not be read", async () => {
+    world.onPlace = async () => on("amy");
+    await mount(session({ channel: "p1", at: "1" }));
+    await everyone(/^Add everyone on Launch$/);
+    expect(said()).toBe("Nobody else is on Launch.");
+    world.onPlace = async () => { throw new Error("offline"); };
+    await everyone(/^Add everyone on Launch$/);
+    expect(said()).toBe("Who is on Launch could not be read. Try again.");
+    expect(button(/^Create channel$/).disabled).toBe(false);
+    expect(chips()).toEqual([]);
   });
 
   it("opens a thread at the message a notification links to, paging back to find it", async () => {
@@ -1726,7 +1878,7 @@ it("shows Mail recipient suggestions again on a focused edit after Escape", asyn
   await mount();
   await act(() => button(/^New$/).click());
   const dialog = must(root.querySelector('[role="dialog"]'));
-  await act(() => must([...dialog.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(el => el.textContent === "Mail")).click());
+  await act(() => must([...dialog.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(el => el.textContent === "Mail")).click());
   const to = must(dialog.querySelector<HTMLInputElement>("#msg-new-to"));
   const list = () => dialog.querySelector('[role="listbox"]');
   const subject = must(dialog.querySelector<HTMLInputElement>('input[id]:not(#msg-new-to)'));
@@ -1939,14 +2091,14 @@ it("filters Portal Mail by the current person's loaded unread rows and clears wi
   expect(unread.getAttribute("aria-pressed")).toBe("true");
   expect(keys()).toEqual(["person-unread"]);
   expect(search.value).toBe("Design review");
-  expect(button(/^Mail$/).getAttribute("aria-selected")).toBe("true");
+  expect(button(/^Mail$/).getAttribute("aria-checked")).toBe("true");
   await type(search, "Unavailable subject");
   expect(root.textContent).toContain("No unread in the loaded conversations matching these filters.");
   const clear = must(button(/^Clear filters$/));
   await act(() => clear.click());
   expect(unread.getAttribute("aria-pressed")).toBe("false");
   expect(search.value).toBe("");
-  expect(button(/^All$/).getAttribute("aria-selected")).toBe("true");
+  expect(button(/^All$/).getAttribute("aria-checked")).toBe("true");
   expect(keys()).toEqual(["person-unread", "read-copy", "bot-unread"]);
   expect(world.calls).toEqual(calls);
 });

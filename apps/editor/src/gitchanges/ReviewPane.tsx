@@ -8,9 +8,11 @@ import { diffStats } from "../diff";
 import { fileIcon } from "../fileIcon";
 import { basename, dirname } from "../paths";
 import "./review.css";
+import { DiffView } from "../DiffView";
 import { CommitDiff } from "./CommitDiff";
 import { type ChangedFile, kindWords, opens } from "./model";
 import { lineWords, MAX_NOTE_CHARS, MAX_NOTES, notesLabel, placeOfNote } from "./notes";
+import { PutBackButton, PutBackLine, usePutBack } from "./putBack";
 import type { Compared, GitChanges } from "./useGitChanges";
 
 const NONE: DiffRow[] = [];
@@ -42,8 +44,10 @@ export function ReviewPane({ git, unsaved, onEdit, onCommit }: { git: GitChanges
   const place = path === undefined || !file || file.secret ? null : placeOfNote(path, rows, row);
   const mine = look.notes.filter((n) => n.path === path), here = place ? mine.filter((n) => n.where === place.where) : [];
 
+  const back = usePutBack({ run: git.asked?.run, file, stamp: git.files, unsaved: path !== undefined && unsaved.has(path), changed: () => void git.refresh() });
+
   // The keyboard is in here from the start, and when what had it went away.
-  useEffect(() => { if (!root.current?.contains(document.activeElement)) (body.current ?? top.current)?.focus({ preventScroll: true }); }, [path, look.ended]);
+  useEffect(() => { if (!root.current?.contains(document.activeElement)) (body.current ?? top.current)?.focus({ preventScroll: true }); }, [path, look.ended, back.said, !!back.offer]);
   useEffect(() => { setWriting(null); setCursor(null); body.current?.scrollTo?.({ top: 0 }); }, [path]);
   useEffect(() => { if (writing !== null) field.current?.focus(); }, [writing !== null]);
 
@@ -80,7 +84,7 @@ export function ReviewPane({ git, unsaved, onEdit, onCommit }: { git: GitChanges
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     const at = e.target as Element, typing = !!at.closest("input, textarea");
     const done = (fn: () => void) => { e.preventDefault(); e.stopPropagation(); fn(); };
-    if (e.key === "Escape") { done(() => { if (writing !== null) { setWriting(null); body.current?.focus({ preventScroll: true }); } else git.toList(); }); return; }
+    if (e.key === "Escape") { done(() => { if (writing !== null || back.rows) { setWriting(null); if (back.rows) back.leave(); body.current?.focus({ preventScroll: true }); } else git.toList(); }); return; }
     if (typing) { if (e.key === "Enter" && !e.repeat) done(add); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = letter(e);
@@ -103,7 +107,7 @@ export function ReviewPane({ git, unsaved, onEdit, onCommit }: { git: GitChanges
   return (
     <section ref={root} class="rv" aria-label="Review what changed" onKeyDown={key}>
       <div class="rv-bar">
-        <IconButton icon="list" label="Back to the list" shortcut="Escape" onClick={git.toList} />
+        <IconButton icon="left" label="Back to the list" shortcut="Escape" onClick={git.toList} />
         {file ? <>
           <h2 title={path}><Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span></h2>
           {count}
@@ -123,21 +127,23 @@ export function ReviewPane({ git, unsaved, onEdit, onCommit }: { git: GitChanges
           {rows.length > 0 && <span class="num"><span class="add">+{stats.added.toLocaleString("en-US")}</span> <span class="del">−{stats.removed.toLocaleString("en-US")}</span></span>}
           <span class="s">Last commit → saved file{unsaved.has(file.path) ? ", without your unsaved edits" : ""}</span>
           {starts.length > 1 && <span class="c num">Change {Math.max(1, change)} of {starts.length}</span>}
+          <PutBackButton to={back} />
         </div>
+        <PutBackLine to={back} secret={file.secret} />
         {/* biome-ignore lint/a11y/useKeyWithClickEvents: the arrows move the same mark (key above) */}
         <section ref={body} class="rv-body" tabIndex={-1} aria-label={`Changes to ${name}`} onClick={press}>
-          <CommitDiff key={file.path} git={git} path={file.path} from={file.from} name={name} stamp={git.files} onShown={(is) => setNow(is ? { path: file.path, is } : null)} />
+          {back.rows ? <DiffView rows={back.rows} label={`What putting ${name} back would change`} /> : <CommitDiff key={file.path} git={git} path={file.path} from={file.from} name={name} stamp={git.files} onShown={(is) => setNow(is ? { path: file.path, is } : null)} />}
         </section>
         <p class="sr-only" role="status">{cursor ? said : ""}</p>
         {file.secret && <p class="rv-note">This file may hold passwords or keys, so no line of it can go to the Agent.</p>}
-        {writing === null && here.map((n) => <div key={n.id} class="rv-note"><Icon name="agent" size={13} /><span class="w">Your note: {n.words}</span><IconButton icon="x" size={12} label="Remove this note" onClick={() => { look.dropNote(n.id); body.current?.focus({ preventScroll: true }); }} /></div>)}
+        {writing === null && here.map((n) => <div key={n.id} class="rv-note"><Icon name="agent" size={14} /><span class="w">Your note: {n.words}</span><IconButton icon="x" size={14} label="Remove this note" onClick={() => { look.dropNote(n.id); body.current?.focus({ preventScroll: true }); }} /></div>)}
         {writing !== null && place && line && line.kind !== "gap" && <div class="rv-note write">
           <span class="on">{lineWords(line)}</span>
           <input ref={field} aria-label={`Tell the Agent about ${place.where}`} placeholder="What should the Agent know or change here?" maxLength={MAX_NOTE_CHARS} value={writing} onInput={(e) => setWriting(e.currentTarget.value)} />
           <Button size="sm" disabled={!writing.trim()} onClick={add}>Add note</Button>
           <IconButton icon="x" size={14} label="Do not write a note" onClick={() => { setWriting(null); body.current?.focus({ preventScroll: true }); }} />
         </div>}
-      </> : <End git={git} title={top} onCommit={onCommit} />}
+      </> : <><PutBackLine to={back} secret={false} /><End git={git} title={top} onCommit={onCommit} /></>}
       {file && <div class="rv-foot">
         <span class="rv-keys"><Kbd>J</Kbd><Kbd>K</Kbd> file <Kbd>N</Kbd><Kbd>P</Kbd> change <Kbd>↑↓</Kbd> line <Kbd>{formatShortcut("Enter")}</Kbd> looks fine <Kbd>esc</Kbd> list</span>
         {look.notes.length > 0 && <Button size="sm" kind="ghost" icon="agent" class="rv-notes" onClick={look.end}>{notesLabel(look.notes.length)} for the Agent</Button>}
@@ -157,7 +163,7 @@ function End({ git, title, onCommit }: { git: GitChanges; title: { current: HTML
       <h3 ref={title} tabIndex={-1}>{none ? "Nothing has changed since your last commit" : left ? `${left} ${left === 1 ? "file" : "files"} left to look at` : "All looked at"}</h3>
       {!none && !left && others > 0 && <p>{others === 1 ? "1 other file changed too." : `${others} other files changed too.`}</p>}
       {notes.length > 0 && <ul aria-label="Your notes for the Agent">
-        {notes.map((n) => <li key={n.id}><span class="w">{n.words}</span><span class="d">{n.where}</span><IconButton icon="x" size={12} label={`Remove the note on ${n.where}`} onClick={() => { look.dropNote(n.id); title.current?.focus(); }} /></li>)}
+        {notes.map((n) => <li key={n.id}><span class="w">{n.words}</span><span class="d">{n.where}</span><IconButton icon="x" size={14} label={`Remove the note on ${n.where}`} onClick={() => { look.dropNote(n.id); title.current?.focus(); }} /></li>)}
       </ul>}
       <div class="rv-acts">
         {notes.length > 0 && <Button kind={left ? "" : "primary"} icon="agent" disabled={busy} title="Puts them in the Agent's box, for you to read and send" onClick={() => void send()}>Send {notesLabel(notes.length)} to the Agent</Button>}

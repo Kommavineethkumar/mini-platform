@@ -3,11 +3,12 @@
 import { Button, BusyButton, Checkbox, DateField, Dialog, ErrorNote, Field, NumberField, ProgressLine, useBump, useFlip } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { type Change, changedWords } from "./changed";
 import type { HabitView } from "./core";
 import { dateText, longDate, parseDate, shortWeekday, weekdayName, weekdayOf } from "./days";
 import { Counted } from "./motion";
 import { capital, type Meet, whenWords } from "./meet";
-import { awayNow, cheersFor, cleanWords, type DayCount, END_DAYS, endWords, GOAL_MAX, goalNow, goalWords, type Group, isOver, lastDays, meetsNow, meetWords, mostInWeek, names, newsOf, oftenOf, others, type Person, timesIn, untilWords, weekDays, wordsOf, WORDS_MAX } from "./together";
+import { awayNow, cheersFor, cleanWords, type DayCount, END_DAYS, endWords, GOAL_MAX, goalNow, goalWords, type Group, isAwayOn, isOver, lastDays, meetsNow, meetWords, mostInWeek, names, newsOf, oftenOf, others, type Person, rowWords, startedInWeek, startsOn, timesIn, untilWords, weekDays, wordsOf, WORDS_MAX } from "./together";
 import type { Together } from "./useTogether";
 import { explain } from "./useHabits";
 
@@ -36,13 +37,13 @@ function Dots({ days, today }: { days: readonly DayCount[]; today: number }) {
 
 /** The last 7 days, or this week with how far they are together, once they set a goal for it. */
 function Days({ group, today }: { group: Group; today: number }) {
-  const goal = goalNow(group, today), days = goal ? weekDays(group, today) : lastDays(group, today), total = timesIn(days);
-  if (!goal && !total) return null;
+  const goal = goalNow(group, today), days = goal ? weekDays(group, today) : lastDays(group, today), total = timesIn(days), row = rowWords(group, today);
+  if (startsOn(group, today) !== undefined || (!goal && !total)) return null;
   return (
     <div class="with-days">
-      <p class={goal ? "num" : "muted num"}>{goal ? <Counted text={goalWords(total, goal)} /> : `Done ${total === 1 ? "once" : `${total} times`} between you in the last 7 days`}</p>
+      <p class={goal ? "num" : "muted num"}>{goal ? <Counted text={goalWords(total, goal)} /> : `Done ${total === 1 ? "once" : `${total} times`} between you in the last 7 days`}{row && <span class="muted"> · {row}</span>}</p>
       {goal && <ProgressLine value={total / goal} color="var(--ok-fill)" label="This week, between you" />}
-      {goal !== group.goal && <p class="muted">The goal is {goal} this week rather than {group.goal}, for the days somebody is away.</p>}
+      {goal !== group.goal && <p class="muted">The goal is {goal} this week rather than {group.goal}, {startedInWeek(group, today) ? `as you started on ${longDate(group.start ?? today, today)}` : "for the days somebody is away"}.</p>}
       {total > 0 && <Dots days={days} today={today} />}
     </div>
   );
@@ -55,7 +56,7 @@ function CheerRow({ group, person, today, mayCheer, onCheer }: { group: Group; p
   if (!news) return null;
   return (
     <li>
-      <span class="with-who"><bdi>{person.name}</bdi> did it {news.when}{cheers.length > (mine ? 1 : 0) && <span class="muted"> · {cheers.length === 1 ? "1 cheer" : `${cheers.length} cheers`}</span>}{words && <Said text={words} />}</span>
+      <span class="with-who"><bdi>{person.name}</bdi> did it {news.when}{cheers.length > (mine ? 1 : 0) && <span class="muted"> · {cheers.length === 1 ? "1 cheer" : `${cheers.length} cheers`}</span>}{words && <Said text={words} />}{isAwayOn(person, today) && <span class="with-said">Away, back on {longDate(person.away?.back ?? today, today)}</span>}</span>
       {mayCheer && <Button size="sm" pressed={mine} label={`Cheer ${person.name} on`} onClick={() => onCheer(person)}><span ref={mark}>{mine ? "Cheered" : "Cheer"}</span></Button>}
     </li>
   );
@@ -102,11 +103,34 @@ function Ending({ group, today, onEnd, onOn }: { group: Group; today: number; /*
   );
 }
 
+/** How long until they start, while others can still join. `own`: the day the person's starts, which their page says already; it may be
+ *  another one, when who shared it moved the day. */
+function Starting({ group, day, own, today, onStart }: { group: Group; day: number; own?: number; today: number; /** The button goes with the answer. */ onStart: () => void }) {
+  const alone = group.people.length < 2, moved = own !== undefined && own !== day && !group.people.some((p) => p.me && p.id === group.from), when = day - today === 1 ? "tomorrow" : `in ${day - today} days`;
+  return (
+    <div class="with-end">
+      <p class="with-who">{own === day ? (alone ? `It starts ${when}, so others can still join.` : `You start together ${when}.`) : `You start together on ${longDate(day, today)}, ${when}.`}{moved && <> <span class="muted">Yours starts on {longDate(own, today)}.</span></>}</p>
+      {moved && <span class="with-acts"><Button size="sm" onClick={onStart}>Start mine then too</Button></span>}
+    </div>
+  );
+}
+
+/** Who shared it does it another way now. Whether the person's own follows is theirs to say. */
+const Changed = ({ change, onAnswer }: { change: Change; /** The two buttons go with the answer. */ onAnswer: (take: boolean) => void }) => (
+  <div class="with-end">
+    <p class="with-who">{changedWords(change).theirs} <span class="muted">{changedWords(change).yours}</span></p>
+    <span class="with-acts"><Button size="sm" onClick={() => onAnswer(true)}>Change mine too</Button><Button size="sm" onClick={() => onAnswer(false)}>Keep mine</Button></span>
+  </div>
+);
+
 /** On the page of a habit kept together. */
-export function TogetherPart({ together, group, today, now, onCheer, onMeet, onJoin, onEnd, onOn, onSay, onBack }: { together: Together; group: Group; today: number; now: number; onCheer: (g: Group, p: Person) => void; /** To suggest a time, or change the person's own. */ onMeet: (g: Group) => void; onJoin: (g: Group, m: Meet, on: boolean) => void; onEnd: (g: Group) => void; /** On with no last day. */ onOn: (g: Group) => void; onSay: (g: Group) => void; /** The person is not away any more. */ onBack: () => void }) {
-  const id = useId(), list = useRef<HTMLUListElement>(null);
+export function TogetherPart({ together, group, changed, ownStart, today, now, onStart, onChanged, onCheer, onMeet, onJoin, onEnd, onOn, onSay, onBack }: { together: Together; group: Group; changed?: Change; /** The day the person's own starts, while that is still to come. */ ownStart?: number; today: number; now: number; onStart: (day: number) => void; /** `take`: the person's own becomes as the others have it. */ onChanged: (g: Group, change: Change, take: boolean) => void; onCheer: (g: Group, p: Person) => void; /** To suggest a time, or change the person's own. */ onMeet: (g: Group) => void; onJoin: (g: Group, m: Meet, on: boolean) => void; onEnd: (g: Group) => void; /** On with no last day. */ onOn: (g: Group) => void; onSay: (g: Group) => void; /** The person is not away any more. */ onBack: () => void }) {
+  const id = useId(), list = useRef<HTMLUListElement>(null), title = useRef<HTMLHeadingElement>(null);
   const me = group.people.find((p) => p.me), rest = others(group), news = group.people.filter((p) => !p.me && newsOf(p, today));
   const cheered = me ? cheersFor(group, me, today) : [], mine = me && newsOf(me, today), said = me ? wordsOf(group, me, today) : "";
+  const start = startsOn(group, today);
+  /** What it came to is news and asks something, so it comes first. Until then it stands with how far they are. */
+  const over = isOver(group, today), ending = <Ending group={group} today={today} {...(together.mayKeep ? { onEnd: () => onEnd(group), onOn: () => { title.current?.focus({ preventScroll: true }); onOn(group); } } : {})} />;
   const meets = meetsNow(group, now), times = useRef<HTMLUListElement>(null);
   useFlip(news.map((p) => p.id), list);
   useFlip(meets.map((m) => m.from), times);
@@ -114,34 +138,36 @@ export function TogetherPart({ together, group, today, now, onCheer, onMeet, onJ
     <section class="with card" aria-labelledby={id}>
       <div class="with-head">
         <div>
-          <h2 id={id} class="t-title">Kept together</h2>
+          <h2 ref={title} id={id} class="t-title" tabIndex={-1}>Kept together</h2>
           <p class="muted">{rest.length ? `With ${names(rest)}, in ${together.place}` : `Nobody else keeps it yet. People in ${together.place} find it in Habits, under Together.`}</p>
         </div>
         {together.mayKeep && rest.length > 0 && !meets.some((m) => m.mine) && <Button size="sm" onClick={() => onMeet(group)}>Suggest a time</Button>}
       </div>
+      {changed && <Changed change={changed} onAnswer={(take) => { title.current?.focus({ preventScroll: true }); onChanged(group, changed, take); }} />}
+      {start !== undefined && <Starting group={group} day={start} own={ownStart} today={today} onStart={() => { title.current?.focus({ preventScroll: true }); onStart(start); }} />}
       {meets.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-        <ul ref={times} role="list" class="with-news with-times" aria-label="Times to do it together">{meets.map((m) => <MeetRow key={m.from} meet={m} now={now} mayKeep={together.mayKeep} onChange={() => onMeet(group)} onJoin={(on) => onJoin(group, m, on)} />)}</ul>
+        <ul ref={times} role="list" class="with-news" aria-label="Times to do it together">{meets.map((m) => <MeetRow key={m.from} meet={m} now={now} mayKeep={together.mayKeep} onChange={() => onMeet(group)} onJoin={(on) => onJoin(group, m, on)} />)}</ul>
       )}
-      <Ending group={group} today={today} {...(together.mayKeep ? { onEnd: () => onEnd(group), onOn: () => onOn(group) } : {})} />
-      {awayNow(group, today).map((p) => (
+      {over && ending}
+      {awayNow(group, today).filter((p) => !news.includes(p)).map((p) => (
         <div key={p.id} class="with-mine">
           <p class="with-who">{p.me ? "You are" : <><bdi>{p.name}</bdi> is</>} away, back on {longDate(p.away?.back ?? today, today)}.</p>
           {p.me && together.mayKeep && <Button size="sm" onClick={onBack}>I am back</Button>}
         </div>
       ))}
       {!rest.length && together.mayKeep && <AskSomeone />}
-      {cheered.length > 0 && mine && <p>{names(cheered.map((c) => c.name))} cheered you on for {mine.when}.</p>}
+      {mine && (cheered.length > 0 || (rest.length > 0 && (said || together.mayKeep))) && (
+        <div class="with-mine">
+          <span class="with-who">{said ? <>You wrote about {mine.when}<Said text={said} /></> : `You did it ${mine.when}`}{cheered.length > 0 && <span class="with-said">{names(cheered.map((c) => c.name))} cheered you on.</span>}</span>
+          {together.mayKeep && rest.length > 0 && <Button size="sm" label={said ? "Change what you wrote" : undefined} onClick={() => onSay(group)}>{said ? "Change" : "Say how it went"}</Button>}
+        </div>
+      )}
       {news.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
         <ul ref={list} role="list" class="with-news">{news.map((p) => <CheerRow key={p.id} group={group} person={p} today={today} mayCheer={together.mayKeep} onCheer={(who) => onCheer(group, who)} />)}</ul>
       )}
-      {mine && rest.length > 0 && (said || together.mayKeep) && (
-        <div class="with-mine">
-          <span class="with-who">{said ? <>You wrote about {mine.when}<Said text={said} /></> : `You did it ${mine.when}`}</span>
-          {together.mayKeep && <Button size="sm" label={said ? "Change what you wrote" : undefined} onClick={() => onSay(group)}>{said ? "Change" : "Say how it went"}</Button>}
-        </div>
-      )}
+      {!over && ending}
       <Days group={group} today={today} />
       <Behind together={together} />
     </section>
@@ -160,12 +186,12 @@ export function TogetherList({ together, today, onKeep }: { together: Together; 
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul ref={list} class="rows" role="list">
         {open.map((g) => {
-          const rest = others(g), elsewhere = rest.length < g.people.length;
+          const rest = others(g), elsewhere = rest.length < g.people.length, start = startsOn(g, today);
           return (
             <li key={g.id} class="habit" data-together={g.id} tabIndex={-1}>
               <div class="others-text">
                 <span class="habit-name">{g.habit.name}</span><span class="sr-only">, </span>
-                <span class="habit-note">{oftenOf(g.habit)} · {elsewhere ? "you keep it on another computer" : `${names(rest)} ${rest.length === 1 ? "keeps" : "keep"} it`}{untilWords(g, today) && `, ${untilWords(g, today)}`}</span>
+                <span class="habit-note">{oftenOf(g.habit)} · {elsewhere ? "you keep it on another computer" : start ? `${names(rest)} ${rest.length === 1 ? "starts" : "start"} on ${longDate(start, today)}` : `${names(rest)} ${rest.length === 1 ? "keeps" : "keep"} it`}{untilWords(g, today) && `, ${untilWords(g, today)}`}</span>
               </div>
               {together.mayKeep && <Button label={`Keep ${g.habit.name} ${elsewhere ? "here too" : "too"}`} onClick={() => onKeep(g)}>{elsewhere ? "Keep it here too" : "Keep it too"}</Button>}
             </li>
@@ -181,6 +207,8 @@ export function TogetherList({ together, today, onKeep }: { together: Together; 
 export function KeepDialog({ place, habit, group, today, onKeep, onClose }: { place: string; today: number; habit?: HabitView; group?: Group; onKeep: () => Promise<void>; onClose: () => void }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const name = habit?.name ?? group?.habit.name ?? "", rest = group ? others(group) : [];
+  /** The day they start, or for a habit shared now the day it does. */
+  const start = group ? startsOn(group, today) : habit?.status === "later" ? parseDate(habit.from) ?? undefined : undefined, from = start ? longDate(start, today) : "";
   async function keep() {
     if (busy) return;
     setBusy(true); setError("");
@@ -190,9 +218,11 @@ export function KeepDialog({ place, habit, group, today, onKeep, onClose }: { pl
     <Dialog title={rest.length ? `Keep ${name} with ${names(rest)}?` : `Keep ${name} together?`} width={420} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void keep()}>{group ? "Keep it too" : "Keep it together"}</BusyButton></>}>
       <div class="form">
-        {group && !habit && <p>It is added to your habits, {oftenOf(group.habit).replace(/^Every/, "every")}.</p>}
+        {group && !habit && <p>It is added to your habits, {oftenOf(group.habit).replace(/^Every/, "every")}{start ? `, from ${from}, when ${rest.length === 1 ? `${names(rest)} starts` : "the others start"} too` : ""}.</p>}
+        {group && habit && start && <p>You start together on {from}. Yours goes on as it is until then.</p>}
+        {!group && start && <p>It starts on {from}. Until then others can join, and you all start on the same day.</p>}
         {group && untilWords(group, today) && <p>{names(rest)} {rest.length === 1 ? "keeps" : "keep"} it {untilWords(group, today)}. You can go on after that.</p>}
-        <p>People in {place} will see {group ? "that you keep it" : "its name, how often it is, and that you keep it"}, and the days you do it from today on.</p>
+        <p>People in {place} will see {group ? "that you keep it" : "its name, how often it is, and that you keep it"}, and the days you do it from {start ? "then" : "today"} on.</p>
         <p class="muted">They do not see your earlier days, the days you skip, or your other habits.</p>
         <ErrorNote error={error} />
       </div>
@@ -213,7 +243,7 @@ export function SayDialog({ group, place, today, onSave, onClose }: { group: Gro
     if (!(await onSave(words))) { setBusy(false); setError("Your line was not saved. Try again."); }
   }
   return (
-    <Dialog title={`How did ${group.habit.name} go ${when ?? "today"}?`} width={420} onClose={onClose}
+    <Dialog title={`How did ${group.habit.name} go ${when ?? "today"}?`} width={420} typed={[text]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{removes ? "Remove" : "Save"}</BusyButton></>}>
       <div class="form">
         <Field label="In a line" value={text} placeholder="Two chapters, the good part" onInput={(v) => setText([...v].slice(0, WORDS_MAX).join(""))} onEnter={() => void save()} autoFocus />
@@ -241,7 +271,7 @@ export function AwayDialog({ place, was, kept, paused, today, onSave, onClose }:
     setBusy(false);
   }
   return (
-    <Dialog title={was ? "When are you back?" : "Say you are away"} width={420} onClose={onClose}
+    <Dialog title={was ? "When are you back?" : "Say you are away"} width={420} typed={[text, pause]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{was ? "Save" : "Say I am away"}</BusyButton></>}>
       <form class="form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         <DateField label="Back on" value={text} min={dateText(today + 1)} onInput={setText} required />
@@ -255,8 +285,8 @@ export function AwayDialog({ place, was, kept, paused, today, onSave, onClose }:
 
 /** The last day they keep it together. `onSave` answers false when it could not be sent. */
 export function EndDialog({ group, today, onSave, onClose }: { group: Group; today: number; onSave: (until: number | null) => Promise<boolean>; onClose: () => void }) {
-  const was = group.end && !isOver(group, today) ? group.end.until : undefined;
-  const [text, setText] = useState(dateText(was ?? today + MONTH)), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const was = group.end && !isOver(group, today) ? group.end.until : undefined, first = startsOn(group, today) ?? today;
+  const [text, setText] = useState(dateText(was ?? first + MONTH)), [busy, setBusy] = useState(false), [error, setError] = useState("");
   async function save(to: number | null) {
     if (busy) return;
     if (to === was) { onClose(); return; }
@@ -267,6 +297,7 @@ export function EndDialog({ group, today, onSave, onClose }: { group: Group; tod
     const day = parseDate(text);
     if (day === null) setError("Choose a last day.");
     else if (day < today || (day === today && was !== today)) setError("Choose a day that is still to come.");
+    else if (day < first) setError(`Choose a day after it starts, on ${longDate(first, today)}.`);
     else if (day > today + END_DAYS) setError("Choose a day within a year.");
     else void save(day);
   }
@@ -274,7 +305,7 @@ export function EndDialog({ group, today, onSave, onClose }: { group: Group; tod
     <Dialog title={`Keep ${group.habit.name} until a day`} width={420} onClose={onClose}
       footer={<>{was !== undefined && <Button kind="ghost" class="goal-none" disabled={busy} onClick={() => void save(null)}>Remove last day</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={choose}>Save last day</BusyButton></>}>
       <form class="form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); choose(); } }}>
-        <DateField label="Last day" value={text} min={dateText(today + 1)} onInput={setText} required />
+        <DateField label="Last day" value={text} min={dateText(first + 1)} onInput={setText} required />
         <p class="muted">Everyone who keeps it sees the day, and how often you did it by then, added up. After that you choose whether to go on.</p>
         <ErrorNote error={error} />
       </form>
@@ -293,7 +324,7 @@ export function GoalDialog({ group, onSave, onClose }: { group: Group; onSave: (
     if (!(await onSave(to))) { setBusy(false); setError("Your goal was not saved. Try again."); }
   }
   return (
-    <Dialog title={`A goal for ${group.habit.name}`} width={420} onClose={onClose}
+    <Dialog title={`A goal for ${group.habit.name}`} width={420} typed={[times]} onClose={onClose}
       footer={<>{group.goal && <Button kind="ghost" class="goal-none" disabled={busy} onClick={() => void save(null)}>Remove goal</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save(times)}>Save goal</BusyButton></>}>
       <form class="form" onSubmit={(e) => { e.preventDefault(); void save(times); }}>
         <NumberField label="Times a week, between you" value={times} min={1} max={GOAL_MAX} steppers onInput={setTimes} />

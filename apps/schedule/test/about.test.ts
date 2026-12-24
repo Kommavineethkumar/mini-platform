@@ -2,12 +2,14 @@
 // another app can open Schedule with.
 import { describe, expect, it, vi } from "vitest";
 import { CollabConflictError } from "@mini/sdk";
-import { aboutThing, aboutSaid, dayAsked, mayAskAbout, mayAskToday, planAsked, planDraft, plannedFor, plannedToday } from "../src/about";
+import { aboutThing, aboutSaid, dayAsked, mayAskAbout, mayAskToday, planAsked, planDraft, plannedFor, plannedToday, taskPlace } from "../src/about";
 import { aboutRefused, bindUndoer, createAsked, eventFromAsk, runUndo, undoAsked, type AskDeps, type UndoRoom } from "../src/askedEvent";
 import { draftOf, eventOf } from "../src/form";
 import { parseIcs, planImport, toIcs } from "../src/ics";
 import { addDays, dayKey, eventProblem, isAbout, moved, resized, shiftSeries, skipDay, withoutAbout, type ScheduleEvent } from "../src/model";
-import { PLANNED_NOTE, taskBlock } from "../src/river";
+import { boardOverlays } from "../src/overlays";
+import { PLANNED_NOTE, riverTasks, taskBlock } from "../src/river";
+import { boardTasks, fitBlock, refOf } from "../src/taskBlocks";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
 const me = { id: "u1", name: "Rico" };
@@ -65,6 +67,15 @@ describe("plannedFor", () => {
     expect(plannedFor(events, { app: BOARD, tasks: ["t9"] }, at(5, 9, 30))).toEqual({ events: [] });
     expect(plannedFor(events, { app: BOARD, tasks: "t1" }, at(5, 9, 30))).toEqual({ events: [] });
   });
+  it("answers Board for the to-dos in Notes it names, by the ids Board gave them, and nobody else", () => {
+    const NOTES = "dev.mini.notes", todo = (id: string, title: string, also?: { task: string; title: string }[]) => ({ id, value: { ...block, about: { app: NOTES, task: "n1", title, ...(also ? { also } : {}) } }, private: true, readOnly: false });
+    const list = [todo("one", "Call the bank"), todo("quick", "Book a table", [{ task: "n2", title: "Send the form" }]), { ...todo("theirs", "Call the bank"), private: false }];
+    const todos = [{ id: "notes:n1:a", noteId: "n1", text: "Call the bank" }, { id: "notes:n2:b", noteId: "n2", text: " Send  the form" }, { id: "notes:n3:c", noteId: "n3", text: "Call the bank" }];
+    const ask = (app: string, more: unknown) => plannedFor(list, { app, tasks: ["n1"], todos: more }, at(5, 9)).events.map((e) => [e.task, e.eventId]);
+    expect(ask(BOARD, todos)).toEqual([["notes:n1:a", "one"], ["notes:n2:b", "quick"]]);
+    expect(ask("dev.mini.canvas", todos)).toEqual([]);
+    for (const bad of ["x", [null, 4, { id: "a b", noteId: "n1", text: "Call the bank" }, { id: "a", noteId: "n1" }]]) expect(ask(BOARD, bad)).toEqual([]);
+  });
   it("gives a few times of a repeating event, not a year of them", () => {
     const daily = [{ id: "d", value: { ...block, repeat: "daily" as const }, private: true, readOnly: false }];
     expect(plannedFor(daily, { app: BOARD, tasks: ["t1"] }, at(5, 9)).events).toHaveLength(10);
@@ -97,6 +108,37 @@ describe("plannedToday", () => {
     expect(mayAskToday({ kind: "app", appId: "dev.mini.dashboard" })).toBe(true);
     expect(mayAskToday({ kind: "user" })).toBe(true);
     for (const [who, task] of [[{ kind: "app", appId: BOARD }], [{ kind: "app", appId: "dev.mini.agent" }], [{ kind: "agent" }], [{ kind: "user" }, "run_1"], [{ kind: "app", appId: "dev.mini.dashboard" }, "run_1"], [undefined]] as const) expect(mayAskToday(who, task)).toBe(false);
+  });
+});
+
+describe("the project of a Board task", () => {
+  it("is on a block set aside in Schedule itself, from the River and from Fit my tasks, when the Board says whose board it answered for", () => {
+    const span = { from: 9 * 60, to: 10 * 60 }, tasks = [{ id: "t1", title: about.title, columnId: "todo", column: "To do", due: "2024-02-06" }];
+    const columns = [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }];
+    const river = (board: object) => { const [t] = riverTasks(boardOverlays({ board: { columns, ...board }, tasks }) ?? [], at(6, 0)); return t && taskBlock(t, me, at(6, 0), span).about; };
+    const fit = (board: object) => { const [t] = boardTasks({ board: { columns, ...board }, tasks }, null) ?? []; return t && fitBlock({ of: [refOf(t)], me, at: { start: at(6, 9), end: at(6, 10) } })?.about; };
+    for (const made of [river, fit]) {
+      expect(made({ projectId: "prj_2" })).toEqual({ ...about, project: "prj_2" });
+      expect(made({ projectId: "" })).toEqual({ ...about, project: "" });
+      // A personal board, or a Board from before it said so; and what cannot be a project.
+      for (const board of [{}, { projectId: 4 }, { projectId: "a b/c" }]) expect(made(board)).toEqual(about);
+    }
+  });
+  const here = { account: "acc", org: "acc/org", workspace: "acc/ws", project: "acc/prj_1" };
+  it("says where to open the task only when that is another board than the one open here", () => {
+    expect(taskPlace({ ...about, project: "prj_2" }, here)).toEqual({ ...here, project: "prj_2" });
+    expect(taskPlace({ ...about, project: "" }, here)).toEqual({ account: "acc", org: "acc/org", workspace: "acc/ws" });
+    for (const same of [{ ...about, project: "prj_1" }, about, { ...about, project: "a b" }, { ...about, project: 4 as never }, { ...about, app: "dev.mini.canvas", project: "prj_2" }]) expect(taskPlace(same, here)).toBeNull();
+    expect(taskPlace({ ...about, project: "" }, { ...here, project: undefined } as never)).toBeNull();
+    expect(taskPlace({ ...about, project: "prj_2" }, { workspace: "local:ws_1" })).toBeNull();
+  });
+  it("is kept from Board's ask and from the form it opens, and left out when it cannot be one", () => {
+    const from = (project: unknown) => { const e = eventFromAsk({ title: "x", date: "2024-02-06", time: "14:00", about: { ...about, project } }, at(5, 9), me); return "value" in e ? e.value.about : null; };
+    expect(from("prj_2")).toEqual({ ...about, project: "prj_2" });
+    expect(from("")).toEqual({ ...about, project: "" });
+    for (const odd of [undefined, null, 7, "a b", "x".repeat(101)]) expect(from(odd)).toEqual(about);
+    expect(planAsked({ planFor: { ...about, minutes: 60, project: "prj_2" }, at: at(5, 9) }, at(5, 9))?.about).toEqual({ ...about, project: "prj_2" });
+    expect(eventProblem({ ...block, about: { ...about, project: "prj_2" } })).toBeNull();
   });
 });
 
@@ -197,6 +239,7 @@ describe("what Schedule is opened with", () => {
   });
   it("names the app only when it knows it", () => {
     expect(aboutSaid(about)).toBe("For a task on Board:");
+    expect(aboutSaid({ ...about, app: "dev.mini.terminal" })).toBe("For a command in Terminal:");
     expect(aboutSaid({ ...about, app: "dev.mini.canvas" })).toBe("For a note on Canvas:");
     expect(aboutSaid({ ...about, app: "dev.other.app" })).toBeNull();
     expect(aboutSaid(undefined)).toBeNull();

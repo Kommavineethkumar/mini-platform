@@ -105,6 +105,7 @@ pub fn take_back(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, message:
     m.removed_at = Some(now_ms());
     tx.message_change(&m)?;
     tx.message_marks_clear(&m.id)?;
+    tx.message_pin_set(&o.conv.id, &m.id, None)?;
     tx.notifications_drop_message(&m.id, None)?;
     let e = event(&o, user, &m);
     Ok((json!({"message": messages::message_json(&m)}), Some(e)))

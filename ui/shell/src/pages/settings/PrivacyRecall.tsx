@@ -29,7 +29,7 @@ export function RecallSection() {
       {confirm && (
         <ConfirmDialog title="Delete layout history?" sub="Search will no longer find layouts you had." confirm="Delete" danger
           onConfirm={() => { forgetLayoutHistory(); setConfirm(false); }} onClose={() => setConfirm(false)}>
-          <div style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>Every recorded layout on this computer is deleted. This can't be undone. Saved layouts and rooms are not touched.</div>
+          <div style={{ fontSize: "var(--fs-body)", lineHeight: "var(--lh)" }}>Every recorded layout on this computer is deleted. This can't be undone. Saved layouts and rooms are not touched.</div>
         </ConfirmDialog>
       )}
     </SettingGroup>

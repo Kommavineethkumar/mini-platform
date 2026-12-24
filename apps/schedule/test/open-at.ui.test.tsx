@@ -40,6 +40,10 @@ describe("opened at an event", () => {
     expect(root.querySelector('[data-event="standup"]')).not.toBeNull();
     expect(root.textContent).toMatch(/Feb 18\s*–\s*24/);
   });
+  it("opens the one another app asks for by its id", async () => {
+    await handOver({ intent: "show.event", data: { id: "review" }, from: "com.example.app" });
+    expect(dialog()).toContain("Budget review");
+  });
   it("says so when the event is no longer on that day, and opens nothing", async () => {
     await handOver({ eventId: "standup", day: "2024-02-27" });
     await handOver({ eventId: "gone", day: "2024-02-28" });

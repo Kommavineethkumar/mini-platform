@@ -13,6 +13,7 @@ import { savePage } from "../src/pages";
 import type { TeamAccess } from "../src/services";
 import { openTeamBook, type TeamBook } from "../src/teamBook";
 import { openTeamPins, type TeamPins } from "../src/teamPins";
+import { openTeamValue } from "../src/teamValue";
 import { openTeamViews } from "../src/teamViews";
 import { Notebook } from "../src/ui/Notebook";
 import { makeProps } from "./surface-fixtures";
@@ -36,7 +37,7 @@ async function open({ role = "member" as CollabRole, over = {} as Partial<TeamAc
   const dev = device(teamScope(role, "Sam"), pages), pinDev = device(teamScope(role, "Sam"), net);
   const team: TeamAccess = {
     where: () => ({ key: dev.scope().key, name: dev.scope().label.workspace }), onWhere: (f) => dev.onScope(f),
-    open: () => openTeamBook(dev), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(pinDev), session: () => new Session(), ...over,
+    open: () => openTeamBook(dev), openViews: () => openTeamViews(dev), openPins: () => openTeamPins(pinDev), openValue: (key) => openTeamValue(pinDev, key), session: () => new Session(), ...over,
   };
   const t = makeProps({ team });
   await savePage(t.store, { ...newPage("Diary"), snippets: [newSnippet("script", "1")] });

@@ -15,9 +15,9 @@
 
 /* Before anything is asked. */
 .finder-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-3) var(--sp-4); }
-.finder-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.55; }
+.finder-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh-loose); }
 .finder-hint em { font-style: normal; color: var(--ink2); }
-.finder-body h3 { margin: 0; padding: var(--sp-4) 0 var(--sp-1); font-family: inherit; letter-spacing: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
+.finder-body h3 { margin: 0; padding: var(--sp-4) 0 var(--sp-1); font-family: inherit; letter-spacing: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .finder-body ul { margin: 0 calc(-1 * var(--sp-2)); padding: 0; list-style-type: ""; }
 .finder-saved { display: flex; align-items: center; border-radius: var(--c-row-r, var(--r-sm)); }
 .finder-pick { display: flex; align-items: center; gap: var(--sp-2); flex: 1; width: 100%; min-width: 0; min-height: 34px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
@@ -35,8 +35,8 @@
 .finder-list:focus { outline: none; }
 .finder-list:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
 .finder-room { position: relative; }
-.finder-head-row { position: absolute; inset-inline: 0; display: flex; align-items: flex-end; gap: var(--sp-15); box-sizing: border-box; padding: 0 var(--sp-2) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
-.finder-head-row .num { color: var(--faint); font-weight: var(--fw-regular); }
+.finder-head-row { position: absolute; inset-inline: 0; display: flex; align-items: flex-end; gap: var(--sp-15); box-sizing: border-box; padding: 0 var(--sp-2) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.finder-head-row .num { color: var(--muted); font-weight: var(--fw-regular); }
 .finder-row { position: absolute; inset-inline: 0; display: flex; align-items: flex-start; gap: var(--sp-2); box-sizing: border-box; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .finder-row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .finder-row:is(.open, .at) { background: var(--c-row-sel-c, var(--sel)); }
@@ -52,13 +52,13 @@
 
 /* What was looked at, always in sight, and what can be done with the file that is chosen. */
 .finder-foot { display: flex; align-items: center; gap: var(--sp-2); flex: none; min-height: 38px; box-sizing: border-box; padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); }
-.finder-foot p { display: flex; align-items: flex-start; gap: var(--sp-15); flex: 1; min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.45; font-variant-numeric: tabular-nums; }
+.finder-foot p { display: flex; align-items: flex-start; gap: var(--sp-15); flex: 1; min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); font-variant-numeric: tabular-nums; }
 .finder-foot .btn { flex: none; }
 .finder-foot .mini-linkbtn { flex: initial; }
 
 .finder-form { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-25); padding: var(--sp-2); }
 .finder-form > .btn { align-self: flex-end; }
-.finder-form p { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.5; }
+.finder-form p { margin: 0; color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); }
 .finder-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
 
 @media (prefers-reduced-motion: no-preference) {

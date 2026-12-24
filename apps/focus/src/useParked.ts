@@ -1,4 +1,4 @@
-// The parked thoughts of the workspace in front (Labs, "Park a thought"), kept in one `storage.kv` key. It lives with the app
+// The parked thoughts of the workspace in front (Labs, "Park a thought"), and the notes from teammates kept among them, kept in one `storage.kv` key. It lives with the app
 // and not with the field, so a line half written when a block ends, or one that could not be saved, is still there after.
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";

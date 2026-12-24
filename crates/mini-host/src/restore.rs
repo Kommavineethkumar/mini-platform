@@ -206,6 +206,9 @@ fn rows_of<'a>(s: &S, doc: &'a Value, names: &Names, moving: &dyn Fn(&str) -> bo
         if namespace == crate::apps::migrate::DATA_VERSION_NS || this_computer(namespace) || !mini_store::protect::kv_sealed(namespace) {
             continue;
         }
+        if app_of(namespace).is_some() && is_shared_room_queue(key) {
+            continue;
+        }
         if let Some(id) = app_of(namespace) {
             if let Some(left) = out.left_out.get_mut(id) {
                 left.entries += 1;
@@ -223,6 +226,15 @@ fn rows_of<'a>(s: &S, doc: &'a Value, names: &Names, moving: &dyn Fn(&str) -> bo
         out.rows.push(RestoreRow { namespace, key, value: &e["value"], updated_at: e["updatedAt"].as_i64().unwrap_or(0) });
     }
     Ok(out)
+}
+
+/// What a team's shared room keeps on this computer about sending: edits made offline that still wait, those sent lately, and how
+/// far it got (`sdk/js/src/collab.ts`, `collabOutbox.ts`). A backup's copy is of another day. Put back, the edits would be sent
+/// once more when the app opens, over what the team has written since, and no undo here could take that back.
+fn is_shared_room_queue(key: &str) -> bool {
+    let Some(room) = key.strip_prefix("collab/v1/t/") else { return false };
+    let entry = room.contains("/e/") || room.contains("/a/"); // whatever its id is
+    room.contains("/q2/") || !entry && ["/q", "/q2-lock", "/q2-order", "/sent", "/resend-owed", "/epoch", "/access-removed"].iter().any(|end| room.ends_with(end))
 }
 
 fn cannot_come_back(name: String, theirs: u32, ours: u32, moving: bool) -> Option<(&'static str, String)> {
@@ -309,11 +321,11 @@ fn workspace_suffix(id: &str) -> Option<&str> {
     })
 }
 
-/// The names of the workspaces that are not here yet.
-fn new_names(s: &S, workspaces: &[LocalWorkspace]) -> MiniResult<Vec<String>> {
+/// The workspaces that are not here yet, by id and name, for a sentence and a button.
+fn new_workspaces(s: &S, workspaces: &[LocalWorkspace]) -> MiniResult<Vec<(String, String)>> {
     let ids: Vec<&str> = workspaces.iter().map(|w| w.id.as_str()).collect();
     let here = s.store.restore_ids_here(RestoreTable::Workspaces, &ids)?;
-    Ok(workspaces.iter().filter(|w| !here.contains(&w.id)).take(20).map(|w| w.name.clone()).collect())
+    Ok(workspaces.iter().filter(|w| !here.contains(&w.id)).take(20).map(|w| (w.id.clone(), w.name.clone())).collect())
 }
 
 /// The vault here: whether it is locked, and the ids it holds with their times.
@@ -419,7 +431,7 @@ fn preview(s: &S, doc: &Value) -> MiniResult<Value> {
         "vault": null,
     });
     // The one thing named besides apps: the person has to switch to these to find what came back.
-    seen["workspaces"]["names"] = json!(new_names(s, &workspaces)?);
+    seen["workspaces"]["names"] = new_workspaces(s, &workspaces)?.into_iter().map(|(_, name)| name).collect();
     if doc.get("vault").is_some() {
         let ids = ids("vault");
         let here = vault_here(s)?;
@@ -504,7 +516,7 @@ fn restore(s: &S, doc: &Value, choice: &Choice) -> MiniResult<Value> {
         };
         let total = |section: &str| if choice.section(section) { list(doc, section).len() } else { 0 };
         let workspace_total = input.workspaces.len();
-        let workspace_names = new_names(s, &input.workspaces)?;
+        let new_here = new_workspaces(s, &input.workspaces)?;
         let done = s.store.restore_apply(input, &options)?;
         let of = |state: RowState| done.kv.iter().filter(|k| **k == state).count();
         let replaced = if choice.newer_wins { of(RowState::BackupNewer) } else { 0 };
@@ -516,7 +528,7 @@ fn restore(s: &S, doc: &Value, choice: &Choice) -> MiniResult<Value> {
             .map(|(id, l)| json!({ "appId": id, "name": names.of(id), "reason": l.reason, "why": l.why }))
             .collect();
         Ok(json!({
-            "workspaces": { "restored": done.workspaces, "skipped": workspace_total - done.workspaces, "names": workspace_names },
+            "workspaces": { "restored": done.workspaces, "skipped": workspace_total - done.workspaces, "names": new_here.iter().map(|(_, name)| name).collect::<Vec<_>>(), "ids": new_here.iter().map(|(id, _)| id).collect::<Vec<_>>() },
             "kv": {
                 "restored": added + replaced,
                 "skipped": done.kv.len() - added - replaced,
@@ -742,6 +754,26 @@ mod tests {
         let done = undo(&s, None).unwrap();
         assert_eq!((&done["removed"], &done["changed"], &done["workspacesKept"]), (&json!(1), &json!(1), &json!(1)), "{done}");
         assert!(s.store.kv_get(NOTES, "n1").unwrap().is_some());
+    }
+
+    /// An edit that waited to be sent when the backup was made was sent long ago. It must not go out to the team again.
+    #[test]
+    fn edits_that_waited_for_a_teams_room_are_not_sent_again() {
+        let (_dir, s) = host();
+        const TEAM: &str = "app:a.notes:acct/ws_team";
+        let room = "collab/v1/t/workspace:acct/org_1:acct/ws_team/notes";
+        let queue = ["q", "q2/000000000000001-ab", "q2-lock", "q2-order", "sent", "resend-owed", "epoch", "access-removed"];
+        let mut kv: Vec<Value> = queue.iter().map(|k| entry(TEAM, &format!("{room}/{k}"), json!({ "op": "set" }))).collect();
+        for kept in [format!("{room}/e/n1"), format!("{room}/e/sent"), format!("{room}/a/order"), format!("{room}/meta"), "collab/v1/p/notes/e/n1".into(), "n_1".into()] {
+            kv.push(entry(TEAM, &kept, json!("x")));
+        }
+        let doc = doc(json!(kv));
+        assert_eq!(preview(&s, &doc).unwrap()["apps"][0]["add"], 6);
+        restore(&s, &doc, &Choice::default()).unwrap();
+        for k in queue {
+            assert!(s.store.kv_get(TEAM, &format!("{room}/{k}")).unwrap().is_none(), "{k}");
+        }
+        assert!(s.store.kv_get(TEAM, &format!("{room}/e/sent")).unwrap().is_some());
     }
 
     /// A file can hold anything its maker put in it: the host's own records and the settings that stay plain are not taken from it.

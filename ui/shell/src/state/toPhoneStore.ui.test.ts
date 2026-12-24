@@ -27,7 +27,7 @@ describe("held for the phone", () => {
     expect(toPhone.value.items[0]?.from).toBe("");
     expect(layout.value).toBe(before);
     expect(toasts.value).toEqual([]);
-    for (const locked of [false, true]) expect(state(locked).statusItems).toEqual([{ appId: TOPHONE_STATUS, appName: "Send to my phone", icon: "phone", tophone: toPhone.value }]);
+    for (const locked of [false, true]) expect(state(locked).statusItems).toEqual([{ appId: TOPHONE_STATUS, appName: "Send to my phone", icon: "mobile", tophone: toPhone.value }]);
   });
 
   it("refuses a phone that sends or takes back, and this computer's word that a phone saw it", () => {

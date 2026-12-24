@@ -1,7 +1,7 @@
 // "When something happens in an app you made" (docs/design/recipes-made-apps.md): what a routine waits for in one table of such an
 // app, kept on the routine as `record`, and the words for it. Looking whether it happened is recordLook.ts. Pure.
 import { besideList, type MadeField, type MadeTable, type MadeType, an, appLine } from "./made";
-import type { EventThing, KnownEvent } from "./events";
+import { type EventThing, type KnownEvent, RECORD_EVENT } from "./events";
 
 /** How often a table is looked at, in minutes. */
 export const LOOK_EVERY = 5;
@@ -141,13 +141,12 @@ export const recordLabel = (t: MadeTable, kind: RecordKind): string => {
 const FITS: Partial<Record<MadeType, EventThing["types"]>> = { url: ["url", "text"] };
 
 /** This start as an event like the others, so the same picker, the same quoting and the same refusals work for it (events.ts). */
-export function recordEvent(r: RecordStart, may = true): KnownEvent {
+export function recordEvent(r: RecordStart): KnownEvent {
   const things = [...r.fields.filter((f) => f.name === r.title), ...r.fields.filter((f) => f.name !== r.title)]
     .map((f): EventThing => ({ key: f.name, types: FITS[f.type] ?? ["text"], use: HAPPENS.test(f.words) ? `the day the ${r.one} ${f.words}` : `the ${r.one}’s ${isDue(f.words) ? "due date" : f.words}`, ...(f.type === "url" ? { max: 2048 } : {}) }));
   return {
-    appId: r.appId, app: r.app, label: recordWhen(r).replace(/^a/, "A"), when: recordWhen(r), past: recordPast(r), things, cooldown: 0,
-    // Recipes tells its own steps' changes from the person's (recordLook.ts), but not the ones an agent part makes.
-    ...(may ? { causes: (["add", "update", "import", "change-shared"] as const).map((v) => besideList(r.list, v)) } : {}),
+    ...RECORD_EVENT, appId: r.appId, app: r.app, label: recordWhen(r).replace(/^a/, "A"), when: recordWhen(r), past: recordPast(r), things,
+    causes: (["add", "update", "import", "change-shared"] as const).map((v) => besideList(r.list, v)),
   };
 }
 /** Why this recipe can’t run for this, or null: only an agent part that may change the same table could start it again and again. */

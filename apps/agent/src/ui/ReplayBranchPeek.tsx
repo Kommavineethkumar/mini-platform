@@ -177,7 +177,7 @@ export function ReplayBranchPeek({ c, s, conv, locked, onCompare }: {
     <section ref={root} tabIndex={-1} class="ag-replay-peek" aria-labelledby="ag-replay-peek-h" onKeyDown={onKeyDown}
       data-mini-region="replay-peek" data-mini-region-label="Set-aside branch">
       <div class="ag-replay-peek-head">
-        <Icon name="branch" size={13} />
+        <Icon name="branch" size={14} />
         <h3 id="ag-replay-peek-h" class="ag-replay-peek-title">The branch “{peek.label}”, set aside</h3>
       </div>
       <p class="muted ag-replay-peek-line" role="status">{busy ? "Switching to this branch…" : `${PEEK_WORDS.looking} ${peekSummary(peek)}`}</p>

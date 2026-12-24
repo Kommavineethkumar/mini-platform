@@ -28,12 +28,20 @@ describe("a change in one row leaves the others alone", () => {
     expect(bare).toEqual([]);
   });
 
-  it("what the shell writes on the root as apps and pages change stops at the sidebar, which reads none of it", () => {
+  it("what the shell says as apps and pages change stops at the sidebar, which reads none of it", () => {
     const sidebar = read("sidebar.css");
     const own = sidebar.slice(sidebar.indexOf(".sidebar {"), sidebar.indexOf("}"));
-    for (const v of ["--tb-right-w", "--card-strip", "--card-ink", "--card-ink-muted", "--card-right", "--toast-lift"]) {
+    for (const v of ["--tb-right-w", "--card-strip", "--card-ink", "--card-ink-muted", "--card-right"]) {
       expect(own).toContain(`${v}: initial;`);
       for (const f of sheets.filter((s) => s === "sidebar.css" || s.startsWith("frame/sidebar/"))) expect(read(f), f).not.toContain(`var(${v}`);
+    }
+    // WebKit takes a font with a letter-spacing of its own for a new one at each look, and passes it on to every row.
+    expect(own).not.toMatch(/letter-spacing/);
+  });
+
+  it("it is written on the shell, not on the root: the body's font counts as new at each look too, so a value on the root reaches everything", () => {
+    for (const f of ["frame/TopBand.tsx", "frame/agentPlane.ts", "state/cardInk.ts"]) {
+      expect(readFileSync(join(SRC, f), "utf8"), f).not.toMatch(/(?:\broot|documentElement)\.style\.setProperty/);
     }
   });
 

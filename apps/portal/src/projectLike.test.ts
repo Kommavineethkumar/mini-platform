@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { PortalError } from "./host";
 import type { BoardTask } from "./portal";
-import { bringFrom, dateWords, heldWords, madeWords, makeLike, milestoneWords, NotSure, nothingMade, placesToStart, planOf, startProblem, taskWords, type Choice, type Ports } from "./projectLike";
+import { bringFrom, dateWords, heldWords, madeWords, makeLike, milestoneWords, NotSure, nothingMade, placesToStart, planOf, projectsToLike, startProblem, taskWords, type Choice, type Ports } from "./projectLike";
+import type { ProjectRow } from "./projects";
 import type { MeWorkspace, Milestone, Project } from "./types";
 
 const stone = (id: string, o: object = {}) => ({ id, title: id, status: "open", dueDate: null, totalTasks: 0, doneTasks: 0, ...o }) as Milestone;
@@ -16,6 +17,17 @@ describe("where", () => {
     expect(placesToStart("owner", spaces, "a/HR").map((p) => p.id)).toEqual(["HR", "Ops", "Eng"]);
     expect(placesToStart("guest", spaces, "Eng")).toEqual([]);
     expect(placesToStart("developer", spaces.slice(2), "HR")).toEqual([]);
+  });
+});
+
+describe("what to start from", () => {
+  const row = (id: string | null, name: unknown, o: object = {}) => ({ projectId: id, name, workspaceName: "Eng", status: null, ...o }) as ProjectRow;
+  it("offers projects by name, closed ones last, and no board, blank or odd name", () => {
+    const rows = [row("a", "Old", { status: "archived" }), row("b", "Done", { status: "completed" }), row("c", "Site"), row("d", "App\nstore", { status: "paused" }), row(null, "Eng board"), row("e", " "), row("f", { a: 1 })];
+    expect(projectsToLike(rows).map((p) => [p.id, p.label])).toEqual([["d", "App store"], ["c", "Site"], ["b", "Done"], ["a", "Old"]]);
+  });
+  it("says the workspace only where a name is used twice", () => {
+    expect(projectsToLike([row("a", "Launch"), row("b", "launch", { workspaceName: "Ops" }), row("c", "Site")]).map((p) => p.label)).toEqual(["Launch (Eng)", "launch (Ops)", "Site"]);
   });
 });
 

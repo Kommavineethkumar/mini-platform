@@ -61,7 +61,7 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
   if (step.outside) {
     return (
       <div role="note" class="ag-replay-takeback" style={{ padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--warn-wash)", color: "var(--warn-ink)" }}>
-        <Icon name="warn" size={13} /> Done outside Mini: no take-back or rewind can undo this step.
+        <Icon name="warn" size={14} /> Done outside Mini: no take-back or rewind can undo this step.
       </div>
     );
   }
@@ -125,7 +125,7 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
     return (
       <div ref={opener} class="ag-replay-takeback" style={REPLAY_STYLES.opener}>
         <div style={row}>
-          <Button size="sm" kind="ghost" icon="history" busy={phase.at === "checking"} onClick={event => void check(event.currentTarget)}
+          <Button size="sm" kind="ghost" icon="undo" busy={phase.at === "checking"} onClick={event => void check(event.currentTarget)}
             title="See what taking back only this step would put back. Nothing changes until you confirm.">
             {phase.at === "checking" ? "Checking…" : "Take back this step…"}
           </Button>
@@ -175,7 +175,7 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
           <ReplayAlert text={phase.result.errors.map(stepWords).join(" ")} />
           <div style={row}>
             {phase.result.changed.length > 0 && (
-              <Button size="sm" kind="ghost" icon="history" disabled={phase.at === "undoing"} onClick={() => void undo()}
+              <Button size="sm" kind="ghost" icon="undo" disabled={phase.at === "undoing"} onClick={() => void undo()}
                 title="Write these files again as the step left them, if nothing changed them since">
                 {phase.at === "undoing" ? "Undoing…" : "Undo"}
               </Button>

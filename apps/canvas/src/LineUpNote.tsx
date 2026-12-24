@@ -42,7 +42,7 @@ export function LineUpNote({ words, way, ways, onWay, onBack, onDismiss }: LineU
         </fieldset>
       )}
       {way !== "back" && <button type="button" class="lineup-back" onClick={onBack}>Put back</button>}
-      <button ref={dismiss} type="button" class="ib tx" aria-label="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>
+      <button ref={dismiss} type="button" class="ib tx" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>
     </div>
   );
 }

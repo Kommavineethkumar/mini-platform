@@ -72,7 +72,7 @@ export function TalkLine({ item, onOpen }: { item: Extract<NeedItem, { type: "ta
         {t.line && <p>{t.line}</p>}
       </div>
       <Button size="sm" onClick={onOpen} label={`Open messages from ${t.name}`}>Open</Button>
-      <span role="img" aria-label="Unread" class="pt-need-dot">●</span>
+      <span role="img" aria-label="Unread" class="pt-need-dot" />
     </li>
   );
 }
@@ -99,6 +99,25 @@ export function OfferRow({ item, place, onOpen, onSeen }: { item: Extract<NeedIt
         <span class="pt-need-due">{[place, `Answer by ${fmtTime(o.expiresAt)}`].filter(Boolean).join(" · ")}</span>
       </div>
       <Button size="sm" onClick={onOpen} label={`Review the run ${who} offers: ${o.task}`}>Review</Button>
+    </li>
+  );
+}
+
+/** A shared document to review, one that is ready for another look, or one of this person's that needs changes. */
+export function DocRow({ item, place, onOpen }: { item: Extract<NeedItem, { type: "doc" }>; place?: string | undefined; onOpen: () => void }) {
+  const d = item.doc;
+  return (
+    <li class="portal-row pt-need" data-need="doc">
+      <Pill kind={d.why === "changes" ? "warn" : "progress"}>Review</Pill>
+      <div class="pt-need-body">
+        {d.why === "asked" ? <><b>{d.who}</b> asked you to review <b>{d.title}</b></>
+          : d.why === "again" ? <><b>{d.who}</b> says <b>{d.title}</b> is ready for another look</>
+          : <><b>{d.who}</b> asked for changes in <b>{d.title}</b></>}
+        {d.line && <p>“{d.line}”</p>}
+        {place && <span class="pt-need-due">{place}</span>}
+        {item.due && <DueLine due={item.due} />}
+      </div>
+      <Button size="sm" onClick={onOpen} label={`Open the review: ${d.title}`}>Open review</Button>
     </li>
   );
 }

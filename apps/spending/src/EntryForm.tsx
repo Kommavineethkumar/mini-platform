@@ -42,7 +42,7 @@ export function EntryForm({ desk, entry, onClose }: { desk: Desk; entry: EntryOu
   const typed = amount === written ? null : readMoney(amount, money.cash);
   const categories = setup.categories.filter((c) => !c.hidden || c.name === entry.category);
   return (
-    <Dialog title="Edit entry" width={420} onClose={onClose} footer={
+    <Dialog title="Edit entry" width={420} typed={[amount, what, category, date, back, note]} onClose={onClose} footer={
       <>
         <Button kind="ghost" class="to-start" icon="trash" onClick={() => { onClose(); desk.remove(entry); }}>Delete</Button>
         <Button onClick={onClose}>Cancel</Button>

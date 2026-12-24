@@ -36,7 +36,7 @@ export function SavedTab({ store, state, reading, onOpen }: { store: Store; stat
     </div>
   );
   return (
-      <Rows>
+      <Rows keys={GROUPS.flatMap(([id]) => saved.filter((p) => savedGroup(p) === id)).map((p) => keyOf({ kind: "page", id: p.id }))}>
         {GROUPS.map(([id, title]) => {
           const pages = saved.filter((p) => savedGroup(p) === id);
           return pages.length > 0 && (

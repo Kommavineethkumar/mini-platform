@@ -279,7 +279,7 @@ it("lists the section under More sections with the open count, marks More sectio
   expect(c.toggleInspector).toHaveBeenCalledWith(true, "issues");
   await inspect(c, "run", [view({ fp: "c", group: "muted" })]);
   expect(await sections()).toContain("Issues");
-  expect(sectionsButton()?.getAttribute("title")).toBe("More sections");
+  expect(sectionsButton()?.title).toBe("More sections"); // nothing to say beside the name
   expect(root.querySelector(".ag-more-dot")).toBeNull();
 });
 

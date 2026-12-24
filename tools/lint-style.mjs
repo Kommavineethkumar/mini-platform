@@ -13,7 +13,7 @@
 // baseline (`raises`), so it is reviewable in the diff. An unreadable baseline is reported in
 // one line and never rewritten. Exit codes: 0 ok, 1 check failed, 2 bad usage.
 //
-// SCOPE. ui/shell/src, ui/kit/src, ui/briefs/src, ui/bring/src and apps/*/ ; .css, .ts and .tsx only (no .html, .js, .svg,
+// SCOPE. ui/shell/src, ui/kit/src, ui/briefs/src, ui/bring/src, ui/draw/src, ui/past/src and apps/*/ ; .css, .ts and .tsx only (no .html, .js, .svg,
 // Rust). Skipped directories: node_modules dist target build out coverage .git .claude .vite
 // vendor (apps/reader/vendor is a vendored copy) test tests __tests__ e2e fixtures __snapshots__
 // lab mock listing spike spikes. Skipped files: *.test.* *.spec.* *.browser.* *.e2e.* *.stories.*
@@ -84,7 +84,7 @@ export const RULES = ['color', 'fontSize', 'radius', 'spacing', 'shadow', 'zInde
 const BASELINE_VERSION = 1;
 const MAX_SHOWN = 25;
 
-const SCAN_ROOTS = ['ui/shell/src', 'ui/kit/src', 'ui/briefs/src', 'ui/bring/src', 'apps'];
+const SCAN_ROOTS = ['ui/shell/src', 'ui/kit/src', 'ui/briefs/src', 'ui/bring/src', 'ui/draw/src', 'ui/past/src', 'apps'];
 const SKIP_DIRS = new Set([
   'node_modules', 'dist', 'target', 'build', 'out', 'coverage', '.git', '.claude', '.vite', 'vendor',
   'test', 'tests', '__tests__', 'e2e', 'fixtures', '__snapshots__', 'lab', 'mock', 'listing', 'spike', 'spikes',

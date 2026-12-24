@@ -7,8 +7,9 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { contextFor, contexts, navigate, newWorkspaceOpen, switchContext } from "../../state/store";
-import { activeTeamScope } from "../../state/itemDiscussions";
 import { openShelf, placeName } from "../../state/teamShelf";
+import { hasShelf } from "../../state/teamSize";
+import { activeTeamScope } from "../../state/itemDiscussions";
 import { TeamMark } from "./TeamMark";
 import { WorkspaceMenuItem } from "./WorkspaceMosaic";
 import { keyFor, shortcutOs } from "../../state/shortcuts";
@@ -63,7 +64,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
   const shows = (id: string) => near.has(id);
   const local = t?.local.filter((w) => shows(w.id)) ?? [];
   const mine = t?.local.find((w) => w.id === act?.workspace);
-  const team = activeTeamScope.value;
+  const team = hasShelf.value ? activeTeamScope.value : null;
   const edit = (kind: WorkspaceEdit["kind"]) => () => { onClose(); if (mine) workspaceEdit.value = { id: mine.id, kind }; };
   return (
     <Popover x={x} y={y} up={up} width={284} onClose={onClose} label="Switch workspace">

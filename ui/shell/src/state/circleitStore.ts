@@ -325,7 +325,7 @@ const undoKey = () => `${formatShortcut("Mod+Z")} outside a text field`;
 /** Propose plugging block `b` of Notes pane `from` into pane `to`: a cable that follows the paragraph as it changes. */
 function proposePlug(from: PaneBox, to: PaneBox, b: BlockInfo): void {
   const q = quoted(b.label), app = deps.nameOf(to.app);
-  if (!labCables.peek()) { info("Arrows need “Connect two panes”", `An arrow connects ${q} to ${app}. Turn on \"Connect two panes\" in Settings › Labs to use it.`); return; }
+  if (!labCables.peek()) { info("Arrows need “Connect two panes”", `An arrow connects ${q} to ${app}. Turn on "Connect two panes" in Settings › Labs to use it.`); return; }
   const port = inputsOf(to.app)[0];
   if (!port) { info(`${app} can't be connected`, `An arrow connects a paragraph to a pane that can take one: Notes takes a new line, the Agent a message draft. ${app} takes none.`); return; }
   // Checked before asking, with a stand-in token: the real one comes from Notes only on Do it.

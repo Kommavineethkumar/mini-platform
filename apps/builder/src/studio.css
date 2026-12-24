@@ -41,7 +41,7 @@
 }
 .intent-start small {
   display: block;
-  color: var(--muted);
+  color: var(--muted); font-size: var(--fs-meta);
   margin-top: var(--sp-1);
 }
 .studio-panes {
@@ -94,6 +94,8 @@
 }
 /* The inspector's groups are told from the fields in them by a line and more room, not by the same small bold words. */
 .studio-inspector > h4 { margin: var(--sp-5) 0 var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-body); }
+/* A block's kind is stored in lower case (hero, card). */
+.studio-inspector > h4::first-letter { text-transform: uppercase; }
 .studio-inspector > h3 + h4 { margin-top: 0; padding-top: 0; border-top: 0; }
 .block-grid {
   display: grid;
@@ -359,7 +361,8 @@
 .ws-head { padding: 0 var(--sp-1); display: flex; gap: var(--sp-3); align-items: baseline; flex-wrap: wrap; }
 /* Each part of the workshop is a panel of its own, with its title over what it holds. */
 .ws-block { display: flex; flex-direction: column; gap: var(--sp-25); padding: calc(var(--sp-3) + 1px) calc(var(--sp-35) + 1px); border: 0; box-shadow: var(--c-card-sh, var(--card-shadow)); border-radius: var(--c-card-r, var(--r-panel)); background: var(--c-card-c, var(--raised)); }
-.ws-block .cap-t { color: var(--ink); font-size: var(--fs-body); }
+.ws-head .cap-t { color: var(--ink); font-size: var(--fs-lead); letter-spacing: var(--track-title); }
+.ws-block .cap-t, .ws-review > h4 { color: var(--ink); font-size: var(--fs-title); }
 .ws-list:empty { display: none; }
 .ws-list, .ws-steps, .ws-caps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .ws-list > li { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-25); background: var(--wash); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-in)); }
@@ -387,7 +390,7 @@
 .flk-area { height: auto; padding-top: var(--sp-15); padding-bottom: var(--sp-15); resize: vertical; }
 .flk-problems { display: flex; flex-direction: column; gap: var(--sp-05); }
 .flk-stage { position: relative; min-height: 180px; padding: var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-panel); background: var(--ground); overflow: hidden; }
-.flk-pane { display: flex; align-items: center; height: 26px; padding: 0 var(--sp-2); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+.flk-pane { display: flex; align-items: center; min-height: 26px; padding: 0 var(--sp-2); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
 .flk-pane-name { min-width: 0; }
 .flk-empty { padding: var(--sp-3) var(--sp-2); }
 .flk-card { position: relative; margin: var(--sp-25) 0 0 var(--sp-2); max-width: 300px; box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg);

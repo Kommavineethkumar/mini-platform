@@ -79,7 +79,7 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
             {shown.filter((r) => r.e.date === d).map(({ e, title, about, amount, asks }) => (
               <li key={e.id} data-entry={e.id} data-flip-key={e.id} data-new={e.id === newest || undefined}>
                 <ListRow wrap aria-label={[title, amount, about, e.note, asks].filter(Boolean).join(", ")} tabIndex={e.id === stop ? 0 : -1} aria-keyshortcuts={fixed ? undefined : "Delete"} onFocus={() => setAt(e.id)} onClick={() => onOpen(e)}
-                  lead={<Icon name={e.kind === "payment" ? "check" : "note"} size={15} />} title={title} sub={<>{e.note ? `${about}. ${e.note}` : about}{asks && <>{about && ". "}<span class="asks" data-open={e.question?.kept ? undefined : ""}>{asks}</span></>}</>}
+                  lead={<Icon name={e.kind === "payment" ? "check" : "note"} size={14} />} title={title} sub={<>{e.note ? `${about}. ${e.note}` : about}{asks && <>{about && ". "}<span class="asks" data-open={e.question?.kept ? undefined : ""}>{asks}</span></>}</>}
                   trail={<span class="num amount">{amount}</span>}
                   actions={!fixed && (
                     <button type="button" class="ib mini-ib" aria-label={`More for ${title}`} title="More" aria-haspopup="menu" aria-expanded={menu?.entry.id === e.id} tabIndex={e.id === stop ? 0 : -1} onFocus={() => setAt(e.id)}

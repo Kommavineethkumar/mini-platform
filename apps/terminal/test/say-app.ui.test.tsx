@@ -127,7 +127,12 @@ it("from More: words, the question before the first time, the answer, and the co
   expect(f.kvSet).toHaveBeenCalledWith("say-it/v1", { say: true, explain: false });
   expect(last().req).toMatchObject({ provider: "p", model: "bee", textOnly: true, tools: [] });
   expect(say()?.textContent).toContain("Asking bee…");
+  // The keyboard stays in the field, so a screen reader is told by one line that was there before the question was asked.
+  const line = say()?.querySelector('.sr-only[role="status"]');
+  expect(line?.textContent).toBe("Asking bee…");
   await answer();
+  expect(say()?.querySelector('.sr-only[role="status"]')).toBe(line);
+  expect(line?.textContent).toBe("The command is “du -sh .”. Shows how much room this folder takes.");
   expect(say()?.querySelector(".say-cmd code")?.textContent).toBe("du -sh .");
   // Enter on the empty field types nothing unread.
   await key(field(), "Enter");

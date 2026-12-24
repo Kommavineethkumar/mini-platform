@@ -7,7 +7,7 @@
 import "./rooms.css";
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, MenuItem, MenuSep, Popover, ago } from "@mini/kit";
+import { Icon, MenuItem, MenuSep, Popover, agoInline } from "@mini/kit";
 import { CORE, type Mode } from "../../state/layout";
 import { pageTitle } from "../../state/pages";
 import { labKin, labLanes } from "../../state/labs";
@@ -23,7 +23,7 @@ import { placeInView } from "../../state/drift";
 import { driftSort } from "../../state/driftStore";
 import { DriftToggle, useDriftMotion, useDriftOrder } from "./DriftOrder";
 import { appName, folded, now as sidebarNow, toggleFold } from "../../state/sidebar";
-import { keyOf, laterOf, pilesOf, present, type SbEntry } from "../../state/sidebarModel";
+import { keyOf, laterOf, pilesOf, presentFlat, type SbEntry } from "../../state/sidebarModel";
 import type { PaneName } from "../../state/threadModel";
 import { focusedId, layout, maxPanes, peerWindows } from "../../state/store";
 import { sidebarCommand } from "./commands";
@@ -80,7 +80,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const now = Date.now();
   // What is snoozed waits under Later, as in Classic and Day. Related tabs (Kin) still know every open row.
   const everyRow = roomLayoutEntries.value;
-  const live = present(everyRow, now);
+  const live = presentFlat(everyRow, now);
   const l = layout.value;
   const maxCols = maxPanes.value as Mode;
   const cols = l.items.filter((i) => i.slot === "pane").length;
@@ -128,7 +128,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     // On a row, a relative further along the thread says only which way it is; the thread under the row says how.
     const relWords = rel ? ((rel.depth ?? 1) > 1 ? (rel.dir === "from" ? "further back" : "further on") : kinLabel(rel.rel, rel.dir)) : "";
     const meta = rel ? <span class="rm-kin-rel">{relWords}</span>
-      : mine.length ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={11} /></span> : undefined;
+      : mine.length ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={12} /></span> : undefined;
     return (
       <Fragment key={k}>
         <EntryRow node={{ entry: e, children: [] }} onMenu={menuFor} snooze pane={pane} sibs={sibs} meta={meta}
@@ -267,7 +267,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
 
   const roomRow = (r: Room, k: number) => {
     const fork = forkLine(r);
-    const meta = `${fork ? `${fork}. ` : ""}${roomSummary(r)}. Last here ${ago(r.visitedAt).toLowerCase()}.`;
+    const meta = `${fork ? `${fork}. ` : ""}${roomSummary(r)}. Last here ${agoInline(r.visitedAt)}.`;
     const today = strips.stays[r.id] ?? [];
     return (
       <RoomRow key={r.id} r={r} meta={meta} today={today} todayWords={today.length ? `Here today ${staysWords(today, now, clock)}.` : ""} why={drift.why[r.id]} flip={flip} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}
@@ -394,7 +394,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             <Fragment key={p.id}>
               <div class="rm-pile">
                 <button type="button" class="rm-pile-n" aria-expanded={open} aria-label={`${p.title}, ${p.entries.length} ${p.entries.length === 1 ? "item" : "items"}`} onClick={() => toggleFold(id)}>
-                  <Icon name="right" size={9} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+                  <Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} />
                   <span class="dot" style={{ background: p.color }} aria-hidden="true" />
                   <span class="t">{p.title}</span>
                   <span class="sb-meta num">{p.entries.length}</span>
@@ -467,7 +467,7 @@ function RoomRow({ r, meta, today, todayWords, why, flip, tab, editing, onDone, 
           <MenuItem icon="edit" onClick={run(onRename)}>Rename</MenuItem>
           {labLanes.value && <MenuItem icon="kanban" onClick={run(() => { togglePeek(r.id); })}>{lanesPeek.value === r.id ? "Hide its lanes" : "Show its lanes"}</MenuItem>}
           {r.pinned && <MenuItem icon="pin" onClick={run(() => unplaceRoom(r.id))}>Back to recent order</MenuItem>}
-          {canShareRoom() && <MenuItem icon="send" onClick={run(() => shareRoom(r.id))}>Share…</MenuItem>}
+          {canShareRoom() && <MenuItem icon="share" onClick={run(() => shareRoom(r.id))}>Share…</MenuItem>}
           {canMakeTeamRoom() && <MenuItem icon="users" onClick={run(() => shareRoom(r.id, "team"))}>Make this the team layout…</MenuItem>}
           <MenuSep />
           <MenuItem icon="trash" danger onClick={run(() => deleteRoomWithUndo(r.id))}>Delete room</MenuItem>
@@ -804,7 +804,7 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
  */
 function AllTabs({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   void sidebarNow.value;
-  const rows = allTabs(rooms.value, present(roomLayoutEntries.value, Date.now()), appName);
+  const rows = allTabs(rooms.value, presentFlat(roomLayoutEntries.value, Date.now()), appName);
   const back = () => {
     setRoomsFlat(false);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".rm-flat-tgl")?.focus());

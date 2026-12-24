@@ -10,13 +10,14 @@ import { groupOf, placeOfGroup, questionOf } from "./asking";
 import { copyTable } from "./clipboard";
 import type { Desk, OpenFile, SheetView } from "./desk";
 import { answerNote, answerTable, AnswerView, AskBox, Conditions, forms, headline, Sentence } from "./parts";
+import { TidyLine } from "./Tidy";
 import { gathered, modelLine } from "./words";
 
 const NO_STARTERS: Question[] = [];
 type Say = { toast(text: string): void; error(text: string): void; /** Hands an answer to Notes; Mini asks the person which app, and says how it went. */ note(note: { title: string; text: string }): void };
 
-export function Ask({ desk, asker, file, view: v, canSave, fieldRef, answerRef, onAway, onRow, say }: {
-  desk: Desk; asker: Asker; file: OpenFile; view: SheetView; canSave: boolean; fieldRef: Ref<HTMLInputElement>; answerRef: Ref<HTMLElement>; onAway: () => void; onRow: (row: number, column?: number) => void; say: Say;
+export function Ask({ desk, asker, file, view: v, canSave, fieldRef, answerRef, onAway, onRow, onTidy, say }: {
+  desk: Desk; asker: Asker; file: OpenFile; view: SheetView; canSave: boolean; fieldRef: Ref<HTMLInputElement>; answerRef: Ref<HTMLElement>; onAway: () => void; onRow: (row: number, column?: number) => void; /** Left out where nothing can be changed. */ onTidy?: (column: number) => void; say: Say;
 }) {
   const question = questionOf(v), a = v.answer, sheet = v.shown, note = useMemo(() => caveat(v), [a]);
   return (
@@ -28,6 +29,7 @@ export function Ask({ desk, asker, file, view: v, canSave, fieldRef, answerRef, 
         <AnswerTools desk={desk} file={file} view={v} canSave={canSave} onAway={onAway} say={say} />
         <Sentence sheet={sheet} question={question} onChange={(q) => { asker.drop(); desk.change(q); }} />
         {a && <AnswerView sheet={sheet} answer={a} chosen={v.chosen === "all" ? "all" : v.chosen ? placeOfGroup(a, v.chosen) : null} onChoose={(g) => desk.choose(g)} onRow={(row) => onRow(row, a.question.pick?.column)} note={note} origin={v.byModel || v.talk.sent ? modelLine(!!v.byModel) : undefined} />}
+        {onTidy && <TidyLine file={file} view={v} onTidy={onTidy} />}
         <p class="sr-only" role="status">{a ? headline(sheet, a).said : ""}</p>
       </section>}
     </section>

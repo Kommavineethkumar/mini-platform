@@ -7,16 +7,17 @@
   width: 15rem; max-width: 100%; max-height: 40vh; overflow-y: auto; margin: 0; padding: var(--sp-3);
   background: var(--raised); box-shadow: var(--card-shadow); border-radius: var(--r-xl);
 }
-.creative-app .screen-peek-app { margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-micro); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .screen-peek-app { margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-meta); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .screen-peek-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); }
 .creative-app .screen-peek-part { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; font-size: var(--fs-sm); color: var(--ink); }
 .creative-app .screen-peek-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .screen-peek-part.heading { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.creative-app .screen-peek-part.heading .screen-peek-words { white-space: normal; overflow-wrap: anywhere; }
 /* A button: a small filled pill in the accent, as wide as its words. */
 .creative-app .screen-peek-part.button { align-self: flex-start; max-width: 100%; padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); }
 /* A field: an outlined box the full width, its label inside like a placeholder. */
 .creative-app .screen-peek-part.field { padding: var(--sp-1) var(--sp-2); border: 1px solid var(--line-2); border-radius: var(--r-sm); color: var(--muted); }
-.creative-app .screen-peek-new { flex: none; margin-left: auto; font-size: var(--fs-micro); font-weight: var(--fw-medium); color: var(--accent-text); }
+.creative-app .screen-peek-new { flex: none; margin-left: auto; font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--accent-text); }
 .creative-app .screen-peek-part.button .screen-peek-new { color: inherit; }
 /* A card about a part (aboutPart.ts): where the person can write, each part is a button that starts a card about it. It keeps
    the part's look (the pill, the outlined box) and only adds the kit's neutral hover wash and the focus ring. */
@@ -29,27 +30,29 @@
 /* How many cards are about a part: a small count, quiet beside the part. */
 .creative-app .screen-peek-count {
   flex: none; margin-left: auto; min-width: 1.25em; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted);
-  font-size: var(--fs-micro); font-weight: var(--fw-medium); text-align: center; font-variant-numeric: tabular-nums;
+  font-size: var(--fs-meta); font-weight: var(--fw-medium); text-align: center; font-variant-numeric: tabular-nums;
 }
+/* On a button's pill the count takes the pill's ink, or it would be grey on the accent. */
+.creative-app .screen-peek-part.button .screen-peek-count { background: color-mix(in srgb, currentColor 22%, transparent); color: inherit; }
 .creative-app :is(.screen-peek-new, .screen-peek-vs) + .screen-peek-count,
 .creative-app .screen-peek-press:has(.screen-peek-new, .screen-peek-vs) + .screen-peek-count { margin-left: 0; }
 /* Since you last looked (usePeekSince.ts): the closed line's count, a quiet "Seen", a renamed part's old words struck small
    beside the new, and parts taken off listed at the end, struck and muted. Nothing moves. */
 .creative-app .screen-peek-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; flex-wrap: wrap; }
-.creative-app .screen-peek-since { color: var(--accent-text); font-size: var(--fs-micro); font-weight: var(--fw-medium); }
-.creative-app .screen-peek-was { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-micro); font-weight: var(--fw-regular); }
-.creative-app .screen-peek-gone-title { margin: var(--sp-3) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-micro); font-weight: var(--fw-medium); }
+.creative-app .screen-peek-since { color: var(--accent-text); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.creative-app .screen-peek-was { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); font-weight: var(--fw-regular); }
+.creative-app .screen-peek-gone-title { margin: var(--sp-3) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 .creative-app .screen-peek-gone { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .creative-app .screen-peek-gone-part { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
 /* The review follows the sketch into the app (reviewFollows.ts): a session with both the app and the sketch it was made from shows
    one small control at the top of the open card, "The app" / "The sketch". The kit's segmented control, kept small and centred. */
-.creative-app .screen-peek-side { display: flex; justify-content: center; margin: 0 0 var(--sp-2); font-size: var(--fs-micro); }
+.creative-app .screen-peek-side { display: flex; justify-content: center; margin: 0 0 var(--sp-2); font-size: var(--fs-meta); }
 /* What the app changed from the sketch (peekCompare.ts): one quiet line under "The app" / "The sketch", and a mark in words on each
    part that differs, small and muted after the part's words ("Sketch: Log in", "Not in the app yet"). Nothing moves. */
-.creative-app .screen-peek-compare { margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-micro); text-align: center; }
+.creative-app .screen-peek-compare { margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-meta); text-align: center; }
 .creative-app .screen-peek-vs {
   flex: none; margin-left: auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--muted); font-size: var(--fs-micro); font-weight: var(--fw-regular);
+  color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular);
 }
 .creative-app .screen-peek-part.button .screen-peek-vs { color: inherit; }
 /* Polish (trail.md): the same marks as Canvas's kept sketch and Builder's Sketch panel, words then a small mark whose shape says

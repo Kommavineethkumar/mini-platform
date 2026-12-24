@@ -196,7 +196,7 @@ async fn status(State(s): State<S>, c: Caller, Path((app_id, surface)): Path<(St
     }
     let action = def.action.clone().unwrap_or_default();
     let claim = Claim::new(&app, &def);
-    let req = InvokeRequest { action, input: json!({}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+    let req = InvokeRequest { action, input: json!({}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
     let resp = with_claim(claim, dispatch::invoke(&s, Actor::App { app_id: app.id.clone() }, req)).await?;
     let output = match resp {
         InvokeResponse::Ok { output, .. } => output,
@@ -269,6 +269,10 @@ impl Claim {
 
     /// `Ok` when the surface lists `capability` (and the field or `manage` flag the call uses); else the `forbidden` error.
     pub fn check(&self, capability: &str, op: &str, args: &Value) -> MiniResult<()> {
+        // A helper started in the workspace folder reaches its files, so the surface must list `host.fs` as well.
+        if crate::service::asks_workspace(capability, op, args) {
+            self.check("host.fs", "stat", &Value::Null)?;
+        }
         surface_allows(&self.surface, capability, op, args).map_err(|d| {
             MiniError::forbidden(denied_message(&self.app_name, &self.surface, capability, &d))
                 .with_detail(json!({ "reason": d.reason(), "surface": self.surface.id, "capability": capability }))
@@ -514,6 +518,20 @@ mod tests {
             let e = status_data(&bad, &app).unwrap_err();
             assert!(e.contains(why), "{bad}: {e}");
         }
+    }
+
+    #[test]
+    fn a_surface_starts_a_helper_in_the_workspace_only_when_it_lists_host_fs() {
+        let claim = |needs: Value| Claim {
+            app_id: "dev.t.a".into(),
+            app_name: "A".into(),
+            surface: def(json!({ "id": "s", "type": "status", "title": "S", "action": "a.b.v1", "needs": needs })),
+        };
+        let (plain, workspace) = (json!({ "id": "ls", "command": "x" }), json!({ "id": "ls", "command": "x", "workspace": true }));
+        assert!(claim(json!(["host.service"])).check("host.service", "start", &plain).is_ok());
+        let e = claim(json!(["host.service"])).check("host.service", "start", &workspace).unwrap_err();
+        assert_eq!((e.code, &e.detail.unwrap()["capability"]), (ErrorCode::Forbidden, &json!("host.fs")));
+        assert!(claim(json!(["host.service", "host.fs"])).check("host.service", "start", &workspace).is_ok());
     }
 
     #[test]

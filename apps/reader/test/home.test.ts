@@ -3,9 +3,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { carryOver, mergeStudies, movePin } from "../src/home/carry";
+import { carryMarks, keepsMarks } from "../src/home/carryMarks";
 import { matching, pdfsUnder, rank, theSame, type Entry } from "../src/home/folderPdfs";
 import { arrivedFrom, EMPTY_HOME, homeKey, homeOf, loadHome, MAX_PDFS, movedTo, printOf, readHome, readPrint, relinked, sameFile, sizeOf, unlinked, updateHome, withPrint, withWeb, type Home } from "../src/home/home";
 import { carriedLine, renamedLine } from "../src/home/useHome";
+import { datesKey, readDates, writeDates, type KeptDate } from "../src/dates/model";
+import { docOf, paperKey, readKept } from "../src/paper/store";
+import { LIMITS as PASS_LIMITS, passKey, readMarks, writeMarks, type Mark } from "../src/passon/model";
+import { readSittings, sitKey, writeSittings, type Sitting } from "../src/sitting/model";
 import { placesKey, readPlaces, spotAt, withPin, type Places } from "../src/place";
 import { addExcerpt, readStudy, setNote, studyKey, writeStudy, STUDY_LIMITS, type Study } from "../src/study/model";
 import { recallKey, readRecall, writeRecall } from "../src/study/recall";
@@ -159,10 +164,72 @@ describe("what was kept goes along", () => {
     expect(carriedLine({ ...none, page: 3 }, "a.pdf", "b.pdf")).toBe("Back at page 3, where you were in a.pdf.");
     expect(carriedLine({ ...none, bookmarks: 1, page: 3 }, "a.pdf", "b.pdf")).toBe("Your bookmark from a.pdf is here now.");
     expect(carriedLine({ ...none, bookmarks: 2 }, "a.pdf", "b.pdf")).toBe("Your 2 bookmarks from a.pdf are here now.");
+    expect(carriedLine({ ...none, marks: 2, page: 3 }, "a.pdf", "b.pdf")).toBe("What you kept on a.pdf is here now.");
     expect(carriedLine({ ...none, page: 1 }, "a.pdf", "b.pdf")).toBe("");
     expect(renamedLine("a.pdf", "b.pdf")).toBe("This PDF was renamed. It is b.pdf now.");
     expect(renamedLine("a.pdf", "x/y/a.pdf")).toBe("This PDF was moved. It is in x/y now.");
     expect(renamedLine("x/a.pdf", "a.pdf")).toBe("This PDF was moved. It is in your workspace folder now.");
+  });
+});
+
+describe("what the other Labs tools keep goes along", () => {
+  const ALL = { passed: true, sitting: true, paper: true, dates: true };
+  const mark = (n: number): Mark => ({ id: `p${String(n).padStart(10, "0")}`, kind: "task", page: 1, quote: `Words ${n}.`, nth: 0, title: "T", item: `t${n}`, board: "", at: n });
+  const ribbon = (path: string, id = "aaaaaaaaaaaa"): Sitting => ({ id, path, title: "T", from: 1, stop: 4, at: T, far: 1 });
+  const stamp = (path: string, thing = "bill1") => ({ doc: docOf(path, ""), at: T, mark: { place: "bills", thing, within: "", title: "Power", at: T } });
+  const date = (n: number, path: string, day: string): KeptDate => ({ id: `d${String(n).padStart(10, "0")}`, path, pdf: "Lease", page: 1, quote: "Ends on 1 May 2090.", mark: [8, 18], nth: 0, day, label: "Ends", at: n });
+  const full = () => store({
+    [passKey(WS, "old.pdf")]: writeMarks([mark(1), mark(2)]), [sitKey(WS)]: writeSittings([ribbon("old.pdf"), ribbon("else.pdf", "bbbbbbbbbbbb")]),
+    [paperKey(WS)]: [stamp("old.pdf"), stamp("else.pdf", "bill2")], [datesKey(WS)]: writeDates({ told: true, items: [date(1, "old.pdf", "2090-05-01"), date(2, "else.pdf", "2090-06-01")] }),
+  });
+  const at = (kv: ReturnType<typeof store>, path: string) => ({
+    marks: readMarks(kv.m.get(passKey(WS, path))).map((m) => m.item), ribbon: readSittings(kv.m.get(sitKey(WS))).some((s) => s.path === path),
+    stamp: readKept(kv.m.get(paperKey(WS))).some((k) => k.doc === docOf(path, "")), dates: readDates(kv.m.get(datesKey(WS))).items.filter((d) => d.path === path).map((d) => d.day),
+  });
+  const NOTHING = { marks: [], ribbon: false, stamp: false, dates: [] }, OLD = { marks: ["t1", "t2"], ribbon: true, stamp: true, dates: ["2090-05-01"] };
+
+  it("marks, the ribbon, the stamp and the dates; another PDF's stay, and Undo gives all of them back", async () => {
+    const kv = full(), elsewhere = at(kv, "else.pdf"), c = await carryMarks(kv, WS, "old.pdf", "new.pdf", ALL);
+    expect(c.count).toBe(4);
+    expect([at(kv, "old.pdf"), at(kv, "new.pdf"), at(kv, "else.pdf")]).toEqual([NOTHING, OLD, elsewhere]);
+    expect(await keepsMarks(kv, WS, "old.pdf", ALL)).toBe(false);
+    await c.undo();
+    expect([at(kv, "old.pdf"), at(kv, "new.pdf"), at(kv, "else.pdf")]).toEqual([OLD, NOTHING, elsewhere]);
+  });
+  it("moves and reads only what a tool that is on keeps", async () => {
+    const kv = full(), asked: string[] = [], only = { ...kv, get: async (k: string) => { asked.push(k); return kv.get(k); } };
+    expect((await carryMarks(only, WS, "old.pdf", "new.pdf", { ...ALL, passed: false, sitting: false, paper: false })).count).toBe(1);
+    expect(new Set(asked)).toEqual(new Set([datesKey(WS)]));
+    expect(at(kv, "old.pdf")).toEqual({ ...OLD, dates: [] });
+    // Turned on later, the rest comes then, once.
+    expect((await carryMarks(kv, WS, "old.pdf", "new.pdf", ALL)).count).toBe(3);
+    expect((await carryMarks(kv, WS, "old.pdf", "new.pdf", ALL)).count).toBe(0);
+    expect(at(kv, "new.pdf")).toEqual(OLD);
+  });
+  it("replaces nothing at the new path, and leaves marks that would be too many where they are", async () => {
+    const kv = full(), many = Array.from({ length: PASS_LIMITS.marks - 1 }, (_, i) => mark(100 + i));
+    kv.m.set(passKey(WS, "new.pdf"), writeMarks(many));
+    kv.m.set(sitKey(WS), writeSittings([ribbon("old.pdf"), ribbon("new.pdf", "cccccccccccc")]));
+    kv.m.set(paperKey(WS), [stamp("old.pdf"), stamp("new.pdf", "bill9")]);
+    expect((await carryMarks(kv, WS, "old.pdf", "new.pdf", { ...ALL, dates: false })).count).toBe(0);
+    expect(at(kv, "old.pdf")).toEqual(OLD);
+    expect(readMarks(kv.m.get(passKey(WS, "new.pdf")))).toHaveLength(many.length);
+  });
+  it("keeps a mark made since when it is undone", async () => {
+    const kv = full(), c = await carryMarks(kv, WS, "old.pdf", "new.pdf", ALL);
+    kv.m.set(passKey(WS, "new.pdf"), writeMarks([...readMarks(kv.m.get(passKey(WS, "new.pdf"))), mark(3)]));
+    await c.undo();
+    expect([at(kv, "old.pdf").marks, at(kv, "new.pdf").marks]).toEqual([["t1", "t2"], ["t3"]]);
+  });
+  it("is written on top of what another pane wrote meanwhile", async () => {
+    const kv = full();
+    let first = true;
+    const swap = { ...kv, compareExchange: async (k: string, _was: unknown, next: unknown) => {
+      if (first) { first = false; kv.m.set(datesKey(WS), writeDates({ told: true, items: [...readDates(kv.m.get(datesKey(WS))).items, date(7, "third.pdf", "2091-01-01")] })); return false; }
+      kv.m.set(k, structuredClone(next)); return true;
+    } };
+    await carryMarks(swap, WS, "old.pdf", "new.pdf", { passed: false, sitting: false, paper: false, dates: true });
+    expect(readDates(kv.m.get(datesKey(WS))).items.map((d) => d.path)).toEqual(["new.pdf", "else.pdf", "third.pdf"]);
   });
 });
 

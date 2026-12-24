@@ -8,30 +8,41 @@ import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo } from "./undo";
 import { HOME } from "./ready/home";
+import { READING } from "./ready/reading";
 import { PLAN } from "./ready/plan";
 import { AHEAD } from "./ready/ahead";
+import { EVERYDAY } from "./ready/everyday";
+import { AFTER } from "./ready/happened";
 import { TEAM } from "./ready/team";
 import { TIDY } from "./ready/tidy";
 import { WORK } from "./ready/work";
 import type { RunUndone, StepMade, StepUndo } from "./runHints";
 import type { RunUndoInput, RunUndoOutput } from "./runUndo";
 import { type When, waitWords } from "./when";
+import type { WatchRef } from "./pageChange";
 import type { Missed, RunAgain } from "./whenAgain";
+import { checkLength } from "./longList";
 import type { TextListInput, TextListOutput } from "./textList";
 import type { TextJoinInput, TextJoinOutput, TextLinesInput, TextLinesOutput } from "./textParts";
+import { TEXT_FIND, type TextFindInput, type TextFindOutput, saysOfDocument } from "./readInside";
 import { type AfterRef, afterWords } from "./chainWords";
-import { EVENTS, RECORD, eventLabel } from "./events";
+import { EVENTS, eventLabel } from "./events";
 import type { RecordStart } from "./recordStart";
 import { type StepWhen, checkEachAsks, stepExtras, wholePath } from "./stepEach";
+import type { Asked } from "./asking";
+import { QUESTION, answerParams, isQuestion, questionStep, waitingIn } from "./question";
+import type { RunAnswerInput } from "./waitingRuns";
 import { calendarProblem, calendarWords, daysBack, daysFrom, isCalendarKind, readMonthOn, writeMonthOn } from "./calendar";
 
 /**
  * `note` holds a note's id, `folder` a folder's path inside the workspace ("." is the workspace itself), `task` a Board task's id and
  * `event` a Schedule event's id, with `@` and its day for one time of a repeating one: all plain text in a run.
  */
-export type InputType = "text" | "url" | "choice" | "path" | "note" | "folder" | "task" | "event";
+export type InputType = "text" | "url" | "choice" | "path" | "note" | "folder" | "task" | "event" | "day";
 /** The ones that hold the id of something of the person's own, which means nothing to anyone else. */
 export const OWN_THINGS: ReadonlySet<InputType> = new Set(["note", "task", "event"]);
+/** The ones that can hold several, one on each line. */
+export const SEVERAL_TYPES: ReadonlySet<InputType> = new Set(["text", "url", "path"]);
 export type Mode = "ask" | "full" | "read";
 export type Category = "notes" | "browser" | "developer" | "team" | "other";
 export type SideEffect = "none" | "local" | "external" | "destructive";
@@ -44,7 +55,7 @@ export interface RecipeInput {
   default?: string;
   options?: string[];
   placeholder?: string;
-  /** A text of several lines, such as a list of addresses. */
+  /** Several lines: a text, or several addresses or files of one kind, one on each line (forThings.ts). */
   multiline?: true;
 }
 
@@ -177,9 +188,13 @@ export interface Routine {
   after?: AfterRef;
   /** With `triggerOnEvent` `recipes.record.changed`: what it waits for in an app the person made (recordStart.ts). */
   record?: RecordStart;
+  /** With `triggerOnEvent` `browser.page.changed`: only this one of the pages the person watches (pageChange.ts). Absent: any of theirs. */
+  watch?: WatchRef;
   /** Answers taken from what happened, for a run its event starts: the input's name and the payload's key (events.ts). */
   eventInputs?: Record<string, string>;
   cooldownSec?: number;
+  /** The most times something may start it in 24 hours (eventRest.ts). Absent: the usual number. */
+  perDay?: number;
   tzOffsetMinutes: number;
   /** Also trigger this Bot after each run (event `recipes.routine.fired` unless set). */
   botTrigger?: BotRef;
@@ -219,14 +234,19 @@ export interface StepResult {
   /** What it made or changed, by name, and where it opens (runHints.ts). */
   made?: StepMade;
   /** A step that goes through a list (`each`): how many of its things were done. `error` with `done` over 0: it stopped partway. */
-  times?: { done: number; of: number; failed?: number };
+  times?: { done: number; of: number; failed?: number; /** Not tried, as a run does only so many, and marks of the ones that were (eachRest.ts). */ left?: number; seen?: string[] };
   /** Its ways back, one for each thing done and in that order, bounded (runHints.ts). `takenBack`: how many were used. */
   undos?: StepUndo[];
   takenBack?: number;
+  /** Its app did the most of it and says how many things it could not do (a backup that some files are missing from). The run is then only partly done. */
+  missed?: number;
   /** Left out because there was nothing to do (`when`, or an empty list): "skipped", and the run is none the worse. */
   quiet?: true;
   ms: number;
 }
+
+/** One thing of a list: the list, its place in it (from 0) and what it is called. */
+export interface ListPart { id: string; n: number; name: string }
 
 export interface RunRecord {
   id: string;
@@ -243,9 +263,11 @@ export interface RunRecord {
   started?: { id: string; label: string }[];
   /** Why it started, in words: kept for a routine with a `when`, and for all of them with the lab on. */
   why?: string;
-  status: "ok" | "partial" | "error" | "handoff" | "skipped";
+  status: "ok" | "partial" | "error" | "handoff" | "skipped" | "waiting";
   summary: string;
   steps: StepResult[];
+  /** It stopped at a question and waits for the person (status "waiting"): what is asked (waitingRuns.ts). */
+  waiting?: Asked;
   /** The rendered agent prompt (for a hand-off) or the agent's answer (headless). */
   prompt?: string;
   text?: string;
@@ -262,6 +284,8 @@ export interface RunRecord {
   again?: RunAgain;
   /** Not a run: something that fits happened and did not start it, on purpose, so many times (whenAgain.ts). */
   missed?: Missed;
+  /** The list it was one of ("Run for a list", listRuns.ts), and which of its things it ran on. */
+  list?: ListPart;
 }
 /** The last run, past the lines that say one was not started. */
 export const lastRan = <T extends Pick<RunRecord, "missed">>(history: readonly T[] | undefined): T | undefined => history?.find((h) => !h.missed);
@@ -274,12 +298,16 @@ export const TEXT_LINES = "recipes.text.lines.v1";
 export const TEXT_JOIN = "recipes.text.join.v1";
 /** Does this action do without a result it was to use? One that puts parts together leaves the missing ones out. */
 export const takesGaps = (action: string): boolean => action === TEXT_JOIN;
+/** What `recipes.text.find.v1` answers, as the editor offers it. Its manifest says the same. */
+const FOUND = { type: "object", properties: Object.fromEntries(["line", "date", "sender", "total", "amount", "currency", "number", "after", "name", "folder", "missing", "note"].map((k) => [k, { type: "string" }]).concat([["complete", { type: "boolean" }]])) };
 /** This app's own step actions, which a run does itself (worker.ts `OWN`), and what the editor calls them. */
 export const OWN_ACTIONS: readonly { id: string; appId: string; title: string; sideEffect: SideEffect; output: unknown }[] = [
   { id: "recipes.activity.v1", appId: APP_ID, title: "Summarise a day of activity", sideEffect: "none", output: { type: "object", properties: { text: { type: "string" }, count: { type: "integer" } } } },
   { id: TEXT_LIST, appId: APP_ID, title: "Turn a list into text", sideEffect: "none", output: { type: "object", properties: { text: { type: "string" }, count: { type: "integer" }, shown: { type: "integer" } } } },
+  { id: QUESTION, appId: APP_ID, title: "Ask me a question", sideEffect: "none", output: { type: "object", properties: { answer: { type: "string" } } } },
   { id: TEXT_LINES, appId: APP_ID, title: "Split text into lines", sideEffect: "none", output: { type: "object", properties: { items: { type: "array", items: { type: "string" } }, count: { type: "integer" }, note: { type: "string" } } } },
   { id: TEXT_JOIN, appId: APP_ID, title: "Put texts together under headings", sideEffect: "none", output: { type: "object", properties: { text: { type: "string" }, count: { type: "integer" } } } },
+  { id: TEXT_FIND, appId: APP_ID, title: "Find the date, amount and sender", sideEffect: "none", output: FOUND },
 ];
 const isOwn = (action: string): boolean => OWN_ACTIONS.some((a) => a.id === action);
 export const BOT_TRIGGER = "agent.bot.trigger.v1";
@@ -293,7 +321,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", day: "event-day:", next: "event-turn:", appTold: "event-told:", appMisses: "event-misses:", recordLook: "record-look:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -319,6 +347,7 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.checkin": { name: "Check-ins", icon: "check" },
   "dev.mini.sysmon": { name: "System Monitor", icon: "chart" },
   "dev.mini.platform": { name: "Mini", icon: "box" },
+  "dev.mini.articles": { name: "Articles", icon: "reader" },
   "dev.mini.belongings": { name: "Belongings", icon: "tag" },
   "dev.mini.bills": { name: "Bills", icon: "bell" },
   "dev.mini.chores": { name: "Chores", icon: "check" },
@@ -483,6 +512,9 @@ export const BUILTIN: Recipe[] = [
   ...TIDY,
   ...WORK,
   ...HOME,
+  ...AFTER,
+  ...READING,
+  ...EVERYDAY,
   ...PLAN,
   ...AHEAD,
   ...TEAM,
@@ -494,7 +526,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const INPUT_RE = /^[a-z][a-zA-Z0-9_]{0,31}$/;
 const ACTION_RE = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.(v\d+|\*)$|^[a-z0-9-]+\.\*$/;
-const TYPES: InputType[] = ["text", "url", "choice", "path", "note", "folder", "task", "event"];
+const TYPES: InputType[] = ["text", "url", "choice", "path", "note", "folder", "task", "event", "day"];
 const CATS: Category[] = ["notes", "browser", "developer", "team", "other"];
 const MODES: Mode[] = ["ask", "full", "read"];
 
@@ -506,6 +538,8 @@ export function slugify(s: string): string {
 export function allowed(patterns: string[], action: string): boolean {
   return patterns.some((p) => (p.endsWith(".*") ? action.startsWith(p.slice(0, -1)) : p === action));
 }
+/** The same for a step: a question to the person calls no app, so it needs no place in the list. */
+export const stepAllowed = (patterns: string[], action: string): boolean => action === QUESTION || allowed(patterns, action);
 
 /** Remove one action from a grant, expanding any matching wildcard to the other visible actions. */
 export function revokeAction(patterns: string[], action: string, choices: string[]): string[] {
@@ -583,17 +617,18 @@ export function validateRecipe(raw: unknown, side?: (action: string) => SideEffe
       ...(typeof i.default === "string" && i.default ? { default: i.default.slice(0, 2000) } : {}),
       ...(options ? { options } : {}),
       ...(typeof i.placeholder === "string" && i.placeholder ? { placeholder: i.placeholder.slice(0, 120) } : {}),
-      ...(type === "text" && i.multiline === true ? { multiline: true as const } : {}),
+      ...(SEVERAL_TYPES.has(type) && i.multiline === true ? { multiline: true as const } : {}),
     });
   }
   if (inputs.length > 8) throw new Error("A recipe can have at most 8 inputs.");
-  const actions = (Array.isArray(raw.actions) ? raw.actions : []).map(String).map((a) => a.trim()).filter(Boolean);
+  const actions = (Array.isArray(raw.actions) ? raw.actions : []).map(String).map((a) => a.trim()).filter((a) => a && a !== QUESTION);
   for (const a of actions) if (!ACTION_RE.test(a)) throw new Error(`"${a}" is not an action id (like notes.create.v1 or notes.*).`);
   const steps: RecipeStep[] = [];
   for (const s of Array.isArray(raw.steps) ? raw.steps : []) {
     if (!isRecord(s) || typeof s.action !== "string") throw new Error("Each step needs an action.");
     if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.v\d+$/.test(s.action)) throw new Error(`"${s.action}" is not an action id.`);
-    if (!allowed(actions, s.action)) throw new Error(`Step ${s.action} is not in the recipe's list of actions.`);
+    if (!stepAllowed(actions, s.action)) throw new Error(`Step ${s.action} is not in the recipe's list of actions.`);
+    if (isQuestion({ action: s.action })) { steps.push(questionStep(s, steps.length)); continue; }
     if (s.input !== undefined && !isRecord(s.input)) throw new Error(`The input of ${s.action} must be an object.`);
     if (s.action === BOT_TRIGGER) {
       const ref = cleanBotRef(s.input, STEP_EVENT);
@@ -651,12 +686,15 @@ export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {
     let v = typeof raw === "string" ? raw.trim() : raw === undefined || raw === null ? "" : String(raw);
     if (!v && i.default) v = i.default;
     if (!v && i.required) throw new Error(`${i.label} is required.`);
-    if (v && i.type === "url" && !/^https?:\/\/\S+$/i.test(v)) throw new Error(`${i.label} must be a web address (https://…).`);
+    if (v && i.multiline && i.type === "path") checkLength(i.label, v);
+    if (v && i.multiline && i.type !== "text") for (const line of v.split(/\r\n?|\n/)) if (line.trim()) resolveInputs({ inputs: [{ ...i, multiline: undefined }] } as unknown as Recipe, { [i.name]: line });
+    if (v && i.type === "url" && !i.multiline && !/^https?:\/\/\S+$/i.test(v)) throw new Error(`${i.label} must be a web address (https://…).`);
     if (v && i.type === "choice" && i.options && !i.options.includes(v)) throw new Error(`${i.label} must be one of: ${i.options.join(", ")}.`);
     if (v && i.type === "path" && (v.includes("\0") || v.split("/").includes(".."))) throw new Error(`${i.label} must be a path inside the workspace.`);
     if (v && i.type === "note" && !NOTE_ID.test(v)) throw new Error(`${i.label} must be one of your notes. Choose it from the list.`);
     if (v && i.type === "task" && !TASK_ID.test(v)) throw new Error(`${i.label} must be a task on your Board. Choose it from the list.`);
     if (v && i.type === "event" && !EVENT_ID.test(v)) throw new Error(`${i.label} must be an event on your Schedule. Choose it from the list.`);
+    if (v && i.type === "day" && (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v)) throw new Error(`${i.label} must be a day, like 2027-01-31.`);
     if (v && i.type === "folder") {
       const folder = folderPath(v);
       if (folder === null) throw new Error(`${i.label} must be a folder inside the workspace, like docs/plans.`);
@@ -794,7 +832,11 @@ export function gateReason(side: SideEffect | undefined): string {
 
 /** What a step is called in a summary: its label, or the action without its app prefix and version. */
 export function stepName(s: Pick<StepResult, "action" | "label">): string {
-  return (s.label ?? s.action.replace(/\.v\d+$/, "").split(".").pop() ?? s.action).trim();
+  if (s.label?.trim()) return s.label.trim();
+  // An action's id is not for people: "notes.todo.add.v1" reads "Todo add (Notes)".
+  const [root = "", ...rest] = s.action.replace(/\.v\d+$/, "").split(".");
+  const words = (rest.length ? rest : [root]).join(" ").replace(/[-_]+/g, " ").trim();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}${rest.length ? ` (${appInfo(`dev.mini.${root}`).name})` : ""}`;
 }
 
 /** The prompt handed to the agent: the rendered template plus the recipe's limits and step results. */
@@ -1118,11 +1160,11 @@ export function scheduleArgs(f: ScheduleForm): Record<string, unknown> {
   }
 }
 
-/** Whether the host's schedule entry for a routine is switched on. One that only waits for an event has no times of its own; one that waits for a made app's record looks for it. */
-export const hostOn = (r: Pick<Routine, "enabled" | "schedule" | "triggerOnEvent">): boolean => r.enabled && (r.schedule.kind !== "event" || r.triggerOnEvent === RECORD);
+/** Whether the host's schedule entry for a routine is switched on. One that only waits for an event has no times of its own. */
+export const hostOn = (r: Pick<Routine, "enabled" | "schedule">): boolean => r.enabled && r.schedule.kind !== "event";
 
 /** When a routine runs, in words: its times, "Runs when a page is bookmarked", or both. */
-export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when" | "record">): string {
+export function describeWhen(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when" | "watch" | "record">): string {
   const when = waitWords(r), after = afterWords(r).replace(/^A/, "a");
   if (after) return r.schedule.kind === "event" ? `Runs ${after}` : `${describeSchedule(r.schedule)}, and ${after}`;
   if (r.schedule.kind === "event") return when ? `Runs when ${when}` : "Waits for something to happen";
@@ -1146,12 +1188,17 @@ export function describeSchedule(f: ScheduleForm): string {
   }
 }
 
-/** Where to look for a routine's next run from: now, or the end of the runs the person skipped (`skipUntil`, itself a time it runs at). */
-export const runsFrom = (r: Pick<Routine, "skipUntil">, now: number): number => Math.max(now, (r.skipUntil ?? 0) - 1);
+/**
+ * Where to look for a routine's next run from: now, or the end of the runs the person skipped (`skipUntil`, itself a time it
+ * runs at) or of the pause of all routines (`held`, pauseAll.ts). Past everything that is planned while nobody knows when that ends.
+ */
+export const runsFrom = (r: Pick<Routine, "skipUntil"> & { held?: { until?: number } }, now: number): number => Math.max(now, (r.skipUntil ?? 0) - 1, r.held ? (r.held.until ?? NEVER) - 1 : 0);
+/** Later than any date a routine can have. */
+const NEVER = Date.UTC(9000, 0, 1);
 
 /** The next `n` run times (unix ms) for a form, to preview before saving (the host is the source of truth). */
 export function nextRuns(f: ScheduleForm, tz: number, from: number, n = 3): number[] {
-  if (validateSchedule(f) || f.kind === "cron" || f.kind === "event") return [];
+  if (validateSchedule(f) || f.kind === "cron" || f.kind === "event" || from >= NEVER - 1) return [];
   const out: number[] = [];
   if (isCalendarKind(f.kind)) {
     const zone = effectiveZone(f);
@@ -1247,6 +1294,12 @@ export interface RunInput {
    * person or from Recipes itself; from anyone else it is ignored, so those steps are skipped.
    */
   confirmed?: number[];
+  /** The list this run is one of, from Recipes' own view (listRuns.ts). `again`: the person said to run this thing again, though it may have finished (listRest.ts). */
+  list?: ListPart & { again?: true };
+  /** Go on from this kept run: what its steps tried of their lists is left out (eachRest.ts). From the person or Recipes' own view. */
+  next?: string;
+  /** The inputs, by name, that hold what teammates answered (teamAsks.ts): the agent is told that these are data. */
+  fromTeam?: string[];
   /** Set on a run that a recipe's own step asked for: what waits for this recipe is not started (chain.ts). */
   alone?: boolean;
 }
@@ -1287,40 +1340,41 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
   if (!shown.length) return { kind: "empty", title: "Next routines", updatedAt: now, empty: { text: "Nothing runs by itself yet." }, footer: { text: "Pick a recipe to schedule", open: open({ tab: "recipes" }) }, glance: { text: "No routines yet", icon: "clock" } };
   const rows = shown.map((r) => {
     const last = lastRan(r.history), failed = last && (last.status === "error" || last.status === "partial") ? last : undefined;
-    return { r, last, failed, next: r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined, rank: !r.enabled ? (r.pausedReason || r.ranOnce !== undefined ? 0 : 2) : failed ? 0 : 1 };
+    const waits = waitingIn(r.history, now); // it stopped to ask, and goes on once the person answers
+    return { r, last, waits, failed, next: r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined, rank: waits ? 0 : !r.enabled ? (r.pausedReason || r.ranOnce !== undefined ? 0 : 2) : failed ? 0 : 1 };
   }).sort((a, b) => a.rank - b.rank || (a.next ?? Infinity) - (b.next ?? Infinity) || a.r.createdAt - b.r.createdAt);
   const on = rows.filter((x) => x.r.enabled).length, look = rows.filter((x) => x.rank === 0).length;
   const soonest = rows.find((x) => x.rank === 1 && x.next !== undefined), id = soonest?.r.id;
   const run = (routine: string, label: string): WidgetButton => ({ id: "recipes.routine.run.v1", label, icon: label === "Run again" ? "refresh" : "play", input: { id: routine }, done: "Started. It says so when it is done" });
   const resume = (routine: string): WidgetButton => ({ id: "recipes.routine.resume.v1", label: "Resume", icon: "play", input: { id: routine }, done: "Switched on", undo: { id: "recipes.routine.pause.v1", input: { id: routine } } });
-  const other = ({ r, next, failed }: (typeof rows)[number]): WidgetButton[] => {
+  const other = ({ r, next, failed, waits }: (typeof rows)[number]): WidgetButton[] => {
     if (!r.enabled) return [];
     // As it was drawn: a second press on a card that has not caught up must not leave out one more run.
     const skip = (label: string, icon: string, done: string, on: boolean): WidgetButton => ({ id: "recipes.routine.skip.v1", label, icon, input: { id: r.id, ...(on ? {} : { skip: false }), expectedRoutine: { updatedAt: r.updatedAt ?? 0, enabled: true } }, done });
     return [
-      ...(failed || (r.when && r.eventInputs) ? [] : [run(r.id, "Run now")]),
-      ...(next === undefined || r.schedule.kind === "once" ? [] : (r.skipUntil ?? 0) > now ? [skip("Do not skip", "history", "Runs as planned", false)] : [skip("Skip the next run", "right", "The next run is skipped", true)]),
+      ...(failed || waits || (r.when && r.eventInputs) ? [] : [run(r.id, "Run now")]),
+      ...(next === undefined || r.schedule.kind === "once" ? [] : (r.skipUntil ?? 0) > now ? [skip("Do not skip", "clock", "Runs as planned", false)] : [skip("Skip the next run", "clock", "The next run is skipped", true)]),
       { id: "recipes.routine.pause.v1", label: "Pause", icon: "pause", input: { id: r.id }, done: "Paused", undo: { id: "recipes.routine.resume.v1", input: { id: r.id } } },
     ];
   };
-  const fix = (x: (typeof rows)[number]): WidgetButton | undefined => (!x.r.enabled && x.r.schedule.kind !== "once" ? resume(x.r.id) : x.failed && !(x.r.when && x.r.eventInputs) ? run(x.r.id, "Run again") : undefined);
+  const fix = (x: (typeof rows)[number]): WidgetButton | undefined => (x.waits ? undefined : !x.r.enabled && x.r.schedule.kind !== "once" ? resume(x.r.id) : x.failed && !(x.r.when && x.r.eventInputs) ? run(x.r.id, "Run again") : undefined);
   // One that needs a look: its button is the widget's own (the menu bar has it too) and its row has room to say why.
   const one = look === 1 && rows[0] ? fix(rows[0]) : undefined;
   const when = soonest?.next === undefined ? "" : `Next: ${formatWhen(soonest.next, soonest.r.tzOffsetMinutes, now, soonest.r.schedule.timeZone)}`;
   return {
     kind: "list", title: "Next routines", updatedAt: now, value: look || on, subtitle: look ? (look === 1 ? "needs a look" : "need a look") : on === 1 ? "routine on" : "routines on",
     items: rows.slice(0, limit).map((x) => {
-      const { r, next, last, failed, rank } = x, button = one && rank === 0 ? undefined : fix(x), more = other(x);
+      const { r, next, last, waits, failed, rank } = x, button = one && rank === 0 ? undefined : fix(x), more = other(x);
       return {
         id: r.id, title: r.label || titleOf(r.recipeId) || r.recipeId || "Routine",
-        subtitle: !r.enabled && r.ranOnce === undefined ? (r.pausedReason ? r.pausedReason.slice(0, 140) : `Paused · ${describeWhen(r)}`)
+        subtitle: waits ? `Waiting for your answer: ${waits.waiting?.question ?? ""}`.slice(0, 140) : !r.enabled && r.ranOnce === undefined ? (r.pausedReason ? r.pausedReason.slice(0, 140) : `Paused · ${describeWhen(r)}`)
           // The next time stands at the end of the row, so the hour is not said here as well ("Weekdays").
           : failed ? `Failed. ${whyFailed(failed)}` : [next === undefined ? describeWhen(r) : describeWhen(r).replace(/^(Daily|Weekdays) \d{1,2}:\d{2}$/, "$1"), last?.note ? last.note.toLowerCase() : ""].filter(Boolean).join(" · "),
-        ...(rank === 0 ? { tint: "danger" as const } : {}),
+        ...(rank === 0 ? { tint: waits ? "warn" as const : "danger" as const } : {}),
         ...(rank === 1 && next !== undefined ? { time: next } : {}),
-        icon: rank === 0 ? "warn" : r.note ? "note" : "clock",
+        icon: waits ? "hand" : rank === 0 ? "warn" : r.note ? "note" : "clock",
         ...(button ? { action: button } : {}), ...(more.length ? { more } : {}),
-        open: r.note ? { app: "dev.mini.notes", view: "main", params: { noteId: r.note.noteId } } : open({ routineId: r.id }),
+        open: waits ? { app: "dev.mini.recipes", view: "main", params: answerParams(waits) } : r.note ? { app: "dev.mini.notes", view: "main", params: { noteId: r.note.noteId } } : open({ routineId: r.id }),
       };
     }),
     ...(one ? { actions: [one] } : look ? {} : id ? { actions: [run(id, "Run next now"), { id: "recipes.routine.pause.v1", label: "Pause next", icon: "pause", input: { id }, done: "Paused", undo: { id: "recipes.routine.resume.v1", input: { id } } }] } : {}),
@@ -1328,6 +1382,11 @@ export function nextRoutinesWidget(routines: (Routine & { history?: RunRecord[] 
     glance: look ? { text: `${look > 99 ? "99+" : look} ${look === 1 ? "needs" : "need"} a look`, icon: "warn", tint: "danger" } : { text: when && when.length <= 24 ? when : on ? `${on} on` : "All paused", icon: "clock" },
   };
 }
+
+/** All routines paused: since when, and until when if a day was chosen (unix ms). */
+export interface PausedNow { since: number; until?: number }
+/** `held`: it is on, and waits while all routines are paused. */
+export interface RoutineListOutput { routines: (Routine & { history: RunRecord[]; held?: { until?: number } })[]; paused?: PausedNow }
 
 /** `recipes.routine.create.v1`: a recipe routine (`recipeId` + `inputs`) or a heartbeat (`conversationId` + `prompt`), and when. */
 export interface RoutineCreateInput {
@@ -1359,9 +1418,13 @@ export interface RoutineCreateInput {
   triggerOnEvent?: string;
   /** For `recipes.recipe.finished`: the recipe (however it is run) or the one routine to run after, only when it worked unless told otherwise. */
   after?: { recipeId?: string; routineId?: string; evenIfFailed?: boolean };
+  /** For `browser.page.changed`: only this one of the pages the person watches. Left out: any they set up themselves. */
+  watch?: { id: string; title?: string };
   /** Answers taken from what happened: input name → the payload's key ("url", "title"…). */
   eventInputs?: Record<string, string>;
   cooldownSec?: number;
+  /** The most times something may start it in 24 hours. */
+  perDay?: number;
   /** IANA zone for daily / weekday schedules (wins over `tzOffsetMinutes`). */
   timeZone?: string;
   /** Hold scheduled runs while a Focus session is on. */
@@ -1378,20 +1441,23 @@ export type RecipesActions = {
   "recipes.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean; reset?: boolean; undo?: RecipesUndo } };
   "recipes.restore.v1": { input: { id: string; keptAt: number; expectedUpdatedAt?: number }; output: { recipe: Recipe; undo?: RecipesUndo } };
   "recipes.run.v1": { input: RunInput; output: RunOutput };
-  "recipes.records.sync.v1": { input: { routineId: string }; output: { ready: boolean } };
-  "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[]; started?: number } };
+  "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[]; started?: number; busy?: number; later?: number } };
   "recipes.run.undo.v1": { input: RunUndoInput; output: RunUndoOutput };
+  "recipes.run.answer.v1": { input: RunAnswerInput; output: RunOutput };
   /** The names of the events some routine that is on waits for: an app asks before it tells Recipes anything. */
   "recipes.events.wanted.v1": { input: Record<string, never>; output: { events: string[] } };
   /** Register a stored routine with the host again. Without an id: read Schedule again for the routines that wait for an event on it. */
   "recipes.routine.arm.v1": { input: { id?: string }; output: { armed: boolean } };
   "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };
-  "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
-  "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
+  "recipes.routines.list.v1": { input: Record<string, never>; output: RoutineListOutput };
+  "recipes.routine.list.v1": { input: Record<string, never>; output: RoutineListOutput };
+  /** Every routine at once (pauseAll.ts). `expected`: for an undo, the pause as the change left it. */
+  "recipes.routines.pause.v1": { input: { until?: number; expected?: string }; output: { paused: PausedNow; on: number; undo: RecipesUndo } };
+  "recipes.routines.resume.v1": { input: { expected?: string }; output: { on: number; undo?: RecipesUndo } };
   "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string; undo?: RecipesUndo } };
   "recipes.routine.skip.v1": { input: { id: string; skip?: boolean; until?: number; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo: RecipesUndo } };
-  "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
-  "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo?: RecipesUndo } };
+  "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
+  "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
   "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } };
   /** Run it once more on what a kept run was for: only the person (whenAgain.ts). */
   "recipes.routine.again.v1": { input: { id: string; runId: string }; output: { record: RunRecord } };
@@ -1401,8 +1467,13 @@ export type RecipesActions = {
   "recipes.text.list.v1": { input: TextListInput; output: TextListOutput };
   "recipes.text.lines.v1": { input: TextLinesInput; output: TextLinesOutput };
   "recipes.text.join.v1": { input: TextJoinInput; output: TextJoinOutput };
+  "recipes.text.find.v1": { input: TextFindInput; output: TextFindOutput };
   "recipes.widget.next.v1": { input: { limit?: number } | undefined; output: RoutinesWidget };
+  /** "Run a recipe" (oneRecipe.ts): one recipe with its button, and what there is to choose from. */
+  "recipes.widget.run.v1": { input: { recipe?: string } | undefined; output: import("@mini/types").WidgetData };
+  "recipes.widget.recipes.v1": { input: { recipe?: string; find?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; more?: true; none?: string } };
   "recipes.launcher.recipes.v1": { input: { app?: string; all?: boolean; query?: string } | undefined; output: import("@mini/types").LauncherAnswer };
+  "recipes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
   "recipes.launcher.routines.v1": { input: Record<string, never> | undefined; output: import("@mini/types").LauncherAnswer };
   "recipes.note.run.v1": { input: NoteRunInput; output: RunOutput };
   "recipes.note.stop.v1": { input: { runKey: string }; output: { stopping: boolean } };
@@ -1443,12 +1514,21 @@ export function handoffFor(prompt: string, recipe: Recipe, steps: StepResult[]):
   const attachments = steps
     .filter((s) => s.status === "ok" && s.output !== undefined)
     .slice(0, 4)
-    .map((s) => ({ kind: "text", label: (s.label ?? s.action).slice(0, 60), text: asText(s.output).slice(0, 20_000) }));
+    .map((s) => ({ kind: "text", label: stepName(s).slice(0, 60), text: asText(s.output).slice(0, 20_000) }));
   return { app: AGENT_APP, view: "panel", params: { prompt, send: true, source: "recipes", recipe: recipe.id, mode: recipe.mode, attachments } };
 }
 
 /** Actions that work on many things at once and say in one line what came of it: "Moved 12 files in “Downloads” into 4 folders." */
-const SAYS: ReadonlySet<string> = new Set(["files.tidy.apply.v1", "files.write.many.v1"]);
+const SAYS: ReadonlySet<string> = new Set(["files.tidy.apply.v1", "files.write.many.v1", "files.move.v1"]);
+/** What an action that works on many things could not do, as it says itself (`skippedCount`, `skipped`): how many and the first one's reason. */
+export function missedOf(output: unknown): { missed: number; note: string } | undefined {
+  if (!isRecord(output) || typeof output.skippedCount !== "number" || !(output.skippedCount > 0)) return undefined;
+  const missed = output.skippedCount, first = Array.isArray(output.skipped) ? output.skipped.find(isRecord) : undefined;
+  const why = typeof first?.reason === "string" ? first.reason.trim().replace(/[.\s]+$/, "").slice(0, 200) : "";
+  const name = typeof first?.name === "string" ? cutText(first.name.replace(/\s+/g, " ").trim(), 60) : "";
+  return { missed, note: `${missed} ${missed === 1 ? "was" : "were"} left out${name ? `, ${missed === 1 ? "" : "first "}“${name}”` : ""}${why ? `: ${why}` : ""}.` };
+}
+const cutText = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 function saidOf(s: StepResult): string {
   const text = SAYS.has(s.action) && s.status === "ok" && isRecord(s.output) ? s.output.text : undefined;
   return typeof text === "string" ? (text.split("\n", 1)[0] ?? "").slice(0, 200) : "";
@@ -1466,12 +1546,15 @@ export function summarizeRun(status: RunRecord["status"], steps: StepResult[], r
   switch (status) {
     case "handoff": return [head, "handed to the agent", ...passed, ...again, ...skipped].filter(Boolean).join(", ");
     case "skipped": return "Skipped";
+    case "waiting": return "Waiting for your answer";
     case "error": return bad[0]?.error ? `Failed: ${bad[0].error}` : skipped[0] ?? `${recipe.title} failed`;
     case "partial": {
-      const notes = [...passed, ...listed(true), ...skipped, ...bad.map((b) => (b.times?.done ? `${stepName(b)}: ${b.note}` : `${stepName(b)} ${b.status === "denied" ? "was not allowed" : "failed"}`)), ...again];
+      const missed = steps.filter((s) => s.status === "ok" && s.missed).map((s) => `${saidOf(s) || stepName(s)} ${s.note ?? ""}`.trim());
+      if (missed.length && steps.every((s) => (s.status === "ok" && !(s.times && s.times.done < s.times.of)) || s.quiet)) return missed.join(" ");
+      const notes = [...passed, ...missed.map((m) => m.replace(/\.$/, "")), ...listed(true), ...skipped, ...bad.map((b) => (b.times?.done ? `${stepName(b)}: ${b.note}` : `${stepName(b)} ${b.status === "denied" ? "was not allowed" : "failed"}`)), ...again];
       return `${notes.join("; ") || head}${notes.length && head ? ` (${head})` : ""}`;
     }
-    default: { const notes = [...listed(false), ...again], said = steps.map(saidOf).filter(Boolean).join(" "); if (said && !notes.length) return said; return notes.length ? `${notes.join("; ")} (${head})` : head || "Done"; }
+    default: { const notes = [...listed(false), ...again], said = steps.map((s) => saidOf(s) || saysOfDocument(s, steps)).filter(Boolean).join(" "); if (said && !notes.length) return said; return notes.length ? `${notes.join("; ")} (${head})` : head || "Done"; }
   }
 }
 
@@ -1641,7 +1724,7 @@ export function runFailure(rec?: RunRecord | null): RunFailure | null {
   const s = rec.steps[i];
   if (s) {
     const denied = s.status === "denied";
-    return { step: i + 1, label: s.label ?? s.action, action: s.action, reason: s.error?.trim() || (denied ? "It was not allowed." : "It stopped with an error."), ...(denied ? { denied: true } : {}) };
+    return { step: i + 1, label: stepName(s), action: s.action, reason: s.error?.trim() || (denied ? "It was not allowed." : "It stopped with an error."), ...(denied ? { denied: true } : {}) };
   }
   if (rec.status === "error" || (rec.status === "partial" && rec.error)) return { reason: (rec.error ?? rec.summary ?? "").trim() || "It stopped with an error." };
   return null;

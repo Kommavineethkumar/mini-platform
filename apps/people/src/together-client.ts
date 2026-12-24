@@ -1,10 +1,12 @@
 // Asks Schedule, Notes and Board what they hold with a person, for the page of that person (core/together.ts shapes it).
 import { mini } from "@mini/sdk";
-import { ask, check, forget, type LoadOptions, onScreen, place, stopped, sweep } from "./ask";
-import { canBeFound, emailsOf, eventAsks, gather, noteQueries, NOTES_LIMIT, restOf, TASKS_LIMIT, type Answer, type EventsAsk, type Gathered } from "./core/together";
+import { ask, askNow, check, forget, type LoadOptions, onScreen, place, stopped, sweep, whyOf } from "./ask";
+import { canBeFound, emailsOf, eventAsks, gather, noteQueries, NOTES_LIMIT, ownAsk, restOf, TASKS_LIMIT, type Answer, type EventsAsk, type Gathered } from "./core/together";
 import type { Contact } from "./types";
 
 const EVENTS = "schedule.events.list.v1", SEARCH = "notes.search.v1", TASKS = "teamboard.tasks.list.v1";
+/** The events only the person can see that name this contact. The person's yes to it: read while this page is open, no copy, no AI. */
+const OWN = "schedule.with.person.v1";
 const ALL = [EVENTS, SEARCH, TASKS];
 /** More answers for one stretch of days than this are not asked for. */
 const RESTS = 3;
@@ -53,13 +55,15 @@ export async function loadTogether(contact: Contact, { signal, fresh }: LoadOpti
   if (!canBeFound(contact)) return { rows: [], missing: [], more: 0, hidden: 0, partial: false };
   // A personal board has nobody on it but the person, so there is no one to look up by address.
   const shared = !!mini.context?.account && !mini.context.workspace?.startsWith("local:");
-  const [events, notes, tasks] = await Promise.all([
+  const [events, own, notes, tasks] = await Promise.all([
     firstThenRest(eventAsks(now), signal, (a) => stretch(a, signal)),
+    // Asked each time and never put with the answers kept for a minute (ask.ts). A Schedule without it is as before: it says how many it left out.
+    askNow(OWN, { ...ownAsk(contact, now) }).catch((e: unknown): Answer => ({ ok: false, why: whyOf(e) })),
     firstThenRest(noteQueries(contact), signal, async (query) => [await ask(SEARCH, { query, limit: NOTES_LIMIT })]),
     firstThenRest([{ limit: TASKS_LIMIT }, ...(shared ? emailsOf(contact).map((assignee) => ({ assignee, limit: TASKS_LIMIT })) : [])], signal, async (input) => [await ask(TASKS, input, nobody)]),
   ]);
   check(signal);
   if (place() !== from) throw stopped();
   const [board = { ok: false, why: "failed" } satisfies Answer, ...assigned] = tasks;
-  return gather(contact, { events, notes, tasks: board, assigned }, Date.now());
+  return gather(contact, { events, own, notes, tasks: board, assigned }, Date.now());
 }

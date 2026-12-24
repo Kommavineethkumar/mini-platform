@@ -37,6 +37,7 @@ fn held(project: &Path, what: &str, port: Option<u16>, args: &[String]) -> Resul
     }
     // The held one has no network, so what the app's server needs is brought first.
     mini_caps::runtimes::init(&mini_host::default_profile_dir());
+    let project = &project.canonicalize()?;
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     let done = runtime.block_on(async {
         let manifest = std::fs::read(project.join("manifest.json")).ok().and_then(|b| serde_json::from_slice::<mini_contract::Manifest>(&b).ok());

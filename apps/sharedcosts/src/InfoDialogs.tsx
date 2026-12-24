@@ -3,7 +3,7 @@ import { Button, Checkbox, Dialog, ErrorNote, Field, Skeleton, TextArea } from "
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { EntryOut, ExplainOut } from "./answers";
 import { dayName, dayTitle } from "./days";
-import { ME, NAME_MAX, oneLine } from "./group";
+import { andWords, ME, NAME_MAX, oneLine } from "./group";
 import { costs, type Desk, type GroupFull, messageOf, minorOf, paidAs, personCalled } from "./shared";
 import { called, capital, paymentWords, questionWords, stateWords } from "./words";
 
@@ -80,11 +80,12 @@ export function EntryDialog({ desk, group: g, entry: e, onClose }: { desk: Desk;
     ["Amount", [home(e.value), paidAs(e, g.currency, desk.say)].filter(Boolean).join(", ")], ["Day", dayTitle(e.date, desk.today)],
     ...(e.paid ?? []).map((p): [string, string] => [`${name(p.person, "You")} paid`, desk.say(minorOf(p.amount, e.currency), e.currency)]),
     ...(e.shares ?? []).map((s): [string, string] => [`${name(s.person, "Your")}${personCalled(g, s.person)?.me ? "" : "’s"} share`, home(s.part)]),
+    ...(e.items ?? []).map((i): [string, string] => [i.what, `${desk.say(minorOf(i.amount, e.currency), e.currency)}, ${i.for.length === g.people.length ? "everyone" : andWords(i.for.map((n) => name(n, "you")))}`]),
     ...(e.note ? [["Note", e.note] as [string, string]] : []), ...(e.monthly ? [["Comes", "Every month"] as [string, string]] : []), ...(e.question ? [["Question", questionWords(e.question)] as [string, string]] : []), ...(e.addedBy ? [["Added by", e.addedBy] as [string, string]] : []),
   ];
   return (
     <Dialog title={e.kind === "payment" ? paymentWords(personCalled(g, e.from), personCalled(g, e.to)) : e.what} sub={g.name} width={400} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
-      <dl class="facts">{facts.map(([what, value]) => <div key={what}><dt class="muted">{what}</dt><dd>{value}</dd></div>)}</dl>
+      <dl class="facts">{facts.map(([what, value], i) => <div key={i}><dt class="muted">{what}</dt><dd>{value}</dd></div>)}</dl>
     </Dialog>
   );
 }

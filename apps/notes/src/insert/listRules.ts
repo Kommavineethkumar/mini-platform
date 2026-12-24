@@ -25,7 +25,7 @@ const lineFrom = (text: string, pos: number) => text.lastIndexOf("\n", pos - 1) 
 const lineTo = (text: string, pos: number) => { const i = text.indexOf("\n", pos); return i < 0 ? text.length : i; };
 
 /** The smallest edit that turns `was` into `now`, with the caret (or the selection) at `from`..`to` of it. */
-function editTo(was: string, now: string, from: number, to = from): Edit {
+export function editTo(was: string, now: string, from: number, to = from): Edit {
   const most = Math.min(was.length, now.length);
   let head = 0;
   while (head < most && was[head] === now[head]) head++;

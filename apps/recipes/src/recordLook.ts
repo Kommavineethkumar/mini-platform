@@ -5,13 +5,12 @@
 //
 // What keeps it from going round in circles: a change one of Recipes' own steps made is taken as seen and starts nothing
 // (`ownChange`), so no recipe can start itself or another one through a record, whatever each of them waits for. An agent part can't be
-// told apart, so a recipe with one that may change the same table is refused (`recordItself`), and past `MOST_A_DAY` runs in a day the
-// routine is paused.
+// told apart, so a recipe with one that may change the same table is refused (`recordItself`), as is the long way round (chain.ts
+// `causedCircle`). How often it may start in a day is what holds for every routine that something starts (eventRest.ts).
 import { MOST_AT_ONCE, NO, type RecordStart, YES, recordPayload, sameWatch } from "./recordStart";
 
-export const LOOK_KEY = "record-look:", OWN_KEY = "record-own:";
-/** The most runs in a day before a routine is paused. */
-export const MOST_A_DAY = 100;
+/** What recipes changed in one table: `record-own:<list>`. What a routine has seen is `KEY.recordLook`. */
+export const OWN_KEY = "record-own:";
 /** Rows read again at each look, so one saved in the very moment of the last look is not missed. */
 const OVERLAP_MS = 10_000;
 /** The copy of shared records on this device is brought up to date only while the app is open, a teammate's change later than one's own. */
@@ -31,11 +30,8 @@ export interface LookState {
   /** due: the day of the last look. */
   day?: string;
   shared?: true;
-  /** Runs still to do, oldest first. Each is taken off before it runs, so none runs twice. */
-  waiting: Record<string, string>[];
-  today?: { day: string; runs: number };
 }
-export interface Look { state: LookState; /** Too many at once: nothing was started, and this many were left. */ many?: number }
+export interface Look { state: LookState; /** What is new, oldest first. */ fresh: Record<string, string>[]; /** Too many at once: `fresh` is empty, and this many were left. */ many?: number }
 
 /** A change made by a recipe's step: one record, or for an import whatever changed while it ran. `set`: for a change, the fields it gave. */
 export interface OwnChange { id?: string; from: number; to: number; set?: string[] }
@@ -86,7 +82,7 @@ const byRecipe = (r: Row, s: RecordStart, own: readonly OwnChange[]): boolean =>
 
 /** How the table is now, from when a start is saved or switched on: only what happens after this counts. */
 export async function firstLook(start: RecordStart, d: LookDeps, before?: LookState | null): Promise<LookState> {
-  const base: LookState = { start, at: d.now, mark: 0, known: [], waiting: [], ...(before?.today ? { today: before.today } : {}) };
+  const base: LookState = { start, at: d.now, mark: 0, known: [] };
   if (start.kind === "due") return { ...base, ...(before && sameWatch(before.start, start) && before.day === dayAt(d.now, d.tz) ? { known: before.known, day: before.day } : {}) };
   const by = start.kind === "added" ? "createdAt" : "updatedAt";
   const top = await read(d, { sort: by, descending: true });
@@ -103,14 +99,14 @@ export async function firstLook(start: RecordStart, d: LookDeps, before?: LookSt
   return { ...state, known };
 }
 
-/** One look: what is new since the last one, as runs to do. */
+/** One look: what is new since the last one. */
 export async function look(before: LookState, d: LookDeps): Promise<Look> {
   const s = before.start, state: LookState = { ...before, at: d.now };
   const fresh: Row[] = [];
   if (s.kind === "due") {
     const field = String(s.field), days = s.days ?? 0, today = dayAt(d.now, d.tz);
     const time = new Date(d.now + d.tz * 60_000).toISOString().slice(11, 16);
-    if (time < (s.at ?? "")) return { state };
+    if (time < (s.at ?? "")) return { state, fresh: [] };
     // Days Mini was closed for are made up, for dates that are still to come.
     const last = dayPlus(today, days), floor = dayPlus(today, Math.min(0, days));
     const missed = before.day && before.day < today ? dayPlus(before.day, days + 1) : last;
@@ -133,7 +129,7 @@ export async function look(before: LookState, d: LookDeps): Promise<Look> {
     const overlap = before.shared ? OVERLAP_SHARED_MS : OVERLAP_MS;
     const { rows, shared } = await readBack(d, by, before.mark - overlap);
     // Shared with the workspace since, or no longer: another set of records, so what is there now is where it starts from.
-    if (shared !== !!before.shared) return { state: await firstLook(s, d, { ...before, waiting: [] }) };
+    if (shared !== !!before.shared) return { state: await firstLook(s, d, before), fresh: [] };
     const known = new Set(before.known);
     for (const r of rows.reverse()) {
       if (s.kind === "added") {
@@ -146,17 +142,8 @@ export async function look(before: LookState, d: LookDeps): Promise<Look> {
     }
     state.known = s.kind === "added" ? rows.filter((r) => r.createdAt >= state.mark - overlap).map((r) => r.id) : [...known].slice(-MOST_KNOWN);
   }
-  if (fresh.length > MOST_AT_ONCE) return { state, many: fresh.length };
-  state.waiting = [...before.waiting, ...fresh.map((r) => recordPayload(s, r))].slice(-50);
-  return { state };
-}
-
-/** Takes the next run off, or says that there were too many today. */
-export function nextRun(state: LookState, tz: number, now: number): { state: LookState; payload: Record<string, string> } | "too many" | null {
-  const [payload, ...waiting] = state.waiting;
-  if (!payload) return null;
-  const day = dayAt(now, tz), runs = state.today?.day === day ? state.today.runs : 0;
-  return runs >= MOST_A_DAY ? "too many" : { payload, state: { ...state, waiting, today: { day, runs: runs + 1 } } };
+  if (fresh.length > MOST_AT_ONCE) return { state, fresh: [], many: fresh.length };
+  return { state, fresh: fresh.map((r) => recordPayload(s, r)) };
 }
 
 const CHANGES = /^(.+\..+)\.(add|update|import|change-shared)\.v1$/;

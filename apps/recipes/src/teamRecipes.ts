@@ -3,8 +3,8 @@
 // "Share a recipe as a file" writes (recipeFile.ts): no ids, routines, runs or typed inputs, and no secrets. What comes back was
 // written by others: it is read like any file, never run, and becomes a recipe of the person's own only once they add a copy.
 //
-// The same room holds the changes teammates suggest (suggestions.ts), the results of runs they share (teamResults.ts) and who runs
-// a shared recipe (teamRuns.ts).
+// The same room holds the changes teammates suggest (suggestions.ts), the results of runs they share (teamResults.ts), who runs
+// a shared recipe (teamRuns.ts) and what someone asks the team before a run (teamAsks.ts).
 //
 // Whose an entry is goes by the portal's word (`entry.by`), never by what the entry says of itself.
 import type { CollabRoomOptions, Kv, MiniCollab } from "@mini/sdk";
@@ -15,6 +15,7 @@ import { type OpenedRecipe, makeRecipeFile, readRecipeFile, stepRows } from "./r
 import { changeWords, diffValues } from "./runDiff";
 import { eachLong, whenWords } from "./stepEach";
 import { type AnswerValue, type Offer, type Suggestion, type SuggestionValue, answerId, asOpened, authorOf, hasChanges, isRecord, noteToSend, personName, readAnswer, readSuggestion, sameContent, sorted, spent, suggestId, suggestionList } from "./suggestions";
+import { ANSWER_MOST, type AskValue, QUESTION_MOST, type ReplyValue, type TeamAsk, asWritten, askId, askList, askerOf, cleanQuestion, readAsk, readReply, replyId } from "./teamAsks";
 import { type RunsValue, type TeamRunner, readRuns, runnerList, runsId } from "./teamRuns";
 import { type NewResult, type ResultValue, type TeamResult, cleanLine, cleanText, readResult, resultId, resultList, secretIn } from "./teamResults";
 
@@ -66,6 +67,15 @@ export interface TeamRecipes {
   /** Say that this person runs a shared recipe, and when, in place of what they said before. */
   tellRuns(item: string, when: string): Promise<void>;
   stopRuns(item: string): Promise<void>;
+  /** What people ask the team, newest first, each with its answers. */
+  asks(): TeamAsk[];
+  /** Ask the team. `on`: what it is for (`askedFor`). `instead`: this person's own questions that make room for it, once it is there. */
+  ask(text: string, on: string, instead: readonly string[]): Promise<void>;
+  /** Close a question of one's own. Its answers go with it. */
+  stopAsking(key: string): Promise<void>;
+  /** Answer a question, in place of what this person answered before. `read`: the question as they read it. */
+  reply(ask: string, text: string, read?: string): Promise<void>;
+  takeBack(ask: string): Promise<void>;
   onChange(f: () => void): () => void;
   close(): void;
 }
@@ -131,8 +141,8 @@ export type TellDid = (words: string, item: { key: string; title: string }) => v
 export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">, tell?: TellDid): Promise<TeamRecipes | null> {
   const scope = collab.scope(), me = scope.self?.id;
   if (scope.kind === "personal" || !me) return null;
-  type Value = SharedValue | SuggestionValue | AnswerValue | ResultValue | RunsValue;
-  const options: CollabRoomOptions<Value> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, validate: (_id, v) => (read(v) || readSuggestion(v) || readAnswer(v) || readResult(v) || readRuns(v) ? null : "not a shared recipe") };
+  type Value = SharedValue | SuggestionValue | AnswerValue | ResultValue | RunsValue | AskValue | ReplyValue;
+  const options: CollabRoomOptions<Value> = { scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, validate: (_id, v) => (read(v) || readSuggestion(v) || readAnswer(v) || readResult(v) || readRuns(v) || readAsk(v) || readReply(v) ? null : "not a shared recipe") };
   const room = await collab.room<Value, never>(TEAM_ROOM, options);
   const by = personName(scope.self?.name) || "A teammate";
   const heard = new Set<() => void>();
@@ -147,6 +157,12 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
   const onRecipe = (id: string, words: string, key: string) => { const t = list().find((x) => x.key === key); if (t && !t.waiting) say(id, words, { key, title: t.opened.recipe.title }); };
   const drop = (id: string) => tried(async () => { if (room.get(id)?.by === me) await room.remove(id); });
   const list = () => teamList(room.entries(), me);
+  const close = async (key: string) => {
+    if (askerOf(key) !== me) return;
+    await drop(key);
+    // Left behind, an answer is shown nowhere, and whoever wrote it clears it with what they do next.
+    for (const e of room.entries()) if (e.id === replyId(key, e.by)) await room.remove(e.id).catch(() => undefined);
+  };
   const tidy = async () => { for (const id of spent(room.entries(), me, new Set(list().map((t) => t.key)))) await room.remove(id).catch(() => undefined); };
   return {
     canWrite: () => room.capabilities.canWrite && room.status !== "closed" && room.status !== "access-removed",
@@ -206,6 +222,35 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
       await tidy();
     },
     stopRuns: (item) => drop(runsId(item, me)),
+    asks: () => askList(room.entries(), me),
+    async ask(text, on, instead) {
+      const value = readAsk({ v: 1, kind: "ask", by, text, on });
+      if (!value) throw new Error("There is nothing to ask yet. Write your question.");
+      if ([...text.trim()].length > QUESTION_MOST) throw new Error("This question is too long. Shorten it first.");
+      if (secretIn(value.text)) throw new Error("This holds what looks like a password or key. Take it out, then ask.");
+      // Two windows can both offer to ask: a second question would hide the answers to the first.
+      if (on && askList(room.entries(), me).some((a) => a.mine && a.on === on && !instead.includes(a.key))) throw new Error("You ask the team for this already. Cancel this to see the answers.");
+      const id = askId(newId("q"), me);
+      await put(id, value);
+      say(id, "asked the team something", { key: id, title: value.text });
+      for (const key of instead) await close(key).catch(() => undefined);
+      await tidy();
+    },
+    stopAsking: close,
+    async reply(ask, text, read) {
+      const to = room.get(ask), question = to && askerOf(ask) === to.by ? cleanQuestion(readAsk(to.value)?.text) : "";
+      if (!question) throw new Error("This question is closed, so it takes no more answers.");
+      if (read !== undefined && read !== question) throw new Error("The question changed while you wrote. Read it again, then send your answer.");
+      const value: ReplyValue = { v: 1, kind: "reply", by, text: cleanText(text), to: asWritten(to?.value) };
+      if (!value.text) throw new Error("There is no answer yet. Write one first.");
+      if (value.text.length > ANSWER_MOST) throw new Error("This answer is too long. Shorten it first.");
+      if (secretIn(value.text)) throw new Error("This holds what looks like a password or key. Take it out, then send it.");
+      const id = replyId(ask, me), before = room.get(id);
+      await put(id, value);
+      if (!before) say(id, "answered", { key: ask, title: question });
+      await tidy();
+    },
+    takeBack: (ask) => drop(replyId(ask, me)),
     onChange(f) { heard.add(f); const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { heard.delete(f); for (const o of off) o(); }; },
     close: () => room.close(),
   };
@@ -295,7 +340,8 @@ function lines(r: Recipe): Map<string, string> {
   put("Description", r.description);
   for (const i of r.inputs) put(`What it asks you for, ${i.label}`, inputHolds(i));
   for (const s of r.steps) {
-    const step = put(`Step “${s.label ?? s.action}”`, [s.action, s.ask ? "asks first" : "", s.onFail === "retry" ? "tries again" : s.onFail ? "carries on" : ""].filter(Boolean).join(", "));
+    const step = put(`Step “${s.label ?? s.action}”`, [s.action, s.onFail === "retry" ? "tries again" : s.onFail ? "carries on" : ""].filter(Boolean).join(", "));
+    put(`${step}, its “Ask me first”`, s.ask ? "on" : "");
     put(`${step}, when it runs`, [s.each ? eachLong(s.each) : "", s.when ? whenWords(s.when, r.inputs) : ""].filter(Boolean).join(", "));
     for (const row of stepRows(s.input)) if (row.value) put(`${step}, ${row.label}`, row.value);
   }

@@ -105,6 +105,8 @@ const ACTIVITY_SUBTITLE_MAX: usize = 120;
 const ACTIVITY_ACTIONS_MAX: usize = 3;
 const ACTIVITY_ACTION_LABEL_MAX: usize = 24;
 const ACTIVITY_ACTION_NAME_MAX: usize = 128;
+/// As a widget button's `done` (CONTRACT § 3.7).
+const ACTIVITY_ACTION_DONE_MAX: usize = 80;
 const ACTIVITY_COMPACT_TEXT_MAX: usize = 24;
 const ACTIVITY_BODY_MAX: usize = 300;
 const ACTIVITY_ROWS_MAX: usize = 4;
@@ -200,6 +202,12 @@ fn activity_actions(v: &Value) -> MiniResult<Value> {
                     None | Some(Value::Null) => {}
                     Some(v) if v.is_object() => one["input"] = v.clone(),
                     Some(_) => return Err(MiniError::invalid("an action's `input` must be an object")),
+                }
+                // What is said once it worked. Without `action` the app itself answers the press and says what it did.
+                if let Some(v) = a.get("done").filter(|v| !v.is_null()) {
+                    if let Some(t) = activity_text(v, "done", ACTIVITY_ACTION_DONE_MAX)? {
+                        one["done"] = json!(t);
+                    }
                 }
             }
             Some(_) => return Err(MiniError::invalid("an action's `action` must name one of the app's own actions")),

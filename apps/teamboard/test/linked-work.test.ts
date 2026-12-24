@@ -16,6 +16,7 @@ describe("what arrives", () => {
     expect(read({ from: "creative", back: { session: "c1", title: "Retro", kind: "review" } })).toMatchObject({ ok: true });
     expect(read({ from: "creative", back: { session: "c1", title: "Retro", kind: "review", card: "0f8fad5b-d9cb-469f-a165-70867728950e" } })).toMatchObject({ ok: true, work: { back: { card: "0f8fad5b-d9cb-469f-a165-70867728950e" } } });
     expect(read({ from: "creative", back: { session: "c1", title: "Retro", kind: "review", card: "l:n0123456789abcdef" } })).toMatchObject({ ok: true });
+    expect(read({ from: "schedule", back: { eventId: "e1", day: "2028-02-29" } })).toMatchObject({ ok: true, work: { from: "schedule", back: { eventId: "e1", day: "2028-02-29" } } });
     for (const none of [undefined, null, "x", {}, { taskId: "t1" }, { addWork: undefined }]) expect(readAddWork(none, NOW)).toBeNull();
   });
   it("refuses anything else in words that name the app when it is known", () => {
@@ -28,11 +29,13 @@ describe("what arrives", () => {
       // Only a card's own id: not a vote's or an answer's, and nothing longer than one is.
       ...["", "v:c1:me", "a:c1:me", "../c1", "c 1", 7, null, "x".repeat(81)].map((card) => ({ from: "creative", back: { session: "c1", title: "Retro", kind: "review", card } })),
       { from: "notes", back: { noteId: "n1", card: "c1" } },
+      ...[{ eventId: "e1" }, { day: "2027-01-15" }, { eventId: "e1", day: "2027-01-15", title: "Design review" }, { eventId: "e1", day: "2027-01-15", start: 5 }, { eventId: "e 1", day: "2027-01-15" }, { eventId: "", day: "2027-01-15" },
+        { eventId: "e".repeat(257), day: "2027-01-15" }, { eventId: 4, day: "2027-01-15" }, { eventId: "e1", day: "2027-02-29" }, { eventId: "e1", day: "2027-13-01" }, { eventId: "e1", day: "15 Jan" }, { eventId: "e1", day: 20270115 }].map((back) => ({ from: "schedule", back })),
     ];
     for (const o of bad) {
       const r = read(o);
       expect(r, JSON.stringify(o)).toMatchObject({ ok: false });
-      expect(r && !r.ok && r.message, JSON.stringify(o)).toMatch(/could not read what was sent.*Try again from (Notes|Canvas|Creative)\.$/);
+      expect(r && !r.ok && r.message, JSON.stringify(o)).toMatch(/could not read what was sent.*Try again from (Notes|Canvas|Creative|Schedule)\.$/);
     }
     expect(read({ from: "toString" })).toMatchObject({ ok: false, message: expect.stringContaining("Try again from the app you came from.") });
     expect(readAddWork({ addWork: "x" }, NOW)).toMatchObject({ ok: false });
@@ -67,6 +70,11 @@ describe("what is kept", () => {
     const link = linkOf("t1", at("c1"), 5);
     if (!link) throw new Error("no link");
     expect(readLink(link.key, stored(link))).toEqual(link);
+  });
+  it("is one link for an event, whichever of its dates it was added from", () => {
+    const meeting = (eventId: string, day: string): Work => ({ from: "schedule", title: "Standup", back: { eventId, day } });
+    expect(workKey("t1", meeting("e1", "2027-01-15"))).toBe(workKey("t1", meeting("e1", "2027-01-22")));
+    expect(workKey("t1", meeting("e1", "2027-01-15"))).not.toBe(workKey("t1", meeting("e2", "2027-01-15")));
   });
   it("is read back strictly: an entry that is not what its key says is no link", () => {
     const link = linkOf("t1", NOTE, 5);

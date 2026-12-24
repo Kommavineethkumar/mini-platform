@@ -11,7 +11,7 @@ import type { SeedCard } from "./talkOver";
 
 export const OFFER_TITLE = "Start a session about this";
 /** The icon each app is shown with wherever Canvas, Creative and Builder hand work to each other. */
-export const APP_ICON = { canvas: "note", creative: "users", builder: "puzzle" } as const;
+export const APP_ICON = { canvas: "lay1", creative: "users", builder: "puzzle" } as const;
 
 export interface StartOfferProps {
   offer: SessionArrival;
@@ -33,7 +33,7 @@ export interface StartOfferProps {
   seeds?: readonly SeedCard[];
 }
 
-const willBeAdded = (n: number, all: number): string => (n !== all ? `${n} of ${all} cards will be added.` : all === 1 ? "1 card will be added." : `All ${all} cards will be added.`);
+const willBeAdded = (n: number, all: number): string => (n !== all ? `${n} of ${all} cards will be added.` : all === 1 ? "1 card will be added." : all === 2 ? "Both cards will be added." : `All ${all} cards will be added.`);
 
 /** One list of starting cards, each ticked so the person can leave any out. `paper`: drawn as small paper cards, for cards on their
  *  way to a board (AddToSession.tsx); `under`: a quiet line under a card's words. */
@@ -92,7 +92,7 @@ export function StartOffer({ offer, blocked, failed, returnProblem, busy = false
         <Field label="Title" value={title} onInput={setTitle} onEnter={start} autoFocus />
         <div class="offer-kind">
           <span class="offer-label" aria-hidden="true">Kind of session</span>
-          <Segmented label="Kind of session" items={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} value={kind} onChange={setKind} />
+          <Segmented kind="choice" label="Kind of session" items={KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} value={kind} onChange={setKind} />
         </div>
         {seeds.length > 0 && (
           <Picks legend={`Cards about what differs, in ${seedLane}`} cards={seeds.map((c) => c.text)} picked={seedPicked}

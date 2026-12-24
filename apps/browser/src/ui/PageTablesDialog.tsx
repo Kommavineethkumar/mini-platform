@@ -1,7 +1,7 @@
 // "Get a table from this page": the tables the page shows, each with its first rows; untick columns, then copy it or save it as a file.
 // The panel is about the page as it was read. When that page changes or closes, it says so and offers nothing from it any more.
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, EmptyPanel, Radio, useFieldId } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Checkbox, Dialog, EmptyPanel, Radio, useFieldId, useMakesRoom } from "@mini/kit";
 import { TABLE_LIMITS, cutLine, sizeLine, tableInSight, type PageTable } from "../core/pageTables";
 import { csvFileName, pickColumns, toCsv, toHtml, toMarkdown, toTsv, type TablePick } from "../core/tableExport";
 import { copyText } from "../clipboard";
@@ -61,7 +61,8 @@ function Panel({ tabId }: { tabId: string }) {
   const says = SAYS[now.state === "ready" ? "none" : now.state];
   return (
     <Dialog title={TITLE} width={640} onClose={close} footer={<Button onClick={close}>Close</Button>}>
-      <EmptyPanel key={now.state} size="compact" kind={says.kind} announce title={says.title} icon={null} body={"body" in says ? says.body : undefined}
+      {/* One panel for every state: it keeps the keyboard when its own button goes with the press, and puts it on the next one there is. */}
+      <EmptyPanel size="compact" kind={says.kind} announce title={says.title} icon={null} body={"body" in says ? says.body : undefined}
         action={"again" in says ? { label: says.again, onClick: start } : undefined} />
     </Dialog>
   );
@@ -84,8 +85,11 @@ function Tables({ tables, more, page }: { tables: PageTable[]; more: number; pag
     const first = list.current?.querySelector<HTMLElement>('[data-chosen] input[type="radio"], [data-chosen] input, [data-chosen] [tabindex]');
     first?.focus({ preventScroll: true });
   }, []);
-  // The chosen card opens up, so it may need more room than it had.
-  useEffect(() => { list.current?.querySelector("[data-chosen]")?.scrollIntoView?.({ block: "nearest" }); }, [at]);
+  // The chosen card opens up, so it may need more room than it had. The list is scrolled before the cards slide, so they come to where they stay.
+  useLayoutEffect(() => { list.current?.querySelector("[data-chosen]")?.scrollIntoView?.({ block: "nearest" }); }, [at]);
+
+  // Another table chosen: its card opens and the others make room.
+  useMakesRoom(list, String(at), ":scope > [data-chosen] > :not(:first-child)");
 
   const choose = (i: number) => { setAt(i); setSaid(""); };
   const tick = (next: boolean[]) => { setTicks((all) => ({ ...all, [at]: next })); setSaid(""); };

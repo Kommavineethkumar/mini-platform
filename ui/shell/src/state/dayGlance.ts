@@ -6,8 +6,9 @@
 // read by the same reader quick add uses, so "next friday" is the same Friday in both.
 //
 // Free time goes by the Schedule's own rule (apps/schedule/src/freeTime.ts and lengths.ts `workDay`): Monday to Friday, 8 AM to
-// 6 PM on the clock, from the quarter hour on. An event that Schedule says is not the person's takes none of their time; one it
+// 6 PM on the clock, from the quarter hour on, or the person's own hours where they set them there ("My working hours", Labs). An event that Schedule says is not the person's takes none of their time; one it
 // cannot tell takes it, so a busy time is never offered as free.
+import type { WorkingDays } from "@mini/kit";
 import { hitsFromTasks, type CrossHit } from "./crossSearch";
 import { callOf, eventsOf } from "./crossSources";
 import { addDays, atMinute, dayAlone, startOfDay, type Reading } from "./quickAdd";
@@ -22,7 +23,8 @@ export type Glance =
   /** `loose`: no day was named, so the first day with free time answers. */
   | { ask: "free"; from: number; to: number; loose: boolean };
 
-export type ThingKind = "event" | "task" | "todo" | "reminder" | "routine";
+/** `date`: a day another app knows (a trip, a bill), of the apps the person picked in Schedule. */
+export type ThingKind = "event" | "date" | "task" | "todo" | "reminder" | "routine";
 export interface Thing {
   kind: ThingKind;
   /** The app's own id for it. */
@@ -48,6 +50,8 @@ export interface Thing {
   hit?: CrossHit;
   /** A reminder as its app gave it, for what can be done with it. */
   row?: Record<string, unknown>;
+  /** A date opens in the app that knows it, and is drawn with that app's icon. */
+  date?: { appName: string; icon: string; params: Record<string, unknown> };
 }
 export interface Span { start: number; end: number }
 
@@ -62,6 +66,8 @@ export interface Known {
   incomplete: boolean;
   /** Events are known up to this day only: Schedule answers with so many at a time. */
   until: number;
+  /** The person's own working hours, by day; left out when they set none, and for a question that is not about free time. */
+  working?: WorkingDays;
 }
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
@@ -135,7 +141,7 @@ export function readDays(g: Glance, now: number): { from: number; to: number } {
 }
 /** Which kinds of thing answer this question. */
 export function wantedKinds(g: Glance): ReadonlySet<ThingKind> {
-  return new Set<ThingKind>(g.ask === "free" ? ["event"] : g.ask === "due" ? ["task", "todo"] : g.ask === "next" ? ["event", "task", "todo", "reminder"] : ["event", "task", "todo", "reminder", "routine"]);
+  return new Set<ThingKind>(g.ask === "free" ? ["event"] : g.ask === "due" ? ["task", "todo"] : g.ask === "next" ? ["event", "task", "todo", "reminder"] : ["event", "date", "task", "todo", "reminder", "routine"]);
 }
 
 // ---------------------------------------------------------------- the answers
@@ -247,6 +253,23 @@ export function readRoutines(out: unknown, appId: string, to: number, now: numbe
   return known;
 }
 
+/** `schedule.dates.day.v1`: the days the picked apps know, from `from` on. One over several days is there from the first of them that is asked about. */
+export function readDates(out: unknown, from: number, now: number): Known {
+  const known = nothing();
+  for (const d of rowsOf(out, "dates")) {
+    const first = dayFrom(d.day), last = dayFrom(d.until) ?? first, ref = str(d.id), title = oneLine(d.title), appId = str(d.app), appName = oneLine(d.appName, 40);
+    if (first === null || last === null || last < from || !ref || !title || !appId || !appName) continue;
+    const time = /^(\d{2}):(\d{2})$/.exec(str(d.time)), at = time ? atMinute(first, Number(time[1]) * 60 + Number(time[2])) : null, end = at === null ? null : at + (num(d.minutes) ?? 30) * MINUTE;
+    const open = (d.open && typeof d.open === "object" ? d.open : {}) as Row;
+    known.things.push({
+      kind: "date", ref, title, appId, day: Math.max(first, from), at, end, late: false, over: end !== null && end <= now, who: "", where: [appName, oneLine(d.detail)].filter(Boolean).join(" · "),
+      // Params are for the app's first view, which is what the launcher opens.
+      date: { appName, icon: str(d.icon) || "cal", params: open.view === "main" && open.params && typeof open.params === "object" ? open.params as Row : {} },
+    });
+  }
+  return known;
+}
+
 export const together = (all: readonly Known[]): Known => ({
   things: all.flatMap((k) => k.things), busy: all.flatMap((k) => k.busy), others: all.flatMap((k) => k.others), incomplete: all.some((k) => k.incomplete),
   until: Math.min(Number.POSITIVE_INFINITY, ...all.map((k) => k.until)),
@@ -254,28 +277,34 @@ export const together = (all: readonly Known[]): Known => ({
 
 // ---------------------------------------------------------------- what the question is about
 
-const ORDER: Record<ThingKind, number> = { event: 0, task: 1, todo: 2, reminder: 3, routine: 4 };
+const ORDER: Record<ThingKind, number> = { event: 0, date: 1, task: 2, todo: 3, reminder: 4, routine: 5 };
 /** Day by day; in a day what has no time first, then by the clock. */
 const inOrder = (a: Thing, b: Thing): number =>
   a.day - b.day || Number(a.at !== null) - Number(b.at !== null) || (a.at ?? 0) - (b.at ?? 0) || ORDER[a.kind] - ORDER[b.kind] || a.title.localeCompare(b.title);
 
 export interface Gap extends Span { day: number }
+/** The stretches worked on a day, in minutes of its clock: the person's own, or the common hours. None on a day off. */
+export function worksOn(day: number, working?: WorkingDays): readonly { from: number; to: number }[] {
+  const own = working?.get(dayKey(day)), week = new Date(day).getDay();
+  return own ? own.parts : week === 0 || week === 6 ? [] : [WORK];
+}
 /** The free stretches of a day's working hours, an hour or longer, from now on. */
-export function gapsOn(day: number, busy: readonly Span[], now: number): Gap[] {
-  const week = new Date(day).getDay();
-  if (week === 0 || week === 6) return [];
-  const to = atMinute(day, WORK.to), quarter = (t: number): number => {
+export function gapsOn(day: number, busy: readonly Span[], now: number, working?: WorkingDays): Gap[] {
+  const quarter = (t: number): number => {
     const d = new Date(t), over = d.getSeconds() > 0 || d.getMilliseconds() > 0 ? 1 : 0;
     return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), Math.ceil((d.getMinutes() + over) / STEP) * STEP).getTime();
   };
   const out: Gap[] = [];
-  let at = Math.max(atMinute(day, WORK.from), now);
-  const add = (end: number) => { const start = quarter(at); if (end - start >= FREE_LEAST_MS) out.push({ day, start, end }); };
-  for (const b of busy.filter((s) => s.end > at && s.start < to).sort((a, c) => a.start - c.start)) {
-    add(b.start);
-    at = Math.max(at, b.end);
+  for (const part of worksOn(day, working)) {
+    const to = atMinute(day, part.to);
+    let at = Math.max(atMinute(day, part.from), now);
+    const add = (end: number) => { const start = quarter(at); if (end - start >= FREE_LEAST_MS) out.push({ day, start, end }); };
+    for (const b of busy.filter((s) => s.end > at && s.start < to).sort((a, c) => a.start - c.start)) {
+      add(b.start);
+      at = Math.max(at, b.end);
+    }
+    add(to);
   }
-  add(to);
   return out;
 }
 
@@ -313,10 +342,10 @@ export function lookAt(g: Glance, known: Known, now: number): Look {
   if (g.ask !== "free") return { ...look, late: g.from <= today ? late : [], things: between(g.from, g.to), after, others: others(g.from, g.to) };
   const gaps: Gap[] = [];
   let afterGap: Gap | null = null;
-  for (let day = g.from; day <= g.to && day < known.until && !(g.loose && gaps.length); day = addDays(day, 1)) gaps.push(...gapsOn(day, known.busy, now));
+  for (let day = g.from; day <= g.to && day < known.until && !(g.loose && gaps.length); day = addDays(day, 1)) gaps.push(...gapsOn(day, known.busy, now, known.working));
   for (let i = 1; !gaps.length && !g.loose && !afterGap && i <= FREE_AHEAD_DAYS; i++) {
     const day = addDays(g.to, i);
-    if (day < known.until) afterGap = gapsOn(day, known.busy, now)[0] ?? null;
+    if (day < known.until) afterGap = gapsOn(day, known.busy, now, known.working)[0] ?? null;
   }
   // No day was named: the events shown beside the free time are those of the day that has it.
   const day = g.loose ? gaps[0]?.day ?? today : null;

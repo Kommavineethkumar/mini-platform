@@ -1,4 +1,4 @@
-import { useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Field, Icon, Pill, Select, TextArea, Toggle } from "@mini/kit";
 import { BLUEPRINTS, blueprint } from "../core/blueprints";
 import { AUTO_GRANTED, CAPABILITY_IDS, COMMON, LEAST_PRIVILEGE, review, takesFolders, takesHosts, usedCapabilities } from "../core/capabilities";
@@ -16,13 +16,13 @@ type Set = (next: Draft) => void;
 const SURFACE_INFO: Record<SurfaceId, { icon: string; sub: string }> = {
   main: { icon: "window", sub: "A view in a pane, the sidebar or a full page" },
   widget: { icon: "layers", sub: "A card on the Dashboard and in the sidebar" },
-  command: { icon: "zap", sub: "An action in the command palette" },
+  command: { icon: "zap", sub: "Something people can run from the search bar" },
   skill: { icon: "wand", sub: "Steps the Mini agent can follow" },
-  background: { icon: "clock", sub: "Runs on a schedule and can alert in the top bar" },
-  bot: { icon: "agent", sub: "A persona, triggers and handoff rules your team can set up" },
+  background: { icon: "clock", sub: "Works on a schedule and can alert you in the top bar" },
+  bot: { icon: "agent", sub: "A bot with its own voice, for your team" },
 };
 
-/** Pick a blueprint: one card each, one radio group, arrow keys move. */
+/** Pick a template (a blueprint in the code): one card each, one radio group, arrow keys move. */
 export function BlueprintPicker({ current, onPick }: { current: string; onPick: (id: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const onKey = (e: KeyboardEvent) => {
@@ -35,7 +35,7 @@ export function BlueprintPicker({ current, onPick }: { current: string; onPick: 
     requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
   };
   return (
-    <div class="bp-list" role="radiogroup" aria-label="Blueprint" ref={ref} onKeyDown={onKey}>
+    <div class="bp-list" role="radiogroup" aria-label="Template" ref={ref} onKeyDown={onKey}>
       {BLUEPRINTS.map((b) => (
         <button key={b.id} type="button" role="radio" aria-checked={b.id === current} tabIndex={b.id === current ? 0 : -1} class="bp" onClick={() => onPick(b.id)}>
           <span class="bp-tile"><Icon name={b.icon} size={16} /></span>
@@ -50,11 +50,20 @@ export function Details({ draft, set, issues }: { draft: Draft; set: Set; issues
   const err = (path: string) => issues.find((i) => i.path === path && i.severity === "error")?.message;
   const reserved = isReservedId(draft.id);
   const idIssue = issues.find((i) => i.path === "id");
+  // What only a published package needs waits folded, and opens itself when something in it needs a fix.
+  const attention = reserved || ["id", "version", "publisher.id", "publisher.name"].some(err);
+  const [technical, setTechnical] = useState(attention);
+  useEffect(() => { if (attention) setTechnical(true); }, [attention]);
   return (
     <div class="stack">
+      <Field label="Name" value={draft.name} onInput={(v) => set({ ...draft, name: v })} error={err("name")} />
+      <TextArea label="Description" rows={3} value={draft.description} onInput={(v) => set({ ...draft, description: v })} />
+      <details class="more" open={technical} onToggle={(e) => setTechnical((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>Technical details</summary>
+      <div class="stack">
       <div>
         <Field label="App id" value={draft.id} mono onInput={(v) => set({ ...draft, id: v.trim().toLowerCase() })} error={idIssue?.severity === "error" ? idIssue.message : undefined}
-          hint={reserved ? undefined : `Your own reverse-DNS name, like ${suggestId(draft)}`} />
+          hint={reserved ? undefined : `A name no other app has, like ${suggestId(draft)}`} />
         {reserved && (
           <Banner class="note" tone="warn" role="status" title="Reserved"
             action={<Button size="sm" label={`Use ${suggestId(draft)} as the app id`} onClick={() => set({ ...draft, id: suggestId(draft) })}>Use {suggestId(draft)}</Button>}>
@@ -62,15 +71,13 @@ export function Details({ draft, set, issues }: { draft: Draft; set: Set; issues
           </Banner>
         )}
       </div>
-      <div class="two">
-        <Field label="Name" value={draft.name} onInput={(v) => set({ ...draft, name: v })} error={err("name")} />
-        <Field label="Version" value={draft.version} mono onInput={(v) => set({ ...draft, version: v.trim() })} error={err("version")} />
-      </div>
+      <Field label="Version" value={draft.version} mono onInput={(v) => set({ ...draft, version: v.trim() })} error={err("version")} />
       <div class="two">
         <Field label="Publisher id" value={draft.publisherId} mono onInput={(v) => set({ ...draft, publisherId: v.trim().toLowerCase() })} />
         <Field label="Publisher name" value={draft.publisherName} onInput={(v) => set({ ...draft, publisherName: v })} />
       </div>
-      <TextArea label="Description" rows={3} value={draft.description} hint={`${draft.description.length} ${draft.description.length === 1 ? "character" : "characters"}`} onInput={(v) => set({ ...draft, description: v })} />
+      </div>
+      </details>
     </div>
   );
 }
@@ -78,7 +85,7 @@ export function Details({ draft, set, issues }: { draft: Draft; set: Set; issues
 export function Surfaces({ draft, set }: { draft: Draft; set: Set }) {
   const b = blueprint(draft.blueprint);
   return (
-    <ul class="rows" aria-label="Surfaces">
+    <ul class="rows" aria-label="Where it shows up">
       {b.offers.map((s) => (
         <li key={s} class="srow">
           <span class="ico"><Icon name={SURFACE_INFO[s].icon} size={14} /></span>
@@ -105,17 +112,17 @@ export function Permissions({ draft, set }: { draft: Draft; set: Set }) {
       <li key={id} class={`bd-cap${on ? " on" : ""}`}>
         <div class="cap-h">
           <span class="txt">
-            <b class="mono">{id}</b>
-            <span class="muted">{r.sentence}</span>
+            <b>{r.sentence}</b>
+            <span class="muted mono">{id}</span>
           </span>
-          {AUTO_GRANTED.includes(id) && <Pill>No prompt</Pill>}
+          {AUTO_GRANTED.includes(id) && <Pill>Always allowed</Pill>}
           {r.sensitive && on && <Pill kind="warn">Look closely</Pill>}
           <Toggle on={on} label={`Ask for ${id}`} onChange={(v) => set(toggleCapability(draft, id, v))} />
         </div>
         {c && (
           <div class="cap-b">
             <Field label="Why (shown at install)" value={c.reason} onInput={(v) => set(patchCapability(draft, id, { reason: v }))} />
-            {takesHosts(id) && <Field label="Hosts it may reach" mono value={(c.hosts ?? []).join(", ")} placeholder="example.com, api.example.com" hint="Without https://. Comma or space between." onInput={(v) => set(patchCapability(draft, id, { hosts: parseHosts(v) }))} />}
+            {takesHosts(id) && <Field label="Sites it may reach" mono value={(c.hosts ?? []).join(", ")} placeholder="example.com, api.example.com" hint="Without https://. Comma or space between." onInput={(v) => set(patchCapability(draft, id, { hosts: parseHosts(v) }))} />}
             {takesFolders(id) && (
               <div class="two">
                 <Field label="Folder" mono value={(c.roots ?? []).join(", ")} placeholder="${workspace}" onInput={(v) => set(patchCapability(draft, id, { roots: v.split(",").map((x) => x.trim()).filter(Boolean) }))} />

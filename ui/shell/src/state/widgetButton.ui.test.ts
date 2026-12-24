@@ -2,9 +2,9 @@
 // A widget button's way back (state/widgetButton.ts): the button's own `undo`, or the one its action answered with.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { InstalledApp, WidgetAction } from "@mini/types";
-import { api } from "../api/client";
+import { api, HostError } from "../api/client";
 import { apps, toasts } from "./store";
-import { pressWidgetButton, runWidgetButton } from "./widgetButton";
+import { pressWidgetButton, runWidgetButton, runWidgetMany } from "./widgetButton";
 
 const APP = "dev.test.notes";
 const ACTIONS = [{ id: "n.create.v1", sideEffect: "local" }, { id: "n.delete.v1", sideEffect: "destructive" }, { id: "n.tell.v1", sideEffect: "external" }];
@@ -30,8 +30,17 @@ it("offers the undo an add's action answered with, beside what it says, and runs
   expect(invoke).toHaveBeenLastCalledWith({ action: "n.delete.v1", input: { id: "n1", expectedUpdatedAt: 5 } });
 });
 
-it("keeps the button's own undo before the answer's", async () => {
-  expect(await pressWidgetButton(APP, { ...ADD, undo: { id: "n.create.v1", input: { again: true } } })).toEqual({ status: "done", undo: { id: "n.create.v1", input: { again: true } } });
+it("takes the answer's undo before the button's own, which was written when the card was drawn", async () => {
+  const drawn = { ...ADD, undo: { id: "n.create.v1", input: { again: true } } };
+  expect(await pressWidgetButton(APP, drawn)).toEqual({ status: "done", undo: { id: "n.delete.v1", input: { id: "n1", expectedUpdatedAt: 5 } } });
+  output = { id: "n1" };
+  expect(await pressWidgetButton(APP, drawn)).toEqual({ status: "done", undo: { id: "n.create.v1", input: { again: true } } });
+});
+
+it("offers no undo for a press that changed nothing, also when the button names one", async () => {
+  output = { id: "n1", undo: null };
+  await runWidgetButton(APP, { ...ADD, undo: { id: "n.create.v1", input: {} } }, () => undefined);
+  expect(toasts.value.map((t) => [t.text, t.action])).toEqual([["Note added", undefined]]);
 });
 
 it("offers none for another app's action, one that sends something out of Mini, or a hint that is not one", async () => {
@@ -41,4 +50,33 @@ it("offers none for another app's action, one that sends something out of Mini, 
   }
   await runWidgetButton(APP, ADD, () => undefined);
   expect(toasts.value.at(-1)?.action).toBeUndefined();
+});
+
+const lines = (...titles: string[]): WidgetAction[] => titles.map((title) => ({ ...ADD, input: { title } }));
+
+it("adds a pasted list in order, says once how many, and one Undo takes them all back, the last first", async () => {
+  invoke.mockImplementation(async (r: { action: string; input: { title?: string } }) => ({ status: "ok", output: r.action === "n.create.v1" ? { undo: { action: "n.delete.v1", input: { id: r.input.title } } } : {} }));
+  const refresh = vi.fn();
+  expect(await runWidgetMany(APP, lines("Milk", "Eggs"), refresh)).toEqual([null, null]);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(toasts.value.map((t) => [t.text, t.action])).toEqual([["2 added", "Undo"]]);
+  toasts.value[0]?.onAction?.();
+  await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+  expect(invoke.mock.calls.slice(2).map(([r]) => r)).toEqual([{ action: "n.delete.v1", input: { id: "Eggs" } }, { action: "n.delete.v1", input: { id: "Milk" } }]);
+  expect(toasts.value).toHaveLength(1);
+});
+
+it("goes on after one that fails and answers why, without its words in a notice, and offers no Undo that would leave some", async () => {
+  invoke.mockImplementation(async (r: { input: { title: string } }) => {
+    if (r.input.title === "Eggs") throw new HostError(400, { code: "invalid_input", message: "You already have Eggs." } as never);
+    return { status: "ok", output: r.input.title === "Milk" ? output : {} };
+  });
+  expect(await runWidgetMany(APP, lines("Milk", "Eggs", "Bread"), () => undefined)).toEqual([null, "You already have Eggs.", null]);
+  expect(toasts.value.map((t) => [t.text, t.action])).toEqual([["2 added", undefined]]);
+});
+
+it("stops asking a host that does not answer, and says nothing was added", async () => {
+  invoke.mockRejectedValue(new TypeError("Failed to fetch"));
+  const why = await runWidgetMany(APP, lines("Milk", "Eggs", "Bread"), () => undefined);
+  expect([why.length, why.every((w) => /Cannot reach Mini/.test(w ?? "")), invoke.mock.calls.length, toasts.value.length]).toEqual([3, true, 1, 0]);
 });

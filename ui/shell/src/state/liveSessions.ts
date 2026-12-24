@@ -25,7 +25,8 @@ const appOf = (appId: string): LiveApp | undefined => (Object.hasOwn(LIVE_APPS, 
 /** Is an app that has live sessions on? With none, there are no rows worth reading. */
 export const liveAppOn = (on: (appId: string) => boolean): boolean => Object.keys(LIVE_APPS).some(on);
 
-const isSession = (e: SbEntry): boolean => e.kind === "item" && !!e.id && !!appOf(e.appId) && e.private !== true && e.redacted !== true;
+/** A row that stands for a live session, and is nobody's secret. */
+export const isSession = (e: SbEntry): boolean => e.kind === "item" && !!e.id && !!appOf(e.appId) && e.private !== true && e.redacted !== true;
 const oneLine = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim();
 
 /** The longest point in a second line, which goes on to say what kind and when. */

@@ -2,10 +2,9 @@
 // Pure: no DOM. The model is reached through HostModel; a page is fetched through an injected function.
 import type { HostModel } from "./app/model";
 import { askFailed, askModel, jsonIn, modelRefusal } from "./modelAsk";
-import { base64Of, png } from "./draw/png";
+import { base64Of, hueOf, png } from "@mini/draw";
 import { THEME_METHOD } from "./draw/skills";
 import { themeSheet } from "./draw/themeArt";
-import { hueOf } from "./draw/tones";
 import { bestOf, channels, contrast, hexOf, mix, toHex } from "./themeColour";
 import { type Depth, DEPTHS, finishLook, finishOwn, finishTokens, type Surfaced } from "./themeFinish";
 

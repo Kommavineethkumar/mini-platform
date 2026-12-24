@@ -37,7 +37,7 @@ import { hasStyle, planFocus, rulesOf, styleOf, type TryStep, tryLines } from ".
 import { armTries } from "./tries";
 import { type Accent, drawIcon, drawPicture } from "../draw/draw";
 import { type Art, applyArt, artIn, artWanted, EMPTY_ART, withoutArt } from "../draw/pictureArt";
-import { hueOf } from "../draw/tones";
+import { ACCESS_CODES, hueOf } from "@mini/draw";
 import { splitPointed } from "../point";
 import { type AskedUse, type CatalogAction, addedUses as addedCrossApp, catalogText, useProblems } from "./crossApp";
 import {
@@ -71,6 +71,8 @@ import { STEPS_ASK_CHANGE, STEPS_ASK_NEW, type StepsRead, stepReader, stripSteps
 import { approvalAsks } from "./reach";
 import { sanitize } from "./sanitize";
 import { sendProblems, sendsText } from "./sends";
+import { showProblems, showsText } from "./shows";
+import { watchText } from "./watch";
 import { type AppUse, addedUses as addedDeclaredUses, checkUses, effectiveUses, usesCapabilities } from "./uses";
 
 /** Options for one model request. `temperature` is `REQUEST_OPTIONS`; `thinking` is on for planning turns only. */
@@ -110,6 +112,10 @@ export interface TurnRequest {
   contextWindow?: number;
   /** The person's notes for this app (Labs) and their team's rules for all of its apps, sent below the change. Absent or empty: nothing is added. */
   appNotes?: Minded;
+  /** What the person started a new app from, when another app handed it over (core/seed.ts `materialOf`): data, sent below the ask. Only for a new app. */
+  material?: string;
+  /** What the project a new app is for is about, already marked as background (core/forProject.ts). Read for the first version only. */
+  background?: string;
   /**
    * Plan first: before a new app is written, one extra model turn works the request out into a full build brief (the
    * use case, the data, each feature, what Mini offers for it), and the app is written from that. Only for a new app
@@ -156,6 +162,10 @@ export interface TurnRequest {
    * false: a new app may not call it. An app that calls it already keeps it, and a change to it is told how it is called.
    */
   sends?: boolean;
+  /** Open things in their own app (Labs, `labsOpens`; core/app/shows.ts): the same for `mini.show`. */
+  shows?: boolean;
+  /** The ask is the person's own, typed here, and not one that a session sent (`Turn.mine`). */
+  mine?: boolean;
   /**
    * Asked before an app that reads from other apps' actions it did not read from before is kept, a new app included:
    * true is Allow, false is Not now, which drops the turn. Absent: it is kept (Mini's install review still asks).
@@ -209,7 +219,7 @@ export class ModelAccessError extends Error {
 }
 
 /** Error codes from `complete()` that mean the person must change a setting, not retry (plan-review 10). */
-export const ACCESS_CODES: ReadonlySet<string> = new Set(["capability_not_granted", "capability_not_declared", "denied_by_rule"]);
+export { ACCESS_CODES };
 
 export const PROGRESS = {
   reading: "Reading your request…",
@@ -266,6 +276,8 @@ function polishFindings(ps: readonly RepairProblem[]): RepairProblem[] {
     .filter((p) => !seen.has(p.message) && seen.add(p.message))
     .slice(0, MAX_POLISH_FINDINGS);
 }
+/** Most of what an app is made from that a small-memory model is sent, in characters. */
+const SMALL_MATERIAL = 3000;
 /** The smallest reply limit the context-window clamp leaves. */
 const MIN_REPLY_TOKENS = 1024;
 /** Most times a reply that was cut off is gone on with. */
@@ -378,7 +390,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     // A new app's icon and first picture need only the plan, so they are drawn while the app is written and hold nothing up.
     const early = request.draw && !small && !app ? drawNew(request, brief, style ?? DEFAULT_STYLE) : undefined;
     // What a change may read from other apps, told only when its words name some of it, and how an app hands things to them.
-    const others = app ? otherApps(request) : sendsText(request.sends);
+    const others = app ? otherApps(request) : [watchText(brief), sendsText(request.sends), showsText(request.shows)].filter(Boolean).join("\n\n");
     let sent = app
       ? editMessages({ header: app.header, turns: app.turns.slice(0, app.head + 1) }, current, ask, request.appNotes, {
           limit: sourceLimit(request.contextWindow),
@@ -387,7 +399,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
           ...(changePlan ? { change: changePlan } : {}),
           ...(newPage && style ? { page: pageText(style) } : {}),
         })
-      : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE, others);
+      : createMessages(ask, request.appNotes, brief, style ?? DEFAULT_STYLE, others, request.background, materialFor(request));
     // Steps made for each build: the writing reply plans its own steps. Its lines are stripped from every reply of this turn.
     const strip = Boolean(request.steps);
     if (request.steps && !small) sent = withAsk(sent, app ? STEPS_ASK_CHANGE : STEPS_ASK_NEW);
@@ -527,6 +539,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
         reply: strip ? stripSteps(reply) : reply,
         ...(plan ? { plan } : {}),
         ...(naming ? { naming } : {}),
+        ...(request.mine ? { mine: true } : {}),
       });
     } catch (e) {
       return unchanged("failed", [...problems, { code: "html.size", message: (e as Error).message }]);
@@ -596,10 +609,16 @@ async function withDrawings(request: TurnRequest, candidate: Candidate, asked: r
   return { ...candidate, html: applyArt(candidate.html, [...art, ...kept]), header: icon ? { ...candidate.header, drawn: icon } : candidate.header };
 }
 
+/** What the app is made from, cut to a third for a model with a small memory, which needs the room for the app itself. */
+function materialFor(request: TurnRequest): string | undefined {
+  const m = request.material;
+  return m && isSmallMemory(request.contextWindow) && m.length > SMALL_MATERIAL ? `${m.slice(0, SMALL_MATERIAL)}\n[The rest was too long to send.]` : m;
+}
 /** What a planner or a change is told of the person's other apps: what may be read (for a change, only what its words name), and how to add to them. */
 function otherApps(request: TurnRequest): string {
   const app = request.draft.app;
-  return [catalogText(request.actions, request.ask, Boolean(app), !app), sendsText(request.sends, app?.html)].filter(Boolean).join("\n\n");
+  const reads = catalogText(request.actions, request.ask, Boolean(app), !app);
+  return [reads || watchText(app?.html), sendsText(request.sends, app?.html), showsText(request.shows, app?.html)].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -613,7 +632,7 @@ async function planBrief(request: TurnRequest): Promise<{ brief?: string; questi
   // One question at most, ever: an ask that already carries an answer may not be met with another.
   const mayAsk = Boolean(request.clarify) && !request.answered;
   try {
-    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) }, otherApps(request));
+    const messages = briefMessages(request.ask, request.appNotes, { mayAsk, ...(request.answered ? { answered: request.answered } : {}) }, otherApps(request), request.background, materialFor(request));
     const reply = await stream(request, messages, "", { limit: BRIEF_MAX_TOKENS, thinking: PLANNING_THINKING });
     const question = mayAsk ? planQuestion(reply) : null;
     if (question) return { question };
@@ -940,6 +959,7 @@ async function inspectOnce(request: TurnRequest, candidate: Candidate): Promise<
   const errors: RepairProblem[] = checked.filter((problem) => problem.severity === "error").map(({ severity: _severity, ...problem }) => problem);
   errors.push(...useProblems(candidate.html, request.actions, request.draft.app?.html));
   errors.push(...sendProblems(candidate.html, request.sends, request.draft.app?.html));
+  errors.push(...showProblems(candidate.html, request.shows, request.draft.app?.html));
   errors.push(...checkUses(candidate.html, candidate.header.uses, candidate.useProblems));
   const warnings = (keep: (code: string) => boolean) =>
     checked.filter((problem) => problem.severity === "warn" && keep(problem.code)).map(({ severity: _severity, ...problem }) => problem);

@@ -18,7 +18,7 @@ export interface Project { id: string; name: string; team?: true }
 export interface Excerpt { id: string; text: string; removed: boolean; /** Looks like a secret, number or contact detail: removed until the person says otherwise. */ flagged: boolean }
 /** A line the draft proposes. `from` is the excerpt it came from (null when the person wrote it), so removing the excerpt removes the line. */
 export interface Line { id: string; text: string; from: string | null; included: boolean }
-export interface Assignee { member: Member | null; /** The name that was spoken, when it did not resolve to one member. */ heard: string | null; note: string | null; /** The person chose (or cleared) it: never matched again from speech. */ manual?: boolean; /** For a workspace: the name as the person typed it. */ typed?: string }
+export interface Assignee { member: Member | null; /** The name that was spoken, when it did not resolve to one member. */ heard: string | null; note: string | null; /** The person chose (or cleared) it: never matched again from speech. */ manual?: boolean; /** For a workspace: the name as the person typed it. */ typed?: string; /** And the portal's id, when that person was picked from the people there. */ typedId?: string }
 export interface DraftTask extends Line { assignee: Assignee }
 
 export interface Draft {
@@ -38,15 +38,18 @@ const MAX_TASKS = 25;
 
 // ------------------------------------------------------------------ what looks sensitive
 
+/** Words that only name such a thing. */
+const NAMES_ONE = /\b(?:password|passcode|passphrase|api key|secret|token|private key|credit card|card number|ssn|social security)\b/i;
 const SENSITIVE: RegExp[] = [
   /[\w.+-]+@[\w-]+\.[\w.-]+/,
   /(?:\+?\d[\s().-]?){9,}/,
-  /\b(?:password|passcode|passphrase|api key|secret|token|private key|credit card|card number|ssn|social security)\b/i,
   /\bsk-[A-Za-z0-9_-]{8,}/,
   /\b(?:ghp|gho|xox[abp]|AKIA)[A-Za-z0-9_-]{8,}/,
   /\b[A-Za-z0-9_-]{28,}\b/,
 ];
-export const looksSensitive = (text: string) => SENSITIVE.some((r) => r.test(text));
+export const looksSensitive = (text: string) => NAMES_ONE.test(text) || SENSITIVE.some((r) => r.test(text));
+/** The same for a single term: "API key" is a term like any other, and only with a number beside it may it be the key. */
+export const termSensitive = (term: string) => SENSITIVE.some((r) => r.test(term)) || (NAMES_ONE.test(term) && /\d/.test(term));
 /** Why these words may not go to the team, for the person, or null. Nothing is cut or taken out on the way: what goes is what was on screen. */
 export function wordsProblem(texts: readonly string[], most: number): string | null {
   const over = Math.max(...texts.map((t) => t.length)) - most;
@@ -137,7 +140,7 @@ export function draftAgain(id: string, c: HandoffContent): Draft {
     excerpts: sentences(c.transcript ?? "").map((text, i) => ({ id: `x${i + 1}`, text, removed: false, flagged: false })),
     summary: c.summary.map((text, i) => line(`s${i + 1}`, text)),
     questions: c.questions.map((q) => line(q.id, q.text)),
-    tasks: c.tasks.map((t) => ({ ...line(t.id, t.text), assignee: { member: null, heard: null, note: null, typed: t.for ?? "" } })),
+    tasks: c.tasks.map((t) => ({ ...line(t.id, t.text), assignee: { member: null, heard: null, note: null, typed: t.for ?? "", ...(t.forId ? { typedId: t.forId } : {}) } })),
     keepTranscript: !!c.transcript, project: null, members: [],
   };
 }
@@ -160,7 +163,7 @@ export function renameTerm(d: Draft, from: string, to: string): Draft {
     excerpts: d.excerpts.map((x) => ({ ...x, text: fix(x.text) })),
     summary: d.summary.map(line),
     questions: d.questions.map(line),
-    tasks: d.tasks.map((t) => ({ ...line(t), assignee: t.assignee.typed === undefined ? t.assignee : { ...t.assignee, typed: fix(t.assignee.typed) } })),
+    tasks: d.tasks.map((t) => ({ ...line(t), assignee: t.assignee.typed === undefined || t.assignee.typedId ? t.assignee : { ...t.assignee, typed: fix(t.assignee.typed) } })),
   };
   return reassign(next);
 }
@@ -172,14 +175,16 @@ function reassign(d: Draft): Draft {
     tasks: d.tasks.map((t) => {
       if (t.assignee.manual) return t;
       const x = d.excerpts.find((e) => e.id === t.from);
-      return x ? { ...t, assignee: { ...resolveAssignee(x.text, d.members), ...(t.assignee.typed !== undefined ? { typed: t.assignee.typed } : {}) } } : t;
+      return x ? { ...t, assignee: { ...resolveAssignee(x.text, d.members), ...(t.assignee.typed !== undefined ? { typed: t.assignee.typed } : {}), ...(t.assignee.typedId ? { typedId: t.assignee.typedId } : {}) } } : t;
     }),
   };
 }
 
 export function setProject(d: Draft, project: Project | null, members: Member[]): Draft {
   const sameProject = d.project?.id === project?.id;
-  const tasks = d.tasks.map((task) => {
+  const tasks = d.tasks.map((before) => {
+    // Whoever was picked in one workspace is nobody in another; the name stays.
+    const { typedId: _, ...named } = before.assignee, task = before.assignee.typedId && d.project && !sameProject ? { ...before, assignee: named } : before;
     const picked = task.assignee;
     if (!picked.manual || !picked.member) return task;
     const member = sameProject ? (members.find((candidate) => candidate.id === picked.member?.id) ?? null) : null;
@@ -220,8 +225,9 @@ export function taskFor(t: DraftTask): string {
   const heard = t.assignee.heard ?? "";
   return /^\p{Lu}/u.test(heard) && !NO_NAME.has(heard.split(" ")[0].toLowerCase()) ? heard : "";
 }
-export function setTaskFor(d: Draft, taskId: string, name: string): Draft {
-  return { ...d, tasks: d.tasks.map((t) => (t.id === taskId ? { ...t, assignee: { ...t.assignee, typed: name } } : t)) };
+/** `id`: they were picked from the people of the workspace. */
+export function setTaskFor(d: Draft, taskId: string, name: string, id?: string): Draft {
+  return { ...d, tasks: d.tasks.map((t) => { if (t.id !== taskId) return t; const { typedId: _, ...rest } = t.assignee; return { ...t, assignee: { ...rest, typed: name, ...(id ? { typedId: id } : {}) } }; }) };
 }
 
 export const setTitle = (d: Draft, title: string): Draft => ({ ...d, title });
@@ -312,7 +318,7 @@ export function handoffContent(d: Draft): HandoffContent {
     title: plain(d.title, TITLE_MOST + 1),
     summary: texts(lines(l.summary).map((x) => ({ ...x.line, text: x.text }))),
     questions: lines(l.questions).map(({ id, text }) => ({ id, text })),
-    tasks: lines(l.tasks).map(({ id, text, line }) => { const who = plain(taskFor(line), 80); return { id, text, ...(who ? { for: who } : {}) }; }),
+    tasks: lines(l.tasks).map(({ id, text, line }) => { const who = plain(taskFor(line), 80), forId = who && line.assignee.typedId; return { id, text, ...(who ? { for: who } : {}), ...(forId ? { forId } : {}) }; }),
     ...(transcript ? { transcript } : {}),
   };
 }
@@ -323,7 +329,7 @@ function previewItems(d: Draft, handoff: HandoffContent | undefined): PreviewIte
   if (handoff) {
     const notes = notesOf(handoff.summary, handoff.questions.map((q) => q.text), handoff.transcript ?? "");
     if (notes || handoff.tasks.length) add("handoff", "handoff", handoff.title, notes, null);
-    for (const t of handoff.tasks) add(t.id, "task", t.text, "", t.for ? { id: "", name: t.for } : null);
+    for (const t of handoff.tasks) add(t.id, "task", t.text, "", t.for ? { id: t.forId ?? "", name: t.for } : null);
     return items;
   }
   const { title, tasks } = leaving(d), notes = handoffNotes(d);
@@ -346,7 +352,7 @@ export function buildPreview(d: Draft): Preview | null {
   if (!items.length) blocked.push(EMPTY);
   if (items.some((i) => !i.title)) blocked.push("Every item needs a title.");
   if (items.some((i) => i.title.length > MAX_TASK_TITLE)) blocked.push(`A title is longer than ${MAX_TASK_TITLE} characters.`);
-  if (items.some((i) => looksSensitive(`${i.title}\n${i.notes}${handoff && i.assignee ? `\n${i.assignee.name}` : ""}`))) blocked.push(SENSITIVE_LEFT);
+  if (items.some((i) => looksSensitive(`${i.title}\n${i.notes}${handoff && i.assignee && !i.assignee.id ? `\n${i.assignee.name}` : ""}`))) blocked.push(SENSITIVE_LEFT);
   const problem = handoff && contentProblem(handoff);
   if (problem) blocked.push(problem);
   const body = JSON.stringify({ p: d.project.id, items });

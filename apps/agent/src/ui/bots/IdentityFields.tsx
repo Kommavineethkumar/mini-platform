@@ -2,11 +2,12 @@
 // first words (greeting, starters). The create flow shows them on two of its steps and Bot Studio's Profile tab shows
 // both, so a bot is described the same way before and after it exists. They hold no state: every change goes out as
 // a patch to the identity they were given.
-import { Button, FilePicker, Range, botLook } from "@mini/kit";
-import { BOT_HUES } from "@mini/types";
+import { Button, FilePicker, Range, botLook, botMark } from "@mini/kit";
+import { BOT_HUES, botIconFor } from "@mini/types";
 import { BOT_LIMITS, BOT_NAME_MAX } from "../../core/bot-limits";
 import { newBotSeed } from "../bot";
 import type { IdentityDraft, IdentityPatch } from "./draft";
+import { IconFields, type IconFieldsProps } from "./IconFields";
 
 const STARTER_SLOTS = Array.from({ length: BOT_LIMITS.starters }, (_, i) => i);
 
@@ -17,15 +18,17 @@ interface FieldsProps {
   onEdit: (patch: IdentityPatch) => void;
 }
 
-interface WhoProps extends FieldsProps {
+interface WhoProps extends FieldsProps, Pick<IconFieldsProps, "role" | "draw" | "onDrawn" | "later"> {
   /** A picture file was chosen. The caller reads and keeps it, and says it has one in `d.picture`. */
   onPicture: (file: Blob) => void;
   onRemovePicture: () => void;
 }
 
-/** Who the bot is: its name, its tagline, a short about text, and its avatar (artwork, colour, mark, or a picture). */
-export function BotWhoFields({ id, d, onEdit, onPicture, onRemovePicture }: WhoProps) {
-  const hue = d.hue ?? botLook(d.seed).hue;
+/** Who the bot is: its name, its tagline, a short about text, and its avatar (one of Mini's icons or one drawn for it, its colour, a mark, or a picture). */
+export function BotWhoFields({ id, d, role, onEdit, onPicture, onRemovePicture, draw, onDrawn, later }: WhoProps) {
+  const { hue } = botMark(d.seed, d.hue, d.icon || botIconFor({ seed: d.seed, title: d.name, role, tagline: d.tagline }));
+  const pickIcon = (icon: string) => { if (d.picture) onRemovePicture(); onEdit({ icon, glyph: "" }); };
+  const shuffle = () => { const seed = newBotSeed(); onEdit({ seed, hue: botLook(seed).hue }); };
   return (
     <>
       <div class="bot-create-field">
@@ -42,10 +45,11 @@ export function BotWhoFields({ id, d, onEdit, onPicture, onRemovePicture }: WhoP
       </div>
       <fieldset class="bot-create-group">
         <legend class="lbl">Avatar</legend>
+        <IconFields id={id} d={d} role={role} onIcon={pickIcon} draw={draw} onDrawn={onDrawn} later={later} />
         <div class="bot-create-row">
           <span class="bot-create-inline" aria-hidden="true">Colour</span>
           <Range ariaLabel="Avatar colour" min={0} max={BOT_HUES - 1} step={1} value={hue} showValue={false} onInput={(v) => onEdit({ hue: v })} />
-          <Button size="sm" icon="refresh" onClick={() => onEdit({ seed: newBotSeed(), hue: undefined })}>Shuffle</Button>
+          <Button size="sm" icon="refresh" onClick={shuffle}>Shuffle</Button>
         </div>
         <div class="bot-create-row">
           <label class="bot-create-inline" for={`${id}-glyph`}>Mark</label>
@@ -54,9 +58,9 @@ export function BotWhoFields({ id, d, onEdit, onPicture, onRemovePicture }: WhoP
         <div class="bot-create-row">
           <span class="bot-create-inline" aria-hidden="true">Picture</span>
           <FilePicker accept="image/*" ariaLabel="Avatar picture" buttonLabel="Choose picture" onFiles={(files) => { if (files[0]) onPicture(files[0]); }} />
-          {d.picture && <Button size="sm" onClick={onRemovePicture}>Remove picture</Button>}
+          {d.picture && <Button size="sm" onClick={onRemovePicture}>{d.drawn ? "Remove drawing" : "Remove picture"}</Button>}
         </div>
-        <div class="muted bot-create-hint">{d.picture ? "The picture is shown in place of the drawn face." : "A picture of your own replaces the drawn face. It is cut square and kept small."}</div>
+        <div class="muted bot-create-hint">{d.drawn ? "The icon drawn for this bot is shown. Choose one of the icons above to go back to it." : d.picture ? "The picture is shown in place of the icon." : "A picture of your own replaces the icon. It is cut square and kept small."}</div>
       </fieldset>
     </>
   );

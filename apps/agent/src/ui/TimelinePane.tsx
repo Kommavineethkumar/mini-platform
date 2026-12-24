@@ -14,7 +14,7 @@ const ICON: Record<TimelineKind, string> = {
 
 /** Why a step ran, when that is worth saying. A step your own message asked for says nothing: that is every other step. */
 const CAUSE: Partial<Record<StepCause["kind"], string>> = {
-  plan_step: "From the plan", goal_criterion: "For the goal", todo: "From the checklist", hook: "An automatic check", continuation: "Kept going", child: "From a sub-agent", schedule: "On schedule", resume: "Resumed",
+  plan_step: "From the plan", goal_criterion: "For the goal", todo: "From the checklist", hook: "An automatic check", continuation: "Kept going", child: "From a helper", schedule: "On schedule", resume: "Resumed",
 };
 
 export { REVEAL_ITEM, scrollToItem } from "./scrollItem";
@@ -48,7 +48,7 @@ export function TimelinePane({ c, s }: { c: Controller; s: UiState }) {
     <div class="ag-timeline">
       {waiting.length > 0 && (
         <div class="ag-timeline-needs" role="status">
-          <Icon name="shield" size={13} />
+          <Icon name="shield" size={14} />
           <span>{waiting.length === 1 ? "1 step needs you" : `${waiting.length} steps need you`}</span>
           <span style={{ flex: 1 }} />
           {reviewId && waiting.some((e) => e.kind === "approval") && <Button size="sm" kind="primary" onClick={review}>Review</Button>}

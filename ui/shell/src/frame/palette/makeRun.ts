@@ -9,12 +9,13 @@ import { openOnStage } from "../../state/stageMode";
 import { appById, contexts, createWorkspace, failToast, focused, isRuntimeWindow, layout, newWorkspaceOpen, openCore, openView, toast } from "../../state/store";
 import { recordAction } from "../../state/usage";
 import { viewRows } from "../../state/viewRows";
+import { askForFolder } from "../../state/workspaceFolder";
 import { validateWorkspace } from "../../pages/settings/workspacesLogic";
 import { notifyView } from "../appCommand";
 import { focusFrontView } from "../focusReturn";
 import { runAction } from "../paneRun";
 import { sidebarCreate } from "../sidebar/commands";
-import { AGENT, BROWSER, FILES, FILE_CREATE, FOLDER_CREATE, NOTES, NOTE_CREATE, TERMINAL, newPath, type MakePick } from "./make";
+import { AGENT, BROWSER, CREATIVE, FILES, FILE_CREATE, FOLDER_CREATE, NOTES, NOTE_CREATE, SESSION_KINDS, SESSION_TITLE_MAX, TERMINAL, newPath, type MakePick } from "./make";
 
 const EDITOR = "dev.mini.editor";
 const on = (appId: string): boolean => appById.peek().get(appId)?.enabled === true;
@@ -79,6 +80,12 @@ export async function runMake(p: MakePick): Promise<void> {
       case "tab": if (name) { openUrl(name); focusFrontView(); return; } recordAction(BROWSER, "browser.tab.new.v1"); await tellBrowser("browser.newTab"); return;
       case "private": await tellBrowser("browser.newPrivateTab"); return;
       case "in-app": if (p.appId && on(p.appId)) { await sidebarCreate(p.appId); focusFrontView(); } return;
+      case "session": {
+        // Creative fills its form with these and waits: the person starts the session there (apps/creative/src/handoff.ts `readBegin`).
+        const title = name.slice(0, SESSION_TITLE_MAX).trimEnd();
+        show(CREATIVE, { begin: { ...(title ? { title } : {}), ...(p.session ? { kind: p.session } : {}) } });
+        return;
+      }
       case "workspace": {
         if (isRuntimeWindow) return;
         const problem = name ? validateWorkspace({ name, folder: "" }, contexts.peek()?.local.map((w) => w.name)).name : "";
@@ -87,15 +94,21 @@ export async function runMake(p: MakePick): Promise<void> {
         newWorkspaceOpen.value = true;
         return;
       }
-      case "choose-folder": openCore("settings", "workspaces"); toast("Give this workspace a folder first. New files go in it.", { icon: "folder" }); return;
+      case "choose-folder":
+        // The folder first, then what was asked for: the file by its name, or Files, where New file is.
+        if (!askForFolder(contexts.peek()?.active.workspace, () => { if (name) void runMake({ make: p.next ?? "file", name }); else show(FILES); })) {
+          openCore("settings", "workspaces"); toast("Give this workspace a folder first. New files go in it.", { icon: "folder" });
+        }
+        return;
       default: return;
     }
   } catch (e) { failToast(e); }
 }
 
-const KINDS: ReadonlySet<string> = new Set(["note", "chat", "terminal", "tab", "private", "file", "folder", "workspace", "in-app", "choose-folder"]);
-/** A pick of the floating launcher, checked: a kind Mini knows and a short name. */
+const KINDS: ReadonlySet<string> = new Set(["note", "chat", "terminal", "tab", "private", "file", "folder", "workspace", "in-app", "session", "choose-folder"]);
+/** A pick of the floating launcher, checked: a kind Mini knows and a short name, and for a session one of its four kinds. */
 export function runMakePayload(raw: Record<string, unknown>): void {
   if (typeof raw.make !== "string" || !KINDS.has(raw.make)) return;
-  void runMake({ make: raw.make as MakePick["make"], ...(typeof raw.name === "string" ? { name: raw.name.slice(0, 2000) } : {}), ...(typeof raw.appId === "string" ? { appId: raw.appId } : {}) });
+  const session = raw.make === "session" ? SESSION_KINDS.find((k) => k === raw.session) : undefined;
+  void runMake({ make: raw.make as MakePick["make"], ...(typeof raw.name === "string" ? { name: raw.name.slice(0, 2000) } : {}), ...(typeof raw.appId === "string" ? { appId: raw.appId } : {}), ...(session ? { session } : {}), ...(raw.next === "file" || raw.next === "folder" ? { next: raw.next } : {}) });
 }

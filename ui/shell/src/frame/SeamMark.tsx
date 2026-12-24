@@ -347,7 +347,7 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
         onPointerDown={(e) => e.stopPropagation()} onDblClick={(e) => e.stopPropagation()}
         onMouseEnter={enter} onMouseLeave={leave}
         onClick={() => { setDismissed(false); setPinned((p) => !p); }}>
-        <Icon name="move" size={11} /><span class="n">{seam.count}</span>
+        <Icon name="move" size={12} /><span class="n">{seam.count}</span>
       </button>
       {/* biome-ignore lint/a11y/useSemanticElements: a small panel of buttons beside the count, not a form; the approval card is a role="group" div the same way */}
       <div id={id} role="group" aria-label={`What moved between ${words.between}`} class="seam-ledger" hidden={!open}

@@ -16,6 +16,7 @@ vi.mock("./mini", async (orig) => ({ ...(await orig<typeof import("./mini")>()),
 
 import "./ui/TeamPageDialog";
 import "./ui/TeamPassageDialog";
+import "./ui/TeamTakeDialog";
 import "./ui/TeamLinkDialog";
 import "./ui/TeamSiteDialog";
 import "./ui/TeamSiteNote";
@@ -25,10 +26,12 @@ import { activeTab, boot, dispatch, tabs } from "./state";
 import { owners } from "./pages";
 import { teamPagesProblem, type TeamEntry } from "./core/teamPages";
 import { teamPassageProblem, type TeamPassage } from "./core/teamPassages";
+import { teamTakeProblem, type TeamTake } from "./core/teamTakes";
 import { teamSiteProblem, type TeamSiteNote } from "./core/teamSites";
 import { teamLinkProblem, type TeamLink } from "./core/teamLinks";
 import { REFUSED, laterSide, openTeamPages, teamPages, teamPagesStatus } from "./teamPages";
 import { askTeamPassage } from "./teamPassages";
+import { askTake } from "./teamTakes";
 import { PageActions } from "./ui/PageActions";
 
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
@@ -41,7 +44,7 @@ let spies: { mockRestore(): void }[] = [];
 let toast: ReturnType<typeof vi.fn>;
 
 /** The team's room on the Portal: it says who wrote each entry, whatever the entry itself says. */
-type Held = TeamEntry | TeamPassage | TeamSiteNote | TeamLink;
+type Held = TeamEntry | TeamPassage | TeamTake | TeamSiteNote | TeamLink;
 let entries: Map<string, CollabEntry<Held>>;
 let listeners: Set<() => void>;
 let seq = 0, offline = false;
@@ -57,7 +60,7 @@ const collab = {
     const at = scope;
     const guard = (id: string, value?: Held) => {
       if (offline) throw Object.assign(new Error("offline"), { collabCode: "collab_offline" });
-      const passage = value && teamPassageProblem(id, value), known = passage === undefined ? value && (id.startsWith("l:") ? teamLinkProblem(id, value) : teamSiteProblem(id, value)) : passage, problem = known === undefined ? value && teamPagesProblem(id, value) : known;
+      const passage = value && (id.startsWith("h:") ? teamTakeProblem(id, value) : teamPassageProblem(id, value)), known = passage === undefined ? value && (id.startsWith("l:") ? teamLinkProblem(id, value) : teamSiteProblem(id, value)) : passage, problem = known === undefined ? value && teamPagesProblem(id, value) : known;
       if (problem) throw new Error(problem);
     };
     return {
@@ -90,6 +93,8 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"], [role
 const button = (label: string, within: ParentNode = document) => need([...within.querySelectorAll<HTMLButtonElement>('button, [role="menuitem"]')].find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label), label);
 const press = async (label: string, within?: ParentNode) => { await act(async () => { const b = button(label, within); b.focus(); b.click(); await wait(); }); };
 const type = async (el: HTMLInputElement | HTMLTextAreaElement | null, text: string) => { await act(async () => { const e = need(el); e.value = text; e.dispatchEvent(new Event("input", { bubbles: true })); await wait(10); }); };
+/** A day so many days from today, as the box for a day holds it. */
+const dayFrom = (days: number) => { const d = new Date(); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const note = () => root.querySelector<HTMLElement>(".tp-note");
 const inRoom = () => [...entries.values()].map((e) => e.value);
 const toScope = async (s: CollabScope) => { await act(async () => { scope = s; for (const l of [...scopeListeners]) l(s); await wait(); }); };
@@ -129,6 +134,23 @@ describe("adding a page", () => {
     expect(toast).toHaveBeenLastCalledWith("Added to the team reading list.");
     expect(note()).toBeNull();
     expect(names).toEqual([]);
+  });
+
+  it("can say the day it is needed by, and refuses one that is over", async () => {
+    await item("menu:teamPage");
+    const d = need(dialog()), day = () => d.querySelector<HTMLInputElement>("[name=needed]");
+    await type(day(), "2020-01-01");
+    await press("Add", d);
+    expect(d.textContent).toContain("Pick today or a later day.");
+    expect(document.activeElement).toBe(day());
+    expect(entries.size).toBe(0);
+    await type(day(), dayFrom(1));
+    expect(d.textContent).toContain("Needed by tomorrow.");
+    await press("Clear the day", d);
+    expect(day()?.value).toBe("");
+    await type(day(), dayFrom(0));
+    await press("Add", d);
+    expect(inRoom()).toEqual([expect.objectContaining({ needed: dayFrom(0) })]);
   });
 
   it("sends nothing when the person cancels", async () => {
@@ -326,6 +348,22 @@ describe("the list", () => {
     await type(need(dialog()).querySelector("textarea"), "Newer reason");
     await press("Save", need(dialog()));
     expect(entries.get("p:mine")?.value).toMatchObject({ title: "Mine", why: "Newer reason" });
+  });
+
+  it("puts a page needed by a day first until it is read, there, over the page and on the new tab page", async () => {
+    write("u_ben", "p:tide", bens());
+    write("u_ben", "p:soon", bens({ url: "https://soon.example/", title: "Soon", at: Date.now() - 9_000, needed: dayFrom(1) }));
+    await open("n", { url: "mini://newtab" });
+    expect(need(root.querySelector(".start-new-item")).textContent).toContain("“Soon” from Ben, needed by tomorrow, and 1 more from the team");
+    await open("u", { url: "https://soon.example/", title: "Soon" });
+    expect(need(note()).textContent).toContain("Needed by tomorrow.");
+    await show();
+    const titles = () => [...root.querySelectorAll('[aria-label="Team reading list"] .ti')].map((x) => x.textContent?.replace(/^New: /, ""));
+    expect(titles()).toEqual(["Soon", "Tide tables"]);
+    expect(need(root.querySelector(".tp-row .ho")).textContent).toMatch(/^Needed by tomorrow · Ben/);
+    await press("Mark as read: Soon");
+    expect(titles()).toEqual(["Tide tables", "Soon"]);
+    expect(root.textContent).not.toContain("Needed by");
   });
 
   it("gives a viewer the list and no way to change it", async () => {
@@ -713,5 +751,78 @@ describe("the search on the Team side", () => {
     expect(root.textContent).toContain("Nothing matches");
     await press("Show everything");
     expect(names()).toHaveLength(9);
+  });
+});
+
+describe("a takeaway", () => {
+  const bensTake = (over: object = {}): TeamTake => ({ v: 1, take: "Friday is fine, Saturday is not", at: 10, by: people.ben, ...over });
+  const says = () => [...root.querySelectorAll(".tk-say")].map((x) => x.textContent);
+  const list = async () => { await open("l", { url: "mini://readlater" }); await press("Team"); };
+
+  it("is offered once a page is marked as read from the line over it, and sends nothing until Share", async () => {
+    write("u_ben", "p:tide", bens()); write("u_ben", "h:tide:one1", bensTake());
+    await open("k", { url: "https://tides.example/tables" });
+    await press("Mark as read", need(note()));
+    const before = entries.size;
+    // The offer stands a while: over another workspace it opens nothing.
+    await toScope(personal);
+    await press("Add a takeaway…");
+    expect(dialog()).toBeNull();
+    await toScope(scopeOf());
+    await open("k2", { url: "https://tides.example/tables" });
+    await act(async () => { askTake(need(teamPages.value[0])); await wait(); });
+    const d = need(dialog());
+    expect(d.textContent).toContain("Everyone in Harbour sees it under the page.");
+    expect(d.textContent).toContain("Ben: Friday is fine, Saturday is not");
+    expect(document.activeElement?.tagName).toBe("TEXTAREA");
+    expect(button("Share", d).disabled).toBe(true);
+    expect(entries.size).toBe(before);
+    offline = true;
+    await type(d.querySelector("textarea"), " Leave by ten,\n or wait a week ");
+    await press("Share", d);
+    expect(d.textContent).toContain("Your takeaway was not shared.");
+    expect(d.querySelector("textarea")?.value).toContain("Leave by ten");
+    offline = false;
+    await press("Share", d);
+    expect(dialog()).toBeNull();
+    const [id, mine] = need([...entries].at(-1));
+    expect(id).toMatch(/^h:tide:/);
+    expect(mine.value).toEqual({ v: 1, take: "Leave by ten, or wait a week", at: expect.any(Number), by: people.asha });
+    expect(toast).toHaveBeenLastCalledWith("Shared with the team.");
+  });
+
+  it("stands under its page on the list, where one’s own can be added, changed and removed", async () => {
+    write("u_ben", "p:tide", bens()); write("u_ben", "h:tide:one1", bensTake());
+    await list();
+    expect(says()).toEqual(["Ben: Friday is fine, Saturday is not"]);
+    // Somebody’s takeaway is no reason to read the page again.
+    await press("Mark as read: Tide tables");
+    await press("Add a takeaway…");
+    await type(need(dialog()).querySelector("textarea"), "Leave by ten");
+    await press("Share", need(dialog()));
+    expect(says()).toEqual(["Ben: Friday is fine, Saturday is not", "You: Leave by ten"]);
+    await act(async () => { write("u_ben", "h:tide:one1", bensTake({ take: "Sunday is best", at: 20 })); await wait(); });
+    expect(says()[0]).toBe("Ben: Sunday is best");
+    expect(root.querySelector(".tp-row .lnk")?.textContent).toMatch(/^Tide tables/);
+    await press("Edit your takeaway from Tide tables");
+    expect(need(dialog()).querySelector("textarea")?.value).toBe("Leave by ten");
+    await type(need(dialog()).querySelector("textarea"), "Leave by nine");
+    await press("Save", need(dialog()));
+    expect(says()[1]).toBe("You: Leave by nine");
+    expect([...entries.keys()].filter((id) => id.startsWith("h:"))).toHaveLength(2);
+    await press("More for Tide tables");
+    await press("Edit your takeaway…");
+    await press("Remove", need(dialog()));
+    expect(says()).toEqual(["Ben: Sunday is best"]);
+    expect(names).toEqual([]);
+  });
+
+  it("can be read but not written by somebody who may only look", async () => {
+    write("u_ben", "p:tide", bens()); write("u_ben", "h:tide:one1", bensTake());
+    await toScope(personal); await toScope(scopeOf("viewer"));
+    await list();
+    expect(says()).toEqual(["Ben: Friday is fine, Saturday is not"]);
+    await press("More for Tide tables");
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent).filter((x) => x?.includes("takeaway"))).toEqual([]);
   });
 });

@@ -5,7 +5,7 @@
 .card-offer-ask svg { flex: none; margin-top: var(--sp-05); }
 .card-offer-card { display: grid; gap: var(--sp-1); min-width: 0; padding: var(--sp-15); border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); overflow: hidden; }
 .card-offer-card .wv { flex: none; }
-.card-offer-why { font-size: var(--fs-meta); line-height: 1.4; color: var(--sb-label2); overflow-wrap: anywhere; }
+.card-offer-why { font-size: var(--fs-meta); line-height: var(--lh); color: var(--sb-label2); overflow-wrap: anywhere; }
 .card-offer-why[role="alert"] { color: var(--danger-ink); }
 .card-offer > .btn { justify-self: start; }
 .card-offer-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }

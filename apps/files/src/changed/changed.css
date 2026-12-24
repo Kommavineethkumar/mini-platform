@@ -39,7 +39,7 @@
 .git-commit-text small > * { flex: none; }
 .git-commit-text .git-who { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .git-commit-head { display: flex; flex: none; flex-direction: column; align-items: flex-start; }
-.git-commit-head h3 { margin: var(--sp-2) 0 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.35; overflow-wrap: anywhere; }
+.git-commit-head h3 { margin: var(--sp-2) 0 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; }
 .git-commit-head h3:focus { outline: none; }
 .git-commit-head p { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .git-commit .git-bar { padding: 0; border-bottom: 0; }

@@ -6,6 +6,7 @@ import { SAY_MAX } from "../core/teamPassages";
 import { useOcclusion } from "../tabActions";
 import { teamPages, teamPlace } from "../teamPages";
 import { addTeamPassage, teamPassageAsk } from "../teamPassages";
+import { useFocusBack } from "./focusFell";
 import { OfferNotes } from "./TeamPageDialog";
 import "./TeamPages.css";
 
@@ -19,6 +20,7 @@ function Ask({ offer, quote, cut }: NonNullable<typeof teamPassageAsk.value>) {
   const listed = findTeamPage(teamPages.value, offer.url);
   const [say, setSay] = useState("");
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const [error, setError] = useState("");
   const pressed = useRef(false);
   const body = useRef<HTMLDivElement>(null);

@@ -24,7 +24,7 @@ export type TrashItem = { id: string; name: string; from: string; kind: string; 
 
 export type FileEntry = { path: string; name: string; kind: string; size: number; mtime: number | null; hidden: boolean; blocked: boolean; blockReason?: string };
 export type Checkpoint = { id: string; path: string; hash: string; contentKey: string; size: number; createdAt: number; label: string };
-export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "html" | "image" | "pdf" | "binary" | "oversize"; /** For an agent reading the preview: where the content can be read. */ hint?: string; content?: string; outline?: string[]; rows?: string[][]; tree?: unknown; summary?: string; size: number; language?: string; /** The file's raw text when `content` is a rendering of it (JSON is pretty-printed, HTML is stripped). The editor works on this. */ source?: string };
+export type Preview = { kind: "text" | "markdown" | "code" | "json" | "csv" | "html" | "image" | "pdf" | "binary" | "oversize"; /** For an agent reading the preview: where the content can be read. */ hint?: string; content?: string; outline?: string[]; rows?: string[][]; tree?: unknown; summary?: string; size: number; language?: string; /** The file's raw text when `content` is a rendering of it (JSON is pretty-printed, HTML is stripped). The editor works on this. Any other text file has it when `files.read.v1` was asked for `source`. */ source?: string };
 
 const imageExt = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"]);
 const codeExt = new Set(["js", "jsx", "ts", "tsx", "rs", "py", "go", "c", "h", "cpp", "java", "css", "sh", "toml", "yaml", "yml"]);
@@ -35,6 +35,11 @@ const ext = (path: string) => {
 };
 export const isPdf = (path: string) => ext(path) === "pdf";
 export const isImage = (path: string) => imageExt.has(ext(path));
+const wordless = new Set(["heic", "tif", "tiff", "ico", "mp3", "m4a", "wav", "ogg", "flac", "aac", "mp4", "mov", "webm", "mkv", "avi", "zip", "gz", "tar", "7z", "rar", "dmg", "woff", "woff2", "ttf", "otf"]);
+/** A search inside files has nothing to look for here. An SVG picture is text. */
+export const holdsNoWords = (name: string) => ext(name) !== "svg" && (imageExt.has(ext(name)) || wordless.has(ext(name)));
+/** It holds words, and Files' search cannot read them. */
+export const wordsOutOfReach = (name: string) => ["pdf", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "odt", "ods", "odp", "pages", "numbers", "epub"].includes(ext(name));
 
 export function previewOf(path: string, text: string, size = new TextEncoder().encode(text).byteLength, max = MAX_PREVIEW_BYTES): Preview {
   const extension = ext(path);
@@ -251,6 +256,14 @@ export function sortEntries<T extends Pick<FileEntry, "name" | "kind" | "size" |
     return name(a, b);
   });
 }
+
+/** What a search found, in the order of the list: names before words, or the newest or largest first. */
+export function sortFound<T extends { path: string; kind: string; size: number; mtime?: number; snippet?: string }>(rows: readonly T[], by: SortBy): T[] {
+  if (by === "name") return [...rows].sort((a, b) => Number(a.snippet !== undefined) - Number(b.snippet !== undefined));
+  return sortEntries(rows.map((row) => ({ row, name: row.path.split("/").at(-1) ?? row.path, kind: row.kind, size: row.size, mtime: row.mtime ?? null })), by).map(({ row }) => row);
+}
+/** The line under a search that looked at some files by name only. Nothing when it looked inside all of them. */
+export const nameOnlyWords = (files: number | undefined): string => !files ? "" : files === 1 ? "1 PDF, Office or large file was searched by name only." : `${files} PDF, Office or large files were searched by name only.`;
 
 /** "just now", "5 minutes ago", "2 hours ago", "yesterday", "3 days ago", then a short date. Empty when the time is unknown. */
 export function relativeTime(at: number | null | undefined, now = Date.now()): string {

@@ -99,6 +99,12 @@ describe("the messages", () => {
     expect(read({ type: "shared.did", words: "  added 3\ntasks. ", params: { x: 1 } })).toEqual({ type: "shared.did", words: "added 3 tasks" });
     for (const words of [undefined, "", 4, { a: 1 }, "\u202e"]) expect(read({ type: "shared.did", words })).toEqual({ type: "shared.did" });
   });
+  it("a change to something of the whole workspace says so, and only of an item it names", () => {
+    const item = { key: "records", title: "Deals" };
+    expect(read({ type: "shared.did", item, whole: true })).toEqual({ type: "shared.did", item, whole: true });
+    expect(read({ type: "shared.did", item, whole: "yes" })).toEqual({ type: "shared.did", item });
+    expect(read({ type: "shared.did", whole: true })).toEqual({ type: "shared.did" });
+  });
   it("a change may name its item, clean or not at all", () => {
     expect(read({ type: "shared.did", words: "took it", item: { key: "b1", title: " Camera ", scope: "x" } })).toEqual({ type: "shared.did", words: "took it", item: { key: "b1", title: "Camera" } });
     for (const item of [null, "b1", {}, { key: "a\nb", title: "Camera" }, { key: "b1" }]) expect(read({ type: "shared.did", words: "took it", item })).toBeNull();

@@ -108,7 +108,7 @@ describe("a workspace's Home", () => {
     await press(/^brief\./);
     await press(/^roadmap\./);
     expect(fx.openItem.mock.calls.map((c) => c[0])).toEqual([{ app: NOTES, key: "brief", context: { ...context, project: "p1" } }, { app: CANVAS, key: "roadmap", context }]);
-    await press("Open Book the room in Team Board");
+    await press(/^Book the room\..*Open in Board$/);
     expect(fx.openView).toHaveBeenLastCalledWith(expect.objectContaining({ app: "dev.mini.teamboard", context, params: expect.objectContaining({ workspace: "ws1", project: undefined, task: "Book the room" }) }));
   });
 

@@ -265,7 +265,17 @@ it("lists the Board's tasks without Notes, with one quiet line", async () => {
   await start();
   await open();
   expect(titles()).toEqual(["Write the launch note"]);
-  expect(panel()?.textContent).toContain("Notes is not installed here, so only Board tasks are listed.");
+  expect(panel()?.textContent).toContain("Notes is not installed or is turned off, so only Board tasks are listed.");
+});
+
+it("offers no note to open from a block while Notes is not here", async () => {
+  lab.actions = [{ id: TASKS }];
+  lab.mine.rows = [block("b1", ["Call the florist", "Pay the deposit"], on(8, 9))];
+  await start();
+  await openBlock("b1");
+  expect([...dialog().querySelectorAll(".todo-title")].map((t) => t.textContent)).toEqual(["Call the florist", "Pay the deposit"]);
+  expect(dialog().textContent).not.toContain("Open note");
+  expect(dialog().textContent).toContain("Notes is not installed or is turned off");
 });
 
 it("lists the to-dos without the Board", async () => {
@@ -274,7 +284,7 @@ it("lists the to-dos without the Board", async () => {
   await start();
   await open();
   expect(titles()).toEqual(["Call the florist"]);
-  expect(panel()?.textContent).toContain("Board is not installed here");
+  expect(panel()?.textContent).toContain("Board is not installed or is turned off");
   await press("Find times");
   expect(times()).toEqual(["Wed 9:15 – 9:30 AM"]);
 });

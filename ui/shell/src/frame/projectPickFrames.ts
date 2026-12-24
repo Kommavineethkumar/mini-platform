@@ -5,12 +5,16 @@
 //
 // Whose things they are comes from the frame, never from the message. Only the frame the person is using may open the picker, only for the
 // workspace in front, and nothing is said or heard with the lab off, while presenting or locked, or with someone beside the person.
+//
+// Schedule is one of them while events have a place in projects (Labs: `labs.projectEvents`). It alone may say `here`: an event the person
+// just made, while it shows only the events of the project the window is in, goes in that project (docs/design/projects.md, "Events").
 import { effect } from "@preact/signals";
 import { CARRY_SAID, PICK_ASKED, PICK_LAB, type PickItem } from "@mini/types/projectPick";
-import { labProjects } from "../state/labSignals";
+import { labProjectEvents, labProjects } from "../state/labSignals";
 import { toShellRect } from "../state/lasso";
 import { liveFrames } from "../state/liveFrames";
-import { onlyYou, projectCarry, projectPick, projectsLocked } from "../state/projectsStore";
+import { SCHEDULE_APP } from "../state/projects";
+import { addToProject, currentProject, onlyYou, projectCarry, projectPick, projectsLocked } from "../state/projectsStore";
 import { entries } from "../state/sidebar";
 import type { SbEntry } from "../state/sidebarModel";
 import { activeContext } from "../state/store";
@@ -22,20 +26,22 @@ import { frameHasKeyboard } from "./runKeys";
  * give the ids its own sidebar rows have, which must open again from `sidebar.activate` when the thing is closed. One that has private
  * things must leave them out itself: the shell knows a row is private only while it is listed.
  */
-export const MAY_PICK: ReadonlySet<string> = new Set(["dev.mini.files", "dev.mini.reader"]);
+export const MAY_PICK: ReadonlySet<string> = new Set(["dev.mini.files", "dev.mini.reader", "dev.mini.teamboard"]);
 
+const mayPick = (appId: string) => MAY_PICK.has(appId) || (appId === SCHEDULE_APP && labProjectEvents.value);
 const on = () => labProjects.value && !projectsLocked.value && onlyYou.value;
 const told = new WeakMap<FrameCtx, boolean>();
-function tell(ctx: FrameCtx, now: boolean): void {
-  if (!ctx.ready || !MAY_PICK.has(ctx.appId) || (told.get(ctx) ?? false) === now) return;
+function tell(ctx: FrameCtx, may: boolean): void {
+  const now = may && mayPick(ctx.appId);
+  if (!ctx.ready || (told.get(ctx) ?? false) === now) return;
   told.set(ctx, now);
   post(ctx, { type: "command", name: PICK_LAB, args: { on: now } });
 }
 
-/** The app's things as rows: the one the sidebar lists, else one with the id and name the app gave. */
-export function rowsOf(appId: string, items: readonly PickItem[]): SbEntry[] {
+/** The app's things as rows: the one the sidebar lists, else one with the id and name the app gave. `place`: the schedule an event is on. */
+export function rowsOf(appId: string, items: readonly PickItem[], place?: string): SbEntry[] {
   const live = entries.peek();
-  return items.map(({ id, title }) => live.find((e) => e.appId === appId && e.id === id) ?? { appId, id, kind: "item", title: title || "Untitled" });
+  return items.map(({ id, title }) => live.find((e) => e.appId === appId && e.id === id) ?? { appId, id, kind: "item", title: title || "Untitled", ...(place && !id.startsWith("me:") ? { place } : {}) });
 }
 
 const WIDTH = 244, DROP = 56;
@@ -55,18 +61,22 @@ export function wireProjectPickFrames(): void {
   wired = true;
   effect(() => {
     const now = on();
-    void liveFrames.value;
+    void liveFrames.value; void labProjectEvents.value;
     for (const ctx of allFrames()) tell(ctx, now);
     if (!now) projectCarry.value = [];
   });
   onFrameReady((ctx) => { told.delete(ctx); tell(ctx, on()); });
   tapFrameMessages((ctx, msg) => {
-    if ((msg.type !== PICK_ASKED && msg.type !== CARRY_SAID) || !MAY_PICK.has(ctx.appId)) return;
+    if ((msg.type !== PICK_ASKED && msg.type !== CARRY_SAID) || !mayPick(ctx.appId)) return;
     if (msg.type === CARRY_SAID && !msg.items.length) { projectCarry.value = []; return; }
     const workspace = activeContext.peek()?.workspace;
     if (!on() || !workspace || ctx.context?.workspace !== workspace) return;
     if (msg.type === CARRY_SAID) { projectCarry.value = rowsOf(ctx.appId, msg.items); return; }
-    if (frameHasKeyboard(ctx)) projectPick.value = { rows: rowsOf(ctx.appId, msg.items), ...placeOver(msg.at) };
+    const rows = rowsOf(ctx.appId, msg.items, ctx.appId === SCHEDULE_APP ? ctx.context?.project : undefined);
+    if (msg.here) {
+      const p = ctx.appId === SCHEDULE_APP ? currentProject.peek() : null;
+      if (p) addToProject(p.id, rows);
+    } else if (frameHasKeyboard(ctx)) projectPick.value = { rows, ...placeOver(msg.at) };
   });
   // A frame that went away in the middle of a drag never says it is over: the pointer moves here again only once it is.
   window.addEventListener("pointermove", () => { if (projectCarry.peek().length) projectCarry.value = []; }, { passive: true });

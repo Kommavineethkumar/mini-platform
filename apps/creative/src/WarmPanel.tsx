@@ -3,6 +3,7 @@
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Icon, IconButton } from "@mini/kit";
+import { StripFold } from "./StripFold";
 import { mini, type LiveSession } from "@mini/sdk";
 import { clockText, leftText } from "./round";
 import { LANES, type Kind } from "./model";
@@ -199,7 +200,7 @@ export function WarmPanel({ warm, answers, me, kind, canRun, readonly, onAnswer,
           <Button size="sm" kind="ghost" icon={GAME_ICON[warm.game]} onClick={onAgain}>Play again</Button>
         )}
         {!live && warm.landed && (
-          <IconButton icon={fold ? "down" : "up"} label={fold ? "Show the warm-up" : "Fold the warm-up"} expanded={!fold} onClick={() => setFolded(!fold)} />
+          <StripFold what="the warm-up" folded={fold} onFold={setFolded} />
         )}
         {!live && <IconButton icon="x" label="Close the warm-up" onClick={onClose} />}
       </header>

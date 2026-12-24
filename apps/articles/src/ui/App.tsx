@@ -17,7 +17,7 @@ import { HighlightsLink, HighlightsPage } from "./HighlightsPage";
 import { Sun } from "./marks";
 import { useLabSwitch } from "./labSwitch";
 import { MoreMenu } from "./Menu";
-import { placeOfTitle, type From } from "./motion";
+import { placeOfTitle, usePageSettles, type From } from "./motion";
 import { Fewer } from "./Fewer";
 import { inOrder, NewTab } from "./NewTab";
 import { keyOf, placeOf, type Reading, type Tab } from "./params";
@@ -176,7 +176,7 @@ export function App() {
     wasPlace.current = state.place;
     if (was === state.place || !box) return;
     if (state.place) { if (!wide) setReading(null); box.scrollTop = 0; return; }
-    const to = [...(was?.at === "left" ? [".to-left"] : []), ".to-words", ".site-bar .btn", "[data-row]"].map((q) => box.querySelector<HTMLElement>(q)).find(Boolean);
+    const to = [...(was?.at === "left" ? [".to-left"] : []), ".to-words", ".site-bar .btn[aria-haspopup]", "[data-row]"].map((q) => box.querySelector<HTMLElement>(q)).find(Boolean);
     to?.focus();
   }, [state.place]);
   useEffect(() => { if (bare && state.place) store.go(null); }, [bare, state.place]);
@@ -238,7 +238,7 @@ export function App() {
         if (at >= 0) to?.click();
         return;
       }
-      const at = all.indexOf(document.activeElement as HTMLElement), stop = all.findIndex((r) => r.tabIndex === 0);
+      const here = document.activeElement as HTMLElement | null, at = all.indexOf((here?.closest(".row-end")?.closest(".row")?.querySelector("[data-row]") ?? here) as HTMLElement), stop = all.findIndex((r) => r.tabIndex === 0);
       const to = at >= 0 ? all[Math.max(0, Math.min(all.length - 1, at + by))] : all[Math.max(0, stop)];
       to?.focus({ preventScroll: true });
       to?.closest(".row")?.scrollIntoView?.({ block: "nearest" });
@@ -287,6 +287,8 @@ export function App() {
 
   const unread = state.news.some((p) => !p.readAt);
   const under = !!reading && !wide;
+  const pageBox = useRef<HTMLDivElement>(null);
+  usePageSettles(pageBox, !state.ready || state.error || bare || state.place || inMarks || (tab === "sites" && site) ? "" : inSearch ? "search" : inShort ? "short" : tab);
   return (
     <main class="articles" ref={root} data-size={size} data-layout={bare ? "bare" : wide ? "beside" : "over"}>
       <div class="side" data-under={under ? "" : undefined} inert={under}>
@@ -296,10 +298,11 @@ export function App() {
             <span class="grow" />
             <span class="to-search"><IconButton icon="search" label="Search" shortcut="/" onClick={openSearch} /></span>
             <MoreMenu>{(close) => <>
-              <MenuItem icon="refresh" shortcut="R" disabled={state.looking || !state.sites.length} onClick={() => { close(); void store.look(); }}>Look for new posts</MenuItem>
+              {/* Nothing followed yet, nothing to look for: these come with the first site. */}
+              {state.sites.length > 0 && <><MenuItem icon="refresh" shortcut="R" disabled={state.looking} onClick={() => { close(); void store.look(); }}>Look for new posts</MenuItem>
               <MenuItem icon="check" disabled={!unread} onClick={() => { close(); void store.markAll(); }}>Mark all as read</MenuItem>
-              {state.sites.length > 0 && <MenuItem icon="filter" onClick={() => { close(); store.go({ at: "words" }); }}>Words to watch or leave out</MenuItem>}
-              <MenuSep />
+              <MenuItem icon="filter" onClick={() => { close(); store.go({ at: "words" }); }}>Words to watch or leave out</MenuItem>
+              <MenuSep /></>}
               <MenuItem icon="upload" disabled={bringer.busy} onClick={() => { close(); setBringing(true); }}>Bring sites from another reader</MenuItem>
               {state.sites.length > 0 && <MenuItem icon="download" onClick={() => { close(); takeSites(store); }}>Take your sites with you</MenuItem>}
               <MenuSep />
@@ -310,7 +313,7 @@ export function App() {
         )}
         {bring && <BringLine bringer={bringer} bring={bring} />}
         <div class="scroll" ref={list} role="tabpanel" aria-label={inSearch ? "Search" : TABS.find((t) => t.value === tab)?.label}>
-          <div class="page">
+          <div class="page" ref={pageBox}>
             {!state.ready ? <RowSkeletons />
               : state.error ? <div class="trouble"><ErrorNote error={state.error} /><Button onClick={() => void store.load()}>Try again</Button></div>
               : bare ? <Welcome onAdd={() => setAdd({ url: "", page: false })} onBring={() => setBringing(true)} />

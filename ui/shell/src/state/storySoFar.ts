@@ -1,8 +1,9 @@
 // A workspace's or project's story so far, for someone who joins halfway (docs/design/project-starters.md, "The story so far"): from what
-// Board, the Portal, Notes, Schedule and the team shelf keep, to weeks with what happened in them and what is next. Pure. Every value
+// Board, the Portal, Notes, Schedule, Creative and the team shelf keep, to weeks with what happened in them and what is next. Pure. Every value
 // was written by a teammate, so what does not read right is left out and titles are drawn as text. storySoFarStore.ts does the reading.
 import { titleOf } from "../../../../apps/notes/src/core";
-import { eventProblem, expandEvents, type ScheduleEvent } from "../../../../apps/schedule/src/model";
+import { eventProblem, expandEvents, type Occurrence, type ScheduleEvent } from "../../../../apps/schedule/src/model";
+import { CREATIVE_APP, sessionId } from "../../../../apps/schedule/src/sessionId";
 import { parseBoard } from "./newHere";
 import { STARTER_APPS } from "./starterApps";
 import { dayFromKey, dayKey } from "./starterSets";
@@ -23,12 +24,12 @@ export interface Entry { id: string; value: unknown; /** The account that wrote 
 export interface Kept { app: string; key: string; view?: string; title: string; at: number; by: string }
 export interface Sources {
   board: unknown; /** The Portal's milestones and project updates, as it answers them. */ milestones: unknown; updates: unknown;
-  notes: readonly Entry[]; events: readonly Entry[]; shelf: readonly Kept[];
+  notes: readonly Entry[]; events: readonly Entry[]; /** Creative's list of sessions; empty when Creative is not here. */ sessions: readonly Entry[]; shelf: readonly Kept[];
   started: { name: string; by: string; at: number } | null;
   /** People's names by account id. */ names: ReadonlyMap<string, string>;
 }
 
-export type Kind = "task" | "note" | "meeting" | "milestone" | "kept" | "update" | "start";
+export type Kind = "task" | "note" | "meeting" | "session" | "milestone" | "kept" | "update" | "start";
 /** Where a row goes: an app's own item. A row without one is only read. */
 export interface Goes { app: string; key: string; view?: string }
 export interface Moment { key: string; kind: Kind; at: number; title: string; sub: string; goes?: Goes }
@@ -62,10 +63,10 @@ export function weekName(start: number, now: number): string {
 // ------------------------------------------------------------------ what happened
 
 const SAID: Record<Kind, [string, string, string]> = {
-  milestone: ["milestone", "milestones", "closed"], task: ["task", "tasks", "finished"], note: ["note", "notes", "written"], meeting: ["event", "events", "on the calendar"],
+  milestone: ["milestone", "milestones", "closed"], task: ["task", "tasks", "finished"], note: ["note", "notes", "written"], meeting: ["event", "events", "on the calendar"], session: ["session", "sessions", "in Creative"],
   kept: ["thing", "things", "put on the shelf"], update: ["update", "updates", "posted"], start: ["", "", ""],
 };
-const ORDER: Kind[] = ["milestone", "task", "note", "meeting", "update", "kept"];
+const ORDER: Kind[] = ["milestone", "task", "note", "meeting", "session", "update", "kept"];
 /** What a week comes to, in words: its two or three biggest parts. */
 export function weekSaid(moments: readonly Moment[]): string {
   const n = (k: Kind) => moments.filter((m) => m.kind === k).length;
@@ -74,6 +75,50 @@ export function weekSaid(moments: readonly Moment[]): string {
 
 const names = (all: readonly string[]): string => (all.length < 3 ? all.join(" and ") : `${all[0]} and ${all.length - 1} others`);
 const clock = (t: number): string => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+// ------------------------------------------------------------------ Creative's sessions
+
+/** What a listed session is, by Creative's own rules (`SESSION_ID`, `sessionProblem` and `KIND_LABEL` in apps/creative/src/model.ts). Said again
+ *  here because that file brings the whole app with it; storySoFar.test.ts holds the two together. */
+const SESSION_ID = /^[a-z0-9][a-z0-9._-]{0,60}$/;
+const SESSION_KINDS: ReadonlyMap<unknown, string> = new Map([["meeting", "Meeting"], ["brainstorm", "Brainstorm"], ["build", "Build session"], ["review", "Review"]]);
+const isTime = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+const isText = (v: unknown, max: number): v is string => typeof v === "string" && v.trim() !== "" && v.length <= max;
+const isPerson = (v: unknown): boolean => isObj(v) && isText(v.id, 256) && isText(v.name, 120);
+const isCount = (v: unknown, max: number): v is number => isTime(v) && v <= max;
+/** The credit line of a session made from another one: not told, but Creative lists no session whose line it cannot read. */
+const isCredit = (v: unknown): boolean => isObj(v) && typeof v.session === "string" && SESSION_ID.test(v.session) && isText(v.title, 120) && SESSION_KINDS.has(v.kind)
+  && Array.isArray(v.makers) && v.makers.length <= 8 && v.makers.every(isPerson) && isCount(v.people, 10_000) && v.people >= v.makers.length && isCount(v.cards, 400);
+export interface Session { id: string; title: string; kind: string; at: number; starts?: number; ends?: number }
+/** A session as it is listed, with only what the story says of it; null for what does not read right. */
+export function sessionOf({ id, value: v }: Pick<Entry, "id" | "value">): Session | null {
+  if (!SESSION_ID.test(id) || !isObj(v) || !isText(v.title, 120) || !isTime(v.at)) return null;
+  const kind = SESSION_KINDS.get(v.kind);
+  if (!kind || !isPerson(v.by) || (v.from !== undefined && !isCredit(v.from))) return null;
+  const told = { id, title: oneLine(v.title, TITLE), kind, at: v.at };
+  if (!told.title) return null;
+  if (v.starts === undefined && v.ends === undefined) return told;
+  return isTime(v.starts) && isTime(v.ends) && v.ends > v.starts ? { ...told, at: v.starts, starts: v.starts, ends: v.ends } : null;
+}
+/** "Brainstorm: Pricing ideas". A title that starts with its kind, as the ones Creative gives do, does not say it twice. */
+const sessionTitle = ({ kind, title }: Session): string => (new RegExp(`^${kind}(?![\\p{L}\\p{N}])`, "iu").test(title) ? title : `${kind}: ${title}`);
+
+/**
+ * The session of each time an event took place, by Schedule's rule for its id. Only a sure match counts: the session starts on that day,
+ * and no other event could have the same id. A series has the day in the id, by the clock of whoever opened it, which can be a day
+ * off here.
+ */
+function sessionsOfEvents(times: readonly Occurrence[], sessions: ReadonlyMap<string, Session>): ReadonlyMap<string, string> {
+  const mine = new Map<string, string>(), claims = new Map<string, number>();
+  if (sessions.size) for (const o of times) {
+    const d = new Date(o.value.start), ids = [0, -1, 1].map((n) => sessionId(o.eventId, o.repeating, new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 12).getTime()));
+    const id = ids.find((x) => { const at = sessions.get(x)?.starts; return at !== undefined && dayKey(at) === o.day; });
+    if (id) { mine.set(o.id, id); claims.set(id, (claims.get(id) ?? 0) + 1); }
+  }
+  return new Map([...mine].filter(([, id]) => claims.get(id) === 1));
+}
+
+// ------------------------------------------------------------------ the story
 
 /** Everything that can be told, the newest week first and in it the newest first. */
 export function storyOf(s: Sources, now: number): Story {
@@ -113,11 +158,21 @@ export function storyOf(s: Sources, now: number): Story {
       sub: [wrote ? `Last written by ${wrote}` : "Note", ...(onShelf.has(`${STARTER_APPS.note.id} ${id}`) ? ["on the team shelf"] : [])].join(", "), goes: { app: STARTER_APPS.note.id, key: id } });
   }
 
+  // A planned session is told once its time is over, as an event is: until then its event is under what is next.
+  const sessions = new Map(s.sessions.flatMap((e) => { const x = sessionOf(e); return x && time(x.at) && x.at <= now && (x.ends ?? 0) <= now ? [[x.id, x] as const] : []; }));
+  for (const x of sessions.values()) {
+    const ref = `${CREATIVE_APP} ${x.id}`;
+    told.add(ref);
+    add({ key: `session:${x.id}`, kind: "session", at: x.at, title: sessionTitle(x), sub: ["Session", lower(day(x.at)), ...(onShelf.has(ref) ? ["on the team shelf"] : [])].join(", "), goes: { app: CREATIVE_APP, key: x.id } });
+  }
+
   const events = s.events.flatMap((e) => (eventProblem(e.value) === null ? [{ id: e.id, value: e.value as ScheduleEvent, private: false, readOnly: true }] : []));
   const with_ = (e: ScheduleEvent) => names([...new Set([e.host, ...e.attendees].map((p) => oneLine(p.name, 60)).filter(Boolean))]);
   const past = new Map<string, { id: string; value: ScheduleEvent; at: number; times: number }>();
-  for (const o of expandEvents(events, { start: weekOf(now) - (BACK_WEEKS - 1) * 7 * DAY, end: now })) {
-    if (o.value.end > now) continue;
+  const times = expandEvents(events, { start: weekOf(now) - (BACK_WEEKS - 1) * 7 * DAY, end: now }), held = sessionsOfEvents(times, sessions);
+  for (const o of times) {
+    // A time that was held in Creative is told by its session, which has what came of it.
+    if (o.value.end > now || held.has(o.id)) continue;
     // A series is one row in a week, not one for each day of it.
     const key = `${o.eventId}@${weekOf(o.value.start)}`, was = past.get(key);
     past.set(key, { id: o.eventId, value: o.value, at: Math.max(o.value.start, was?.at ?? 0), times: (was?.times ?? 0) + 1 });

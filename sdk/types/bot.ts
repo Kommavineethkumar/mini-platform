@@ -38,9 +38,16 @@ export const isOneGrapheme = (s: string): boolean => s !== "" && firstGrapheme(s
 
 /**
  * What a bot's avatar is drawn from, as `agent.bots.list.v1` gives it. `seed` is always there (the bot's id when it chose
- * none). `picture` only says the bot has one; its bytes are read with `BOT_PICTURE_ACTION`.
+ * none). `icon` names one of the icons Mini draws for bots (`botIcons.ts` of `@mini/kit`); a name an app does not know draws one
+ * by the seed. `picture` only says the bot has one; its bytes are read with `BOT_PICTURE_ACTION`. `drawn` says that picture is an
+ * icon drawn for the bot, shown in its own outline and not cut round.
  */
-export interface BotLookInfo { seed: string; hue?: number; glyph?: string; picture?: true }
+export interface BotLookInfo { seed: string; hue?: number; glyph?: string; icon?: string; picture?: true; drawn?: true }
+
+/** What the name of one of Mini's bot icons looks like. */
+const BOT_ICON_NAME = /^[a-z]{2,24}$/;
+/** An icon's name as something safe to keep and pass on; undefined for anything else. */
+export const botIconName = (v: unknown): string | undefined => (typeof v === "string" && BOT_ICON_NAME.test(v) ? v : undefined);
 
 /**
  * A listed bot's look, read defensively: each part that is missing or malformed is left out, and a bot without a seed
@@ -49,12 +56,14 @@ export interface BotLookInfo { seed: string; hue?: number; glyph?: string; pictu
 export function botLookOf(raw: unknown, id: string): BotLookInfo {
   const l = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const glyph = typeof l.glyph === "string" ? l.glyph.trim() : "";
+  const icon = botIconName(l.icon);
   return {
     seed: typeof l.seed === "string" && l.seed ? l.seed : id,
     // Any finite angle is a hue: 400.7 is 40 degrees, -30 is 330.
     ...(typeof l.hue === "number" && Number.isFinite(l.hue) ? { hue: ((Math.floor(l.hue) % BOT_HUES) + BOT_HUES) % BOT_HUES } : {}),
     ...(glyph ? { glyph } : {}),
-    ...(l.picture === true ? { picture: true as const } : {}),
+    ...(icon ? { icon } : {}),
+    ...(l.picture === true ? { picture: true as const, ...(l.drawn === true ? { drawn: true as const } : {}) } : {}),
   };
 }
 

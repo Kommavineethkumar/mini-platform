@@ -208,3 +208,22 @@ describe("hostile files", () => {
     expect((await readNotes([file("p.png", PNG)])).behind.pictures).toBe(1);
   });
 });
+
+describe("a file made to hold the window up", () => {
+  // Each of these took minutes while a pattern looked through the same long run again and again.
+  const long = (s: string): string => s.repeat(300_000);
+  it.each([
+    ["blank space in a property", "a.md", `---\nstatus: a${long(" ")}b\n---\n\nHi`],
+    ["dashes in a tag", "a.md", `---\ntags: a${long("-")}b\n---\n\nHi`],
+    ["empty lines in code", "a.html", `<pre>a${long("\n")}b</pre>`],
+    ["a name without an end in an Evernote page", "a.enex", enex(`<note><title>T</title>${enml(`Hi <${long("a")} `)}</note>`)],
+  ])("is read at once: %s", async (_what, name, text) => {
+    const began = performance.now();
+    prepare(await readNotes([file(name, text)]), true);
+    expect(performance.now() - began).toBeLessThan(3_000);
+  });
+  it("still takes a remark off a property", async () => {
+    const r = await readNotes([file("a.md", "---\nstatus: draft   # not yet\nchannel: a#b\n---\n\nHi")]);
+    expect(Object.values(texts(r))[0]).toContain("status: draft\nchannel: a#b");
+  });
+});

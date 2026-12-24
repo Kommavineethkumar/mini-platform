@@ -176,7 +176,7 @@ export function PlayerPill() {
       </button>
       <button type="button" class="pl-b" aria-label={main.label} title={main.label} onClick={main.run}><Icon name={main.icon} size={13} /></button>
       <button type="button" class="pl-b" aria-label={more > 0 ? `More controls, and ${more} more ${more === 1 ? "tab" : "tabs"}` : "More controls"} title="More controls" aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
-        {more > 0 && <span class="pl-n num" aria-hidden="true">+{more}</span>}<Icon name="down" size={11} />
+        {more > 0 && <span class="pl-n num" aria-hidden="true">+{more}</span>}<Icon name="down" size={12} />
       </button>
       {open && (
         <Popover x={at.x} y={at.y} width={at.w} role="dialog" modal label="What's playing" onClose={() => { playerOpen.value = false; }}>

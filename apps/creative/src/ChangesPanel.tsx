@@ -44,8 +44,8 @@ export function HistoryPanel({ changes, shelf, undone, steps, canUndo, canRedo, 
       <div class="history">
         {!readonly && (
           <div class="history-keys">
-            <Button size="sm" icon="history" disabled={!canUndo} onClick={onUndo}>Undo</Button>
-            <Button size="sm" disabled={!canRedo} onClick={onRedo}>Redo</Button>
+            <Button size="sm" icon="undo" disabled={!canUndo} onClick={onUndo}>Undo</Button>
+            <Button size="sm" icon="redo" disabled={!canRedo} onClick={onRedo}>Redo</Button>
             <span class="history-hint muted"><kbd class="kbd">{k}Z</kbd> <kbd class="kbd">{k === "⌘" ? "⇧⌘Z" : "Ctrl+Y"}</kbd></span>
           </div>
         )}

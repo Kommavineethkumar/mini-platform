@@ -37,6 +37,6 @@
 .canvas-app .way-bar form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); flex: 1 1 320px; margin: 0; }
 .canvas-app .way-bar form input { flex: 1; min-width: 180px; min-height: 36px; }
 .canvas-app .way-bar form small { flex-basis: 100%; }
-.canvas-app .way-bar > .way-trouble { flex-basis: 100%; white-space: normal; color: var(--danger); font-size: var(--fs-meta); }
+.canvas-app .way-bar > .way-trouble { flex-basis: 100%; white-space: normal; color: var(--danger-ink); font-size: var(--fs-meta); }
 /* Under the bar it is a line of its own, as the one about newer moments is; in the dialog it is a plain paragraph. */
 .canvas-app .canvas-history > .canvas-history-note { padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); }

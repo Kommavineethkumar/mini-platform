@@ -170,7 +170,7 @@
 :root[data-frame="tint"] .tint-sec ul { margin: 0; padding: 0 var(--sp-15); list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
 :root[data-frame="tint"] .tint-h {
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-15); margin: 0; padding: var(--sp-3) calc(var(--sp-25) + var(--sp-1)) var(--sp-1);
-  color: var(--faint); font-size: var(--tint-fs-meta); font-weight: var(--fw-medium); letter-spacing: .04em; text-transform: uppercase; /* the mock's small-caps list heading (.br-th) */
+  color: var(--muted); font-size: var(--tint-fs-meta); font-weight: var(--fw-medium); letter-spacing: .04em; text-transform: uppercase; /* the mock's small-caps list heading (.br-th) */
 }
 :root[data-frame="tint"] .tint-h > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* a row: the app's icon and the title; a tab also has a close button */
@@ -193,10 +193,10 @@
 :root[data-frame="tint"] .tint-row:not(:hover, :focus-within, :has(.tint-hit[aria-current="true"])) .tint-x { position: absolute; opacity: 0; pointer-events: none; }
 :root[data-frame="tint"] .tint-lb { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="tint"] .tint-lead .tint-lb { flex: none; max-width: 0; opacity: 0; overflow: hidden; transition: max-width .34s var(--tint-ease), opacity .22s, margin .34s var(--tint-ease); }
-:root[data-frame="tint"] .tint-hint { flex: none; max-width: 84px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: var(--tint-fs-meta); color: var(--faint); }
+:root[data-frame="tint"] .tint-hint { flex: none; max-width: 84px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: var(--tint-fs-meta); color: var(--muted); }
 :root[data-frame="tint"] .tint-row[data-st="working"] .tint-hint { color: var(--accent-text); }
 :root[data-frame="tint"] .tint-row[data-st="new"] .tint-lb { font-weight: var(--fw-semibold); color: var(--ink); }
-:root[data-frame="tint"] .tint-item kbd { flex: none; margin-left: auto; font: inherit; font-size: var(--tint-fs-meta); font-weight: var(--fw-medium); line-height: round(up, 1em, calc(1px * var(--text-scale, 1))); min-width: 20px; text-align: right; color: var(--faint); letter-spacing: .03em; } /* whole-pixel box at the usual text size */
+:root[data-frame="tint"] .tint-item kbd { flex: none; margin-left: auto; font: inherit; font-size: var(--tint-fs-meta); font-weight: var(--fw-medium); line-height: round(up, 1em, calc(1px * var(--text-scale, 1))); min-width: 20px; text-align: right; color: var(--muted); letter-spacing: .03em; } /* whole-pixel box at the usual text size */
 /* search, in the mock a pill: opens the palette */
 :root[data-frame="tint"] .tint-search { flex: none; height: var(--tint-row); background: var(--tint-strip); box-shadow: inset 0 0 0 1px var(--tint-strip-edge); color: var(--muted); }
 /* strip-on is near white over the narrow card's own white, so hover also lays the hover tint on it (it read as no change at 390 in light) */
@@ -213,7 +213,7 @@
 :root[data-frame="tint"] .tint-tile[data-st="working"]::before { box-sizing: border-box; width: 8px; height: 8px; border: 2px solid var(--x-agent, var(--sys-accent)); background: var(--x-desk); }
 :root[data-frame="tint"] .tint-foot { display: flex; align-items: center; gap: var(--sp-05); }
 :root[data-frame="tint"] .tint-foot .tint-item { flex: 1 1 0; min-width: 0; }
-:root[data-frame="tint"] .tint-av { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); background: var(--accent-fill); color: var(--on-accent); font-size: calc(11px * var(--text-scale, 1)); font-weight: var(--fw-semibold); }
+:root[data-frame="tint"] .tint-av { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 :root[data-frame="tint"] .tint-upd { flex: none; display: flex; align-items: center; }
 
 

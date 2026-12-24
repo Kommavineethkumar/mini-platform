@@ -5,8 +5,8 @@ import type { Context } from "@mini/types";
 import { DashError, asDashError, type ActivityRow, type HostApi, type PressOptions, type RequestsResult } from "./client";
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
-import { normalizeWidgetData, emptyData, undoAnswer } from "./core/data";
-import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom } from "./core/doc";
+import { normalizeWidgetData, emptyData, nothingChanged, undoAnswer } from "./core/data";
+import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom, toTop } from "./core/doc";
 import { NotYet, firstAnswer, stillComing } from "./core/firstAnswer";
 import type { Cols } from "./core/grid";
 import { NO_HISTORY, back, carry, forget, forward, record, sameLayout, type History, type Step } from "./core/history";
@@ -14,6 +14,7 @@ import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
 import { builtinSpec } from "./core/builtins";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
 import { DayParts } from "./dayPartsState";
+import { ProjectTiles } from "./projectTilesState";
 import { Captures } from "./capturesState";
 import { Pins } from "./pinState";
 import { LOG_ROWS, readRecent } from "./recentState";
@@ -61,6 +62,9 @@ export class Store {
   readonly toastOffer = signal<"undo" | "redo" | undefined>(undefined);
   /** What the toast's Undo does when it is not a step of the layout (Team links). */
   readonly toastUndo = signal<(() => void) | undefined>(undefined);
+  /** The tile the toast says was just added, which it offers to keep for the project the person is in (ui/ProjectTiles.tsx). */
+  readonly toastAdded = signal<string | undefined>(undefined);
+  private added: string | undefined;
   /** What the person changed on this dashboard since it opened here, for Undo and Redo. */
   readonly history = signal<History>(NO_HISTORY);
   readonly canUndo = computed(() => !this.fixed.value && this.history.value.undo.length > 0);
@@ -83,6 +87,13 @@ export class Store {
   readonly takenAreas = signal<TakenRecord>({});
   /** A dashboard for each part of the day (Labs, `labsDayparts`): the tiles kept for another part are neither drawn nor refreshed. */
   readonly dayParts: DayParts;
+  /** Widgets kept for the project the person is in (docs/design/projects.md). */
+  readonly projectTiles: ProjectTiles;
+  /** Every tile that is not on screen now, whatever it is kept for: neither drawn nor refreshed. */
+  readonly aside = computed<{ readonly size: number; has(id: string): boolean }>(() => {
+    const day = this.dayParts.aside.value, project = this.projectTiles.aside.value;
+    return !project.size ? day : !day.size ? project : new Set([...day.keys(), ...project]);
+  });
   /** Pin to Dashboard: what other apps send here. */
   readonly pins: Pins;
   /** What was written down in the box today. */
@@ -175,10 +186,11 @@ export class Store {
     this.clock = o.clock ?? realClock;
     this.scheduler = new Scheduler({ clock: o.clock });
     this.dayParts = new DayParts(this, () => this.now());
+    this.projectTiles = new ProjectTiles(this);
     this.pins = new Pins(this);
     this.captures = new Captures(this, () => this.now());
     // A tile set aside stops refreshing, and one that comes back reads at once.
-    this.stopParts = effect(() => { void this.dayParts.aside.value; untracked(() => this.schedule()); });
+    this.stopParts = effect(() => { void this.aside.value; untracked(() => this.schedule()); });
   }
 
   // ---------------------------------------------------------------- loading
@@ -216,6 +228,7 @@ export class Store {
       this.readOrg(),
       inboxRead,
       this.dayParts.read(workspace),
+      this.projectTiles.read(workspace),
     ]);
     if (epoch !== this.epoch) return;
     if (!docRes.ok) { this.loadError.value = asDashError(docRes.error).message; return; }
@@ -360,7 +373,7 @@ export class Store {
         if (this.kv.delete) for (const key of consumedKeys) await this.kv.delete(key, workspace);
       }
       // ponytail: legacy arrays stay intact because old writers lack compare-and-swap.
-      if (added.length) this.say(added.length === 1 ? `Added “${added[0]}” to your Dashboard` : `Added ${added.length} tiles to your Dashboard`, "check", replaced ? "undo" : undefined);
+      if (added.length) this.say(added.length === 1 ? `Added ${added[0] ? `“${added[0]}”` : "a tile"} to your Dashboard` : `Added ${added.length} tiles to your Dashboard`, "check", replaced ? "undo" : undefined);
       return added.length ? doc : null;
     } catch (e) { this.say(`Couldn't process dashboard inbox: ${asDashError(e).message}`, "warn"); return null; }
     finally { this.pulling.delete(epoch); }
@@ -440,7 +453,7 @@ export class Store {
     return !next;
   }
   private edit(fn: (d: Doc) => Doc, what: Omit<Step, "before">): void {
-    this.kept = false;
+    this.kept = false; this.added = undefined;
     const d = this.doc.value; if (!d) return;
     if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here.", "info"); return; }
     const next = fn(d);
@@ -479,11 +492,21 @@ export class Store {
   }
 
   say(text: string, icon: "check" | "warn" | "info" = "check", offer?: "undo" | "redo", undo?: () => void): void {
-    this.kept = false;
-    batch(() => { this.toastOffer.value = offer; this.toastUndo.value = undo; this.toastIcon.value = icon; this.toastText.value = text; this.toastN.value++; this.announce.value = text; });
+    this.kept = false; this.added = undefined;
+    batch(() => { this.toastAdded.value = undefined; this.toastOffer.value = offer; this.toastUndo.value = undo; this.toastIcon.value = icon; this.toastText.value = text; this.toastN.value++; this.announce.value = text; });
   }
   /** Say what the person just changed, with Undo beside it. On a dashboard they can't change, what `edit` said stands. */
-  did(text: string): void { if (!this.fixed.value) this.say(text, "check", this.kept ? "undo" : undefined); }
+  did(text: string): void {
+    if (this.fixed.value) return;
+    const added = this.added;
+    this.say(text, "check", this.kept ? "undo" : undefined);
+    this.toastAdded.value = added;
+  }
+  /** Take back a notice that has these words in it: they must not be read any more. */
+  unsay(words: string): void {
+    if (this.toastText.peek()?.includes(words)) this.toastText.value = undefined;
+    if (this.announce.peek().includes(words)) this.announce.value = "";
+  }
 
   /** While editing, an added tile is shown where it landed. Outside it, the row of suggestions it was added from stays in view. */
   private show(id: string | undefined): void { if (id && this.editing.value && !this.fixed.value) this.showId = id; }
@@ -492,6 +515,7 @@ export class Store {
     this.unseen.add(id);
     this.show(id);
     this.edit((d) => addInstance(custom ? upsertCustom(d, custom) : d, { ...inst, id }), { said: `${inst.title ?? custom?.title ?? this.titleOf({ ...inst, id })} taken off again.` });
+    this.added = id;
     return id;
   }
   /** `called`: what Undo calls the tile, when its own name must not be read out now. */
@@ -522,7 +546,19 @@ export class Store {
   /** Dashboard that writes itself (labs.dashwrite): told when the person presses something in a tile. Set by main.tsx. */
   writer: { press(id: string): void } | null = null;
   /** `moved`: the tile the person took hold of. */
-  reorder(ids: string[], moved?: string): void { this.edit((d) => setOrder(d, ids), moved ? { said: `${this.name(moved)} is back where it was.`, tile: moved } : { said: "Back to the order from before." }); }
+  reorder(order: string[], moved?: string): void {
+    // A tile that is set aside keeps its place among the others.
+    const left = [...order], ids = (this.doc.value?.items ?? []).map((i) => (order.includes(i.id) ? left.shift() ?? i.id : i.id));
+    this.edit((d) => setOrder(d, ids), moved ? { said: `${this.name(moved)} is back where it was.`, tile: moved } : { said: "Back to the order from before." });
+  }
+  /** Bring a tile to the top in one step, show where it went, and offer Undo. */
+  moveToTop(id: string, called = this.name(id)): void {
+    const d = this.doc.value, ids = d && !this.fixed.value ? toTop(d.items, id) : null;
+    if (!ids) return;
+    this.showId = id;
+    this.reorder(ids, id);
+    this.did(`${called} is at the top.`);
+  }
   resize(id: string, size: Size): void { this.edit((d) => setSize(d, id, size), { said: `${this.name(id)} is its old size again.`, tile: id }); }
   setSettings(id: string, input: Record<string, unknown> | undefined): void { this.edit((d) => setInput(d, id, input), { said: `${this.name(id)} has its old settings again.`, tile: id }); }
   rename(id: string, title: string): void { this.edit((d) => ({ ...d, edited: true, items: d.items.map((i) => (i.id === id ? { ...i, title: title || undefined } : i)) }), { said: `${this.name(id)} has its old name again.`, tile: id }); }
@@ -549,6 +585,7 @@ export class Store {
     this.show(r.id);
     this.keep(d, { said: `${decl.title} taken off again.` });
     this.doc.value = r.doc; this.sync(); this.saveSoon();
+    this.added = r.id;
     this.did(`${decl.title} added to your dashboard, position ${r.index + 1} of ${r.doc.items.length}.`);
     return { ok: true, id: r.id, index: r.index };
   }
@@ -666,14 +703,15 @@ export class Store {
   sync(): void {
     this.schedule();
     this.dayParts.tidy(this.fromTeam);
+    this.projectTiles.tidy(this.fromTeam);
   }
   private schedule(): void {
     const doc = this.doc.value; if (!doc) return;
-    const aside = this.dayParts.aside.peek();
+    const aside = this.aside.peek();
     const live = new Set(doc.items.map((i) => i.id));
     for (const id of [...this.registered.keys()]) if (!live.has(id)) { this.scheduler.remove(id); this.registered.delete(id); this.states.delete(id); }
     for (const inst of doc.items) {
-      // Kept for another part of the day (Labs): what it showed stays, and nothing asks for it until it is back on screen.
+      // Kept for another part of the day or a project: what it showed stays, and nothing asks for it until it is back on screen.
       if (aside.has(inst.id)) { if (this.registered.delete(inst.id)) this.scheduler.remove(inst.id); continue; }
       // Re-register when what the widget loads changed (its settings, or its declaration arrived).
       const taken = !!this.stoppedTile(inst);
@@ -696,7 +734,7 @@ export class Store {
     // Watching needs other apps' actions: while it is taken back the host would refuse the list, so none is sent (and the
     // whole list goes again once it is back).
     if (this.stopped(INVOKE_CAP)) { this.watchSig = ""; return; }
-    const list = this.hidden ? [] : (this.doc.value?.items ?? []).filter((i) => i.ref.t === "app" && !this.dayParts.aside.peek().has(i.id)).map((i) => ({ app: (i.ref as { app: string }).app, widget: (i.ref as { widget: string }).widget, input: i.input }));
+    const list = this.hidden ? [] : (this.doc.value?.items ?? []).filter((i) => i.ref.t === "app" && !this.aside.peek().has(i.id)).map((i) => ({ app: (i.ref as { app: string }).app, widget: (i.ref as { widget: string }).widget, input: i.input }));
     const sig = JSON.stringify(list);
     if (sig === this.watchSig) return;
     this.watchSig = sig;
@@ -794,6 +832,17 @@ export class Store {
     try { this.pinnable.value = (await this.host.actions()).filter((a) => a.sideEffect !== "none" && a.appId !== "dev.mini.dashboard"); } catch { this.pinnable.value = []; }
   }
 
+  /** One of the briefing's sources: an app that is missing or failing is said so, never thrown. */
+  private async readSource(key: keyof typeof BRIEFING_SOURCES): Promise<AppSource> {
+    const s = BRIEFING_SOURCES[key];
+    const d = this.decls.value.find((w) => w.appId === s.app && w.id === s.widget);
+    if (!d) return { installed: false };
+    try { return { installed: true, privacy: d.privacy, data: (await this.readApp(d, s.input)) as WidgetData }; }
+    catch (e) { return { installed: true, privacy: d.privacy, ...(e instanceof NotYet ? {} : { error: asDashError(e).message }) }; }
+  }
+  /** What Schedule says is next, for the greeting. */
+  readNext(): Promise<AppSource> { return this.readSource("meetings"); }
+
   async loadBuiltin(id: string): Promise<unknown> {
     switch (id) {
       case "needs-you": {
@@ -808,13 +857,7 @@ export class Store {
       case "today": {
         const boardScope = this.boardScope();
         // Each source is read on its own: one app that is missing or failing never takes the briefing down with it.
-        const source = async (key: keyof typeof BRIEFING_SOURCES): Promise<AppSource> => {
-          const s = BRIEFING_SOURCES[key];
-          const d = this.decls.value.find((w) => w.appId === s.app && w.id === s.widget);
-          if (!d) return { installed: false };
-          try { return { installed: true, privacy: d.privacy, data: (await this.readApp(d, s.input)) as WidgetData }; }
-          catch (e) { return { installed: true, privacy: d.privacy, ...(e instanceof NotYet ? {} : { error: asDashError(e).message }) }; }
-        };
+        const source = (key: keyof typeof BRIEFING_SOURCES) => this.readSource(key);
         const agentInstalled = this.decls.value.some((w) => w.appId === AGENT_APP);
         const runs = async (): Promise<Pick<BriefingInput, "runs" | "runsError">> => {
           try {
@@ -868,10 +911,40 @@ export class Store {
       const output = await this.host.invokePerson(a.id, a.input ?? {});
       this.refresh(instId);
       this.refreshBeside(instId);
-      const back = a.undo ?? (a.done ? await this.undoOf(a.id, output) : undefined);
+      const back = a.done && !nothingChanged(output) ? (await this.undoOf(a.id, output)) ?? a.undo : undefined;
       if (a.done) this.say(a.done, "check", undefined, back ? () => { void this.runAction(instId, { id: back.id, input: back.input, label: "Undo" }); } : undefined);
       return true;
     } catch (e) { this.say(asDashError(e).message, "warn"); return false; }
+  }
+
+  /**
+   * A list pasted into a widget's box: one after the other, said once with one Undo for all. Answers for each why it was not added, or
+   * null; the box says that beside the words.
+   */
+  async runMany(instId: string, list: readonly ActionRef[]): Promise<(string | null)[]> {
+    if (this.stopped(INVOKE_CAP)) return list.map(() => pressRefused());
+    const why: (string | null)[] = [], back: NonNullable<ActionRef["undo"]>[] = [];
+    for (const a of list) {
+      try {
+        const u = await this.undoOf(a.id, await this.host.invokePerson(a.id, a.input ?? {}));
+        why.push(null);
+        if (u) back.push(u);
+      } catch (e) { why.push(asDashError(e).message); }
+    }
+    const added = why.filter((w) => w === null).length;
+    if (!added) return why;
+    this.refresh(instId);
+    this.refreshBeside(instId);
+    // An Undo that left some of them would not be one.
+    this.say(`${added} added`, "check", undefined, back.length === added ? () => { void this.takeBack(instId, back); } : undefined);
+    return why;
+  }
+  private async takeBack(instId: string, back: readonly NonNullable<ActionRef["undo"]>[]): Promise<void> {
+    let left = 0;
+    for (const u of [...back].reverse()) { try { await this.host.invokePerson(u.id, u.input ?? {}); } catch { left++; } }
+    this.refresh(instId);
+    this.refreshBeside(instId);
+    if (left) this.say(left === back.length ? "They could not be taken back." : `${left} of ${back.length} could not be taken back.`, "warn");
   }
 
   /** The way back an action answered with, when it is another action of the same app and sends nothing out of Mini. */
@@ -970,6 +1043,16 @@ export class Store {
   /** The person's days with their titles, or null: then `readOther` with the list every app may read says it, busy blocks and all. */
   readDay(input: unknown): Promise<unknown> {
     return this.stopped(INVOKE_CAP) || !this.host.readDay ? Promise.resolve(null) : this.host.readDay(input).catch(() => null);
+  }
+
+  /** The hours the person works on some days, or null: Schedule is not here or cannot say, or other apps' actions were taken back. */
+  readHours(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readHours ? Promise.resolve(null) : this.host.readHours(input).catch(() => null);
+  }
+
+  /** The time the person set aside for tasks and for focus, or null, as `readHours`. */
+  readBlocks(input: unknown): Promise<unknown> {
+    return this.stopped(INVOKE_CAP) || !this.host.readBlocks ? Promise.resolve(null) : this.host.readBlocks(input).catch(() => null);
   }
 
   /** Another app's action that changes something, on the person's press, unless other apps' actions were taken back. A question from Mini is waited for (`o`). */

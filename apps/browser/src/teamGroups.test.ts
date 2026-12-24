@@ -9,6 +9,7 @@ import { NO_SHARED_INFO } from "@mini/types/sharedItem";
 vi.mock("./mini", async (orig) => ({ ...(await orig<typeof import("./mini")>()), standalone: false }));
 
 import "./ui/TeamGroupDialog";
+import "./ui/TeamPageDialog";
 import { Main } from "./ui/Main";
 import { ready as init, mini } from "./mini";
 import { activeTab, boot, dispatch, tabs } from "./state";
@@ -18,7 +19,8 @@ import { teamGroupProblem, type TeamGroup, type TeamGroupPage } from "./core/tea
 import { teamPickProblem, type TeamChoice, type TeamPicked } from "./core/teamPicks";
 import { shareGroupRows, teamGroupAsk } from "./teamGroups";
 import { pickLabel, pickTab } from "./teamPicks";
-import { laterSide, openTeamPages, teamGroups } from "./teamPages";
+import { KEEP_WALK, askKeepWalk, showedPage, walkOver, walkToKeep } from "./walkthroughShown";
+import { askTeamPage, laterSide, openTeamPages, teamGroups } from "./teamPages";
 
 const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 const need = <T>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`Expected ${what} to exist.`); return v; };
@@ -207,6 +209,46 @@ describe("a teammate's group", () => {
     await act(async () => { for (const id of [...entries.keys()]) entries.delete(id); tell(); await wait(); });
     expect(inGroup("gben1")).toHaveLength(1);
   });
+
+  it("marks what teammates added to a group since the person last looked into it, and says so on a new tab until the list was seen", async () => {
+    await bens([["pg01", "one"], ["pg02", "two"]], "gmark1");
+    await list();
+    const row = () => need([...document.querySelectorAll<HTMLElement>(".tg-item")].find((x) => x.textContent?.includes("Ferries")), "the group");
+    expect(row().textContent).not.toContain("new");
+    await act(async () => { await open("away"); await wait(); });
+    await bens([["pg03", "three"], ["pg04", "four"]], "gmark1");
+    await act(async () => { await open("n", { url: "mini://newtab" }); await wait(); });
+    expect(root.textContent).toContain("Ben added 2 pages to “Ferries”");
+    await dispatch({ type: "activate", id: "l", now: Date.now() } as never); await act(async () => { await wait(); });
+    expect(row().textContent).toContain("2 new · Ben");
+    await act(async () => { need(row().querySelector<HTMLButtonElement>(".lnk")).click(); await wait(); });
+    const marked = () => [...row().querySelectorAll(".tg-lnk")].filter((x) => x.querySelector(".tg-new")).map((x) => x.querySelector(".ti")?.textContent);
+    expect(marked()).toEqual(["Page pg03", "Page pg04"]);
+    // One that comes while the group stands open is marked with them.
+    await bens([["pg05", "five"]], "gmark1");
+    expect(marked()).toEqual(["Page pg03", "Page pg04", "Page pg05"]);
+    await act(async () => { need(row().querySelector<HTMLButtonElement>(".lnk")).click(); await wait(); });
+    expect(row().textContent).not.toContain("new");
+    await act(async () => { await open("n2", { url: "mini://newtab" }); await wait(); });
+    expect(root.textContent).not.toContain("added");
+  });
+  it("folds a group open and shut from its arrow as well", async () => {
+    await bens([["pg01", "one"]], "garrow1");
+    await list();
+    const arrow = () => act(async () => { need(document.querySelector<HTMLElement>(".tg-fold")).click(); await wait(); });
+    await arrow();
+    expect(document.querySelectorAll(".tg-lnk")).toHaveLength(1);
+    await arrow();
+    expect(document.querySelectorAll(".tg-lnk")).toHaveLength(0);
+  });
+  it("counts a page as seen when it comes to the group among the tabs here", async () => {
+    await bens([["pg01", "one"]], "gmark2");
+    await list();
+    await press("Open Ferries as a tab group");
+    await bens([["pg02", "two"]], "gmark2");
+    await dispatch({ type: "activate", id: "l", now: Date.now() } as never); await act(async () => { await wait(); });
+    expect(document.querySelector(".tg-item .tg-new")).toBeNull();
+  });
 });
 
 describe("the sharer", () => {
@@ -225,6 +267,49 @@ describe("the sharer", () => {
     expect(inGroup("gtrip")).toHaveLength(3);
     expect(tabs.value.groups.find((g) => g.id === "gtrip")?.team).toBeUndefined();
     expect(offered("a")).toBe("Share group with the team…");
+  });
+});
+
+describe("the pages of a walkthrough", () => {
+  const walk = { room: "walkthrough-1", title: "Harbour tour", scopeKey: "w:acc/org/ws" };
+  const show = (seq: number, site: string, highlight?: string) => showedPage(walk, { seq, url: `https://${site}.example/`, title: `Page ${site}`, at: seq, ...(highlight ? { highlight } : {}) });
+
+  it("go to the team only from the dialog, with the words shown, and into no tab group here", async () => {
+    show(1, "one", "The ferry leaves at nine");
+    show(2, "two");
+    walkOver("walkthrough-9");
+    expect(toast).not.toHaveBeenCalled();
+    walkOver(walk.room);
+    expect(toast).toHaveBeenLastCalledWith("The walkthrough is over. You showed 2 pages.", KEEP_WALK);
+    expect(entries.size).toBe(0);
+    await act(async () => { askKeepWalk(); await wait(); });
+    const d = need(dialog());
+    expect(d.textContent).toContain("Keep the walkthrough for the team");
+    expect(d.textContent).toContain("“The ferry leaves at nine”");
+    expect(entries.size).toBe(0);
+    await press("Share 2 pages", d);
+    expect(dialog()).toBeNull();
+    expect(teamGroups.value).toMatchObject([{ name: "Harbour tour", mine: true, pages: [{ url: "https://one.example/", quote: "The ferry leaves at nine" }, { url: "https://two.example/" }] }]);
+    expect(tabs.value.groups).toEqual([]);
+    // Kept once: the offer goes with it.
+    expect(walkToKeep.value).toBeNull();
+    await list();
+    await act(async () => { need(root.querySelector<HTMLElement>(".tg-item .lnk")).click(); await wait(); });
+    expect(root.querySelector(".tg-quote")?.textContent).toBe("“The ferry leaves at nine”");
+  });
+
+  it("stay offered when the dialog is closed or the team could not be reached, and are not kept from another project", async () => {
+    showedPage({ ...walk, scopeKey: "p:another" }, { seq: 1, url: "https://x.example/", title: "X", at: 1 });
+    expect(walkToKeep.value).toBeNull();
+    show(1, "one");
+    await act(async () => { askKeepWalk(); await wait(); });
+    await press("Cancel");
+    expect(walkToKeep.value).toEqual({ title: "Harbour tour", pages: 1 });
+    failAfter = 0;
+    await act(async () => { askKeepWalk(); await wait(); });
+    await press("Share 1 page");
+    expect(need(dialog()).textContent).toContain("The group was not shared.");
+    expect(walkToKeep.value).toEqual({ title: "Harbour tour", pages: 1 });
   });
 });
 
@@ -311,5 +396,66 @@ describe("choosing between the pages", () => {
     await press("Stop sharing…");
     await press("Stop sharing", need(dialog()));
     expect(entries.size).toBe(0);
+  });
+});
+
+describe("adding one page to a group the team shares", () => {
+  const ask = async (url = "https://fresh.example/plan", title = "The plan") => { await act(async () => { askTeamPage({ url, title }); await wait(); }); return need(dialog(), "the dialog"); };
+  const pick = async (d: ParentNode, value: string) => act(async () => { const s = need(d.querySelector("select"), "the choice"); s.value = value; s.dispatchEvent(new Event("change", { bubbles: true })); await wait(); });
+  const sent = () => [...entries.values()].filter((e) => e.by === "u_asha");
+
+  it("puts it in the group that was picked, and not on the reading list", async () => {
+    await bens([["pg01", "one"]], "gput1");
+    const d = await ask("https://me:pw@fresh.example/plan?access_token=abc", "The plan");
+    expect([...need(d.querySelector("select")).options].map((o) => o.textContent)).toEqual(["Team reading list", "Tab group: Ferries"]);
+    expect(d.querySelector("textarea")).not.toBeNull();
+    await pick(d, "gput1");
+    expect(d.textContent).toContain("Ben shared it, with 1 page so far.");
+    expect(d.querySelector("textarea")).toBeNull();
+    expect(sent()).toEqual([]);
+    await press("Add", d);
+    expect(dialog()).toBeNull();
+    expect(sent().map((e) => [e.id.slice(0, 8), e.value])).toEqual([["t:gput1:", { v: 1, url: "https://fresh.example/plan", title: "The plan", at: expect.any(Number), by: people.asha }]]);
+    expect(toast).toHaveBeenLastCalledWith("Added to “Ferries”.");
+    // It was in no group here, and stays so.
+    expect(inGroup("gput1")).toEqual([]);
+  });
+
+  it("comes into the group here as well when the person has it open", async () => {
+    await bens([["pg01", "one"]], "gput2");
+    await list();
+    await press("Open Ferries as a tab group");
+    const d = await ask();
+    await pick(d, "gput2");
+    await press("Add", d);
+    expect(inGroup("gput2").map((t) => t.url)).toEqual(["https://one.example/", "https://fresh.example/plan"]);
+  });
+
+  it("offers no group that has the page, and never makes one again that is gone", async () => {
+    await bens([["pg01", "one"]], "gput3");
+    expect((await ask("https://www.one.example")).querySelector("select")).toBeNull();
+    await press("Cancel");
+    const d = await ask();
+    await pick(d, "gput3");
+    await act(async () => { entries.delete("g:gput3"); tell(); await wait(); });
+    await press("Add", d);
+    expect(d.textContent).toContain("That tab group is no longer shared. Pick another.");
+    expect(sent()).toEqual([]);
+    await pick(d, "");
+    expect(d.textContent).not.toContain("no longer shared");
+    await press("Add", d);
+    expect(sent()).toEqual([expect.objectContaining({ value: expect.objectContaining({ url: "https://fresh.example/plan" }) })]);
+  });
+
+  it("can put a page there that a teammate has on the reading list already", async () => {
+    await bens([["pg01", "one"]], "gput4");
+    await act(async () => { write("u_ben", "p:plan0001", { v: 1, url: "https://fresh.example/plan", title: "The plan", at: Date.now(), by: people.ben }); await wait(); });
+    const d = await ask();
+    expect(d.textContent).toContain("Already on the team reading list");
+    await press("Add to a shared tab group…", d);
+    const now = need(dialog(), "the dialog");
+    expect(now.textContent).toContain("Ben shared it, with 1 page so far.");
+    await press("Add", now);
+    expect(sent().map((e) => e.id.slice(0, 8))).toEqual(["t:gput4:"]);
   });
 });

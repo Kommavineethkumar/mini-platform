@@ -111,6 +111,9 @@ export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key:
           const to = rel(args.to);
           const same = (k: string) => flags.caseInsensitive ? k.toLowerCase() === to.toLowerCase() || k.toLowerCase().startsWith(`${to.toLowerCase()}/`) : k === to || k.startsWith(`${to}/`);
           const taken = [...files.keys(), ...dirs].some(same);
+          // As the host has it: only a file takes the place of a file, and only when that was asked for.
+          const own = files.get(path);
+          if (args.overwrite === true && own && files.has(to)) { files.set(to, own); files.delete(path); return reply({ ok: true }); }
           if (taken) throw Object.assign(new Error("something already exists at the destination"), { code: "conflict" });
           const toParent = to.split("/").slice(0, -1).join("/");
           if (toParent && !dirs.has(toParent) && ![...files.keys(), ...dirs].some((k) => k.startsWith(`${toParent}/`))) throw new Error("the destination folder does not exist");

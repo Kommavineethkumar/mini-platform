@@ -2,6 +2,7 @@
 // Also the one row before anything is typed (state/nextUp.ts). Pure: useReminders.ts asks for the list, reminderRun.ts does it.
 import type { CrossHit } from "../../state/crossSearch";
 import { matches } from "../../state/crossSearch";
+import { repeatSaid } from "@mini/types/reminderDays";
 import { clockSaid, startOfDay } from "../../state/quickAdd";
 import type { NextUp } from "../../state/nextUp";
 import type { PaletteItem } from "../../state/rank";
@@ -44,7 +45,7 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const momentSaid = (at: number, now: number): string => `${dayName(startOfDay(at), now, true)} at ${clockSaid(at)}`;
 /** When it comes: "4 min left", "Tomorrow at 9:00 AM", "Every 2 hours, next today at 2:30 PM". */
 export function reminderWhen(r: Reminder, now: number): string {
-  if (r.repeat) return r.daily && r.at !== null ? `Every day at ${clockSaid(r.at)}` : [r.repeat, r.at !== null && r.at > now ? `next ${momentSaid(r.at, now)}` : ""].filter(Boolean).join(", ");
+  if (r.repeat) return repeatSaid(r, r.at, clockSaid) ?? [r.repeat, r.at !== null && r.at > now ? `next ${momentSaid(r.at, now)}` : ""].filter(Boolean).join(", ");
   if (r.at === null || r.at <= now) return "Any moment now";
   return counting(r, now) ? `${Math.ceil((r.at - now) / MINUTE)} min left` : capital(momentSaid(r.at, now));
 }

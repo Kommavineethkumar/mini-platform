@@ -7,13 +7,15 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { mini } from "@mini/sdk";
 import { libraryTargetFor } from "@mini/sdk/access-taken";
-import { platformKind } from "@mini/kit";
+import { formatShortcut, isApplePlatform, platformKind } from "@mini/kit";
 import type { CodeSelection } from "../ask";
 import { loadedEditorCore } from "../editorCoreLazy";
 import { explain, fsx } from "../files";
 import { useLabSwitch } from "../labSwitch";
 import { extname } from "../paths";
 import type { Desk, DeskHost } from "./desk";
+import { runKind } from "./kind";
+import type { Marks } from "./marks";
 import type { RunError, Runnable } from "./model";
 
 const TERMINAL = "dev.mini.terminal", RUN_ACTION = "terminal.task.run.v1", KEPT = "editor.run.v1:";
@@ -48,6 +50,10 @@ export interface Run {
   closePicker(): void;
   setPanel(open: boolean): void;
   pick(what: Runnable): void;
+  /** What the list opens on: a mark was pressed whose command was not on screen yet. */
+  at: Runnable | null;
+  /** The test, group or command the caret is in. */
+  here(): Promise<Runnable | null>;
   again(): void;
   goTo(error: RunError): Promise<void>;
   askFix(error: RunError): Promise<void>;
@@ -82,7 +88,9 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
   const deskRef = useRef<Desk | null>(null), loading = useRef<Promise<Desk | null> | null>(null);
   const [picker, setPicker] = useState(false), pickerRef = useRef(picker); pickerRef.current = picker;
   const [panel, setPanelState] = useState(false), panelRef = useRef(panel); panelRef.current = panel;
-  const [said, setSaid] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null), [markSaid, setMarkSaid] = useState<string | null>(null);
+  const [at, setAt] = useState<Runnable | null>(null);
+  const marksRef = useRef<Marks | null>(null);
   /** The person closed the results of this command: runs after a save do not open them again. */
   const shut = useRef(false);
 
@@ -97,7 +105,9 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
           const text = stateOf(t.path)?.doc, base = p.saved.current?.get(t.path);
           // A draft with no file yet is not part of the project, so no command would see it.
           if (t.kind !== "text" || t.draft || !text || (base ? text.eq(base) : !t.dirty)) continue;
-          (!t.external && !t.unavailable && (await p.save(t.path).catch(() => false)) ? saved : held).push(t.name);
+          const ok = !t.external && !t.unavailable && (await p.save(t.path).catch(() => false));
+          // The status bar turns to Saved for the file in front: only the others are told of, or a notice would lie over the results.
+          if (!ok) held.push(t.name); else if (t.path !== p.front.current) saved.push(t.name);
         }
         return { saved, held };
       },
@@ -126,6 +136,29 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
       core.showRun(v, result && errors ? { run: result.id, errors, ...(result.disk.get(path) ? { disk: result.disk.get(path) } : {}) } : null, { onShow: setSaid, onAsk: (e) => { void api.askFix(e); } });
     };
 
+    /** What can be run by itself in the file in front (marks.ts), found again; null while there is nothing to look at. */
+    let marksLoad: Promise<Marks | null> | null = null;
+    const marks = async (): Promise<Marks | null> => {
+      const p = now.current, core = loadedEditorCore(), v = p.view.current, path = p.front.current;
+      if (!core || !v) return null;
+      if (!live.current || !path || !runKind(path)) { core.clearRunMarks(v); return null; }
+      marksLoad ??= import("./marks").then(({ makeMarks }) => makeMarks({
+        front: () => { const { view, front: f, tabs } = now.current, t = tabs.current?.find((x) => x.path === f.current); return live.current && view.current && f.current && t?.kind === "text" && !t.draft && !t.external && !t.unavailable ? { path: f.current, view: view.current } : null; },
+        saved: (path_) => now.current.saved.current?.get(path_) ?? null,
+        look: { read: (path_) => fsx.read(path_).catch(() => null), exists: (path_) => fsx.stat(path_).then((s) => s.exists !== false, () => false) },
+        windows: platformKind() === "windows", key: formatShortcut("Mod+F9"),
+        run: (what) => { api.pick(what); }, pickAt: (what) => { setAt(what); api.openPicker(); },
+        before: async () => (await (await load())?.before()) ?? [],
+        onSay: setMarkSaid, toast: (text) => { mini.ui.toast(text); }, now: () => Date.now(),
+      }), () => { marksLoad = null; return null; }); // the next file tries again
+      const mine = marksLoad, m = await mine;
+      if (!live.current || mine !== marksLoad) return null;
+      if (m && marksRef.current !== m) { marksRef.current = m; if (deskRef.current) m.follow(deskRef.current); }
+      await m?.refresh();
+      return m;
+    };
+    const endMarks = () => { marksRef.current?.close(); marksRef.current = null; marksLoad = null; const v = now.current.view.current; if (v) { loadedEditorCore()?.clearRunMarks(v); v.requestMeasure(); } };
+
     const load = (): Promise<Desk | null> => (loading.current ??= import("./desk").then(({ makeDesk }) => {
       const d = makeDesk(() => host);
       let result = d.state().result, phase = d.state().phase;
@@ -136,14 +169,15 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
         if (s.phase !== phase) { phase = s.phase; if ((phase === "failed" || phase === "refused" || phase === "closed" || phase === "untold") && !shut.current) setPanelState(true); else if (phase === "idle") setPanelState(false); }
       });
       deskRef.current = d;
+      marksRef.current?.follow(d);
       setDesk(d);
       return d;
     }, () => { loading.current = null; mini.ui.toastError("Could not load this part of the Editor. Try again."); return null; }));
 
     const api = {
-      mark, load,
+      mark, marks, endMarks, load,
       openPicker: () => { if (!live.current) return; setPicker(true); void load().then((d) => { if (!d) setPicker(false); }); },
-      closePicker: () => { setPicker(false); now.current.view.current?.focus(); },
+      closePicker: () => { setPicker(false); setAt(null); now.current.view.current?.focus(); },
       setPanel: (open: boolean) => { shut.current = !open; setPanelState(open); if (!open) now.current.view.current?.focus(); },
       pick: (what: Runnable) => { shut.current = false; api.closePicker(); void load().then((d) => d?.run(what)); },
       again: () => { shut.current = false; void load().then((d) => { if (d && live.current && !d.again()) api.openPicker(); }); },
@@ -177,15 +211,8 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
       step: (dir: 1 | -1) => {
         const p = now.current, v = p.view.current, core = loadedEditorCore(), found = deskRef.current?.state().result?.found;
         const here = p.shows.current && v && core ? p.front.current : null;
-        const stops: { from: number; open: boolean; go(): void }[] = [];
-        if (here && v && core) {
-          const run = core.runNow(v.state), own = core.problemsNow(v.state);
-          for (const x of run.list) stops.push({ from: x.from, open: x.error.id === run.open, go: () => { core.openRunError(v, x.error.id); } });
-          for (const x of own.list) stops.push({ from: x.from, open: x === own.open, go: () => { core.openProblem(v, x); } });
-          stops.sort((a, b) => a.from - b.from);
-        }
-        const head = v?.state.selection.main.head ?? 0, at = stops.findIndex((s) => s.open);
-        const next = at >= 0 ? stops[at + dir] : dir > 0 ? stops.find((s) => s.from >= head) : [...stops].reverse().find((s) => s.from <= head);
+        const stops = here && v && core ? core.stopsNow(v) : [];
+        const next = v && core ? core.nextStop(v, stops, dir) : undefined;
         if (next) { next.go(); return; }
         void import("./model").then(({ nextFile }) => {
           const path = nextFile(found?.files ?? [], here, dir), file = found?.files.find((f) => f.inside && f.path === path);
@@ -200,34 +227,43 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
     return api;
   }, []);
 
-  useEffect(() => { if (busy) setPicker(false); }, [busy]);
+  useEffect(() => { if (busy) { setPicker(false); setAt(null); } }, [busy]);
   // The file in front changed, or its text came to show: its marks come with it.
   useEffect(() => { make.mark(); }, [front, on, desk]);
+  useEffect(() => { setMarkSaid(null); void make.marks(); }, [front, on]);
 
   useEffect(() => {
     if (!on) return;
     // Before the text's own keys, so F8 is one walk through everything there is to look at.
     const key = (e: KeyboardEvent) => {
-      if ((e.key !== "F8" && e.key !== "F9") || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.key !== "F8" && e.key !== "F9") || e.isComposing || e.altKey) return;
       if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
+      if (e.ctrlKey || e.metaKey) {
+        const mod = isApplePlatform() ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+        if (e.key !== "F9" || !mod || e.shiftKey || !now.current.shows.current) return;
+        e.preventDefault(); e.stopPropagation();
+        if (!e.repeat) void make.marks().then((m) => { if (m) void m.runHere(); else mini.ui.toast("There is no test in this file that can be run by itself"); });
+        return;
+      }
       if (e.key === "F8" && !make.hasStops()) return; // the problems lab has the key to itself
+      if (e.key === "F8" && e.target instanceof Element && e.target.closest(".ed-commit")) return; // Changes lies over the text: the key is for what stopped the commit there
       e.preventDefault(); e.stopPropagation();
       if (e.key === "F8") make.step(e.shiftKey ? -1 : 1);
       else if (!e.repeat) { if (e.shiftKey) make.openPicker(); else make.again(); }
     };
     window.addEventListener("keydown", key, true);
-    const away = mini.on("context", () => { deskRef.current?.leave(); setPicker(false); setPanelState(false); setSaid(null); shut.current = false; });
+    const away = mini.on("context", () => { deskRef.current?.leave(); marksRef.current?.leave(); setPicker(false); setAt(null); setMarkSaid(null); setPanelState(false); setSaid(null); shut.current = false; });
     return () => {
       window.removeEventListener("keydown", key, true); away();
       // Switched off, or the Editor closes: a command that runs goes on in Terminal, and nothing is followed here any more.
-      deskRef.current?.close(); deskRef.current = null; loading.current = null;
-      setDesk(null); setPicker(false); setPanelState(false); setSaid(null); shut.current = false;
+      deskRef.current?.close(); deskRef.current = null; loading.current = null; make.endMarks();
+      setDesk(null); setPicker(false); setPanelState(false); setSaid(null); setMarkSaid(null); setAt(null); shut.current = false;
     };
   }, [on]);
 
   return {
-    on, desk, picker: on && picker, panel: on && panel && !!desk, said,
-    openPicker: make.openPicker, closePicker: make.closePicker, setPanel: make.setPanel, pick: make.pick, again: make.again, goTo: make.goTo, askFix: make.askFix,
+    on, desk, picker: on && picker, panel: on && panel && !!desk, said: said ?? markSaid, at,
+    openPicker: make.openPicker, closePicker: make.closePicker, setPanel: make.setPanel, pick: make.pick, here: async () => (await (await make.marks())?.here())?.run ?? null, again: make.again, goTo: make.goTo, askFix: make.askFix,
     saved: () => { deskRef.current?.saved(); }, noTerminal,
     openLibrary: () => { mini.ui.openView(libraryTargetFor(TERMINAL, Date.now())); },
   };

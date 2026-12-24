@@ -11,6 +11,8 @@ export const FIND_TOOLS_MAX = 12;
 
 /** Actions that feed a widget, the launcher or another app's list. An app's own action does the same for a model, and says more. */
 const PLUMBING = /\.(?:widget|launcher|kept)\./;
+/** An action that says it answers one app or the person, and refuses an agent: offered, it would take the place of the one that answers. */
+const NOT_FOR_AGENTS = /\brefused to every other app\b|(?<!\boutside )\b(?:agents|assistants)(?: and (?:other apps|outside assistants))? are refused\b|\bevery assistant is refused\b|\banswer(?:s|ed) only (?:to )?(?:the|that|those|you|board|schedule|notes)\b|\bonly [\w ]+ itself can run it\b/i;
 /** How much a match in each part of an action counts, with the description at 1. */
 const WEIGHT = { name: 3, title: 3, app: 2.5, text: 1, input: 0.6 } as const;
 type Part = keyof typeof WEIGHT;
@@ -49,7 +51,9 @@ const SAME: readonly (readonly string[])[] = [
   ["bill", "subscription"],
   ["dish", "meal", "dinner", "food"],
   ["shopping", "grocery"],
-  ["people", "person", "contact", "friend"],
+  ["people", "person", "contact", "friend", "mum", "mom", "mother", "dad", "father", "sister", "brother"],
+  ["gift", "present"],
+  ["promise", "promised"],
   ["screenshot", "capture"],
   ["computer", "system", "machine", "cpu"],
   ["due", "upcoming", "coming", "overdue"],
@@ -124,11 +128,31 @@ export function findTools(offered: readonly ActionInfo[], query: string, limit =
     const name = [...d.counts.name.keys()];
     score *= 0.5 + (0.5 * hit) / asked.length;
     score *= 0.5 + (0.5 * name.filter((w) => wanted.has(w)).length) / Math.max(1, name.length);
-    return { a: d.a, score: PLUMBING.test(d.a.id) && !wantsPlumbing ? score * PLUMBING_SHARE : score };
+    return { a: d.a, score: (PLUMBING.test(d.a.id) ? !wantsPlumbing : NOT_FOR_AGENTS.test(d.a.description ?? "")) ? score * PLUMBING_SHARE : score };
   }).filter((r) => r.score > 0).sort((x, y) => y.score - x.score || x.a.id.localeCompare(y.a.id));
   const best = ranked[0]?.score ?? 0;
   const most = Math.max(1, Math.min(FIND_TOOLS_MAX, Math.floor(limit)));
   return ranked.filter((r) => r.score >= best * KEEP_ABOVE).slice(0, most).map((r) => r.a);
+}
+
+/** How many things one search may ask for, and how many tools each then brings. */
+const QUERIES_MAX = 6;
+const EACH_OF_SEVERAL = 3;
+
+/** What a call asks for: `queries`, or one `query`. */
+export function askedFor(input: unknown): string[] {
+  const { queries, query } = (typeof input === "object" && input ? input : {}) as { queries?: unknown; query?: unknown };
+  const all = Array.isArray(queries) ? queries : [queries, query];
+  return [...new Set(all.filter((q): q is string => typeof q === "string").map((q) => q.trim()).filter(Boolean))].slice(0, QUERIES_MAX);
+}
+
+/** The best actions for each query, together at most `FIND_TOOLS_MAX`: the first choice of every query, then every second choice. */
+export function findAll(offered: readonly ActionInfo[], queries: readonly string[], limit?: number): ActionInfo[] {
+  if (queries.length < 2) return findTools(offered, queries[0] ?? "", limit);
+  const lists = queries.map((q) => findTools(offered, q, limit ?? EACH_OF_SEVERAL));
+  const found = new Set<ActionInfo>();
+  for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const l of lists) if (l[i] && found.size < FIND_TOOLS_MAX) found.add(l[i]!);
+  return [...found];
 }
 
 /** Load exactly these actions into `tools`, leaving the rest of their app out. Returns the names that are new. */

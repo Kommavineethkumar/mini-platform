@@ -9,7 +9,8 @@ export function withTaker(b: Booking, who: Teammate | null, self: string, instea
   if (taker && taker.id !== self && taker.id !== who?.id && !instead) throw problem(`${taker.name} will book it already.`, "conflict");
   return who ? { ...rest, taker: { id: who.id, name: who.name } } : rest;
 }
-/** What this person has to think of: what they will book themselves and what nobody does yet, without what is only for others. */
-export const leftToBook = (bookings: readonly Booking[], self?: string): Booking[] => bookings.filter((b) => b.open && isFor(b, self) && (!b.taker || b.taker.id === self));
+/** What this person has to think of: what they will book themselves, for whomever it is, and what nobody does yet, without what is only for
+ *  others. So it wants all the bookings of the trip, not only the ones for this person. */
+export const leftToBook = (bookings: readonly Booking[], self?: string): Booking[] => bookings.filter((b) => b.open && (b.taker ? b.taker.id === self : isFor(b, self)));
 /** "1 thing to book" */
 export const toBookText = (n: number): string => `${n} ${n === 1 ? "thing" : "things"} to book`;

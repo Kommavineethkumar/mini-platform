@@ -12,6 +12,12 @@ describe("the Recent activity widget (AK8)", () => {
     expect(w.items!.map((i) => [i.id, i.title, i.icon])).toEqual([["a", "Created a note", "history"], ["b", "Agent finished", "warn"]]);
     expect(w.items!.every((i) => i.private === true)).toBe(true);
   });
+  it("has no figure over its rows, and says how many failed today", () => {
+    const now = new Date(2026, 11, 24, 12).getTime(), at = (r: object, hours: number) => ({ ...r, at: now - hours * 3_600_000 });
+    const fine = activityWidget([at(row("a", "x"), 1), at(row("b", "y", "error"), 13)], 5, now);
+    expect([fine.value, fine.unit, fine.subtitle]).toEqual(["", undefined, undefined]);
+    expect(activityWidget([at(row("a", "x"), 1), at(row("b", "y", "error"), 2), at(row("c", "z", "denied"), 3)], 1, now).subtitle).toBe("1 failed today");
+  });
   it("leaves out the reads the Browser's new tab page makes to draw the Dashboard's widgets", () => {
     const read = { ...row("r", "dev.mini.browser: Read Dashboard widgets"), action: "dashboard.widgets.read.v1" };
     const w = activityWidget({ items: [read, row("a", "dev.mini.notes: Created a note"), { ...read, id: "r2" }] }, 5, 9);

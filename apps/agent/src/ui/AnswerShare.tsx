@@ -109,7 +109,7 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
   const reviewable = !!review && !finished;
   const opening = view.current;
   return <>
-    <IconButton icon="send" label="Share answer" size={14} onClick={begin} />
+    <IconButton icon="share" label="Share answer" size={14} onClick={begin} />
     {open && shown() && <Dialog title="Share answer with the project" width={540} onClose={close}
       footer={<>
         <Button disabled={busy} onClick={close}>{finished ? "Close" : "Cancel"}</Button>

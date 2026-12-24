@@ -95,7 +95,7 @@ describe("saving", () => {
     await open(w);
     expect(collect.value?.folder).toBe("Course 2");
     await save();
-    expect(w.calls.find((c) => c.action === "files.page.keep.v1")?.input).toMatchObject({ folder: "Course 2", fresh: true });
+    expect(w.calls.find((c) => c.action === "files.page.keep.v1")?.input).toMatchObject({ folder: "Course 2", fresh: true, source: { url: expect.stringContaining("a.example") } });
   });
   it("says for each file why it did not arrive, and Try again brings those into the same save", async () => {
     const site: Parameters<typeof world>[1] = { "w1.pdf": PDF, "w2.pdf": { body: "<!doctype html><title>Sign in</title>", type: "text/html" }, "book.pdf": { status: 500 } };

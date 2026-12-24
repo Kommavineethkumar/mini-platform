@@ -26,6 +26,27 @@ describe("the days a task can go to", () => {
   it("follows the days off where the person is", () => {
     expect(labels(carryDays(at(2026, 1, 15), [5, 6]))).toEqual([["Sunday", "2026-01-18"], ["Tomorrow", "2026-01-16"]]);
   });
+  it("goes by the person's own working days where they are known", () => {
+    /** 2026-01-11 is a Sunday. The days off are 1 for Monday to 7 for Sunday, over the days Schedule answers for. */
+    const working = (from: Date, off: number[]) => new Map(Array.from({ length: 16 }, (_, i) => {
+      const d = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i, 12), rest = off.includes(d.getDay() || 7);
+      return [`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, { off: rest, parts: rest ? [] : [{ from: 540, to: 1080 }] }] as const;
+    }));
+    const from = (d: number, off: number[]) => labels(carryDays(at(2026, 1, d), WEEKEND, working(new Date(2026, 0, d), off)));
+    // Sunday to Thursday: Thursday goes to Sunday, which starts the next week.
+    expect(from(15, [5, 6])).toEqual([["Sunday", "2026-01-18"], ["Tomorrow", "2026-01-16"]]);
+    expect(from(13, [5, 6])).toEqual([["Tomorrow", "2026-01-14"], ["Next week", "2026-01-18"]]);
+    // A free Wednesday: Tuesday goes to Thursday, and next week still starts after the weekend.
+    expect(from(13, [3, 6, 7])).toEqual([["Thursday", "2026-01-15"], ["Tomorrow", "2026-01-14"], ["Next week", "2026-01-19"]]);
+    // Monday off too: one run of three, and Tuesday starts the week.
+    expect(from(16, [6, 7, 1])).toEqual([["Tuesday", "2026-01-20"], ["Tomorrow", "2026-01-17"]]);
+    expect(from(16, [6, 7, 2])).toEqual([["Monday", "2026-01-19"], ["Tomorrow", "2026-01-17"]]);
+    // Thursdays only, seen from a day off, and every day.
+    expect(from(14, [1, 2, 3, 5, 6, 7])).toEqual([["Tomorrow", "2026-01-15"]]);
+    expect(from(14, [])).toEqual([["Tomorrow", "2026-01-15"], ["Next week", "2026-01-19"]]);
+    // Nothing known: the weekend where the person is.
+    expect(labels(carryDays(at(2026, 1, 15), [5, 6], new Map()))).toEqual([["Sunday", "2026-01-18"], ["Tomorrow", "2026-01-16"]]);
+  });
   it("counts calendar days over a clock change, a leap day and a new year", () => {
     expect(carryDays(at(2026, 3, 27, 23), WEEKEND)[0]?.day).toBe("2026-03-30"); // Europe's clocks change on the 29th
     expect(carryDays(at(2026, 10, 30, 23), WEEKEND)[0]?.day).toBe("2026-11-02"); // America's on the 1st

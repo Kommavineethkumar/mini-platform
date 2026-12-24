@@ -17,7 +17,7 @@ vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
   fs: m, context: { workspace: "ws-run" }, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: m.toast, toastError: m.toast }, intents: { send: m.send },
   get settings() { return m.settings; },
-  link: { consume: (id: string, o: { range: string }) => { m.consumed.push({ id, range: o.range }); return { on: (e: string, fn: (v: unknown) => void) => { m.subs.set(e, fn); return () => { m.subs.delete(e); }; }, call: m.call, close: () => { m.closed++; } }; } },
+  link: { consume: (id: string, o: { range: string }) => { if (id === "coding.site") return { on: () => () => {}, call: async () => ({}), close: () => {} }; m.consumed.push({ id, range: o.range }); return { on: (e: string, fn: (v: unknown) => void) => { m.subs.set(e, fn); return () => { m.subs.delete(e); }; }, call: m.call, close: () => { m.closed++; } }; } },
   on: (name: string, fn: (v: unknown) => void) => { const set = m.heard.get(name) ?? new Set(); m.heard.set(name, set.add(fn)); return () => { set.delete(fn); }; },
   capabilities: async () => ({ "host.pty": { available: true } }), actions: { list: async () => [{ appId: "dev.mini.terminal", id: "terminal.task.run.v1" }] },
   call: (action: string) => new Promise((answer) => { m.asks.push({ action, answer }); }),
@@ -157,7 +157,7 @@ it("the list: run it again hands Terminal only the run's id, and Ask the Agent t
   expect(document.querySelector(".mini-menu")?.textContent).toContain("npm run typecheck");
   expect(m.call).not.toHaveBeenCalled();
   m.call.mockResolvedValueOnce({ ok: false, say: "A program is still running in this terminal. Nothing was run" });
-  await press(row("Run it again"));
+  await press(row("Run again"));
   expect(m.call).toHaveBeenCalledWith("again", { id: "a" });
   expect(m.toast).toHaveBeenCalledWith("A program is still running in this terminal. Nothing was run");
   await press(root.querySelector(".ed-lastrun-more")); await press(row("Ask the Agent"));
@@ -173,7 +173,7 @@ it("a run in another folder says nothing here, and a watch mode offers no second
   expect(item()).toBeNull();
   await tell(run("w", { watching: true }));
   await press(root.querySelector(".ed-lastrun-more"));
-  expect(row("Run it again")).toBeUndefined();
+  expect(row("Run again")).toBeUndefined();
   expect(document.querySelector(".mini-menu")?.textContent).toContain("It checks again by itself when a file is saved.");
 }, 20_000);
 

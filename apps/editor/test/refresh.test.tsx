@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 // Coming back to the Editor (visibility + focus) re-checks open files and re-lists the tree: what that costs and what it must keep.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
+import { loadEditorCore } from "../src/editorCoreLazy";
 
 const mocks = vi.hoisted(() => ({ call: vi.fn(), write: vi.fn(), cap: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
@@ -36,6 +37,8 @@ function setupDisk() {
   mocks.read.mockImplementation(async (p: string) => disk[p.split("/").pop()!]?.text ?? "");
 }
 
+// The editor chunk is read once, before the first test: on a busy computer it takes longer than a tab may take to show.
+beforeAll(async () => { await loadEditorCore(); }, 60_000);
 beforeEach(async () => {
   localStorage.clear(); listeners.clear(); vi.clearAllMocks(); setupDisk();
   root = document.createElement("div"); document.body.appendChild(root);
@@ -377,7 +380,7 @@ it.each(["list", "wrong file", "diff"] as const)("does not claim checkpoint stat
   const control = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
   const press = (name: string) => act(async () => control(name).click());
   try {
-    await press("Diff"); await press("Last checkpoint");
+    await press("Changes"); await press("Last checkpoint");
     await vi.waitFor(() => expect(root.textContent).toContain("Can't compare with a checkpoint"));
     expect(root.textContent).not.toContain("No checkpoint yet");
     expect(root.textContent).not.toContain("No changes since the checkpoint");

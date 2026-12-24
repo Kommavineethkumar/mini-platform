@@ -56,6 +56,8 @@ export async function writeLine(ctx: Ctx, siteId: string, id: string): Promise<{
   const none = { siteId, id };
   const post = (await postsOf(ctx, siteId)).find((p) => p.id === id);
   if (!post) throw fail("not_found", "This post is no longer kept. You can still find it on its site.");
+  // The title of a video says best what it is about, and its description is half advertising.
+  if (post.plays) return { line: none };
   const kept = shown(await get<KeptLine>(ctx, KEYS.line(siteId, id)), post);
   if (kept) return { line: { ...none, ...kept } };
 

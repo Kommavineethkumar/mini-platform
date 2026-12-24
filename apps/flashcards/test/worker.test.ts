@@ -371,6 +371,16 @@ describe("what is due, for the Agent and the widget", () => {
     for (const i of await review()) await run("flashcards.review.answer.v1", { deck: i.deck, card: i.card.id, answer: "easy", reps: 0 });
     expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "Nothing to review now. 2 cards tomorrow." } });
   });
+  it("set to one deck, it counts and starts only that one, also when others are ready", async () => {
+    await add("A", 2); await add("B", 12);
+    const { choices } = await run("flashcards.widget.decks.v1", {});
+    expect(choices.map((c) => [c.label, c.hint])).toEqual([["A", "2 to review"], ["B", "10 to review"]]);
+    const deck = choices[0]?.value ?? "", one = async (id: string) => { const w = await run("flashcards.widget.due.v1", { deck: id }); expect(checkWidgetData(w)).toBeNull(); return w; };
+    expect(await one(deck)).toMatchObject({ value: 2, chosen: { text: "A" }, items: [{ title: "A", subtitle: "2 cards in the deck" }], footer: { text: "Review 2 cards", open: { params: { review: true, deck } } } });
+    for (const i of await review()) if (i.deck === deck) await run("flashcards.review.answer.v1", { deck, card: i.card.id, answer: "easy", reps: 0 });
+    expect(await one(deck)).toMatchObject({ kind: "empty", chosen: { text: "A" }, glance: { text: "Nothing to review" } });
+    expect(await one("nope")).toMatchObject({ value: 10, chosen: { gone: "deck" } });
+  });
   it("the gallery's preview is one Mini can draw", () => { for (const w of manifest.widgets) expect(checkWidgetData(w.preview)).toBeNull(); });
   it("junk in storage is skipped", async () => {
     host.kv.set("deck:x", "?"); host.kv.set("deck:y", { id: "y", name: "Y", chunks: [[1, 3]], total: 3, fresh: 3 }); host.kv.set("cards:y:1", null);
@@ -401,5 +411,25 @@ describe("on Notes' shelf", () => {
     expect((await list()).latest).toBe(b.deck.id);
     host.clock.advance(1000); await add("B", 1, 5);
     expect((await list()).latest).toBe(a.deck.id);
+  });
+});
+
+describe("cards read from a note", () => {
+  const read = (text: string, title = "") => run("flashcards.cards.read.v1", { text, title });
+  it("takes the lines with two sides, whatever marks the note puts before them, and adds nothing", async () => {
+    const got = await read("Spanish words\n\n## Food\n- [ ] el pan - bread\n* la leche – milk\n1. el agua - water\n---\nAsk Ana about these.", "Spanish words");
+    expect(got).toEqual({ deck: "Spanish words", count: 3, left: 1, cards: [{ front: "el pan", back: "bread" }, { front: "la leche", back: "milk" }, { front: "el agua", back: "water" }] });
+    expect(kvWrites()).toEqual([]);
+    expect((await read("Trip: Rome\nCapital: Rome\nRiver: Tiber", "Trip: Rome")).cards).toHaveLength(2);
+  });
+  it("finds no cards in a page of prose, and at most what one press adds", async () => {
+    expect(await read("Notes\nWe met on Monday.\nTodo: call Ann.\nThe plan is fine.\nIt rained.", "Notes")).toMatchObject({ count: 0, left: 4 });
+    expect(await read(pairs(230).map((p) => `${p.front} - ${p.back}`).join("\n"))).toMatchObject({ count: 200, left: 30, deck: "My cards" });
+  });
+  it("names a deck that fits, and never one that others would get", async () => {
+    expect((await read("a - b", `${"word ".repeat(20)}`)).deck.length).toBeLessThanOrEqual(60);
+    const shared = await add("Spanish", 1);
+    await run("flashcards.team.link.v1", { name: "Spanish", place: "w:1", where: "Studio", id: "abc123", deck: shared.deck.id });
+    expect((await read("a - b", "spanish")).deck).toBe("spanish (mine)");
   });
 });

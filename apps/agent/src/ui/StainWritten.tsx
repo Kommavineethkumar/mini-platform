@@ -830,7 +830,7 @@ function StainWrittenWorkspace({ c, scope }: { c: Controller; scope: string }) {
                     </div>
                   )}
                 </div>
-                <IconButton icon="trash" size={13} label={`Forget ${keptSpoken(r)}`} onClick={() => void forget(r, i)} />
+                <IconButton icon="trash" size={14} label={`Forget ${keptSpoken(r)}`} onClick={() => void forget(r, i)} />
               </li>
             ))}
           </ul>

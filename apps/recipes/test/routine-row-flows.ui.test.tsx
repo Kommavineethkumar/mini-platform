@@ -173,7 +173,9 @@ describe("AGT-65: a failed routine's row", () => {
     expect(fail?.textContent).toContain("files.read.v1");
     await click(byText("Run again", must(fail)));
     expect(runNow).toHaveBeenCalledWith("rt_a");
-    expect(v.toast).toHaveBeenCalledWith("Weekly vendor check: Ran again: 3 vendors flagged");
+    // Its history opened at the run and says how it went: no pop-up says it again.
+    expect(v.root.querySelector('[aria-label="History of Weekly vendor check"]')).not.toBeNull();
+    expect(v.toast).not.toHaveBeenCalled();
     await click(byLabel("Show history of Standup digest", v.root));
     expect(v.root.querySelector('[aria-label="Why Standup digest did not finish"]')).toBeNull();
     await v.close();
@@ -191,7 +193,7 @@ describe("AGT-65: a failed routine's row", () => {
 describe("AGT-67: the event trigger picker", () => {
   it("groups the known events by app, in words, and the search narrows by words, name or app", () => {
     const all = eventGroups(KNOWN_EVENTS);
-    expect(all.map((g) => g.app)).toEqual(["Board", "Browser", "Focus", "Mini", "Schedule"]);
+    expect(all.map((g) => g.app)).toEqual(["Bills", "Board", "Browser", "Focus", "Keep in touch", "Mini", "Schedule", "Spending", "Trips"]);
     expect(all.find((g) => g.app === "Board")?.items.map((i) => i.event)).toEqual(["teamboard.task.assigned", "teamboard.task.done", "teamboard.task.moved"]);
     expect(eventGroups(KNOWN_EVENTS, "moves").flatMap((g) => g.items.map((i) => i.event))).toEqual(["teamboard.task.moved"]);
     expect(eventGroups(KNOWN_EVENTS, "portal")).toEqual([]); // no app sends one, so none is offered

@@ -50,7 +50,7 @@ export function SeasonChip() {
           {back !== undefined && (
             <>
               <MenuSep />
-              <MenuItem icon="refresh" sub="Puts back what the last change changed" onClick={() => { close(); void goBackSeason(); }}>Go back to {back ? back.name : "no season"}</MenuItem>
+              <MenuItem icon="undo" sub="Puts back what the last change changed" onClick={() => { close(); void goBackSeason(); }}>Go back to {back ? back.name : "no season"}</MenuItem>
             </>
           )}
           <MenuSep />

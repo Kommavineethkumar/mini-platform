@@ -16,7 +16,7 @@ export function IdeasDialog({ have, sharedIn, onAdd, onClose }: { have: readonly
     try { await onAdd(groups.flatMap((g) => g.ideas).filter((i) => picked.includes(i.name))); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   return (
-    <Dialog title="Ideas" sub={sharedIn ? `Pick what you do together. Everyone in ${sharedIn} sees them and can change them later.` : "Pick what fits your home. You can change each one later."} width={600} onClose={onClose}
+    <Dialog title="Ideas" sub={sharedIn ? `Pick what you do together. Everyone in ${sharedIn} sees them and can change them later.` : "Pick what fits your home. You can change each one later."} width={600} typed={[...picked].sort()} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!picked.length} onClick={() => void add()}>{picked.length ? `Add ${picked.length} ${picked.length === 1 ? "chore" : "chores"}` : "Add chores"}</BusyButton></>}>
       <div class="ch-ideas">
         {groups.map((g) => (

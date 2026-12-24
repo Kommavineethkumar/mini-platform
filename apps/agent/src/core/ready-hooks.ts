@@ -129,7 +129,7 @@ export function sends(c: Command): boolean {
   if (MAILERS.has(program)) return true;
   if (program === "scp" || program === "sftp" || program === "rsync") return args.some((a) => !a.startsWith("-") && /^[^/\\]{2,}:/.test(a) );
   if (program === "curl") {
-    const method = args.find((a, i) => /^(-X|--request)$/.test(args[i - 1] ?? "")) ?? args.find((a) => /^(-X[A-Z]|--request=)/.test(a))?.replace(/^(-X|--request=)/, "");
+    const method = args.find((_, i) => /^(-X|--request)$/.test(args[i - 1] ?? "")) ?? args.find((a) => /^(-X[A-Z]|--request=)/.test(a))?.replace(/^(-X|--request=)/, "");
     if (method) return !/^(GET|HEAD|OPTIONS)$/i.test(method);
     return args.some((a) => /^(-d|-F|-T|--data(-\w+)?|--form(-string)?|--upload-file|--json)(=|$)/.test(a) || /^-[dFT]./.test(a)) && !has(args, "G", "--get");
   }

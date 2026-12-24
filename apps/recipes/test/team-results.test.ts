@@ -24,6 +24,9 @@ describe("what there is to share of a run", () => {
   it("is nothing for a run that failed, was handed over or skipped, or gave nothing to read", () => {
     for (const status of ["error", "handoff", "skipped"] as const) expect(madeBy(run({ status, text: "Words" }))).toBeNull();
     expect(madeBy(run())).toBeNull();
+    expect(madeBy(run({ status: "waiting", text: "Words" }))).toBeNull();
+    // What the person answered on the way is nothing the run made.
+    expect(madeBy(run({ steps: [step("Get it", "Found words"), step("Which one?", { answer: "Home" }, { action: "recipes.question.v1" })] }))).toEqual({ text: "Found words", steps: [] });
     expect(madeBy(run({ steps: [step("Failed", "x", { status: "error" }), step("Empty", { id: "only" })] }))).toBeNull();
   });
   it("leaves out the start of something the history cut", () => {

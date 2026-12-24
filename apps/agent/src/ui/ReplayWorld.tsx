@@ -171,7 +171,7 @@ function GhostInEditor({ label, id, where, ghost }: { label: string; id: string;
   return (
     <div class="ag-replay-world-ghost" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-1)" }}>
-        <Button size="sm" kind="ghost" icon="popout" describedBy={`${id}-l`} disabled={busy} onClick={() => void show()}
+        <Button size="sm" kind="ghost" icon="beside" describedBy={`${id}-l`} disabled={busy} onClick={() => void show()}
           title={`Open the Editor beside this chat and show what rewinding ${where} would do to ${label} as it is now. Nothing is written.`}>
           {busy ? "Showing…" : "Show beside in the Editor"}
         </Button>

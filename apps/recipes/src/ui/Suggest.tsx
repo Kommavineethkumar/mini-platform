@@ -90,11 +90,11 @@ export function SuggestDialog({ team, item, gone, copy, newer, onHeld, onDone }:
   return (
     <Dialog title={`Suggest your changes to ${item.by}`} label="Suggest changes" width={540} onClose={cancel}
       sub={`${item.by} can take them into “${shared.title}” or decline. Everyone in ${team.name} can see them there, with your name. Your routines, past runs and what you typed are not sent.`}
-      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="upload" onClick={() => void send()} disabled={busy || !ready || gone}>{busy ? "Sending…" : "Send changes"}</Button></>}>
+      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="send" onClick={() => void send()} disabled={busy || !ready || gone}>{busy ? "Sending…" : "Send changes"}</Button></>}>
       <div class="rf">
-        {gone && <div class="rf-note" role="status"><Icon name="warn" size={13} /><span>{item.by} stopped sharing this recipe, so your changes can’t be sent.</span></div>}
+        {gone && <div class="rf-note" role="status"><Icon name="warn" size={14} /><span>{item.by} stopped sharing this recipe, so your changes can’t be sent.</span></div>}
         {before && <div class="rc-sub">This replaces what you suggested {whenWords(before.at, Date.now())}.</div>}
-        {newer && <div class="rf-note"><Icon name="warn" size={13} /><span>{item.by} changed the recipe after you added your copy. If {item.by} takes your changes, the ones you don’t have yet are undone.</span></div>}
+        {newer && <div class="rf-note"><Icon name="warn" size={14} /><span>{item.by} changed the recipe after you added your copy. If {item.by} takes your changes, the ones you don’t have yet are undone.</span></div>}
         {offer ? <>
           <Changes label={`What would change for ${item.by}`} list={changesIn(shared, offer.opened.recipe)} />
           <TextArea label={`Note for ${item.by} (optional)`} value={note} onInput={setNote} rows={2} maxLength={NOTE_MOST} />
@@ -203,15 +203,15 @@ export function SuggestionDialog({ suggestion: s, team, item, gone, own, runs, o
       footer={decides ? <><Button onClick={() => void decline()} disabled={busy || !!over}>Decline</Button>{own && <Button kind="primary" icon="check" onClick={() => void take()} disabled={busy || !!over || !taken || typeof review === "string"}>{busy ? "Working…" : "Take the changes"}</Button>}</>
         : <>{s.mine && team.canWrite && !live?.answer && <Button kind="ghost" onClick={() => void withdraw()} disabled={busy || !!over}>Take it back</Button>}<Button onClick={close} disabled={busy}>Close</Button></>}>
       <div class="rf">
-        {over && <div class="rf-note" role="status"><Icon name="warn" size={13} /><span class="rt-say">{over}</span>{newer && <Button size="sm" onClick={() => onNewer(newer)}>Show them</Button>}</div>}
+        {over && <div class="rf-note" role="status"><Icon name="warn" size={14} /><span class="rt-say">{over}</span>{newer && <Button size="sm" onClick={() => onNewer(newer)}>Show them</Button>}</div>}
         {s.note && <div class="rv-text" dir="auto">{s.note}</div>}
         {decides && !own && <div class="rc-sub">Your own recipe is gone, so there is nothing to put these changes in.</div>}
-        {moved && !over && <div class="rf-note"><Icon name="warn" size={13} /><span>This recipe has changed since {s.by} added a copy. Below is what would change in it as it is now, so newer changes of yours can be undone.</span></div>}
-        {already ? <div class="rf-note ok"><Icon name="check" size={13} /><span>Your recipe has these changes already.</span></div>
+        {moved && !over && <div class="rf-note"><Icon name="warn" size={14} /><span>This recipe has changed since {s.by} added a copy. Below is what would change in it as it is now, so newer changes of yours can be undone.</span></div>}
+        {already ? <div class="rf-note ok"><Icon name="check" size={14} /><span>Your recipe has these changes already.</span></div>
           : own && !taken ? <ErrorNote error="Your own recipe holds more than can be compared here. Make its steps shorter, then look again." />
           : <Changes label={own ? "What would change in your recipe" : `What would change for ${item.by}`} list={own && taken ? changesIn(own, taken.recipe) : changesIn(shared, opened.recipe)} />}
-        {taken?.lost && <div class="rf-note"><Icon name="warn" size={13} /><span>Something only you have, such as a key, is in a part that changes and is not kept there. Fill it in again in Edit if the recipe still needs it.</span></div>}
-        {own?.mode === "full" && taken?.recipe.mode === "full" && !already && <div class="rf-note"><Icon name="shield" size={13} /><span>Your recipe runs in Full mode, so what this adds runs without asking you.</span></div>}
+        {taken?.lost && <div class="rf-note"><Icon name="warn" size={14} /><span>Something only you have, such as a key, is in a part that changes and is not kept there. Fill it in again in Edit if the recipe still needs it.</span></div>}
+        {own?.mode === "full" && taken?.recipe.mode === "full" && !already && <div class="rf-note"><Icon name="shield" size={14} /><span>Your recipe runs in Full mode, so what this adds runs without asking you.</span></div>}
         {own && !over && <div class="rc-sub">Taking them also changes what you share with {team.name}.</div>}
         {own && <RunsNote runs={runs} what="this recipe" />}
         <section class="rf rt-goes" aria-label="The recipe with these changes">

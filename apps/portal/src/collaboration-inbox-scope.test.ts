@@ -424,7 +424,7 @@ it.each([
     ["alpha", "GET", "/orgs/one/notifications", undefined],
   ]);
   expect(launchFor("Other owner").closest("li")?.querySelector('[aria-label="Unread"]')).not.toBeNull();
-  expect(label).toBe("Open in Team Board");
+  expect(label).toBe("Open in Board");
 });
 
 it("updates the open inbox from a burst of messages in the shown account and opens the exact mention", async () => {
@@ -583,7 +583,7 @@ it("opens exact Agent feedback read-only and ignores mismatched and late replies
   expect(root.textContent).not.toContain(note);
 });
 
-it("previews only the exact published revision without recording a review or marking it read", async () => {
+it("previews only the exact published version without recording a review or marking it read", async () => {
   const data: OrgNotification = {...row("Published plan"),kind:"assigned_plan_revision_ready",body:"",taskId:"exact-task"};
   const reply = {kind:"assigned-plan-revision-preview",version:2,notificationId:data.id,orgId:"one",reviewerId:"reviewer",
     taskId:data.taskId,workspaceId:data.workspaceId,projectId:data.projectId,text:"Second plan. Fixture rollback checklist."};

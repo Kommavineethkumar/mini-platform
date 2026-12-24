@@ -144,7 +144,7 @@ it("says in the look of a file that connections come, in one line, and exports t
   const last = async () => await (made.mock.calls.at(-1)?.[0] as Blob | undefined)?.text();
   await more(); await press("Save as a file…");
   expect(await last()).toContain("X-ABRELATEDNAMES:Dev Rao");
-  await more(); await press("Show as a code…");
+  await more(); await press("Show as a QR code…");
   await press("Save as a file");
   expect(await last()).toContain("Asha Rao");
   expect(await last()).not.toContain("Dev Rao");

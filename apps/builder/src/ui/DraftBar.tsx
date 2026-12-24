@@ -17,10 +17,12 @@ const FILE_NAME: Record<FileKey, string> = { view: "src/main.tsx", styles: "src/
  * "Describe what to build": one sentence becomes a proposed draft. Mini's agent picks and words it when Agent is installed;
  * otherwise Builder reads the sentence itself. Nothing touches the project until the person presses Apply.
  */
-export function DraftBar({ draft, ask, onApply, extra, initial }: {
+export function DraftBar({ draft, ask, onApply, extra, initial, quiet }: {
   draft: Draft; ask: Ask | null; onApply: (d: Draft, base: Draft) => Promise<boolean>; extra?: ComponentChildren;
   /** A sentence to start with in the box. It is shown, not sent. */
   initial?: string;
+  /** Another page is open: the bar steps aside, but a proposal on its way or waiting for an answer stays in sight. */
+  quiet?: boolean;
 }) {
   const [text, setText] = useState(initial ?? "");
   const [busy, setBusy] = useState(false);
@@ -66,7 +68,7 @@ export function DraftBar({ draft, ask, onApply, extra, initial }: {
   const target = p ? blueprint(p.plan.blueprint).title : "";
   const stale = p !== null && (p.base !== draft || rejected);
   return (
-    <section class="draftbar" aria-label="Draft with Agent">
+    <section class="draftbar" aria-label="Draft with Agent" hidden={quiet && !busy && !p}>
       <form class="db-form" onSubmit={propose}>
         <span class="db-ico"><Icon name="wand" size={14} /></span>
         <label class="sr" for="db-in">Describe what to build</label>
@@ -83,7 +85,7 @@ export function DraftBar({ draft, ask, onApply, extra, initial }: {
         ))}
       </ChipGroup>
       <p id="db-help" class="muted small">
-        {ask ? "Mini's agent chooses a blueprint and words the app, when Agent is installed." : "Builder is outside Mini, so it drafts from its own templates."} You review the changes before anything is applied.
+        {ask ? "" : "Builder is outside Mini, so it drafts from its own templates. "}You see what will change before anything is applied.
       </p>
       <p class="sr" role="status" aria-live="polite">{busy ? "Drafting" : applied}</p>
 
@@ -97,7 +99,7 @@ export function DraftBar({ draft, ask, onApply, extra, initial }: {
           {p.diff.changes.length === 0 && p.diff.files.length === 0 ? <p class="muted">This is the project you already have.</p> : (
             <>
               <table class="db-diff">
-                <caption class="sr">What changes in manifest.json</caption>
+                <caption class="sr">What changes</caption>
                 <thead><tr><th scope="col">Field</th><th scope="col">Now</th><th scope="col">After</th></tr></thead>
                 <tbody>{p.diff.changes.map((c) => <tr key={c.field}><th scope="row">{c.field}</th><td class="was">{c.before}</td><td>{c.after}</td></tr>)}</tbody>
               </table>
@@ -110,7 +112,7 @@ export function DraftBar({ draft, ask, onApply, extra, initial }: {
           )}
           <Banner class="note" tone="warn" role="note">
             {p.diff.replaces
-              ? `Applying opens ${target} and replaces any earlier draft of it. Your current project stays saved under its own blueprint.`
+              ? `Applying opens ${target} and replaces any earlier draft of it. Your current project stays saved under its own template.`
               : "Applying replaces the code and details of the project you have open."}
           </Banner>
           {stale && <Banner class="note" tone="warn" role="status">The project changed since this proposal was requested. Draft again and review the new proposal.</Banner>}

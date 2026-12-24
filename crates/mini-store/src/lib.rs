@@ -7,6 +7,8 @@ pub use mini_contract;
 
 mod docs_index;
 mod history_index;
+#[cfg(test)]
+mod history_place_tests;
 mod kv_cache;
 pub mod protect;
 mod restore;
@@ -18,7 +20,7 @@ pub use docs_index::{DocsBuild, DocsFallback, DocsPrewarm, DocsSearch, NOTE_PREF
 pub use protect::Protection;
 pub use restore::{RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreTable, RowState, WayBackSize};
 pub use restore_undo::{UndoDone, UndoRecord, UNDO_KEEP_MS, UNDO_MAX_BYTES, UNDO_NS};
-pub use sealed::{HistoryActor, HistoryEntry, HistoryQuery, SealColumn, SealSource};
+pub use sealed::{HistoryActor, HistoryEntry, HistoryQuery, SealColumn, SealSource, UnplacedVisit};
 
 use mini_contract::{
     now_ms, ActivityEvent, Actor, ApprovalRequest, Context, ErrorCode, Grant, InstalledApp,
@@ -30,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 /// The destination and decision authority of a dispatched action.
@@ -43,14 +45,14 @@ pub struct ActionApprovalScope<'a> {
 /// The place a call reaches, as the host names it for a bound task yes (`detail.bind` on the request it asked).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CallPlace<'a> {
-    /// `site`, `path` or `recipient`.
+    /// `site`, `path`, `recipient` or `command`.
     pub kind: &'a str,
     pub value: &'a str,
 }
 
 /// Does a bound task yes for `bound` cover a call to `call`? A site exactly (case-insensitive; `shop.example` never
 /// covers `www.shop.example`), a path equal to the bound one or inside it (never a sibling that only shares the
-/// prefix, never one that climbs out with `..`), a recipient exactly.
+/// prefix, never one that climbs out with `..`), a recipient exactly, a command (with its arguments and folder) exactly.
 pub fn place_covers(bound_kind: &str, bound: &str, call: CallPlace<'_>) -> bool {
     if bound_kind != call.kind || bound.is_empty() || call.value.is_empty() {
         return false;
@@ -58,6 +60,7 @@ pub fn place_covers(bound_kind: &str, bound: &str, call: CallPlace<'_>) -> bool 
     match bound_kind {
         "site" | "recipient" => bound.eq_ignore_ascii_case(call.value),
         "path" => path_within(bound, call.value),
+        "command" => bound == call.value,
         _ => false,
     }
 }
@@ -712,6 +715,8 @@ pub struct Store {
     kv_leash_flagged_revision: AtomicU64,
     kv_mcp_revision: AtomicU64,
     leash_revision: AtomicU64,
+    /// `history` has its optional `workspace` column (sealed.rs `history_place_column`).
+    history_places: AtomicBool,
     kv_cache: kv_cache::KvCache,
 }
 
@@ -776,6 +781,7 @@ impl Store {
             kv_leash_flagged_revision: AtomicU64::new(0),
             kv_mcp_revision: AtomicU64::new(0),
             leash_revision: AtomicU64::new(0),
+            history_places: AtomicBool::new(false),
             kv_cache: kv_cache::KvCache::default(),
         }
     }
@@ -973,6 +979,8 @@ impl Store {
             tx.pragma_update(None, "user_version", v).map_err(db_err)?;
             tx.commit().map_err(db_err)?;
         }
+        let places = sealed::has_history_places(&conn)?;
+        self.history_places.store(places, Ordering::SeqCst);
         Ok(())
     }
 
@@ -1750,6 +1758,23 @@ impl Store {
             ])
             .map_err(db_err)?;
         }
+        Ok(())
+    }
+
+    /// Put one decision in place of the earlier ones for the same app, scope and capability, in one transaction. A yes the
+    /// person gave on a request (`keep_by`) is a line of its own in the Trust ledger and stays.
+    pub fn grant_replace(&self, g: &Grant, keep_by: &str) -> MiniResult<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_err)?;
+        tx.execute(
+            "DELETE FROM grants WHERE app_id = ?1 AND capability = ?2 AND scope_kind = ?3 AND scope_id = ?4 AND granted_by <> ?5",
+            params![g.app_id, g.capability, scope_kind_str(g.scope.kind), g.scope.id.as_deref().unwrap_or(""), keep_by],
+        )
+        .map_err(db_err)?;
+        Self::grant_insert_on(&tx, g)?;
+        tx.commit().map_err(db_err)?;
+        drop(conn);
+        self.grants_revision.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -4352,6 +4377,7 @@ mod tests {
                 app: None,
                 profile: None,
             },
+            workspace: None,
         };
         let titles = || -> Vec<(String, String)> {
             let q = HistoryQuery {
@@ -4965,6 +4991,12 @@ mod tests {
         assert!(place_covers("recipient", "ada@acme.test", to("ada@acme.test")));
         assert!(!place_covers("recipient", "ada@acme.test", to("bob@acme.test")));
         assert!(!place_covers("recipient", "", to("")));
+        let run = |v| CallPlace { kind: "command", value: v };
+        assert!(place_covers("command", "npm test in /w", run("npm test in /w")));
+        for other in ["npm test in /w/a", "npm test -- --fix in /w", "NPM test in /w", "npm", "rm -rf . in /w"] {
+            assert!(!place_covers("command", "npm test in /w", run(other)), "{other}");
+        }
+        assert!(!place_covers("path", "/w", run("/w")), "a yes for a folder never covers a command in it");
     }
 
     #[test]

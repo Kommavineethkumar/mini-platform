@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
-// AGT-22 Checkpoint and rewind, in the Agent (ui/Checkpoints.tsx): the picker lists the chat's turns with the files each
-// changed; "Rewind to here" on a turn marks the later ones "Later" and shows what goes back before anything changes;
-// confirming sets the later turns aside and puts back only the files their runs wrote (a file changed since is left
-// alone), and "Undo rewind" writes them again. "Add a checkpoint" names the point the chat is at, and the picker lists
-// it. All of it is on with the Replay lab off, and it never invokes anything but the files' own read and write.
+// Going back in a chat (ui/Checkpoints.tsx, ui/GoBack.tsx) and Undo under a reply (ui/RunReceipt.tsx). The list shows the
+// person's messages with what each reply changed; Go back opens a window that says what changes, what stays and what can't
+// be undone before anything happens. A file the person changed since stays unless they tick it, and its version is kept.
+// Undo brings all of it back, also after a reload. On with the Replay lab off, and run on the person's own press.
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +10,7 @@ import type { Conversation, ConvItem, FileSnapshot, ModelMessage, RewindConflict
 import { Chat } from "../src/ui/Chat";
 import { CheckpointPicker } from "../src/ui/Checkpoints";
 import { Rewind } from "../src/ui/RunReceipt";
-import { ReplayPanel } from "../src/ui/Replay";
+import { GoBackDialog } from "../src/ui/GoBack";
 import type { ReplayPreview } from "../src/ui/replayModel";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller, type RestoreFilesResult } from "../src/ui/controller";
@@ -123,23 +122,23 @@ it("names a run's notes as notes in the receipt, its Undo question and its label
     expect(row?.textContent).toBe("1 note·Undo·Review");
     expect([...(row?.querySelectorAll('[aria-hidden="true"]') ?? [])].map(d => d.textContent)).toEqual(["·", "·"]);
     for (const name of ["Undo", "Review"]) expect(button(name)?.className).toMatch(/mini-linkbtn-muted/);
-    expect(button("Undo")?.getAttribute("aria-label")).toBe("Undo this turn's changes to 1 note: Notes fixture");
+    expect(button("Undo")?.getAttribute("aria-label")).toBe("Undo this reply's changes to 1 note: Notes fixture");
     await act(() => button("Undo")?.click());
-    await vi.waitFor(() => expect(el.textContent).toContain("Put this note back to before this turn?"));
+    await vi.waitFor(() => expect(el.textContent).toContain("Undo what this reply changed?"));
     expect(el.textContent).not.toMatch(/file/);
     await act(() => button("Yes, undo")?.click());
     await vi.waitFor(() => expect(el.textContent).toContain("Put back 1 note."));
     // Two notes, then a file and a note: the same words as the receipt.
     await act(() => render(null, el));
     await mount([note("n1"), note("n2")]);
-    expect(button("Undo")?.getAttribute("aria-label")).toBe("Undo this turn's changes to 2 notes: Notes fixture");
+    expect(button("Undo")?.getAttribute("aria-label")).toBe("Undo this reply's changes to 2 notes: Notes fixture");
     await act(() => button("Undo")?.click());
-    await vi.waitFor(() => expect(el.textContent).toContain("Put these 2 notes back to before this turn?"));
+    await vi.waitFor(() => expect(el.textContent).toContain("Undo what this reply changed?"));
     await act(() => render(null, el));
     await mount([note("n1"), { action: "editor.write.v1", app: "editor", path: "a.txt", existed: true, beforeContent: "", afterContent: "x", at: 2 }]);
-    expect(button("Undo")?.getAttribute("aria-label")).toBe("Undo this turn's changes to 1 file and 1 note: Notes fixture");
+    expect(button("Undo")?.getAttribute("aria-label")).toBe("Undo this reply's changes to 1 file and 1 note: Notes fixture");
     await act(() => button("Undo")?.click());
-    await vi.waitFor(() => expect(el.textContent).toContain("Put the 1 file and 1 note back to before this turn?"));
+    await vi.waitFor(() => expect(el.textContent).toContain("Undo what this reply changed?"));
   } finally {
     await act(() => render(null, el));
     el.remove();
@@ -158,8 +157,8 @@ it("names notes as notes in the Review panel's partial restore, as the receipt d
   try {
     await act(() => render(<Rewind c={controller} cp={checkpoint} locked={false} />, el));
     await act(() => must(el.querySelector<HTMLButtonElement>('button[aria-label^="Review what undoing"]'), "review").click());
-    await vi.waitFor(() => expect(document.body.textContent).toContain("1 note was changed after this run and is left alone"));
-    const restoreButton = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Restore files");
+    await vi.waitFor(() => expect(document.body.textContent).toContain("1 note was changed later and is left alone"));
+    const restoreButton = [...document.querySelectorAll(".ag-rewind button")].find((b): b is HTMLButtonElement => b.textContent?.trim() === "Undo");
     await act(() => restoreButton?.click());
     await vi.waitFor(() => expect(document.body.textContent).toContain("Put back 1 note."));
     expect(document.body.textContent).not.toContain("Put back 1 file");
@@ -178,7 +177,7 @@ it("does not restore files from a dismissed Agent receipt review", async () => {
   const checkpoint = { id: "receipt-review", runId: "fixture", label: "Fixture review", itemCount: 0, historyLength: 0, createdAt: 0,
     files: [{ action: "editor.write.v1", app: "editor", path: "fixture.txt", existed: true, beforeContent: "", afterContent: "changed", at: 1 }] };
   const review = () => must(el.querySelector<HTMLButtonElement>('button[aria-label^="Review what undoing"]'), "review undo");
-  const button = () => [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Restore files");
+  const button = () => [...document.querySelectorAll<HTMLButtonElement>(".ag-rewind button")].find(b => b.textContent?.trim() === "Undo");
   const writes = () => restore.mock.calls.filter(([, opts]) => !opts?.dryRun);
   try {
     await act(() => render(<Rewind c={controller} cp={checkpoint} locked={false} />, el));
@@ -295,12 +294,12 @@ const settle = async (ms = 20) => { await act(async () => { await new Promise((r
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
 const must = <T,>(x: T | null | undefined, what: string): T => { if (x == null) throw new Error(`missing: ${what}`); return x; };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const picker = () => root.querySelector<HTMLElement>('[aria-label="Checkpoints and rewind"]');
+const picker = () => root.querySelector<HTMLElement>('[aria-label="Go back in this chat"]');
 const turns = () => [...(picker()?.querySelectorAll<HTMLElement>(".ag-cp-turn") ?? [])];
 const within = (el: Element | null | undefined, text: string) => [...(el?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
 const ids = (c: Controller) => (c.state.conv?.items ?? []).map((i) => i.id);
 const openPicker = async () => {
-  await pickMore("Checkpoints");
+  await pickMore("Go back");
   expect(picker()).toBeTruthy();
 };
 
@@ -326,13 +325,13 @@ it("records a completed file restore in its original Agent chat after switching 
 it.each(["changed", "unreadable"] as const)("does not call a blocked restore unnecessary when the reviewed file becomes %s", async outcome => {
   const { c, mini, files, invoked } = await setup();
   const cp = must(c.state.conv?.checkpoints?.find(x => x.id === "cp_2"), "checkpoint");
-  const cap = mini.cap.bind(mini);
+  const invoke = mini.invoke;
   let cannotRead = false;
-  const read = vi.spyOn(mini, "cap").mockImplementation(async (name, op, arg) => {
-    if (cannotRead && name === "actions.invoke" && op === "invoke" && arg.action === "editor.read.v1" && arg.input.path === "q3.csv") {
+  const read = vi.spyOn(mini, "invoke").mockImplementation(async (action, input) => {
+    if (cannotRead && action === "editor.read.v1" && input.path === "q3.csv") {
       throw new Error("Fixture file reader unavailable");
     }
-    return cap(name, op, arg);
+    return invoke(action, input);
   });
   const detailed = outcome === "unreadable";
   const panel = () => (detailed ? document.querySelector<HTMLElement>(".ag-rewind") : root);
@@ -340,7 +339,7 @@ it.each(["changed", "unreadable"] as const)("does not call a blocked restore unn
   try {
     await act(() => render(<Rewind c={c} cp={cp} locked={false} />, root));
     await click(within(root, detailed ? "Review" : "Undo"));
-    const label = detailed ? "Restore files" : "Yes, undo";
+    const label = detailed ? "Undo" : "Yes, undo";
     await vi.waitFor(() => expect(within(panel(), label)?.disabled).toBe(false));
     expect(invoked.filter(a => a === "editor.write.v1")).toEqual([]);
     if (detailed) cannotRead = true;
@@ -350,7 +349,7 @@ it.each(["changed", "unreadable"] as const)("does not call a blocked restore unn
     expect(invoked.filter(a => a === "editor.write.v1")).toEqual([]);
     expect(files.get("q3.csv")).toBe(detailed ? "q2" : "newer teammate wording");
     expect(status()).toContain(detailed ? "No restores were confirmed." : "No files were put back.");
-    expect(status()).toContain(detailed ? "q3.csv: Cannot verify whether the file changed" : "1 changed since and was left alone.");
+    expect(status()).toContain(detailed ? "q3.csv: Mini could not check whether it was changed" : "1 changed since and was left alone.");
     expect(status()).not.toContain("Nothing needed putting back.");
   } finally { read.mockRestore(); }
 });
@@ -390,25 +389,25 @@ it.each(["unreadable", "changed"] as const)("Agent receipt restores only reviewe
   const cp = { id: "two-file-review", runId: "r2", label: "Two file review", itemCount: 3, historyLength: 2, createdAt: 2,
     files: [snap("q3.csv", "q1", "q2", 10), snap("budgets.md", "b1", "b2", 20)] };
   const { c, mini, files, invoked } = await setup({ conv: chat({ checkpoints: [cp] }) });
-  const cap = mini.cap.bind(mini);
+  const invoke = mini.invoke;
   let cannotRead = skip === "unreadable";
   if (skip === "changed") files.set("budgets.md", "teammate edits");
-  const read = vi.spyOn(mini, "cap").mockImplementation(async (name, op, arg) => {
-    if (cannotRead && name === "actions.invoke" && op === "invoke" && arg.action === "editor.read.v1" && arg.input.path === "budgets.md") {
+  const read = vi.spyOn(mini, "invoke").mockImplementation(async (action, input) => {
+    if (cannotRead && action === "editor.read.v1" && input.path === "budgets.md") {
       throw new Error("Fixture file reader unavailable");
     }
-    return cap(name, op, arg);
+    return invoke(action, input);
   });
   try {
     await act(() => render(<Rewind c={c} cp={cp} locked={false} />, root));
     await click(root.querySelector('button[aria-label="Review what undoing would do: Two file review"]'));
     const review = () => document.querySelector<HTMLElement>(".ag-rewind");
     await vi.waitFor(() => expect(review()?.textContent).toContain(skip === "unreadable"
-      ? "Cannot verify whether the file changed" : "It was changed after the run."));
+      ? "Mini could not check whether it was changed" : "It was changed later."));
     expect(invoked.filter(action => action === "editor.write.v1")).toEqual([]);
     cannotRead = false;
     files.set("budgets.md", "b2"); // It now passes a fresh comparison, but was not included in what the person reviewed.
-    await click(within(review(), "Restore files"));
+    await click(within(review(), "Undo"));
     await vi.waitFor(() => expect(review()?.textContent).toContain("Put back"));
     expect(files.get("q3.csv")).toBe("q1");
     expect(files.get("budgets.md")).toBe("b2");
@@ -420,15 +419,15 @@ it("rechecks a partial detailed Agent restore without writing from the older rev
   const cp = { id: "retry-file-review", runId: "r2", label: "Retry two files", itemCount: 3, historyLength: 2, createdAt: 2,
     files: [snap("q3.csv", "q1", "q2", 10), snap("budgets.md", "b1", "b2", 20)] };
   const { c, mini, files, invoked } = await setup({ conv: chat({ checkpoints: [cp] }) });
-  const cap = mini.cap.bind(mini);
+  const invoke = mini.invoke;
   let reads = 0, release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
-  const read = vi.spyOn(mini, "cap").mockImplementation(async (name, op, arg) => {
-    if (name === "actions.invoke" && op === "invoke" && arg.action === "editor.read.v1" && arg.input.path === "budgets.md") {
+  const read = vi.spyOn(mini, "invoke").mockImplementation(async (action, input) => {
+    if (action === "editor.read.v1" && input.path === "budgets.md") {
       if (++reads === 1) throw Error("Fixture reader temporarily unavailable");
       await held;
     }
-    return cap(name, op, arg);
+    return invoke(action, input);
   });
   const restore = vi.spyOn(c, "restoreCheckpointFiles");
   const writes = () => invoked.filter(action => action === "editor.write.v1");
@@ -436,23 +435,23 @@ it("rechecks a partial detailed Agent restore without writing from the older rev
   try {
     await act(() => render(<Rewind c={c} cp={cp} locked={false} />, root));
     await click(root.querySelector('button[aria-label="Review what undoing would do: Retry two files"]'));
-    await vi.waitFor(() => expect(review()?.textContent).toContain("Cannot verify whether the file changed"));
+    await vi.waitFor(() => expect(review()?.textContent).toContain("Mini could not check whether it was changed"));
     const retry = must(within(review(), "Retry file check"), "read-only retry in the incomplete detailed review");
-    const stale = must(within(review(), "Restore files"), "older restore button");
+    const stale = must(within(review(), "Undo"), "older restore button");
     expect(stale.disabled).toBe(false); // The first Check did verify one file.
     expect(review()?.querySelector('[role="alert"]')?.textContent).toContain("Some files could not be checked");
     await act(() => { retry.click(); retry.click(); stale.click(); });
     await vi.waitFor(() => expect(reads).toBe(2));
     expect(restore.mock.calls).toEqual([[cp.id, { dryRun: true }], [cp.id, { dryRun: true }]]);
     expect(writes()).toEqual([]);
-    expect(within(review(), "Restore files")?.disabled).toBe(true);
+    expect(within(review(), "Undo")?.disabled).toBe(true);
     await act(async () => { release(); await held; });
-    await vi.waitFor(() => expect(review()?.querySelectorAll('[aria-label="What rewinding would do"] li').length).toBe(2));
-    expect(review()?.textContent).not.toContain("Cannot verify whether the file changed");
+    await vi.waitFor(() => expect(review()?.querySelectorAll('[aria-label="What undoing would do"] li').length).toBe(2));
+    expect(review()?.textContent).not.toContain("Mini could not check whether it was changed");
     expect(within(review(), "Retry file check")).toBeUndefined();
     expect(files.get("q3.csv")).toBe("q2");
     expect(files.get("budgets.md")).toBe("b2");
-    await click(within(review(), "Restore files"));
+    await click(within(review(), "Undo"));
     await vi.waitFor(() => expect(review()?.textContent).toContain("Put back 2 files."));
     expect(restore.mock.calls.at(-1)).toEqual([cp.id, { targets: [
       { path: "budgets.md", action: "editor.write.v1" }, { path: "q3.csv", action: "editor.write.v1" },
@@ -463,118 +462,151 @@ it("rechecks a partial detailed Agent restore without writing from the older rev
   } finally { release(); read.mockRestore(); }
 });
 
-describe("checkpoints: the turn picker", () => {
-  it("is on with the Replay lab off: the header opens it, listing each turn with the files it changed", async () => {
+const dialog = () => document.querySelector<HTMLElement>(".ag-back[role=dialog], [role=dialog].ag-back, .ag-back");
+const listed = (name: string) => [...(dialog()?.querySelectorAll<HTMLElement>(`[aria-label="${name}"] > li`) ?? [])];
+const boxOf = (name: string, row: string) => must(listed(name).find((li) => li.textContent?.includes(row))?.querySelector<HTMLElement>('input, [role="checkbox"]'), `${row}'s box`);
+/** Ask to go back to before the message with these words, and wait for the check. */
+const askFrom = async (words: string) => {
+  await click(within(turns().find((t) => t.textContent?.includes(words)), "Go back to before this"));
+  await settleUntil(() => !!dialog() && !dialog()?.textContent?.includes("Checking what would change"));
+};
+
+describe("Go back: the list and its window", () => {
+  it("is on with the Replay lab off: More opens it, listing each message, newest first, with what its reply changed", async () => {
     const { c } = await setup();
     expect(c.replayEnabled()).toBe(false);
-    // Replay's own per-message button stays a lab thing.
-    expect([...root.querySelectorAll("button")].some((b) => b.getAttribute("aria-label")?.startsWith("Rewind to here"))).toBe(false);
     await openPicker();
-    expect(turns().map((t) => [must(t.querySelector(".ag-cp-n"), "n").textContent, must(t.querySelector(".ag-cp-files"), "files").textContent])).toEqual([
-      ["Turn 1", "No file changes kept"],
-      ["Turn 2", "Changed q3.csv"],
-      ["Turn 3", "Changed budgets.md"],
+    expect(turns().map((t) => [must(t.querySelector(".ag-cp-label"), "words").textContent, must(t.querySelector(".ag-cp-files"), "files").textContent])).toEqual([
+      ["Update the budgets", "Changed budgets.md"],
+      ["Fix q3.csv", "Changed q3.csv, something in Mail"],
+      ["Check the invoices", "Changed nothing outside the chat"],
     ]);
-    expect(within(turns()[0], "Rewind to here")).toBeTruthy();
-    expect(within(turns()[1], "Rewind to here")).toBeTruthy();
-    // The newest turn is where the chat is: nothing to rewind there.
-    expect(within(turns()[2], "Rewind to here")).toBeUndefined();
-    expect(turns()[2]?.textContent).toContain("Now");
+    // Every message can be gone back from, the newest too.
+    expect(turns().every((t) => within(t, "Go back to before this")?.disabled === false)).toBe(true);
     // Escape closes it without changing anything.
     await act(async () => { must(picker(), "picker").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(picker()).toBeNull();
   });
 
-  it("Rewind to here shows the later turns as Later and what goes back; confirming restores the files and sets the turns aside; Undo rewind puts both back", async () => {
+  it("says what changes and what can't be undone before anything happens; Go back does it, and Undo brings it all back", async () => {
     const { c, files, invoked } = await setup();
     await openPicker();
-    await click(within(turns()[0], "Rewind to here"));
-    expect(turns().map((t) => t.hasAttribute("data-later"))).toEqual([false, true, true]);
-    expect(within(turns()[1], "Rewind to here")).toBeUndefined();
-    expect(turns()[1]?.textContent).toContain("Later");
-    await settleUntil(() => !!picker()?.querySelector('[aria-label="Files this takes back"] li'));
-    const panel = must(picker()?.querySelector<HTMLElement>(".ag-replay"), "preview");
-    expect(panel.getAttribute("aria-label")).toBe("Rewind to turn 1");
-    expect([...panel.querySelectorAll('[aria-label="Files this takes back"] li')].map((li) => li.textContent)).toEqual(["Restorebudgets.md", "Restoreq3.csv"]);
-    expect(panel.textContent).toContain("2 later turns are set aside");
-    expect(must(panel.querySelector('[role="note"]'), "outside").textContent).toBe("Can't be taken back: Send mail to Dana.");
+    await askFrom("Fix q3.csv");
+    expect(dialog()?.textContent).toContain("Go back to before this message");
+    expect(dialog()?.textContent).toContain("This message and the one after it leave the chat, with their replies.");
+    expect(listed("What changes").map((li) => li.textContent)).toEqual(["budgets.mdGoes back to how it was", "q3.csvGoes back to how it was"]);
+    expect(listed("What can't be undone").map((li) => li.textContent)).toEqual(["Already sent or posted: Send mail to Dana"]);
     // Looking changed nothing, and only read the files.
-    expect(files.get("q3.csv")).toBe("q2");
-    expect(files.get("budgets.md")).toBe("b2");
+    expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["q2", "b2"]);
     expect(ids(c)).toEqual(["m1", "i1", "m2", "i2", "m3", "i3"]);
     expect(new Set(invoked)).toEqual(new Set(["editor.read.v1"]));
 
-    await click(within(panel, "Rewind and restore 2 files"));
-    await settleUntil(() => files.get("q3.csv") === "q1" && !!picker()?.querySelector(".ag-cp-undo"));
-    expect(files.get("q3.csv")).toBe("q1");
-    expect(files.get("budgets.md")).toBe("b1");
+    await click(within(dialog(), "Go back"));
+    await settleUntil(() => files.get("q3.csv") === "q1" && !dialog());
+    expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["q1", "b1"]);
     expect(ids(c)).toEqual(["m1", "i1"]);
-    expect(c.state.conv?.replayUndo).toMatchObject({ itemId: "m2", via: "picker", changed: ["budgets.md", "q3.csv"] });
+    expect(c.state.conv?.replayUndo).toMatchObject({ itemId: "m2", changed: ["budgets.md", "q3.csv"] });
     const stored = must(await c.store.getConversation("conv_1"), "stored");
     expect(stored.branches?.find((b) => b.id !== stored.activeBranchId)?.items.map((i) => i.id)).toEqual(["m1", "i1", "m2", "i2", "m3", "i3"]);
-    expect(must(picker()?.querySelector(".ag-cp-note"), "note").textContent).toBe("Rewound; put back 2 files.");
-    expect(picker()?.querySelector(".ag-replay")).toBeNull();
-    expect(turns()).toHaveLength(1);
-    // Undo is offered in the picker and in the toast, with the lab off.
-    expect(document.querySelector(".mini-toasts")?.textContent).toContain("Undo rewind");
+    // The words are back in the message box, to say it another way.
+    expect(root.querySelector("textarea")?.value).toBe("Fix q3.csv");
+    const note = () => document.querySelector(".mini-toasts")?.textContent;
+    expect(note()).toContain("Went back to before “Fix q3.csv”");
+    expect(note()).toContain("Put back 2 files. You can undo this until you send a message.");
     expect(new Set(invoked)).toEqual(new Set(["editor.read.v1", "editor.write.v1"]));
 
-    await click(within(picker(), "Undo rewind"));
-    await settleUntil(() => files.get("q3.csv") === "q2" && files.get("budgets.md") === "b2");
-    expect(files.get("q3.csv")).toBe("q2");
-    expect(files.get("budgets.md")).toBe("b2");
+    // The list has Undo too.
+    await openPicker();
+    await click(within(picker()?.querySelector(".ag-cp-undo"), "Undo"));
+    await settleUntil(() => files.get("q3.csv") === "q2" && files.get("budgets.md") === "b2" && !c.state.conv?.replayUndo);
+    expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["q2", "b2"]);
     expect(ids(c)).toEqual(["m1", "i1", "m2", "i2", "m3", "i3"]);
-    expect(c.state.conv?.replayUndo).toBeUndefined();
-    await settleUntil(() => picker()?.querySelector(".ag-cp-note")?.textContent === "Rewind undone; 2 files written again.");
-    expect(must(picker()?.querySelector(".ag-cp-note"), "note").textContent).toBe("Rewind undone; 2 files written again.");
+    await settleUntil(() => !!picker()?.querySelector(".ag-cp-note"));
+    expect(must(picker()?.querySelector(".ag-cp-note"), "note").textContent).toBe("The chat is back, with 2 files as before.");
     expect(picker()?.querySelector(".ag-cp-undo")).toBeNull();
   });
 
-  it("leaves a file changed since alone, says so, and Undo does not write it", async () => {
+  it("leaves a file the person changed since alone, and says so before and after", async () => {
     const { c, files } = await setup();
     files.set("q3.csv", "my own edit");
     await openPicker();
-    await click(within(turns()[0], "Rewind to here"));
-    await settleUntil(() => !!picker()?.querySelector('[aria-label="Files this takes back"] li'));
-    const panel = must(picker()?.querySelector<HTMLElement>(".ag-replay"), "preview");
-    expect(must([...panel.querySelectorAll("li")].find((li) => li.textContent?.includes("q3.csv")), "q3 row").textContent).toContain("It was changed after the run.");
-    expect(panel.textContent).toContain("1 file is left as it is, so no later work is lost.");
-    await click(within(panel, "Rewind and restore 1 file"));
-    await settleUntil(() => files.get("budgets.md") === "b1" && !!picker()?.querySelector(".ag-cp-note"));
-    expect(files.get("q3.csv")).toBe("my own edit");
-    expect(files.get("budgets.md")).toBe("b1");
-    expect(must(picker()?.querySelector(".ag-cp-note"), "note").textContent).toBe("Rewound; put back 1 file. q3.csv was changed since and left as it is.");
-    expect(await c.undoRewind()).toMatchObject({ ok: true, files: { changed: ["budgets.md"] } });
-    expect(files.get("q3.csv")).toBe("my own edit");
-    expect(files.get("budgets.md")).toBe("b2");
+    await askFrom("Fix q3.csv");
+    expect(dialog()?.textContent).toContain("Changed again later, so it stays");
+    expect(listed("Changed again later").map((li) => li.textContent)).toEqual(["q3.csvTick to replace the later version too"]);
+    await click(within(dialog(), "Go back"));
+    await settleUntil(() => files.get("budgets.md") === "b1" && !dialog());
+    expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["my own edit", "b1"]);
+    expect(await c.undoGoBack()).toMatchObject({ ok: true, files: { changed: ["budgets.md"] } });
+    expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["my own edit", "b2"]);
   });
 
-  it("is locked while a run goes: nothing can be rewound or added", async () => {
+  it("replaces the person's own version only when they tick it, keeps a copy, and Undo brings that version back", async () => {
+    const { c, files } = await setup();
+    files.set("q3.csv", "my own edit");
+    await openPicker();
+    await askFrom("Fix q3.csv");
+    await click(boxOf("Changed again later", "q3.csv"));
+    expect(listed("Changed again later")[0]?.textContent).toContain("Undo brings it back");
+    await click(within(dialog(), "Go back"));
+    await settleUntil(() => files.get("q3.csv") === "q1" && !dialog());
+    expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["q1", "b1"]);
+    expect(await c.undoGoBack()).toMatchObject({ ok: true });
+    expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["my own edit", "b2"]);
+  });
+
+  it("keeps an unticked file as it is now", async () => {
+    const { files } = await setup();
+    await openPicker();
+    await askFrom("Fix q3.csv");
+    await click(boxOf("What changes", "q3.csv"));
+    await click(within(dialog(), "Go back"));
+    await settleUntil(() => files.get("budgets.md") === "b1" && !dialog());
+    expect([files.get("q3.csv"), files.get("budgets.md")]).toEqual(["q2", "b1"]);
+  });
+
+  it("changes nothing on Cancel", async () => {
+    const { c, files, invoked } = await setup();
+    await openPicker();
+    await askFrom("Fix q3.csv");
+    await click(within(dialog(), "Cancel"));
+    expect(dialog()).toBeNull();
+    expect(files.get("q3.csv")).toBe("q2");
+    expect(c.state.conv?.replayUndo).toBeUndefined();
+    expect(invoked).not.toContain("editor.write.v1");
+  });
+
+  it("is locked while a run goes: nothing can go back or be saved", async () => {
     await setup({ conv: chat({ lastStatus: "running" }) });
     await openPicker();
-    const rewinds = turns().map((t) => within(t, "Rewind to here")).filter((b): b is HTMLButtonElement => !!b);
-    expect(rewinds).toHaveLength(2);
-    expect(rewinds.every((b) => b.disabled)).toBe(true);
-    expect(must(within(picker(), "Add a checkpoint"), "add").hasAttribute("disabled")).toBe(true);
-    expect(picker()?.textContent).toContain("Wait for the run to finish first.");
+    const backs = turns().map((t) => within(t, "Go back to before this"));
+    expect(backs).toHaveLength(3);
+    expect(backs.every((b) => b?.disabled)).toBe(true);
+    expect(must(within(picker(), "Save this point"), "save").hasAttribute("disabled")).toBe(true);
+    expect(picker()?.textContent).toContain("Wait for the agent to finish first.");
   });
 
-  it("acts only on files: the controller's rewind ignores steps an app could take back, and works with the lab off", async () => {
-    const { c, files, invoked } = await setup();
-    expect(await c.rewindToMessage("m2")).toEqual({ ok: false, error: "Replay is off." });
-    const r = await c.rewindToTurn("m3", { keep: [], ...({ apps: ["r3:w"] } as object) });
-    expect(r).toMatchObject({ ok: true, files: { changed: ["budgets.md"] } });
-    expect(r.ok && r.apps).toBeFalsy();
-    expect(files.get("budgets.md")).toBe("b1");
-    expect(c.state.conv?.replayUndo?.apps).toBeUndefined();
-    expect(new Set(invoked)).toEqual(new Set(["editor.read.v1", "editor.write.v1"]));
+  it("goes out as the person's own press, not as the agent's work, so the host does not ask about each file", async () => {
+    const { c, mini, files } = await setup();
+    const asked = vi.spyOn(mini, "cap");
+    const pressed = vi.spyOn(mini as { invoke: (...a: unknown[]) => unknown }, "invoke");
+    expect((await c.goBack("m2")).ok).toBe(true);
+    expect(files.get("q3.csv")).toBe("q1");
+    expect((await c.undoGoBack()).ok).toBe(true);
+    expect((await c.restoreCheckpointFiles("cp_2")).restored).toBe(1);
+    expect((await c.redoCheckpointFiles("cp_2")).changed).toEqual(["q3.csv"]);
+    expect(files.get("q3.csv")).toBe("q2");
+    const writes = pressed.mock.calls.filter(([action]) => action === "editor.write.v1");
+    expect(writes).toHaveLength(6);
+    // No task: with one, the host would take it for the agent and hold it for an OK.
+    expect(writes.every(([, , o]) => !(o as { task?: string } | undefined)?.task)).toBe(true);
+    expect(asked.mock.calls.filter(([cap, op]) => cap === "actions.invoke" && op === "invoke")).toEqual([]);
   });
 });
 
-describe("checkpoints: Undo rewind after a reload", () => {
-  it("keeps the picker's rewind with the chat, so Undo is still offered with the lab off after the Agent reopens", async () => {
+describe("Go back: Undo after a reload", () => {
+  it("keeps the last going back with the chat, so Undo is still offered after the Agent reopens", async () => {
     const first = await setup();
-    expect((await first.c.rewindToTurn("m2")).ok).toBe(true);
+    expect((await first.c.goBack("m2")).ok).toBe(true);
     expect(first.files.get("q3.csv")).toBe("q1");
     await act(() => render(null, root));
     const c = new Controller(first.mini as never, init);
@@ -583,9 +615,9 @@ describe("checkpoints: Undo rewind after a reload", () => {
     await act(async () => { await c.open("conv_1"); });
     await act(() => render(<Chat c={c} />, root));
     await settleUntil(() => !!document.querySelector(".mini-toasts .mini-toast"));
-    expect(document.querySelector(".mini-toasts")?.textContent).toContain("Rewound to before “Fix q3.csv”");
+    expect(document.querySelector(".mini-toasts")?.textContent).toContain("Went back to before “Fix q3.csv”");
     await openPicker();
-    await click(within(picker(), "Undo rewind"));
+    await click(within(picker()?.querySelector(".ag-cp-undo"), "Undo"));
     // Undo writes the files oldest change first: wait for the last one.
     await settleUntil(() => first.files.get("q3.csv") === "q2" && first.files.get("budgets.md") === "b2");
     expect(first.files.get("q3.csv")).toBe("q2");
@@ -599,10 +631,10 @@ describe("checkpoint naming keyboard focus", () => {
     const { c } = await setup();
     const save = vi.spyOn(c, "addCheckpoint");
     await openPicker();
-    const add = () => must(within(picker(), "Add a checkpoint"), "Add a checkpoint button") as HTMLButtonElement;
+    const add = () => must(within(picker(), "Save this point"), "Save this point button") as HTMLButtonElement;
     add().focus();
     await click(add());
-    const input = must(picker()?.querySelector<HTMLInputElement>('input[aria-label="Checkpoint name"]'), "checkpoint name");
+    const input = must(picker()?.querySelector<HTMLInputElement>('input[aria-label="Name for this point"]'), "checkpoint name");
     expect(document.activeElement).toBe(input);
     const outside = must(within(picker(), "Close"), "Close picker") as HTMLButtonElement;
     await act(() => {
@@ -616,7 +648,7 @@ describe("checkpoint naming keyboard focus", () => {
         target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       }
     });
-    expect(picker()?.querySelector('input[aria-label="Checkpoint name"]')).toBeNull();
+    expect(picker()?.querySelector('input[aria-label="Name for this point"]')).toBeNull();
     expect(save).not.toHaveBeenCalled();
     expect(document.activeElement === (method === "outside focus" ? outside : add())).toBe(true);
   });
@@ -633,27 +665,27 @@ it("keeps a pending Agent checkpoint submission visible if Escape is pressed", a
   const c = { state, addCheckpoint: save } as unknown as Controller;
   const close = vi.fn();
   const button = (text: string) => must(within(el, text), text) as HTMLButtonElement;
-  const editor = () => el.querySelector<HTMLInputElement>('[aria-label="Checkpoint name"]');
+  const editor = () => el.querySelector<HTMLInputElement>('[aria-label="Name for this point"]');
   try {
     await act(() => render(<CheckpointPicker c={c} s={state} conv={conv} locked={false} onClose={close} />, el));
-    await act(() => button("Add a checkpoint").click());
+    await act(() => button("Save this point").click());
     await act(() => {
       const input = must(editor(), "checkpoint editor");
       input.value = "Before the release";
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      button("Add").click();
+      button("Save").click();
     });
     expect(save).toHaveBeenCalledExactlyOnceWith("Before the release");
     const escapeKey = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
     await act(() => { button("Close").focus(); button("Close").dispatchEvent(escapeKey); });
     expect(escapeKey.defaultPrevented).toBe(true);
     expect(editor()?.value).toBe("Before the release");
-    expect(button("Adding…").disabled || button("Adding…").getAttribute("aria-busy") === "true").toBe(true);
-    await act(() => button("Adding…").click());
+    expect(button("Saving…").disabled || button("Saving…").getAttribute("aria-busy") === "true").toBe(true);
+    await act(() => button("Saving…").click());
     expect(save).toHaveBeenCalledTimes(1);
     expect(close).not.toHaveBeenCalled();
     await act(async () => finish({ ok: true, mark: { id: "fixture", label: "Before the release", afterItemId: "i3", at: 4 }, renamed: false }));
-    await vi.waitFor(() => expect(el.querySelector('[role="status"]')?.textContent).toContain("Checkpoint “Before the release” added."));
+    await vi.waitFor(() => expect(el.querySelector('[role="status"]')?.textContent).toContain("Saved “Before the release”."));
     expect(editor()).toBeNull();
     expect(save).toHaveBeenCalledTimes(1);
     expect(close).not.toHaveBeenCalled();
@@ -676,12 +708,12 @@ it.each(["submit", "input", "outside"] as const)(
     const c = { state, addCheckpoint: save } as unknown as Controller;
     const close = vi.fn();
     const button = (name: string) => must(within(el, name), name) as HTMLButtonElement;
-    const input = () => el.querySelector<HTMLInputElement>('input[aria-label="Checkpoint name"]');
+    const input = () => el.querySelector<HTMLInputElement>('input[aria-label="Name for this point"]');
     try {
       await act(() => render(<CheckpointPicker c={c} s={state} conv={conv} locked={false} onClose={close} />, el));
-      await act(() => button("Add a checkpoint").click());
+      await act(() => button("Save this point").click());
       const field = must(input(), "checkpoint text");
-      const submit = button("Add");
+      const submit = button("Save");
       const outside = button("Close");
       const starting = startingFocus === "input" ? field : submit;
       await act(() => {
@@ -695,10 +727,10 @@ it.each(["submit", "input", "outside"] as const)(
       if (startingFocus === "outside") outside.focus();
       await act(async () => finish({ ok: true, mark: { id: "fixture", label: "Saved point", afterItemId: "i3", at: 4 }, renamed: false }));
       await vi.waitFor(() => expect(input()).toBeNull());
-      expect(document.activeElement).toBe(startingFocus === "outside" ? outside : button("Add a checkpoint"));
+      expect(document.activeElement).toBe(startingFocus === "outside" ? outside : button("Save this point"));
       expect(heldFocus).toBe(starting);
       expect(input()).toBeNull();
-      expect(el.querySelector('[role="status"]')?.textContent).toContain("Checkpoint “Saved point” added.");
+      expect(el.querySelector('[role="status"]')?.textContent).toContain("Saved “Saved point”.");
       expect(save).toHaveBeenCalledExactlyOnceWith("Saved point");
       expect(close).not.toHaveBeenCalled();
     } finally {
@@ -709,65 +741,62 @@ it.each(["submit", "input", "outside"] as const)(
   },
 );
 
-describe("checkpoints: Add a checkpoint", () => {
+describe("Go back: Save this point", () => {
   it("names the point the chat is at now; the picker lists it; adding again there renames it; Forget drops only it", async () => {
     const { c, files } = await setup();
     await openPicker();
-    await click(within(picker(), "Add a checkpoint"));
-    const input = must(picker()?.querySelector<HTMLInputElement>('input[aria-label="Checkpoint name"]'), "name box");
-    expect(input.placeholder).toBe("After turn 3");
+    await click(within(picker(), "Save this point"));
+    const input = must(picker()?.querySelector<HTMLInputElement>('input[aria-label="Name for this point"]'), "name box");
+    expect(input.placeholder).toBe("After: Update the budgets");
     await act(async () => { input.value = "Before cleanup"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await click(within(picker(), "Add"));
+    await click(within(picker(), "Save"));
     await settleUntil(() => !!picker()?.querySelector(".ag-cp-mark"));
     expect(c.state.conv?.marks).toMatchObject([{ label: "Before cleanup", afterItemId: "i3" }]);
     expect(must(await c.store.getConversation("conv_1"), "stored").marks).toMatchObject([{ label: "Before cleanup", afterItemId: "i3" }]);
-    const row = must(turns()[2]?.querySelector(".ag-cp-mark"), "mark row");
-    expect(row.textContent).toContain("Checkpoint: Before cleanup");
+    const row = must(turns()[0]?.querySelector(".ag-cp-mark"), "mark row");
+    expect(row.textContent).toContain("Before cleanup");
     expect(row.textContent).toContain("You're here");
-    expect(must(picker()?.querySelector(".ag-cp-note"), "note").textContent).toBe("Checkpoint “Before cleanup” added. It shows in the list below.");
+    expect(must(picker()?.querySelector(".ag-cp-note"), "note").textContent).toBe("Saved “Before cleanup”. Go back to it from this list.");
 
     expect(await c.addCheckpoint("Tidy point")).toMatchObject({ ok: true, renamed: true, mark: { label: "Tidy point" } });
     expect(c.state.conv?.marks).toHaveLength(1);
     await settle();
-    await click(must(picker()?.querySelector('button[aria-label="Forget the checkpoint “Tidy point”"]'), "forget"));
+    await click(must(picker()?.querySelector('button[aria-label="Remove the saved point “Tidy point”"]'), "forget"));
     await settleUntil(() => !c.state.conv?.marks);
     expect(c.state.conv?.marks).toBeUndefined();
     expect(ids(c)).toEqual(["m1", "i1", "m2", "i2", "m3", "i3"]);
     expect(files.get("q3.csv")).toBe("q2");
   });
 
-  it("rewinds to a named checkpoint: it keeps its turn and sets the later ones aside", async () => {
+  it("goes back to a saved point: the message it was saved after stays, and the later ones leave", async () => {
     const { c, files } = await setup({ conv: chat({ marks: [{ id: "k1", label: "q3 fixed", afterItemId: "i2", at: 4 }] }) });
     await openPicker();
     const row = must(turns()[1]?.querySelector(".ag-cp-mark"), "mark row");
-    await click(within(row, "Rewind to here"));
-    expect(turns().map((t) => t.hasAttribute("data-later"))).toEqual([false, false, true]);
-    await settleUntil(() => !!picker()?.querySelector('[aria-label="Files this takes back"] li'));
-    const panel = must(picker()?.querySelector<HTMLElement>(".ag-replay"), "preview");
-    expect(panel.getAttribute("aria-label")).toBe("Rewind to q3 fixed");
-    expect(panel.textContent).toContain("Rewind to “q3 fixed”");
-    expect(panel.textContent).toContain("1 later turn is set aside");
-    await click(within(panel, "Rewind and restore 1 file"));
-    await settleUntil(() => files.get("budgets.md") === "b1");
+    await click(within(row, "Go back"));
+    await settleUntil(() => listed("What changes").length > 0);
+    expect(dialog()?.textContent).toContain("Go back to “q3 fixed”");
+    expect(listed("What changes").map((li) => li.textContent)).toEqual(["budgets.mdGoes back to how it was"]);
+    await click(within(dialog(), "Go back"));
+    await settleUntil(() => files.get("budgets.md") === "b1" && !dialog());
     expect(files.get("q3.csv")).toBe("q2");
     expect(ids(c)).toEqual(["m1", "i1", "m2", "i2"]);
-    // The checkpoint is still listed at its point, which is now where the chat is.
-    await settleUntil(() => turns().length === 2);
-    expect(must(turns()[1]?.querySelector(".ag-cp-mark"), "mark").textContent).toContain("You're here");
+    // The point is still listed, and is now where the chat is.
+    await openPicker();
+    expect(must(turns()[0]?.querySelector(".ag-cp-mark"), "mark").textContent).toContain("You're here");
   });
 
-  it("is in the palette with Rewind to a turn…, and not while a run goes", async () => {
+  it("is in the command bar, and saving a point is not while a run goes", async () => {
     const { c, toasts } = await setup();
     const cmds = paletteCommands(c, c.state);
     const open = must(cmds.find((x) => x.id === "chat.checkpoints"), "open command");
-    expect(open.label).toBe("Rewind to a turn…");
+    expect(open.label).toBe("Go back in this chat…");
     await act(async () => { await open.run(); });
     expect(picker()).toBeTruthy();
     await act(async () => { await must(cmds.find((x) => x.id === "chat.checkpoint.add"), "add command").run(); });
     // The palette runs a command without waiting for it.
     await settleUntil(() => !!c.state.conv?.marks && toasts.length > 0);
-    expect(c.state.conv?.marks).toMatchObject([{ label: "After turn 3", afterItemId: "i3" }]);
-    expect(toasts).toContain("Checkpoint “After turn 3” added");
+    expect(c.state.conv?.marks).toMatchObject([{ label: "After: Update the budgets", afterItemId: "i3" }]);
+    expect(toasts).toContain("Saved “After: Update the budgets”. Find it under Go back");
     const busy = paletteCommands(c, { ...c.state, session: { ...c.state.session, running: true } });
     expect(busy.some((x) => x.id === "chat.checkpoint.add")).toBe(false);
   });
@@ -886,8 +915,8 @@ it.each(["cancel", "compose"] as const)("blocks old Agent checkpoint Add after %
   const { c } = await setup();
   const addCheckpoint = vi.spyOn(c, "addCheckpoint");
   await openPicker();
-  await click(within(picker(), "Add a checkpoint"));
-  const field = () => must(picker()?.querySelector<HTMLInputElement>('input[aria-label="Checkpoint name"]'), "checkpoint name");
+  await click(within(picker(), "Save this point"));
+  const field = () => must(picker()?.querySelector<HTMLInputElement>('input[aria-label="Name for this point"]'), "checkpoint name");
   const submit = () => must(picker()?.querySelector("form"), "checkpoint form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   const type = (value: string) => { const input = field(); input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
   if (stop === "cancel") {
@@ -901,7 +930,7 @@ it.each(["cancel", "compose"] as const)("blocks old Agent checkpoint Add after %
     });
   }
   expect(addCheckpoint).not.toHaveBeenCalled();
-  if (stop === "cancel") await click(within(picker(), "Add a checkpoint"));
+  if (stop === "cancel") await click(within(picker(), "Save this point"));
   await act(() => {
     if (stop === "compose") {
       const input = field();
@@ -928,7 +957,7 @@ it.each(["dismissed", "switched", "current"] as const)("forgets a named checkpoi
   const close = vi.fn();
   try {
     await act(() => render(<CheckpointPicker c={c} s={state} conv={conv} locked={false} onClose={close} />, el));
-    const forget = must(el.querySelector<HTMLButtonElement>('button[aria-label="Forget the checkpoint “Before review”"]'), "Forget checkpoint");
+    const forget = must(el.querySelector<HTMLButtonElement>('button[aria-label="Remove the saved point “Before review”"]'), "Forget checkpoint");
     const closeButton = must([...el.querySelectorAll("button")].find(b => b.textContent === "Close"), "Close picker");
     await act(() => {
       if (scenario === "dismissed") closeButton.click();
@@ -939,10 +968,10 @@ it.each(["dismissed", "switched", "current"] as const)("forgets a named checkpoi
     if (scenario === "current") {
       expect(forgetCheckpoint).toHaveBeenCalledExactlyOnceWith(mark.id);
       await act(async () => { finish(true); await held; });
-      expect(el.textContent).toContain("forgotten. No file or turn changed.");
+      expect(el.textContent).toContain("Removed “Before review” from the list. Nothing else changed.");
     } else {
       expect(forgetCheckpoint).not.toHaveBeenCalled();
-      expect(el.textContent).not.toContain("forgotten");
+      expect(el.textContent).not.toContain("from the list");
     }
   } finally {
     finish(false);
@@ -951,44 +980,37 @@ it.each(["dismissed", "switched", "current"] as const)("forgets a named checkpoi
   }
 });
 
-it.each(["turn", "message"] as const)("requires a successful check before rewinding a %s after an unreadable preview", async mode => {
+it.each(["an answer", "a failure"] as const)("needs a check that worked before Go back can be pressed (%s without one)", async (how) => {
   const mount = document.body.appendChild(document.createElement("div"));
   const itemId = "exact-fixture-item";
   const snapshot: FileSnapshot = { path: "fixture.txt", app: "editor", action: "editor.write.v1",
     existed: true, beforeContent: "original", afterContent: "revised", at: 1 };
-  const scope = { itemId, hiddenItems: 2, laterMessages: 0, runIds: ["fixture-run"], files: [snapshot], untracked: 0, outside: [] };
+  const scope = { itemId, hiddenItems: 2, laterMessages: 0, runIds: ["fixture-run"], files: [snapshot], untracked: 0, outside: [], kept: [] };
   const checked: ReplayPreview = { scope, plan: { checkpointId: "fixture-check", restored: 0, deleted: 0, skipped: 0,
     plan: [{ path: "fixture.txt", action: snapshot.action, op: "restore" }], conflicts: [], errors: [], changed: [] } };
-  const previewTurnRewind = vi.fn<Controller["previewTurnRewind"]>();
   const previewRewind = vi.fn<Controller["previewRewind"]>();
-  const rewindToTurn = vi.fn<Controller["rewindToTurn"]>();
-  const rewindToMessage = vi.fn<Controller["rewindToMessage"]>();
-  const c = { previewTurnRewind, previewRewind, rewindToTurn, rewindToMessage } as unknown as Controller;
-  const preview = mode === "turn" ? previewTurnRewind : previewRewind;
+  const goBack = vi.fn<Controller["goBack"]>();
+  const c = { previewRewind, goBack, replayEnabled: () => false } as unknown as Controller;
   let finish!: (value: ReplayPreview) => void;
   const held = new Promise<ReplayPreview>(resolve => { finish = resolve; });
-  if (mode === "turn") preview.mockResolvedValueOnce({ scope, error: "Fixture file check unavailable" });
-  else preview.mockRejectedValueOnce(new Error("Fixture file check unavailable"));
-  preview.mockReturnValueOnce(held);
-  const button = (label: string) => [...mount.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  if (how === "an answer") previewRewind.mockResolvedValueOnce({ scope, error: "Fixture file check unavailable" });
+  else previewRewind.mockRejectedValueOnce(new Error("Fixture file check unavailable"));
+  previewRewind.mockReturnValueOnce(held);
+  const button = (label: string) => within(dialog(), label);
   try {
-    await act(() => render(<ReplayPanel c={c} itemId={itemId} locked={false}
-      current={() => true} onDone={() => {}} {...(mode === "turn" ? { turn: { kept: 1 } } : {})} />, mount));
-    await vi.waitFor(() => expect(mount.textContent).toContain("Fixture file check unavailable"));
-    expect(button("Rewind")?.disabled).toBe(true);
-    expect(mount.textContent).not.toContain("No file changes to take back.");
-    const retry = must(button("Retry rewind check"), "rewind retry button");
-    expect(retry).toBeDefined();
-    await act(() => { retry.click(); retry.click(); });
-    expect(preview.mock.calls).toEqual([[itemId], [itemId]]);
-    expect(button("Rewind")?.disabled).toBe(true);
+    await act(() => render(<GoBackDialog c={c} itemId={itemId} locked={false} onClose={() => {}} />, mount));
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain("Fixture file check unavailable"));
+    expect(button("Go back")?.disabled).toBe(true);
+    expect(dialog()?.textContent).not.toContain("Nothing outside the chat changes.");
+    const retry = must(button("Check again"), "check again");
+    await act(() => { retry.click(); });
+    expect(previewRewind.mock.calls).toEqual([[itemId], [itemId]]);
+    expect(button("Go back")?.disabled).toBe(true);
     await act(async () => { finish(checked); await held; });
-    await vi.waitFor(() => expect(button("Rewind and restore 1 file")?.disabled).toBe(false));
-    expect(mount.textContent).toContain("fixture.txt");
-    expect(mount.textContent).not.toContain("Fixture file check unavailable");
-    expect(rewindToTurn).not.toHaveBeenCalled();
-    expect(rewindToMessage).not.toHaveBeenCalled();
-    expect(mode === "turn" ? previewRewind : previewTurnRewind).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(button("Go back")?.disabled).toBe(false));
+    expect(dialog()?.textContent).toContain("fixture.txt");
+    expect(dialog()?.textContent).not.toContain("Fixture file check unavailable");
+    expect(goBack).not.toHaveBeenCalled();
   } finally {
     finish(checked);
     await act(() => render(null, mount));

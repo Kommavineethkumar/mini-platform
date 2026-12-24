@@ -47,3 +47,26 @@ test('every built-in app in apps/ agrees with tools/app-permissions.lock.json', 
   const lock = JSON.parse(fs.readFileSync(LOCK, 'utf8'));
   assert.deepEqual(check(lock, readApps()), []);
 });
+
+test('every built-in app names its views in a shape Mini can install', () => {
+  for (const dir of fs.readdirSync(new URL('../apps/', import.meta.url))) {
+    const file = new URL(`../apps/${dir}/manifest.json`, import.meta.url);
+    if (!fs.existsSync(file)) continue;
+    // A merge can leave valid JSON with one view inside another: the app is then refused on every device.
+    for (const view of JSON.parse(fs.readFileSync(file, 'utf8')).views ?? []) {
+      assert.ok((view.slots ?? []).every((s) => typeof s === 'string'), `apps/${dir}/manifest.json: the slots of view "${view.id}" must all be names`);
+    }
+  }
+});
+
+test('no built-in app lists more actions than the host lets one install with', () => {
+  const max = Number(/pub const MAX: usize = (\d+);/.exec(fs.readFileSync(new URL('../crates/mini-contract/src/invoke_scope.rs', import.meta.url), 'utf8'))?.[1]);
+  const apps = new URL('../apps/', import.meta.url);
+  assert.ok(max > 0);
+  for (const name of fs.readdirSync(apps)) {
+    const file = new URL(`${name}/manifest.json`, apps);
+    if (!fs.existsSync(file)) continue;
+    const listed = JSON.parse(fs.readFileSync(file, 'utf8')).capabilities?.find((c) => c.id === 'actions.invoke')?.actions?.length ?? 0;
+    assert.ok(listed <= max, `${name} lists ${listed} actions; the host takes ${max}, so it could not be installed`);
+  }
+});

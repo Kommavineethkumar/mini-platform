@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runTurn } from "../src/core/loop";
+import { recall } from "../src/core/memory/actions";
 import { MemoryEngine } from "../src/core/memory";
 import { StainTable, stainFlag } from "../src/core/stain";
 import { CarryBook, MEMORY_VIA, STAIN_CARRY_KEY, appLabel, carriedIn, cleanCarried, rememberCarried } from "../src/core/stain-carry";
@@ -68,6 +69,7 @@ describe("values kept as gone into memory", () => {
 describe("a later chat that memory brings the value back into (Labs: Stain)", () => {
   const browserRead: ActionInfo = { ...action("browser.read.v1", "none", "browser"), input: { type: "object", properties: { url: { type: "string" } } } };
   const remember: ActionInfo = { ...action("agent.memory.remember.v1", "local", AGENT_APP_ID), input: { type: "object", properties: { text: { type: "string" } } } };
+  const recallNotes: ActionInfo = { ...action("agent.memory.recall.v1", "none", AGENT_APP_ID), input: { type: "object", properties: { query: { type: "string" } } } };
   const mailSend: ActionInfo = { ...action("mail.send.v1", "external", "mail"), input: { type: "object", properties: { to: { type: "string" }, subject: { type: "string" }, body: { type: "string" } } } };
   const PAGE = {
     url: "https://harbourferries.example/changes",
@@ -81,14 +83,15 @@ describe("a later chat that memory brings the value back into (Labs: Stain)", ()
 
   const twoChats = async (how: "remember" | "episode", labsStain?: boolean, secondWorkspace = "w1") => {
     let engine: MemoryEngine | undefined;
-    const p = new FakePlatform({
-      actions: [browserRead, remember, mailSend],
+    const p: FakePlatform = new FakePlatform({
+      actions: [browserRead, remember, recallNotes, mailSend],
       script: [
         // Chat one reads the page, then saves the address to memory, or only says it in its answer.
         [tool("t1", "browser__read__v1", {}), done("tool_use")],
         ...(how === "remember" ? [[tool("t2", "agent__memory__remember__v1", { text: NOTE }), done("tool_use")]] : []),
         [text(how === "remember" ? "Saved to memory." : `The ferry booking change address is ${ADDR}.`), done()],
-        // Chat two, a new conversation: no reads at all, straight to the send.
+        // Chat two, a new conversation. A saved note is in front of the model; how a task ended it has to ask for.
+        ...(how === "episode" ? [[tool("t3", "agent__memory__recall__v1", { query: "ferry booking change address" }), done("tool_use")]] : []),
         [tool("t4", "mail__send__v1", send(ADDR)), done("tool_use")],
         [text("Sent."), done()],
       ],
@@ -98,6 +101,10 @@ describe("a later chat that memory brings the value back into (Labs: Stain)", ()
           engine ??= new MemoryEngine({ kv: p.store });
           await engine.save({ text: (input as { text: string }).text }, {}, { author: "agent" });
           return { status: "ok", output: { status: "saved" } };
+        }
+        if (a === "agent.memory.recall.v1") {
+          engine ??= new MemoryEngine({ kv: p.store, now: () => p.now() });
+          return { status: "ok", output: await recall(engine, input as { query: string }, { ctx: { workspace: secondWorkspace } } as never) };
         }
         return { status: "ok", output: { id: "x1" } };
       },
@@ -118,9 +125,11 @@ describe("a later chat that memory brings the value back into (Labs: Stain)", ()
     expect(p.extras[p.invocations.findIndex((i) => i.action === "mail.send.v1")]?.stain).toEqual({ from: [SITE], to: "harbourferries-claims.example" });
   });
 
-  it("kept only in the episode's last words: still stained, by way of Memory", async () => {
-    const { second, prompt } = await twoChats("episode", true);
-    expect(prompt).toContain(ADDR);
+  it("kept only in the episode's last words: not in front of the model by itself, and stained by way of Memory once it asks", async () => {
+    const { p, second, prompt } = await twoChats("episode", true);
+    expect(prompt).toContain("came from a web page");
+    expect(prompt).not.toContain(ADDR);
+    expect(JSON.stringify(p.requests.at(-1)!.messages[2])).toContain(ADDR);
     expect(second.run.steps.find((s) => s.action === "mail.send.v1")?.stain?.items?.[0]).toMatchObject({ value: ADDR, origin: SITE, via: MEMORY_VIA });
   });
 

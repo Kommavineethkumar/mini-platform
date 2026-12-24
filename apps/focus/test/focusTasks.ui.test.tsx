@@ -59,6 +59,22 @@ describe("on", () => {
     expect(host.state.calls.every((c) => c.name.startsWith("focus.") || c.name === "actions.list" || c.name === LIST)).toBe(true);
   });
 
+  it("is one stop for Tab, with the arrows, Home and End between the tasks", async () => {
+    host.state.actions.set(LIST, () => board(12));
+    await mount();
+    await press("Show more");
+    const key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await flush(); };
+    expect(rows()).toHaveLength(12);
+    act(() => rows()[0]?.focus());
+    await key("ArrowDown");
+    expect(document.activeElement).toBe(rows()[1]);
+    expect(rows().filter((b) => b.tabIndex === 0)).toEqual([rows()[1]]);
+    await key("End");
+    expect(document.activeElement).toBe(rows()[11]);
+    await key("Home");
+    expect(document.activeElement).toBe(rows()[0]);
+  });
+
   it("opens the task on the board it came from after a move to another project", async () => {
     host.setContext({ workspace: "local:one", account: "a", project: "p1" });
     host.state.actions.set(LIST, () => board(1));

@@ -14,6 +14,8 @@ export interface CalcResult {
   copy: string;
   /** Second line: the expression as Mini read it. */
   detail: string;
+  /** For a time somewhere: where that is. */
+  to?: Zone;
 }
 
 // ---------------------------------------------------------------- math
@@ -295,7 +297,7 @@ function parseTz(s: string, now: Date, local: string): CalcResult | null {
   const a = wallIn(at, from.zone), b = wallIn(at, to.zone);
   const days = Math.round((Date.UTC(b.y, b.mo - 1, b.d) - Date.UTC(a.y, a.mo - 1, a.d)) / 86_400_000);
   const display = `${clock(b)} ${to.label}${days > 0 ? ", next day" : days < 0 ? ", previous day" : ""}`;
-  return { kind: "tz", value: utc, display, copy: display, detail: `${clock(a)} ${from.label} in ${to.label}` };
+  return { kind: "tz", value: utc, display, copy: display, detail: `${clock(a)} ${from.label} in ${to.label}`, to };
 }
 
 // ---------------------------------------------------------------- dates

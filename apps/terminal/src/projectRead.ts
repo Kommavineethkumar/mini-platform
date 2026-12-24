@@ -2,6 +2,7 @@
 // are the kit's (projectScripts.ts); this finds the files, through `host.fs`, which only reaches the workspace folder. Read when the
 // list opens and never kept, so it always says what the files say now. Pure but for the calls passed in.
 import { WORKSPACE, insideWorkspace, type FolderStat } from "@mini/kit/src/workspacePath";
+import { projectFolders, projectName } from "@mini/kit/src/projectFolders";
 import { PROJECT_FILE_MAX, PROJECT_FILES, foldersUp, nodeManagerOf, projectScripts, type NodeManager, type ProjectScript, type Quote } from "@mini/kit/src/projectScripts";
 
 export interface FolderIo {
@@ -16,6 +17,8 @@ export interface ScriptRow extends ProjectScript {
   dir: string;
   /** Its command does the same from the folder the session is in. */
   here: boolean;
+  /** What its project is called, when the list has scripts of several that are further down than the session: "cart". */
+  project?: string;
 }
 export type Scripts =
   | { at: "list"; rows: ScriptRow[]; /** Where the session is in the workspace folder; null when it is not in there. */ cwd: string | null; /** The workspace folder's own path, when the session's told it. */ root: string | null }
@@ -41,9 +44,32 @@ export async function readScripts(io: FolderIo, cwd: string, quote?: Quote): Pro
   try { top = await names(""); } catch (e) { return { at: refusal(e) }; }
   const rel = cwd ? await insideWorkspace(cwd, io.stat as FolderStat) : null;
   const up = rel === null ? [""] : foldersUp(rel), dirs = up.length > MAX_UP + 1 ? [...up.slice(0, MAX_UP), ""] : up;
-  const held = await Promise.all(dirs.map((dir) => (dir ? names(dir).catch(() => []) : top)));
-  const has = (n: number, name: string, dir = false) => held[n]?.some((e) => e.name === name && (e.kind === "dir") === dir) ?? false;
+  const listed = new Map<string, Promise<typeof top>>([["", Promise.resolve(top)]]);
+  const namesOf = (dir: string) => { const known = listed.get(dir) ?? names(dir).catch(() => []); listed.set(dir, known); return known; };
   const texts = new Map<string, Promise<string | undefined>>();
+  const scriptsOf = scriptsIn(io, dirs, await Promise.all(dirs.map(namesOf)), texts, rel, quote);
+  // The nearest folder with something to run, then the workspace folder's own.
+  const rows: ScriptRow[] = [];
+  for (let n = 0; n < dirs.length - 1 && !rows.length; n++) rows.push(...await scriptsOf(n));
+  const near = rows.length > 0;
+  rows.push(...await scriptsOf(dirs.length - 1));
+  // In no project of its own: the ones this folder holds, each to run in its own folder.
+  if (!near) {
+    const all = await projectFolders({ list: (dir) => namesOf(dir), read: (path) => io.read(at("", path)) });
+    const found = await Promise.all(all.map(async (dir) => {
+      const up = foldersUp(dir);
+      return (await scriptsIn(io, up, await Promise.all(up.map(namesOf)), texts, null, quote)(0)).map((r) => ({ ...r, project: projectName(dir, all) }));
+    }));
+    rows.push(...found.flat().filter((r) => !rows.some((o) => o.id === r.id)));
+  }
+  const tidy = cwd.replace(/[\\/]+$/, "") || cwd;
+  const root = rel === null ? null : rel ? tidy.slice(0, -(rel.length + 1)) : tidy;
+  return { at: "list", rows, cwd: rel, root };
+}
+
+/** Reads the scripts of one of `dirs` (a folder and the ones above it), which hold `held`. `rel`: where the session is. */
+function scriptsIn(io: FolderIo, dirs: readonly string[], held: readonly (readonly { name: string; kind: string }[])[], texts: Map<string, Promise<string | undefined>>, rel: string | null, quote?: Quote): (n: number) => Promise<ScriptRow[]> {
+  const has = (n: number, name: string, dir = false) => held[n]?.some((e) => e.name === name && (e.kind === "dir") === dir) ?? false;
   const textOf = (n: number, name: string): Promise<string | undefined> => {
     const path = at(dirs[n] ?? "", name);
     const known = texts.get(path) ?? io.read(path).catch(() => undefined);
@@ -58,7 +84,7 @@ export async function readScripts(io: FolderIo, cwd: string, quote?: Quote): Pro
     }
     return undefined;
   };
-  const scriptsOf = async (n: number): Promise<ScriptRow[]> => {
+  return async (n: number): Promise<ScriptRow[]> => {
     const dir = dirs[n] ?? "", names = (held[n] ?? []).map((e) => e.name);
     const files = PROJECT_FILES.filter((f) => (f.includes("/") ? has(n, f.split("/")[0] ?? "", true) : has(n, f)));
     if (!files.length) return [];
@@ -75,13 +101,6 @@ export async function readScripts(io: FolderIo, cwd: string, quote?: Quote): Pro
       here: rel !== null && (dir === rel || (s.below && nearest(s.file === ".cargo/config.toml" ? "Cargo.toml" : s.file) >= n)),
     }));
   };
-  // The nearest folder with something to run, then the workspace folder's own.
-  const rows: ScriptRow[] = [];
-  for (let n = 0; n < dirs.length - 1 && !rows.length; n++) rows.push(...await scriptsOf(n));
-  rows.push(...await scriptsOf(dirs.length - 1));
-  const tidy = cwd.replace(/[\\/]+$/, "") || cwd;
-  const root = rel === null ? null : rel ? tidy.slice(0, -(rel.length + 1)) : tidy;
-  return { at: "list", rows, cwd: rel, root };
 }
 
 // ------------------------------------------------------------------ how a script ended the last time

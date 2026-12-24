@@ -76,7 +76,7 @@ export function UpdateButton({ appId, offer, class: cls = "", tabIndex, mayStart
         onClick={press}
         onMouseEnter={show} onMouseLeave={() => setTip(null)}
         onFocus={show} onBlur={() => setTip(null)}>
-        <Icon name={state === "error" ? "warn" : "update"} size={12} stroke={1.8} />
+        <Icon name={state === "error" ? "warn" : "update"} size={12} />
       </button>
       {tip && <Portal><Tip icon={tip} state={state} text={text} onGone={() => setTip(null)} /></Portal>}
     </>

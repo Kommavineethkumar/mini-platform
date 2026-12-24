@@ -45,8 +45,10 @@ export function groupsOf(b: Brought, t: Target, c: PlanChoices): Group[] {
   });
 }
 /** The lists whose names say what a task is about and not how far it is. */
-export const topicLists = (groups: readonly Group[], b: Brought, t: Target): string[] =>
-  b.lists.filter((l) => groups.some((g) => (g.key === l && g.to !== NOWHERE) || g.key === FINISHED) && !guessPlace(l, b.kinds.get(l), t).sure);
+export function topicLists(groups: readonly Group[], b: Brought, t: Target): string[] {
+  const placed = new Set(groups.filter((g) => g.to !== NOWHERE).map((g) => g.key)), finished = groups.some((g) => g.key === FINISHED);
+  return b.lists.filter((l) => (finished || placed.has(l)) && !guessPlace(l, b.kinds.get(l), t).sure);
+}
 
 export interface NewCard { key: string; title: string; notes: string; column: string; due: string | null; labels: string[]; fields: FieldValues; lost: Lost }
 

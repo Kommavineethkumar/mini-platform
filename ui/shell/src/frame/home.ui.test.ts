@@ -143,7 +143,7 @@ it("a session comes, counts down and goes with the clock, then is a place to go 
   apps.value = [app(CREATIVE, "Creative")];
   sb.entries.value = [session("Names", 20, 50)];
   show();
-  expect([seen(), rows("recent").length]).toEqual([[], 1]);
+  expect([seen(), rows("recent").length]).toEqual([[], 0]);
   tick(6);
   expect([seen().map((r) => r[3]), rows("recent").length]).toEqual([["In 14 min"], 0]);
   tick(20);
@@ -156,7 +156,7 @@ it("a session comes, counts down and goes with the clock, then is a place to go 
 
 it("a session to go back to says what it came to, but not with someone beside", () => {
   apps.value = [app(CREATIVE, "Creative")];
-  sb.entries.value = [session("Names", -300, -240, { lastActiveAt: NOW - 2 * 3_600_000, about: { line: "3 decided, 5 actions" } })];
+  sb.entries.value = [session("Names", -300, -120, { lastActiveAt: NOW - 7 * 86_400_000, about: { line: "3 decided, 5 actions" } })];
   show();
   const line = () => rows("recent")[0]?.querySelector(".home-row-sub")?.textContent;
   expect(line()).toMatch(/^Creative · 3 decided, 5 actions · 2 hr? ago$/);

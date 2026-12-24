@@ -4,6 +4,20 @@
 
 /** What a mark needs to know of a word: teamWords.ts has the whole of it. */
 export interface KnownWord { id: string; word: string; means?: string; by?: { name: string }; via?: string }
+/** The most words a list holds (teamWords.ts), and what an app is sent of it. */
+export const KNOWN_WORDS_MAX = 500;
+const str = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() && v.length <= max ? v : undefined);
+/** The words as an app is told them (`words`, CONTRACT § 5 "The team's words"): only those somebody has explained, and only what a mark shows. */
+export function knownWords(v: unknown): KnownWord[] {
+  if (!Array.isArray(v)) return [];
+  const out: KnownWord[] = [];
+  for (const raw of v.slice(0, KNOWN_WORDS_MAX)) {
+    const w = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const id = str(w.id, 200), word = str(w.word, 200), means = str(w.means, 4_000), name = str((w.by as { name?: unknown } | undefined)?.name, 200), via = str(w.via, 200);
+    if (id && word && means) out.push({ id, word, means, ...(name ? { by: { name } } : {}), ...(via ? { via } : {}) });
+  }
+  return out;
+}
 export type WordPart<W extends KnownWord = KnownWord> = string | { text: string; word: W };
 
 /** "NPI", "QBR2" and "iOS" are written just so: "it" is not "IT". "Ship room" and "Standup" are found however they are written. */

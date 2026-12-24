@@ -64,7 +64,7 @@ it("names the sides as a person would", () => {
   expect(sideWords("ours", "HEAD", null)).toBe("On this side");
   expect(sideWords("theirs", "feature-x", "main")).toBe("Coming in (feature-x)");
   expect([sideWords("ours", "", null), sideWords("theirs", "", null)]).toEqual(["Current", "Incoming"]);
-  expect([sideWords("ours", "Updated upstream", null), sideWords("theirs", "Stashed changes", null)]).toEqual(["On this side", "Coming in (what you stashed)"]);
+  expect([sideWords("ours", "Updated upstream", null), sideWords("theirs", "Stashed changes", null)]).toEqual(["On this side", "Coming in (what you set aside)"]);
   expect(plainName("1a2b3c4 (Shorter names)", null)).toBe("Shorter names");
   expect(plainName("1a2b3c4... Shorter names", null)).toBe("Shorter names");
   expect(plainName("0123456789abcdef0123456789abcdef01234567", null)).toBe("commit 0123456");

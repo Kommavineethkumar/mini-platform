@@ -1,7 +1,7 @@
 // Setups (the Mode menu's last row, ⌘K): the saved choices for one kind of work. One press uses one in this chat; "Save this
 // chat's choices" makes one from what the message box has now. Limits and apps sit behind a disclosure in the editor, because
 // most setups need neither (docs/dev/SIMPLE_FIRST.md). Loaded on first use, with the app picker bots already have.
-import { Button, Empty, ErrorNote, Pill, Sheet, textPx, useFieldId } from "@mini/kit";
+import { Button, Empty, ErrorNote, Pill, Sheet, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useActedSettle } from "./motion";
 import { CHAT_MODE_INFO, chatModeOf } from "../core/chat-mode";
@@ -51,7 +51,7 @@ function SetupEditor({ c, s, edit, isNew }: { c: Controller; s: UiState; edit: S
     setRefused("");
     void c.setups.save({ name: name.current?.value ?? "", maxSteps: most.value, costBudgetUsd: spend.value, apps });
   };
-  const small = { fontSize: textPx(12.5) };
+  const small = { fontSize: "var(--fs-sm)" };
   return (
     <form class="mini-settle-sm" aria-label={isNew ? "New setup" : `Change ${edit.name}`} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}
       onSubmit={(e) => { e.preventDefault(); save(); }}
@@ -79,7 +79,7 @@ function SetupEditor({ c, s, edit, isNew }: { c: Controller; s: UiState; edit: S
             </div>
           </div>
           <ScopePicker actions={s.actions} scopes={apps} onChange={setApps} />
-          <div class="muted" style={{ fontSize: textPx(11.5) }}>It can still read in every app you have allowed.</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It can still read in every app you have allowed.</div>
         </div>
       </details>
       {(refused || error) && <ErrorNote error={refused || error} />}
@@ -113,7 +113,7 @@ export function SetupsSheet({ c, s }: { c: Controller; s: UiState }) {
       <li key={x.id} class="setup-row">
         <div class="setup-text">
           <div style={{ fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{x.name}{deleted && " (deleted)"}</div>
-          <div class="muted" style={{ fontSize: textPx(12.5), overflowWrap: "anywhere" }}>{setupWords(x, s)}</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{setupWords(x, s)}</div>
         </div>
         <div class="setup-acts">
         {!deleted && <Button size="sm" kind="ghost" label={`Edit ${x.name}`} onClick={() => c.setups.edit(x.id)}>Edit</Button>}
@@ -130,9 +130,9 @@ export function SetupsSheet({ c, s }: { c: Controller; s: UiState }) {
       {sheet.edit
         ? <SetupEditor key={sheet.edit.id || "new"} c={c} s={s} edit={sheet.edit} isNew={!!sheet.isNew} />
         : <>
-          {sheet.notice && <div class="muted" role="status" style={{ fontSize: textPx(12.5) }}>{sheet.notice}</div>}
+          {sheet.notice && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{sheet.notice}</div>}
           {sheet.error && <ErrorNote error={sheet.error} />}
-          {running && s.setups.length > 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>You can change this when the task finishes.</div>}
+          {running && s.setups.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>You can change this when the task finishes.</div>}
           {s.setups.length || orphan
             ? <ul ref={body} class="setup-list">{orphan && row(orphan, true)}{s.setups.map((x) => row(x))}</ul>
             : <Empty icon="gear" title="No setups yet" sub="Choose a model, effort and mode in the message box, then save them here to use them again in one press." />}

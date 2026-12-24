@@ -105,6 +105,17 @@
   "present": "screen-share",
   "chat": "message-circle",
   "phone": "phone",
+  "mobile": "smartphone",
+  "tablet": "tablet",
   "hangup": "phone-off",
-  "voicemail": "voicemail"
+  "voicemail": "voicemail",
+  "undo": "undo-2",
+  "redo": "redo-2",
+  "share": "share-2",
+  "grip": "grip-vertical",
+  "print": "printer",
+  "fit": "maximize",
+  "text": "type",
+  "sign": "signature",
+  "bag": "shopping-bag"
 }

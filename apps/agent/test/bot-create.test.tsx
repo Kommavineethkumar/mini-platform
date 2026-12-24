@@ -2,6 +2,7 @@
 // Making a bot: one guided flow (Start, Identity, Behaviour, First words) with the real empty chat beside it as a live
 // preview. Only the name is required. A description can draft the fields with one model call, the instructions can
 // be written the same way, and a ready-made bot whose name is taken asks before it replaces anything.
+import { KETTLE } from "./drawings";
 import { botLook } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -308,6 +309,40 @@ describe("the create flow", () => {
     expect(seed).not.toBe(templateSeed(BOT_TEMPLATES[0]?.id ?? ""));
   });
 
+  it("draws a new bot an icon of its own once it exists, and it wears the one for its job until then", async () => {
+    const st = stub();
+    st.reply.chunks = text(KETTLE);
+    const { c, made, kv } = await flow(st);
+    await step("Identity");
+    await type("Bot name", "Meal planner");
+    expect(preview()?.querySelector<HTMLElement>(".mini-bot")?.dataset.icon).toBe("kitchen");
+    await click(button("Create bot"));
+    await until(() => expect(String(kv.get(K.botPicture(made[0] ?? "")))).toMatch(/^data:image\/png;/));
+    await until(async () => expect((await c.store.getConversation(made[0] ?? ""))?.botIdentity?.look).toMatchObject({ picture: true, drawn: true }));
+    expect(st.asked.filter((a) => a.op === "complete").length).toBeLessThanOrEqual(4);
+  });
+
+  it("asks for no drawing when a template, the person or the Classic icons already gave it a face", async () => {
+    const drew = async (name: string, how: () => Promise<void>, template?: string) => {
+      const st = stub();
+      st.reply.chunks = text(KETTLE);
+      const { made } = await flow(st, template);
+      await step("Identity");
+      await type("Bot name", name);
+      await how();
+      await click(button("Create bot"));
+      await until(() => expect(made).toHaveLength(1));
+      await settle(80);
+      return st.asked.filter((a) => a.op === "complete").length;
+    };
+    const nothing = async () => {};
+    expect(await drew("From a template", nothing, "research")).toBe(0);
+    expect(await drew("With a mark", () => type("Avatar mark", "R"))).toBe(0);
+    expect(await drew("With an icon", () => click(one('[data-bot-icon="music"]')))).toBe(0);
+    document.documentElement.dataset.iconPack = "classic";
+    try { expect(await drew("On Classic", nothing)).toBe(0); } finally { delete document.documentElement.dataset.iconPack; }
+  });
+
   it("opens on the template it was asked for", async () => {
     await flow(stub(), "reviewer");
     expect(one('[role="radio"][data-template="reviewer"]')?.getAttribute("aria-checked")).toBe("true");
@@ -328,7 +363,7 @@ describe("the create flow", () => {
     const input = one(`input[type="file"][accept="image/*"]`) as HTMLInputElement;
     Object.defineProperty(input, "files", { configurable: true, value: [new File([new Uint8Array(2000)], "face.png", { type: "image/png" })] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
-    await until(() => expect(preview()?.querySelector(".bot-welcome .mini-bot img")).not.toBeNull());
+    await until(() => expect(preview()?.querySelector(".bot-welcome .mini-bot .mini-bot-pic")).not.toBeNull());
     await click(button("Create bot"));
     await until(() => expect(String(kv.get(K.botPicture(made[0])))).toMatch(/^data:image\//));
     expect((await c.store.getConversation(made[0]))?.botIdentity?.look?.picture).toBe(true);
@@ -341,7 +376,7 @@ describe("the create flow", () => {
     Object.defineProperty(input, "files", { configurable: true, value: [new File(["x"], "notes.txt", { type: "text/plain" })] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await until(() => expect(one('[role="alert"]')?.textContent).toMatch(/picture/i));
-    expect(preview()?.querySelector(".bot-welcome .mini-bot img")).toBeNull();
+    expect(preview()?.querySelector(".bot-welcome .mini-bot .mini-bot-pic")).toBeNull();
   });
 });
 

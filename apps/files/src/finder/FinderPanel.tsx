@@ -188,7 +188,7 @@ export function FinderPanel({ host }: { host: FinderHost }) {
   const chip = (at: "kind" | "when" | "size", empty: string, name: string, value: string | undefined, title: string | undefined, clear: () => void) => {
     const about = menu?.at === at || (at === "when" && menu?.at.startsWith("dates"));
     return <span class="finder-chip" data-finder={at}>{value === undefined
-      ? <Chip expanded={!!about} haspopup="menu" onClick={(e) => openMenu(at, e)} count={<Icon name="down" size={11} />}>{empty}</Chip>
+      ? <Chip expanded={!!about} haspopup="menu" onClick={(e) => openMenu(at, e)} count={<Icon name="down" size={12} />}>{empty}</Chip>
       : <Chip class="finder-on" label={`${name}: ${value}`} title={title} expanded={!!about} haspopup="menu" onClick={(e) => openMenu(at, e)} onRemove={clear} removeLabel={`Remove ${value}`}>{value}</Chip>}</span>;
   };
 
@@ -256,7 +256,7 @@ export function FinderPanel({ host }: { host: FinderHost }) {
       {chip("kind", "Kind", "Kind", query.kinds.length ? kindWords(query.kinds) : undefined, undefined, () => setKinds([]))}
       {chip("when", "Changed", "Changed", query.when && (query.when.or ? `${query.when.label}, or in the name` : query.when.label), query.when && `Changed: ${spanWords(query.when, clock)}`, () => setWhen())}
       {chip("size", "Size", "Size", query.size?.label, undefined, () => setSize())}
-      {(host.folder || root) && <span class="finder-chip" data-finder="in"><Chip icon={root ? "folder" : "layers"} expanded={menu?.at === "in"} haspopup="menu" label={`Look in: ${root ? placeName(root) : "everywhere here"}`} title={root || undefined} onClick={(e) => openMenu("in", e)} count={<Icon name="down" size={11} />}>{root ? placeName(root) : "Everywhere here"}</Chip></span>}
+      {(host.folder || root) && <span class="finder-chip" data-finder="in"><Chip icon={root ? "folder" : "layers"} expanded={menu?.at === "in"} haspopup="menu" label={`Look in: ${root ? placeName(root) : "everywhere here"}`} title={root || undefined} onClick={(e) => openMenu("in", e)} count={<Icon name="down" size={12} />}>{root ? placeName(root) : "Everywhere here"}</Chip></span>}
     </ChipGroup>
     <span class="sr-only" role="status">{said}</span>
     {failed ? <div class="finder-body"><EmptyPanel size="compact" kind="error" title="Files could not look in this folder" body={explain(found.failed)} action={{ label: "Try again", icon: "refresh", onClick: again }} secondary={root ? { label: "Look everywhere here", onClick: () => setRoot("") } : undefined} /></div>

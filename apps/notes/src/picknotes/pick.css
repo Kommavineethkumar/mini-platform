@@ -30,7 +30,7 @@
 .pick-head { display: flex; align-items: center; gap: var(--sp-1); min-height: 28px; min-width: 0; }
 .pick-head > strong { font-weight: var(--fw-semibold); }
 .pick-grow { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
-.pick-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: 1.4; }
+.pick-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
 .pick-bar > .pick-note { margin-bottom: var(--sp-15); }
 .pick-acts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-15); margin-top: var(--sp-05); }
 .pick-acts .btn { padding: 0 var(--sp-15); }
@@ -39,7 +39,7 @@
 @container (min-width: 340px) { .pick-acts { display: flex; } .pick-acts .btn { flex: 1 1 auto; } }
 .pick-result { align-items: flex-start; }
 .pick-result > svg { flex: none; margin: var(--sp-15) var(--sp-05) 0 0; }
-.pick-result > .pick-grow { padding: var(--sp-1) 0; line-height: 1.4; overflow-wrap: anywhere; }
+.pick-result > .pick-grow { padding: var(--sp-1) 0; line-height: var(--lh); overflow-wrap: anywhere; }
 .pick-after { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: var(--sp-05) 0 0 var(--sp-5); }
 .pick-left { margin: 0 0 var(--sp-1) var(--sp-5); max-height: 9rem; overflow: auto; color: var(--ink2); }
 /* Mini's own fold (.set-disc), not the browser's triangle. */
@@ -50,7 +50,7 @@
 .pick-left > summary:focus-visible { outline-offset: -2px; } /* inside: the list clips what stands outside it */
 .pick-left > summary:hover { color: var(--ink); }
 .pick-left ul { margin: var(--sp-05) 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
-.pick-left li { overflow-wrap: anywhere; line-height: 1.4; }
+.pick-left li { overflow-wrap: anywhere; line-height: var(--lh); }
 .pick-left li strong { font-weight: var(--fw-medium); color: var(--ink); }
 
 /* The tags of the picked notes. */
@@ -79,9 +79,9 @@
 .join-moves { flex: none; display: flex; }
 .join-then { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .join-then > legend + * { margin-top: var(--sp-2); }
-.join-long { margin: 0; color: var(--warn-ink); font-size: var(--fs-sm); line-height: 1.4; }
+.join-long { margin: 0; color: var(--warn-ink); font-size: var(--fs-sm); line-height: var(--lh); }
 .join-long > svg { vertical-align: -2px; }
-.join-page { margin-top: var(--sp-15); padding: var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--ground); font-size: var(--fs-body); line-height: 1.6; overflow-wrap: anywhere; }
+.join-page { margin-top: var(--sp-15); padding: var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--ground); font-size: var(--fs-body); line-height: var(--lh-loose); overflow-wrap: anywhere; }
 
 @media (forced-colors: active) {
   .pick-tick { border: 1px solid ButtonText; }

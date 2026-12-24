@@ -1,6 +1,8 @@
 /* The goals on the last step of setup: the same list with hairlines as every other choice on this page, a row each. */
 .onb-goals { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hair); }
 .onb-goals > li { border-bottom: 1px solid var(--hair); }
+.onb-goals-more { margin-top: var(--sp-5); }
+.onb-goals-more > h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--muted); }
 .onb-goal { position: relative; display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 52px; padding: var(--sp-15) 0; border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; } /* style-ok: a two-line row's height */
 .onb-goal::before { content: ""; position: absolute; inset: 0 -8px; border-radius: var(--r-md); background: transparent; pointer-events: none; transition: background var(--dur-fast) var(--ease); } /* style-ok: the page's 8px gutter */
 .onb-goal:is(:hover, .on)::before { background: var(--hover); }
@@ -13,7 +15,7 @@
 .onb-goal-art[data-n="2"] > span:first-child { z-index: 1; } /* style-ok: the first app over the second, inside one row */
 .onb-goal-art > span > * { width: 100% !important; height: 100% !important; }
 .onb-goal-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; } /* style-ok: two lines of one row */
-.onb-goal-tx > b { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.01em; }
+.onb-goal-tx > b { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .onb-goal-tx > span { font-size: var(--fs-body); color: var(--muted); }
 .onb-goal-go { flex: none; display: flex; color: var(--muted); transition: transform var(--dur-fast) var(--ease); }
 .onb-goal:not(.on, .more):is(:hover, :focus-visible) .onb-goal-go { color: var(--ink); transform: translateX(2px); } /* style-ok: a nudge the way it goes */
@@ -22,7 +24,7 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .onb-goal-go { transition: none; } }
 .onb-goal.more { min-height: 44px; } /* style-ok: one line */
 .onb-goal.more .onb-goal-art { padding-inline-start: 7px; } /* style-ok: under the middle of the pictures */
-.onb-goal.more b { font-size: var(--fs-body); font-weight: var(--fw-medium, 500); color: var(--muted); }
+.onb-goal.more b { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--muted); }
 
 /* How far the starter apps are. It keeps its line when it is done, so the goals never move under the pointer. */
 .onb-goals-progress { margin-bottom: calc(-1 * var(--sp-1)); }
@@ -31,7 +33,7 @@
 /* What setup did, and what can wait: small, under the list, in a space it holds from the start. */
 .onb-later { min-height: 60px; align-content: flex-start; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-4); } /* style-ok: two rows of small words */
 .onb-later .onb-pills { gap: var(--sp-1) var(--sp-4); }
-.onb-later :is(.onb-pill, .onb-pills > .btn, summary) { min-height: 28px; padding: 0; border: 0; border-radius: var(--r-xs); background: none; box-shadow: none; color: var(--muted); font-size: var(--fs-body); font-weight: var(--fw-medium, 500); } /* style-ok: words to press, not buttons that compete with the goals */
+.onb-later :is(.onb-pill, .onb-pills > .btn, summary) { min-height: 28px; padding: 0; border: 0; border-radius: var(--r-xs); background: none; box-shadow: none; color: var(--muted); font-size: var(--fs-body); font-weight: var(--fw-medium); } /* style-ok: words to press, not buttons that compete with the goals */
 .onb-later :is(.onb-pill, .onb-pills > .btn):hover { color: var(--ink); background-image: none; }
 .onb-later .onb-pill .muted { display: none; }
 .onb-setup > summary { display: flex; align-items: center; gap: var(--sp-1); width: fit-content; list-style: none; cursor: pointer; }

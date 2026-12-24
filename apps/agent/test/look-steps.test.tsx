@@ -125,15 +125,15 @@ describe("the block's head line", () => {
   it("counts the steps by kind alone, every piece parted by the middle dot", async () => {
     const sub = step({ id: "d1", action: "agent.delegate.v1", virtual: "delegate", title: "Explore · List every note", input: { task: "List every note" } });
     let toggle = await show([sub], "done");
-    expect(toggle.querySelector(".steps-label")?.textContent).toBe("1 sub-task");
-    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 sub-task");
+    expect(toggle.querySelector(".steps-label")?.textContent).toBe("1 helper");
+    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 helper");
     render(null, root);
     toggle = await show([step({ id: "r1", action: "notes.read.v1", title: "Read a note" }), { ...sub, id: "d2" }, { ...sub, id: "d3" }], "done");
     // No "3 steps" before the kinds (it would only say their sum again), and no comma beside the dots.
-    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 note · 2 sub-tasks");
+    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 note · 2 helpers");
     render(null, root);
     toggle = await show([step({ id: "r1", action: "notes.read.v1", title: "Read a note" }), { ...sub, id: "d2", status: "error", error: "No." }], "done");
-    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 note · 1 sub-task · 1 failed");
+    expect(toggle.querySelector(".steps-sum")?.textContent).toBe("1 note · 1 helper · 1 failed");
     // The pieces sit in one line of text: no flex gap adds to the space before a separator.
     expect([...(toggle.querySelector(".steps-sum")?.children ?? [])].map((el) => el.className)).toEqual(["steps-label", "steps-failed"]);
   });

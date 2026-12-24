@@ -10,6 +10,7 @@
 import { type StepResult, slimOutput } from "./core";
 import { itemTitle, maskSecrets } from "./readable";
 import { type StepUndo, knownRead, madeOf, undoHintOf, withoutHint } from "./runHints";
+import { markOfThing } from "./eachRest";
 import { MAX_EACH } from "./stepEach";
 
 /** The most of one call's answer the step's result keeps, as JSON. */
@@ -47,6 +48,8 @@ export interface EachDeps {
   /** Is this failure a no, which always stops the step? */
   refused: (error: unknown) => boolean;
   explain: (error: unknown) => string;
+  /** Marks of what the runs it goes on from tried (eachRest.ts), which are not in the list any more. */
+  seen?: readonly string[];
 }
 
 export interface EachRan {
@@ -90,7 +93,7 @@ export async function runEach(action: string, list: readonly unknown[], d: EachD
     if (!d.carry || d.refused(r.error)) { error = r.error; firstBad = `“${nameOfItem(item, i + 1)}”`; ended = true; break; }
   }
   const of = list.length, done = items.length, left = of - todo.length;
-  const did = `Did ${done} of ${of}`;
+  const tried = done + failed, did = `Did ${done} of ${of}`;
   const said = stopped ? [`${did}, then you stopped the run`]
     : noTime ? [`${did}, then there was no time left`]
     : ended ? [`${did}, then ${firstBad} failed`]
@@ -100,7 +103,7 @@ export async function runEach(action: string, list: readonly unknown[], d: EachD
     result: {
       output: { count: of, done, ...(failed ? { failed } : {}), items },
       note: said.join(". "),
-      times: { done, of, ...(failed ? { failed } : {}) },
+      times: { done, of, ...(failed ? { failed } : {}), ...(!ended && !stopped && of > tried ? { left: of - tried } : {}), seen: [...(d.seen ?? []), ...list.slice(0, tried).map(markOfThing)] },
       ...(undos.length ? { undos } : {}),
       ...(names.length ? { made: { name: namesOfItems(names.map((n) => n.split("/").pop() || n), done), ...(done === 1 && open ? { open } : {}) } } : {}),
     },

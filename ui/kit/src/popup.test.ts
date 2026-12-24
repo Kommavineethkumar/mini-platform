@@ -1,7 +1,7 @@
 // The popup manager (popup.ts): every way a menu ends, exclusivity, focus return. A fake window and document stand in
 // for the browser; events are dispatched on the window with a chosen `target`, as the capture phase would deliver them.
 import { describe, expect, it, vi } from "vitest";
-import { createPopupManager, FOCUS_POLL_MS, OWN_ESCAPE, SWALLOW_CLICK_MS, type FocusableLike, type PopupEnv, type PopupReason } from "./popup";
+import { createPopupManager, FOCUS_POLL_MS, NOTICE_BUTTON, OWN_ESCAPE, SWALLOW_CLICK_MS, type FocusableLike, type PopupEnv, type PopupReason } from "./popup";
 
 class Node_ implements FocusableLike {
   isConnected = true;
@@ -107,6 +107,25 @@ describe("popup manager: every way a menu ends", () => {
     s.fire("pointerdown", {}, a.item);
     expect(a.reasons).toEqual([]);
     s.fire("pointerdown", {}, s.page);
+    expect(a.reasons).toEqual(["outside"]);
+  });
+
+  it("stays open for a press on a message's button under its backdrop, and presses that button (Undo)", () => {
+    const { open, fire, doc: d } = setup();
+    const a = open("menu", true);
+    const pressed = vi.fn();
+    const undo = { contains: () => false, click: pressed, closest: (sel: string) => (sel === NOTICE_BUTTON ? undo : null) };
+    const text = { contains: () => false, closest: () => null };
+    const backdrop = Object.assign(new Node_("backdrop"), { closest: (sel?: string) => (sel === ".mini-menu-backdrop" ? backdrop : null) }) as Node_;
+    Object.assign(d, { elementsFromPoint: (x: number) => [backdrop, x < 50 ? undo : text] });
+    const at = { clientX: 5, clientY: 5 };
+    fire("pointerdown", at, backdrop); fire("mousedown", at, backdrop); fire("click", at, backdrop);
+    expect(pressed).toHaveBeenCalledTimes(1);
+    expect(a.reasons).toEqual([]);
+    // Let go beside it: nothing is pressed. Its words are not a button: a press there closes the menu as anywhere else.
+    fire("pointerdown", at, backdrop); fire("click", { clientX: 60, clientY: 5 }, backdrop);
+    expect(pressed).toHaveBeenCalledTimes(1);
+    fire("pointerdown", { clientX: 60, clientY: 5 }, backdrop);
     expect(a.reasons).toEqual(["outside"]);
   });
 

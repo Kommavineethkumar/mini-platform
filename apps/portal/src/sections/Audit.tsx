@@ -2,7 +2,8 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Bars, Button, Card, Chip, ChipGroup, Icon, IconButton, KV, LinkButton, Pill, Sheet, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, QuietSelect, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, useWidth, Who, PageHead, Steady } from "../kitx";
+import { eventsPerHourLabel } from "../chartWords";
+import { Async, CopyButton, EmptyState, Note, Page, QuietSelect, SaysFound, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, useWidth, Who, PageHead, Steady } from "../kitx";
 import { AUDIT_EXPORT_MAX, AUDIT_LIMIT, AUDIT_MAX } from "../portal";
 import { auditCsv, auditMatchesTarget, csvFileName, csvRecords } from "../csv";
 import { useSession } from "../session";
@@ -122,8 +123,8 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       : <IconButton icon="right" label={`Details of ${auditWords(l.first.action)} at ${fmtTime(l.first.at)}`} onClick={(e) => { e.stopPropagation(); press(l); }} />;
   };
   const columns: { key: string; title: ComponentChildren; width?: number; render: (l: Line) => ComponentChildren }[] = [
-    ...(slim ? [] : [{ key: "t", title: "Time", width: narrow ? 92 : 130, render: (l: Line) => when(l, "") }]),
-    { key: "a", title: slim ? "Who and when" : "Who", width: slim ? Math.round(logWidth * 0.36) : narrow ? Math.round(logWidth * 0.32) : 190, render: (l) => {
+    ...(slim ? [] : [{ key: "t", title: "Time", width: narrow ? 92 : 110, render: (l: Line) => when(l, "") }]),
+    { key: "a", title: slim ? "Who and when" : "Who", width: slim ? Math.round(logWidth * 0.36) : narrow ? Math.round(logWidth * 0.32) : 176, render: (l) => {
       const r = l.first;
       const under = slim && when(l, "adm-when");
       // Under an open run the person is on its line; the name stays for a screen reader.
@@ -199,9 +200,10 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
         <QuietSelect label="Time range" value={range} set={range !== START_RANGE} words={rangeWords} options={RANGES.map(({ value, label }) => ({ value, label }))} onChange={changeFilter(setRange)} />
         {(!!actor || !!link || range !== START_RANGE) && <LinkButton tone="muted" onClick={clearSentence}>Clear</LinkButton>}
       </fieldset>
+      <SaysFound text={filtered && current ? (rows.length ? `${plural(rows.length, "event")} found` : "No events match") : ""} />
       <Card style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", alignItems: "center", gap: "var(--sp-2) 18px", flexWrap: "wrap" }}>
         <div class="cap adm-keep">Events per hour</div>
-        <div style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 360, overflow: "hidden", display: "flex", justifyContent: "flex-end" }}><Bars values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} /></div>
+        <div style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 360, overflow: "hidden", display: "flex", justifyContent: "flex-end" }}><Bars label={current ? eventsPerHourLabel(hourly) : "Events per hour: count not confirmed"} values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} /></div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{!current ? "Event count not confirmed" : peak > 0 ? `Peak ${peak} at ${new Date(peakHour.setMinutes(0, 0, 0)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "No events in the last 24 hours"}</div>
       </Card>
       {cutOff && <Note icon="info">{searching

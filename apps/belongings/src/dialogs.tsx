@@ -24,7 +24,7 @@ export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; tod
     try { await onSave({ to, since, back }); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   return (
-    <Dialog title={row.lent ? "Change the loan" : "Lend it"} sub={row.name} width={400} onClose={onClose}
+    <Dialog title={row.lent ? "Change the loan" : "Lend it"} sub={row.name} width={400} typed={[to, since, back]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row.lent ? "Save changes" : "Lend it"}</BusyButton></>}>
       <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={enterSaves(() => void save())}>
         <Field label="Who has it" invalid={!!error && !to.trim()} describedBy={errorId} value={to} onInput={setTo} placeholder="Ana" onEnter={() => void save()} autoFocus />

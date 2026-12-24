@@ -53,7 +53,7 @@ So "show me this agent's workspace" is a filter on rows that are there, by `{app
 | --- | --- | --- |
 | Browser, Agent and Terminal tabs in the sidebar | Rule 5: one list of rows, each with its app, its kind and, for an agent's, its session | Grouping by who is working |
 | Tabs with several panes | A Room: a saved arrangement inside one workspace | Drawing it as a tab |
-| Split screen with another workspace | Rule 5: each pane carries its own address. Today every pane of a window follows the active workspace, and the frame is already bound to the context it opened in (`AppFrame` `contextOverride`) | An address saved on the pane, and a mark that says which workspace a pane is in |
+| Split screen with another workspace | Rule 5: each pane carries its own address. A pane from somewhere else keeps its address in its params (D103), and a line above its app names the workspace or project while the window is in another one (`frame/OtherWorkspacePane.tsx`). An app opens one with `openView` and `beside` (CONTRACT § 5) | Nothing in the model |
 | A person beside an agent | The same workspace on both sides: the person's panes, and the agent's rows and tabs | A side that follows one session |
 | Shared folder and environment | Both kinds can have a folder on this computer. A team workspace's is kept by its address and never sent to the team (D104) | Nothing in the model |
 | Shareable layouts | Already saved per workspace and project; the team's layout resolves project, then workspace, then organisation | Nothing in the model |

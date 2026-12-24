@@ -74,7 +74,7 @@ export function IssuesTab({ c, s }: { c: Controller; s: UiState }) {
       const id = `issues-group-${g}`;
       return (
         <section key={g}>
-          <h3 class="cap" id={id} style={{ margin: 0, fontSize: "inherit" }}>{GROUP_LABELS[g]} · {groups[g]?.length}</h3>
+          <h3 class="cap" id={id} style={{ margin: 0 }}>{GROUP_LABELS[g]} · {groups[g]?.length}</h3>
           <ul aria-labelledby={id} style={{ listStyle: "none", margin: 0, padding: 0 }}>{groups[g]?.map(row)}</ul>
         </section>
       );

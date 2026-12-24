@@ -15,7 +15,7 @@ function FindingRow({ f }: { f: ScanFinding }) {
   const tone = f.level === "block" ? "err" : f.level === "warn" ? "warn" : "ok";
   return (
     <div class="pt-finding">
-      <span class={`pt-finding-mark pt-finding-${tone}`}><Icon name={f.level === "info" ? "check" : "warn"} size={13} /></span>
+      <span class={`pt-finding-mark pt-finding-${tone}`}><Icon name={f.level === "info" ? "check" : "warn"} size={14} /></span>
       <span class="pt-finding-text">{plainSize(f.message.replace(/,?\s*sha256 [0-9a-f]{16,}/i, ""))}</span>
     </div>
   );

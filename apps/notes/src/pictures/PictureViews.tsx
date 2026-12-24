@@ -11,14 +11,14 @@ export type OpenPicture = (picture: NotePicture) => void;
 const nameOf = (p: NotePicture): string => p.label || pictureName(p.path);
 
 /** One picture in the note's text. Its frame holds its place, with its name, until it is read. */
-function Figure({ picture, open }: { picture: NotePicture; open: OpenPicture }) {
+function Figure({ picture, open }: { picture: NotePicture; open: OpenPicture | undefined }) {
   const box = useRef<HTMLSpanElement>(null);
   const [shown, again] = usePicture(picture.path, useNear(box));
   const name = nameOf(picture);
   const { ratio, widest } = shown.kind === "ready" ? shapeOf(shown.w, shown.h) : shapeOf(0, 0);
   return (
     <span ref={box} class={`md-pic ${shown.kind}`} style={{ "--ratio": String(ratio), "--widest": `${widest}px` }}>
-      {shown.kind === "ready" ? (
+      {shown.kind === "ready" && !open ? <img src={shown.url} alt={name} draggable={false} decoding="async" /> : shown.kind === "ready" && open ? (
         <button type="button" class="md-pic-open" title={name} aria-label={`Show ${name} large`} onClick={() => open(picture)}><img src={shown.url} alt={name} draggable={false} decoding="async" /></button>
       ) : (
         <span class="md-pic-frame">
@@ -32,8 +32,8 @@ function Figure({ picture, open }: { picture: NotePicture; open: OpenPicture }) 
   );
 }
 
-/** The pictures of neighbouring lines, as the text shows them. */
-export function PictureBlock({ pictures, line, open }: { pictures: NotePicture[]; line: number | undefined; open: OpenPicture }) {
+/** The pictures of neighbouring lines, as the text shows them. Without `open` they are only looked at: nothing to press. */
+export function PictureBlock({ pictures, line, open }: { pictures: NotePicture[]; line: number | undefined; open?: OpenPicture }) {
   return (
     <div class="md-pics" data-block-line={line}>
       {rowsOf(pictures).map((row, i) => <div key={i} class={`md-pics-row of-${row.length}`}>{row.map((p, k) => <Figure key={`${k}:${p.path}`} picture={p} open={open} />)}</div>)}
@@ -42,14 +42,15 @@ export function PictureBlock({ pictures, line, open }: { pictures: NotePicture[]
 }
 
 /** A picture among words (in a list, a table, a sentence): small, so the line stays a line. */
-export function PictureInLine({ picture, open }: { picture: NotePicture; open: OpenPicture }) {
+export function PictureInLine({ picture, open }: { picture: NotePicture; open?: OpenPicture }) {
   return <SmallPicture picture={picture} open={open} class="md-pic-small" />;
 }
 
-function SmallPicture({ picture, open, class: extra, lit }: { picture: NotePicture; open: OpenPicture; class: string; lit?: boolean }) {
-  const box = useRef<HTMLButtonElement>(null);
+function SmallPicture({ picture, open, class: extra, lit }: { picture: NotePicture; open?: OpenPicture | undefined; class: string; lit?: boolean }) {
+  const box = useRef<HTMLButtonElement & HTMLSpanElement>(null);
   const [shown, again] = usePicture(picture.path, useNear(box));
   const name = nameOf(picture), gone = shown.kind === "gone";
+  if (!open) return <span ref={box} class={`${extra} ${shown.kind}`}>{shown.kind === "ready" ? <img src={shown.url} alt={name} draggable={false} decoding="async" /> : <><Icon name="image" size={14} /><span class="sr-only">{name}</span></>}</span>;
   // One that is not here has nothing larger to show: a press looks again, and its tip says what is wrong.
   return (
     <button ref={box} type="button" class={`${extra} ${shown.kind}${lit ? " lit" : ""}`} title={gone ? `${name}. ${shown.words}` : name} aria-label={gone ? `${name}. ${shown.words}` : `Show ${name} large`}
@@ -118,7 +119,9 @@ export function LargePicture({ picture, among, onMove, onClose }: { picture: Not
   const press = useRef<{ x: number; y: number } | null>(null);
   const name = nameOf(picture), n = among.findIndex((p) => p.path === picture.path);
   const before = among[n - 1], after = n < 0 ? undefined : among[n + 1];
-  const move = (to: NotePicture | undefined) => { if (to) { setFull(false); onMove(to); } };
+  // The keyboard stays on the button (or the picture) it pressed, so the picture that came is said.
+  const [said, setSaid] = useState("");
+  const move = (to: NotePicture | undefined) => { if (to) { setFull(false); setSaid(`${nameOf(to)}, ${among.indexOf(to) + 1} of ${among.length}`); onMove(to); } };
 
   const natural = shown.kind === "ready" ? shown.w : 0;
   useLayoutEffect(() => {
@@ -152,6 +155,7 @@ export function LargePicture({ picture, among, onMove, onClose }: { picture: Not
         {larger && <Button onClick={() => setFull(!full)}>{full ? "Fit" : "Actual size"}</Button>}
         {among.length > 1 && <><IconButton icon="left" label="Previous picture" disabled={!before} onClick={() => move(before)} /><IconButton icon="right" label="Next picture" disabled={!after} onClick={() => move(after)} /></>}
       </>}>
+      <div class="sr-only" role="status">{said}</div>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys are a shortcut for the two buttons under the picture */}
       <div ref={stage} class={`pic-stage${full ? " full" : ""}${larger ? " larger" : ""}`} onKeyDown={onKeyDown} {...(full ? { tabIndex: 0, role: "group", "aria-label": `${name} at actual size` } : {})}>
         {shown.kind === "ready" ? (

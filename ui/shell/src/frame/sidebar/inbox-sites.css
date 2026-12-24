@@ -1,4 +1,4 @@
-.sb-inbox-title { padding: var(--sp-05) var(--sp-4) var(--sp-2); font-size: calc(21px * var(--text-scale)); font-weight: var(--fw-bold); }
+.sb-inbox-title { padding: var(--sp-05) var(--sp-4) var(--sp-2); font-size: var(--fs-head); font-weight: var(--fw-semibold); }
 .sb-inbox-title span { color: var(--sb-label3); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .sb-inbox-tabs { display: flex; gap: 3px; margin: 0 var(--sp-25) var(--sp-2); padding: 3px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--sb-fill); }
 .sb-inbox-tabs button { flex: 1; border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: transparent; color: var(--sb-label2); padding: var(--sp-1); }

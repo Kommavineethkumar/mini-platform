@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { bestFirst, findIn, hitsIn, queryWords, whyFound, type Findable } from "./findApps";
+import { bestFirst, findIn, hitsIn, queryWords, meantSearch, whyFound, type Findable } from "./findApps";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "../../../../../apps");
 const APPS: (Findable & { name: string })[] = readdirSync(dir).flatMap((d) => {
@@ -21,6 +21,38 @@ describe("a search by need", () => {
     ["passwords", "Vault"], ["calendar", "Schedule"], ["to-do list", "Notes"],
   ])("“%s” puts %s first", (q, name) => {
     expect(find(q)[0]).toBe(name);
+  });
+
+  // What a person who has never heard of these apps would type, in the English they speak.
+  it.each([
+    ["Spending", "expense|expenses|write down expenses|expense tracker|track expenses|money|budget|budgeting|spend|personal finance|finance|kharcha|savings|cash|bookkeeping|where does my money go|receipts"],
+    ["Bills", "subscription|subscriptions|renewal|subscription renewal|remember a subscription|rent|emi|electricity bill|council tax|utilities|direct debit|standing order|autopay|due date|loan|mobile recharge|netflix|cancel subscription"],
+    ["Shared costs", "split|split a dinner|split bill|split the bill|splitwise|owe|who owes me|roommates|flatmates|group expenses|settle up|iou|shared expenses|tricount"],
+    ["Cookbook", "recipe|recipes|keep a recipe|cook|cooking|meal|meal plan|meal planner|dinner|lunch|food|grocery|groceries|shopping list|tiffin|bake|baking|ingredients|what to cook|kitchen"],
+    ["Flashcards", "vocabulary|vocab|learn words|learn a language|language|spanish|revision|study|exam|quiz|anki|memorise|memorize|cards|learn"],
+    ["Chores", "filter|change the filter|when was the filter changed|cleaning|clean|housework|household|maintenance|laundry|bins|trash|rubbish|garbage|hoover|vacuum|service the car|water plants|plants|jobs around the house|dusting|repair"],
+    ["Belongings", "warranty|guarantee|find a warranty|receipt|inventory|serial number|things i own|home inventory|stuff|possessions|lent|manual|appliances"],
+    ["Trips", "holiday|vacation|plan a holiday|travel|trip|flight|hotel|packing|packing list|itinerary|tour|journey|weekend away|visa|passport|holidays"],
+    ["Keep in touch", "birthday|remember a birthday|birthdays|bday|contacts|address book|phone book|friends|family|anniversary|gift|gift ideas|relatives|call mum|call mom|crm"],
+    ["Habits", "routine|build a routine|streak|streaks|habit|habit tracker|exercise|workout|gym|meditation|yoga|water|drink water|morning routine|goals|resolution|quit smoking|daily"],
+  ])("%s is first or second for its everyday words", (name, words) => {
+    expect(words.split("|").filter((w) => !find(w).slice(0, 2).includes(name))).toEqual([]);
+  });
+
+  it.each([["recipie", "recipe", "Cookbook"], ["warrenty", "warranty", "Belongings"], ["vaccum", "vacuuming", "Chores"], ["birtday", "birthday", "Keep in touch"], ["expnses", "expenses", "Spending"]])("a slip is read for what was meant: %s", (typed, meant, name) => {
+    expect(find(typed)).toEqual([]);
+    expect(meantSearch(APPS, typed)).toBe(meant);
+    expect(find(meant)[0]).toBe(name);
+  });
+  it("nothing is guessed when the words are found, or are like nothing here", () => {
+    for (const q of ["recipe", "zebra", "", "xqzt"]) expect(meantSearch(APPS, q)).toBeNull();
+  });
+  it("a word is not another that is spelled a little like it", () => {
+    expect(findIn({ name: "Diary", description: "Look at them again" }, "theme")).toBeUndefined();
+  });
+  it("a longer word is not the shorter one it begins with", () => {
+    expect(findIn({ name: "Diary", description: "Plan your week" }, "plants")).toBeUndefined();
+    expect(findIn({ name: "Diary", description: "Plan your week" }, "planner")).toBeDefined();
   });
 
   it("an app's own name still comes first", () => {
