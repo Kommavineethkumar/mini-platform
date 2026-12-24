@@ -236,7 +236,7 @@ function OpenProposal({ account, org, recipientId, workspace, conversationId, me
     : counter && typeof counter === "object" && counter.state === "accepted"
       ? { revision: 2, digest: counter.counterDigest }
       : undefined;
-  return <div>
+  return <div class="pt-record">
     <span ref={checkControl}>
       <Button size="sm" icon="eye" disabled={busy} onClick={() => void review()}>{busy ? "Checking proposal…" : pendingDigest ? "Check recorded decision" : pendingCounter ? "Check recorded counteroffer" : "Check for partner proposal"}</Button>
     </span>

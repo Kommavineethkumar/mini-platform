@@ -1,5 +1,6 @@
 // Bringing in a list of bills: the shared import window with the questions a list of bills can need.
 import { type ColumnMap, ColumnChoices, DayOrder, ImportWindow } from "@mini/bring/importWindow";
+import type { BroughtFile } from "@mini/bring/drop";
 import { readText } from "@mini/bring/text";
 import { useEffect, useState } from "preact/hooks";
 import { dateText, localDay } from "./days";
@@ -14,7 +15,7 @@ const FIELDS = [{ id: "name", label: "Name" }, { id: "amount", label: "Amount" }
 
 interface Choices { columns?: ColumnMap; dayFirst?: boolean }
 
-export function ImportBills({ onDone, onFail, onClose }: { onDone: (message: string, undo?: Undo) => Promise<void>; onFail: (e: unknown) => void; onClose: () => void }) {
+export function ImportBills({ brought, onDone, onFail, onClose }: { /** Files chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; onDone: (message: string, undo?: Undo) => Promise<void>; onFail: (e: unknown) => void; onClose: () => void }) {
   const [last, setLast] = useState<LastImport | null>(null);
   // Only a way back that is offered; without an answer the window works as well.
   useEffect(() => { bills.call("bills.import.last.v1", {}).then((r) => setLast(r.last), () => undefined); }, []);
@@ -23,7 +24,7 @@ export function ImportBills({ onDone, onFail, onClose }: { onDone: (message: str
     try { await onDone((await bills.call("bills.import.undo.v1", { id })).message); } catch (e) { onFail(e); }
   }
   return (
-    <ImportWindow title="Import bills" sub="A CSV file that Bills exported, or any list with a name and an amount. You see what it would add before anything changes."
+    <ImportWindow brought={brought} title="Import bills" sub="A CSV file that Bills exported, or any list with a name and an amount. You see what it would add before anything changes."
       label="File with bills" accept=".csv,.txt,.tsv,text/csv,text/plain" explain={explain} onClose={onClose} first={{} as Choices}
       read={async ([f]) => ({ name: f?.file.name ?? "", text: f ? await readText(f.file, BYTES_MAX) : "" })}
       look={(file, choices) => bills.call("bills.import.preview.v1", { text: file.text, ...choices })}

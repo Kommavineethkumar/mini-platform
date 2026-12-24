@@ -61,6 +61,12 @@ it("say under my own shopping how much is left on the shared list", async () => 
   await run("cookbook.shopping.add.v1", HERE, { text: "milk" });
   expect(await widget("shopping")).toMatchObject({ kind: "list", glance: { text: "1 to buy" }, footer: { text: "2 to buy in Studio, as of 23 December" } });
 });
+it("say how many of the things to buy are the person's, and tell an agent who gets what", async () => {
+  kept("shopping", "l:x1", { name: "Milk", group: "other", at: 1, parts: [{ text: "milk" }] }); kept("shopping", "l:x2", { name: "Tea", group: "other", at: 2, parts: [{ text: "tea" }] });
+  kept("shopping", "w:x1", { name: "Ben" }, "u2"); kept("shopping", "w:x2", { name: "Asha" });
+  expect((await widget("shopping")).footer?.text).toMatch(/^2 to buy in Studio, you get 1 of them, as of /);
+  expect(await ask()).toMatchObject({ toBuy: [{ name: "Milk", whoGets: "You" }, { name: "Tea", whoGets: "Asha" }] });
+});
 it("say who goes shopping next, until then", async () => {
   kv.set(`${at("trips")}/meta`, { head: 1 });
   kept("trips", "t:u1", { name: "Asha", date: TODAY, time: "18:00" }, "u1", TODAY); kept("trips", "t:u2", { name: "Ben", date: "2026-12-25" }, "u2", TODAY); kept("trips", "t:u3", { name: "Vic", date: TODAY, time: "09:00" }, "u3", TODAY);

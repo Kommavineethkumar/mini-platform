@@ -86,7 +86,7 @@ export interface OpenFile {
   edits: Edits;
   notice: Notice | null;
   /** A table that is no file yet, and where it was read. It has no path, and is kept under its key until it is saved. */
-  made: { key: string; source?: Source } | null;
+  made: { key: string; source?: Source; example?: true } | null;
   refused: Refused | null;
   /** Finding out whether a workbook can lose a row. */
   checking: boolean;
@@ -186,11 +186,11 @@ export class Desk {
   /** An empty table to type into. */
   begin(): Promise<OpenFile> { return this.make({ name: "New table", ...EMPTY }); }
   /** A table made of cells: pasted, handed over by another app, or kept here from last time. */
-  async make(from: Making & { name: string; key?: string; source?: Source }): Promise<OpenFile> {
+  async make(from: Making & { name: string; key?: string; source?: Source; example?: true }): Promise<OpenFile> {
     const key = from.key ?? newKey(), id = `new:${key}`, here = this.files.find((f) => f.id === id);
     if (here) { this.show(here); return here; }
     const f = this.add(id, "", from.name);
-    f.made = { key, ...(from.source ? { source: from.source } : {}) };
+    f.made = { key, ...(from.source ? { source: from.source } : {}), ...(from.example ? { example: true } : {}) };
     this.tell();
     await this.load(f, async () => ({ bytes: new Uint8Array(), stamp: { size: 0, mtime: 0 } }), undefined, () => newTable(from, this.dayFirst()));
     this.typed(f);
@@ -201,7 +201,7 @@ export class Desk {
     const v = f.sheets.get(0);
     if (!f.made || f.status !== "ready" || !v || !holdsAnything(v.shown)) return null;
     const s = v.shown;
-    return { key: f.made.key, name: f.name, at: this.now(), ...(f.made.source ? { source: f.made.source } : {}), columns: s.columns.map((c) => (c.unnamed ? "" : c.name)), rows: all(s.rows).map((r) => s.columns.map((_, c) => s.text(r, c))) };
+    return { key: f.made.key, name: f.name, at: this.now(), ...(f.made.source ? { source: f.made.source } : {}), ...(f.made.example ? { example: true } : {}), columns: s.columns.map((c) => (c.unnamed ? "" : c.name)), rows: all(s.rows).map((r) => s.columns.map((_, c) => s.text(r, c))) };
   }
   /** Writes the table to a new file of the workspace, and goes on in it. Words for the person when it could not be. */
   async saveMade(name: string, f = this.front): Promise<{ ok: true; path: string } | { ok: false; words: string }> {
@@ -398,6 +398,8 @@ export class Desk {
     this.drop(f);
     this.tell();
   }
+  /** A table that is no file goes for good, unlike one that is closed. */
+  discard(f: OpenFile): void { if (!f.made) return; const { key } = f.made; this.drop(f); void this.d.keep.dropMade(key).catch(() => {}); this.tell(); }
   private drop(f: OpenFile): void {
     this.stops.get(f)?.abort();
     clearTimeout(this.waits.get(`draft:${f.id}`));

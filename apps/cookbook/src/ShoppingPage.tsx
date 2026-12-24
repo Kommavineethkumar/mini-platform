@@ -9,6 +9,7 @@ import { type GroupId, GROUPS } from "./food";
 import { focusSoon, More, type MoreItem, Words } from "./parts";
 import { capital, type ItemOut, THING_MAX } from "./shopping";
 import { listNote } from "./note";
+import { youGet } from "./shared";
 import { counted } from "./sentences";
 import type { ListOut } from "./worker";
 
@@ -26,12 +27,14 @@ export function withTick(list: ListOut, id: string, ticked: boolean): ListOut {
   };
 }
 
+const takeText = (free: number, open: number): string => (free === open ? "I’ll get these" : free === 1 ? "I’ll get the other one" : `I’ll get the other ${free}`);
+
 /** `empty`: what stands in place of a list with nothing on it. `more`: rows for the ⋯ menu that only this list has. */
 export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: ShopList; desk: Desk; more?: MoreItem[]; /** Between the heading and the line to type on. */ top?: ComponentChildren; empty: ComponentChildren; /** Whether this is the list the basics are left out of. */ basics?: boolean }) {
   const { list, mayWrite } = shop;
   const [text, setText] = useState(""), [open, setOpen] = useState<string | null>(null), [dialog, setDialog] = useState<ItemOut | "basics" | null>(null), [said, setSaid] = useState("");
   const box = useRef<HTMLDivElement>(null), entry = useRef<HTMLInputElement>(null), next = useRef<string | null>(null);
-  const items = list.groups.flatMap((g) => g.items);
+  const items = list.groups.flatMap((g) => g.items), yours = items.filter((i) => i.mine).length;
   // One stop for Tab in the whole list: the arrow keys go from thing to thing.
   const [at, setAt] = useState<string | null>(null), stop = items.some((i) => i.id === at) ? at : items[0]?.id;
   useListMotion(box, items.map((i) => i.id), { layout: open ?? "" });
@@ -58,6 +61,13 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
     await desk.refresh();
   }
   const remove = (i: ItemOut): Promise<boolean> => run(() => shop.remove({ ids: [i.id] }));
+  const get = (what: readonly ItemOut[], on: boolean): void => { if (shop.get) { const { get: say } = shop; void run(() => say(what.map((i) => i.id), on)); } };
+  /** For a whole group: what nobody said they get, or else what the person said, to leave it to others. One button, so that the focus stays. */
+  const groupGet = (g: ListOut["groups"][number]) => {
+    const open = g.items.filter((i) => !i.ticked), free = open.filter((i) => !i.gets), own = open.filter((i) => i.mine), what = free.length ? free : own;
+    if (!shop.get || !mayWrite || open.length < 2 || !what.length) return null;
+    return <LinkButton label={`${free.length ? takeText(free.length, open.length) : "Leave these to others"}: ${g.name}`} onClick={() => get(what, free.length > 0)}>{free.length ? takeText(free.length, open.length) : "Leave these to others"}</LinkButton>;
+  };
   const clear = (what: { ticked: true } | { everything: true }): void => { void run(() => shop.remove(what)).then(() => entry.current?.focus()); };
   const copy = async (): Promise<void> => { if (await copyText(list.text)) desk.tell(`Copied ${counted(list.left, "thing")}.`); else desk.fail(new Error("This window could not copy it.")); };
 
@@ -81,7 +91,7 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
       <header class="head">
         <div class="head-text">
           <h1>{items.length ? toBuyText(list.left) : "Shopping list"}</h1>
-          {list.ticked > 0 && <p class="muted">{`${list.ticked} ticked`}{mayWrite && <LinkButton onClick={() => clear({ ticked: true })}>Clear ticked</LinkButton>}</p>}
+          {(list.ticked > 0 || yours > 0) && <p class="muted">{[youGet(yours, list.left), list.ticked ? `${list.ticked} ticked` : ""].filter(Boolean).join(", ")}{mayWrite && list.ticked > 0 && <LinkButton onClick={() => clear({ ticked: true })}>Clear ticked</LinkButton>}</p>}
         </div>
         {list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
         {menu.length > 0 && <More label="More" items={menu} />}
@@ -96,20 +106,20 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
       <div class="groups" ref={box} onKeyDown={onKeyDown}>
         {list.groups.map((g) => (
           <section key={g.id} aria-label={g.name}>
-            <h2>{g.name}</h2>
+            <div class="group-head"><h2>{g.name}</h2>{groupGet(g)}</div>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
             <ul class="items" role="list">
               {g.items.map((i) => (
                 <li key={i.id} data-item={i.id} data-flip-key={i.id} data-ticked={i.ticked || undefined}>
                   <div class="item" onFocusIn={() => setAt(i.id)}>
-                    <Checkbox checked={i.ticked} disabled={!mayWrite} onChange={(on) => void tick(i, on)} inputRef={(el) => { if (el) el.tabIndex = i.id === stop ? 0 : -1; }} label={<span class="item-text"><Words class="item-name">{i.name}</Words>{i.amount && <span class="item-amount num">{i.amount}</span>}{i.got && <Words class="item-got">{i.got}</Words>}</span>} />
+                    <Checkbox checked={i.ticked} disabled={!mayWrite} onChange={(on) => void tick(i, on)} inputRef={(el) => { if (el) el.tabIndex = i.id === stop ? 0 : -1; }} label={<span class="item-text"><Words class="item-name">{i.name}</Words>{i.amount && <span class="item-amount num">{i.amount}</span>}{(i.got ?? i.gets) && <Words class="item-got">{i.got ?? i.gets ?? ""}</Words>}</span>} />
                     <button type="button" class="ib mini-ib item-open" aria-expanded={open === i.id} aria-label={`What ${i.name} is for, and changes`} title="What it is for" tabIndex={i.id === stop ? 0 : -1} onClick={() => setOpen(open === i.id ? null : i.id)}><Icon name={open === i.id ? "up" : "down"} size={14} /></button>
                   </div>
                   {open === i.id && (
                     <div class="item-more">
                       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
                       <ul role="list">{i.for.map((f, n) => <li key={`${n}`}><Words>{f}</Words></li>)}</ul>
-                      {mayWrite && <div class="do"><Button size="sm" onClick={() => setDialog(i)}>Change</Button><Button size="sm" onClick={() => void remove(i)}>Remove</Button></div>}
+                      {mayWrite && <div class="do">{shop.get && !i.ticked && <Button size="sm" onClick={() => get([i], !i.mine)}>{i.mine ? "Leave it to others" : i.gets ? "I’ll get it instead" : "I’ll get it"}</Button>}<Button size="sm" onClick={() => setDialog(i)}>Change</Button><Button size="sm" onClick={() => void remove(i)}>Remove</Button></div>}
                     </div>
                   )}
                 </li>
