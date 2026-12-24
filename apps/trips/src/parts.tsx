@@ -1,7 +1,7 @@
 // Small parts used on several tabs: the glyph of a booking's kind, a copy button, and the line to type into under a day or a group.
-import { Avatar, Button, Dialog, ErrorNote, Field, Icon, useFieldId } from "@mini/kit";
+import { Avatar, Button, ErrorNote, Field, Icon, useFieldId } from "@mini/kit";
 import { type ComponentChildren, Fragment, type JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { BookingType } from "./core";
 import { useLineOpens } from "./motion";
 import { attempt, copyText, explain, type Desk } from "./shared";
@@ -110,18 +110,13 @@ export const enterSaves = (save: () => void) => (e: KeyboardEvent): void => {
 };
 
 /**
- * Escape and a press beside a form come by accident, so they ask before what was typed is lost; Cancel is meant. A dialog keeps the
- * first way out it is given, so `leave` looks at how things are when it is called.
+ * False while a dialog opens and true once it is there. The kit's Dialog compares what a form holds with what it held as it opened,
+ * so what should count as typed from the start is given to it only then. `on`: whether the dialog is the one on screen.
  */
-export function useLeave(changed: boolean, onClose: () => void): { leave: () => void; question: ComponentChildren } {
-  const [asking, setAsking] = useState(false), now = useRef(changed);
-  now.current = changed;
-  return {
-    leave: () => { if (now.current) setAsking(true); else onClose(); },
-    question: asking && <Dialog title="Leave without saving?" sub="What you typed here will be lost." width={380} onClose={() => setAsking(false)}
-      // One dialog after the other, so that the keyboard goes back to where the form was opened.
-      footer={<><Button onClick={() => setAsking(false)}>Keep editing</Button><Button kind="danger" onClick={() => { setAsking(false); requestAnimationFrame(onClose); }}>Discard</Button></>} />,
-  };
+export function useOpened(on = true): boolean {
+  const [opened, setOpened] = useState(false);
+  useLayoutEffect(() => setOpened(on), [on]);
+  return opened;
 }
 
 /** Saving from a form: one at a time, and a problem stays in the form, beside what was typed. `wrong` is for the field that the

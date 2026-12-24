@@ -150,9 +150,12 @@ function TimerDial(props: {
     // No ticks while the shell has this frame parked; showing it again redraws at once if a second has passed.
     const deadline = props.deadline;
     const read = () => (coarse ? deadline - stepped((deadline - Date.now()) / 1000) * 1000 : Date.now());
-    const stopTick = mini.activeInterval(() => setNow(read()), 1000);
+    let over = false;
+    const settle = () => { if (over) return; over = true; setNow(Date.now()); props.onExpire(); };
+    // A timeout stands still while the computer sleeps, so a tick that finds the end has passed ends the block as well.
+    const stopTick = mini.activeInterval(() => { setNow(read()); if (Date.now() >= deadline) settle(); }, 1000);
     if (quiet) setNow(read());
-    const settlement = setTimeout(() => { setNow(Date.now()); props.onExpire(); }, Math.max(0, props.deadline - Date.now()));
+    const settlement = setTimeout(settle, Math.max(0, props.deadline - Date.now()));
     return () => { stopTick(); clearTimeout(settlement); };
   }, [props.paused, props.deadline, coarse]);
   const effectiveNow = Math.max(now, props.syncedAt);
@@ -192,6 +195,9 @@ export function minutesShort(min: number): string {
   return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
 }
 
+/** What the record says of the block on the timer. A block is ended a moment before its record is written, and whoever asks in between
+ *  gets the one of the block before: that is not this block's, and it comes with the next answer. */
+const summaryOf = (s: Status): string | undefined => (!s.lastDigest?.id || !s.session?.startedAt || s.lastDigest.id === s.session.startedAt ? s.lastDigest?.summary : undefined);
 /** The line about a block that just ended, without its full stop; one ended at once has no "0 min" to be proud of. */
 export const doneWords = (summary: string): string => summary.replace(/^Focused 0 min\b/, "Focused under a minute").replace(/\.$/, "");
 
@@ -312,7 +318,7 @@ export function App() {
       if (s.break !== undefined && !breakHere.current) { setBreakUntil(s.break?.until); if (s.break) setBreakLength(s.break.minutes); }
       setState(previous => {
         if (previous?.status === "active" && s.session?.status === "completed") {
-          const line = s.lastDigest?.summary ?? "Your focus block is complete.";
+          const line = summaryOf(s) ?? "Your focus block is complete.";
           setAnnouncement(line);
           setCelebration(line);
         }
@@ -854,7 +860,7 @@ export function App() {
         <button type="button" class="sec-btn quiet" onClick={() => endBreak("Break ended.")}><Icon name="x" size={14} />End break</button>
       </div>
       : completed && <div class="done-row">
-        <p class="done">{doneWords(celebration || state?.lastDigest?.summary || "Block complete")}. Take a breath.</p>
+        <p class="done">{doneWords((state && summaryOf(state)) || celebration || "Block complete")}. Take a breath.</p>
         {breaks.includes(BREAK_MIN) && <button type="button" class="sec-btn" onClick={() => startBreak(BREAK_MIN)} disabled={starting}><Icon name="clock" size={14} />Take a {BREAK_MIN} min break</button>}
         {breaks.includes(LONG_BREAK_MIN) && <button type="button" class="sec-btn quiet" aria-label={`Take a ${LONG_BREAK_MIN} min break`} title="A longer break, for after a few blocks" onClick={() => startBreak(LONG_BREAK_MIN)} disabled={starting}>{LONG_BREAK_MIN} min</button>}
       </div>}
@@ -949,7 +955,7 @@ export function App() {
           }}
           onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && composingIntentionAt.current !== generation.current) { e.preventDefault(); if (e.repeat) return; if (planning) addToPlan(); else start(); } }} />
       </label>}
-      {composing && !tasksLab && !planning && state && !completed && (forHour || (firstTime && !checkingDigest)) && <FocusSuggestions key={draftWorkspace} title={title.trim()} disabled={starting}
+      {composing && !tasksLab && !planning && state && !completed && (forHour || (firstTime && !checkingDigest)) && planned.settled && <FocusSuggestions key={draftWorkspace} title={title.trim()} disabled={starting} hidden={s => planned.has({ id: s.task?.id ?? "", title: s.title })}
         onPick={(s, place) => { if (s.task) taskLink.pick({ ...s.task, title: s.title }, place); intend({ title: s.title }); setAnnouncement(`${s.title} is the intention. Press Start when you are ready.`); }} />}
       {composing && from && <FromLine origin={from} beside={title} onProblem={setError} onRemove={() => { forget(); intentionInput.current?.focus(); }} />}
       {composing && presets.length > 0 && <Durations presets={presets} index={minutesPlanned === null ? index : -1} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p, once: undefined, until: undefined }); }}

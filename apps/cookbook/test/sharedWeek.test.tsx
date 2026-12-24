@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { eaterKey } from "../src/notEaten";
-import { cookKey, dinnerKey, dishKey, eatKey, shoppedKey } from "../src/dinners";
+import { bringKey, cookKey, dinnerKey, dishKey, eatKey, shoppedKey } from "../src/dinners";
 import { teamDishKey, wishKey } from "../src/teamDishes";
 import worker from "../src/worker";
 import { fakeSchedule } from "./schedule";
@@ -205,6 +205,47 @@ describe("who eats along", () => {
     await dinner("a1", "Dal"); await put(cookKey("a1", "asha"), { name: "Asha" });
     await open(); const button = find("I’m in for Dal"); await act(async () => { team.drop("dinners", dinnerKey("a1")); button.click(); }); await settle();
     expect(text()).toContain("That is not on the shared week any more."); expect(ids()).not.toContain(eatKey("a1", "me1"));
+  });
+});
+
+describe("bringing something", () => {
+  it("says what you bring beside what others do, makes you one who eats along, and takes it back", async () => {
+    await dinner("a1", "Dal"); await put(cookKey("a1", "asha"), { name: "Asha" }); await put(bringKey("a1", "kim"), { name: "Kim", date: TODAY, what: "bread" }, "kim");
+    await open(); expect(meals()).toEqual(["Thursday: Dal, Asha cooks, Kim brings bread"]);
+    await press("More for Dal"); await press("Bring something");
+    expect(text()).toContain("Everyone in Flat 4 sees this."); expect([...document.querySelectorAll(".eaters li")].map((e) => e.textContent)).toEqual(["Kim brings bread"]);
+    expect(has("Bread")).toBe(false); expect(has("Bring nothing")).toBe(false);
+    await press("Save"); expect(text()).toContain("Say what you bring, like “salad”.");
+    await press("Salad"); expect(nameOf(document.activeElement as Element)).toBe("You bring"); await press("Save");
+    expect(text()).toContain("You bring salad to Dal, today."); expect(meals()).toEqual(["Thursday: Dal, Asha cooks, You are in, You bring salad, Kim brings bread"]);
+    expect(team.all("dinners").find((e) => e.id === bringKey("a1", "me1"))?.value).toEqual({ name: "Ben", date: TODAY, what: "salad" });
+    await press("Undo"); expect(meals()).toEqual(["Thursday: Dal, Asha cooks, Kim brings bread"]); expect(ids()).not.toContain(eatKey("a1", "me1"));
+  });
+  it("is changed or taken back from the same place, and goes when you are not in after all", async () => {
+    await dinner("a1", "Dal"); await put(cookKey("a1", "me1"), { name: "Ben" }, "me1"); await put(bringKey("a1", "me1"), { name: "Ben", date: TODAY, what: "salad" }, "me1");
+    await open(); await press("More for Dal"); await press("Change what you bring");
+    await write("You bring", "  green   salad "); await press("Save");
+    expect(meals()).toEqual(["Thursday: Dal, You cook, You bring green salad"]); expect(ids()).not.toContain(eatKey("a1", "me1"));
+    await press("More for Dal"); await press("Change what you bring"); await press("Bring nothing");
+    expect(text()).toContain("You bring nothing to Dal, today."); expect(meals()).toEqual(["Thursday: Dal, You cook"]);
+    await put(cookKey("a1", "asha"), { name: "Asha" }); await press("Undo"); await press("More for Dal"); await press("Let someone else cook");
+    await press("More for Dal"); await press("Not this time");
+    expect(meals()).toEqual(["Thursday: Dal, Asha cooks, You are not in"]);
+    await press("Undo"); expect(meals()).toEqual(["Thursday: Dal, Asha cooks, You bring green salad"]);
+  });
+  it("keeps what you typed when it cannot be saved, and tells teammates only that something is brought", async () => {
+    await dinner("a1", "Dal"); await open(); await press("More for Dal"); await press("Bring something");
+    await write("You bring", "x".repeat(81)); await press("Save"); expect(text()).toContain("Keep it to 80 characters.");
+    team.state.refuse = Object.assign(new Error("No."), { code: "collab_unavailable" });
+    await write("You bring", "bread"); await press("Save");
+    expect((find("You bring") as HTMLInputElement).value).toBe("bread"); expect(ids()).toEqual([dinnerKey("a1")]);
+    team.state.refuse = undefined; h.did.mockClear(); await press("Save");
+    expect(h.did.mock.calls).toEqual([["brings something to a dinner"]]);
+  });
+  it("is not asked of a viewer, for a day out, or for a day that is over", async () => {
+    await dinner("a1", "Eating out"); await dinner("a2", "Dal", { date: "2026-12-20" });
+    await open(); await press("More for Eating out"); expect(has("Bring something")).toBe(false); await key("Escape");
+    await press("Seven days earlier"); await press("More for Dal"); expect(has("Bring something")).toBe(false);
   });
 });
 
@@ -442,7 +483,7 @@ describe("the morning reminder", () => {
     await open();
     expect(mini.entries.size).toBe(0);
     await ask();
-    expect(dialog()?.textContent).toContain("when you cook a shared dinner, and when nobody cooks it yet");
+    expect(dialog()?.textContent).toContain("when you cook a shared dinner or bring something to it, and when nobody cooks it yet");
     await toggle(); await write("Time", "07:30"); await press("Save");
     expect(dialog()).toBeNull(); expect(text()).toMatch(/Reminder on, at 0?7:30/);
     expect(h.settings).toEqual({ remind: true, remindAt: "07:30" }); expect(mini.entries.get("morning")).toMatchObject({ action: "cookbook.remind.v1", spec: { at: "07:30" } });
