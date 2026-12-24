@@ -3,7 +3,7 @@
 use crate::common;
 use common::*;
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn events_path(org: &str) -> String {
     format!("/orgs/{org}/events")
@@ -887,35 +887,43 @@ fn only_idle_logs_without_listeners_are_pruned() {
 /// handed out twice, however often the logs come and go.
 #[test]
 fn pruning_during_publishes_loses_no_event_and_reuses_no_seq() {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::Arc;
     const ORGS: usize = 3;
     const THREADS: usize = 6;
     const PER_THREAD: usize = 1_500;
     let hub = Arc::new(EventHub::new());
     let done = Arc::new(AtomicBool::new(false));
+    let pruned = Arc::new(AtomicUsize::new(0));
     let pruner = {
-        let (hub, done) = (hub.clone(), done.clone());
+        let (hub, done, pruned) = (hub.clone(), done.clone(), pruned.clone());
         std::thread::spawn(move || {
-            let mut pruned = 0;
             while !done.load(Ordering::Relaxed) {
-                pruned += hub.prune_idle(idle_later());
+                pruned.fetch_add(hub.prune_idle(idle_later()), Ordering::Relaxed);
             }
-            pruned
         })
     };
     let publishers: Vec<_> = (0..THREADS)
         .map(|t| {
-            let hub = hub.clone();
-            std::thread::spawn(move || publish_ops(&hub, &format!("org{}", t % ORGS), PER_THREAD))
+            let (hub, pruned) = (hub.clone(), pruned.clone());
+            std::thread::spawn(move || {
+                let org = format!("org{}", t % ORGS);
+                publish_ops(&hub, &org, PER_THREAD / 2);
+                // The second half starts once a log was pruned, so a busy computer cannot leave the pruner out.
+                let end = Instant::now() + Duration::from_secs(60);
+                while pruned.load(Ordering::Relaxed) == 0 && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                publish_ops(&hub, &org, PER_THREAD - PER_THREAD / 2);
+            })
         })
         .collect();
     for p in publishers {
         p.join().unwrap();
     }
     done.store(true, Ordering::Relaxed);
-    let pruned = pruner.join().unwrap();
-    assert!(pruned > 0, "the logs were pruned while in use");
+    pruner.join().unwrap();
+    assert!(pruned.load(Ordering::Relaxed) > 0, "the logs were pruned while in use");
 
     let per_org = (THREADS / ORGS * PER_THREAD) as u64;
     for o in 0..ORGS {

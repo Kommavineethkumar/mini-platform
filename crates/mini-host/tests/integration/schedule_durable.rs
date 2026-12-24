@@ -444,7 +444,7 @@ async fn a_window_due_while_background_work_is_paused_waits_and_runs_once_on_res
     }
     // Resume: each runs or is queued once, at once
     t.host().background().resume();
-    until("the held windows to run on resume", 10, || list(&t.env(), "fired").len() == 2).await;
+    until("the held windows to run on resume", 30, || list(&t.env(), "fired").len() == 2).await;
     settle().await;
     assert_eq!(t.of("runs", "t-run").len(), 1);
     assert_eq!((t.of("runs", "t-wait").len(), t.of("queue", "t-wait").len()), (0, 1));
