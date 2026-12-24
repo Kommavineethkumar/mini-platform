@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { CollabConflictError, mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { Banner, inProjectFirst, inProjectLabel, useCollabRoom, useListMotion, useProjectHere, inShell } from "@mini/kit";
+import { ADD_WORK_WORDS, NOT_IN_COPY, addWork, canAddWork, openBoard } from "./addWork";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { useBesideNote } from "./besideNote";
@@ -809,7 +810,7 @@ export function App() {
       const trashed = store.current === api && typeof api.trash === "function"
         && await api.trash().then((l) => Array.isArray(l) && l.some((x) => x.id === id), () => false);
       if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
-      setError(trashed ? KIN_OPEN_WORDS.trash : kin ? KIN_OPEN_WORDS.gone : "That note no longer exists.");
+      setError(trashed ? KIN_OPEN_WORDS.trash : kin ? KIN_OPEN_WORDS.gone : copyRef.current && teamRoom.current?.get(id) ? NOT_IN_COPY : "That note no longer exists.");
       return false;
     }
     upsert(n);
@@ -1144,6 +1145,20 @@ export function App() {
       return true;
     } catch { mini.ui.toastError("Could not copy"); return false; }
   };
+  /** Add to a task… (addWork.ts): saved first, then Board opens with its title and the way back; the task is picked there. */
+  const addToTask = async () => {
+    if (composingNote()) { announce(ADD_WORK_WORDS.typing); return; }
+    const open = selRef.current, r = roomRef.current, ws = workspace.current, account = mini.context?.account;
+    if (open.kind !== "note") return;
+    const here = () => selRef.current.kind === "note" && selRef.current.id === open.id && roomRef.current === r &&
+      ws === workspace.current && ws === mini.context?.workspace && account === mini.context?.account;
+    const saved = await flush();
+    if (!here()) return;
+    const work = addWork(open.id, draftRef.current, Date.now());
+    const no = !saved ? ADD_WORK_WORDS.unsaved : team && r?.get(open.id)?.pending ? ADD_WORK_WORDS.onItsWay : !work ? ADD_WORK_WORDS.badId
+      : await openBoard(work, { request: (m, path) => mini.request(m, path), openView: (o) => mini.ui.openView(o) }, here);
+    if (no && here()) mini.ui.toastError(no);
+  };
   /** Pre-mended: the failed save's card while it still describes the save state shown. */
   const failCard = premended && save === "error" && saveFail && saveFail.err === saveErr ? saveFail.card : null;
 
@@ -1415,6 +1430,7 @@ export function App() {
           togglePin={togglePin} changeKind={changeKind} setAgentAccess={setAgentAccess} deleting={deleting} copy={copy} files={files}
           onDelete={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }}
           onPublish={publishOrg ? () => { if (current && publishOrg) setPublishing({ id: current.id, title: (draftTitle || "Untitled").slice(0, 200), text: draft, org: publishOrg, workspace: mini.context?.workspace }); } : undefined}
+          onAddToTask={canAddWork({ at: ctx, saved: !!current && sel.kind === "note", teamNote: team && !personalCopy && !!room }) ? () => void addToTask() : undefined}
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff} tickTodo={todos.tick}
           taskTitleCopy={<TaskTitleCopy source={taskTitleSource()} readSource={taskTitleSource} />}
