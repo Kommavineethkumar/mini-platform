@@ -15,6 +15,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BotAvatar } from "./botAvatar";
 import { Icon } from "./components";
+import { useKeepFocus } from "./focusPlace";
 import { ICONS } from "./icons";
 import { localKeys } from "./platform";
 import { useCountdown } from "./widgetCountdown";
@@ -184,11 +185,29 @@ export function nowIndex(items: WgItem[] | undefined, now = Date.now()): number 
 // ---------------------------------------------------------------- small parts
 
 /** `data-wact` names the action, so a host can tell which one a button runs (the shell's Copy as call reads it). */
-function ActionBtn({ a, act }: { a: WgAction; act?: WgActions }) {
+/** One press at a time, without `disabled`: a button that turned itself off would drop the keyboard on the page as it is pressed. */
+function useRunning(): [boolean, (work: () => unknown) => Promise<void>] {
   const [busy, setBusy] = useState(false);
+  const on = useRef(false);
+  return [busy, async (work) => {
+    if (on.current) return;
+    on.current = true; setBusy(true);
+    try { await work(); } finally { on.current = false; setBusy(false); }
+  }];
+}
+
+/** A widget's box. A row that leaves (its task ticked off) hands the keyboard to the same button of the next one. */
+function Wv({ kind, look, children }: { kind: string; look?: "wv-s" | "wv-detail"; children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  useKeepFocus(box);
+  return <div ref={box} class={`wv wv-${kind}${look ? ` ${look}` : ""}`} data-kind={kind}>{children}</div>;
+}
+
+function ActionBtn({ a, act }: { a: WgAction; act?: WgActions }) {
+  const [busy, once] = useRunning();
   if (!act?.run) return <span class="wv-act-t">{a.label}</span>;
   return (
-    <button type="button" class="wv-act" data-wact={a.id} disabled={busy} onClick={async (e) => { e.stopPropagation(); setBusy(true); try { await act.run!(a); } finally { setBusy(false); } }}>
+    <button type="button" class="wv-act" data-wact={a.id} aria-disabled={busy || undefined} onClick={(e) => { e.stopPropagation(); void once(() => act.run!(a)); }}>
       {a.icon && knownIcon(a.icon) && <Icon name={a.icon} size={12} />}{busy ? "Working…" : a.label}
     </button>
   );
@@ -196,12 +215,12 @@ function ActionBtn({ a, act }: { a: WgAction; act?: WgActions }) {
 
 /** The row's own tick box (an item action with the icon `check`), in the place of its icon: one press finishes the thing. */
 function TickBtn({ a, title, act }: { a: WgAction; title: string; act?: WgActions }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, once] = useRunning();
   const run = act?.run;
   if (!run) return <span class="wv-tick" aria-hidden="true" />;
   return (
-    <button type="button" class="wv-tick" data-wact={a.id} data-busy={busy ? "" : undefined} disabled={busy} aria-label={`${a.label}: ${title}`} title={a.label}
-      onClick={async (e) => { e.stopPropagation(); setBusy(true); try { await run(a); } finally { setBusy(false); } }}>
+    <button type="button" class="wv-tick" data-wact={a.id} data-busy={busy ? "" : undefined} aria-disabled={busy || undefined} aria-label={`${a.label}: ${title}`} title={a.label}
+      onClick={(e) => { e.stopPropagation(); void once(() => run(a)); }}>
       <Icon name="check" size={10} stroke={2.4} />
     </button>
   );
@@ -254,7 +273,12 @@ function AddBox({ add, act }: { add: WgAdd; act?: WgActions }) {
       <Icon name={gone ? "check" : "plus"} size={13} />
       <input ref={box} type="text" value={text} maxLength={500} placeholder={gone ? "Sent. Working on it." : add.placeholder ?? add.label} aria-label={add.label} readOnly={busy} autocomplete="off"
         onInput={(e) => setText((e.target as HTMLInputElement).value)}
-        onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation(); if (e.key === "Escape" && text) { e.preventDefault(); setText(""); } }} />
+        onKeyDown={(e) => {
+          // Letters are typing, not the page's keys. Tab, and Escape in an empty box, are the page's: a dialog holds one and closes on the other.
+          const plain = !e.metaKey && !e.ctrlKey && !e.altKey, clears = e.key === "Escape" && !!text && !e.isComposing;
+          if (plain && e.key !== "Tab" && (e.key !== "Escape" || !!text)) e.stopPropagation();
+          if (clears) { e.preventDefault(); setText(""); }
+        }} />
       <span class="sr-only" aria-live="polite">{gone ? "Sent. It goes on in the background." : ""}</span>
       {lost !== null && <button type="button" class="wv-act" title={`Not sent: ${lost}`} onClick={() => { setText(lost); setLost(text.trim() || null); box.current?.focus(); }}>Bring back</button>}
       {text.trim() !== "" && <button type="submit" class="wv-act" data-wact={add.id} disabled={busy}>{adds ? (busy ? "Adding…" : "Add") : busy ? "Sending…" : "Send"}</button>}
@@ -514,12 +538,12 @@ export function WidgetBody(p: WidgetBodyProps) {
     default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} action={d.empty?.action} act={p.act} />;
   }
   return (
-    <div class={`wv wv-${d.kind}`} data-kind={d.kind}>
+    <Wv kind={d.kind}>
       <div class="wv-main">{body}</div>
       <Acts d={d} act={p.act} />
       {/* A medium card has no room for a line of text under a box: what the widget says comes first. */}
       {!(p.size === "m" && d.add && p.act?.run && !d.footer?.open) && <Footer d={d} act={p.act} />}
-    </div>
+    </Wv>
   );
 }
 
@@ -566,7 +590,7 @@ function SmallBody({ data: d, act, now = Date.now(), slots }: WidgetBodyProps) {
     case "markdown": body = <MarkdownView src={d.markdown ?? ""} max={3} />; break;
     default: body = <EmptyView text={d.empty?.text ?? "Nothing here yet."} action={d.empty?.action} act={act} />;
   }
-  return <div class={`wv wv-${d.kind} wv-s`} data-kind={d.kind}><div class="wv-main">{body}</div><Acts d={d} act={act} small /></div>;
+  return <Wv kind={d.kind} look="wv-s"><div class="wv-main">{body}</div><Acts d={d} act={act} small /></Wv>;
 }
 
 /** Where the glass pane stands: across the top of a large card, so its rows have the whole width; beside the rows at m and xl. */
@@ -683,11 +707,11 @@ export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
     default: body = <WidgetBody {...p} />;
   }
   return (
-    <div class={`wv wv-${d.kind} wv-detail`} data-kind={d.kind}>
+    <Wv kind={d.kind} look="wv-detail">
       <div class="wv-main">{body}</div>
       {SPLIT_KINDS.has(d.kind) && <Acts d={d} act={p.act} />}
       {SPLIT_KINDS.has(d.kind) && plan.footer && <Footer d={d} act={p.act} more={listed > 0 && !(p.size === "m" && headlineCounts(d)) ? (d.kind === "table" ? listed : wholeCount(d)) - Math.min(max, listed) : 0} />}
-    </div>
+    </Wv>
   );
 }
 

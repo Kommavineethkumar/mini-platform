@@ -2213,5 +2213,23 @@ export interface AgentPlatform {
    * Labs (Projects): the names of the person's projects, or of what is in the one named `project`; null when Mini's window does not
    * answer. `offered` says whether there is something to look up. Headless platforms omit it.
    */
-  projectNames?: { offered(): boolean; look(project?: string, signal?: AbortSignal, workspace?: string): Promise<import("@mini/types/projectNames").NamesAnswer | null> };
+  projectNames?: {
+    offered(): boolean;
+    look(project?: string, signal?: AbortSignal, workspace?: string): Promise<import("@mini/types/projectNames").NamesAnswer | null>;
+    /** May this chat ask that project. `allow` only once the person pressed Allow on the card in this run. */
+    pair?(o: { chat: string; project: string; workspace?: string; allow?: true }, signal?: AbortSignal): Promise<import("@mini/types/projectNames").PairAnswer | null>;
+  };
+}
+
+// ---------------------------------------------------------------- Labs: Compare sources (core/compare.ts)
+
+export interface RunOptions {
+  /** Labs (off by default, app setting `labsCompare`): answer "Compare these 3 sources." with a table whose quotes are checked. */
+  labsCompare?: boolean;
+}
+export interface Run {
+  /** What a running comparison was asked; taken off when the run ends. */
+  comparing?: import("./compare").CompareAsk;
+  /** The finished table, every quote already looked for in its source on this device. */
+  comparison?: import("./compare").Comparison;
 }

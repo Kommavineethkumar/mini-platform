@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.capital",
   "name": "Capital",
-  "version": "0.5.0",
+  "version": "0.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -38,7 +38,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Share a follow-up to the Board when you choose, and, with its Labs switch on, read your Board tasks to plan the day"
+      "reason": "Read your events from Schedule, finished blocks from Focus and your tasks from Board to suggest an open hour, what to plan and what to write when you close one, and share a follow-up to Board when you choose"
     },
     {
       "id": "shell.views",

@@ -15,6 +15,7 @@ import { applyEdits, type EditFailure, preferFullDocument } from "./edits";
 import { type AppHeader, type DrawAsk, namingLines, parseReply } from "./format";
 import { commit, MAX_PLAN_CHARS, withApp } from "./history";
 import { ACCENT_COLOURS, applyStyle, DEFAULT_STYLE, fitAccent, isHex, readStyle, type Style } from "./look";
+import { QUIET_MS, triesMade } from "./noAnswer";
 import { appSites, deriveCaps } from "./permissions";
 import {
   appNow,
@@ -136,6 +137,8 @@ export interface TurnRequest {
   draw?: boolean;
   /** With `draw`: every new app gets a drawn icon, asked for or not. Absent: one that nobody asked for has its symbol on a tile (appIcon.ts). */
   drawIcon?: boolean;
+  /** Called with true once a request has gone `QUIET_MS` without a first word, and with false when it is answered or over. */
+  onQuiet?: (quiet: boolean) => void;
   /** Called once with the plan this turn was made from (the brief, or a large change's plan), as soon as it is known. */
   onPlan?: (plan: string) => void;
   /**
@@ -566,7 +569,8 @@ async function withDrawings(request: TurnRequest, candidate: Candidate, asked: r
 /**
  * The planning turn (plan first): the request worked out into a build brief, or, when the request allows it, the one
  * question the planner needs answered first. A stop or a refusal from the host ends the turn as it would on any request;
- * any other failure, or a reply with no plan in it, gives neither and the app is written from the request alone.
+ * any other failure, or a reply with no plan in it, gives neither and the app is written from the request alone. A model Mini
+ * has already asked several times is not asked again: the turn ends there, and the person says when to try again.
  */
 async function planBrief(request: TurnRequest): Promise<{ brief?: string; question?: string }> {
   request.emit(PROGRESS.planning);
@@ -581,7 +585,7 @@ async function planBrief(request: TurnRequest): Promise<{ brief?: string; questi
     const brief = cleanBrief(reply) || cleanBrief(await stream(request, messages, "", false, 4000, "off"));
     return brief ? { brief: clip(brief, MAX_PLAN_CHARS) } : {};
   } catch (e) {
-    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
+    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted || triesMade(e)) throw e;
     return {};
   }
 }
@@ -596,7 +600,7 @@ async function planChange(request: TurnRequest, brief: string): Promise<string |
     const reply = await stream(request, changePlanMessages(brief, request.ask, request.appNotes, catalogText(request.actions, request.ask, true), appNow(request.draft.app?.html ?? "")), "", false, CHANGE_PLAN_MAX_TOKENS, PLANNING_THINKING);
     return cleanChangePlan(reply) ?? undefined;
   } catch (e) {
-    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted) throw e;
+    if (e instanceof Stopped || e instanceof ModelAccessError || request.signal.aborted || triesMade(e)) throw e;
     return undefined;
   }
 }
@@ -684,9 +688,16 @@ async function stream(
     told = now;
     steps(now);
   };
+  let quiet = false;
+  const waiting = setTimeout(() => { quiet = true; if (!signal.aborted) request.onQuiet?.(true); }, QUIET_MS);
+  const answered = () => {
+    clearTimeout(waiting);
+    if (quiet) { quiet = false; request.onQuiet?.(false); }
+  };
   try {
     for await (const chunk of request.model(messages, { ...REQUEST_OPTIONS, thinking, temperature, maxTokens: limit, signal })) {
       check(signal);
+      answered();
       if (chunk.type === "error") throw modelError(chunk.error?.code, chunk.error?.message ?? chunk.message);
       if (chunk.type !== "text") continue;
       if (progress && text === "" && chunk.text !== "") request.emit(PROGRESS.writing);
@@ -704,6 +715,8 @@ async function stream(
     const code = (e as { code?: unknown } | null)?.code;
     if (typeof code === "string" && ACCESS_CODES.has(code)) throw modelError(code, (e as Error).message);
     throw e;
+  } finally {
+    answered();
   }
   check(signal);
   // The last of the ink, so the press ends on what was really written.

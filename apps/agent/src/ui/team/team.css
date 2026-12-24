@@ -41,6 +41,20 @@
 .tc-stands li.stuck .tc-box { border-color: transparent; color: var(--warn-ink); }
 .tc-share > .tc-choice { border-top: 0; padding-bottom: 0; }
 
+/* What teammates suggest: under the chat's name on the page, and one line over the message box of the chat it is for. */
+.tc-tips { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.tc-tip { display: flex; align-items: flex-start; gap: var(--sp-25); min-width: 0; }
+.tc-tip > :first-child { flex: none; }
+.tc-tip > div:last-child { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
+.tc-tip .tc-plain { width: 100%; }
+.tc-tip .tc-acts { margin-top: var(--sp-05); }
+.tc-tipline { flex-wrap: nowrap; }
+.tc-tipline > :first-child, .tc-tipline > :not(.tc-tipline-text) { flex: none; }
+.tc-tipline-text { flex: 1; min-width: 0; padding: var(--sp-1) var(--sp-05); overflow: hidden; border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: start; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.tc-tipline-text strong { color: var(--ink); font-weight: var(--fw-medium); }
+.tc-tipline-text:hover { color: var(--ink); }
+.tc-tipline-text:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
 /* The page: the list, and what is picked beside it. Each side scrolls by itself. */
 .tc-page { display: flex; flex: 1; flex-direction: column; gap: var(--sp-3); min-height: 0; padding: var(--sp-4) var(--sp-5) 0; }
 .tc-head { display: flex; flex: none; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); }

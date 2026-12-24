@@ -371,9 +371,9 @@ export interface LegacyEntry { appId: string; kind: string; text: string; progre
 
 /** An old island entry (`needs`, `listening`, `working`, `done`, `admin`) as the basic activity it has always been. */
 export function legacyActivity(e: LegacyEntry, seq: number, title: string): LiveActivity {
-  const done = e.kind === "done";
+  const done = e.kind === "done", text = e.text || title;
   return {
-    key: activityKey(e.appId, LEGACY_ID), appId: e.appId, id: LEGACY_ID, kind: LEGACY_KIND[e.kind] ?? "progress", title: (e.text || title).slice(0, LIMIT.title),
+    key: activityKey(e.appId, LEGACY_ID), appId: e.appId, id: LEGACY_ID, kind: LEGACY_KIND[e.kind] ?? "progress", title: text.length > LIMIT.title ? `${text.slice(0, LIMIT.title - 1).trimEnd()}…` : text,
     priority: LEGACY_PRIORITY[e.kind] ?? "normal", ...(e.progress !== undefined ? { progress: e.progress } : {}),
     ...(e.kind === "needs" ? { tint: "agent" as const } : e.kind === "done" ? { tint: "ok" as const } : {}),
     seq, startedSeenAt: e.at, updatedAt: e.at, ...(done ? { endedAt: e.at, dismissAt: e.at + LEGACY_DONE_TTL_MS } : {}),
