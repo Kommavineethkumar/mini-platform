@@ -113,9 +113,11 @@ const words = left ? `${why} ${left === 1 ? "One new note was" : `${left} new no
     try {
       if (!still()) return await no(STALE);
       if (!await flush()) return await no("This note could not be saved first, so nothing was updated.");
-      const stored = source === api ? await api.get(id, ws) : (await source.list()).find((n) => n.id === id);
+      const newer = async () => { const stored = source === api ? await api.get(id, ws) : (await source.list()).find((n) => n.id === id); return !stored || !same(stored.text, base); };
+      const NEWER = "A newer version of this note was saved somewhere else, so nothing was updated.";
+      const moved = await newer();
       if (!still()) return await no(STALE);
-      if (!stored || !same(stored.text, base)) return await no("A newer version of this note was saved somewhere else, so nothing was updated.", true);
+      if (moved) return await no(NEWER, true);
       let plan = planned;
       if (planned.notes.length) {
         // The list may not be the whole library: each name is looked up, so that a link finds the note made for it.
@@ -129,6 +131,8 @@ const words = left ? `${why} ${left === 1 ? "One new note was" : `${left} new no
         made.push({ id: (await source.create(n.text, false, ws)).id, text: n.text, name: n.name });
         setBusy({ done: made.length, of: plan.notes.length });
       }
+      // Making many notes takes a while: the note is looked at once more, as it is saved now.
+      if (made.length && await newer()) return await no(NEWER, true);
       if (me.stop) return await no("Stopped. Nothing was updated.");
       // The sheet goes first, so that the text box can take the change.
       setOpen(null); setBusy(null);

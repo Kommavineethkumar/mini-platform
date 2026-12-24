@@ -224,6 +224,16 @@ describe("a text that changed meanwhile", () => {
     expect(rows()).toHaveLength(4); await key("ArrowDown", { altKey: true }); await update();
     expect(mocks.store.get("n_1")?.text).toContain("Theo's line");
   });
+  it("saved anew from somewhere else while the new notes were being made: those words are not written over", async () => {
+    await start(); await open(); await press("Make its own note");
+    const make = mocks.api.create.getMockImplementation() as (t: string) => Promise<unknown>;
+    mocks.api.create.mockImplementationOnce(async (t: string) => { mocks.store.set("n_1", { id: "n_1", text: `${NOTE}\nTheo's line`, updatedAt: 50 }); return make(t); });
+    await update();
+    expect(mocks.store.get("n_1")?.text).toBe(`${NOTE}\nTheo's line`);
+    expect(titles()).toEqual(["Open studio"]);
+    await press("Show the newer version"); await wait();
+    expect(box().value).toContain("Theo's line");
+  });
   it("changed while the new notes were being made: they go again", async () => {
     await start(); await open(); await press("Make its own note");
     const make = mocks.api.create.getMockImplementation() as (t: string) => Promise<unknown>;
