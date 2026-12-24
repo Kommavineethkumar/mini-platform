@@ -184,6 +184,8 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
 
   // The page of a video is what its button opens. Two buttons for one thing would be one too many.
   const samePage = plays?.url === url;
+  // A channel is its own author; its name stands above already.
+  const by = post?.author || page?.byline;
   return (
     <section class="pane" aria-label="Article" data-text={textStep}>
       <div class="top" data-scrolled={scrolled ? "" : undefined}>
@@ -218,7 +220,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
               {post ? <time dateTime={iso(post.at)}>{fullDate(post.at)}</time> : page && <span>{`Saved ${fullDate(page.savedAt)}`}</span>}
             </p>
             <h1 ref={title} tabIndex={-1} dir="auto">{name}</h1>
-            <p class="art-by">{(post?.author || page?.byline) && <span dir="auto">{post?.author || page?.byline}</span>}{plays && episodeText(plays) && <span>{episodeText(plays)}</span>}{plays?.seconds !== undefined && <span>{lengthText(plays.seconds)}</span>}{words > 0 && !got?.short && !plays && <span>{plural(readingMinutes(words), "minute")}</span>}</p>
+            <p class="art-by">{by && !(plays && by === (site?.title ?? page?.site)) && <span dir="auto">{by}</span>}{plays && episodeText(plays) && <span>{episodeText(plays)}</span>}{plays?.seconds !== undefined && <span>{lengthText(plays.seconds)}</span>}{words > 0 && !got?.short && !plays && <span>{plural(readingMinutes(words), "minute")}</span>}</p>
           </header>
           {error && <div class="art-error"><ErrorNote error={error} /><Button onClick={() => void load()}>Try again</Button></div>}
           {!got && !error && slow && <ArticleSkeleton />}

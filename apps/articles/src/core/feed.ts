@@ -134,7 +134,7 @@ function mediaOf(item: XmlNode, base: string): { picture?: string; text: string;
   const page = textOf(kid(item, "videoid", "yt")).trim() ? "video" : player ? "player" : undefined;
   if (!page && !files.length) return { ...(picture ? { picture } : {}), text };
   const seconds = secondsOf(own("duration")) ?? secondsOf(beside.find((m) => m.attrs.duration)?.attrs.duration), episode = countOf(own("episode")), season = countOf(own("season"));
-  const face = absolute(kid(item, "image", "itunes")?.attrs.href, base) ?? picture;
+  const face = absolute(kid(item, "image", "itunes")?.attrs.href || undefined, base) ?? picture;
   return { ...(picture ? { picture } : {}), text, hint: { files, ...(page ? { page } : {}), ...(seconds !== undefined ? { seconds } : {}), ...(episode !== undefined ? { episode } : {}), ...(season !== undefined ? { season } : {}), ...(face ? { picture: face } : {}) } };
 }
 
@@ -219,7 +219,7 @@ function readXml(src: string, feedUrl: string, now: number): { title: string; ho
   const items = [...kidsOf(channel, "item", ""), ...(channel === root ? [] : kidsOf(root, "item", ""))].slice(0, ITEMS_MAX);
   const link = kidsOf(channel, "link", "").map((l) => textOf(l).trim()).find(Boolean) ?? kidsOf(channel, "link", "atom").find((l) => (l.attrs.rel ?? "alternate") === "alternate")?.attrs.href;
   const home = link ? absolute(link, inside) : undefined;
-  const face = absolute(kid(channel, "image", "itunes")?.attrs.href, inside) ?? absolute(textOf(kid(kid(channel, "image", "") ?? channel, "url", "")).trim() || undefined, inside);
+  const face = absolute(kid(channel, "image", "itunes")?.attrs.href || undefined, inside) ?? absolute(textOf(kid(kid(channel, "image", "") ?? channel, "url", "")).trim() || undefined, inside);
   return { title: titleText(htmlOf(kid(channel, "title", ""))), home, face, raw: items.map((i) => rssItem(i, absolute(i.attrs["xml:base"], inside) ?? inside, now)) };
 }
 

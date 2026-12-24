@@ -43,7 +43,7 @@ export const countOf = (raw: string | undefined): number | undefined => { const 
 const SOUND = /\.(?:mp3|m4a|aac|oga|ogg|opus|wav|flac)$/i, VIDEO = /\.(?:mp4|m4v|mov|webm|ogv)$/i;
 /** A file to play, by its type, else by the end of its address. Undefined for a picture, a torrent, a document and what has no web address. */
 export function fileOf(a: { url?: string | undefined; type?: string | undefined; medium?: string | undefined; /** How long it plays. */ lasts?: string | undefined }, base: string): PlayFile | undefined {
-  const type = (a.type ?? "").split(";")[0]?.trim().toLowerCase() ?? "", url = absolute(a.url, base), path = url?.replace(/[?#].*$/, "") ?? "";
+  const type = (a.type ?? "").split(";")[0]?.trim().toLowerCase() ?? "", url = a.url?.trim() ? absolute(a.url, base) : undefined, path = url?.replace(/[?#].*$/, "") ?? "";
   if (!url) return undefined;
   const vague = !type || type === "application/octet-stream" || type === "binary/octet-stream";
   const kind = type.startsWith("audio/") || (vague && (a.medium === "audio" || SOUND.test(path))) ? "hear" : type.startsWith("video/") || (vague && (a.medium === "video" || VIDEO.test(path))) ? "watch" : undefined;

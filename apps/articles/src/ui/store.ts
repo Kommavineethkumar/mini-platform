@@ -178,7 +178,9 @@ export class Store {
     step(null);
     try {
       const blocks = post?.plays ? await keptOf(post, input.blocks) : input.blocks;
-      const page = await savePage({ url, ...(input.title ? { title: input.title } : {}), ...(blocks ? { blocks } : {}), ...(post ? { fromPost: { siteId: post.siteId, id: post.id } } : {}) }, step);
+      // Its address is that of a service or a file, which says nothing about whose it is.
+      const site = post?.plays && this.state.sites.find((s) => s.id === post.siteId)?.title;
+      const page = await savePage({ url, ...(input.title ? { title: input.title } : {}), ...(site ? { site } : {}), ...(blocks ? { blocks } : {}), ...(post ? { fromPost: { siteId: post.siteId, id: post.id } } : {}) }, step);
       this.keepPage(page);
       if (post) this.change(new Set([post.id]), (p) => ({ ...p, savedId: page.id }));
       this.say(`Saved ${page.title}`);
