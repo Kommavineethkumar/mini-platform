@@ -270,11 +270,11 @@ is checked against the workspace in front before and after the read. Left out wh
 | open tab | `browser.tabs.list.v1`, again at the press | `share.url` `{ url, title }`, as the Browser | a private tab is never listed, and one marked `private` is refused; a tab that is gone is refused; its group, project and times stay | `frame/palette/sendContent.test.ts` |
 | bookmark | `browser.kept.about.v1` | `share.url` `{ url, title }`, as the Browser | the person's own list holds bookmarks made in a private tab; this action never names one, and a bookmark it does not name is refused | the same |
 | history page | nothing more | `share.url` `{ url, title }`, as the Browser | private tabs are never recorded; only http(s) addresses leave | the same |
-| note | `notes.get.v1` | `share.text` `{ title?, text }`, as Notes | a note in Trash is refused by Notes; its kind, pin and times stay | the same |
+| note | `notes.get.v1` | `share.text` `{ title?, text, back }`, as Notes; `back` is its id, so the app it went to can open it again | a note in Trash is refused by Notes; its kind, pin and times stay | the same |
 | file | `files.read.v1` (`trackRecent: false`) | `share.text` `{ title, text }`, as Files: the file's name, and its text up to 100,000 bytes, else its path in the workspace | contents of a bigger file, a picture, a PDF or a table | the same |
 | file open in the Editor | `editor.read.v1` | `share.text` `{ title, text }`, as the Editor, the same way | the same | the same |
-| chat | `agent.conversations.read.v1` with `turns` | `share.text` `{ title, text }`, as the Agent: Mini's last answer | the person's own messages; a private chat, or one kept in a Room, is refused by the Agent | the same |
-| board task | `teamboard.tasks.list.v1` | `share.text` `{ title, text }`, as Board: title, notes (as the Board lists them, up to 600 characters) and due day | who it is for, who made it, comments, labels | the same |
+| chat | `agent.conversations.read.v1` with `turns` | `share.text` `{ title, text, back }`, as the Agent: Mini's last answer, and the chat's id | the person's own messages; a private chat, or one kept in a Room, is refused by the Agent | the same |
+| board task | `teamboard.tasks.list.v1` | `share.text` `{ title, text, back }`, as Board: its id, title, notes (as the Board lists them, up to 600 characters) and due day | who it is for, who made it, comments, labels | the same |
 | selected text | nothing more | `share.text` `{ text }`, or `share.url` `{ url, title }` when it is one web address, as the app it was selected in | a password field's or a private tab's selection is never reported (`readBarSelection`) | the same |
 | typed text, clipboard entry | nothing more | the same two shapes, with no sender | copies that look like a secret never reach the clipboard list | the same; `frame/palette.sendTo.ui.test.ts`, `frame/intentChooser.choose.ui.test.ts` |
 
