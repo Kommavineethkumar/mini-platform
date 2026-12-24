@@ -121,7 +121,7 @@ function jsonNode(value: unknown, label: string, depth: number, budget: JsonBudg
   const kind = jsonKind(isArray, entries.length, clipped);
   if (!entries.length) return <div key={label} class="json-leaf"><span class="json-label">{label}</span><code>{isArray ? "[]" : "{}"}</code></div>;
   return <details key={label} class="json-node" open={depth === 0}>
-    <summary><span class="json-label">{label}</span><span class="json-kind">{kind}</span></summary>
+    <summary><Icon name="right" size={12} /><span class="json-label">{label}</span><span class="json-kind">{kind}</span></summary>
     <div class="json-children">{entries.map(([key, child]) => jsonNode(child, key, depth + 1, budget))}{(clipped || budget.truncated) && <span class="json-truncated">More values omitted for safety</span>}</div>
   </details>;
 }

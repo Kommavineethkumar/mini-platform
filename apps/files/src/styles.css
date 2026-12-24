@@ -270,10 +270,16 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .json-tree { flex: 1; min-width: 0; overflow: auto; padding: var(--sp-3) var(--sp-4); font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink2); }
 .json-node > summary, .json-leaf { display: flex; align-items: baseline; gap: var(--sp-25); min-height: 24px; }
 .json-node > summary { cursor: pointer; color: var(--ink); }
+/* As a flex row the summary lost the browser's own triangle, so nothing said it opens. A value keeps the arrow's room, so names line up. */
+.json-node > summary::-webkit-details-marker { display: none; }
+.json-node > summary > svg { flex: none; align-self: flex-start; margin: var(--icon-top-12) calc(-1 * var(--sp-15)) 0 0; color: var(--muted); }
+.json-node[open] > summary > svg { transform: rotate(90deg); }
+.json-node > summary:hover > svg { color: var(--ink); }
+.json-leaf { padding-left: var(--sp-4); }
 .json-label { color: var(--progress-ink); }
 .json-kind { color: var(--faint); font-size: var(--fs-meta); }
 .json-leaf code { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
-.json-children { margin-left: 13px; padding-left: var(--sp-3); border-left: 1px solid var(--hair); }
+.json-children { margin-left: var(--sp-15); padding-left: var(--sp-3); border-left: 1px solid var(--hair); }
 .json-truncated { display: block; padding: var(--sp-1) 0; color: var(--faint); font-family: var(--sans); font-size: calc(11.5px * var(--text-scale)); }
 .text-preview textarea { flex: 1; min-width: 0; min-height: 200px; resize: none; border: 0; outline: 0; padding: var(--sp-4) 18px; background: transparent; color: var(--ink); font: var(--fs-sm)/1.65 var(--mono); tab-size: 2; }
 .outline { display: flex; flex-direction: column; gap: 5px; width: min(180px, 32%); flex: none; overflow: auto; border-right: 1px solid var(--hair); padding: var(--sp-3); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); }
