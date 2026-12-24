@@ -99,7 +99,7 @@ describe("Capital Today, decluttered", () => {
     if (!disc) throw new Error("Expected the close-out More options fold");
     expect(disc.open).toBe(false);
     for (const name of ["Energy", "Interruptions", "Notes", "Follow-up"]) expect(disc.contains(labelled(close, name) ?? null)).toBe(true);
-    for (const name of ["Actual activity", "Output", "Value (1–5)", "Focus (1–5)"]) expect(disc.contains(labelled(close, name) ?? null)).toBe(false);
+    for (const name of ["What happened", "Output", "Value (1–5)", "Focus (1–5)"]) expect(disc.contains(labelled(close, name) ?? null)).toBe(false);
   });
 
   it("opens the close-out fold by itself when Energy is not Medium", async () => {
