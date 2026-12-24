@@ -72,11 +72,7 @@ describe("the list of actions that reach the agent's latest tab", () => {
 
   it("leaves out only actions whose page is an address in their own input", () => {
     for (const id of NO_LATEST_TAB_ACTIONS) {
-<<<<<<< HEAD
-      expect(id).toMatch(/^browser\.(watch\.|page\.answer\.v1$)/);
-=======
       expect(id).toMatch(/^browser\.(?:watch\.|page\.answer\.)/);
->>>>>>> origin/main
       expect(BROWSER_MANIFEST.actions.find((a) => a.id === id)?.input?.properties).toHaveProperty("url");
     }
   });
