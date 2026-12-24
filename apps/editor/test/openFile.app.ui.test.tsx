@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // "Open in Editor" from another app (`open.file`), through the whole app: a file named by its full path, `${workspace}/…` or a
 // plain path opens at the line and column, on an Editor that is open and on one the hand-off opened. A file that is somewhere
-// else is said once, in words. "Open in Files" goes through the same kind of hand-off.
+// else is said once, in words. "Show in Files" goes through the same kind of hand-off.
 import { EditorView } from "@codemirror/view";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -119,7 +119,7 @@ it("says once and plainly that a file is outside the workspace folder, and leave
 it("hands a picture to Files, which any app may do", async () => {
   await open();
   await hand({ path: `${ROOT}/pic.png` });
-  const button = await vi.waitFor(() => { const b = [...root.querySelectorAll("button")].find((x) => x.textContent === "Open in Files"); if (!b) throw new Error("no button"); return b; });
+  const button = await vi.waitFor(() => { const b = [...root.querySelectorAll("button")].find((x) => x.textContent === "Show in Files"); if (!b) throw new Error("no button"); return b; });
   await act(async () => { button.click(); });
   expect(f.send).toHaveBeenCalledWith({ intent: "show.file", data: { path: `${WORKSPACE}/pic.png` } });
   expect(f.openView).not.toHaveBeenCalled();
