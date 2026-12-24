@@ -73,7 +73,7 @@ describe("a run with a setup", () => {
     actions: [action("mail.draft.v1", "local"), action("notes.create.v1", "local"), action("notes.list.v1", "none")],
     script: [[text("Hi."), done()], [text("Again."), done()]],
   });
-  const names = (p: FakePlatform, i: number) => (p.requests[i]!.tools ?? []).map((t) => t.name).filter((n) => /^(mail|notes)__/.test(n)).sort();
+  const names = (p: FakePlatform, i: number) => (p.requests[i]?.tools ?? []).map((t) => t.name).filter((n) => /^(mail|notes)__/.test(n)).sort();
   // Prices, so a cost limit can be kept.
   const modelPrices = { m: { input: 1, output: 1 } };
 

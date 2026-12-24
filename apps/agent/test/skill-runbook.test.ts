@@ -5,7 +5,7 @@ import { prepareToolCall } from "../src/core/gate";
 import { runTurn } from "../src/core/loop";
 import { skillAttachment } from "../src/core/skills";
 import { fillSkillInputs, holdForStops, keepSkillPlan, planWithStop, runbookWords, skillInputs, skillPlan, skillRunbook, skillWithStop, untouched, waitingAtStop } from "../src/core/skillSteps";
-import type { PlanStep, RiskClass, ToolHookContext } from "../src/core/types";
+import type { AgentHooks, PlanStep, RiskClass } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
 const DIGEST = "# Weekly note\nKeep it short.\n\n## Steps\n1. Read the notes for {{client}}.\n   Only this week.\n2. Write the note.\n3. Check with me before it goes out.\n4. Send it.\n\n## Tone\n- Plain\n- Kind";
@@ -62,8 +62,8 @@ describe("a stop", () => {
   });
 
   it("asks before anything leaves or is deleted, and never softens an answer already given", async () => {
-    const plan = skillPlan([attach(DIGEST)], 1, (p) => `${p}_1`)!;
-    const ask = (risk: RiskClass, existing?: Parameters<typeof holdForStops>[1]) => holdForStops(planWithStop(plan), existing)?.beforeToolCall?.({ risk } as ToolHookContext);
+    const plan = skillPlan([attach(DIGEST)], 1, (p) => `${p}_1`);
+    const ask = (risk: RiskClass, existing?: Parameters<typeof holdForStops>[1]) => holdForStops(planWithStop(plan), existing)?.beforeToolCall?.({ risk } as Parameters<NonNullable<AgentHooks["beforeToolCall"]>>[0]);
     for (const risk of ["write_external", "send_publish", "destructive", "credential"] as RiskClass[]) expect(await ask(risk), risk).toMatchObject({ decision: "ask" });
     expect(await ask("write_local")).toBeUndefined();
     expect(await ask("send_publish", { beforeToolCall: async () => ({ decision: "deny", reason: "no" }) })).toEqual({ decision: "deny", reason: "no" });
@@ -85,7 +85,11 @@ describe("a stop", () => {
 });
 
 describe("a run that follows one", () => {
-  const plan = (p: FakePlatform, i: number) => p.requests[i]!;
+  const plan = (p: FakePlatform, i: number) => {
+  const req = p.requests[i];
+  if (!req) throw new Error(`No model call ${i}`);
+  return req;
+};
 
   it("tracks the steps, keeps the skill's words out of the instructions, and leaves nothing behind when it ends", async () => {
     const p = new FakePlatform({ script: [[text("Nothing to mark."), done()]] });

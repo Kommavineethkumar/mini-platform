@@ -12,7 +12,15 @@ document.body.append(root);
 afterEach(() => render(null, root));
 
 const ask = { name: "note", inputs: [{ name: "client", label: "Client" }, { name: "month", label: "Month" }] };
-const button = (words: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === words)!;
+const button = (words: string) => {
+  const b = [...root.querySelectorAll("button")].find((x) => x.textContent === words);
+  if (!b) throw new Error(`No button "${words}"`);
+  return b;
+};
+const fill = (el: HTMLInputElement | undefined, value: string) => {
+  if (!el) throw new Error("No box to fill");
+  el.value = value;
+};
 
 describe("the card for a skill's values", () => {
   it("starts only when every box is filled, and says which one is not", async () => {
@@ -20,12 +28,12 @@ describe("the card for a skill's values", () => {
     await act(() => render(<SkillAskCard ask={ask} onStart={onStart} onCancel={() => {}} />, root));
     const [client, month] = [...root.querySelectorAll("input")];
     expect(document.activeElement).toBe(client);
-    client!.value = " Acme ";
+    fill(client, " Acme ");
     await act(() => button("Start").click());
     expect(onStart).not.toHaveBeenCalled();
     expect(root.textContent).toContain("Fill this in to start.");
     expect(document.activeElement).toBe(month);
-    month!.value = "May";
+    fill(month, "May");
     await act(() => button("Start").click());
     expect(onStart).toHaveBeenCalledWith({ client: "Acme", month: "May" });
   });
@@ -33,7 +41,7 @@ describe("the card for a skill's values", () => {
   it("goes away on Escape without sending", async () => {
     const onCancel = vi.fn();
     await act(() => render(<SkillAskCard ask={ask} onStart={() => {}} onCancel={onCancel} />, root));
-    root.querySelector("input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    root.querySelector("input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(onCancel).toHaveBeenCalledOnce();
   });
 });

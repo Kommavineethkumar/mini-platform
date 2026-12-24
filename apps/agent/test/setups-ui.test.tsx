@@ -13,7 +13,11 @@ afterEach(() => render(null, root));
 
 const DEEP: Setup = { id: "deep", name: "Deep work", model: "p::big", effort: "max", interactionMode: "plan", mode: "ask", maxSteps: 40, costBudgetUsd: 2, apps: ["notes.*"] };
 const models = [{ id: "big", provider: "p", name: "Big" }];
-const button = (words: string) => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === words)!;
+const must = <T,>(el: T | null | undefined, what: string): T => {
+  if (!el) throw new Error(`Not on screen: ${what}`);
+  return el;
+};
+const button = (words: string) => must([...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === words), words);
 
 function draw(state: object) {
   const setups = { choose: vi.fn(async () => true), open: vi.fn(async () => {}), close: vi.fn(), startNew: vi.fn(), edit: vi.fn(), cancelEdit: vi.fn(), takeNow: vi.fn(), save: vi.fn(async () => {}), remove: vi.fn(async () => {}) };
@@ -46,7 +50,7 @@ describe("the Setups sheet", () => {
   it("refuses a limit that is not a number, and passes on the ones that are", async () => {
     const { setups, c, s } = draw({ setupsSheet: { open: true, edit: DEEP, isNew: false } });
     await act(async () => { render(<SetupsSheet c={c as never} s={s as never} />, root); });
-    const steps = document.querySelector<HTMLInputElement>('input[inputmode="numeric"]')!;
+    const steps = must(document.querySelector<HTMLInputElement>('input[inputmode="numeric"]'), "the steps box");
     steps.value = "many";
     await act(async () => { button("Save").click(); });
     expect(setups.save).not.toHaveBeenCalled();
@@ -63,15 +67,15 @@ describe("the Mode menu", () => {
     const c = { followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null, loadSkills: async () => {}, draftOf: async () => "", saveDraft() {}, send: async () => true, setMode() {}, setModel() {}, setEffort() {}, setResearch() {}, setups };
     const s = { conv: { id: "x", ...conv }, session: { running: false, queue: [] }, skills: [], models, modelsLoaded: true, attachments: [], mode: "ask", thinking: "off", research: false, model: "", slots: { running: 0, limit: 2 }, setup };
     await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
-    const mode = root.querySelector<HTMLButtonElement>('button[aria-label^="Mode:"]')!;
+    const mode = must(root.querySelector<HTMLButtonElement>('button[aria-label^="Mode:"]'), "the Mode button");
     await act(() => { mode.click(); });
-    return { setups, mode, menu: root.querySelector('[role="menu"][aria-label="Mode"]')! };
+    return { setups, mode, menu: must(root.querySelector('[role="menu"][aria-label="Mode"]'), "the Mode menu") };
   };
 
   it("names the chat's setup on the button and opens the sheet", async () => {
     const { setups, mode, menu } = await composer({}, DEEP);
     expect(mode.getAttribute("aria-label")).toBe("Mode: Act, Ask first, setup Deep work");
-    const row = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Setup: Deep work"))!;
+    const row = must([...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Setup: Deep work")), "the setup's row");
     await act(() => { row.click(); });
     expect(setups.open).toHaveBeenCalled();
   });
