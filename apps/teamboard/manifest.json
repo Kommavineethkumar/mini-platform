@@ -808,6 +808,13 @@
       "title": "Labs: Tasks from a list",
       "description": "Adds Add from a list to the board's More menu. Paste or type several lines, from a meeting note or a spreadsheet column, and check them as tasks before any is added: change a title, leave a line out, choose the column. Bullets, numbers and checkboxes are taken off, and lines already ticked are left out unless you say otherwise. A line that ends with @name goes to that person on this board, and due Fri or a date sets its due date; what is not certain stays in the title. Up to 50 are added at a time, one after another, stopping at the first that fails. The lines are read on this device. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsColumnRoom",
+      "type": "boolean",
+      "title": "Labs: Room in a column",
+      "description": "Press the count in a column's header to say how many cards that column should hold at once. The header then reads 4 of 3, with 1 over in words, an icon and a soft tint when it holds more. Nothing is blocked: a card can still go into a full column, and the line that says it moved adds how many it is over. The number is yours alone, kept on this device for each board, and nobody else sees it. It counts every card in the column, also while the board is filtered. The Done column is left out. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "orgSettings": [
