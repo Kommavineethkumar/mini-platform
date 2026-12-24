@@ -242,6 +242,9 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   leftoff: "Your last check-in's open lines wait above the form, to mark done or carry on.",
   blockersstay: "Lists what is still in everyone's way, and since when.",
   healthweeks: "See how the last 8 weeks went, one mark for each week.",
+  roundup: "Gathers a week's check-ins from everyone into one page to read or copy.",
+  whosin: "Says how many people have checked in, and who has not yet.",
+  sayitshort: "Shows each check-in as short lists instead of one block of text.",
   // Notes
   todos: "Every open to-do from all your notes on one page, ready to tick.",
   todaynote: "One note for each day, with yesterday's open to-dos brought over in one press.",
