@@ -42,7 +42,7 @@ function pausedAt(kv: MemoryKv, key: string, g: ReturnType<typeof gate>): KvStor
     set: (k, v) => kv.set(k, v),
     delete: (k) => kv.delete(k),
     compareExchange: async (k, expected, next) => {
-      if (k === key && !paused) (paused = true, await g.wait());
+      if (k === key && !paused) { paused = true; await g.wait(); }
       return kv.compareExchange(k, expected, next);
     },
   };
@@ -200,7 +200,7 @@ function workerCtx(kv = new Map<string, unknown>()) {
       if (cap === "storage.kv" && op === "get") return { value: copy(kv.get(args.key)) };
       if (cap === "storage.kv" && op === "set") return void kv.set(args.key, copy(args.value));
       if (cap === "storage.kv" && op === "delete") return void kv.delete(args.key);
-      if (cap === "model") return (models++, [{ type: "done", stopReason: "end_turn" }]);
+      if (cap === "model") { models++; return [{ type: "done", stopReason: "end_turn" }]; }
       if (cap === "actions.invoke" && op === "list") return { actions: [] };
       if (cap === "notify") return {};
       throw Object.assign(new Error(`unexpected ${cap}/${op}`), { code: "not_found" });
@@ -229,7 +229,7 @@ describe("rate-limit holds through the worker", () => {
     const { ctx, kv, models } = setup();
     const g = gate();
     ctx.hook = async (cap, op, args) => {
-      if (cap === "storage.kv" && op === "compareExchange" && args.key === K.botDlq) (ctx.hook = undefined, await g.wait());
+      if (cap === "storage.kv" && op === "compareExchange" && args.key === K.botDlq) { ctx.hook = undefined; await g.wait(); }
     };
     const firing = fire(ctx);
     await g.reached;

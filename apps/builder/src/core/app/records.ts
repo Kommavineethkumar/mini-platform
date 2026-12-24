@@ -560,7 +560,7 @@ export function recordTools(limits: typeof RECORD_LIMITS) {
     const out: Record<string, unknown> = {};
     for (const f of t.fields) {
       if (f.works) continue;
-      const has = Object.prototype.hasOwnProperty.call(given, f.name) && given[f.name] !== undefined;
+      const has = Object.hasOwn(given, f.name) && given[f.name] !== undefined;
       if (!has && from) {
         out[f.name] = from[f.name] === undefined ? empty(f) : from[f.name];
         continue;

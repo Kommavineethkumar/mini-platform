@@ -1806,7 +1806,7 @@ const START_ALONE = "Starting keeps the time and adds a timer.";
 
 // Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
 const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, onSaid, next, readonly = false, cards = false, alone = false, lobby = null, onScreen = null, waits = false, invites = false, onLine }: {
-  live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; /** Said in the screen's one status line. */ onSaid: (text: string) => void; /** What the session leads on to, once it has ended. */ next?: NextJobs; readonly?: boolean; /** The board holds cards. */ cards?: boolean; /** On this device only, with nobody else in it. */ alone?: boolean;
+  live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => unknown; /** Said in the screen's one status line. */ onSaid: (text: string) => void; /** What the session leads on to, once it has ended. */ next?: NextJobs; readonly?: boolean; /** The board holds cards. */ cards?: boolean; /** On this device only, with nobody else in it. */ alone?: boolean;
   /** Waiting room (Labs): the room to read presence from, or null when the switch is off (WaitingRoom.tsx). */
   lobby?: LobbyRoom | null; onScreen?: string | null;
   /** Another line has the one place above the board (topLine.ts): the slim line waits. `onLine`: whether there is a slim line. */

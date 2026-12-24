@@ -241,7 +241,6 @@ try {
     await snap("05a-sidebar-all-pinned");
     await allApps.click();
     await page.waitForSelector('[role="dialog"][aria-label="All apps"]');
-    const rows = () => page.locator(".lc-panel .lc-body .lc-row").count();
     const names = () => page.locator('.lc-panel section[aria-labelledby="lc-all"] .lc-n').allInnerTexts();
     const listed = await names();
     check(listed.length === installed, `the launcher lists every installed app (${installed})`, listed);
@@ -535,7 +534,7 @@ try {
     };
     const old = await publish("0.9.0");
     check(old.status === 200, "publish the older Stopwatch (0.9.0) to the portal", old);
-    let r = await install(FIXTURE, accountId);
+    const r = await install(FIXTURE, accountId);
     check(r.body?.status === "installed", "install the older Stopwatch from the portal", r.body);
     const newer = await publish("1.0.0");
     check(newer.status === 200, "publish the newer Stopwatch (1.0.0) to the same portal", newer);

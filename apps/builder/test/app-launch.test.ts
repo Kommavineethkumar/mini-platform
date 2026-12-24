@@ -341,7 +341,7 @@ describe("adding from the words that were typed (core/app/quickWords.ts)", () =>
     const w = worker(new Map(), draft(need)), it = (await w.screen({ query: "check Friday, not safe" })).items[0];
     expect(it?.title).toBe("Add a check to Shop");
     expect(it?.subtitle).toMatch(/^On Fri .+ \u00b7 Result Not safe$/);
-    expect((await w.run("checks.add", (it?.actions?.[0] as { input: object }).input, "user")).message).toBe("Added the check to Shop.");
+    expect((await w.run("checks.add", (it?.actions?.[0] as { input: object } | undefined)?.input, "user")).message).toBe("Added the check to Shop.");
   });
 
   it("the same name again is said, and what no two may share opens the one there is", async () => {

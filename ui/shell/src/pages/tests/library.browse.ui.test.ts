@@ -1195,7 +1195,7 @@ describe("Library · shop", () => {
 
     it("keeps an app's hue stable and inside the colour wheel", () => {
       expect(appHue("dev.test.agent")).toBe(appHue("dev.test.agent"));
-      for (const id of ["a", "dev.mini.notes", "com.halcyon.focus", ""]) expect(appHue(id)).toBeGreaterThanOrEqual(0), expect(appHue(id)).toBeLessThan(360);
+      for (const id of ["a", "dev.mini.notes", "com.halcyon.focus", ""]) { expect(appHue(id)).toBeGreaterThanOrEqual(0); expect(appHue(id)).toBeLessThan(360); }
     });
 
     it("shapes the card and its awning from named properties", () => {
@@ -1241,7 +1241,6 @@ describe("Library · shop", () => {
 });
 
 describe("Library · street", () => {
-  beforeEach(() => localStorage.clear());
   const TREE: ContextsTree = {
     local: [], active: { kind: "workspace", id: "local" } as never,
     accounts: [{ id: "prt_1", portalUrl: "https://portal.test", user: { id: "u1", email: "me@test", name: "Me" }, orgs: [
@@ -1260,6 +1259,7 @@ describe("Library · street", () => {
   ];
 
   beforeEach(() => {
+    localStorage.clear();
     vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
     labStreet.value = false;
   });

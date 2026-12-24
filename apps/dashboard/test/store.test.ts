@@ -33,7 +33,7 @@ function fakeHost(over: Partial<HostApi> = {}, decls: WidgetDecl[] = []): HostAp
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const manual = () => { const timers: { fn: () => void; at: number }[] = []; let t = 1_000_000; return { now: () => t, setTimer: (fn: () => void, ms: number) => { const h = { fn, at: t + ms }; timers.push(h); return h; }, clearTimer: (h: unknown) => { const i = timers.indexOf(h as never); if (i >= 0) timers.splice(i, 1); }, timers }; };
+const manual = () => { const timers: { fn: () => void; at: number }[] = []; const t = 1_000_000; return { now: () => t, setTimer: (fn: () => void, ms: number) => { const h = { fn, at: t + ms }; timers.push(h); return h; }, clearTimer: (h: unknown) => { const i = timers.indexOf(h as never); if (i >= 0) timers.splice(i, 1); }, timers }; };
 
 describe("Store", () => {
   it("does not write an in-flight save into a newly active workspace", async () => {

@@ -163,7 +163,7 @@ export function whenOptions(now: number = Date.now()): WhenOption[] {
   const d = new Date(now);
   const at18 = (base: Date, addDays: number) => { const x = new Date(base); x.setDate(x.getDate() + addDays); x.setHours(18, 0, 0, 0); return x.getTime(); };
   const tomorrow = at18(d, 1);
-  let toFri = (5 - d.getDay() + 7) % 7;
+  const toFri = (5 - d.getDay() + 7) % 7;
   let friday = at18(d, toFri);
   if (friday <= now + 3_600_000) friday = at18(d, toFri + 7);
   // The clock alone: cutting it out of a longer string left only "PM" where the time is written with one.

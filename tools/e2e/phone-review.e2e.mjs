@@ -101,7 +101,7 @@ async function phone(extra = {}) {
   // Count every attempt to raise a notification: the page must never do it with a draft in it.
   await context.addInitScript(() => {
     window.__notified = [];
-    const Fake = function (title, opts) { window.__notified.push({ title, body: opts && opts.body }); };
+    const Fake = (title, opts) => { window.__notified.push({ title, body: opts && opts.body }); };
     Fake.permission = "default"; Fake.requestPermission = () => Promise.resolve("denied");
     try { Object.defineProperty(window, "Notification", { value: Fake, configurable: true }); } catch { /* ignore */ }
   });

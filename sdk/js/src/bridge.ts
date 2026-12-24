@@ -1,5 +1,5 @@
 import { MiniApiError } from "./errors";
-import { Envelope, InitInfo, PROTOCOL, isEnvelope, parseInit } from "./protocol";
+import { type Envelope, type InitInfo, PROTOCOL, isEnvelope, parseInit } from "./protocol";
 
 /** The two things the bridge needs from its surroundings; swapped for fakes in tests. */
 export interface BridgeEnv {

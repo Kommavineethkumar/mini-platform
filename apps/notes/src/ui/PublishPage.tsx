@@ -38,7 +38,7 @@ export function PublishPage({ note, onClose, announce }: { note: PublishTarget; 
   }, [note.id, note.org]);
 
   /** `run` answers the page as it now is: then the dialog stays and says so, with the page one press away. */
-  const act = async (what: "publish" | "takeDown", run: () => Promise<PageRecord | void>, said: string) => {
+  const act = async (what: "publish" | "takeDown", run: (() => Promise<PageRecord>) | (() => Promise<void>), said: string) => {
     if (busy) return;
     // The note was read where the dialog opened: nothing is published from another workspace than the one on screen.
     if (mini.context?.workspace !== note.workspace || mini.context?.org !== note.org) { onClose(); return; }

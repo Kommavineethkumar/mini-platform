@@ -3,13 +3,16 @@ import { expect, it } from "vitest";
 import type { DeskProject } from "@mini/kit";
 import { FileLists, foldersTo, homeFiles, homeWords, newFileIn, treeHome } from "../src/desk/treeHome";
 
+// The word a host path starts with, as the manifest and the calls write it.
+const WS = "${workspace}";
+
 const project = (folder?: string, name = "Shop", id = "shop"): DeskProject => ({ id, name, color: "", ids: new Set(), ...(folder ? { folder } : {}) });
 
 it("starts at the project's folder, and at the workspace's outside projects or in one with no folder here", () => {
   const none = treeHome(null, false);
   expect(none).toEqual({ key: "", root: "", folder: "", project: null });
-  expect([treeHome(project(), false), treeHome(project(), true), treeHome(project("/elsewhere/shop"), false), treeHome(project("${workspace}"), false)]).toEqual([none, none, none, none]);
-  expect(treeHome(project("${workspace}/apps/shop"), false)).toMatchObject({ root: "apps/shop", folder: "apps/shop" });
+  expect([treeHome(project(), false), treeHome(project(), true), treeHome(project("/elsewhere/shop"), false), treeHome(project(WS), false)]).toEqual([none, none, none, none]);
+  expect(treeHome(project(`${WS}/apps/shop`), false)).toMatchObject({ root: "apps/shop", folder: "apps/shop" });
   expect(treeHome(project("apps\\shop\\"), false).root).toBe("apps/shop"); // as Windows writes it
   expect(treeHome(project("shop"), true)).toMatchObject({ root: "", folder: "shop" });
   // Every list its own: two projects on one folder, one project's two lists, and a project given another folder.

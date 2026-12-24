@@ -1,5 +1,5 @@
 import type { BridgeEnv } from "../src/bridge";
-import { createMini, MiniEnv } from "../src/mini";
+import { createMini, type MiniEnv } from "../src/mini";
 
 export const INIT = {
   hostUrl: "http://127.0.0.1:7410", token: "tok_0123456789abcdef", app: { id: "dev.test.app", version: "1.2.3" },

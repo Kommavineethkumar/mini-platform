@@ -13,7 +13,7 @@
 // Only the head and the three sentences are live; the diff, the offer, the actions and the details sit outside it, so a
 // changing offer, a ticked line or opening Details is not announced again. Escape closes open details and gives focus back to
 // their button. CSS in failureCard.css.
-import { ComponentChildren, JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Icon, useFieldId } from "../components";
 import type { IconName } from "../icons";

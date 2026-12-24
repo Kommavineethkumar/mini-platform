@@ -320,7 +320,7 @@ describe("FailureCard aria and keyboard", () => {
   it("Escape closes open details, gives focus back to their button and does not reach the pane", () => {
     const paneEscape = vi.fn();
     root.addEventListener("keydown", paneEscape);
-    mount(<FailureCard {...base} details={<button id="copy">Copy</button>} />);
+    mount(<FailureCard {...base} details={<button type="button" id="copy">Copy</button>} />);
     click(byText("Details"));
     const inner = root.querySelector<HTMLButtonElement>("#copy")!;
     inner.focus();

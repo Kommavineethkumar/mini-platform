@@ -12,7 +12,7 @@ export function SaveState() {
       {state === "failed" && (
         <div className="notice" role="alert">
           <p><strong>{waiting ? `${changes(waiting)} not saved yet.` : "The newest data could not be read."}</strong> {sentence(message)} {waiting > 0 && "Keep this window open: it goes on trying."}</p>
-          <button className="btn" onClick={db.tryNow}>Try now</button>
+          <button type="button" className="btn" onClick={db.tryNow}>Try now</button>
         </div>
       )}
       {left.length > 0 && (
@@ -21,7 +21,7 @@ export function SaveState() {
             <strong>Not saved, because the same data was changed elsewhere:</strong>
             <ul>{left.map((l, i) => <li key={i}>{l.name}. {l.message}</li>)}</ul>
           </div>
-          <button className="btn" onClick={db.seen}>OK</button>
+          <button type="button" className="btn" onClick={db.seen}>OK</button>
         </div>
       )}
     </>

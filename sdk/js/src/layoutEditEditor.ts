@@ -279,7 +279,7 @@ export class EditSession {
   }
   private regionAt(e: Event): Region | null {
     const t = (typeof e.composedPath === "function" ? e.composedPath()[0] : e.target) as Node | null;
-    let el: Element | null = t && t.nodeType === 1 ? (t as Element) : (t?.parentElement ?? null);
+    const el: Element | null = t && t.nodeType === 1 ? (t as Element) : (t?.parentElement ?? null);
     if (!el || el === this.host || this.host.contains(el)) return null;
     for (let r = nearestRegion(this.disc, el); r; r = r.parent) if (this.editable(r)) return r;
     return null;

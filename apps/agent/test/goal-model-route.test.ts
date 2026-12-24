@@ -119,12 +119,12 @@ it("does not dispatch a goal if the reviewed provider disappears while waiting f
     catalogue = [other];
     await c.loadModels();
     expect(c.state.model).toBe("fixture_route_B::same-model");
-    releaseSlots.splice(0).forEach(release => release());
+    releaseSlots.splice(0).forEach(release => { release(); });
     await c.session.idle();
     expect({ status:c.state.conv?.goal?.status, streams:stream.mock.calls.length }).toEqual({ status:"paused", streams:1 });
   } finally {
     releaseFirst();
-    releaseSlots.forEach(release => release());
+    releaseSlots.forEach(release => { release(); });
     c.dispose();
   }
 });

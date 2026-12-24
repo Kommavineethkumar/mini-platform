@@ -95,7 +95,7 @@ describe("applyScript in a page", () => {
     const el = document.getElementById(SITE_STYLE_ID)!;
     expect(el.localName).toBe("style");
     expect(el.textContent).toBe(css);
-    runAt("https://example.com/b", applyScript("example.com", css + "\nhtml nav{order:1!important}"));
+    runAt("https://example.com/b", applyScript("example.com", `${css}\nhtml nav{order:1!important}`));
     expect(document.querySelectorAll(`#${SITE_STYLE_ID}`).length).toBe(1);
     expect(runAt("https://example.com/b", applyScript("example.com", ""))).toEqual({ key: "example.com", applied: false });
     expect(document.getElementById(SITE_STYLE_ID)).toBeNull();

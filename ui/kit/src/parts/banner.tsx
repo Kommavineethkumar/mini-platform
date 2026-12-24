@@ -27,7 +27,7 @@
 //           aria-label apply when the props do not set them, and its ref is called with the root like `bannerRef`.
 //
 // CSS in parts/banner.css (.mini-banner*); colours are the --{tone}-ink and --{tone}-wash tokens.
-import { ComponentChildren, JSX, Ref } from "preact";
+import type { ComponentChildren, JSX, Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { IconButton, Icon } from "../components";
 import type { IconName, IconOf } from "../icons";

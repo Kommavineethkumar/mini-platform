@@ -403,7 +403,7 @@ function styleRegions(masked) {
   const regions = [];
   const starts = [];
   for (const m of masked.matchAll(/\bstyle=\{\s*\{/g)) starts.push(m.index + m[0].length - 1);
-  for (const m of masked.matchAll(/\bCSSProperties\b[\s>\]\[]*(?:=>?)\s*\(?\s*\{/g)) starts.push(m.index + m[0].length - 1);
+  for (const m of masked.matchAll(/\bCSSProperties\b[\s>\][]*(?:=>?)\s*\(?\s*\{/g)) starts.push(m.index + m[0].length - 1);
   for (const open of starts.sort((a, b) => a - b)) {
     if (regions.some(([a, b]) => open > a && open < b)) continue;
     const close = closeBrace(masked, open);

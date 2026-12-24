@@ -163,7 +163,7 @@ try {
   // resume v1's socket
   const lagBefore = v1.lagged.length; const resumeAt = now();
   // The viewer acks only the frames it DRAWS, in order; mark replayed frames as those after events.lagged
-  let replayFrames = [];
+  const replayFrames = [];
   const onResumeMsg = (m) => { const e = JSON.parse(m.toString()); if (e.type === "webview.frame" && e.id === A && v1.lagged.length > lagBefore) replayFrames.push({ t: now(), seq: e.seq, gen: e.generation, mime: e.mime }); };
   v1.ws.on("message", onResumeMsg);
   v1.ws._socket.resume();

@@ -7,6 +7,9 @@ import { previewOf } from "../src/core";
 import editor from "../../editor/manifest.json";
 import tables from "../../tables/manifest.json";
 
+// The word a host path starts with, as the manifest and the calls write it.
+const WS = "${workspace}";
+
 const h = vi.hoisted(() => ({ send: vi.fn(), toast: vi.fn(), files: {} as Record<string, string> }));
 vi.mock("../src/api", () => ({ explain: (e: Error) => e.message, api: {
   list: async (path: string) => ({ path, entries: Object.keys(h.files).map((p) => ({ path: p, name: p, kind: "file", size: 9, mtime: 1, hidden: false, blocked: false })) }),
@@ -33,7 +36,7 @@ it("offers an Excel file to Tables on its empty preview, as the standard open.fi
   h.send.mockResolvedValue({ ok: true, handler: "dev.mini.tables", status: "opened" });
   await show("Budget.xlsx", "PK\0\0");
   await press("Open in Tables");
-  expect(h.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path: "${workspace}/Budget.xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" } });
+  expect(h.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path: `${WS}/Budget.xlsx`, mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" } });
   expect(h.toast).not.toHaveBeenCalled();
 });
 
@@ -43,7 +46,7 @@ it("offers a CSV file to Tables in its More menu, and says where to get Tables w
   expect(button("Open in Tables")).toBeUndefined();
   await press("More for a.csv");
   await press("Open in Tables");
-  expect(h.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path: "${workspace}/a.csv", mime: "application/csv" } });
+  expect(h.send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path: `${WS}/a.csv`, mime: "application/csv" } });
   await vi.waitFor(() => expect(h.toast).toHaveBeenCalledWith("Install Tables from the Library to open this file in Mini"));
 });
 

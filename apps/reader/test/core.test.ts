@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { cleanPrefs, cleanRotation, DEFAULT_PREFS, effectiveMode, effectiveView, nextLineHeight, NARROW_PX } from "../src/core";
 import { basename, isBlockedPath, normalizePath, requirePdfPath } from "../src/policy";
 
+// The word a host path starts with, as the manifest and the calls write it.
+const WS = "${workspace}";
+
 describe("preferences", () => {
   it("drops unknown keys and fixes wrong types", () => {
     expect(cleanPrefs({ mode: 5, hdr: "yes", view: "page", fontPx: "big", zoom: 10, evil: true })).toEqual({ ...DEFAULT_PREFS, view: "page", zoom: 4 });
@@ -43,9 +46,9 @@ describe("preferences", () => {
 });
 
 describe("paths", () => {
-  it("accepts workspace-relative and ${workspace}-prefixed PDFs", () => {
+  it(`accepts workspace-relative and ${WS}-prefixed PDFs`, () => {
     expect(requirePdfPath("a/b.PDF")).toBe("a/b.PDF");
-    expect(requirePdfPath("${workspace}/a//./b.pdf")).toBe("a/b.pdf");
+    expect(requirePdfPath(`${WS}/a//./b.pdf`)).toBe("a/b.pdf");
     expect(basename("a/b/c.pdf")).toBe("c.pdf");
   });
   it("rejects escapes, folders, other types and secrets", () => {
@@ -63,10 +66,11 @@ describe("paths", () => {
 });
 
 import { openTarget } from "../src/policy";
+
 describe("openTarget (view params, open.file, open.pdf)", () => {
   it("reads the path and page from every shape that reaches the view", () => {
     expect(openTarget({ path: "a.pdf", page: 4 })).toEqual({ path: "a.pdf", page: 4 });
-    expect(openTarget({ intent: "open.file", data: { path: "${workspace}/a.pdf", mime: "application/pdf" } })).toEqual({ path: "${workspace}/a.pdf" });
+    expect(openTarget({ intent: "open.file", data: { path: `${WS}/a.pdf`, mime: "application/pdf" } })).toEqual({ path: `${WS}/a.pdf` });
     expect(openTarget({ intent: "open.pdf", data: { path: "b.pdf", page: 2 } })).toEqual({ path: "b.pdf", page: 2 });
     expect(openTarget(null)).toEqual({ path: "" });
     expect(openTarget({ data: { path: 5 } })).toEqual({ path: "" });

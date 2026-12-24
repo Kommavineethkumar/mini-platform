@@ -14,7 +14,7 @@ const memoryKv = (initial: Record<string, unknown> = {}): Kv & { data: Map<strin
   const data = new Map<string, unknown>(Object.entries(initial));
   return { data, async get(k) { return structuredClone(data.get(k) ?? null); }, async set(k, v) { data.set(k, structuredClone(v)); } };
 };
-const clock = () => { let t = 1_000_000; return { now: () => t, setTimer: () => ({}) as never, clearTimer: () => {} } as never; };
+const clock = () => { const t = 1_000_000; return { now: () => t, setTimer: () => ({}) as never, clearTimer: () => {} } as never; };
 function host(over: Partial<HostApi> = {}, decls: WidgetDecl[] = [], actions: ActionDef[] = []) {
   const calls: string[] = [];
   const h: HostApi = {

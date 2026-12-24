@@ -222,7 +222,7 @@ const agg = (runs) => {
 
 // ---- main
 const metrics = { meta: { N, repeats: REPEATS, dpr: DPR, headed: HEADED, viewport: VIEWPORT, spacing: SPACING, cols, doc: DOC, binary, node: process.version, os: `${process.platform} ${release()}`, cpu: cpus()[0]?.model, cores: cpus().length, memGB: Math.round(totalmem() / 2 ** 30), startedAt: new Date().toISOString(), uptimeBefore: uptime() }, seed: {}, scenarios: {}, counts: {}, profiles: {}, errors: [] };
-const kinds = SHAPES.reduce((m, s) => ({ ...m, [s.value.kind]: (m[s.value.kind] ?? 0) + 1 }), {});
+const kinds = SHAPES.reduce((m, s) => { m[s.value.kind] = (m[s.value.kind] ?? 0) + 1; return m; }, {});
 metrics.meta.kinds = kinds;
 metrics.meta.rotated = SHAPES.filter((s) => s.value.rot).length;
 metrics.meta.notes = [

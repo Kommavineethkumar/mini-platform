@@ -7,23 +7,26 @@ import { basename, dirname, extname, join, langOf, looksBinary, relPath, toHostP
 import { isNoWorkspace } from "../src/files";
 import worker from "../src/worker";
 
+// The word a host path starts with, as the manifest and the calls write it.
+const WS = "${workspace}";
+
 describe("paths", () => {
   it("normalises workspace-relative paths", () => {
     expect(relPath("src/lib.rs")).toBe("src/lib.rs");
     expect(relPath("./src//lib.rs")).toBe("src/lib.rs");
-    expect(relPath("${workspace}/src/lib.rs")).toBe("src/lib.rs");
+    expect(relPath(`${WS}/src/lib.rs`)).toBe("src/lib.rs");
     expect(relPath("/src/lib.rs")).toBe("src/lib.rs");
     expect(relPath("src\\lib.rs")).toBe("src/lib.rs");
     expect(relPath("")).toBe("");
-    expect(relPath("${workspace}")).toBe("");
+    expect(relPath(WS)).toBe("");
   });
   it("refuses escapes", () => {
-    for (const bad of ["../x", "a/../../x", "${workspace}/../x", "C:\\Windows", "a\0b"]) expect(() => relPath(bad), bad).toThrow();
+    for (const bad of ["../x", "a/../../x", `${WS}/../x`, "C:\\Windows", "a\0b"]) expect(() => relPath(bad), bad).toThrow();
     expect(() => relPath(5)).toThrow(/string/);
   });
   it("host paths and helpers", () => {
-    expect(toHostPath("a/b.ts")).toBe("${workspace}/a/b.ts");
-    expect(toHostPath("")).toBe("${workspace}");
+    expect(toHostPath("a/b.ts")).toBe(`${WS}/a/b.ts`);
+    expect(toHostPath("")).toBe(WS);
     expect(join("", "a")).toBe("a"); expect(join("a", "b")).toBe("a/b");
     expect(dirname("a/b/c.ts")).toBe("a/b"); expect(dirname("c.ts")).toBe("");
     expect(basename("a/b/c.ts")).toBe("c.ts");
@@ -83,7 +86,7 @@ function ctxWith(files: Record<string, string>) {
     cap: async (cap: string, op: string, args: any) => {
       calls.push({ op, args });
       if (cap !== "host.fs") throw new Error("undeclared");
-      const rel = String(args.path).replace("${workspace}/", "");
+      const rel = String(args.path).replace(`${WS}/`, "");
       if (op === "stat") { if (rel in files) return { kind: "file", size: files[rel].length }; if (rel === "dir") return { kind: "dir", size: 0 }; throw Object.assign(new Error("not found"), { code: "not_found" }); }
       if (op === "read") return { content: files[rel] };
       if (op === "write") { files[rel] = args.content; return {}; }
@@ -99,12 +102,12 @@ describe("editor worker", () => {
     expect(manifest.actions.find((a) => a.id === "editor.write.v1")!.sideEffect).toBe("local");
     expect(manifest.actions.find((a) => a.id === "editor.read.v1")!.sideEffect).toBe("none");
     expect(manifest.actions.find((a) => a.id === "editor.open.v1")!.handler).toBe("ui");
-    expect(manifest.capabilities).toEqual([{ id: "host.fs", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "host.git", roots: ["${workspace}"], mode: "rw", reason: expect.any(String) }, { id: "model", reason: expect.stringMatching(/nothing in your file changes until you press Keep/) }, { id: "actions.invoke", reason: expect.any(String) }, { id: "storage.kv", reason: expect.any(String) }, { id: "host.service", commands: SERVERS.flatMap((x) => x.commands.map((c) => c.command)), reason: expect.any(String) }, { id: "shell.sidebar", reason: expect.any(String), privacy: "private" }]);
+    expect(manifest.capabilities).toEqual([{ id: "host.fs", roots: [WS], mode: "rw", reason: expect.any(String) }, { id: "host.git", roots: [WS], mode: "rw", reason: expect.any(String) }, { id: "model", reason: expect.stringMatching(/nothing in your file changes until you press Keep/) }, { id: "actions.invoke", reason: expect.any(String) }, { id: "storage.kv", reason: expect.any(String) }, { id: "host.service", commands: SERVERS.flatMap((x) => x.commands.map((c) => c.command)), reason: expect.any(String) }, { id: "shell.sidebar", reason: expect.any(String), privacy: "private" }]);
   });
   it("reads relative paths through host.fs with the workspace placeholder", async () => {
     const { ctx, calls } = ctxWith({ "src/a.ts": "export {}" });
     expect(await worker["editor.read.v1"]({ path: "src/a.ts" }, ctx)).toEqual({ path: "src/a.ts", content: "export {}", size: 9, sha256: "f4c5cf9bb78e85f15dc27180260637cf24b2a24bc39e0788783a3accc4dde614" });
-    expect(calls.map((c) => [c.op, c.args.path])).toEqual([["stat", "${workspace}/src/a.ts"], ["read", "${workspace}/src/a.ts"]]);
+    expect(calls.map((c) => [c.op, c.args.path])).toEqual([["stat", `${WS}/src/a.ts`], ["read", `${WS}/src/a.ts`]]);
   });
   it("refuses folders, oversized files, escapes and the root", async () => {
     const { ctx } = ctxWith({ "big.txt": "x".repeat(50) });
@@ -118,7 +121,7 @@ describe("editor worker", () => {
     const { ctx, files, calls } = ctxWith({});
     expect(await worker["editor.write.v1"]({ path: "notes/é.md", content: "héllo", createDirs: true }, ctx)).toEqual({ path: "notes/é.md", bytes: 6 });
     expect(files["notes/é.md"]).toBe("héllo");
-    expect(calls[0].args).toEqual({ path: "${workspace}/notes/é.md", content: "héllo", createDirs: true });
+    expect(calls[0].args).toEqual({ path: `${WS}/notes/é.md`, content: "héllo", createDirs: true });
     await expect(worker["editor.write.v1"]({ path: "a", content: 5 as any }, ctx)).rejects.toThrow(/content/);
   });
 });
@@ -134,7 +137,7 @@ describe("editor.files.recent.v1 (workspace search)", () => {
         if (cap === "storage.kv" && op === "get") { keys.push(args.key); return { value: kv[workspace]?.[args.key] ?? null }; }
         if (cap === "host.fs" && op === "stat") {
           if (fsErr) throw Object.assign(new Error("denied"), { code: fsErr });
-          const rel = String(args.path).replace("${workspace}/", "");
+          const rel = String(args.path).replace(`${WS}/`, "");
           if (rel in files) return { kind: "file", size: 1 };
           throw Object.assign(new Error("not found"), { code: "not_found" });
         }

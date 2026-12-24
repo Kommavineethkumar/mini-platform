@@ -136,7 +136,7 @@ describe("progress, icons, addresses", () => {
     expect(u.length).toBeLessThan(MAX_ICON);
     expect(decodeURIComponent(fallbackIcon("x", { private: true }))).toContain(">P<");
     expect(validIcon("data:image/png;base64,AAAA")).toBe(true);
-    expect(validIcon("data:image/png;base64," + "A".repeat(MAX_ICON))).toBe(false);
+    expect(validIcon(`data:image/png;base64,${"A".repeat(MAX_ICON)}`)).toBe(false);
     expect(validIcon("https://x.example/f.ico")).toBe(false);
     expect(validIcon("data:text/html,<script>")).toBe(false);
   });
