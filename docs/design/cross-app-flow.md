@@ -207,6 +207,16 @@ private tabs out before it builds anything.
 | Exit (file:line) | What is sent | To whom | What is left out | Test |
 |---|---|---|---|---|
 | Notes `apps/notes/src/runs/recipeThis.ts` `useRecipeThis` ("Run a recipe on this…" in an open note's More menu) | `params.forThing`, exactly `{ kind: "note", id, title }`, the title cut to 200 characters | `dev.mini.recipes`, view `main`; offered only while Recipes is installed and on | the note's text, tags, kind and where it came from never travel: Recipes reads the note by its id when the person runs something, under their rules. Not offered on a recipe or notebook note (each has its own Run) or on a note in a team's space (its id is not one Recipes can read) | `apps/notes/test/recipeThis.ui.test.tsx` |
+| Browser `apps/browser/src/recipeThis.ts` `forPage`, through `sharePageAction` ("Run a recipe on this page…" in the page menus) | `params.forThing`, exactly `{ kind: "page", url, title }`, the title cut to 200 characters | `dev.mini.recipes`, view `main` | the page's text and selection are never read; the tab's own state never travels; a private tab is refused before its address is read, with the same toast as every other hand-off. A Recipes from before `forThing` opens on its list | `integrations.test.ts`, `integrations.private.test.ts` |
+| Files `apps/files/src/runOn.ts` `runOnRows` ("Run a recipe on this…" in a file's More menu, "Run a recipe on this folder…" in the folder's) | the `recipe.run` intent (CONTRACT § 3.8), exactly `{ kind: "file" \| "folder", path, title }`, `path` in the `${workspace}/…` form. Files has no `shell.views`, so it cannot open Recipes itself: Mini shows its chooser, with what goes and who gets it, before anything is handed over | the app the person picks; Recipes declares it (view `main`) and turns it into the same `forThing` (`apps/recipes/src/ui/intentThing.ts`, which takes only a path inside the workspace) | what is in the file or folder never travels. Not offered on a file Files keeps closed (keys and other credentials) | `apps/files/test/runOn.ui.test.tsx`, `apps/recipes/test/intentThing.test.ts` |
+| Board `apps/teamboard/src/recipeThis.ts` `openRecipesFor` ("Run a recipe on this…" in a task's More menu) | `params.forThing`, exactly `{ kind: "task", id, title }`, the title cut to 200 characters | `dev.mini.recipes` main; offered while Recipes is here, for a task of the board that is open (not for one of another project shown beside it). A recipe reads it with `teamboard.task.get.v1`, which knows only the tasks `teamboard.tasks.list.v1` lists |
+| Schedule `apps/schedule/src/RecipeThis.tsx` `forEvent` ("Run a recipe on this…" beside Take notes in an event) | `params.forThing`, exactly `{ kind: "event", id, title }`, `id` with `@day` for one time of a series and `me:` for an Only me event | `dev.mini.recipes` main; for an event only the person can see nothing leaves until "Let Chat read my Only me events" is on, and the press says so. A recipe reads it with `schedule.event.get.v1`, which refuses such an event under the same setting |
+| Agent `apps/agent/src/ui/routineFromChat.ts` `makeRoutine` ("Make this a routine…" in an answer's More menu) | Recipes' "Continue a chat" sheet, filled in: `conversationId`, `label` (the chat's title), `prompt` (the message that got the answer) and `mode` (what it ran in; Full becomes Ask) | `dev.mini.recipes`, view `main`; offered only while Recipes is here | the answer, the attachments and the rest of the chat. Nothing is saved until the person saves the sheet | `apps/agent/test/routine-from-chat.test.tsx` |
+
+
+
+| Agent `apps/agent/src/ui/routineFromChat.ts` `makeRoutine` ("Make this a routine…" in an answer's More menu) | Recipes' "Continue a chat" sheet, filled in: `conversationId`, `label` (the chat's title), `prompt` (the message that got the answer) and `mode` (what it ran in; Full becomes Ask) | `dev.mini.recipes`, view `main`; offered only while Recipes is here | the answer, the attachments and the rest of the chat. Nothing is saved until the person saves the sheet | `apps/agent/test/routine-from-chat.test.tsx` |
+
 ## Send to…
 
 One moment every hand-off by intent passes through: the shell's chooser (`ui/shell/src/frame/IntentChooser.tsx`, pure half in
@@ -216,17 +226,53 @@ One moment every hand-off by intent passes through: the shell's chooser (`ui/she
 - **After an action** the notice says "Sent to Board." and offers Open when the receiver's manifest says which view shows what it made (`intents[].result`, CONTRACT § 3.8). The host answers that to the shell alone; the sending app is not told.
 - **The way back:** a sender may add `back: {view, params}`, ids only, so the receiver can say "From Notes" and go back there. The app is always the host-told `from` (CONTRACT § 3.8, `parseIntentBack`).
 
+
 | Browser `apps/browser/src/recipeThis.ts` `forPage`, through `sharePageAction` ("Run a recipe on this page…" in the page menus) | `params.forThing`, exactly `{ kind: "page", url, title }`, the title cut to 200 characters | `dev.mini.recipes`, view `main` | the page's text and selection are never read; the tab's own state never travels; a private tab is refused before its address is read, with the same toast as every other hand-off. A Recipes from before `forThing` opens on its list | `integrations.test.ts`, `integrations.private.test.ts` |
 | Files `apps/files/src/runOn.ts` `runOnRows` ("Run a recipe on this…" in a file's More menu, "Run a recipe on this folder…" in the folder's) | the `recipe.run` intent (CONTRACT § 3.8), exactly `{ kind: "file" \| "folder", path, title }`, `path` in the `${workspace}/…` form. Files has no `shell.views`, so it cannot open Recipes itself: Mini shows its chooser, with what goes and who gets it, before anything is handed over | the app the person picks; Recipes declares it (view `main`) and turns it into the same `forThing` (`apps/recipes/src/ui/intentThing.ts`, which takes only a path inside the workspace) | what is in the file or folder never travels. Not offered on a file Files keeps closed (keys and other credentials) | `apps/files/test/runOn.ui.test.tsx`, `apps/recipes/test/intentThing.test.ts` |
 | Board `apps/teamboard/src/recipeThis.ts` `openRecipesFor` ("Run a recipe on this…" in a task's More menu) | `params.forThing`, exactly `{ kind: "task", id, title }`, the title cut to 200 characters | `dev.mini.recipes` main; offered while Recipes is here, for a task of the board that is open (not for one of another project shown beside it). A recipe reads it with `teamboard.task.get.v1`, which knows only the tasks `teamboard.tasks.list.v1` lists |
 | Schedule `apps/schedule/src/RecipeThis.tsx` `forEvent` ("Run a recipe on this…" beside Take notes in an event) | `params.forThing`, exactly `{ kind: "event", id, title }`, `id` with `@day` for one time of a series and `me:` for an Only me event | `dev.mini.recipes` main; for an event only the person can see nothing leaves until "Let Chat read my Only me events" is on, and the press says so. A recipe reads it with `schedule.event.get.v1`, which refuses such an event under the same setting |
 | Agent `apps/agent/src/ui/routineFromChat.ts` `makeRoutine` ("Make this a routine…" in an answer's More menu) | Recipes' "Continue a chat" sheet, filled in: `conversationId`, `label` (the chat's title), `prompt` (the message that got the answer) and `mode` (what it ran in; Full becomes Ask) | `dev.mini.recipes`, view `main`; offered only while Recipes is here | the answer, the attachments and the rest of the chat. Nothing is saved until the person saves the sheet | `apps/agent/test/routine-from-chat.test.tsx` |
 
+## Notes and Board: "Send to…"
+
+"Send to…" in a note's or a task's More menu asks Mini which app takes it (`mini.intents.send({ intent: "share.text", choose: true })`). `back`
+is `{ view, params }`, the view params that open the thing again in the sending app, ids only; which app that is comes from the host's `from`.
+
+| Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
+|---|---|---|---|---|---|
+| `apps/notes/src/sendTo.ts` `noteShare`, `sendNote` | the open note's More, "Send to…" (the selected text when there is some, and the row says so) | `title` (at most 160), `text` as it is written (at most 100,000 characters, cut at the end of a line and said), `back?: { view: "main", params: { noteId } }` (left out while the note has no id) | the app the person picks that takes `share.text` | where the note was captured from, its kind, tags kept beside it, pin, links by id (Kin), earlier versions, who edits it. Notes has no private or locked notes; a note in Trash has no More menu, one being deleted turns the row off, and one from a workspace that was left is refused in words | `apps/notes/test/sendTo.ui.test.tsx` |
+| `apps/teamboard/src/sendTo.ts` `taskShare`, `TaskSheet.tsx` | an open task's More, "Send to…" (the task as last saved) | `title`, `text` (one line, "Task in To do", with the due date and project when it has them, then the notes), `back: { view: "main", params: { task } }` | the app the person picks that takes `share.text` | who has it, who wrote it, comments, labels, fields, risk, approvals, ids of people, board and workspace | `apps/teamboard/test/arrive.test.ts`, `addarrived.ui.test.tsx` |
+| `apps/teamboard/src/sendTo.ts` `taskFocus`, `TaskSheet.tsx` | an open task's More, "Start a focus block" (not for a finished task) | `focus.start`: `title`, `back` as above | Focus | everything else on the task | as above |
+
+**Into Board** (`share.text` "Add as tasks", `share.url` "Add as a task", `apps/teamboard/src/arrive.ts` `readArrival`): opens a form over the
+board, filled in, and makes nothing until the person presses the button that adds. Only `text`, `title`, `url`, `excerpt` and `back` are read, cut to
+the board's limits, and shown as text; a page has to be http or https, loses a name or password in its address, and goes by its site when it has no title.
+
+- **A list** (two or more checkboxes, or nothing but points under one line) opens as the tasks in it (`TasksFromList.tsx` with `sent`), one press from
+  added; "Make one task" keeps it whole. Points inside a longer text open as one task, with "Make N tasks" beside it. Labs' Tasks from a list governs only
+  its own entry in the board's More menu.
+- **One task:** a text of one line is the task itself; a due date is read only at the end of the text's first line.
+- **The way back:** "From Notes: Launch plan" opens the source again when the sender gave a `back`; words the person sent from the launcher name no app. On
+  a personal board it is kept beside each task on this device (`teamboard.from` in Board's `storage.kv`: app, title and `back`, the last 200, dropped with
+  the task and put back by its Undo), never on the task, so no action hands it out. On a team's board nothing of it is stored: a link to a private note must
+  not reach the team.
+- A finished hand-off is remembered by view and a digest of its words (`teamboard.arrived`), so a restored layout does not offer it again.
+
+**Into Notes** (`share.text` with a `back`, `apps/notes/src/capture/capture.ts` `parseCapture`): it is that app's own thing, so it is kept as the text it
+is and not as a quote, and "From Board" on the sheet opens it there. The saved note says "via Board"; `back` is never kept in it.
+
 ### Send a contacts file
 
 | Exit (file) | What is sent | To whom | What is left out | Test |
 |---|---|---|---|---|
 | Files `apps/files/src/handoff/rows.ts` `contactsRow` ("Send to another app…" on a `.vcf` or `.csv` file, in its row's menu and its More menu) | the `share.file` intent, exactly `{ name, mime, base64 }`, at most 2 MB, read from the saved file on the press | the app the person picks in Mini's chooser; People declares it (view `main`) and shows the look before an import | where the file is, and edits not saved yet (Files says so). Not offered on any other kind of file or on one Files keeps closed | `apps/files/test/handoff.ui.test.tsx`, `apps/people/test/handed.ui.test.tsx` |
+
+## Remote and the phone
+
+| Exit (file) | Entry points | What is sent | To | Left out | Tests |
+|---|---|---|---|---|---|
+| `apps/remote/src/tophone.ts` `readShare`, held by `ui/shell/src/state/toPhoneStore.ts` | any app's "Send to…" (`share.url`, `share.text`), when the person picks Send to my phone | a link's address and title, or a text's title and words (4,000 characters), the sending app's name, when | phones paired with Remote at full or read only access (CONTRACT "Send to my phone") | a page's excerpt, the sending app's id, `back`, any other key; a link that is not http(s) or carries a user name | `apps/remote/test/tophone.test.ts`, `tophone.ui.test.tsx`; `ui/shell/src/state/toPhoneStore.ui.test.ts` |
+| `apps/remote/src/sayland.ts` `toCaptureWire` (Labs, `labs.sayland`), from the phone | the phone's Capture tab | a thought of at most 400 characters, or one http(s) address | this computer: a line in Notes, a draft in the Agent, or, for an address when the person pressed Open on your computer, a tab in the Browser (`saylandStore.ts`) | nothing is sent to anyone or run | `apps/remote/test/sayland.test.ts`, `capture.test.tsx`; `ui/shell/src/state/saylandStore.ui.test.ts` |
 
 ## Everyday apps
 

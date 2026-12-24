@@ -110,7 +110,7 @@ export function islandView(info: BackgroundInfo): ToggleView | undefined {
 }
 
 /** "Paused until 14:30" under the pause control, or undefined when background work is running. */
-export function pauseLine(info: BackgroundInfo, now = Date.now(), fmt: (ms: number) => string = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })): string | undefined {
+export function pauseLine(info: BackgroundInfo, now = Date.now(), fmt: (ms: number) => string = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })): string | undefined {
   if (info.pausedUntil === null || info.pausedUntil <= now) return undefined;
   return `Background work is paused until ${fmt(info.pausedUntil)}. Routines skip their turns and background services are stopped.`;
 }

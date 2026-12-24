@@ -445,6 +445,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .talk-who { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)); gap: var(--sp-2); }
 @media (max-width: 420px) { .talk-who { grid-template-columns: minmax(0, 1fr); } }
 
+/* Who leads (turns.ts): one line in ink, what there is to know about it under it. */
+.turns { gap: var(--sp-1); }
+.turns-now { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.turns .talk-quiet > .btn.ghost:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
+/* It has a name and a date in it, so on a narrow screen it goes on in a second line. */
+.turns .btn.turns-swap { flex: 0 1 auto; min-width: 0; max-width: 100%; padding-block: var(--sp-05); white-space: normal; overflow-wrap: anywhere; text-align: start; }
+
 /* On the calendar: a question to this person in words, or an envelope where there is no room for them. */
 .schedule-app .ev-ask { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
 .schedule-app .ev-ask svg, .schedule-app .ask-mark svg { flex: none; }
