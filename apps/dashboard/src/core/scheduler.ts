@@ -22,6 +22,8 @@ const retryMsOf = (err: unknown): number | undefined => {
 const SOON_MAX = 60_000;
 /** Time enough away to have changed something in another app. A shorter look elsewhere reads nothing again. */
 const AWAY_MS = 3_000;
+/** Mini starts on what is due as the Dashboard shows, and a read that finds it at that gets what was there before: look once more. */
+const LOOK_AGAIN_MS = 1_500;
 
 export interface SchedulerOptions { clock?: Clock; concurrency?: number; maxBackoffMs?: number }
 
@@ -29,6 +31,7 @@ export class Scheduler {
   private entries = new Map<string, Entry>();
   private paused = false;
   private pausedAt = 0;
+  private again: unknown = null;
   private handle: unknown = null;
   private active = 0;
   private queue: string[] = [];
@@ -93,13 +96,19 @@ export class Scheduler {
     if (!this.paused) this.pausedAt = this.clock.now();
     this.paused = true;
     if (this.handle !== null) { this.clock.clearTimer(this.handle); this.handle = null; }
+    if (this.again !== null) { this.clock.clearTimer(this.again); this.again = null; }
     this.queue = [];
   }
 
   resume(): void {
     if (!this.paused) return;
     this.paused = false;
-    this.onFocus(this.clock.now() - this.pausedAt >= AWAY_MS);
+    const away = this.clock.now() - this.pausedAt >= AWAY_MS;
+    this.onFocus(away);
+    if (away && [...this.entries.values()].some((e) => e.kept)) this.again = this.clock.setTimer(() => {
+      this.again = null;
+      for (const e of this.entries.values()) if (e.kept) this.enqueue(e.id);
+    }, LOOK_AGAIN_MS);
     this.arm();
   }
 
