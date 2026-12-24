@@ -41,7 +41,7 @@ export function splitNoteOps(l: Pick<Layout, "doc" | "tree" | "bounds">, id: Sha
   const rest = withoutPaste(s.text ?? "", pasted);
   if (rest === null) return null;
   // As Tab does for the next note: a note that grew for a lot of words does not hand its height on.
-  const size = { w: s.w, h: Math.min(s.h, tall, Math.max(s.w, 160)) };
+  const size = { w: s.w, h: Math.min(s.h, tall, Math.max(s.w, 160)), ...(s.textSize ? { textSize: s.textSize } : {}) };
   const others = (into: ParentId): Rect[] => (l.tree.children.get(into) ?? []).flatMap((o) => { const b = l.doc.get(o); return isBox(b) && (o !== id || !!rest) ? [boxBounds(localMatrix(b), b.w, b.h)] : []; });
   const lay = (into: ParentId, x: number, y: number) => {
     const placed = listNotesOps(read, { doc: l.doc as Doc, tree: l.tree, parent: into, anchor: { x: 0, y: 0 }, nextId, base: s.fill, size });

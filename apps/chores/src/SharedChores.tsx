@@ -19,7 +19,7 @@ import { NoteDialog } from "./NoteDialog";
 import { FilteredList, focusRow, Frame, Summary, useMessages } from "./parts";
 import { PutOffDialog } from "./PutOffDialog";
 import { clock, RemindDialog, type useReminder } from "./RemindDialog";
-import { type Away, doneWhen, handFor, helping, lastText, noteText, onItFor, partsText, thanksForMe, turnText, type SharedChore, type SharedDone } from "./shared";
+import { type Away, doneWhen, handFor, helping, lastText, noteText, onItFor, partsText, thanksForMe, turnText, waitsFor, type SharedChore, type SharedDone } from "./shared";
 import { SharedPage } from "./SharedPage";
 import { LIST, show } from "./told";
 import { useWide } from "./useChores";
@@ -30,7 +30,7 @@ type Open = { kind: "add" } | { kind: "ideas" } | { kind: "edit"; id: string; wa
 /** What the row says of a shared chore: who did it last, whose turn it is, and what the others said. */
 export function listed(c: SharedChore, me: string, today: string): ListedChore {
   const turn = turnText(c, me), last = lastText(c, me), thanked = thanksForMe(c, me, today), parts = partsText(c), note = noteText(c, me);
-  return { ...c.row, ...(last ? { last } : {}), ...(turn ? { turn, yours: (c.on ?? c.turn)?.id === me } : {}), ...(parts ? { parts } : {}), ...(note ? { note } : {}), ...(thanked ? { thanked } : {}) };
+  return { ...c.row, ...((c.on ?? c.turn)?.id === me ? { mine: true } : {}), ...(last ? { last } : {}), ...(turn ? { turn, yours: (c.on ?? c.turn)?.id === me } : {}), ...(parts ? { parts } : {}), ...(note ? { note } : {}), ...(thanked ? { thanked } : {}) };
 }
 
 export function SharedChores({ shared, today, switcher, reminding: [reminder, setReminder], wanted, onWanted }: { shared: Shared; today: string; switcher: ComponentChildren; reminding: ReturnType<typeof useReminder>; wanted: string | null; onWanted: () => void }) {
@@ -164,7 +164,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
               {mayWrite && shared.gone.length > 0 && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setDialog({ kind: "gone" })}>Taken off the list</Button>}
             </EmptyPanel>
           ) : <>
-            <Summary due={due} text={due ? summaryText(rows, today) : ""} next={after}>
+            <Summary due={due} text={due ? summaryText(rows, today, (list ?? []).filter((c) => waitsFor(c, me.id)).length) : ""} next={after}>
               {mayWrite && <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "add" })}>Add chore</Button>}
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 230, y: r.bottom + 4 }); }} />
             </Summary>
