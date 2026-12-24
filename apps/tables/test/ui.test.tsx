@@ -277,6 +277,26 @@ describe("rows in the sidebar", () => {
   });
 });
 
+describe("Save a copy, with the keyboard", () => {
+  const dialogs = () => all('[role="dialog"]').length, leaveByKey = () => key("Escape", { ctrlKey: false }), name = () => document.querySelector<HTMLInputElement>('[role="dialog"] input');
+  it("closes at once on Escape while the name was left alone, and asks before a typed one is lost", async () => {
+    await mount();
+    await open("money/a.csv");
+    const start = async () => { await press("More"); await press("Save a copy…"); };
+    await start();
+    name()?.focus();
+    await leaveByKey();
+    expect(dialogs()).toBe(0);
+    await start();
+    await fill(name(), "for the bank");
+    name()?.focus();
+    await leaveByKey();
+    expect([dialogs(), document.body.textContent?.includes("Leave without saving?")]).toEqual([2, true]);
+    await press("Keep editing");
+    expect([dialogs(), name()?.value]).toEqual([1, "for the bank"]);
+  });
+});
+
 describe("a table that is no file yet", () => {
   const given = async (data: unknown) => { await act(async () => { await host.hand({ intent: "open.table", data, from: "dev.mini.browser" }); }); await wait(); };
   const table = { name: "Tea prices", columns: ["Item", "Price"], rows: [["Black\u202e", "4.50"], ["<b>Green</b>", "5"]], source: { url: "https://www.shop.example/prices?x=1", title: "Tea shop", at: Date.UTC(2026, 2, 4, 12) } };

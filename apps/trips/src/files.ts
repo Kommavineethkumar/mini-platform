@@ -8,7 +8,7 @@ import type { IcsFile, IcsFound, IcsMoment } from "@mini/bring/icsRead";
 import { BOOKING_TYPES, BOOKINGS_MAX, type Booking, type BookingType, type Contents, DAYS_MAX, LINE_MAX, NAME_MAX, NOTE_MAX, PLAN_MAX, type PlanItem, plural, type Trip } from "./core";
 import { dayTitle, daysBetween, isTime, MONTHS, rangeText, shortDate } from "./days";
 import { readBooking, typeOf } from "./paste";
-import { byStart, layOut, TYPE_NAMES, whenText } from "./plan";
+import { byStart, layOut, TYPE_NAMES, whatText, whenText } from "./plan";
 
 const HOST = "@trips.mini";
 
@@ -16,6 +16,8 @@ const HOST = "@trips.mini";
 
 /** The lines above a booking's own note. They are read back only from a file Trips wrote. */
 const HEADS = { starts: "Starts at ", ends: "Ends at ", code: "Booking code: ", phone: "Phone: " } as const;
+/** Under those, for what is still to book: an earlier Trips reads the lines above it as ever, and keeps this one in the note. */
+const OPEN = "Not booked yet";
 
 /**
  * What has a day, as events. A time at only one end cannot be told in a calendar, so it stands in the note. `details`: codes,
@@ -35,7 +37,7 @@ export function tripEvents(trip: Trip, c: Pick<Contents, "plan" | "bookings">, d
     const timed = both || (b.fromTime && !b.to);
     const heads = [
       !timed && b.fromTime && HEADS.starts + b.fromTime, !both && b.toTime && HEADS.ends + b.toTime,
-      details && b.code && HEADS.code + b.code, details && b.phone && HEADS.phone + b.phone,
+      details && b.code && HEADS.code + b.code, details && b.phone && HEADS.phone + b.phone, b.open && OPEN,
     ].filter(Boolean).join("\n");
     const note = [heads, details ? b.note ?? "" : ""].filter(Boolean).join("\n\n");
     return [{
@@ -59,7 +61,7 @@ export function tripMarkdown(trip: Trip, c: Contents, details: boolean, today: s
   if (head) blocks.push(head);
   if (trip.note) blocks.push(plain(trip.note));
   const line = (e: (typeof l.ideas)[number]): string => {
-    const words = [e.time, plain(e.text) + (e.what ? ` (${plain(e.what.toLowerCase())})` : "")].filter(Boolean).join(" ");
+    const words = [e.time, plain(e.text) + plain(whatText(e))].filter(Boolean).join(" ");
     return `- ${words}${e.kind === "item" && e.note ? `\n${under(e.note)}` : ""}`;
   };
   const days = [...l.days.map((d) => ({ day: d.day, title: d.title, entries: d.entries }))];
@@ -71,7 +73,7 @@ export function tripMarkdown(trip: Trip, c: Contents, details: boolean, today: s
   if (l.ideas.length) blocks.push("## Ideas", l.ideas.map(line).join("\n"));
   if (c.bookings.length) {
     blocks.push("## Bookings", [...c.bookings].sort(byStart).map((b) => [
-      `- **${plain(b.title)}** (${TYPE_NAMES[b.type].toLowerCase()})`, `  ${whenText(b)}`, b.place && `  ${plain(b.place)}`, details && b.code && `  Code: ${plain(b.code)}`, details && b.phone && `  Phone: ${plain(b.phone)}`, details && b.note && under(b.note),
+      `- **${plain(b.title)}** (${TYPE_NAMES[b.type].toLowerCase()})`, b.open && `  ${OPEN}`, `  ${whenText(b)}`, b.place && `  ${plain(b.place)}`, details && b.code && `  Code: ${plain(b.code)}`, details && b.phone && `  Phone: ${plain(b.phone)}`, details && b.note && under(b.note),
     ].filter(Boolean).join("  \n")).join("\n"));
   }
   const groups = [...new Set(c.packing.map((p) => p.group))];
@@ -130,9 +132,10 @@ function ownPiece(e: IcsFound): Piece | null {
   if (m[2] === "full") { if (end.day && end.day > e.start.day) booking.to = end.day; if (end.time) booking.toTime = end.time; }
   const lines = e.note.split("\n");
   const head = (words: string): string | undefined => { const l = lines[0]; if (!l?.startsWith(words)) return undefined; lines.shift(); return l.slice(words.length).trim(); };
-  const starts = head(HEADS.starts), ends = head(HEADS.ends), code = head(HEADS.code), phone = head(HEADS.phone), note = block(lines.join("\n"), NOTE_MAX);
+  const starts = head(HEADS.starts), ends = head(HEADS.ends), code = head(HEADS.code), phone = head(HEADS.phone), open = lines[0]?.trim() === OPEN && !!lines.shift(), note = block(lines.join("\n"), NOTE_MAX);
   if (isTime(starts)) booking.fromTime = starts;
   if (isTime(ends)) booking.toTime = ends;
+  if (open) booking.open = true;
   if (code) booking.code = cutTo(code, NAME_MAX);
   if (phone) booking.phone = cutTo(phone, NAME_MAX);
   if (e.place) booking.place = cutTo(e.place, LINE_MAX);

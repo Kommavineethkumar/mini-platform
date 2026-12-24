@@ -109,16 +109,22 @@ describe("an app that needs a step first", () => {
   it("says which, only for the kinds that need it, and is left out where it cannot work", () => {
     expect(needsFacts(ALL)).toBe(false);
     expect(needsFacts([...ALL, phone])).toBe(true);
-    expect(offered([...ALL, phone], { phonePaired: "yes", makeApp: "no" })).toEqual([...ALL, phone]);
-    expect(offered([...ALL, phone], { phonePaired: "not-yet", makeApp: "no" })).toEqual([...ALL, { ...phone, first: "Pair a phone first" }]);
-    expect(offered([...ALL, phone], { phonePaired: "no", makeApp: "no" })).toEqual(ALL);
-    expect(offered([{ ...phone, intent: "open.url" }], { phonePaired: "no", makeApp: "no" })).toEqual([{ ...phone, intent: "open.url" }]);
+    expect(offered([...ALL, phone], { phonePaired: "yes" })).toEqual([...ALL, phone]);
+    expect(offered([...ALL, phone], { phonePaired: "not-yet" })).toEqual([...ALL, { ...phone, first: "Pair a phone first" }]);
+    expect(offered([...ALL, phone], { phonePaired: "no" })).toEqual(ALL);
+    expect(offered([{ ...phone, intent: "open.url" }], { phonePaired: "no" })).toEqual([{ ...phone, intent: "open.url" }]);
+  });
+  it("offers Files for words only where a team can have them", () => {
+    const files = h("dev.mini.files/view:main", "Files", "Share with your team");
+    expect([needsFacts([files]), needsFacts([files], "phonePaired")]).toEqual([true, false]);
+    expect(offered([...ALL, files], { phonePaired: "no", teamFiles: "yes" })).toEqual([...ALL, files]);
+    expect(offered([...ALL, files], { phonePaired: "no", teamFiles: "no" })).toEqual(ALL);
   });
   it("stands last, however lately or often it was used, until the step is done", () => {
     const list = [phone, ...ALL], used = { [phone.id]: 9 };
-    const wait = ranked(offered(list, { phonePaired: "not-yet", makeApp: "no" }), phone.id, used);
+    const wait = ranked(offered(list, { phonePaired: "not-yet" }), phone.id, used);
     expect([wait.handlers.at(-1)?.id, wait.handlers.length, wait.known]).toEqual([phone.id, list.length, 0]);
-    const there = ranked(offered(list, { phonePaired: "yes", makeApp: "no" }), phone.id, used);
+    const there = ranked(offered(list, { phonePaired: "yes" }), phone.id, used);
     expect([there.handlers[0]?.id, there.known]).toEqual([phone.id, 1]);
   });
 });

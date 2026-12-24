@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { CAPABILITY_IDS, notAllowedText } from "@mini/types";
 import { isMiniError, toMiniError } from "../src/errors";
 import { AUTO_GRANTED, createTestHost } from "../src/testing";
 import { defineWorker } from "../src/worker";
@@ -54,7 +55,7 @@ describe("createTestHost", () => {
     const host = createTestHost({ manifest, grants: [], caps: { "net.fetch": () => ({ status: 200 }) } });
     const refused = await host.run(worker, "tally.fetch.v1", { url: "https://example.com" }).catch((e: unknown) => e) as { status?: number };
     expect(isMiniError(refused)).toBe(true);
-    expect(toMiniError(refused)).toEqual({ code: "capability_not_granted", message: "Tally has not been allowed to use net.fetch." });
+    expect(toMiniError(refused)).toEqual({ code: "capability_not_granted", message: "Tally is not allowed to use the network. You can allow it on Tally's page in the Library.", detail: { capability: "net.fetch" } });
     expect(refused.status).toBe(403);
     expect(host.allows("net.fetch")).toBe(false);
     expect(host.calls).toHaveLength(1); // the attempt is on record
@@ -72,9 +73,13 @@ describe("createTestHost", () => {
   it("uses the host's own words and rules for a refusal (pinned to the host's source)", () => {
     const dispatch = readFileSync(join(repo, "crates/mini-host/src/dispatch.rs"), "utf8");
     expect(dispatch).toContain("ErrorCode::CapabilityNotDeclared,\n            format!(\"{} did not declare {capability} in its manifest.\", app.manifest.name),");
-    expect(dispatch).toContain("ErrorCode::CapabilityNotGranted,\n        format!(\"{} has not been allowed to use {capability}.\", app.manifest.name),");
+    expect(dispatch).toContain("MiniError::new(ErrorCode::CapabilityNotGranted, format!(\"{name} is not allowed to {what}. You can allow it on {name}'{s} page in the Library.\"))\n        .with_detail(json!({ \"capability\": capability }))");
     const contract = readFileSync(join(repo, "crates/mini-contract/src/lib.rs"), "utf8");
     expect(contract).toContain(`pub const AUTO_GRANTED: &[&str] = &[${AUTO_GRANTED.map((c) => `"${c}"`).join(", ")}];`);
+    const words = [...(/pub fn capability_use[\s\S]*?_ => return None/.exec(contract)?.[0] ?? "").matchAll(/"([^"]+)" => "([^"]+)"/g)];
+    expect(words.map((m) => m[1]).sort()).toEqual([...CAPABILITY_IDS].sort());
+    for (const [, id, said] of words) expect(notAllowedText("Tally", id ?? "")).toBe(`Tally is not allowed to ${said}. You can allow it on Tally's page in the Library.`);
+    expect(notAllowedText("Habits", "schedule")).toBe("Habits is not allowed to use reminders and schedules. You can allow it on Habits' page in the Library.");
     expect(contract).toMatch(/ErrorCode::CapabilityNotDeclared\s*\|\s*ErrorCode::CapabilityNotGranted\s*\|[^=]*=> 403/);
   });
 
