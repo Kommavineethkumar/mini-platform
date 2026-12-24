@@ -143,6 +143,7 @@ body { background: var(--ground); color: var(--ink); }
 .item-amount { color: var(--ink2); }
 .item-got { color: var(--muted); font-size: var(--fs-sm); }
 .panel > .mini-seg { align-self: flex-start; }
+.mini-seg .side-place { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
 .mini-seg .to-buy { margin-inline-start: var(--sp-05); }
 .items > li[data-ticked] .item-text > :not(.item-got) { color: var(--muted); text-decoration: line-through; }
 .item-open { color: var(--muted); }
