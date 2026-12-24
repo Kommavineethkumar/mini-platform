@@ -1,0 +1,182 @@
+// @vitest-environment happy-dom
+// Capital's lists can be changed and put back: move, remove and edit from a row's menu, each said with Undo. Runs the real worker
+// over a store in memory.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const store = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("@mini/sdk", async (orig) => {
+  const { default: worker } = await import("../src/worker");
+  const ctx = {
+    actor: { kind: "user" }, context: { workspace: "local:one" }, settings: {}, log() {}, invoke: async () => ({}),
+    async cap(_cap: string, op: string, args: { key: string; value?: unknown; prefix?: string }) {
+      switch (op.replace(/Guarded$/, "")) {
+        case "get": return { value: structuredClone(store.get(args.key) ?? null) };
+        case "set": store.set(args.key, structuredClone(args.value)); return {};
+        case "delete": store.delete(args.key); return {};
+        case "getPrefix": return { entries: [...store].filter(([k]) => k.startsWith(args.prefix ?? "")).map(([key, value]) => ({ key, value: structuredClone(value) })) };
+        default: throw new Error(op);
+      }
+    },
+  };
+  const actions = worker as unknown as Record<string, (input: object, ctx: unknown) => Promise<unknown>>;
+  return { ...(await orig<typeof import("@mini/sdk")>()), mini: {
+    context: { workspace: "local:one" }, settings: {}, on: () => () => {}, ui: { setTitle() {} }, activeInterval: () => () => {}, intents: { send: async () => ({ ok: true }) },
+    call: (name: string, input: object) => actions[name]?.(input, ctx),
+  } };
+});
+import { App } from "../src/App";
+import { dayAfter } from "../src/planTimes";
+import { dayOf } from "../src/todayGlanceModel";
+
+const host = document.body.appendChild(document.createElement("div"));
+const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dayOf(d); };
+const plain = (text: string | null | undefined) => (text ?? "").replace(/\u00a0/g, " ");
+const settle = () => act(async () => { await new Promise(r => setTimeout(r, 40)); });
+const named = (text: string) => [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find(b => plain(b.getAttribute("aria-label") ?? b.textContent).startsWith(text));
+const press = async (text: string) => { const b = named(text); if (!b) throw new Error(`Missing ${text}`); await act(async () => { b.focus(); b.click(); }); await settle(); };
+const type = (selector: string, value: string) => act(async () => { const el = document.querySelector<HTMLInputElement>(selector); if (!el) throw new Error(`Missing ${selector}`); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+const submit = async (text: string) => { await act(async () => { named(text)?.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await settle(); };
+const rows = () => [...host.querySelectorAll("article strong")].map(x => plain(x.textContent));
+const today = () => dayOf(new Date());
+const keep = (id: string, over: object = {}) => store.set(`capital.hours.${id}`, { id, intention: id, date: today(), startTime: "08:00", category: "Learning", workMode: "human", status: "planned", updatedAt: "2026-12-01T08:00:00.000Z", ...over });
+
+beforeEach(() => { store.clear(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 24, 10, 20)); });
+afterEach(() => { render(null, host); vi.useRealTimers(); });
+const open = async () => { await act(async () => render(<App />, host)); await settle(); };
+
+it("offers the next free hour, and is ready for the next one once an hour is planned", async () => {
+  await open();
+  const time = () => host.querySelector<HTMLInputElement>('input[type="time"]')?.value;
+  expect(time()).toBe("11:00");
+  await type("#intention", "Write the plan");
+  await submit("Plan hour");
+  expect(rows()).toEqual(["11:00 AM · Write the plan"]);
+  expect(host.querySelector<HTMLInputElement>("#intention")?.value).toBe("");
+  expect(document.activeElement?.id).toBe("intention");
+  expect(time()).toBe("12:00");
+});
+
+it("moves an hour to tomorrow, where it is listed under Coming up, and Undo brings it back", async () => {
+  keep("Draft", { startTime: "11:00" });
+  await open();
+  await press("More for Draft");
+  await press("Move to tomorrow");
+  expect(store.get("capital.hours.Draft")).toMatchObject({ date: dayAfter(today()), startTime: "09:00" });
+  expect(host.textContent).toContain("Coming up");
+  expect(rows()).toEqual(["Tomorrow 9:00 AM · Draft"]);
+  expect(plain(document.body.textContent)).toContain("Moved “Draft” to tomorrow at 9:00 AM");
+  await press("Undo");
+  expect(store.get("capital.hours.Draft")).toMatchObject({ date: today(), startTime: "11:00" });
+  expect(host.textContent).not.toContain("Coming up");
+});
+
+it("removes an hour, and Undo puts it back", async () => {
+  keep("Draft");
+  await open();
+  await press("More for Draft");
+  await press("Remove from plan");
+  expect(rows()).toEqual([]);
+  await press("Undo");
+  expect(rows()).toEqual(["8:00 AM · Draft"]);
+});
+
+it("lists an hour left open on an earlier day, to close out or bring to today", async () => {
+  keep("Forgotten", { date: "2026-12-23", startTime: "15:00" });
+  await open();
+  expect(host.textContent).toContain("Still open from earlier days");
+  expect(rows()).toEqual(["Yesterday 3:00 PM · Forgotten"]);
+  await press("More for Forgotten");
+  await press("Move to today at 11:00 AM");
+  expect(rows()).toEqual(["11:00 AM · Forgotten"]);
+  expect(host.textContent).not.toContain("Still open from earlier days");
+});
+
+it("starts each close-out from its own hour, never from what was written for the last one, and can be cancelled", async () => {
+  keep("One", { expectedOutput: "A page" });
+  keep("Two", { startTime: "09:00" });
+  await open();
+  const activity = () => host.querySelector<HTMLInputElement>("#close-activity")?.value;
+  await press("Close out One");
+  expect(activity()).toBe("One");
+  expect([...host.querySelectorAll<HTMLInputElement>("form input")].some(i => i.value === "A page")).toBe(true);
+  await type("#close-activity", "Something else");
+  await press("Close out Two");
+  expect(activity()).toBe("Two");
+  await press("Cancel");
+  expect(host.querySelector("#close-activity")).toBeNull();
+  expect(store.get("capital.hours.Two")).toMatchObject({ status: "planned" });
+});
+
+it("edits and deletes a backlog item, with Undo for both", async () => {
+  await open();
+  await press("Backlog");
+  await type("form input", "Tidy desk");
+  await submit("Add opportunity");
+  expect(host.querySelector<HTMLInputElement>("form input")?.value).toBe("");
+  await press("More for Tidy desk");
+  await press("Edit");
+  await type("article form input", "Tidy the whole desk");
+  await submit("Save");
+  expect(rows()).toEqual(["Tidy the whole desk"]);
+  await press("Undo");
+  expect(rows()).toEqual(["Tidy desk"]);
+  await press("More for Tidy desk");
+  await press("Delete");
+  expect(rows()).toEqual([]);
+  await press("Undo");
+  expect(rows()).toEqual(["Tidy desk"]);
+});
+
+it("asks whether a task the Agent has is done, instead of handing it over again", async () => {
+  await open();
+  await press("Agent queue");
+  await type("form input", "Sort mail");
+  await submit("Queue task");
+  expect(host.querySelector<HTMLInputElement>("form input")?.value).toBe("");
+  await press("Hand to Agent: Sort mail");
+  expect(named("Hand to Agent")).toBeUndefined();
+  await press("Mark complete: Sort mail");
+  expect(host.querySelector("article p")?.textContent).toContain("Completed");
+  await press("More for Sort mail");
+  await press("Back to the inbox");
+  expect(named("Hand to Agent: Sort mail")).toBeDefined();
+});
+
+it("reads today's hours in time order, with the time now between the ones behind and the ones to come", async () => {
+  keep("late", { startTime: "15:00", intention: "Later" }); keep("done", { intention: "Earlier", status: "completed", score: 4, focus: 5 }); keep("mid", { startTime: "09:00", intention: "Middle" });
+  await open();
+  expect(rows()).toEqual(["8:00 AM · Earlier", "9:00 AM · Middle", "3:00 PM · Later"]);
+  expect(host.querySelector("article p")?.textContent).toBe("Completed · Learning · Value 4 of 5, focus 5 of 5");
+  const line = host.querySelector(".now-line");
+  expect(line?.nextElementSibling?.textContent).toContain("Later");
+  expect(line?.previousElementSibling?.textContent).toContain("Middle");
+});
+
+it("starts an empty day from the last one's plan, leaving out what is already past", async () => {
+  keep("early", { date: yesterday(), startTime: "09:00", intention: "Mail", status: "completed" });
+  keep("noon", { date: yesterday(), startTime: "13:00", intention: "Write", status: "completed", category: "Learning" });
+  keep("late", { date: yesterday(), startTime: "15:00", intention: "Review", status: "completed" });
+  await open();
+  await press("Use the plan from yesterday (2 hours)");
+  await settle();
+  expect(rows()).toEqual(["1:00 PM · Write", "3:00 PM · Review"]);
+  expect(host.textContent).toContain("Planned 2 hours, the same as yesterday.");
+  expect(named("Use the plan")).toBeUndefined();
+});
+
+it("puts a follow-up on the backlog when asked, and closes the current hour from its card", async () => {
+  keep("now", { startTime: "10:00", intention: "Draft" });
+  await open();
+  await press("Close out Draft now");
+  const field = [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith("Follow-up"))?.querySelector("input");
+  if (!field) throw new Error("no follow-up field");
+  await act(async () => { field.value = "Send it to Priya"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { [...host.querySelectorAll("label")].find(l => l.textContent?.includes("Put the follow-up"))?.querySelector("input")?.click(); });
+  await submit("Save close-out");
+  await settle();
+  expect(plain(document.body.textContent)).toContain("Added “Send it to Priya” to the backlog");
+  await press("Backlog");
+  expect(rows()).toEqual(["Send it to Priya"]);
+});

@@ -1,12 +1,13 @@
 import "@mini/kit";
 import { render } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { LinkConsumer } from "@mini/sdk/link";
 import type { PresentedActivity } from "@mini/sdk/island";
 import { parseVoiceSession, VOICE_SESSION_LINK, type VoiceCall } from "@mini/sdk/voice-session";
 import { ModeClient } from "./core/modes";
 import { clampVisible, escapeAction, wantedMode } from "./model/present";
+import { addQuiet, readQuiet, withoutQuiet } from "./model/quiet";
 import { VoiceFeed } from "./model/voiceFeed";
 import { Dock } from "./ui/Dock";
 import { Home } from "./ui/Home";
@@ -18,10 +19,11 @@ const root = document.getElementById("app")!;
 const PRESENTER_FEATURES = ["actions", "compact", "expanded", "voice-surface", "stage"];
 
 function Bar({ settings }: { settings: { current: Record<string, unknown> } }) {
-  const [items, setItems] = useState<PresentedActivity[]>([]);
+  const [live, setLive] = useState<PresentedActivity[]>([]);
   const [hold, setHold] = useState(false);
   const [max, setMax] = useState(clampVisible(settings.current.maxVisible));
   const [vb, setVb] = useState(settings.current.voiceButton !== false);
+  const [quiet, setQuiet] = useState(() => readQuiet(settings.current.quietApps));
   const [voiceUp, setVoiceUp] = useState(false);
   const [, bump] = useState(0);
   const feed = useRef(new VoiceFeed()).current;
@@ -33,9 +35,9 @@ function Bar({ settings }: { settings: { current: Record<string, unknown> } }) {
 
   useEffect(() => {
     // ---- the activity list, from the shell; and the proof to the shell that this presenter is alive
-    const offState = mini.island.onState((e) => { setItems(e.items); setHold(e.hold); });
+    const offState = mini.island.onState((e) => { setLive(e.items); setHold(e.hold); });
     const presenter = mini.link.provide("island.activities", { version: "1.0.0", features: PRESENTER_FEATURES });
-    const offSettings = mini.on("settings", (s: Record<string, unknown>) => { settings.current = s; setMax(clampVisible(s.maxVisible)); setVb(s.voiceButton !== false); });
+    const offSettings = mini.on("settings", (s: Record<string, unknown>) => { settings.current = s; setMax(clampVisible(s.maxVisible)); setVb(s.voiceButton !== false); setQuiet(readQuiet(s.quietApps)); });
 
     // ---- the voice session, from Voice
     const c = mini.link.consume(VOICE_SESSION_LINK, { range: "^1.0.0" });
@@ -60,12 +62,18 @@ function Bar({ settings }: { settings: { current: Record<string, unknown> } }) {
     return () => { offState(); presenter.close(); offSettings(); offStatus(); offData(); offSig(); offMode(); c.close(); voice.current = null; modes.dispose(); };
   }, []);
 
+  const keepOff = (a: PresentedActivity) => {
+    const next = addQuiet(quiet, { id: a.appId, name: a.appName });
+    setQuiet(next);
+    void mini.updateSettings({ quietApps: next }).catch(() => setQuiet(quiet));
+  };
+  const items = useMemo(() => withoutQuiet(live, quiet), [live, quiet]);
   const surface = modes.state.target !== "rest";
   return (
     <>
       <div class="surface" hidden={!surface}>{surface && <VoiceSurface feed={feed} modes={modes} call={call} openSettings={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } })} />}</div>
       <div class="docked" hidden={surface}>
-        <Dock items={items} max={max} voiceUp={voiceUp} voiceButton={vb} onStartVoice={() => call("start", { source: "button" })} collapse={collapse} hold={hold} />
+        <Dock items={items} max={max} voiceUp={voiceUp} voiceButton={vb} onStartVoice={() => call("start", { source: "button" })} collapse={collapse} hold={hold} onKeepOff={keepOff} />
       </div>
     </>
   );

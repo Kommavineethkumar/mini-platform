@@ -9,7 +9,7 @@ const ROW = "article, .signoff";
 interface Was { el: HTMLElement; name: string; row: string | null; at: number; kind: string; around: Element[] }
 
 const nameOf = (el: Element): string => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "";
-const rowName = (row: Element): string => row.getAttribute("aria-label") ?? row.querySelector("button[aria-label]")?.getAttribute("aria-label") ?? "";
+const rowName = (row: Element): string => row.getAttribute("data-row") ?? row.getAttribute("aria-label") ?? row.querySelector("button[aria-label]")?.getAttribute("aria-label") ?? "";
 /** An inert row is the picture of one that has just left (useListMotion). */
 const rowsOf = (root: Element, kind: string): Element[] => [...root.querySelectorAll(ROW)].filter((r) => r.tagName === kind && !r.closest("[inert]"));
 
@@ -51,4 +51,18 @@ export function useKeepFocus(root: RefObject<HTMLElement>, busy: boolean): void 
     // Nothing to land on yet (the list is still being read): the next draw tries again.
     (there ? was.el : landing(root.current, was))?.focus();
   });
+}
+
+/** Where focus goes inside `root` once what was just asked for is on the page. Never taken from somewhere the person has gone since, unless `always`. */
+export function useFocusNext(root: RefObject<HTMLElement>): { focus: { current: { to: string; always: boolean } | null }; focusOn(to: string, always?: boolean): void } {
+  const focus = useRef<{ to: string; always: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const next = focus.current, now = document.activeElement;
+    if (!next) return;
+    const target = root.current?.querySelector<HTMLElement>(next.to);
+    if (!target) return;
+    focus.current = null;
+    if (next.always || !now || now === document.body || root.current?.contains(now)) target.focus();
+  });
+  return { focus, focusOn: (to, always = false) => { focus.current = { to, always }; } };
 }

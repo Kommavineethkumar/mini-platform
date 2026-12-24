@@ -60,6 +60,7 @@ import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
 import { noteGlowPane, takeGlowAsk } from "./glowOpen";
+import { setToolsOpen, toolsOpen } from "./toolsPanel";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
@@ -1063,6 +1064,8 @@ export function openView(req: OpenRequest): string | null {
   if (req.appId !== CORE) noteFrameAsk(r.id);
   if (req.arrive && slot === "pane" && !layout.value.items.some((i) => i.id === r.id)) noteGlowPane(r.id);
   commit(r.layout, r.closed, r.id);
+  // Asked for in the side panel, where it already is, behind a closed column (frame/Frame.tsx opens it for a view that is new there).
+  if (slot === "sidebar-panel" && !toolsOpen.peek()) setToolsOpen(true);
   if (req.appId !== CORE) recordOpen(req.appId); // AK10: a count on this device, nothing else
   sidebarSheet.value = false;
   if (reopened) deliverParams(r.id, req.params);
@@ -1594,6 +1597,9 @@ async function sendWhenReady(items: readonly ViewItem[], to: string) {
   if (items.some((i) => findItem(layout.value, i.id))) toast("Some views stayed here: the new window did not take them.", { icon: "warn" });
 }
 
+/** Browsers let a page open a window only right after a press in it. An app's press does not count here, so the note offers one that does. */
+const windowBlocked = (again: () => void) => toast("Your browser blocked the new window.", { icon: "warn", action: "Open it", onAction: again });
+
 /**
  * Tear views off into a new window with a new runtime (desktop: a native window; `mini serve`: a browser popup).
  * A move: the views leave this window once the new one is up, and start again there (what an app saved in the host
@@ -1624,7 +1630,7 @@ export function tearOff(ids: readonly string[]): boolean {
     url = runtimeUrl(location.origin, id); name = `mini-${id}`;
   }
   const w = window.open(url, name, "popup,width=980,height=700");
-  if (!w) { toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" }); return false; }
+  if (!w) { windowBlocked(() => { tearOff(ids); }); return false; }
   if (!rest.length) {
     try { const wk = new URL(url).searchParams.get("window"); if (wk) registerWebPop(wk, first.appId, first.viewId, w as never); } catch { /* ignore */ }
   }
@@ -1653,7 +1659,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
   }
   const u = popUrl(location.origin, v);
   const w = window.open(u, "_blank", "popup,width=980,height=700");
-  if (!w) { toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" }); return; }
+  if (!w) { windowBlocked(() => popOut(v, o)); return; }
   try { const wk = new URL(u).searchParams.get("window"); if (wk) registerWebPop(wk, v.appId, v.viewId, w as never); } catch { /* ignore */ }
 }
 
@@ -1769,6 +1775,7 @@ function applyApps(list: ShellApp[]) {
   appInventoryRefresh.value = undefined;
   noteAppIcons(list);
   apps.value = list;
+  setInstalledPacks(list);
   islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
 }
 
@@ -1796,7 +1803,6 @@ export async function refreshApps() {
   if (!current()) return;
   batch(() => {
     applyApps(list);
-    setInstalledPacks(list);
     const pruned = prune(layout.value, available);
     if (pruned !== layout.value) commit(pruned);
   });
@@ -2316,7 +2322,7 @@ export function handleEvent(ev: MiniEvent) {
 }
 
 /** Read the core settings back (theme, look, sidebar tint and transparency, motion, accent and density) after they changed elsewhere. */
-async function syncCoreSettings() {
+export async function syncCoreSettings() {
   const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot(), glass = glassSnapshot();
   const cs = await api.coreSettings();
   const t = themeFromSettings(cs);

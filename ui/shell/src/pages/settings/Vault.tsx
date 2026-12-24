@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, KV, Pill, Segmented, Select, TextArea, ago, textPx } from "@mini/kit";
 import { api, type VaultItemMeta } from "../../api/client";
 import { vaultLocked, vaultTick } from "../../state";
-import { useAction, useLoad, useRowMotion, useSettlePicked, useWatch } from "../common/hooks";
+import { useAction, useLoad, useNow, useRowMotion, useSettlePicked, useWatch } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
@@ -12,7 +12,7 @@ import "./settingsPages.css";
 import { makePassword } from "./passwordMaker";
 import { useSlashFind } from "./slashFind";
 import { copyFromVault } from "./vaultCopy";
-import { KINDS, countedPlural, emptyItem, filterItems, foundLine, itemBody, kindOf, searchItems, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
+import { KINDS, SHOWN_MS, countedPlural, emptyItem, filterItems, foundLine, hidesIn, itemBody, kindOf, searchItems, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
 
 export function Vault(props: PageProps) {
   const status = useLoad(() => api.vaultStatus(), []);
@@ -145,9 +145,22 @@ async function copyAndSay(toast: PageProps["toast"], what: string, v: string): P
   else toast("Mini could not copy it. Your system did not allow it.", undefined, "error");
 }
 
+/** When the values on screen hide themselves: in general first, then counted down over the last seconds, and said aloud once. */
+function HidesLine({ at }: { at: number }) {
+  const left = hidesIn(at, useNow(1000));
+  return (
+    <span class="muted vault-hides">
+      {left === undefined ? "Hides itself after 30 seconds." : <span class="num vault-hides-soon" aria-hidden="true">{`Hides itself in ${left} ${left === 1 ? "second" : "seconds"}.`}</span>}
+      <span class="sr-only" role="status">{left === undefined ? "" : "The value hides itself in a few seconds."}</span>
+      {" "}Copied values are cleared from the clipboard after 60 seconds.
+    </span>
+  );
+}
+
 function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit: () => void; onDelete: () => void; toast: PageProps["toast"] }) {
   const [secrets, setSecrets] = useState<[string, string][] | undefined>();
   const act = useAction();
+  const [hidesAt, setHidesAt] = useState(0);
   const hideTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => () => clearTimeout(hideTimer.current), []);
   const reveal = async () => {
@@ -155,7 +168,8 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
     if (!r) return;
     setSecrets(revealedFields(r));
     clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setSecrets(undefined), 30_000); // hide again after 30 s
+    hideTimer.current = setTimeout(() => setSecrets(undefined), SHOWN_MS);
+    setHidesAt(Date.now() + SHOWN_MS);
   };
   const copy = (what: string, v: string) => copyAndSay(toast, what, v);
   // One button in one of two places: beside the dots it uncovers, then under the values once they are shown.
@@ -185,7 +199,7 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
         ]} />
         {secrets && <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
           {showHide}
-          <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Hides itself after 30 seconds. Copied values are cleared from the clipboard after 60 seconds.</span>
+          <HidesLine at={hidesAt} />
         </div>}
         <ErrorNote error={act.error} />
       </div>

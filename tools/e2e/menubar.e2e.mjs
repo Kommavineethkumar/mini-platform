@@ -293,6 +293,8 @@ try {
     await until(async () => /Up next.*Next in 2\d min.*Focus.*2\d min left.*My open tasks.*1 open/.test(await rows()), "three rows", 15000);
     await shot("menubar-rows");
     assert.doesNotMatch(JSON.stringify(latest.widgets), /Dentist|invoice/, "a row never says a title");
+    await act("teamboard.task.create.v1", { title: "Water the plants", assignee: "me" });
+    await until(async () => /My open tasks.*2 open/.test(await rows()), "a change shows while the window is open, long before the row's next period", 10000);
     await call("PUT", "/settings", { "menubar.surface": { widgets: [], actions: [], hideActivities: [], hideStatus: [], offWidgets: [{ app: "dev.mini.schedule", widget: "next" }] } });
     await until(async () => !/Up next/.test(await rows()) && /My open tasks/.test(await rows()), "a row that was turned off is gone");
     await call("PUT", "/settings", { "menubar.surface": null });
@@ -328,6 +330,29 @@ try {
     shown = true; await push();
     await until(async () => (await box().count()) && (await box().inputValue()) === "Half a thought", "the words are back");
     assert.equal(await menu.getByRole("radio", { name: "Note" }).getAttribute("aria-checked"), "true");
+    await box().fill("What is this?");
+    await menu.getByRole("radio", { name: "Chat" }).click();
+    const paste = () => box().evaluate((el) => {
+      const c = document.createElement("canvas"); c.width = c.height = 4; c.getContext("2d").fillRect(0, 0, 4, 4);
+      const bytes = Uint8Array.from(atob(c.toDataURL("image/png").split(",")[1]), (x) => x.charCodeAt(0));
+      const d = new DataTransfer(); d.items.add(new File([bytes], "a.png", { type: "image/png" }));
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
+    });
+    const holds = () => sent.filter((m) => m.type === "menubar.hold").at(-1)?.on;
+    await paste();
+    await until(holds, "the desktop is asked to hold on to a window with a picture in it");
+    shown = false; await push();
+    await until(() => latest.keep?.files, "Mini knows a picture waits");
+    shown = true; await push();
+    assert.equal(await menu.locator(".mb-file").count(), 1, "the picture is still in the box");
+    shown = false; await push();
+    await menu.reload(); // memory ran out all the same
+    shown = true; await push();
+    await menu.locator(".mb-ask .mb-err", { hasText: "is gone. Add it again." }).waitFor({ timeout: 5000 });
+    assert.equal(await box().inputValue(), "What is this?");
+    await paste();
+    await menu.locator(".mb-file").getByRole("button", { name: /^Remove/ }).click();
+    await until(() => holds() === false, "nothing is left to hold on to");
     await box().fill("");
   });
 

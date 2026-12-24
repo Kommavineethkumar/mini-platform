@@ -15,6 +15,8 @@ export interface DockProps {
   voiceUp: boolean;
   voiceButton: boolean;
   onStartVoice(): void;
+  /** Keep this entry's app off the island from now on (urgent entries still show). */
+  onKeepOff?(a: PresentedActivity): void;
   /** Lets the shell (Esc, a click outside) close the card. */
   collapse: { current: (() => void) | null };
   /** The shell says a press and hold on the pill opens its island control centre (`island.state` `hold`, the lab `labs.islandcc`). */
@@ -123,15 +125,6 @@ export function Dock(p: DockProps) {
   const cardBox = useRef<HTMLDivElement>(null);
   const cardKeys = [...card.rows.map((a) => a.key), ...(card.hidden > 0 ? ["rest"] : [])];
   const cardLayout = [...openDetail].join("\u0001");
-  // Rows on their way up start under the edge of a card that is already shorter: when they all fit, it shows no scroll bar for that.
-  useLayoutEffect(() => {
-    const el = cardBox.current;
-    if (!el || !personActed() || el.scrollHeight > el.clientHeight + 1) return;
-    el.style.overflowY = "hidden";
-    const free = () => { el.style.overflowY = ""; };
-    const timer = setTimeout(free, 400);
-    return () => { clearTimeout(timer); free(); };
-  }, [cardKeys.join("\u0001"), cardLayout]);
   useListMotion(cardBox, cardKeys, { layout: cardLayout });
   // The entry the pill shows was dismissed or ended by a press: the next one settles in its place.
   const face = useRef<HTMLElement | null>(null);
@@ -209,6 +202,7 @@ export function Dock(p: DockProps) {
                   {hasDetail && i > 0 && (
                     <button type="button" class="row-more" aria-expanded={detail} aria-label={`${detail ? "Hide" : "Show"} details for ${a.title}`} title={detail ? "Hide details" : "Show details"} onClick={() => toggleDetail(a.key)}><Icon name="down" size={12} /></button>
                   )}
+                  {p.onKeepOff && a.priority !== "urgent" && <button type="button" class="row-more" aria-label={`Keep ${a.appName} off the island`} title={`Keep ${a.appName} off the island`} onClick={() => p.onKeepOff?.(a)}><Icon name="eyeoff" size={12} /></button>}
                   <button type="button" class="x" data-quiet={actions.length > 0 ? "1" : undefined} aria-label={`Dismiss ${a.title}`} title="Dismiss" onClick={() => act("dismiss", a)}><Icon name="x" size={12} /></button>
                   {detail && a.expanded?.body && <div class="row-body">{a.expanded.body}</div>}
                   {detail && a.expanded?.rows?.map((r) => <div class="row-kv" key={r.label}><span>{r.label}</span><span>{r.value}</span></div>)}

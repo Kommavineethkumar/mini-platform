@@ -1,11 +1,12 @@
-// Start from your tasks (Labs): the list under the Start button, and the link from a finished block back to its task.
+// Start from your tasks (Labs): the list under the Start button. And the link from a block to the task it came from, picked
+// from that list or handed over by another app, which works whether or not the lab is on.
 import { mini } from "@mini/sdk";
-import { Icon, LinkButton } from "@mini/kit";
+import { LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { actionIds, dueWords, FIRST_TASKS, LINK_KEY, linkTo, MORE_TASKS, offeredTasks, parseLink, placeOf, samePlace, personalPlace, TASKS_ACTION, type OfferedTask, type TaskLink, type TaskPlace } from "./focusTasks";
 import { changeKey, readKey } from "./store";
 
-const here = (): TaskPlace | undefined => placeOf(mini.context);
+export const here = (): TaskPlace | undefined => placeOf(mini.context);
 
 type Read = { kind: "none" } | { kind: "failed" } | { kind: "tasks"; tasks: OfferedTask[]; place: TaskPlace };
 
@@ -75,12 +76,12 @@ type Block = { startedAt?: string; status: string };
  * start if that is still the intention; `started` ties it to the block that start made. The link is kept on this device under
  * that block's own start time, and forgotten once the block is cancelled or a later one starts.
  */
-export function useTaskLink(on: boolean, workspace: string | undefined, block: Block | undefined) {
+export function useTaskLink(workspace: string | undefined, block: Block | undefined) {
   const [picked, setPicked] = useState<{ title: string; taskId: string; place: TaskPlace }>();
   const writes = useRef(0);
   const [held, setHeld] = useState<{ workspace: string; link: TaskLink }>();
   useEffect(() => {
-    if (!on || !workspace) { setHeld(undefined); setPicked(undefined); return; }
+    if (!workspace) { setHeld(undefined); return; }
     let alive = true;
     const load = () => {
       const seen = writes.current;
@@ -91,10 +92,11 @@ export function useTaskLink(on: boolean, workspace: string | undefined, block: B
     };
     void load();
     const off = mini.on("storage.changed", (e) => { if (e.appId === "dev.mini.focus" && e.workspace === workspace && e.key === LINK_KEY) void load(); });
-    return () => { alive = false; off(); setHeld(undefined); setPicked(undefined); };
-  }, [on, workspace]);
+    // What was picked names its own workspace, so it stays: a hand-off may arrive with the move to that workspace.
+    return () => { alive = false; off(); setHeld(undefined); };
+  }, [workspace]);
 
-  const link = on && held?.workspace === workspace ? held?.link : undefined;
+  const link = held && held.workspace === workspace ? held.link : undefined;
   const state = link && linkTo(link, block);
   useEffect(() => {
     if (state !== "over" || !link || !workspace) return;
@@ -103,11 +105,11 @@ export function useTaskLink(on: boolean, workspace: string | undefined, block: B
   }, [state, link?.startedAt, workspace]);
 
   return {
-    pick: (task: OfferedTask, place: TaskPlace) => setPicked({ title: task.title, taskId: task.id, place }),
-    fromPick: (intention: string) => (on && picked?.title === intention && picked.place.workspace === workspace ? picked : undefined),
+    pick: (task: Pick<OfferedTask, "id" | "title">, place: TaskPlace) => setPicked({ title: task.title, taskId: task.id, place }),
+    fromPick: (intention: string) => (picked?.title === intention && picked.place.workspace === workspace ? picked : undefined),
     started: (answer: unknown, from: { taskId: string; place: TaskPlace } | undefined) => {
       const startedAt = (answer as { session?: { startedAt?: unknown } } | null | undefined)?.session?.startedAt;
-      if (!on || !workspace || !from || typeof startedAt !== "string") return;
+      if (!workspace || !from || typeof startedAt !== "string") return;
       const next: TaskLink = { startedAt, taskId: from.taskId, place: from.place };
       writes.current++;
       setHeld({ workspace, link: next });
@@ -121,8 +123,4 @@ export function useTaskLink(on: boolean, workspace: string | undefined, block: B
 /** Opens the task on its board, which may be another project's than the one in front now. */
 export function openTask(link: TaskLink): void {
   mini.ui.openView({ app: "dev.mini.teamboard", view: "main", params: { task: link.taskId }, ...(samePlace(link.place, here()) ? {} : { context: link.place }) });
-}
-
-export function OpenTaskButton(props: { link: TaskLink; disabled: boolean }) {
-  return <button type="button" class="sec-btn quiet" disabled={props.disabled} title="Open this block's task on the Team board" onClick={() => openTask(props.link)}><Icon name="kanban" size={13} />Open task</button>;
 }

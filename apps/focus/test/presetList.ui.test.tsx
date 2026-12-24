@@ -1,0 +1,76 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { host } from "./labHost";
+import { putBack, without } from "../src/lengths";
+
+vi.mock("@mini/sdk", async () => ({ mini: (await import("./labHost")).host.mini }));
+const { App } = await import("../src/App");
+
+const KEY = "focus.presets";
+const SAVED = [{ title: "Deep block", minutes: 25 }, { title: "Wrting", minutes: 40 }, { title: "Long", minutes: 90 }];
+let root: HTMLDivElement;
+const flush = async () => { for (let r = 0; r < 4; r++) await act(async () => { for (let i = 0; i < 25; i++) await Promise.resolve(); }); };
+const mount = async () => { await act(async () => { render(<App />, root); }); await flush(); };
+const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name);
+const press = async (name: string) => { const b = button(name); if (!b) throw new Error(`No button ${name}`); await act(async () => { b.focus(); b.click(); }); await flush(); };
+const chips = () => [...root.querySelectorAll(".duration")].map((b) => b.textContent?.trim());
+const rows = () => [...root.querySelectorAll(".preset-t")].map((b) => b.textContent);
+
+beforeEach(() => { host.reset(); host.store().set(KEY, structuredClone(SAVED)); root = document.createElement("div"); document.body.append(root); });
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+it("takes a saved length off, and Undo puts it back where it stood and picked as before", async () => {
+  await mount();
+  await press("40m, Wrting");
+  expect(button("Start 40m focus")).toBeDefined();
+  await press("Remove Wrting, 40 minutes");
+  expect(chips()).toEqual(["25m", "90m"]);
+  expect(host.store().get(KEY)).toEqual([SAVED[0], SAVED[2]]);
+  expect(button("Start 25m focus")).toBeDefined();
+  expect(root.querySelector("[aria-live]")?.textContent).toBe("Wrting removed.");
+  expect(document.activeElement).toBe(button("Undo"));
+  await press("Undo");
+  expect(host.store().get(KEY)).toEqual(SAVED);
+  expect(button("Start 40m focus")).toBeDefined();
+  expect(button("Undo")).toBeUndefined();
+  expect(document.activeElement).toBe(button("Remove Wrting, 40 minutes"));
+});
+
+it("keeps the last length: it has no Remove", async () => {
+  host.store().set(KEY, [SAVED[0]]);
+  await mount();
+  expect(rows()).toEqual(["Deep block"]);
+  expect(root.querySelector('[aria-label^="Remove "]')).toBeNull();
+});
+
+it("changes nothing when another window changed the list first, and says so", async () => {
+  await mount();
+  const other = [...SAVED, { title: "Reading", minutes: 30 }];
+  host.store().set(KEY, other);
+  await press("Remove Wrting, 40 minutes");
+  expect(host.store().get(KEY)).toEqual(other);
+  expect(root.querySelector(".custom [role='alert']")?.textContent).toContain("Saved presets changed.");
+  expect(button("Undo")).toBeUndefined();
+  await press("Try again");
+  expect(rows()).toContain("Reading");
+});
+
+it("keeps the length on screen when it could not be saved", async () => {
+  await mount();
+  host.state.failKeys = /presets/;
+  await press("Remove Wrting, 40 minutes");
+  expect(rows()).toEqual(["Deep block", "Wrting", "Long"]);
+  expect(root.querySelector(".custom [role='alert']")?.textContent).toContain("Storage is not available.");
+});
+
+it("takes off and puts back by place, and never the only one", () => {
+  expect(without([], 0)).toBeNull();
+  expect(without(SAVED.slice(0, 1), 0)).toBeNull();
+  expect(without(SAVED, 7)).toBeNull();
+  const change = without(SAVED, 2);
+  expect(change?.next).toEqual(SAVED.slice(0, 2));
+  // The list got shorter since: it goes to the end.
+  expect(change && putBack(SAVED.slice(0, 1), change.removed)).toEqual([SAVED[0], SAVED[2]]);
+});

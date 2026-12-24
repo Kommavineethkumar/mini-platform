@@ -17,7 +17,13 @@ export interface Tab {
   focus: string;
   /** Type into every pane of this tab at once. */
   broadcast?: boolean;
+  /** The pane with the keyboard fills the tab, and the others wait behind it. Not kept: Terminal opens with every pane showing. */
+  filled?: boolean;
 }
+
+export const isFilled = (t: Tab): boolean => t.filled === true && t.layout.kind === "split";
+/** What of the tab is on screen: its whole layout, or the one pane that fills it. */
+export const onScreen = (t: Tab): Layout => (isFilled(t) ? pane(t.focus) : t.layout);
 
 export interface Rect { x: number; y: number; w: number; h: number }
 
@@ -233,6 +239,21 @@ export function readPlaces(raw: unknown): Record<string, Place> {
     if (p) out[id] = p;
   }
   return out;
+}
+
+/** A tab the person closed, kept while Terminal is open so it can come back: where it stood, its splits and each pane's folder. */
+export interface ClosedTab { tab: Tab; places: Record<string, Place>; at: number }
+export const MAX_CLOSED = 10;
+
+/** The closed tab under new ids: its shells have stopped, so each pane waits for a new one in the folder it was in. */
+export function reopenTab(c: ClosedTab): { tab: Tab; places: Record<string, Place> } {
+  const key = newTabKey();
+  const ids = new Map(panes(c.tab.layout).map((id, i) => [id, `${key}-pane-${i}`]));
+  const walk = (l: Layout): Layout => (l.kind === "pane" ? pane(ids.get(l.id)!) : { ...l, a: walk(l.a), b: walk(l.b) });
+  return {
+    tab: { key, name: c.tab.name, layout: walk(c.tab.layout), focus: ids.get(c.tab.focus) ?? [...ids.values()][0]! },
+    places: Object.fromEntries([...ids].flatMap(([old, id]) => (Object.hasOwn(c.places, old) ? [[id, c.places[old]!]] : []))),
+  };
 }
 
 /** Places for the panes still in the arrangement: fresh values for listed sessions, the remembered ones otherwise. */

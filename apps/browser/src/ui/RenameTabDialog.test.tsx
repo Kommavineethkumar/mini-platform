@@ -201,7 +201,7 @@ it("offers short names from the title as chips; one tap fills the field and Save
 
 it("shows no suggestions for a short title", async () => {
   await open({ current: "Weather" });
-  expect(root.ownerDocument.body.textContent).not.toContain("Suggestions from the title");
+  expect(root.ownerDocument.body.textContent).not.toContain("Suggestions");
 });
 
 it("counts the characters of the name and says plainly when a long one will be cut", async () => {

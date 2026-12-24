@@ -104,8 +104,11 @@ describe("Notebook", () => {
     await settle();
     expect(run).toHaveBeenCalledWith(expect.stringContaining("const orders"), expect.objectContaining({ origin: "s_orders_2" }));
     expect(snippet.querySelector('[role="status"]')!.textContent).toMatch(/Done in \d+ ms\./);
+    // The result is its own table, small: the first rows, and the way to all of them.
+    expect([...snippet.querySelectorAll(".mo-peek tbody tr")].map((r) => r.textContent)).toHaveLength(5);
+    expect(snippet.querySelector(".mo-peek-foot")!.textContent).toBe("First 5 of 6 rowsInspect");
     await click([...snippet.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Inspect"));
-    expect(t.inspect).toHaveBeenCalledWith(expect.any(Array));
+    expect(t.inspect).toHaveBeenCalledWith(expect.any(Array), "Array(6)");
   });
 
   it("shows the line of a script error", async () => {
@@ -203,6 +206,18 @@ describe("Notebook", () => {
       expect(t.ui.q("article")!.getAttribute("aria-label")).toBe(name);
       expect(t.ui.qa("section.sf-snip")).toHaveLength(snippets);
     }
+  });
+
+  it("keeps a pinned page at the top of the list until it is unpinned", async () => {
+    const t = await open();
+    const titles = () => t.ui.qa('[aria-label="Page list"] [role="option"]').map((o) => o.textContent);
+    const before = titles(), last = before.at(-1)!;
+    await click(t.ui.byText('[role="option"]', last));
+    const more = async (name: string) => { await click(t.ui.q('article .sf-toolbar button[aria-label="More"]')); await click(menuItem(name)); await settle(); };
+    await more("Pin to the top");
+    expect(titles()).toEqual([`Pinned: ${last}`, ...before.slice(0, -1)]);
+    await more("Unpin page");
+    expect(titles()).toEqual(before);
   });
 
   it("Linked from shows only when a page links here", async () => {

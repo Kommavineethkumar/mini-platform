@@ -3,7 +3,9 @@ import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
+import { extrasLine } from "../stepEach";
 import { focusFell } from "./focus";
+import { RunDid } from "./RunDid";
 
 /** What the existing action lookup established for display, not whether an app is installed or allowed to run. */
 export type CatalogueStatus = "pending" | "checked" | "unavailable";
@@ -166,7 +168,7 @@ export function StepsPreview({ recipe }: { recipe: Recipe }) {
   return (
     <ol class="rc-steps">
       {recipe.steps.map((s, i) => (
-        <li key={i}><span class="n">{i + 1}</span><span><span title={s.action}>{s.label ?? s.action}</span>{s.ask ? <> · <b>asks you first</b></> : null}</span></li>
+        <li key={i}><span class="n">{i + 1}</span><span><span title={s.action}>{s.label ?? s.action}</span>{s.each || s.when ? <span class="rc-sub"> · {extrasLine(s, recipe.inputs, i)}</span> : null}{s.ask ? <> · <b>asks you first</b></> : null}</span></li>
       ))}
       {recipe.prompt.trim() && (
         <li><span class="n agent"><Icon name="agent" size={10} /></span><span>Mini's agent does the rest{recipe.actions.length ? <>, using only <span title={recipe.actions.join(", ")}>{recipe.actions.length} {recipe.actions.length === 1 ? "action" : "actions"}</span></> : null}</span></li>
@@ -200,16 +202,18 @@ function stepLine(s: StepResult) {
   );
 }
 
-export function RunResult({ run }: { run: RunRecord }) {
+/** `actions`: the host's list, for "What this run did" under the result; without it every step is a line. */
+export function RunResult({ run, actions = [], onUndone }: { run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown }) {
+  const did = actions.length > 0;
   const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" ? "" : "bad";
-  return (
+  return (<>
     <div class={`rc-result ${tone}`} role="status">
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
         <StatusPill status={run.status} />
         <span style={{ flex: 1 }}>{run.summary}</span>
         <span class="rc-sub">{formatWhen(run.at, deviceTzOffset(), Date.now())}</span>
       </div>
-      {run.steps.map((s, i) => <div key={i}>{stepLine(s)}</div>)}
+      {run.steps.map((s, i) => (did && s.status === "ok" ? null : <div key={i}>{stepLine(s)}</div>))}
       {run.text && <div style={{ whiteSpace: "pre-wrap" }}>{run.text}</div>}
       {run.text?.trim() && <div><Button size="sm" icon="copy" onClick={() => copyText(run.text ?? "", "Answer copied")}>Copy answer</Button></div>}
       {run.status === "handoff" && run.prompt && (
@@ -219,12 +223,13 @@ export function RunResult({ run }: { run: RunRecord }) {
         </div>
       )}
     </div>
-  );
+    {did && <RunDid run={run} actions={actions} onUndone={onUndone} />}
+  </>);
 }
 
 /** A recipe's steps as a numbered plain-text list, for "Copy steps": one line each, the agent's part last. */
 export function stepsText(recipe: Recipe): string {
-  const lines = recipe.steps.map((s, i) => `${i + 1}. ${s.label ?? s.action}${s.ask ? " (asks you first)" : ""}`);
+  const lines = recipe.steps.map((s, i) => `${i + 1}. ${s.label ?? s.action}${s.each || s.when ? `, ${extrasLine(s, recipe.inputs, i).toLowerCase()}` : ""}${s.ask ? " (asks you first)" : ""}`);
   if (recipe.prompt.trim()) lines.push(`${lines.length + 1}. Mini's agent does the rest`);
   return lines.length ? `${recipe.title}\n${lines.join("\n")}` : "";
 }

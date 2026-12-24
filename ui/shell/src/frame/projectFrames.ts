@@ -13,7 +13,7 @@ import { BROWSER_APP } from "./premendedPortal";
 
 /** The command the apps listen for (ui/kit/src/projectHere.ts `PROJECT_COMMAND`). */
 export const PROJECT_COMMAND = "labs.project";
-const TOLD: ReadonlySet<string> = new Set([BROWSER_APP, "dev.mini.notes", "dev.mini.builder", "dev.mini.creative"]);
+const TOLD: ReadonlySet<string> = new Set([BROWSER_APP, "dev.mini.notes", "dev.mini.builder", "dev.mini.creative", "dev.mini.editor", "dev.mini.reader"]);
 
 /** What `appId` is told of `p`. An app with nothing in the project is told nothing, its name included. */
 export function projectWord(p: Project | null, appId: string): Record<string, unknown> {

@@ -5,12 +5,12 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Icon } from "@mini/kit";
 import { FolderPicker } from "../FolderPicker";
-import { labSwitchOn, useLabSwitch } from "../labSwitch";
+import { useLabSwitch } from "../labSwitch";
 import { countItems, failedWords, resultWords, runJob, undoJob, type JobItem, type JobKind } from "./job";
 import { topMost, type NamePlan, type PickedItem } from "./names";
 import { JobLine, JobProgress, PickBar } from "./PickFoot";
 import { RenameSheet } from "./RenameSheet";
-import { steps, useJobs, type JobHost, type Jobs } from "./useJobs";
+import { ownerOn, steps, useJobs, type JobHost, type Jobs } from "./useJobs";
 import { leafName, usePicks, type PickRow } from "./usePicks";
 import "./pick.css";
 
@@ -29,6 +29,8 @@ export interface PickHost extends JobHost {
   copy: (text: string) => Promise<boolean>;
   /** Compare two files, while Labs' Compare two files is on. */
   compare?: (a: string, b: string) => void;
+  /** Share the picked files with the team, while Labs' Shared files is on in a team workspace. `done` runs once all of them went. */
+  share?: { label: string; open: (paths: string[], done: () => void) => void };
 }
 
 export interface Picking {
@@ -79,10 +81,11 @@ export function usePicking(host: PickHost): Picking {
     start(chooser.verb === "Move" ? "move" : "copy", chooser.items.map(({ path }) => ({ path })), folder);
   };
   const rename = (plans: NamePlan[]) => {
-    if (!renaming || renaming.scope !== scope) { setRenaming(undefined); return; }
+    if (!renaming || renaming.scope !== scope) { setRenaming(undefined); return undefined; }
     // Deepest first (search results, the tree): a name inside a picked folder is given before that folder's own changes its path.
     const depth = (plan: NamePlan) => plan.path.split("/").length;
     start("rename", [...plans].sort((a, b) => depth(b) - depth(a)).map((plan) => ({ path: plan.path, name: plan.next })));
+    return undefined;
   };
   const copyNames = () => {
     const names = picks.picked.map((row) => leafName(row.path));
@@ -100,14 +103,17 @@ export function usePicking(host: PickHost): Picking {
   // Two files, and nothing else, can be compared.
   const [one, two] = picks.picked;
   const pair = host.compare && one && two && picks.picked.length === 2 && one.kind === "file" && two.kind === "file" ? () => host.compare?.(one.path, two.path) : undefined;
+  // Folders are listed there as left out, with the reason; only folders is nothing to share.
+  const { share } = host;
+  const sharing = share && picks.picked.some((row) => row.kind !== "dir") ? { label: share.label, open: () => { if (host.available()) share.open(picks.picked.map((row) => row.path), clear); } } : undefined;
   const foot = (summary: ComponentChildren) => {
     // A finished job is said while the lab that ran it is on.
-    const result = jobs.ended && labSwitchOn(jobs.ended.owner) ? jobs.ended.result : undefined;
+    const result = jobs.ended && ownerOn(jobs.ended.owner) ? jobs.ended.result : undefined;
     if (!on && !running && !result) return summary;
     const state = running ? <JobProgress job={running} onStop={jobs.stop} />
       : active ? <PickBar picks={picks} busy={busy} onMove={() => choose("Move")} onCopy={() => choose("Copy")}
         onRename={() => { if (host.available()) setRenaming({ items: picks.picked.map((row) => ({ path: row.path, name: leafName(row.path), kind: row.kind })), scope }); }}
-        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair} />
+        onTrash={() => start("trash", topMost(picks.picked).map(({ path }) => ({ path })))} onCopyNames={copyNames} onClear={clear} onCompare={pair} share={sharing} />
       : summary;
     // Said once per change: how many are picked, that a job began, and how it ended. Its steps are the progress bar's to say.
     const said = running ? "" : active ? `${countItems(picks.picked.length)} picked. ${picks.note}` : result ? resultWords(result) + (result.failed.length ? ` ${failedWords(result)}.` : "") : "";

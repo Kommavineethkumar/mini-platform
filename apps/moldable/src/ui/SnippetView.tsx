@@ -1,6 +1,8 @@
 import { Button, MenuItem, MenuSep } from "@mini/kit";
 import type { Snippet } from "../core/notebook";
 import type { ExampleRow } from "../core/examples";
+import type { Session } from "../core/session";
+import type { Inspect } from "./BasicViews";
 import { Editor } from "./Editor";
 import { MenuButton } from "./MenuButton";
 import { SnippetResult } from "./SnippetResult";
@@ -19,7 +21,8 @@ interface Props {
   examples: ExampleRow[];
   onChange(source: string): void;
   onRun(): void;
-  onInspect(value: unknown): void;
+  session: Session;
+  onInspect: Inspect;
   onMove(by: -1 | 1): void;
   onDuplicate(): void;
   onDelete(): void;
@@ -52,7 +55,7 @@ export function SnippetView(p: Props) {
       </header>
       {code ? <Editor value={s.source} onChange={p.onChange} errorLine={p.run?.state === "error" ? p.run.line : undefined} onRun={p.onRun} />
         : <TextSnippet source={s.source} onChange={p.onChange} onOpenTitle={p.onOpenTitle} />}
-      {p.run && <SnippetResult run={p.run} onInspect={p.onInspect} />}
+      {p.run && <SnippetResult run={p.run} session={p.session} onInspect={p.onInspect} />}
       {s.kind === "example" && p.examples.length > 0 && (
         <ul class="sf-ex-list" aria-label="Examples in this snippet">
           {p.examples.map((e) => (

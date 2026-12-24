@@ -3,7 +3,7 @@ import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useComputed } from "@preact/signals";
-import { Icon, IconButton, MenuItem, MenuSep, formatShortcut, isApplePlatform, useScrollEdges } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, formatShortcut, isApplePlatform, useListMotion, useScrollEdges } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
 import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, tabActions } from "../core/sidebar";
@@ -27,7 +27,7 @@ import { stripAsking } from "../core/askPulse";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
 import { RenameTabDialog } from "./RenameTabDialog";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
-import { useRowMotion, useStripRoom } from "./rowMotion";
+import { useStripRoom } from "./rowMotion";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
 type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElement };
@@ -35,7 +35,7 @@ type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElemen
 const ALT = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
 const TAB_MENU_WIDTH = 220;
 /** Tab menu rows shown at rest; every other row waits behind "More…" in its usual order, and Close stays last. */
-const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "unsnooze"]);
+const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "readLater", "unsnooze"]);
 /** Mute or Unmute is a daily row only when the tab is making sound or already muted. */
 const dailyTabRow = (id: string, t: Tab, sounding: boolean) =>
   DAILY_TAB_IDS.has(id) || ((id === "mute" || id === "unmute") && (sounding || !!t.muted));
@@ -277,7 +277,7 @@ export const TabStrip = memo(function TabStrip() {
   // window of the tabs is drawn.
   const rowRef = useRef<HTMLDivElement>(null);
   useStripRoom(stripRef, shown.length);
-  useRowMotion(rowRef, [...shown.map((t) => t.id), "plus"], { ready: !virtualized, selector: "[data-flip-key], :scope > .ib" });
+  useListMotion(rowRef, [...shown.map((t) => t.id), "plus"], { ready: !virtualized, selector: "[data-flip-key], :scope > .ib" });
   // The strip has no scrollbar, so a side with more tabs past it fades out (styles.css, .br-strip[data-more-x]).
   useScrollEdges(stripRef, shown.length, "x");
   const waiting: Record<string, string> = {};
@@ -359,7 +359,7 @@ export const TabStrip = memo(function TabStrip() {
         </Popup>
       )}
       {renameAsk && renaming && (
-        <RenameTabDialog current={renameAsk.current} hasName={renameAsk.hasName} onSave={(name) => sendRename(renameAsk.id, name)}
+        <RenameTabDialog current={renameAsk.current} url={renaming.url} hasName={renameAsk.hasName} onSave={(name) => sendRename(renameAsk.id, name)}
           onReset={() => sendRename(renameAsk.id, null)} onClose={() => setRenameAsk(null)}
           onDismissWithFocus={renameAsk.returnFocus && (() => {
             returnAfterRename.current = renameAsk.returnFocus;

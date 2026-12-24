@@ -27,7 +27,7 @@ const key = async (name: string, init: KeyboardEventInit = {}) => {
 };
 const start = async () => {
   regionLasso.value = { ...base, phase: "starting" };
-  await act(() => { render(h(RegionLasso, {}), root); });
+  await act(() => { render(h(RegionLasso, { onMarkUp: undefined }), root); });
   await act(() => { regionLasso.value = { ...base, phase: "picking", page }; });
 };
 

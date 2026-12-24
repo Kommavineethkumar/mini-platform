@@ -57,7 +57,7 @@ async function setup(span?: Span & { repeat?: ScheduleEvent["repeat"] }, queueFi
   let flush = async () => {};
   if (queueFirst) net.driver = ctx => {
     const real = transport(ctx);
-    if (ctx.scope.self?.id !== "a") return real;
+    if (ctx.scope.self?.id !== "a" || ctx.room !== SCHEDULE_ROOM) return real;
     let listener: ((event: CollabDriverEvent) => void) | undefined;
     let queued: Parameters<CollabDriver["send"]>[0] | undefined;
     flush = async () => {

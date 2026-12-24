@@ -115,7 +115,8 @@ export function parsePeople(text: string, known: Person[]): Person[] {
 
 /**
  * The event a draft describes, or null when its date or times cannot be read. It is not validated here. `base` is the
- * event being edited: what the form has no field for (the days of a series that were deleted one at a time) is kept.
+ * event being edited: what the form has no field for (the days of a series that were deleted one at a time, and what the time was
+ * set aside for) is kept; App.tsx leaves the last one out of a shared schedule.
  * An "Only me" event is never live: nobody else could join it, and the dialog says so.
  */
 export function eventOf(d: Draft, host: Person, known: Person[], base?: ScheduleEvent): ScheduleEvent | null {
@@ -144,7 +145,7 @@ export function eventOf(d: Draft, host: Person, known: Person[], base?: Schedule
     attendees: attendees.filter((p) => p.id !== host.id),
     ...(notes ? { notes } : {}), ...(link ? { link } : {}),
     ...(repeating ? { repeat: d.repeat } : {}), ...(every !== undefined ? { every } : {}), ...(until ? { until } : {}), ...(count !== undefined ? { count } : {}), ...(skipped ? { skipped } : {}),
-    ...(d.live && d.visibility !== "me" ? { live: true } : {}),
+    ...(d.live && d.visibility !== "me" ? { live: true } : {}), ...(base?.about ? { about: base.about } : {}),
   };
 }
 

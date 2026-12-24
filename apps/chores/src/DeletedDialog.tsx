@@ -1,0 +1,27 @@
+// Chores deleted in the last 30 days, each with a way back.
+import { Button, Dialog, ErrorNote, ListRow, Skeleton, useKeepFocus } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { chores, explain } from "./useChores";
+import { capital } from "./glances";
+
+export function DeletedDialog({ onRestore, onClose }: { onRestore: (id: string) => Promise<void>; onClose: () => void }) {
+  const [gone, setGone] = useState<{ id: string; name: string; when: string }[] | null>(null);
+  const [error, setError] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  useKeepFocus(list);
+  useEffect(() => { chores.call("chores.deleted.v1", {}).then((r) => setGone(r.chores), (e) => setError(explain(e))); }, []);
+  async function restore(id: string) {
+    setError("");
+    try { await onRestore(id); setGone((all) => all?.filter((c) => c.id !== id) ?? null); } catch (e) { setError(explain(e)); }
+  }
+  return (
+    <Dialog title="Deleted chores" sub="Each is kept for 30 days, with its history." width={440} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
+      <div ref={list} class="ch-deleted">
+        {!gone && !error && <Skeleton height={34} />}
+        {gone?.length === 0 && <p class="muted">Nothing left to bring back.</p>}
+        {gone?.map((c) => <ListRow key={c.id} size="lg" wrap title={c.name} sub={capital(c.when)} actions={<Button size="sm" label={`Bring back ${c.name}`} onClick={() => void restore(c.id)}>Bring back</Button>} />)}
+      </div>
+      <ErrorNote error={error} />
+    </Dialog>
+  );
+}

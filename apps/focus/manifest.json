@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.6.0",
+  "version": "0.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "A calm private focus timer.",
+  "description": "A calm focus timer. Private, unless you let your team see when you are focusing, plan a time together or leave someone a note.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -44,7 +44,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Hand off when requested"
+      "reason": "See what is next on your Schedule, list your Board tasks, and move a task to done when you press for it"
     },
     {
       "id": "schedule",
@@ -64,7 +64,7 @@
           },
           "minutes": {
             "type": "integer",
-            "minimum": 15,
+            "minimum": 10,
             "maximum": 180
           },
           "linkedHourId": {
@@ -259,14 +259,18 @@
     },
     {
       "id": "focus.session.extend.v1",
-      "title": "Add time to a focus block",
-      "description": "Gives the running or paused focus block more minutes: 5 when no number is given. A block is at most 180 minutes long.",
+      "title": "Add time to a focus block, or end it sooner",
+      "description": "Gives the running or paused focus block more minutes: 5 when no number is given. With endsAt instead, a running block ends at that time, sooner or later than it would have. A block is at most 180 minutes long.",
       "input": {
         "type": "object",
         "properties": {
           "minutes": {
             "type": "integer",
             "description": "How many minutes to add, 1 to 60. A negative number takes them off again."
+          },
+          "endsAt": {
+            "type": "string",
+            "description": "The time a running block should end instead, as a date and time like 2026-12-24T10:55:00Z. Leave the minutes out."
           },
           "expectedWorkspace": {
             "type": "string"
@@ -284,7 +288,7 @@
       "sideEffect": "local",
       "preview": {
         "kind": "text",
-        "template": "Gives the focus block that is on 5 more minutes, or as many as you say"
+        "template": "Gives the focus block that is on 5 more minutes, or as many as you say, or ends it at the time you give"
       },
       "handler": "worker"
     },
@@ -313,7 +317,7 @@
     {
       "id": "focus.session.digest.v1",
       "title": "Session Digest",
-      "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1.",
+      "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. `text` says it in words, without what a block was about.",
       "input": {
         "type": "object",
         "properties": {
@@ -329,7 +333,22 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "totals": {
+            "type": "object",
+            "description": "{completed, focusedMinutes, averageMinutes}"
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "{date, completed, focusedMinutes} for every day"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -583,7 +602,7 @@
       "key": "labsFocusTasks",
       "type": "boolean",
       "title": "Labs: Start from your tasks",
-      "description": "Before a focus block starts, lists your own open tasks from the Team board under the Start button: past their date or due within a week first, then those under way. Pressing one puts its title in the intention; you still press Start. When a block that came from a task completes, Open task opens it on the board. Focus only reads the board and never changes a task; without Team board nothing is asked or shown. Off by default; also in Settings › Labs.",
+      "description": "Before a focus block starts, lists your own open tasks from the Team board under the Start button: past their date or due within a week first, then those under way. Pressing one puts its title in the intention; you still press Start. When a block that came from a task completes, Open task opens it on the board and Mark done on Board moves it to the done column, only when you press it. The list itself only reads the board; without Team board nothing is asked or shown. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

@@ -85,9 +85,11 @@ function rawParts(text: string, at: { id: string; line: number }[]): ComponentCh
 /**
  * A Markdown file laid out as a page, with the raw text one press away. The page is made of ordinary elements, never of HTML from
  * the file. `openFile` opens another file of the workspace the page was read in. With a `bar` of its own (foldernote/) it is only the page.
+ * Without `openFile` the page is a copy from elsewhere (shelf/): its links to files are plain words and its pictures their descriptions.
  */
-export function PageView({ path, text, size, openFile, bar }: { path: string; text: string; size: number; openFile: (path: string) => void; bar?: ComponentChildren }) {
-  const [shown, setShown] = useState<Look>(bar ? "page" : look);
+export function PageView({ path, text, size, openFile, bar }: { path: string; text: string; size: number; openFile?: (path: string) => void; bar?: ComponentChildren }) {
+  const only = !!bar || !openFile;
+  const [shown, setShown] = useState<Look>(only ? "page" : look);
   const root = useRef<HTMLDivElement>(null);
   const page = useMemo(() => parsePage(text), [text]);
   /** The heading at the top of the view, so changing the look keeps the place. */
@@ -113,7 +115,7 @@ export function PageView({ path, text, size, openFile, bar }: { path: string; te
     if (shown === "text") return <pre class="markdown">{rawParts(text, page.outline)}</pre>;
     const folder = parentPath(path);
     const links: Links = {
-      file: (p) => { const to = resolveFrom(folder, p); return to && !pathSafety(to).blocked ? to : null; },
+      file: (p) => { const to = latest.current ? resolveFrom(folder, p) : null; return to && !pathSafety(to).blocked ? to : null; },
       follow: (to) => {
         if ("web" in to) {
           void mini.intents.send({ intent: "open.url", data: { url: to.web } })
@@ -127,7 +129,7 @@ export function PageView({ path, text, size, openFile, bar }: { path: string; te
           if (!file) return;
           // This page goes away: the preview keeps the keyboard's place.
           root.current?.closest<HTMLElement>(".preview-column")?.focus({ preventScroll: true });
-          latest.current(file);
+          latest.current?.(file);
         }
       },
     };
@@ -136,10 +138,10 @@ export function PageView({ path, text, size, openFile, bar }: { path: string; te
   }, [shown, page, path]);
   const top = Math.min(...page.outline.map((e) => e.level));
   return <div class="pv" ref={root}>
-    {bar || <div class="preview-meta pv-seg"><span class="pv-line">Markdown · {formatBytes(size)}</span>
+    {only ? bar : <div class="preview-meta pv-seg"><span class="pv-line">Markdown · {formatBytes(size)}</span>
       <Segmented label="How to show this file" value={shown} onChange={choose} items={[{ value: "page", label: "Page" }, { value: "text", label: "Text" }]} /></div>}
     <div class="text-preview pv-split">
-      {!bar && page.outline.length > 0 && <nav aria-label="Markdown outline" class="outline pv-outline">{page.outline.map((e) =>
+      {!only && page.outline.length > 0 && <nav aria-label="Markdown outline" class="outline pv-outline">{page.outline.map((e) =>
         <button type="button" key={e.id} title={e.text} style={{ paddingInlineStart: `calc(var(--sp-2) + ${Math.min(e.level - top, 4)} * var(--sp-25))` }} onClick={() => go(e.id)}>{e.text}</button>)}</nav>}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
       <section class="pv-scroll" aria-label="File text" tabIndex={0}>{body}</section>

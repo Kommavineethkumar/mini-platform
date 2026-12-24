@@ -86,6 +86,9 @@ pub enum NativeNote {
     /// The person pressed a shell shortcut, a Ctrl+Tab step or a run key in a native page: run `script` (one of the
     /// guarded calls in `scripts.rs`, built from a fixed name) in the shell of `window`.
     PageShell { window: String, script: String },
+    /// A Browser page made before the person last moved a run key has loaded another document, whose script starts with the keys
+    /// the page was made with: tell it the ones they have now.
+    PageKeysStale { page: String },
     /// Pop-out `win`'s shell answered warm handoff `seq` (`__MINI_SHELL__.popParams` returned `accepted`). `answer_opener`:
     /// the `opener` window's `window.open` request `nonce` still waits for this answer; false for a *late* answer (the opener
     /// was already told `unconfirmed`), which still counts for what the window holds (`Pop::params`).
@@ -274,6 +277,8 @@ struct Child {
     /// The window the page lives in (`main` or a pop-out's id).
     window: String,
     store: Store,
+    /// The event the page's own script listens for to learn which run keys the person moved (Browser pages of theirs only).
+    keys_event: Option<String>,
     /// Last bounds the app asked for, in shell CSS pixels (where a snapshot is painted).
     bounds: Bounds,
     /// Last snapped window-coordinate bounds applied to the native view, to skip redundant OS layout calls.
@@ -754,9 +759,10 @@ impl AuxIdle {
 
 /// Whether a palette or menu bar popover is let go now: never while shown, nor if it was never hidden on a platform
 /// that releases (`idle` unset); otherwise once hidden for [`AUX_KEEP_HIDDEN`], or at once when memory is tight
-/// (`pressure` Warning or worse).
-fn aux_release_due(shown: bool, idle: AuxIdle, now: Instant, pressure: PressureLevel) -> bool {
-    !shown && idle.deadline().is_some() && (pressure >= PressureLevel::Warning || idle.due(now))
+/// (`pressure` Warning or worse). One with something in it that exists nowhere else (`holds`) goes only when memory is critical.
+fn aux_release_due(shown: bool, idle: AuxIdle, holds: bool, now: Instant, pressure: PressureLevel) -> bool {
+    let due = if holds { pressure >= PressureLevel::Critical } else { pressure >= PressureLevel::Warning || idle.due(now) };
+    !shown && idle.deadline().is_some() && due
 }
 
 struct AuxWin {
@@ -767,6 +773,8 @@ struct AuxWin {
     shown: bool,
     /// Palette and menu bar popover only: when this hidden window is let go.
     idle: AuxIdle,
+    /// Its page says a picture or copied text waits in it, unsent.
+    holds: bool,
     /// The window takes the keyboard without activating Mini (the quick-entry palette on macOS).
     non_activating: bool,
 }
@@ -1376,9 +1384,9 @@ impl Native {
                 strip_width(width, full_min.0)
             }
             StageOp::Full => {
-                let width = full_stage_width(w.full_width.take(), size.width, full_min.0, monitor_of(window).map(|m| m.2));
-                window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
-                width
+                // The full stage's minimum comes back only once the window is wide again (below). GTK grows a narrower window
+                // to a new minimum by itself, and that size arrived after the one asked for: the window came back 960 wide.
+                full_stage_width(w.full_width.take(), size.width, full_min.0, monitor_of(window).map(|m| m.2))
             }
         };
         if (width - size.width).abs() >= 0.5 {
@@ -1387,6 +1395,9 @@ impl Native {
             if let Some(p) = pos {
                 window.set_outer_position(LogicalPosition::new(p.x, p.y));
             }
+        }
+        if matches!(op, StageOp::Full) {
+            window.set_min_inner_size(Some(LogicalSize::new(full_min.0, full_min.1)));
         }
         tracing::debug!(window = %id, ?op, width, "stage resize");
     }
@@ -2840,10 +2851,10 @@ mod tests {
         let mut idle = AuxIdle::default();
         idle.hidden(t0, PressureLevel::Normal);
         // Released the moment it is hidden: 0 ms of the 60 s grace kept.
-        assert!(aux_release_due(false, idle, t0, PressureLevel::Warning));
-        assert!(aux_release_due(false, idle, t0, PressureLevel::Critical));
+        assert!(aux_release_due(false, idle, false, t0, PressureLevel::Warning));
+        assert!(aux_release_due(false, idle, false, t0, PressureLevel::Critical));
         // Never hidden (or not on a platform that releases): nothing to let go, whatever the pressure.
-        assert!(!aux_release_due(false, AuxIdle::default(), t0, PressureLevel::Critical));
+        assert!(!aux_release_due(false, AuxIdle::default(), false, t0, PressureLevel::Critical));
     }
 
     #[test]
@@ -2851,9 +2862,9 @@ mod tests {
         let t0 = Instant::now();
         let mut idle = AuxIdle::default();
         idle.hidden(t0, PressureLevel::Normal);
-        assert!(!aux_release_due(false, idle, t0, PressureLevel::Normal));
-        assert!(!aux_release_due(false, idle, t0 + AUX_KEEP_HIDDEN - Duration::from_millis(1), PressureLevel::Normal));
-        assert!(aux_release_due(false, idle, t0 + AUX_KEEP_HIDDEN, PressureLevel::Normal));
+        assert!(!aux_release_due(false, idle, false, t0, PressureLevel::Normal));
+        assert!(!aux_release_due(false, idle, false, t0 + AUX_KEEP_HIDDEN - Duration::from_millis(1), PressureLevel::Normal));
+        assert!(aux_release_due(false, idle, false, t0 + AUX_KEEP_HIDDEN, PressureLevel::Normal));
     }
 
     #[test]
@@ -2868,12 +2879,24 @@ mod tests {
         // Its deadline is the hide itself, so the loop's `next_deadline() <= now` check ticks and lets it go: 0 ms, not 60 s.
         assert_eq!(idle.deadline(), Some(t1));
         assert!(idle.due(t1));
-        assert!(aux_release_due(false, idle, t1, level));
+        assert!(aux_release_due(false, idle, false, t1, level));
         // Back at Normal, a hide keeps the full grace period again.
         idle.shown();
         idle.hidden(t1, PressureLevel::Normal);
         assert_eq!(idle.deadline(), Some(t1 + AUX_KEEP_HIDDEN));
-        assert!(!aux_release_due(false, idle, t1, PressureLevel::Normal));
+        assert!(!aux_release_due(false, idle, false, t1, PressureLevel::Normal));
+    }
+
+    #[test]
+    fn a_popover_with_something_unsent_in_it_is_let_go_only_when_memory_is_critical() {
+        let t0 = Instant::now();
+        let mut idle = AuxIdle::default();
+        idle.hidden(t0, PressureLevel::Normal);
+        let hours = t0 + Duration::from_secs(4 * 3600);
+        assert!(!aux_release_due(false, idle, true, hours, PressureLevel::Normal), "a picture waits as long as the words do");
+        assert!(!aux_release_due(false, idle, true, hours, PressureLevel::Warning));
+        assert!(aux_release_due(false, idle, true, t0, PressureLevel::Critical));
+        assert!(aux_release_due(false, idle, false, hours, PressureLevel::Normal), "sent, removed or locked away: as any other");
     }
 
     #[test]
@@ -2883,10 +2906,10 @@ mod tests {
         // Even with a stale deadline left over, a shown window stays, at any pressure and any time.
         idle.hidden(t0, PressureLevel::Normal);
         for level in [PressureLevel::Normal, PressureLevel::Warning, PressureLevel::Critical] {
-            assert!(!aux_release_due(true, idle, t0 + Duration::from_secs(3600), level));
+            assert!(!aux_release_due(true, idle, false, t0 + Duration::from_secs(3600), level));
         }
         idle.shown();
-        assert!(!aux_release_due(true, idle, t0, PressureLevel::Critical));
+        assert!(!aux_release_due(true, idle, false, t0, PressureLevel::Critical));
     }
 
     #[test]

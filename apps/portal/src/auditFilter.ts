@@ -45,10 +45,11 @@ export const AUDIT_GROUPS: readonly { value: AuditGroup; label: string }[] = [
 const GROUP_OF = new Map<string, Exclude<AuditGroup, "all">>(Object.entries({
   member: "people", invite: "people", access_review: "people", user: "people",
   workspace: "work", project: "work", project_update: "work", project_check: "work", milestone: "work", task: "work", board: "work",
+  work_order: "work", deliverable: "work", decision: "work", escalation: "work", document_review: "work", portfolio: "work", release_record: "work", boundary_release: "work",
   listing: "apps", package: "apps", template: "apps", rollout: "apps", appconfig: "apps", kit: "apps",
-  agent_request: "agents", agent_service: "agents", bot: "agents", skill: "agents", gateway: "agents", compute: "agents", handoff: "agents", joint_run: "agents",
+  agent_request: "agents", agent_service: "agents", bot: "agents", skill: "agents", gateway: "agents", compute: "agents", handoff: "agents", joint_run: "agents", agent: "agents", playbook: "agents",
   device: "devices", auth: "devices", idp: "devices", sso: "devices",
-  policy: "settings", org: "settings", portal: "settings", health: "settings", federation: "settings", webhook: "settings", webhook_inbox: "settings",
+  policy: "settings", access: "settings", org: "settings", portal: "settings", health: "settings", federation: "settings", webhook: "settings", webhook_inbox: "settings",
 }));
 
 /** The kind of activity a recorded action belongs to, from its first word. An action these pages do not know yet is "other". */

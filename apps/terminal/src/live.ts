@@ -1,5 +1,6 @@
 // One xterm.js instance bound to one host PTY session. Output arrives as binary frames over the PTY websocket (see
 // ptylink.ts for the flow control that keeps a flood from burying the webview); keystrokes go back the same way.
+import { AfterFail } from "./afterFailBar";
 import { outputText } from "./cmdStatus";
 import { FitAddon } from "@xterm/addon-fit";
 import type { ISearchOptions, SearchAddon } from "@xterm/addon-search";
@@ -13,6 +14,9 @@ import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { SecretCovers } from "./coverSecrets";
 import { isSecretPrompt } from "./history";
 import { pasteChord, shortcutFor, shortcutLabel, type Shortcut } from "./keys";
+import { LastCommand } from "./lastCommand";
+import { PromptLine } from "./promptLine";
+import type { RerunNow } from "./rerun";
 import { SessionLog } from "./sessionLog";
 import { StickyCommand } from "./stickyCommand";
 import { LineTracker } from "./linetrack";
@@ -82,6 +86,9 @@ export interface LiveHooks {
   onDropped?(drop: Dropped, id: string): void;
   /** Labs, Commands in this session and Errors you can open: a session's command log changed. */
   onLogChange?(): void;
+  /** Labs, What to do after a command fails: its Run again and Ask the Agent were pressed in this session. */
+  onRunAgain?(id: string): void;
+  onAskLast?(id: string): void;
   /** Living seams (labs): a paste from the clipboard (not a drop, a snippet or a history entry) reached this session's shell. */
   onPasted?(text: string, id: string): void;
 }
@@ -357,6 +364,11 @@ export class LiveSession {
   /** Labs: this session's commands (sessionLog.ts) and the pinned one (stickyCommand.tsx). Null while no lab needs them. */
   log: SessionLog | null = null;
   private sticky: StickyCommand | null = null;
+  /** The last command, for Run the last command again and Ask the Agent about it. Always there: it adds no mark of its own. */
+  readonly last: LastCommand;
+  private readonly promptLine = new PromptLine();
+  /** Labs, What to do after a command fails: the line at the foot of the pane. */
+  private afterFail: AfterFail | null = null;
   /** Labs, Cover secrets on screen: the blocks (coverSecrets.ts), and whether the person switched them off in this session. */
   private covers: SecretCovers | null = null;
   private uncovered = false;
@@ -388,9 +400,11 @@ export class LiveSession {
     if (canDraw()) this.term.options.overviewRuler = { width: 14 };
     this.copilotUi = new CopilotOverlay(this.el);
     this.askPill = new AskPill(this.el, () => o.hooks.onAskAgent());
+    this.last = new LastCommand(this.term, () => this.cwd);
     this.shellIntegration();
     this.syncCommandLabs();
     this.syncCovers();
+    this.syncAfterFail();
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
     this.renderer.onChange((k, why) => { this.el.dataset.renderer = k; o.hooks.onRenderer?.(k, why); });
     this.term.attachCustomKeyEventHandler((e) => this.key(e));
@@ -442,8 +456,8 @@ export class LiveSession {
 
   /** Make or drop the command log and the pinned line, as the Labs settings say. Off, neither exists and no mark is kept. */
   private syncCommandLabs(): void {
-    const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter, labsSetups } = this.settings;
-    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups)) {
+    const { labsCommandList, labsStickyCommand, labsOpenErrors, labsLocalSite, labsOutputFilter, labsSetups, labsSayIt } = this.settings;
+    if (!(labsCommandList || labsStickyCommand || labsOpenErrors || labsLocalSite || labsOutputFilter || labsSetups || labsSayIt)) {
       this.sticky?.dispose(); this.sticky = null;
       this.log?.dispose(); this.log = null;
       return;
@@ -457,11 +471,26 @@ export class LiveSession {
     this.o.hooks.onLogChange?.();
   }
 
+  private syncAfterFail(): void {
+    if (!this.settings.labsAfterFail) { this.afterFail?.dispose(); this.afterFail = null; return; }
+    const h = this.o.hooks;
+    this.afterFail ??= new AfterFail(this.el, this.term, this.last, {
+      covering: () => this.covering,
+      canAsk: () => h.askAvailable?.() ?? true,
+      went: () => h.onFocus?.(this.id),
+      open: (link, cwd) => h.onFileLink?.(link, cwd, this.id),
+      ask: () => h.onAskLast?.(this.id),
+      again: () => h.onRunAgain?.(this.id),
+      moved: () => { this.refreshCopilot(); this.refreshAskPill(); },
+    });
+  }
+
   private syncCovers(): void {
     if (!this.settings.labsCoverSecrets) this.uncovered = false; // turned on again, it covers again
     if (this.settings.labsCoverSecrets && !this.uncovered) this.covers ??= new SecretCovers(this.el, this.term);
     else { this.covers?.dispose(); this.covers = null; }
     this.sticky?.schedule();
+    this.afterFail?.schedule();
   }
   /** Are secrets covered in this session now? */
   get covering(): boolean { return this.covers !== null; }
@@ -489,12 +518,16 @@ export class LiveSession {
         if (!this.settling) h.onCommandStart?.(this.id);
       }
       if (done && this.outStart && !this.outEnd) this.outEnd = t.registerMarker(0) ?? null;
+      if (m.kind === "promptStart") this.promptLine.prompt();
+      this.last.mark(m, m.kind === "commandExecuted" ? this.outStart : this.outEnd);
+      this.afterFail?.changed();
       if (done) {
         h.onCommandDone?.(done.exitCode, this.id);
         if (this.settings.commandMarks && done.exitCode !== null && done.exitCode !== 0) this.flagFailure();
       }
       return true;
     });
+    const named = t.parser.registerOscHandler(7771, (data) => { this.last.told(data); return false; });
     const osc7 = t.parser.registerOscHandler(7, (data) => {
       const cwd = parseOsc7(data);
       if (cwd) { this.cwd = cwd; h.onCwd?.(cwd, this.id); }
@@ -516,7 +549,7 @@ export class LiveSession {
         })));
       },
     });
-    this.offs.push(() => osc133.dispose(), () => osc7.dispose(), () => title.dispose(), () => bell.dispose(), () => links.dispose());
+    this.offs.push(() => osc133.dispose(), () => named.dispose(), () => osc7.dispose(), () => title.dispose(), () => bell.dispose(), () => links.dispose());
   }
 
   /** A red mark in the overview ruler and the left margin at the prompt of the command that just failed. */
@@ -565,7 +598,31 @@ export class LiveSession {
   setScheme(id: SchemeId): void { this.scheme = id; this.setTheme(this.dark); }
 
   /** Write raw input as if typed (broadcast from another pane, snippets). */
-  type(data: string): void { if (!this.ended && !this.offline && data && this.conn?.send(data)) this.sent++; }
+  type(data: string): void { if (this.ended || this.offline || !data) return; this.touchPrompt(); if (this.conn?.send(data)) this.sent++; }
+
+  // ---- The last command (lastCommand.ts, rerun.ts)
+
+  /** The cursor's row as it reads now, with the cursor's place in it. */
+  private promptRow(): string {
+    const buf = this.term.buffer.active;
+    return buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? "";
+  }
+  private touchPrompt(): void { if (this.marks && !this.marks.running) this.promptLine.touch(this.promptRow()); }
+  private ranAgain: { n: number; at: number } | null = null;
+
+  /** How the pane stands for Run the last command again. */
+  rerunNow(agent: boolean): RerunNow {
+    return { ...this.callTypeNow(agent), typed: this.promptLine.typed(this.tracker.current, this.promptRow()), heard: this.integrated || this.last.log.heard, integration: this.settings.shellIntegration };
+  }
+
+  /** Type the last command and press Enter, in this session only. False when the same press was just made: the shell has not started it yet. */
+  runAgain(command: string): boolean {
+    const n = this.last.entry?.n ?? 0, now = Date.now();
+    if (this.ranAgain?.n === n && now - this.ranAgain.at < 2000) return false;
+    this.ranAgain = { n, at: now };
+    this.type(`${command}\r`);
+    return true;
+  }
 
   // ---- Living seams (labs; seams.ts). A paste into this shell can be taken back out with Backspace on the person's press.
 
@@ -600,7 +657,9 @@ export class LiveSession {
 
   /** Send keys to this shell only (never broadcast), followed like typing; returns whether they went. */
   seamKeys(data: string): boolean {
-    if (!this.accepting || !data || !this.conn?.send(data)) return false;
+    if (!this.accepting || !data) return false;
+    this.touchPrompt();
+    if (!this.conn?.send(data)) return false;
     this.sent++;
     this.tracker.feed(data);
     return true;
@@ -708,7 +767,7 @@ export class LiveSession {
 
   private key(e: KeyboardEvent): boolean {
     if (pasteChord(e, this.o.os)) return false; // the webview's own paste follows, and `onPaste` takes it
-    const sc = shortcutFor(e, this.o.os, this.term.hasSelection(), this.settings.labsCommandList);
+    const sc = shortcutFor(e, this.o.os, this.term.hasSelection(), this.settings.labsCommandList, this.settings.labsSayIt);
     if (!sc) return true;
     e.preventDefault();
     const h = this.o.hooks;
@@ -728,6 +787,8 @@ export class LiveSession {
       case "zoomReset": h.onZoom(0); break;
       case "askAgent": h.onAskAgent(); break;
       case "history": h.onHistory?.(); break;
+      // Held down, it would run the command again and again.
+      case "runAgain": if (!e.repeat) h.onRunAgain?.(this.id); break;
       default: h.onShortcut?.(sc); break;
     }
     return false;
@@ -858,6 +919,7 @@ export class LiveSession {
 
   /** Send input to the shell. Typed text also feeds the command history and the tab's other panes (broadcast). */
   private accept(data: string | Uint8Array): void {
+    this.touchPrompt();
     if (!this.conn?.send(data)) return;
     this.sent++;
     if (typeof data === "string") { this.track(data); this.o.hooks.onInput?.(data, this.id); this.o.hooks.onActivity?.(this.id); }
@@ -964,7 +1026,7 @@ export class LiveSession {
       // that replaces the screen only if this session has already shown output.
       const wipe = info.end === null ? replay : info.fresh && this.at !== null;
       replay = false;
-      if (wipe) { this.term.reset(); this.search?.clearDecorations(); this.log?.wipe(); }
+      if (wipe) { this.term.reset(); this.search?.clearDecorations(); this.log?.wipe(); this.last?.wipe(); }
       fresh = false;
       this.o.hooks.onActivity?.(this.id);
       // Data is arriving: the grace period (for an empty replay) is over, and only the parsed write ends the notice.
@@ -977,8 +1039,10 @@ export class LiveSession {
       this.at = info.end;
       const log = this.log;
       // What a link sends first, and what follows a lost connection, was printed earlier: its marks do not say when.
-      log?.chunk(info.fresh || conn.received === bytes.length || this.settling?.link === conn);
-      this.term.write(repeated ? bytes.subarray(repeated) : bytes, log ? () => { log.parsed(); done(); } : done);
+      const late = info.fresh || conn.received === bytes.length || this.settling?.link === conn;
+      log?.chunk(late);
+      this.last?.chunk(late);
+      this.term.write(repeated ? bytes.subarray(repeated) : bytes, () => { log?.parsed(); this.last?.parsed(); done(); });
     }));
     this.connOffs.push(conn.onExit((code) => {
       this.finish(code, fresh ? "This session ended while disconnected." : null);
@@ -1011,7 +1075,7 @@ export class LiveSession {
     if (this.ended) return;
     this.ended = true; this.exitCode = code;
     // xterm may still have the last output to parse, which can hold the end mark of the last command.
-    if (this.log) this.term.write("", () => this.log?.ended());
+    if (this.last) this.term.write("", () => { this.log?.ended(); this.last.over(); this.afterFail?.clear(); });
     const text = message ?? `process exited${code !== null ? ` with code ${code}` : ""}`;
     this.term.write(`\r\n\x1b[2m[${text}]\x1b[0m\r\n\x1b[?25l`); // no cursor: nothing can be typed here any more
     this.o.hooks.onExit(code, this.id);
@@ -1051,7 +1115,7 @@ export class LiveSession {
     this.visible = true;
     this.el.classList.remove("hidden");
     if (!was) { this.renderer.resume(); this.el.dataset.renderer = this.renderer.kind; }
-    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); this.refreshCopilot(); if (focus) this.term.focus(); });
+    requestAnimationFrame(() => { if (!this.visible) return; this.safeFit(); this.term.refresh(0, this.term.rows - 1); this.refreshCopilot(); this.afterFail?.schedule(); if (focus) this.term.focus(); });
   }
   get shown(): boolean { return this.visible; }
   hide(): void {
@@ -1093,6 +1157,7 @@ export class LiveSession {
     if (!s.labsTermDrop) this.hideDropCue();
     this.syncCommandLabs();
     this.syncCovers();
+    this.syncAfterFail();
     this.refreshCopilot();
     if (!this.o.scheme && s.scheme !== this.scheme) this.setScheme(s.scheme);
     this.renderer.prefer(s.renderer);
@@ -1163,6 +1228,7 @@ export class LiveSession {
     this.copilotUi?.clear();
     this.sticky?.dispose(); this.sticky = null;
     this.log?.dispose(); this.log = null;
+    this.afterFail?.dispose(); this.afterFail = null;
     this.covers?.dispose(); this.covers = null;
     this.offs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.offs = [];

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { host } from "./labHost";
+import { beyondFocus, host } from "./labHost";
 import type { Thought } from "../src/parkedThoughts";
 
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labHost")).host.mini }));
@@ -35,8 +35,7 @@ it("off: no field, no list, nothing read and no app asked", async () => {
   await mount();
   await press("Start 25m focus"); await press("Cancel");
   expect(root.querySelector("[class*='park']")).toBeNull();
-  expect(read).not.toHaveBeenCalled();
-  expect(host.callsTo("actions.list")).toEqual([]);
+  expect(beyondFocus(read.mock.calls)).toEqual([]);
   read.mockRestore();
 });
 
@@ -55,7 +54,7 @@ describe("while a block runs", () => {
     expect(root.querySelector(".park-line")?.textContent).toBe("1 thought waiting");
     await key(field(), { key: "Enter" }); await flush();
     expect(kept()).toHaveLength(1);
-    expect(host.callsTo("actions.list")).toEqual([]);
+    expect(host.callsTo("actions.list")).toHaveLength(1); // Focus's own, for Schedule
   });
 
   it("does not pause the timer on Space in the field, and still does on the timer", async () => {
@@ -138,7 +137,7 @@ describe("once no block runs", () => {
   it("shows nothing when nothing waits, and offers only what an installed app can do", async () => {
     await mount();
     expect(root.querySelector(".parked")).toBeNull();
-    expect(host.callsTo("actions.list")).toEqual([]);
+    expect(host.callsTo("actions.list")).toHaveLength(1); // Focus's own, for Schedule
     act(() => render(null, root));
     seed("Call the bank");
     await mount();

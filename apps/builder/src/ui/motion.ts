@@ -84,8 +84,10 @@ export function useFirstLook(ref: RefObject<HTMLElement | null>): void {
         const frame = stage.isConnected ? stage.querySelector("iframe") : null;
         if (!frame || typeof frame.animate !== "function" || motionLevel() === "off" || document.visibilityState === "hidden") return;
         const held = frame.animate([{ opacity: 0 }, { opacity: 0 }], { duration: FIRST_LOOK_MS });
+        // Letting go early is meant: the promise for its end says "cancelled", which is no error.
+        held.finished?.catch(() => {});
         frame.parentElement?.animate([{ backgroundColor: ground }, { backgroundColor: ground }], { duration: 2 * FIRST_LOOK_MS });
-        frame.addEventListener("load", () => { if (held.playState === "running") { held.cancel(); arrive(frame); } }, { once: true });
+        frame.addEventListener("load", () => { if (held.playState === "running") { held.finish(); arrive(frame); } }, { once: true });
       });
     };
   }, []);

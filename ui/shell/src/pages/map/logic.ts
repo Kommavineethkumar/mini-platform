@@ -1,5 +1,6 @@
 // Map (S3) logic: turn the contexts tree and layouts into frames (pure, unit tested).
 import type { Context, ContextsTree, Layout } from "@mini/types";
+import { fromLayout, sidePanelOf, dockOf, columns, weights, type ViewItem } from "../../state/layout";
 import { humanizeId } from "../common/format";
 
 export interface ViewTile { key: string; appId: string; viewId: string; slot: string; app: string; title: string }
@@ -44,6 +45,27 @@ export function tilesOf(layout: Layout | undefined, names: Record<string, { name
   if (layout.dock) tiles.push(mk(layout.dock.appId, layout.dock.viewId, "dock", "dock"));
   if (layout.sidebarPanel) tiles.push(mk(layout.sidebarPanel.appId, layout.sidebarPanel.viewId, "sidebar-panel", "side"));
   return tiles;
+}
+
+/** One view of a workspace's picture: its box, as shares of the picture's width and height. */
+export interface PictureBox { tile: ViewTile; x: number; y: number; w: number; h: number }
+const SIDE = 0.24, DOCK = 0.26;
+
+/** The workspace as it stands on screen, small: the side panel, the panes in their widths and the dock under them. */
+export function pictureOf(layout: Layout | undefined, tiles: ViewTile[]): PictureBox[] {
+  const l = fromLayout(layout), panes = columns(l), dock = dockOf(l), side = sidePanelOf(l);
+  const left = new Map<string, ViewTile[]>();
+  for (const t of tiles) { const k = `${t.slot} ${t.appId} ${t.viewId}`; left.set(k, [...(left.get(k) ?? []), t]); }
+  const out: PictureBox[] = [];
+  const put = (v: ViewItem, x: number, y: number, w: number, h: number) => { const tile = left.get(`${v.slot} ${v.appId} ${v.viewId}`)?.shift(); if (tile) out.push({ tile, x, y, w, h }); };
+  const x0 = side ? SIDE : 0, share = weights(panes), total = share.reduce((a, b) => a + b, 0) || 1;
+  // The dock stands under the first pane, or under all of them when the person spread it.
+  const under = (i: number) => (dock && (l.dockSpan === "all" || i === 0) ? 1 - DOCK : 1);
+  let x = x0;
+  panes.forEach((v, i) => { const w = ((1 - x0) * share[i]!) / total; put(v, x, 0, w, under(i)); x += w; });
+  if (side) put(side, 0, 0, SIDE, 1);
+  if (dock) put(dock, x0, panes.length ? 1 - DOCK : 0, l.dockSpan === "all" || !panes.length ? 1 - x0 : ((1 - x0) * share[0]!) / total, panes.length ? DOCK : 1);
+  return out;
 }
 
 /** Where a view sits, in words: "Pane", "Dock", "Sidebar panel". */

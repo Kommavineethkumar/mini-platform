@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { labProjects } from "../../state/labSignals";
-import { addToProject, currentProject, enterProject, envSheet, expectMade, leaveProject, newProject, openEnvSheet, projectPick, projects, projectsKey, projectsLocked, projectsState } from "../../state/projectsStore";
+import { addToProject, currentProject, enterProject, envSheet, expectMade, leaveProject, newProject, openEnvSheet, projectPick, projects, projectsKey, projectsLocked, projectsState, saveEnvironment } from "../../state/projectsStore";
 import { emptyProjects } from "../../state/projects";
 import { presenting } from "../../state/audience";
 import { apps, boot, contexts, focusedId, layout, toasts } from "../../state/store";
@@ -20,7 +20,7 @@ import { sbDrag, sbDragAll } from "./dnd";
 import { api } from "../../api/client";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => null), sidebarCreate: vi.fn() }));
-const B = "dev.mini.browser", N = "dev.mini.notes";
+const B = "dev.mini.browser", N = "dev.mini.notes", TERM = "dev.mini.terminal", AGENT = "dev.mini.agent";
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"], default: "pane" }] } }) as never;
 const tab = (id: string, x: Partial<SbEntry> = {}): SbEntry => ({ appId: B, id, kind: "tab", title: `Page ${id}`, url: `https://${id}.test/`, ...x });
 const note = (id: string, x: Partial<SbEntry> = {}): SbEntry => ({ appId: N, id, kind: "item", title: `Note ${id}`, ...x });
@@ -167,6 +167,19 @@ describe("in a project", () => {
 });
 
 describe("workspaces", () => {
+  it("keeps the panel open while the first things go into a team's project", () => {
+    contexts.value = tree({ account: "a1", org: "a1/o1", workspace: "a1/w2" }, [{ id: "p1", name: "Website" }]);
+    draw();
+    act(() => { sidebarEntries.value = [tab("a"), note("m")]; });
+    act(() => enterProject("team:p1"));
+    press($('.pj-title [aria-label^="Add to"]'));
+    press(document.querySelectorAll(".pj-pick")[0]);
+    press(document.querySelectorAll(".pj-pick")[1]);
+    expect(document.querySelectorAll('.pj-pick[aria-pressed="true"]').length).toBe(2);
+    expect(currentProject.value?.items.map((i) => i.id)).toEqual(["a", "m"]);
+    expect(saved("a1/w2")?.projects.length).toBe(1);
+  });
+
   it("each has its own, and a team's projects are there without being made", () => {
     newProject([tab("a")], { name: "Trip", enter: true });
     act(() => { contexts.value = tree({ account: "a1", org: "a1/o1", workspace: "a1/w2" }, [{ id: "p1", name: "Website" }]); });
@@ -311,5 +324,46 @@ describe("the environment of a project", () => {
     expect(currentProject.value?.env).toBeUndefined();
     press(button("Save"));
     expect(currentProject.value?.env?.setup).toEqual(["npm ci"]);
+  });
+  it("starts a terminal in its folder with its variables set, runs no setup, and puts it in the project", async () => {
+    apps.value = [app(B, "Browser"), app(N, "Notes"), app(TERM, "Terminal")];
+    const id = newProject([tab("a")], { name: "Site", enter: true }) ?? "";
+    act(() => { saveEnvironment(id, { kind: "development", folder: "~/site", vars: [{ name: "PORT", value: "3000" }], setup: ["npm ci"] }); });
+    const invoke = vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: { sessionId: "s2" } } as never);
+    drawAll();
+    await act(async () => { button("New terminal")?.click(); });
+    expect(invoke.mock.calls.map(([c]) => [c.action, c.input])).toEqual([
+      ["terminal.start.v1", { name: "Site", cwd: "~/site" }],
+      ["terminal.run.v1", { sessionId: "s2", command: "export PORT='3000'", waitSeconds: 1 }],
+    ]);
+    // The view's own first shell comes too: only the one that was started goes in, whichever is listed first.
+    const shell = (sid: string): SbEntry => ({ appId: TERM, id: sid, kind: "session", title: sid });
+    act(() => { sidebarEntries.value = [tab("a"), shell("s1")]; });
+    expect(currentProject.value?.items.map((i) => i.id)).toEqual(["a"]);
+    act(() => { sidebarEntries.value = [tab("a"), shell("s1"), shell("s2")]; });
+    expect(currentProject.value?.items.map((i) => i.id).sort()).toEqual(["a", "s2"]);
+    invoke.mockRestore();
+  });
+  it("starts a chat with the project attached, and the chat goes in it", () => {
+    apps.value = [app(B, "Browser"), app(N, "Notes"), app(AGENT, "Agent")];
+    const id = newProject([tab("a")], { name: "Trip", enter: true }) ?? "";
+    act(() => { saveEnvironment(id, { kind: "research", guide: "Name the source.", vars: [], setup: [] }); });
+    drawAll();
+    expect(button("New terminal")).toBeUndefined();
+    expect(button("New note")).toBeDefined();
+    press(button("New chat"));
+    const view = layout.value.items.find((i) => i.appId === AGENT) as { params?: { attachments?: { title: string; text: string }[]; prefill?: string } } | undefined;
+    expect(view?.params?.attachments).toHaveLength(1);
+    expect(view?.params?.attachments?.[0]?.text).toContain("How to work here: Name the source.");
+    expect(view?.params?.prefill).toBeUndefined();
+    act(() => { sidebarEntries.value = [tab("a"), { appId: AGENT, id: "c1", kind: "chat", title: "Where to stay" }]; });
+    expect(currentProject.value?.items.map((i) => i.id).sort()).toEqual(["a", "c1"]);
+  });
+  it("offers no chat while someone else may be looking", () => {
+    apps.value = [app(B, "Browser"), app(AGENT, "Agent")];
+    const id = newProject([tab("a")], { name: "Trip", enter: true }) ?? "";
+    act(() => { saveEnvironment(id, { kind: "research", vars: [], setup: [] }); presenting.value = true; });
+    drawAll();
+    expect(button("New chat")).toBeUndefined();
   });
 });

@@ -21,6 +21,7 @@ import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
+import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./noteMentions";
 import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
@@ -29,6 +30,7 @@ import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi
 import type { SkillAsk } from "./uiState";
 import { foreignRunWords, viewKind, type RecoveredDraft } from "./uiState";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
+import { ScheduleRows } from "./ScheduleRows";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
@@ -727,9 +729,10 @@ function tabGroupItems(tabs: readonly OpenTab[], attached: ReadonlySet<string | 
  * a tab already attached is not offered again. An earlier chat (two letters of its title, or `@chat:`) comes last, in at
  * most three of the rows left over, and is not offered again once it is a chip. A page the person visited or bookmarked (`pages`,
  * from two typed letters or `@history:`) comes between the tabs and the chats, two of the rows left over, or all of them for
- * `@history:`; the list never holds more than eight rows.
+ * `@history:`. A note (`notes`, from two typed letters of its title or `@note:`) sits with them, two of the rows left over, or
+ * all of them for `@note:`; the list never holds more than eight rows.
  */
-export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = [], pages: readonly PagePick[] = []): MentionItem[] {
+export function mentionItems(s: UiState, text: string, m: AtMention, sources: AttachSource[] = [], tabs: OpenTab[] = [], pages: readonly PagePick[] = [], notes: readonly NotePick[] = []): MentionItem[] {
   const explicit = text.slice(m.start + 1).toLowerCase().startsWith(`${m.kind}:`);
   const q = m.query.toLowerCase();
   const out: MentionItem[] = [];
@@ -763,16 +766,21 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
     ? suggestPages(pages, q, { open: tabs, attached: links }).map((p) => ({ kind: "history", id: p.key, label: p.title, page: p, sub: p.from === "bookmark" ? `Bookmark · ${p.host}` : `Visited ${dayLabel(p.at)} · ${p.host}`, icon: p.from === "bookmark" ? "bookmark" : "globe" }))
     : [];
   const others = out.slice(0, 8 - shown.length);
-  const left = Math.max(0, 8 - others.length - shown.length);
+  const held = new Set((s.attachments ?? []).map((a) => a.refId));
+  const noted: MentionItem[] = want("note") && (explicit || q.length >= 2) ? suggestNotes(notes, q, held, explicit).map((n) => ({ kind: "note", id: n.id, label: n.title, sub: "Note", icon: "note" })) : [];
+  const free = Math.max(0, 8 - others.length - shown.length);
+  const picked = noted.slice(0, explicit ? free : Math.min(2, free));
+  const left = free - picked.length;
   const places = visited.slice(0, explicit ? left : Math.min(2, left));
   const room = explicit ? left - places.length : Math.min(3, left - places.length);
-  return [...others, ...shown, ...places, ...chats.slice(0, Math.max(0, room))];
+  return [...others, ...shown, ...picked, ...places, ...chats.slice(0, Math.max(0, room))];
 }
 
 /** What the "@" list says when it has nothing to offer: pages the person has not visited yet, or words nothing matches. */
 export function noMentionsNote(at: AtMention): string {
   const q = at.query.trim();
   if (at.kind === "history") return q ? `No visited or bookmarked pages match \u201C${q}\u201D.` : "No visited or bookmarked pages yet. Pages you visit in Browser show up here.";
+  if (at.kind === "note") return q ? `No notes match \u201C${q}\u201D.` : "No notes with a title here yet.";
   return `Nothing matches \u201C${q}\u201D.`;
 }
 
@@ -899,6 +907,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                 {onInsert && (
                   <>
                     {row("agent", "Mention a bot or skill", "Type @ to hand the message to a bot, or attach a skill or memory", () => { close(); onInsert("@"); })}
+                    {!!notesAction(s.actions ?? [], "search") && row("note", "A note…", "Find one of your notes by its title", () => { close(); onInsert("@note:"); })}
                     {row("layers", "Commands and templates", "Type / for commands, prompt templates and skills", () => { close(); onInsert("/"); })}
                   </>
                 )}
@@ -1658,6 +1667,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     }, 200);
     return () => { stale = true; clearTimeout(t); };
   }, [wantPages, queryTerm, visited, c, convId]);
+  const found = useNoteMentions(c, mentionOpen >= 0 && (at?.kind === "note" || !text.slice(mentionOpen + 1).startsWith(`${at?.kind}:`)) ? `${convId ?? ""}:${mentionOpen}` : undefined, queryTerm, at?.kind === "note");
   const tabReading = tabRead && s.attaching === "page";
   useEffect(() => {
     setTabSlow(false);
@@ -1665,9 +1675,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const t = setTimeout(() => setTabSlow(true), 3000);
     return () => clearTimeout(t);
   }, [tabReading]);
-  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs, pages) : [];
+  const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources, openTabs, pages, found.notes) : [];
   // An empty list is explained once the visited-page answer is in, so "still looking" is never shown as "nothing".
-  const mentionNote = at && at.start === mentionOpen && !mentions.length && wantPages && pagesFor === queryTerm && (at.kind === "history" || at.kind === "bot") ? noMentionsNote(at) : undefined;
+  const mentionNote = at && at.start === mentionOpen && !mentions.length && found.is !== "waiting" && (at.kind === "note" || (wantPages && pagesFor === queryTerm && (at.kind === "history" || at.kind === "bot"))) ? (at.kind === "note" && found.is !== "in" ? "Notes could not be searched right now." : noMentionsNote(at)) : undefined;
   const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
   const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
   // A lone skill name is still an ordinary message; this only offers the `/name` form on a button.
@@ -1709,6 +1719,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     }
     // A visited or bookmarked page joins as a link: its title and address, with nothing read from the page.
     else if (it.kind === "history") { if (it.page) c.attachLink(it.page); }
+    else if (it.kind === "note") void c.attachNote(it.id, it.label);
     // A skill is invoked by its name at the start of the message.
     else if (it.kind === "skill") next = `/${it.id} ${next.replace(/^\/\S+\s*/, "")}`;
     next = it.kind === "skill" ? next.replace(/\s+$/, " ") : next;
@@ -1900,7 +1911,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             current.conv.bot || current.failedSend?.id !== failedCopy.id) return;
           void c.discardFailedSend();
         }}>Delete</Button>
-        <details class="queue-more">
+        <details class="ag-fold queue-more">
           <summary>Details</summary>
           <p>
             Mini kept a copy and won't send it again by itself. It may have arrived, so check the chat before you send it again.
@@ -1917,7 +1928,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         {modelNote(kept) && <span>{modelNote(kept)}</span>}
         {keptButtons(kept)}
         {keptActions.get(kept.id) && <span>{keptActions.get(kept.id) === "restore" ? "Restoring kept message…" : "Removing kept message…"}</span>}
-        {keptHere.length > 1 && <details class="queue-more">
+        {keptHere.length > 1 && <details class="ag-fold queue-more">
           <summary>{keptHere.length - 1} more</summary>
           <ul>
             {keptHere.slice(1).map((r) => <li key={r.id}>
@@ -1978,14 +1989,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }
   return (
     <div ref={wrap} class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
-      {(s.schedules ?? []).some(schedule => schedule.chatId === convId) && <section class="ag-sched" aria-label="Schedules">
-        <small>Schedules</small>
-        {(s.schedules ?? []).filter(schedule => schedule.chatId === convId).map(schedule => <div key={schedule.id} class="ag-sched-row">
-          <span title={schedule.id}>{schedule.id} · {schedule.expression} · {schedule.prompt} · {schedule.enabled ? new Date(schedule.nextRunAt).toLocaleString() : "Paused"} {schedule.lastStatus ? `· ${schedule.lastStatus}` : ""}</span>
-          <button type="button" class="btn sm ghost" onClick={() => void c.changeSchedule(schedule.id, !schedule.enabled)}>{schedule.enabled ? "Pause" : "Resume"}</button>
-          <button type="button" class="btn sm ghost" onClick={() => void c.changeSchedule(schedule.id)}>Delete</button>
-        </div>)}
-      </section>}
+      <ScheduleRows c={c} schedules={s.schedules} chatId={convId} />
       <div class="composer-inner">
         {!convId && !compact && !to && !running && !s.contextReview && c.mini?.context?.account && c.mini.context.project &&
           typeof c.reviewCurrentProjectDraft === "function" && <ProjectDraftChoice c={c} />}

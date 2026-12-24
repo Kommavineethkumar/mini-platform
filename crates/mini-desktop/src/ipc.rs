@@ -1,5 +1,6 @@
 //! Small native requests from the shell (`window.ipc.postMessage(JSON.stringify(msg))`).
 
+use crate::autostate::{PageKey, MAX_PAGE_KEY_CODE, MAX_PAGE_KEY_NAME};
 use crate::glass::{GlassIpc, GlassPanel, Reflection, MAX_COORD, MAX_PANELS};
 use crate::occlusion::{OverlayBox, Rect, Region};
 use crate::ops::validate_external_url;
@@ -497,6 +498,8 @@ pub enum ShellIpc {
     MenubarDrag,
     /// `{type:"menubar.keep"}`: keep the window open where it is until it is closed.
     MenubarKeep,
+    /// `{type:"menubar.hold", on}`: a picture or copied text waits in the window's box, unsent; while it does, the closed window is not let go.
+    MenubarHold { on: bool },
     /// `{type:"menubar.unfolding"}`: the page has drawn the first frames of its opening, so the window may be seen.
     MenubarUnfolding,
     /// `{type:"menubar.unfolded"}`: the warm glass the window opens with covers it, so what the desktop draws under the page can show.
@@ -538,6 +541,30 @@ pub enum ShellIpc {
     /// `{type:"webview.slide", fromX, toX, durationMs, hold}`: run a single GPU CoreAnimation horizontal slide on
     /// this window's native pages during a sidebar toggle without resizing the WKWebViews mid-animation.
     WebviewSlide { from_x: f64, to_x: f64, duration_ms: f64, hold: bool },
+    /// `{type:"pageKeys", keys:[{key, code, ctrl, alt, shift, meta}…]}`: the run keys the person has moved in Settings, for the Browser
+    /// pages of this window to listen for. A page hands back a name from this list and nothing else.
+    PageKeys(Vec<PageKey>),
+}
+
+/// The most moved run keys a shell may name: every command that is one, with room to spare.
+pub const MAX_PAGE_KEYS: usize = 32;
+
+fn parse_page_keys(v: &Value) -> MiniResult<Vec<PageKey>> {
+    let bad = || MiniError::invalid("keys must be a list of chords.");
+    let list = v.get("keys").and_then(|k| k.as_array()).filter(|l| l.len() <= MAX_PAGE_KEYS).ok_or_else(bad)?;
+    list.iter()
+        .map(|k| {
+            let key = k["key"].as_str().filter(|s| !s.is_empty() && s.len() <= MAX_PAGE_KEY_NAME && s.bytes().all(|b| b.is_ascii_graphic())).ok_or_else(bad)?;
+            let code = k["code"].as_str().filter(|s| !s.is_empty() && s.len() <= MAX_PAGE_KEY_CODE && s.bytes().all(|b| b.is_ascii_alphanumeric())).ok_or_else(bad)?;
+            let held = |name: &str| k[name].as_bool().ok_or_else(bad);
+            let (ctrl, alt, shift, meta) = (held("ctrl")?, held("alt")?, held("shift")?, held("meta")?);
+            // A key pressed alone, or with Shift only, is typing: a page never hands that over.
+            if !(ctrl || alt || meta) {
+                return Err(bad());
+            }
+            Ok(PageKey { key: key.to_string(), code: code.to_string(), ctrl, alt, shift, meta })
+        })
+        .collect()
 }
 
 /// The environment id of the running host itself.
@@ -579,6 +606,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::AppStopped { .. }
         | ShellIpc::WebviewBounds { .. }
         | ShellIpc::WebviewSlide { .. }
+        | ShellIpc::PageKeys(_)
         | ShellIpc::Windows
         | ShellIpc::OpenExternal(_)
         | ShellIpc::Occlude { .. }
@@ -602,6 +630,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::MenubarToggle
         | ShellIpc::MenubarDrag
         | ShellIpc::MenubarKeep
+        | ShellIpc::MenubarHold { .. }
         | ShellIpc::MenubarUnfolding
         | ShellIpc::MenubarUnfolded
         | ShellIpc::MenubarPicture { .. }
@@ -652,6 +681,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::AppStopped { .. } => "app.stopped",
         ShellIpc::WebviewBounds { .. } => "webview.bounds",
         ShellIpc::WebviewSlide { .. } => "webview.slide",
+        ShellIpc::PageKeys(_) => "pageKeys",
         ShellIpc::Windows => "windows",
         ShellIpc::OpenExternal(_) => "openExternal",
         ShellIpc::Occlude { .. } => "occlude",
@@ -674,6 +704,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::MenubarToggle => "menubar.toggle",
         ShellIpc::MenubarDrag => "menubar.drag",
         ShellIpc::MenubarKeep => "menubar.keep",
+        ShellIpc::MenubarHold { .. } => "menubar.hold",
         ShellIpc::MenubarUnfolding => "menubar.unfolding",
         ShellIpc::MenubarUnfolded => "menubar.unfolded",
         ShellIpc::MenubarPicture { .. } => "menubar.picture",
@@ -1252,6 +1283,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("menubar.toggle") => Ok(ShellIpc::MenubarToggle),
         Some("menubar.drag") => Ok(ShellIpc::MenubarDrag),
         Some("menubar.keep") => Ok(ShellIpc::MenubarKeep),
+        Some("menubar.hold") => v.get("on").and_then(|x| x.as_bool()).map(|on| ShellIpc::MenubarHold { on }).ok_or_else(|| MiniError::invalid("on must be true or false.")),
         Some("menubar.unfolding") => Ok(ShellIpc::MenubarUnfolding),
         Some("menubar.unfolded") => Ok(ShellIpc::MenubarUnfolded),
         Some("menubar.size") => {
@@ -1299,6 +1331,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             Ok(ShellIpc::AppMenuSync { title, items })
         }
         Some("glass") => parse_glass(&v).map(ShellIpc::Glass),
+        Some("pageKeys") => parse_page_keys(&v).map(ShellIpc::PageKeys),
         Some("openExternal") => {
             let url = v.get("url").and_then(|u| u.as_str()).ok_or_else(|| MiniError::invalid("url is required."))?;
             Ok(ShellIpc::OpenExternal(validate_external_url(url)?))
@@ -1961,6 +1994,8 @@ mod tests {
         assert_eq!(parse(r#"{"type":"menubar.toggle"}"#).unwrap(), ShellIpc::MenubarToggle);
         assert_eq!(parse(r#"{"type":"menubar.drag"}"#).unwrap(), ShellIpc::MenubarDrag);
         assert_eq!(parse(r#"{"type":"menubar.keep"}"#).unwrap(), ShellIpc::MenubarKeep);
+        assert_eq!(parse(r#"{"type":"menubar.hold","on":true}"#).unwrap(), ShellIpc::MenubarHold { on: true });
+        assert!(parse(r#"{"type":"menubar.hold"}"#).is_err());
         assert_eq!(parse(r#"{"type":"menubar.unfolding"}"#).unwrap(), ShellIpc::MenubarUnfolding);
         assert_eq!(parse(r#"{"type":"menubar.unfolded"}"#).unwrap(), ShellIpc::MenubarUnfolded);
         assert_eq!(
@@ -2161,6 +2196,7 @@ mod tests {
             ShellIpc::MenubarToggle,
             ShellIpc::MenubarDrag,
             ShellIpc::MenubarKeep,
+            ShellIpc::MenubarHold { on: true },
             ShellIpc::MenubarUnfolding,
             ShellIpc::MenubarUnfolded,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
@@ -2294,6 +2330,7 @@ mod tests {
             ShellIpc::MenubarToggle,
             ShellIpc::MenubarDrag,
             ShellIpc::MenubarKeep,
+            ShellIpc::MenubarHold { on: true },
             ShellIpc::MenubarUnfolding,
             ShellIpc::MenubarUnfolded,
             ShellIpc::MenubarAction { op: "open".into(), params: None },
@@ -2502,6 +2539,20 @@ mod tests {
         assert!(!remote_link_allowed("https://user:pass@example.com/"));
         assert!(!remote_link_allowed("https://user@example.com/"));
         assert!(remote_link_allowed("https://example.com/a@b"));
+    }
+
+    #[test]
+    fn the_moved_run_keys_are_chords_with_a_command_key_and_nothing_else() {
+        let key = |code: &str, ctrl: bool, shift: bool| format!(r#"{{"key":"Mod+Shift+Y","code":"{code}","ctrl":{ctrl},"alt":false,"shift":{shift},"meta":false}}"#);
+        let msg = |keys: &str| parse(&format!(r#"{{"type":"pageKeys","keys":[{keys}]}}"#));
+        let want = PageKey { key: "Mod+Shift+Y".into(), code: "KeyY".into(), ctrl: true, alt: false, shift: true, meta: false };
+        assert_eq!(msg(&key("KeyY", true, true)).unwrap(), ShellIpc::PageKeys(vec![want]));
+        assert_eq!(msg("").unwrap(), ShellIpc::PageKeys(vec![]));
+        // A bare or shifted key is typing, and would let a shell read what is typed in a page.
+        for bad in [key("KeyY", false, true), key("KeyY", false, false), key("Key Y", true, true), key("", true, true), "{}".into(), r#""Mod+Y""#.into(), vec![key("KeyY", true, true); MAX_PAGE_KEYS + 1].join(",")] {
+            assert!(msg(&bad).is_err(), "{bad}");
+        }
+        assert!(parse(r#"{"type":"pageKeys"}"#).is_err());
     }
 
     #[test]

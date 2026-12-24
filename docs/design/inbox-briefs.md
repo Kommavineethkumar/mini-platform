@@ -85,9 +85,22 @@ this device, from the messages already loaded. No model reads anything, no bot s
 * **Where.** At the end of the question's own row on the first screen, and beside the line in its message. An offer no question above shows has a short
   list of its own, three at most. A question a bot already has shows where the bot stands in the same place, so no line is listed twice.
 * **Turning it down.** The cross hides that line for good, with an Undo and "stop suggesting" beside it. The filter menu has "Suggest work for bots" to
-  switch them back on. Both are kept on this device (`inbox-bot-no:`). Without a bot of the person's own that takes work, nothing is put forward.
+  switch them back on. Both are kept on this device, for that inbox (`inbox-bot-no:`). Without a bot of the person's own that takes work, nothing is put forward.
 
-Which line a task came from is kept on this device; the task itself is on Board. The parts: `bots.ts` (words and reading), `useBots.ts` (following),
+### The same in both inboxes
+
+Board's Inbox and Portal's Messages keep nothing in common on the device, so they meet on the board. The task's notes hold one line of ids, "From
+message <conversation>/<message>:<place>", which the form shows with the rest. Each inbox lists the newest tasks of the person's own bots
+(`GET /orgs/{o}/tasks?assignee=mybots`) when it opens and when Board says a task changed, and reads that line back. So work given in one shows in the
+other, and on the person's other devices, and its line is not offered again.
+
+* **Only the person's own.** A task someone else made for their bot, or an app or agent made (`via`), is not taken for work they gave. The ids open
+  nothing for a reader of the board who is not in the conversation, and the quoted message cannot pass for that line.
+* **Two weeks.** Older work, and work given before this, shows only where it was given. Closing a note counts for that inbox alone.
+* **A draft is no news once the person has written there** after it came, from either inbox. Its mark stays beside the line and opens it again.
+* **On a personal board** there is only Board's Inbox, so nothing is listed.
+
+The parts: `bots.ts` (words and reading), `useBots.ts` (following),
 `BotLine.tsx` (drawing), and each app's way to the board in `inboxBots.ts` (Board) and `messageBots.ts` (Portal).
 
 ## Not yet

@@ -1,0 +1,155 @@
+import { ErrorNote, type StackToast, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { AddView, type Draft, EMPTY_DRAFT } from "./AddView";
+import { addAll, call, takeBack, words } from "./api";
+import { counted } from "./days";
+import { type DeckRow, perDay } from "./decks";
+import { DecksView } from "./DecksView";
+import { DeckView } from "./DeckView";
+import { NewPerDay } from "./dialogs";
+import { ReviewView } from "./ReviewView";
+import { SAMPLE, SAMPLE_NAME } from "./sample";
+
+export interface Library { decks: DeckRow[]; ready: number; next: string | null; changesAt: number }
+/** Say what was done, with a way back when there is one. */
+export type Tell = (text: string, undo?: () => Promise<unknown>) => void;
+
+type Page =
+  | { at: "decks" }
+  | { at: "deck"; id: string }
+  /** `deck`: where the cards go; "" makes a new one. `from`: the deck to go back to. */
+  | { at: "add"; deck: string; how: "one" | "list"; from?: string }
+  /** `deck`: only this one. `sitting` tells one review from the next. */
+  | { at: "review"; deck?: string; from?: string; sitting: number };
+
+let ids = 0;
+
+export function App() {
+  const [page, setPage] = useState<Page>({ at: "decks" });
+  const [library, setLibrary] = useState<Library | null>(null);
+  /** Goes up whenever something may have changed: the open deck reads its cards again. */
+  const [stamp, setStamp] = useState(0);
+  const [error, setError] = useState("");
+  const [toasts, setToasts] = useState<StackToast[]>([]);
+  const [limit, setLimit] = useState(() => perDay(mini.settings));
+  const [askingLimit, setAskingLimit] = useState(false);
+  /** The deck the person was just in, or "" after another screen: the list of decks puts the focus there. Null when the app opens. */
+  const [lastDeck, setLastDeck] = useState<string | null>(null);
+  const draft = useRef<Draft>(EMPTY_DRAFT);
+  const asked = useRef(0);
+  const workspace = useRef(mini.context?.workspace);
+
+  const refresh = useCallback(async () => {
+    const mine = ++asked.current;
+    try {
+      const next = await call("flashcards.decks.list.v1", {});
+      if (mine !== asked.current) return;
+      setLibrary(next); setStamp((n) => n + 1); setError("");
+    } catch (e) { if (mine === asked.current) setError(words(e)); }
+  }, []);
+
+  const go = useCallback((next: Page) => {
+    setPage(next);
+    // Going on to add or review leaves the last change behind, and its Undo with it.
+    if (next.at === "add" || next.at === "review") setToasts([]);
+    window.scrollTo?.(0, 0);
+  }, []);
+  const toDecks = (from?: string) => { setLastDeck(from ?? ""); go({ at: "decks" }); void refresh(); };
+  const review = useCallback((deck?: string, from?: string) => go({ at: "review", deck, from, sitting: ++ids }), [go]);
+
+  const tell: Tell = useCallback((text, undo) => {
+    const id = ++ids;
+    const drop = () => setToasts((list) => list.filter((t) => t.id !== id));
+    const actions = undo && [{ label: "Undo", run: async () => {
+      try { await undo(); drop(); } catch (e) { drop(); tell(words(e)); }
+      await refresh();
+    } }];
+    // Only the newest matters: an older line has been read, and two Undo buttons would be a guess.
+    setToasts([{ id, text, icon: undo ? "check" : "info", duration: UNDO_WINDOW_MS, actions }]);
+  }, [refresh]);
+
+  useEffect(() => {
+    void refresh();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const soon = () => { clearTimeout(timer); timer = setTimeout(() => void refresh(), 120); };
+    const offs = [
+      mini.on("storage.changed", (e) => { if (typeof e.key === "string" && e.key.startsWith("deck:")) soon(); }),
+      mini.on("events.lagged", soon),
+      mini.on("context", (c) => {
+        if (c.workspace === workspace.current) return;
+        // Another workspace has its own decks: nothing of the last one stays on screen.
+        workspace.current = c.workspace;
+        draft.current = EMPTY_DRAFT;
+        setLibrary(null); setLastDeck(null); setToasts([]); go({ at: "decks" }); void refresh();
+      }),
+      mini.on("visibility", (visible) => { if (visible) soon(); }),
+      mini.on("settings", (s) => { setLimit(perDay(s)); soon(); }),
+      mini.onViewParams((params) => {
+        if (params.review === true) review(typeof params.deck === "string" ? params.deck : undefined);
+        else if (typeof params.deck === "string") go({ at: "deck", id: params.deck });
+      }),
+    ];
+    return () => { clearTimeout(timer); for (const off of offs) off(); };
+  }, []);
+
+  // What is ready changes by itself at midnight and when a card's minutes are over.
+  const changesAt = library?.changesAt;
+  useEffect(() => {
+    if (!changesAt) return;
+    const t = setTimeout(() => void refresh(), Math.min(2 ** 31 - 1, Math.max(1000, changesAt - Date.now() + 250)));
+    return () => clearTimeout(t);
+  }, [changesAt, refresh]);
+
+  useEffect(() => {
+    if (page.at === "review" || !library) return;
+    mini.ui.setTitle("Flashcards", library.ready ? `${counted(library.ready, "card")} to review` : library.decks.length ? "Nothing to review" : "No decks yet");
+  }, [page.at, library]);
+
+  async function addSample() {
+    try {
+      const r = await addAll(SAMPLE_NAME, SAMPLE, false);
+      await refresh();
+      go({ at: "deck", id: r.deck.id });
+      tell(`Added “${r.deck.name}”.`, r.undo.length ? () => takeBack(r.undo).then(() => go({ at: "decks" })) : undefined);
+    } catch (e) { tell(words(e)); }
+  }
+
+  /** Add cards from the list of decks goes to the deck used last, else the first one; "New deck" is a choice of its own. */
+  const usual = () => { const all = library?.decks ?? []; return (all.find((d) => d.id === draft.current.deck) ?? all.find((d) => d.id === lastDeck) ?? all[0])?.id ?? ""; };
+  const add = (deck: string, how: "one" | "list" = "one", from?: string) => go({ at: "add", deck, how, from });
+
+  return (
+    <main class="flashcards mini-root">
+      {error && <div class="column"><ErrorNote error={error} /></div>}
+      {page.at === "decks" && (
+        <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id) => go({ at: "deck", id })}
+          onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
+          onSample={addSample} limit={limit} onLimit={() => setAskingLimit(true)} />
+      )}
+      {page.at === "deck" && (
+        <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
+          onReview={() => review(page.id, page.id)} onAdd={(how) => add(page.id, how, page.id)} />
+      )}
+      {page.at === "add" && (
+        <AddView deck={page.deck} how={page.how} decks={library?.decks ?? []} stamp={stamp} draft={draft} refresh={refresh}
+          onHow={(how) => setPage({ ...page, how })} onDeck={(deck) => setPage({ ...page, deck })}
+          onBack={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())}
+          onListAdded={(r) => {
+            go({ at: "deck", id: r.deck.id });
+            tell(`Added ${counted(r.added, "card")} to ${r.deck.name}.${r.skipped ? ` ${counted(r.skipped, "card")} left out: already there.` : ""}`, () => takeBack(r.undo));
+          }} />
+      )}
+      {page.at === "review" && (
+        <ReviewView key={page.sitting} deck={page.deck} library={library} tell={tell} refresh={refresh}
+          onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from)} />
+      )}
+      {askingLimit && <NewPerDay value={limit} onClose={() => setAskingLimit(false)} onSave={async (n) => {
+        setLimit(perDay(await mini.updateSettings({ newPerDay: n })));
+        setAskingLimit(false);
+        await refresh();
+      }} />}
+      <ToastStack items={toasts} onDismiss={(id) => setToasts((list) => list.filter((t) => t.id !== id))} pauseOnHover pauseWhenHidden />
+    </main>
+  );
+}

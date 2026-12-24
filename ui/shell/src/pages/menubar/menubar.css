@@ -176,6 +176,14 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sp-15);
+  max-width: 100%;
+}
+
+/* The menu cannot put "…" after a box that holds a picture and a name, so the name ends in its own. */
+.mb-who-bot > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mb-hello {
@@ -240,13 +248,17 @@
   color: var(--faint);
 }
 
+/* With a message held, what to do with it goes to a line of its own when it does not fit beside the modes. */
 .mb-ask-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-1);
 }
 
 .mb-held {
+  flex: 1 1 auto;
+  text-align: end;
   font-size: var(--fs-sm);
   color: var(--muted);
 }
@@ -292,6 +304,7 @@
   flex: none;
   width: 28px;
   height: 28px;
+  margin-inline-start: auto;
   padding: 0;
   border: 0;
   border-radius: var(--r-round);
@@ -548,6 +561,15 @@ button.mb-stat:hover {
   color: var(--muted);
 }
 
+/* Two buttons beside a title would leave no room for it: they go under it. */
+.mb-act[data-acts="many"] :is(.mb-act-main, .mb-req-acts) {
+  grid-column: 1 / -1;
+}
+
+.mb-act[data-acts="many"] .mb-req-acts {
+  justify-content: flex-end;
+}
+
 .mb-act.ended {
   opacity: 0.7;
 }
@@ -745,13 +767,15 @@ button.mb-stat:hover {
 .mb-answer pre {
   margin: 0;
   padding: var(--sp-2);
-  overflow-x: auto;
+  /* In a window this narrow a long line goes on below: a sideways scroll hides its end, and no key reaches it. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* What can be done with the last answer: quiet until the pointer or the keyboard is near. */
 .mb-after {
   flex-basis: 100%;
-  margin: calc(-1 * var(--sp-1)) 0 0 calc(-1 * var(--sp-1));
+  margin-top: calc(-1 * var(--sp-1));
   opacity: var(--op-dim);
   transition: opacity var(--dur-fast) var(--ease);
 }

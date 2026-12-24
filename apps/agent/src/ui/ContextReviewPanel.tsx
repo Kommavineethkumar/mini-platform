@@ -82,7 +82,8 @@ function useCapturePreviews(review: UiState["contextReview"]) {
       const revision = await attachmentRevision(a);
       if (revision !== revisions.get(id)) return undefined;
       const excerpt = redactSecrets(a.excerpt ?? "").text;
-      const source = a.url ? captureSource(a.url) : "";
+      const address = a.url ?? (a.from?.kind === "page" ? a.from.url : undefined);
+      const source = address ? captureSource(address) : "";
       return source || excerpt ? [id, { revision, source, excerpt }] as const : undefined;
     });
     void Promise.allSettled(captures).then(rows => {
@@ -111,7 +112,7 @@ function ItemRow({ toggle, item, removed, state, capture, disabled }: {
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
           {item.reason}{typeof item.tokens === "number" ? <> · <span title={TOKEN_NOTE}>{tokenText(item.tokens)}</span></> : ""}{item.bytes > 0 ? ` · ${sizeText(item.bytes)}` : ""} · revision <code>{item.revision.slice(0, 8)}</code> · {where(item.scope)}
         </div>
-        {!bad && capture?.revision === item.revision && <details style={{ marginBlockStart: "var(--sp-1)" }}>
+        {!bad && capture?.revision === item.revision && <details class="ag-fold" style={{ marginBlockStart: "var(--sp-1)" }}>
           <summary>{capture.excerpt ? "Captured excerpt preview" : "Captured page address"}{capture.source ? `: ${capture.source}` : ""}</summary>
           {capture.excerpt ? <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 180, overflow: "auto" }}>
             {capture.excerpt}

@@ -1,9 +1,11 @@
 // "Find a time" (Labs, `labsFindTime`, off by default): the next times when nobody on an event is busy, and who is busy at the
 // time chosen now. Pure: FindTimeView.tsx draws it in the event dialog.
 //
-// It goes by what this schedule holds: its events and this person's own Only me events. Other calendars are not visible to it,
-// and the dialog says so. An Only me event makes only this person busy and its title is never handed out from here.
-import { openStretches, overlaps, quarterFrom, samePerson, takesTimeOf } from "./freeTime";
+// It goes by what this schedule holds: its events, this person's own Only me events, and the busy times other people share
+// (busy.ts). Other calendars are not visible to it, and the dialog says so. An Only me event makes only this person busy and
+// its title is never handed out from here.
+import { busyCaveats, busyOf, sharersSaid, type SharedBusy } from "./busy";
+import { dayLabel, overlaps, samePerson, spacedTimes, takesTimeOf } from "./freeTime";
 import { workDay } from "./lengths";
 import { addDays, dayKey, rangeLabel, startOfDay, type Occurrence, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
 
@@ -24,38 +26,29 @@ export function fitsWorkDay(length: number, dayStart: number): boolean {
  * The next times of `length` in working hours when nobody in `people` is busy, from the day starting at `fromDay` and never
  * before `now`. A day gives at most two, one before noon and one from noon on, so that four choices are not four neighbours.
  */
-export function timesThatSuit(o: { occurrences: Occurrence[]; people: Person[]; me: Person; length: number; fromDay: number; now: number }): Span[] {
-  const busy = o.occurrences.filter((x) => o.people.some((p) => takesTimeOf(x, p, o.me))).map((x) => x.value);
-  const first = Math.max(startOfDay(o.fromDay), startOfDay(o.now));
-  const out: Span[] = [];
-  for (let i = 0; i < LOOK_DAYS && out.length < SLOTS; i++) {
-    const day = addDays(first, i);
-    const noon = new Date(day).setHours(12, 0, 0, 0);
-    const open = openStretches(busy, day, Math.max(o.now, day));
-    const firstFrom = (from: number): Span | undefined => open
-      .map((s) => ({ start: quarterFrom(Math.max(s.start, from)), limit: s.end }))
-      .filter((s) => s.start + o.length <= s.limit)
-      .map((s) => ({ start: s.start, end: s.start + o.length }))[0];
-    const early = firstFrom(day);
-    if (!early) continue;
-    out.push(early);
-    if (early.start >= noon || out.length === SLOTS) continue;
-    const later = firstFrom(Math.max(noon, early.end));
-    if (later) out.push(later);
-  }
-  return out;
+export function timesThatSuit(o: { occurrences: Occurrence[]; shared?: readonly SharedBusy[]; people: Person[]; me: Person; length: number; fromDay: number; now: number }): Span[] {
+  const busy: Span[] = [
+    ...o.occurrences.filter((x) => o.people.some((p) => takesTimeOf(x, p, o.me))).map((x) => x.value),
+    ...busyOf(o.shared ?? [], o.people).flatMap((b) => b.spans),
+  ];
+  return spacedTimes({ busy, length: o.length, from: startOfDay(o.fromDay), now: o.now, days: LOOK_DAYS, most: SLOTS });
 }
 
-/** Someone on the event is taken at the chosen time. `title` is null for an Only me event: its title stays with it. */
-export interface Clash { people: Person[]; title: string | null }
+/**
+ * Someone on the event is taken at the chosen time. `title` is null for an Only me event of this person's: its title stays
+ * with it. `shared`: by the busy times they share, which say nothing more.
+ */
+export interface Clash { people: Person[]; title: string | null; shared?: true }
 
-/** Who is busy during `span`, one entry per event in the way, soonest first. */
-export function clashesAt(occurrences: Occurrence[], people: Person[], me: Person, span: Span): Clash[] {
-  return occurrences
+/** Who is busy during `span`: one entry per event in the way, soonest first, then one for whoever else shares that they are busy. */
+export function clashesAt(occurrences: Occurrence[], people: Person[], me: Person, span: Span, shared: readonly SharedBusy[] = []): Clash[] {
+  const events = occurrences
     .filter((x) => overlaps(x.value, span))
     .sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : 1))
     .map((x) => ({ people: people.filter((p) => takesTimeOf(x, p, me)), title: x.private ? null : x.value.title }))
     .filter((c) => c.people.length > 0);
+  const rest = people.filter((p) => !events.some((c) => c.people.includes(p)) && busyOf(shared, [p]).some((b) => b.spans.some((s) => overlaps(s, span))));
+  return rest.length > 0 ? [...events, { people: rest, title: null, shared: true }] : events;
 }
 
 /** "Asha", "Asha and Ben", "Asha, Ben and 3 others" (or with "or"). */
@@ -64,33 +57,41 @@ function someNames(names: string[], word: "and" | "or" = "and", most = 3): strin
   return shown.length <= 1 ? shown.join("") : `${shown.slice(0, -1).join(", ")} ${word} ${shown[shown.length - 1]}`;
 }
 
-/** "Asha is busy then: Design review", "You are busy then, with an Only me event". */
+/** "Asha is busy then: Design review", "You are busy then, with an Only me event", "Asha is busy then". */
 export function clashSaid(c: Clash, me: Person): string {
   const others = c.people.filter((p) => !samePerson(p, me)).map((p) => p.name);
   const mine = others.length < c.people.length;
   const who = someNames(mine ? ["You", ...others] : others);
   const are = mine || others.length > 1 ? "are" : "is";
+  if (c.shared) return `${who} ${are} busy then`;
   return c.title === null ? `${who} ${are} busy then, with an Only me event` : `${who} ${are} busy then: ${c.title}`;
 }
 
-/** People no event here names at all: nothing is known of their time, which is not the same as being free. */
-export function unknownHere(stored: Stored[], people: Person[], me: Person): Person[] {
-  return people.filter((p) => !samePerson(p, me) && !stored.some((s) => !s.private && peopleOn(s.value).some((x) => samePerson(x, p))));
+/** People no event here names at all, and who share no busy times: nothing is known of their time, which is not the same as being free. */
+export function unknownHere(stored: Stored[], people: Person[], me: Person, shared: readonly SharedBusy[] = []): Person[] {
+  return people.filter((p) => !samePerson(p, me) && busyOf(shared, [p]).length === 0 && !stored.some((s) => !s.private && peopleOn(s.value).some((x) => samePerson(x, p))));
 }
+
+/** What people on the event share of their time, for `goesBy`. `until`: the last instant that is spoken of. */
+export interface SharedHere { shared: readonly SharedBusy[]; people: Person[]; me: Person; now: number; until: number; /** They could not be loaded. */ missing: boolean }
 
 /** What the times go by, in words, so that an open time is never read as more than it is. */
-export function goesBy(o: { onlyMe: boolean; offline: boolean; unknown: Person[] }): string {
-  const by = `Goes by the events on this schedule${o.onlyMe ? " and your own Only me events" : ""}. Other calendars are not visible here.`;
-  const unknown = o.unknown.length ? ` No event here names ${someNames(o.unknown.map((p) => p.name), "or")}, so nothing is known about their time.` : "";
-  return `${by}${unknown}${o.offline ? " You are offline, so the latest changes may be missing." : ""}`;
+export function goesBy(o: { onlyMe: boolean; offline: boolean; unknown: Person[]; busy?: SharedHere }): string {
+  const { busy } = o;
+  const things = ["the events on this schedule", o.onlyMe ? "your own Only me events" : "", busy ? sharersSaid(busy.shared, busy.people, busy.me) : ""].filter(Boolean);
+  return [
+    `Goes by ${things.length < 3 ? things.join(" and ") : `${things[0]}, ${things[1]} and ${things[2]}`}. Other calendars are not visible here.`,
+    busy ? busyCaveats(busy.shared, busy.people, busy.me, busy.now, busy.until) : "",
+    busy?.missing ? "The busy times people share could not be loaded." : "",
+    o.unknown.length ? `No event here names ${someNames(o.unknown.map((p) => p.name), "or")}, so nothing is known about their time.` : "",
+    o.offline ? "You are offline, so the latest changes may be missing." : "",
+  ].filter(Boolean).join(" ");
 }
-
-const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
 
 /** "Today, 10 – 11 AM", "Tue, Feb 6, 2 – 3 PM". */
 export function slotLabel(s: Span, now: number, hour12: boolean): string {
   const today = startOfDay(now);
   const day = dayKey(s.start);
-  const word = day === dayKey(today) ? "Today" : day === dayKey(addDays(today, 1)) ? "Tomorrow" : dayFmt.format(s.start);
+  const word = day === dayKey(today) ? "Today" : day === dayKey(addDays(today, 1)) ? "Tomorrow" : dayLabel(s.start);
   return `${word}, ${rangeLabel(s.start, s.end, hour12)}`;
 }

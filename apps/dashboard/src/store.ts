@@ -6,6 +6,7 @@ import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAc
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData } from "./core/data";
 import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom } from "./core/doc";
+import { NotYet, firstAnswer, stillComing } from "./core/firstAnswer";
 import type { Cols } from "./core/grid";
 import { NO_HISTORY, back, carry, forget, forward, record, sameLayout, type History, type Step } from "./core/history";
 import { INBOX_KEY, INBOX_PREFIX, applyInbox } from "./core/inbox";
@@ -17,12 +18,15 @@ import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type
 import { labOn } from "./core/labs";
 import { Scheduler, realClock, type Clock } from "./core/scheduler";
 import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
+import { TEAM_HIDDEN_KEY } from "./core/teamToday";
 import type { ActionDef, ActionRef, ActionTile, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
 
 export interface Kv { get(key: string, expectedWorkspace?: string): Promise<unknown>; set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>; delete?(key: string, expectedWorkspace?: string): Promise<void>; list?(prefix?: string, expectedWorkspace?: string): Promise<string[]> }
 type TileReview = { id: string; label: string; body: string; ref: ActionTile; workspace: string; epoch: number };
 export interface WState<T = unknown> {
   status: "loading" | "ok" | "error"; data?: T; error?: string; code?: string; at?: number; busy?: boolean;
+  /** Still loading, and its first answer is taking long (core/firstAnswer.ts): what the tile says meanwhile. */
+  late?: string;
   /** What the host's widget runtime says about the data (AK19): `stale` (older than two refresh periods) or `paused` (it overran its budget, with the reason). */
   host?: { status: "stale" | "paused"; reason?: string; updatedAt?: number | null };
 }
@@ -46,6 +50,8 @@ export class Store {
   readonly toastN = signal(0);
   /** What the toast's button offers: to take back the change it speaks of, or to do it again. */
   readonly toastOffer = signal<"undo" | "redo" | undefined>(undefined);
+  /** What the toast's Undo does when it is not a step of the layout (Team links). */
+  readonly toastUndo = signal<(() => void) | undefined>(undefined);
   /** What the person changed on this dashboard since it opened here, for Undo and Redo. */
   readonly history = signal<History>(NO_HISTORY);
   readonly canUndo = computed(() => !this.fixed.value && this.history.value.undo.length > 0);
@@ -86,7 +92,7 @@ export class Store {
   private saveDelay: number;
   private now: () => number;
   private epoch = 0;
-  private workspace: () => string;
+  readonly workspace: () => string;
   private contextKey: () => string;
   private boardScopeEpoch = signal(0);
   private boardContextSeen: string;
@@ -171,6 +177,7 @@ export class Store {
     if (workspace !== this.loadedWorkspace) this.history.value = NO_HISTORY;
     this.loadedWorkspace = workspace;
     this.confirming.value = null;
+    this.teamHidden.value = null;
     this.scheduler.pause();
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     this.doc.value = null;
@@ -426,9 +433,9 @@ export class Store {
     return true;
   }
 
-  say(text: string, icon: "check" | "warn" | "info" = "check", offer?: "undo" | "redo"): void {
+  say(text: string, icon: "check" | "warn" | "info" = "check", offer?: "undo" | "redo", undo?: () => void): void {
     this.kept = false;
-    batch(() => { this.toastOffer.value = offer; this.toastIcon.value = icon; this.toastText.value = text; this.toastN.value++; this.announce.value = text; });
+    batch(() => { this.toastOffer.value = offer; this.toastUndo.value = undo; this.toastIcon.value = icon; this.toastText.value = text; this.toastN.value++; this.announce.value = text; });
   }
   /** Say what the person just changed, with Undo beside it. On a dashboard they can't change, what `edit` said stands. */
   did(text: string): void { if (!this.fixed.value) this.say(text, "check", this.kept ? "undo" : undefined); }
@@ -656,8 +663,10 @@ export class Store {
       st.value = { status: "ok", data, at: host?.updatedAt ?? this.now(), ...(host && (host.status === "stale" || host.status === "paused") ? { host: { status: host.status, reason: host.reason, updatedAt: host.updatedAt } } : {}) };
     } catch (e) {
       if (this.stoppedTile(inst)) { st.value = { ...st.value, busy: false }; return; }
+      // Its first answer is not there yet: the tile stays a loading one, and the scheduler reads again soon.
+      if (e instanceof NotYet && st.value.data === undefined) { st.value = { status: "loading", busy: false, late: e.message }; throw e; }
       const d = asDashError(e);
-      st.value = { ...st.value, busy: false, status: "error", error: d.message, code: d.code };
+      st.value = { ...st.value, busy: false, status: "error", late: undefined, error: d.message, code: d.code };
       throw e;
     }
   }
@@ -696,10 +705,15 @@ export class Store {
       })
       : null;
     if (!viaHost) return normalizeWidgetData(await this.host.invokeRead(d.action, input ?? {}));
-    const w = viaHost;
+    // Mini reads a widget as soon as it is on screen: this read may have found that one under way, with nothing to give yet.
+    const epoch = this.epoch, read = this.host.widgetRead;
+    const w = read && stillComing(viaHost)
+      ? await firstAnswer(viaHost, () => read.call(this.host, d.appId, d.id, input, false), (ms) => new Promise((done) => { this.clock.setTimer(done, ms); }), () => epoch === this.epoch && (look || !this.stopped(INVOKE_CAP)))
+      : viaHost;
     if (instId) this.lastHost.set(instId, { status: w.status, reason: w.reason, updatedAt: w.updatedAt });
     if (w.status === "off") throw new Error(w.reason === "disabled" ? `${d.appName} is turned off. Turn it on in the Library to see this widget.` : "This widget's app is not installed any more. Remove the widget, or install the app again.");
     if (w.status === "error" && w.data == null) throw new Error(w.error ?? "This widget could not be refreshed.");
+    if (stillComing(w)) throw new NotYet(d.appName);
     if (w.data == null) throw new Error(w.status === "paused" ? (w.reason ?? "Paused: used too much") : "This widget has nothing to show yet.");
     return normalizeWidgetData(w.data);
   }
@@ -729,7 +743,7 @@ export class Store {
           const d = this.decls.value.find((w) => w.appId === s.app && w.id === s.widget);
           if (!d) return { installed: false };
           try { return { installed: true, privacy: d.privacy, data: (await this.readApp(d, s.input)) as WidgetData }; }
-          catch (e) { return { installed: true, privacy: d.privacy, error: asDashError(e).message }; }
+          catch (e) { return { installed: true, privacy: d.privacy, ...(e instanceof NotYet ? {} : { error: asDashError(e).message }) }; }
         };
         const agentInstalled = this.decls.value.some((w) => w.appId === AGENT_APP);
         const runs = async (): Promise<Pick<BriefingInput, "runs" | "runsError">> => {
@@ -966,6 +980,19 @@ export class Store {
     this.setup.value = next;
     const ws = this.workspace();
     void this.kvSafe(() => this.kv.set(SETUP_PROGRESS_KEY, { asked: next.asked, explored: next.explored }, ws));
+  }
+
+  /** Team today (ui/TeamToday.tsx): whether this person hid the card in this workspace. Null until it is read. */
+  readonly teamHidden = signal<boolean | null>(null);
+  async loadTeam(): Promise<void> {
+    const ws = this.workspace(), epoch = this.epoch;
+    const hidden = await this.kvSafe(() => this.kv.get(TEAM_HIDDEN_KEY, ws));
+    if (epoch === this.epoch) this.teamHidden.value = hidden === true;
+  }
+  showTeam(on: boolean): void {
+    this.teamHidden.value = !on;
+    const ws = this.workspace();
+    void this.kv.set(TEAM_HIDDEN_KEY, !on, ws).catch((e) => this.say(`Couldn't save that: ${asDashError(e).message}`, "warn"));
   }
 
   /** Hide the checklist for good in this workspace. */

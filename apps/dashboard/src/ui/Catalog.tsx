@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, Select, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
-import { BUILTINS } from "../core/builtins";
+import { BUILTINS, builtinsFor } from "../core/builtins";
 import { refKey } from "../core/doc";
 import { cellsFor } from "../core/grid";
 import { newKeys, noteSeen, readSeen, writeSeen } from "../core/newWidgets";
@@ -27,9 +27,9 @@ export interface CatEntry {
   preview?: WidgetData; decl?: WidgetDecl; builtinId?: string; builtinIcon?: string;
 }
 
-/** Everything the catalog offers: built-ins, installed apps' widgets (every placement), then the Library's. */
-export function catalogEntries(store: Pick<Store, "decls" | "library">): CatEntry[] {
-  const builtins: CatEntry[] = BUILTINS.map((b) => ({ key: `b:${b.id}`, kind: "builtin", title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", sizes: b.sizes, defaultSize: b.defaultSize, placements: ["dashboard"], builtinId: b.id, builtinIcon: b.icon }));
+/** Everything the catalog offers: built-ins (those for a team only in a team workspace), installed apps' widgets (every placement), then the Library's. */
+export function catalogEntries(store: Pick<Store, "decls" | "library"> & Partial<Pick<Store, "orgWorkspace">>): CatEntry[] {
+  const builtins: CatEntry[] = builtinsFor(store.orgWorkspace?.() === true).map((b) => ({ key: `b:${b.id}`, kind: "builtin", title: b.title, description: b.description, appId: DASH_APP, appName: "Dashboard", sizes: b.sizes, defaultSize: b.defaultSize, placements: ["dashboard"], builtinId: b.id, builtinIcon: b.icon }));
   const app = (w: WidgetDecl, kind: "app" | "library"): CatEntry => ({ key: `${kind === "app" ? "a" : "l"}:${w.appId}:${w.id}`, kind, title: w.title, description: w.description ?? "", appId: w.appId, appName: w.appName, sizes: w.sizes, defaultSize: w.defaultSize, placements: w.placements ?? ["dashboard"], preview: w.preview, decl: w });
   const installed = store.decls.value.map((w) => app(w, "app"));
   const have = new Set(installed.map((e) => `${e.appId}/${e.decl!.id}`));
@@ -79,7 +79,8 @@ const CHIP_APPS = 5;
 
 export function Catalog() {
   const store = useStore();
-  const all = useMemo(() => catalogEntries(store), [store.decls.value, store.library.value]);
+  const team = store.orgWorkspace();
+  const all = useMemo(() => catalogEntries(store), [store.decls.value, store.library.value, team]);
   const [q, setQ] = useState("");
   const [app, setApp] = useState("*");
   const apps = useMemo(() => {
@@ -87,14 +88,16 @@ export function Catalog() {
     for (const e of all) { const a = m.get(e.appId); if (a) a.n++; else m.set(e.appId, { name: e.appName, n: 1 }); }
     return [...m];
   }, [all]);
+  // The Dashboard's own are noted whether or not they are offered here, so a workspace's first team catalog is not all new.
   // Widgets that showed up in the catalog this past week carry a small New badge (the Library's, not installed yet, never do).
   const seen = useMemo(() => {
     const prev = readSeen();
-    const next = noteSeen(prev, all.filter((e) => e.kind !== "library").map((e) => e.key), Date.now());
+    const next = noteSeen(prev, [...BUILTINS.map((b) => `b:${b.id}`), ...all.filter((e) => e.kind !== "library").map((e) => e.key)], Date.now());
     return { next, changed: next !== prev };
   }, [all]);
   useEffect(() => { if (seen.changed) writeSeen(seen.next); }, [seen]);
-  const fresh = useMemo(() => newKeys(seen.next, Date.now()), [seen]);
+  // Only what is offered here counts as new: a team's widget is noted in a personal workspace, not counted there.
+  const fresh = useMemo(() => { const keys = newKeys(seen.next, Date.now()); return new Set(all.flatMap((e) => (keys.has(e.key) ? [e.key] : []))); }, [seen, all]);
   const [onlyNew, setOnlyNew] = useState(false);
   const shown = filterCatalog(all, q, app).filter((e) => !onlyNew || fresh.has(e.key));
   // A New chip only while something is new (or it is the one selected), next to the app chips when there are some.

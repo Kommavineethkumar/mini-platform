@@ -98,7 +98,7 @@ export interface GlanceRecent { key: string; appId: string; appName: string; tit
 export type GlanceSwitch = "dnd" | "presenting";
 export interface GlanceSwitches { dnd: boolean; presenting: boolean; dndEnds?: string }
 /** What the menu bar window was left with: the words not sent, where they were going, and which of its two resting views was up. */
-export interface GlanceKeep { text?: string; to?: GlanceAskTo; view?: "panel" }
+export interface GlanceKeep { text?: string; to?: GlanceAskTo; view?: "panel"; /** A picture or copied text waited too. It stays in that window; a new one can only say it is gone. */ files?: true }
 /** The longest a timed Do Not Disturb may be asked for from here: longer than any choice (`dndChoices`). */
 const DND_MAX_MS = 3 * 86_400_000;
 export interface GlanceCounts { requests: number; urgent: number; activities: number }
@@ -356,7 +356,7 @@ export function buildGlance(input: GlanceInput): GlanceModel {
 }
 
 function keepFor(k: GlanceKeep | undefined, open: boolean): { keep?: GlanceKeep } {
-  const keep: GlanceKeep = { ...(open && k?.text ? { text: k.text, ...(k.to ? { to: k.to } : {}) } : {}), ...(k?.view ? { view: k.view } : {}) };
+  const keep: GlanceKeep = { ...(open && k?.text ? { text: k.text, ...(k.to ? { to: k.to } : {}) } : {}), ...(open && k?.files ? { files: true as const } : {}), ...(k?.view ? { view: k.view } : {}) };
   return Object.keys(keep).length ? { keep } : {};
 }
 
@@ -454,8 +454,8 @@ export function parseGlanceAct(raw: unknown): GlanceAct | null {
       ? { kind: "switch", name: raw.name, on: raw.on, ...(raw.until === undefined ? {} : { until: raw.until as number }) } : null;
     case "keep": {
       if (!isRec(raw.keep)) return null;
-      const { text, to, view } = raw.keep, words = parseAskText(text);
-      return { kind: "keep", keep: { ...(words ? { text: words, ...(to === "agent" || to === "builder" || to === "notes" ? { to } : {}) } : {}), ...(view === "panel" ? { view } : {}) } };
+      const { text, to, view, files } = raw.keep, words = parseAskText(text);
+      return { kind: "keep", keep: { ...(words ? { text: words, ...(to === "agent" || to === "builder" || to === "notes" ? { to } : {}) } : {}), ...(files === true ? { files } : {}), ...(view === "panel" ? { view } : {}) } };
     }
     case "resume": return id(raw.key) ? { kind: "resume", key: raw.key } : null;
     case "stop": return id(raw.key) ? { kind: "stop", key: raw.key } : null;

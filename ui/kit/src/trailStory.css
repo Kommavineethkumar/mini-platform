@@ -20,6 +20,7 @@
   background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); text-align: left; cursor: pointer;
 }
 .mini-trail-story-toggle:hover { background: var(--hover); color: var(--ink); }
+.mini-trail-story-toggle:active { background: var(--press); }
 .mini-trail-story-chev { display: inline-flex; flex: none; transition: transform var(--dur-fast) var(--ease); }
 .mini-trail-story[data-open] .mini-trail-story-chev { transform: rotate(90deg); }
 

@@ -19,6 +19,7 @@ import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage,
 import { parseBarFillShown, type BarFillShownMessage } from "@mini/types/barFill";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
+import { SHARED_ASKS, parseSharedItem, parseSharedKey, type SharedAsk, type SharedItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
@@ -52,6 +53,12 @@ export type AppMessage =
   | { type: "setTitle"; title: string; subtitle?: string }
   /** The sidebar row this view shows now, or null (state/viewRows.ts). */
   | { type: "sidebar.shows"; id: string | null }
+  /** The item this view shows that teammates can open too, or null (state/sharedItems.ts). */
+  | { type: "shared.show"; item: SharedItem | null }
+  /** Its app asks for the item's discussion, or to hand it to a teammate. */
+  | { type: "shared.ask"; act: SharedAsk }
+  /** Open an item in the app it belongs to: the app gets the key and nothing else. */
+  | { type: "shared.open"; app: string; key: string; context?: Context }
   | { type: "island"; state: string; text: string; progress?: unknown }
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean; undoName?: string; ifOpen?: true; arrive?: "glow" }
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
@@ -331,6 +338,18 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
   if (id === null) return null;
 
   switch (d.type) {
+    case "shared.show": {
+      const item = d.item === null ? null : parseSharedItem(d.item);
+      return item || d.item === null ? { type: "shared.show", item } : null;
+    }
+    case "shared.ask": {
+      const act = SHARED_ASKS.find((a) => a === d.act);
+      return act ? { type: "shared.ask", act } : null;
+    }
+    case "shared.open": {
+      const app = str(d.app, LIMITS.id), key = parseSharedKey(d.key), context = parseOpenContext(d.context);
+      return app && app !== "core" && key && context !== null ? { type: "shared.open", app, key, ...(context ? { context } : {}) } : null;
+    }
     case "ui/engineAction": {
       const request = parseEngineAction(d);
       return id && request ? { type: "ui/engineAction", id, ...request } : null;

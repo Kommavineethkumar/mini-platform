@@ -77,8 +77,12 @@ export interface HeaderProps {
   face?: AppFace;
   /** Opens Name and icon (NameIcon.tsx). */
   onName: () => void;
+  /** App first: where the stage puts how the app is shown (Try it, Edit, Map), in the middle of the header. */
+  middle?: (el: HTMLElement | null) => void;
   /** Which version is on screen, in words ("Version 3"). Absent before there is one. */
   version?: string;
+  /** Said beside it when people have another one: "version 3 is published". */
+  live?: string;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -115,9 +119,9 @@ export function Header(p: HeaderProps) {
       <Button kind="ghost" size="sm" class="bd-work-apps" label="Apps" title="Your apps, and a new one" onClick={pick("start")}><Icon name="left" size={14} /><span class="bd-work-apps-word">Apps</span></Button>
       <span class="bd-work-id">
         <AppName name={p.name} {...(p.face ? { face: p.face } : {})} onName={p.onName} />
-        {p.version && <span class="bd-work-version muted num">{p.version}</span>}
+        {p.version && <span class="bd-work-version muted num" {...(p.live ? { title: `People go on using theirs until you publish. ${p.live.charAt(0).toUpperCase()}${p.live.slice(1)}.` } : {})}>{p.version}{p.live && <span class="bd-work-live">{`, ${p.live}`}</span>}</span>}
       </span>
-      <span class="grow" />
+      {p.middle ? <><span class="grow" /><span class="bd-work-mode" ref={p.middle} /><span class="grow" /></> : <span class="grow" />}
       {!p.scope.empty && (
         <>
           <Button kind="ghost" size="sm" label="Undo" title={shortcutTitle("Undo the last change", "Mod+Z")} disabled={!p.canUndo} onClick={p.onUndo}>Undo</Button>

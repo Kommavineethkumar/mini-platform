@@ -67,8 +67,8 @@ export function failNote(o: { tries: number; worked?: boolean; carried?: boolean
   return bits.length ? bits.join(". ") : undefined;
 }
 
-/** What the agent is told about steps with no result, so it doesn't make one up. Nothing when no step was passed over. */
+/** What the agent is told about steps with no result, so it doesn't make one up. Nothing when no step was passed over or had nothing to do. */
 export function missingNotes(steps: readonly StepResult[]): string[] {
-  if (!steps.some((s) => s.passedOver)) return [];
-  return steps.flatMap((s) => (s.passedOver || s.status === "skipped" ? [noResult(s.label ?? s.action, !!s.passedOver)] : []));
+  if (!steps.some((s) => s.passedOver || s.quiet)) return [];
+  return steps.flatMap((s) => (s.quiet ? [`- ${s.label ?? s.action}: there was nothing for this step to do (${s.error}).`] : s.passedOver || s.status === "skipped" ? [noResult(s.label ?? s.action, !!s.passedOver)] : []));
 }

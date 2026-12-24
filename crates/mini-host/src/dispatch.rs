@@ -2224,6 +2224,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // its addresses, amounts, account and phone numbers, so a later call of the same run that carries one is stained
             // by the host (stain_origins.rs).
             crate::stain_origins::note_action_output(state, &actor, req.task.as_deref(), &output);
+            if def.side_effect != SideEffect::None {
+                state.widgets.touched(&app.id);
+            }
             // A read (`sideEffect: none`) an app's own view makes of its own action is not worth a row: any view that
             // refreshes would fill the log (CR RC5). Writes, other actors and other apps' actions are always logged.
             let own_quiet_read = def.side_effect == SideEffect::None && matches!(&actor, Actor::App { app_id } if app_id == &app.id);

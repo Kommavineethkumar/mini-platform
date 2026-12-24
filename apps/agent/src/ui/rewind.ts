@@ -44,7 +44,7 @@ function insertions(history: readonly ModelMessage[]): Insertion[] {
 /** `userContent(text, attachments)` is the text itself, or the attached context followed by a blank line and the text. */
 const carries = (content: string, text: string) => content === text || content.endsWith(`\n\n${text}`);
 
-const CONTEXT_RE = /<context kind="(page|terminal|file|text|skill|memory|run|doc)" label="([^"]*)">\n([\s\S]*?)\n<\/context>/g;
+const CONTEXT_RE = /<context kind="(page|terminal|file|text|skill|memory|run|doc)" label="([^"]*)"(?: note-id="([^"]*)")?(?: updated-at="(\d+)")?>\n([\s\S]*?)\n<\/context>/g;
 
 /** The page, file, terminal, text and memory context a message was sent with, read back from what the model was given. */
 export function contextsOf(content: string, text: string): { attachments: ContextAttachment[]; skill: boolean } {
@@ -53,7 +53,9 @@ export function contextsOf(content: string, text: string): { attachments: Contex
   let skill = false;
   for (const m of head.matchAll(CONTEXT_RE)) {
     if (m[1] === "skill") { skill = true; continue; } // a skill comes back from the "/name" when the message is sent again
-    attachments.push({ kind: m[1] as ContextAttachment["kind"], label: m[2]!, text: m[3]!.replace(/<\\\/context>/gi, "</context>") });
+    attachments.push({ kind: m[1] as ContextAttachment["kind"], label: m[2]!, text: m[5]!.replace(/<\\\/context>/gi, "</context>"),
+      // A note goes back with its id and when it last changed, so a write to it is still guarded.
+      ...(m[3] ? { refId: `beside:note:${m[3]}`, untrusted: true as const, ...(m[4] ? { updatedAt: Number(m[4]) } : {}) } : {}) });
   }
   return { attachments, skill };
 }
@@ -107,9 +109,15 @@ export function rewindTo(conv: Conversation, itemId: string, runs: Readonly<Reco
   // An image nobody kept (neither the thread's copy nor the model's) cannot be sent again; the rest go as they were.
   const attachments: ContextAttachment[] = images.map((a, n) => {
     const src = isImageType(a.mediaType) && a.data ? { mediaType: a.mediaType, data: a.data } : fromHistory[n];
-    return src && isImageType(src.mediaType) ? { kind: "image" as const, label: a.label, text: "", mediaType: src.mediaType, data: src.data } : undefined;
+    return src && isImageType(src.mediaType) ? { kind: "image" as const, label: a.label, text: "", mediaType: src.mediaType, data: src.data, ...(a.from ? { from: a.from } : {}) } : undefined;
   }).filter((a): a is NonNullable<typeof a> => !!a);
-  attachments.push(...ctx.attachments);
+  // The message itself remembers where each piece came from; the text the model saw only names it.
+  const places = (item.attachments ?? []).filter((a) => a.from);
+  for (const a of ctx.attachments) {
+    const at = places.findIndex((p) => p.kind === a.kind && p.label.replace(/["<>]/g, "'") === a.label);
+    const from = at < 0 ? undefined : places.splice(at, 1)[0]?.from;
+    attachments.push(from ? { ...a, from } : a);
+  }
 
   const items = conv.items.slice(0, idx);
   const lastRun = [...items].reverse().find((i): i is Extract<ConvItem, { kind: "run" }> => i.kind === "run");

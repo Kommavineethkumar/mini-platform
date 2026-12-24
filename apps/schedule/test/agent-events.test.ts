@@ -15,8 +15,8 @@ const mine = (id: string, o: Partial<ScheduleEvent> = {}): Stored => ({ id, valu
 /** Control characters and the characters that change reading direction. */
 const hasHidden = (s: string | undefined): boolean => [...(s ?? "")].some((c) => { const n = c.codePointAt(0) ?? 0; return n < 32 || (n >= 0x202a && n <= 0x202e) || (n >= 0x2066 && n <= 0x2069); });
 const first = (events: AgentEvent[]): AgentEvent => events[0] as AgentEvent;
-const list = (stored: Stored[], input: unknown = {}, opts: { includePrivate?: boolean; incomplete?: boolean } = {}) =>
-  listEvents(stored, input, NOW, { includePrivate: opts.includePrivate ?? false, incomplete: opts.incomplete ?? false });
+const list = (stored: Stored[], input: unknown = {}, opts: { includePrivate?: boolean; incomplete?: boolean; me?: string[] } = {}) =>
+  listEvents(stored, input, NOW, { includePrivate: opts.includePrivate ?? false, incomplete: opts.incomplete ?? false, ...(opts.me ? { me: opts.me } : {}) });
 
 describe("listEvents", () => {
   it("lists occurrences in the range, inclusive of both days, sorted by start", () => {
@@ -83,6 +83,15 @@ describe("listEvents", () => {
     });
   });
 
+  it("says whether a team event is the person's once Schedule knows who they are, and nothing about it before", () => {
+    const ana: Person = { id: "u9", name: "Ana" };
+    const events = [team("a-asked"), team("b-hosts", { host: sam, attendees: [] }), team("c-others", { host: ana, attendees: [rico] })];
+    expect(list(events, {}, { me: ["old", "u2"] }).events.map((e) => e.yours)).toEqual([true, true, false]);
+    expect(list(events).events.some((e) => "yours" in e)).toBe(false);
+    expect(first(list([mine("m")], {}, { includePrivate: true }).events).yours).toBe(true);
+    expect(first(list([mine("m")], {}, { me: ["u2"] }).events)).not.toHaveProperty("yours");
+  });
+
   it("with chatReadsPrivate on, private events come back in full and the output is marked private", () => {
     const out = list([mine("m", { title: "Therapy", notes: "Room 4" })], {}, { includePrivate: true });
     expect(out.private).toBe(true);
@@ -93,12 +102,36 @@ describe("listEvents", () => {
     expect(list([], {}, { includePrivate: true }).private).toBeUndefined();
   });
 
+  it("marks each event only the person can see, so nothing hands it on", () => {
+    const at = (day: number) => ({ start: new Date(2024, 1, day, 10).getTime(), end: new Date(2024, 1, day, 11).getTime() });
+    const out = listEvents([
+      { id: "t", value: { title: "Team", kind: "meeting", host: { id: "u", name: "Sam" }, attendees: [], ...at(5) }, private: false, readOnly: true },
+      { id: "p", value: { title: "Mine", kind: "meeting", host: { id: "u", name: "Sam" }, attendees: [], ...at(5) }, private: true, readOnly: true },
+    ], { from: "2024-02-05", to: "2024-02-05" }, new Date(2024, 1, 5, 9).getTime(), { includePrivate: true, incomplete: false });
+    expect(out.events.map((e) => [e.id, e.private])).toEqual([["p", true], ["t", undefined]]);
+  });
+
   it("with chatReadsPrivate off, nothing private is marked private and no private text appears anywhere in the output", () => {
     const out = list([mine("m", { title: "Therapy", notes: "Room 4", link: "https://meet.example.com/t" }), team("t", { title: "Planning" })]);
     expect(out.private).toBeUndefined();
     const json = JSON.stringify(out);
     expect(json).not.toMatch(/Therapy|Room 4|meet\.example\.com\/t/);
     expect(json).toContain("Planning");
+  });
+
+  it("for one person, answers only what they host or are asked to, by id, and says so", () => {
+    const stored = [team("host", { title: "Design review" }), team("asked", { title: "Hiring", host: sam, attendees: [rico] }), team("theirs", { title: "Board prep", host: sam, attendees: [{ id: "name:rico", name: "Rico" }] }), mine("m", { title: "Therapy" })];
+    const out = list(stored, { person: "u1" });
+    expect(out.own).toBe(true);
+    expect(out.events.map((e) => e.title).sort()).toEqual([PRIVATE_TITLE, "Design review", "Hiring"].sort());
+    expect(list(stored).own).toBeUndefined();
+    expect(list(stored).events).toHaveLength(4);
+    expect(list(stored, { person: "u" }).events.map((e) => e.title)).toEqual([PRIVATE_TITLE]);
+  });
+
+  it("marks each Only me event given out in full, so a caller can keep it out of a shared place", () => {
+    const out = list([mine("m", { title: "Therapy" }), team("t")], {}, { includePrivate: true });
+    expect(out.events.map((e) => [e.title, e.private])).toEqual(expect.arrayContaining([["Therapy", true], ["Standup", undefined]]));
   });
 
   it("strips control and direction characters and cuts long text", () => {

@@ -206,6 +206,7 @@ impl Native {
                 self.run_in_shell_of(&owner.window, &crate::scripts::native_page_press_script(&owner.view_instance, dismiss));
             }
             NativeNote::PageShell { window, script } => self.run_in_shell_of(&window, &script),
+            NativeNote::PageKeysStale { page } => self.tell_page_keys(&page),
             NativeNote::ShellGone { win } => {
                 // Nothing in the window can ask for this: the page went with its process. The shell restores its panes
                 // from what it saved, as after any reload.
@@ -253,7 +254,7 @@ impl Native {
     }
 
     pub fn next_deadline(&self) -> Option<Instant> {
-        let aux = [&self.palette, &self.menubar].into_iter().flatten().filter_map(|a| a.idle.deadline());
+        let aux = [&self.palette, &self.menubar].into_iter().flatten().filter(|a| !a.holds || self.pressure >= PressureLevel::Critical).filter_map(|a| a.idle.deadline());
         // The idle URL look wakes the loop; once due it makes `needs_tick` true and runs with the tick.
         let url = self.url_poll_deadline(Instant::now());
         self.windows.values().filter_map(|w| w.occlusion.next_deadline()).chain(self.shared.next_deadline()).chain(aux).chain(url).min()
@@ -272,7 +273,7 @@ impl Native {
     /// the same [`Native::build_aux`] call as the first open (same URL, token, CSP and bridge rules). Nothing keeps a reference: the tao id leaves `by_tao` and the window's bridge is forgotten, so a late message from the old page is stale.
     pub(super) fn release_hidden_aux(&mut self, now: Instant, pressure: PressureLevel) {
         for (id, slot) in [(PALETTE_WINDOW, &mut self.palette), (MENUBAR_WINDOW, &mut self.menubar)] {
-            if !slot.as_ref().is_some_and(|a| aux_release_due(a.shown, a.idle, now, pressure)) {
+            if !slot.as_ref().is_some_and(|a| aux_release_due(a.shown, a.idle, a.holds, now, pressure)) {
                 continue;
             }
             let Some(a) = slot.take() else { continue };

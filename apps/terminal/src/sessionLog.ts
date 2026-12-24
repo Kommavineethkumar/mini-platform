@@ -34,6 +34,14 @@ const decode = (b64: string): string | null => {
   try { return new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); } catch { return null; }
 };
 
+/** What the shell says about the line it runs (the payload of OSC 7771), told to a log. */
+export function tellLog(log: CommandLog, data: string): void {
+  const at = data.indexOf(";");
+  const kind = at < 0 ? data : data.slice(0, at);
+  if (kind === "nokeep") log.noKeep();
+  else if (kind === "cmd") { const text = decode(data.slice(at + 1)); if (text !== null) log.named(text); }
+}
+
 export class SessionLog {
   readonly log = new CommandLog();
   /** Errors you can open: what the last command's output pointed at, until the next one starts. */
@@ -54,7 +62,7 @@ export class SessionLog {
   constructor(private readonly term: Terminal, private readonly deps: SessionLogDeps) {
     this.offs = [
       term.parser.registerOscHandler(133, (data) => { this.mark(data); return false; }),
-      term.parser.registerOscHandler(7771, (data) => { this.told(data); return false; }),
+      term.parser.registerOscHandler(7771, (data) => { tellLog(this.log, data); return false; }),
     ];
   }
 
@@ -95,12 +103,6 @@ export class SessionLog {
     return { now: Date.now(), cwd: this.deps.cwd(), col: b.cursorX, late: this.chunks[0] === true, mark: () => (b.type === "alternate" ? null : this.term.registerMarker(0) ?? null) };
   }
 
-  private told(data: string): void {
-    const at = data.indexOf(";");
-    const kind = at < 0 ? data : data.slice(0, at);
-    if (kind === "nokeep") this.log.noKeep();
-    else if (kind === "cmd") { const text = decode(data.slice(at + 1)); if (text !== null) this.log.named(text); }
-  }
 
   private mark(data: string): void {
     const m = parseOsc133(data);
@@ -125,6 +127,12 @@ export class SessionLog {
   output(e: CmdEntry): { text: string; cut: boolean } | null {
     const s = this.log.span(e, this.bottom);
     return s && { text: readOutput(this.term.buffer.normal, s), cut: s.cut };
+  }
+
+  /** The last lines of what a command printed, from at most `rows` rows. Null when nothing of it is left. */
+  tail(e: CmdEntry, rows: number): string[] | null {
+    const s = this.log.span(e, this.bottom);
+    return s && readLines(this.term.buffer.normal, s, rows);
   }
 
   /** Only the lines that match: what a command printed, line by line. Null when nothing of it is left. The reader disposes `mark`. */

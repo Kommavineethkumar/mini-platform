@@ -14,6 +14,8 @@ const COUNT_FROM = MAX_TAB_NAME - 15;
 export function RenameTabDialog(props: {
   /** The title shown on the tab now. */
   current: string;
+  /** The page the tab shows: its site is offered as a name too. */
+  url?: string;
   /** Whether the person has already named this tab (offers Reset name). */
   hasName: boolean;
   onSave: (name: string) => Promise<string | null>;
@@ -56,7 +58,7 @@ export function RenameTabDialog(props: {
   const updateName = (next: string) => { draft.current = next; setName(next); setError(""); };
   const typed = Array.from(name.replace(/\s+/gu, " ").trim()).length;
   const over = typed > MAX_TAB_NAME;
-  const [suggestions] = useState(() => renameSuggestions(props.current));
+  const [suggestions] = useState(() => renameSuggestions(props.current, props.url));
   const pick = (next: string) => {
     if (busy) return;
     updateName(next);
@@ -118,8 +120,8 @@ export function RenameTabDialog(props: {
         {typed > COUNT_FROM && <span class="rtd-count-num">{Math.min(typed, MAX_TAB_NAME)} / {MAX_TAB_NAME}</span>}
       </div>
       {suggestions.length > 0 && <div class="rtd-suggest">
-        <span class="rtd-suggest-label" aria-hidden="true">Suggestions from the title</span>
-        <ChipGroup label="Suggestions from the title">
+        <span class="rtd-suggest-label" aria-hidden="true">Suggestions</span>
+        <ChipGroup label="Suggestions">
           {suggestions.map((s) => <Chip key={s} size="sm" pressed={tabName(name) === s} disabled={busy} onClick={() => pick(s)}>{s}</Chip>)}
         </ChipGroup>
       </div>}

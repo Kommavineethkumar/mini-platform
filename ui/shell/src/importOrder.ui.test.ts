@@ -55,5 +55,5 @@ describe("module import order", () => {
       catch (e) { failed.push(`${f}: ${(e as Error).message.split("\n")[0]}`); }
     }
     expect(failed).toEqual([]);
-  }, 120_000);
+  }, 300_000); // every module of the shell in turn: about two minutes on a busy machine
 });

@@ -21,7 +21,7 @@ Breakpoints (container width):
 
 |Width|Nav|Inspector dock|
 |---|---|---|
-|<640|icons only (`aria-label` + tooltip)|full layer over surface, `Back` button, one pane|
+|<640|icon + label, icons only (`aria-label` + tooltip) under 520|full layer over surface, `Back` button, one pane|
 |640–1023|icon + label|bottom 45%, resizable, 2 panes|
 |≥1024|icon + label|right 56%, resizable, 3+ panes|
 

@@ -52,12 +52,13 @@ export const CMD_ALERT_MIN_MS = 30_000;
  * What to tell the host when a long command finishes (`mini.activities.trigger`, manifest `command-finished` and
  * `command-failed`). Nothing while you are looking at that session, for a short command, or when the shell gave no exit code.
  */
-export function commandAlert(run: CmdRun | undefined, exit: number | null, now: number, watching: boolean, title: string) {
+export function commandAlert(run: CmdRun | undefined, exit: number | null, now: number, watching: boolean, title: string, session?: string) {
   if (!run || watching || exit === null || now - run.since < CMD_ALERT_MIN_MS) return null;
   const name = title.slice(0, 60), d = took(now - run.since);
   return {
     name: "command.finished",
-    data: { title: name, exit, took: d },
+    // `session`: where the alert's Show button goes back to.
+    data: { title: name, exit, took: d, ...(session ? { session } : {}) },
     fallback: { title: `${exit === 0 ? "Command finished" : "Command failed"} in ${name}`, priority: (exit === 0 ? "normal" : "high") as "normal" | "high" },
   };
 }

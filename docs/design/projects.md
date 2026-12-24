@@ -28,7 +28,7 @@ Until now "project" meant three different things, and none of them could hold a 
 | What happens when it is deleted in its app? | The app says it cannot find it, and Mini offers to take it out. Mini never guesses that a thing is gone. |
 | What happens when a project is deleted? | Nothing in it is closed or deleted, and there is an Undo. |
 | What about the team's projects? | They are in the same list without being made. Putting something in one makes a private group on this device under the team's name; "Open the team's space" goes where the workspace menu goes. When the team removes its project, the person's group stays as their own. |
-| Who else sees it? | Nobody. See Privacy below. |
+| Who else sees it? | Nobody, but for the single things the person shares with a team. See Sharing below. |
 
 Code: `ui/shell/src/state/projects.ts` (pure), `state/projectsStore.ts` (storage and actions), `frame/sidebar/Projects.tsx` and
 `ProjectPanels.tsx` (drawing), `state/projectSearch.ts` (finding what is not open), `frame/projectsCommands.ts` (palette).
@@ -42,7 +42,9 @@ to drop on, so loose things are sorted without going back and forth. What is put
 ## In the apps
 
 While the sidebar is a project, the apps that list things show the project's first, under "In <its name>": the notes in Notes, the apps in
-Builder, the sessions in Creative (after what is on now), and its pages on the Browser's new tab page, closed ones too. A search still
+Builder, the sessions in Creative (after what is on now), the PDFs in Reader, the files on the Editor's welcome screen, and its pages on
+the Browser's new tab page. The Browser and the Editor show closed ones too. Canvas and Files keep no list of their own: their boards and
+places are the sidebar's rows, which the project already lists. A search still
 looks through everything. The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
 
@@ -54,9 +56,9 @@ card and the person accepts them; here it belongs to the project.
 | Part | What it does |
 | --- | --- |
 | Kind of work | Research, development or something else. Sets the words it starts with and the apps that join the project. |
-| How the Agent should work here | Goes with the project when the person asks the Agent about it. |
-| Folder | Where the setup's Terminal starts. |
-| Variables | Set before the setup commands. One that reads as a password or key is refused, with a pointer to Vault. |
+| How the Agent should work here | Goes with the project in every chat started from it. |
+| Folder | Where the setup and every terminal started from the project begin. |
+| Variables | Set in those terminals. One that reads as a password or key is refused, with a pointer to Vault. |
 | Setup commands | One a line, run in order in a Terminal the person sees, only on "Save and run setup". |
 
 * **Asked once.** A project the person made, with something in it, asks "Set up an environment for it?" with the likelier kind first, and
@@ -65,6 +67,9 @@ card and the person accepts them; here it belongs to the project.
   It asks what it needs, then proposes a block the chat draws as a card. "Review and save" opens the project's own sheet filled in
   with it, and only the person saves. The Agent gets no new permission or action: it writes an answer, and a block with anything
   that would be refused by hand is not drawn as a card.
+* **Work started here has it.** Under the environment's line are two presses: "New chat", with the project attached as the chip the person
+  sees, and "New terminal", in its folder with its variables set, or "New note" for research. The plus beside Agent and Terminal in the
+  project does the same. What is made goes in the project. A chat started anywhere else is told nothing.
 * **What the Agent is told** is the names of the variables, not their values.
 * **What it is not.** It is not a sandbox: Mini does not limit the network for a project, so there is no setting that says it does. Which
   computer the work runs on is still the window's own environment in the account menu. The commands are written for a Unix shell and
@@ -86,8 +91,28 @@ Code: `sdk/types/projectEnv.ts` (shape and what is refused, shared), `state/proj
 * **The switch is safe to turn off.** Off, nothing is shown, followed or written, and what was saved is kept for when it is on
   again. A file from a newer Mini, or one that does not read, is never written over.
 
-Not built, and waiting for the owner's decision because each gives someone or something a new right to see: sharing what is in a
-project with a team, and the Agent reading a project by itself.
+Not built, and waiting for the owner's decision because it gives something a new right to see: the Agent reading a project by itself.
+
+## Sharing
+
+The owner's rule: a team sees only what someone presses Share on, one thing at a time.
+
+* **Grouping never shares.** A person's side of a team's project stays on their device. "Share with the team…", in a thing's menu or
+  beside one that is not open, opens a sheet that shows exactly what would go, who can open it and for how long. Only its Share
+  button sends anything.
+* **What can go.** A page goes as its address (cleaned as above, never the page). A note goes as a copy to read of its text at that
+  moment; sharing it again puts the newer copy in the older one's place. Chats, terminals, boards and files are not offered: only
+  the person who has them can open them.
+* **Who can open it, and how it ends.** A shared thing is one of Portal's shared snapshots in the team's project
+  (`docs/PORTAL_API.md`), so it adds no permission: whoever may see the project may open it, and so may the organization's admins.
+  Portal refuses content with a password or key in it, keeps to the organization's limit on time, and writes sharing and stopping
+  in its audit log. It ends after 30 days, 3 months or a year, or at once with "Stop sharing".
+* **What the team has.** "Shared with the team" in a team's project lists it for everyone, with who shared each. A teammate's link
+  opens in the Browser and only when it is a web address; a teammate's note is shown as plain words. A small mark sits on the
+  person's own things the team can open. Taking such a thing out of the project says that it is still shared.
+* **When it is read.** Only while the lab is on and a team's project is open, and again when Portal says it changed. Nothing is read or
+  shown while presenting, locked, or with someone beside the person. No app and no agent is told of it.
+* **From a project of one's own** in a team's workspace the same press asks which of the team's projects it goes in.
 
 ## The sidebar
 
@@ -113,5 +138,4 @@ project with a team, and the Agent reading a project by itself.
 ## Next
 
 1. The pane arrangement of a project, kept and brought back with it.
-2. The project's things first in Canvas, Reader, the Editor and Files.
-3. New chats and terminals started from inside a project using its environment without being asked about it.
+2. With the owner's say: the Agent reading a project by itself, and one project asking another.

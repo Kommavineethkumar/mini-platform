@@ -56,7 +56,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-undo-slot > .creative-undo { align-self: start; }
 /* A long page scrolled far down (a phone, Home's list) still shows the Undo for what was just removed: the notice stays
    at the top of the screen while it is offered. */
-.creative-app > .creative-undo-slot { position: sticky; top: 0; z-index: 3; /* style-ok: local stacking, the notice stays over the cards it scrolls past */ background: var(--ground); }
+.creative-app > .creative-undo-slot { position: sticky; top: 0; z-index: 3; /* style-ok: local stacking, the notice stays over the cards it scrolls past */ background: var(--cover); }
 /* The offline line has the same slot: its words are there from the first frame, and the board eases down for them. */
 .creative-offline { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-offline-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
@@ -85,6 +85,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The search and the Schedule's tickets start where the form and the rows do, instead of at the window's edge. */
 .creative-app.home .session-search { margin-inline-start: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
 .creative-app.home .live-ahead { margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
+/* So do the line that stands where the form would for someone who can only join, and "Opening…". */
+.creative-app.home > .hint { margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
 .creative-app .new { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-25); margin: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .new > :first-child { flex: 1 1 220px; min-width: 0; }
 /* The kind of a new session: one row of four choices under the title, a sliding indicator behind the chosen one, its one-line hint below. */
@@ -139,6 +141,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }
 .creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-15); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
 .creative-app .session-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
+/* Renamed in place: the field takes the title's line, and the rest of the row stays. */
+.creative-app .session-editing { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15) var(--sp-25); }
+.creative-app .session-editing .title-input { flex: 1; min-width: 0; font-size: var(--fs-title); }
 .creative-app .session-open:hover { background: var(--sel); }
 .creative-app .session-open:focus-visible, .creative-app .vote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .creative-app .session-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
@@ -166,7 +171,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .kind-guide:nth-child(3) { animation-delay: calc(var(--dur-enter) / 2); }
 .creative-app .kind-guide:nth-child(4) { animation-delay: calc(var(--dur-enter) * .75); }
 .creative-app .kind-hint { color: var(--muted); font-size: var(--fs-sm); }
-/* A row at rest: its remove button shows when the row is pointed at or holds focus. */
+/* A row at rest: its Rename and Remove buttons show when the row is pointed at or holds focus. */
 .creative-app .row-tools { display: inline-flex; opacity: 0; transition: opacity var(--dur-fast, 120ms) var(--ease, ease); }
 .creative-app .session-row:hover .row-tools, .creative-app .session-row:focus-within .row-tools { opacity: 1; }
 @media (hover: none) { .creative-app .row-tools { opacity: 1; } }
@@ -175,7 +180,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-search { margin: 0 var(--sp-3) var(--sp-1); max-width: 420px; animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .no-match { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 /* A session on now: a small dot beside the word Live (never the dot alone), its time left, and a Join pill. */
-.creative-app .live-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--danger); font-weight: var(--fw-semibold); }
+.creative-app .live-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--danger-ink); font-weight: var(--fw-semibold); }
 .creative-app .live-dot { position: relative; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--danger); }
 .creative-app .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--danger); opacity: 0; }
 /* White ink sits on --accent-fill (the kit's accent, darkened where it is too light for white), never on the bare accent. */
@@ -269,7 +274,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .work { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3); }
 /* "Reconnecting" or "Back online" at the top of the board: over it, never pushing the lanes down (on a narrow screen the
    board makes room for it above the lane tabs instead, below), and it takes no presses. It fades with opacity only; the words say the state, so colour is never the only signal. */
-.creative-app .creative-reconnect { position: absolute; top: var(--sp-1); inset-inline: 0; z-index: 2; /* style-ok: local stacking, the pill sits over the top of the board */ width: fit-content; margin-inline: auto; display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--muted); font-size: var(--fs-sm); pointer-events: none; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
+.creative-app .creative-reconnect { position: absolute; top: var(--sp-1); inset-inline: 0; z-index: 2; /* style-ok: local stacking, the pill sits over the top of the board */ width: fit-content; margin-inline: auto; display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); color: var(--muted); font-size: var(--fs-sm); pointer-events: none; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
 .creative-app .creative-reconnect[data-shown="true"] { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .creative-app .creative-reconnect { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .creative-reconnect { transition: none; animation: none; }
@@ -383,6 +388,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card-edit .card-away { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .creative-app .card-foot { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .creative-app .card-acts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); }
+/* Beside the people column in a middling window a lane is too narrow for a name, a mark ("On screen", "Moved here"), the vote and the menu
+   on one line: the vote and the menu move to a line of their own, as they do under a finger, instead of out of the card. */
+@media (min-width: 761px) and (max-width: 1000px) { .creative-app .work.with-people .card-foot { flex-wrap: wrap; row-gap: var(--sp-1); } .creative-app .work.with-people .card-acts { margin-inline-start: auto; } }
 .creative-app .card-foot .by { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app .on-screen { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; color: var(--k-ink); font-size: var(--fs-sm); }
 /* The tag fades in when the host puts the card on screen, and out when it comes off (Session keeps it for a moment). */
@@ -419,7 +427,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    back in. The lane under the pointer draws a line where the card will go, gliding (transform only) if that moves. */
 .creative-app .card.dragging, .creative-app .card.dragging:hover { cursor: grabbing; border-style: dashed; background: transparent; box-shadow: none; transform: none; }
 .creative-app .card.dragging > * { opacity: .3; transition: opacity var(--dur-fast) var(--ease); }
-.creative-app .card.dragging.lifting { border-style: solid; background: var(--ground); box-shadow: var(--hover-shadow); transform: scale(1.02); opacity: .9; transition: none; }
+.creative-app .card.dragging.lifting { border-style: solid; background: var(--ground-solid); box-shadow: var(--hover-shadow); transform: scale(1.02); opacity: .9; transition: none; }
 .creative-app .card.dragging.lifting > * { opacity: 1; transition: none; }
 @keyframes creative-back { from { opacity: .9; transform: scale(1.02); } to { opacity: 1; transform: none; } }
 .creative-app .card.back { animation: creative-card-in var(--dur-enter) var(--ease, ease-out) backwards, creative-back var(--dur-layout) var(--ease, ease-out); }
@@ -484,7 +492,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-top .muted, .creative-app .recap-lanes .muted, .creative-app .recap-foot .muted, .creative-app .recap-cols p { font-size: var(--fs-sm); }
 .creative-app .recap-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .creative-app .recap-said { font-size: var(--fs-sm); color: var(--ok-ink); }
-.creative-app .recap-said.bad { color: var(--danger); }
+.creative-app .recap-said.bad { color: var(--danger-ink); }
 .creative-app .recap-said:not(:empty) { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 /* The result moment: the rows come in one after another (six at most; the rest with the sixth), and each vote count
    counts up from 0 on screen. The number itself is the text from the first frame, so a screen reader hears it at once;
@@ -827,7 +835,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote-stickers { position: absolute; top: calc(-1 * var(--sp-25)); inset-inline-end: var(--sp-25); display: flex; pointer-events: none; }
 .creative-app .vote-sticker { box-sizing: border-box; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding-inline: var(--sp-05); border: 1.5px solid var(--ground); border-radius: var(--r-pill); background: var(--peer); color: var(--on-peer); font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat); transform: rotate(var(--tilt, 0deg)); }
 .creative-app .vote-sticker + .vote-sticker { margin-inline-start: calc(-1 * var(--sp-1)); }
-.creative-app .vote-sticker.more { background: var(--raised); color: var(--muted); border-color: var(--hair); }
+.creative-app .vote-sticker.more { background: var(--pop); color: var(--muted); border-color: var(--hair); }
 .creative-app .vote-sticker:not([data-in]) { animation: creative-stick var(--dur-enter) var(--ease-pop, var(--ease)) both; }
 @keyframes creative-stick { from { opacity: 0; transform: translateY(-3px) rotate(calc(var(--tilt, 0deg) * 3)) scale(.5); } to { opacity: 1; transform: rotate(var(--tilt, 0deg)); } }
 /* "Dim cards without votes" (More): the house lights go down on this screen, so only the lit cards stand out. A dim
@@ -973,7 +981,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* Session marks (Labs, marks.ts): a session's own glyph field, at the start of its row on the list and beside its title
    inside. Lit glyphs are the cards; the glow says where the session is in time. The words beside it say the same. */
-.creative-app .session-row.marked .session-open { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--sp-2); }
+.creative-app .session-row.marked :is(.session-open, .session-editing) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--sp-2); }
 .creative-app .session-mark { --mark-glow: color-mix(in srgb, var(--k) 45%, transparent); display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: 40px; height: 40px; padding: var(--sp-05); border-radius: var(--r-sm); background: color-mix(in srgb, var(--k) 9%, var(--raised)); color: var(--k); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 18%, transparent); }
 .creative-app .session-mark.head { width: 32px; height: 32px; }
 .creative-app .session-mark[data-when="live"] { --mark-glow: color-mix(in srgb, var(--k) 70%, transparent); }

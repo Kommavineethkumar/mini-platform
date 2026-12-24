@@ -30,6 +30,9 @@ export interface AskBoxProps {
   /** Copied text and pictures that go with the next message to Mini. Kept by the window, as the words are. */
   files: readonly Attachment[];
   onFiles: (next: (now: readonly Attachment[]) => readonly Attachment[]) => void;
+  /** The window was let go with something added to the message: say so, once. */
+  gone?: boolean;
+  onGone?: () => void;
   busy?: boolean;
   voice?: boolean;
   onVoice?: () => void;
@@ -48,7 +51,7 @@ export interface AskBoxProps {
   inputRef: Ref<HTMLTextAreaElement> & { current: HTMLTextAreaElement | null };
 }
 
-export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, busy, voice, onVoice, hint, recall, onSent, bot, hold, startHeld, onBusy, inputRef }: AskBoxProps) {
+export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, gone, onGone, busy, voice, onVoice, hint, recall, onSent, bot, hold, startHeld, onBusy, inputRef }: AskBoxProps) {
   const [error, setError] = useState("");
   const [held, setHeld] = useState(false);
   useEffect(() => { if (startHeld) setHeld(true); }, [startHeld]);
@@ -88,6 +91,7 @@ export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, busy
     if (answer.ok) void add(() => attachScreen(answer.blob));
     else if (answer.reason !== "not_allowed") setError(answer.reason === "too_large" ? ATTACH_WORDS.big : ATTACH_WORDS.screen);
   }, [answer, canAttach]);
+  useEffect(() => { if (gone && canAttach) { setError(ATTACH_WORDS.gone); onGone?.(); } }, [gone, canAttach]);
   const can = !!text.trim() && !reading && !problem && !busy;
   // The box grows with its words, up to a few lines, then scrolls.
   useEffect(() => {

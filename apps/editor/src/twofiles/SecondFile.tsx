@@ -38,11 +38,12 @@ function KeptText({ path, name, two }: { path: string; name: string; two: TwoFil
       const el = host.current, doc = two.text() ?? latest.current;
       if (gone || !el || !doc) return;
       latest.current = doc;
-      const v = new core.EditorView({ parent: el, state: core.EditorState.create({ doc, extensions: core.readExtensions(`${name}, read only`, { wrap: wrapLinesOn() || wrapsLines(path) }) }) });
+      const lang = langOf(name, doc.line(1).text);
+      const v = new core.EditorView({ parent: el, state: core.EditorState.create({ doc, extensions: core.readExtensions(`${name}, read only`, { wrap: wrapLinesOn() || wrapsLines(path), indent: core.indentExtension({ indent: core.detectIndent(doc.toString(), lang) ?? core.defaultIndent(lang), lang }) }) }) });
       view.current = v;
       const top = two.tops.get(path);
       if (top) v.dispatch({ effects: core.EditorView.scrollIntoView(Math.min(top, v.state.doc.length), { y: "start", yMargin: 0 }) });
-      void loadLang(langOf(name)).then((lang) => { if (lang && view.current === v) v.dispatch({ effects: core.langCompartment.reconfigure(lang) }); });
+      void loadLang(lang).then((colours) => { if (colours && view.current === v) v.dispatch({ effects: core.langCompartment.reconfigure(colours) }); });
       const offEdit = two.onEdit(() => { timer ??= setTimeout(() => { timer = undefined; follow(core); }, FOLLOW_MS); });
       const offWrap = mini.on("settings", (next) => v.dispatch({ effects: core.wrapCompartment.reconfigure(core.wrapExtension(wrapLinesOn(next) || wrapsLines(path))) }));
       // Where it was scrolled to goes with the file: to the editor by Swap, and back here when it is kept again.

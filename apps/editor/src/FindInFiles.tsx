@@ -1,9 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChild } from "preact";
-import { Button, EmptyPanel, Icon, Kbd, Spinner, useFocusScope, formatShortcut } from "@mini/kit";
+import { Button, EmptyPanel, Icon, Kbd, Spinner, useFocusScope, formatShortcut, useExit } from "@mini/kit";
 import { fileIcon } from "./fileIcon";
 import { useGiveBack } from "./keyboard";
 import { basename, dirname } from "./paths";
+import { memoryFor, rowOf, type FindMemory } from "./findMemory";
 import { MIN_QUERY, flatten, matchInSight, type ResultTarget, type SearchOptions, type SearchResult } from "./search";
 import { ReplacePane, useReplaceState } from "./replace/ReplacePane";
 import type { ReplaceHost } from "./replace/useReplaceFiles";
@@ -25,10 +26,12 @@ const sourceNote = (source: SearchResult["source"]) => source === "files" ? "Sea
  * `held`: the folder was taken back on Mini's map (accessTaken.ts `folderTakenLine`). Nothing is searched, an answer begun
  * before is dropped, and the results show that one calm line with Open in Library (`onLibrary`). Once it is put back, the
  * search runs again for what is typed.
+ * `memory`: where the person was in the last list (findMemory.ts), so opening the panel again with the same search goes back there.
  * `replace`: Replace in every file (Labs, ./replace), only while its switch is on.
  */
-export function FindInFiles({ initial = "", run, replace, held, onLibrary, onQuery, onPick, onClose }: {
+export function FindInFiles({ initial = "", memory, run, replace, held, onLibrary, onQuery, onPick, onClose }: {
   initial?: string;
+  memory?: { current: FindMemory | null };
   replace?: ReplaceHost;
   held?: string;
   onLibrary?(): void;
@@ -37,7 +40,8 @@ export function FindInFiles({ initial = "", run, replace, held, onLibrary, onQue
   onPick(target: ResultTarget): void;
   onClose(): void;
 }) {
-  const [criteria, paintCriteria] = useState({ q: initial, caseSensitive: false });
+  const back = useRef(memoryFor(memory?.current, initial));
+  const [criteria, paintCriteria] = useState({ q: initial, caseSensitive: back.current?.caseSensitive ?? false });
   const currentCriteria = useRef(criteria);
   const { q, caseSensitive } = criteria;
   const [composition, setComposition] = useState<string | null>(null);
@@ -54,6 +58,7 @@ export function FindInFiles({ initial = "", run, replace, held, onLibrary, onQue
   const listId = useId();
   // Tab goes round the field, Match case and Retry, never on into the page behind the panel.
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   useFocusScope(root, { trap: true, autofocus: false, restore: false });
   useGiveBack(root);
   const retired = useRef(false);
@@ -63,6 +68,7 @@ export function FindInFiles({ initial = "", run, replace, held, onLibrary, onQue
   const invalidate = () => { seq.current++; setErr(null); };
   const changeCriteria = (change: Partial<typeof criteria>) => {
     invalidate();
+    back.current = null;
     currentCriteria.current = { ...currentCriteria.current, ...change };
     paintCriteria(currentCriteria.current);
   };
@@ -104,7 +110,7 @@ export function FindInFiles({ initial = "", run, replace, held, onLibrary, onQue
       if (retired.current || seq.current !== mine) return;
       if (composing.current) { deferredSearch.current = true; return; }
       run(query, withTexts ? { caseSensitive, keepTexts: true } : { caseSensitive }, () => seq.current !== mine)
-        .then((r) => { if (seq.current !== mine || !r) return; setAnswer({ seq: mine, result: r }); setI(0); setErr(null); setBusy(false); })
+        .then((r) => { if (seq.current !== mine || !r) return; setAnswer({ seq: mine, result: r }); setI(rowOf(flatten(r.groups), back.current?.at)); back.current = null; setErr(null); setBusy(false); })
         .catch((e) => { if (seq.current !== mine) return; setErr(e instanceof Error ? e.message : String(e)); setBusy(false); });
     }, 250);
     return () => clearTimeout(id);
@@ -114,6 +120,7 @@ export function FindInFiles({ initial = "", run, replace, held, onLibrary, onQue
   const indexOf = (index: number) => targets.length ? Math.max(0, Math.min(index, targets.length - 1)) : -1;
   const selected = indexOf(i);
   const activeId = selected < 0 ? undefined : `${listId}-${selected}`;
+  useEffect(() => { const at = targets[selected]; if (memory && at) memory.current = { query: q, caseSensitive, at }; }, [targets, selected]);
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [activeId, res]);
 
   // How many letters of a line fit beside its number, so the text found is in sight in a narrow window too.

@@ -1,0 +1,120 @@
+// @vitest-environment happy-dom
+// Leaving Start and coming back: what the person set up there is still there. In Mini, Builder's page has no localStorage to
+// lean on (a sealed frame), so these run with one that refuses, as it does there.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppHeader } from "../src/core/app/format";
+import { commit, withApp } from "../src/core/app/history";
+import { Store } from "../src/core/persist";
+import { NO_PREFS, readStartPrefs, withPin } from "../src/core/startPrefs";
+import { App, type Host } from "../src/ui/App";
+
+const html = (name: string) => `<!doctype html><html lang="en"><head><title>${name}</title></head><body><h1>${name}</h1></body></html>`;
+const header = (name: string): AppHeader => ({ name, description: "", icon: "check", permissions: [] });
+
+let root: HTMLElement;
+beforeEach(() => {
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  const refuse = () => { throw new DOMException("The document is sandboxed", "SecurityError"); };
+  vi.stubGlobal("localStorage", { getItem: refuse, setItem: refuse, removeItem: refuse });
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.unstubAllGlobals(); });
+
+const wait = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`No ${what}`);
+  return v;
+}
+const button = (name: string) => need([...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name), name);
+const click = async (name: string) => { await act(async () => { button(name).click(); }); await wait(); };
+const names = () => [...root.querySelectorAll(".bd-app-name")].map((n) => n.textContent);
+const openCard = async (name: string) => {
+  await act(async () => { need([...root.querySelectorAll<HTMLElement>(".bd-app-open")].find((b) => b.querySelector(".bd-app-name")?.textContent === name), name).click(); });
+  await wait();
+};
+
+/** Builder in Mini with four apps, on Start. `mem` is Builder's storage, which a second window shares. */
+async function builder(mem = new Map<string, unknown>()) {
+  const kv = { get: async (k: string) => mem.get(k), set: async (k: string, v: unknown) => { mem.set(k, structuredClone(v)); } };
+  const store = new Store(kv);
+  if (mem.size === 0) {
+    for (const n of ["Alpha", "Beta", "Gamma", "Delta"]) {
+      const d = await store.create(n);
+      await store.save({ ...withApp(d, await commit(undefined, { html: html(n), header: header(n), ask: `make ${n}`, status: "done", reply: "", at: 1 })), name: n });
+    }
+  }
+  const host: Host = {
+    store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {},
+    model: { complete: async function* () { yield { type: "done" as const }; }, catalog: async () => ({ access: "ready" as const, model: "Qwen" }) },
+    settings: () => ({}),
+    startPrefs: { get: () => kv.get("prefs"), set: (v) => kv.set("prefs", v) },
+  };
+  await act(async () => { render(h(App, { initial: await store.open(), host }), root); });
+  await wait();
+  if (!root.querySelector(".bd-start")) await click("Apps");
+  return { mem, host };
+}
+const restart = () => act(async () => { render(null, root); });
+
+describe("Your apps keeps its order and pins", () => {
+  it("after an app was opened, and after Builder was closed", async () => {
+    const { mem } = await builder();
+    await click("A–Z");
+    await click("More for Gamma");
+    await click("Pin to top");
+    await openCard("Delta");
+    await click("Apps");
+    // The open app is always first; then the pin, then A to Z.
+    expect(names()).toEqual(["Delta", "Gamma", "Alpha", "Beta"]);
+    await restart();
+    await builder(mem);
+    expect(names()).toEqual(["Delta", "Gamma", "Alpha", "Beta"]);
+    await click("More for Gamma");
+    await click("Unpin");
+    expect(names()).toEqual(["Delta", "Alpha", "Beta", "Gamma"]);
+  });
+
+  it("a pin made in another window meanwhile is not lost", async () => {
+    const { mem } = await builder();
+    const other = [...(mem.get("builder:projects:v2") as { id: string; name: string }[])].find((p) => p.name === "Alpha");
+    mem.set("prefs", withPin(NO_PREFS, need(other, "Alpha").id, true));
+    await click("More for Gamma");
+    await click("Pin to top");
+    expect(readStartPrefs(mem.get("prefs")).pins).toHaveLength(2);
+    expect(root.querySelectorAll(".bd-app-pin")).toHaveLength(2);
+  });
+
+  it("storage holding anything else reads as no choice", () => {
+    for (const raw of [null, undefined, "name", [], { order: 3, pins: "a" }]) expect(readStartPrefs(raw)).toEqual(NO_PREFS);
+    expect(readStartPrefs({ order: "name", pins: ["a", 2] })).toEqual({ order: "name", pins: ["a"] });
+  });
+});
+
+const box = () => need(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe your app"]'), "describe box");
+const type = (value: string) => act(async () => { box().value = value; box().dispatchEvent(new Event("input", { bubbles: true })); });
+
+describe("Start's box keeps what was typed", () => {
+  it("while the person looks at another app", async () => {
+    await builder();
+    await type("A log of who has the van keys");
+    await openCard("Beta");
+    expect(root.querySelector(".bd-start")).toBeNull();
+    await click("Apps");
+    expect(box().value).toBe("A log of who has the van keys");
+  });
+
+  it("but not once an app is made from it, nor words that were cleared", async () => {
+    await builder();
+    await type("A log of who has the van keys");
+    await click("Make it");
+    await click("Apps");
+    expect(box().value).toBe("");
+    await type("Something else");
+    await type("");
+    await openCard("Beta");
+    await click("Apps");
+    expect(box().value).toBe("");
+  });
+});
