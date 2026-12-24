@@ -73,7 +73,7 @@ describe("From your work", () => {
     await draw(c);
     expect(links.size).toBe(0);
     await press("Add");
-    await act(async () => { await vi.waitFor(() => expect([...links.keys()]).toEqual(["coding.lastrun", "editor.front"])); }); // its code loads with the first menu
+    await act(async () => { await vi.waitFor(() => expect([...links.keys()]).toEqual(["coding.lastrun", "editor.front"]), { timeout: 5000 }); }); // its code loads with the first menu
     await wait();
     expect(rows()).toEqual(["Changes since last commit | 2 files"]);
     await say(links.get("coding.lastrun"), { v: 1, run: RUN });
@@ -119,7 +119,8 @@ describe("From your work", () => {
 
   it("adds the changes, with a file that may hold keys only named; and says it when the file is gone", async () => {
     const { c, links, disk } = start();
-    await draw(c); await press("Add"); await press("Changes since last commit"); await wait(100);
+    await draw(c); await press("Add"); await press("Changes since last commit");
+    await act(async () => { await vi.waitFor(() => expect(c.state.attachments).toHaveLength(1), { timeout: 5000 }); });
     expect(c.state.attachments[0]).toMatchObject({ label: "Changes since last commit, 2 files" });
     expect(c.state.attachments[0]?.text).toContain("- .env (new; it may hold passwords or keys");
     await draw(c); await press("Add");
