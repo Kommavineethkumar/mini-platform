@@ -132,7 +132,8 @@ it("is found by \"coding\", in Settings search and in the page's own field", asy
 it("lists each set in one card of at most six rows, closed, in a short sentence", async () => {
   await mount();
   const card = must(root.querySelector('[data-setting="labs-sets"]'), "the card");
-  expect(card.querySelectorAll(".set-row")).toHaveLength(LAB_SETS.length);
+  // The one for a team waits until there is company.
+  expect(card.querySelectorAll(".set-row")).toHaveLength(LAB_SETS.filter((x) => !x.shared).length);
   expect(LAB_SETS.length).toBeLessThanOrEqual(6);
   for (const s of LAB_SETS) {
     expect(s.gives.length, s.id).toBeLessThanOrEqual(140);
