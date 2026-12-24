@@ -2,7 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import type { OpenTaskDraft, ReadOpenTaskDraft } from "./TaskSheet";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { userAddress } from "@mini/types";
+import { userAddress, type Address } from "@mini/types";
 import { Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuItem, PageHead, Pill, Popover, Segmented, Skeleton, inShell, useSettle, SETTLE_SM } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
@@ -36,6 +36,10 @@ import { BlockedMoveDialog } from "./Blocked";
 import { applyKind, isDecision, reviewOverdue } from "./decisions";
 import type { KindFilter } from "./decisions";
 import { ShareDialog, ShortcutsDialog } from "./Overlays";
+import { useBoardLabs } from "./useBoardLabs";
+import { handOver } from "./room";
+import { QuietChip, QuietChoice, QuietLine, useQuietCards } from "./QuietCards";
+import { applyQuiet } from "./quiet";
 
 type LazyComponent<P extends object> = ComponentType<P> & { preload(): void };
 function lazyPanel<P extends object>(load: () => Promise<ComponentType<P>>): LazyComponent<P> {
@@ -62,6 +66,8 @@ const ChooseTemplateCard = lazyPanel(() => import("./Templates").then((m) => m.C
 const TableView = lazyPanel(() => import("./TableView").then((m) => m.TableView));
 const TimelineView = lazyPanel(() => import("./TimelineView").then((m) => m.TimelineView));
 const MilestoneManager = lazyPanel(() => import("./Milestones").then((m) => m.MilestoneManager));
+const WalkBoard = lazyPanel(() => import("./WalkBoard").then((m) => m.WalkBoard)); // Labs
+const WhoHasRoom = lazyPanel(() => import("./WhoHasRoom").then((m) => m.WhoHasRoom)); // Labs
 
 type ReviewedTaskView = { title: string; notes: string; fields: FieldValues;
   dependencies: Pick<BlockedBy, "id" | "done">[]; referenceRevision?: string | undefined };
@@ -257,6 +263,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [mentionsOpen, setMentionsOpen] = useState(false);
   const [moreMenu, setMoreMenu] = useState<{ x: number; y: number } | null>(null);
   const [allNotices, setAllNotices] = useState(false);
+  const labs = useBoardLabs();
   const [milestones, setMilestones] = useState<Milestone[]>([]);
   const [milestoneError, setMilestoneError] = useState<string | null>(null);
   const [retryingMilestones, setRetryingMilestones] = useState(false);
@@ -666,10 +673,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
     [fieldMatched, effectiveQuery, effMs],
   );
   const counts = useMemo(() => quickCounts(searched, today, doneColumn), [searched, today, doneColumn]);
-  const shown = useMemo(() => applyQuick(searched, quick, today, doneColumn), [searched, quick, today, doneColumn]);
+  const quiet = useQuietCards({ on: labs.quiet, store: prefs, tasks, columns, doneColumn }); // Labs
+  const quietOnly = quiet.only;
+  const shown = useMemo(() => applyQuiet(searched, applyQuick(searched, quick, today, doneColumn), quick.length > 0, quietOnly), [searched, quick, today, doneColumn, quietOnly]);
   // A share preview should match the typed query, even while the visible board is waiting for search to settle.
-  const snapshotTasks = shareOpen && query !== effectiveQuery
-    ? applyQuick(applyMilestone(searchTasks(fieldMatched, query), effMs), quick, today, doneColumn)
+  const typed = shareOpen && query !== effectiveQuery ? applyMilestone(searchTasks(fieldMatched, query), effMs) : null;
+  const snapshotTasks = typed
+    ? applyQuiet(typed, applyQuick(typed, quick, today, doneColumn), quick.length > 0, quietOnly)
     : shown;
   const totalByColumn = useMemo(() => groupByColumn(columns, tasks), [columns, tasks]);
   const allAgents = useMemo(() => agentNames(tasks, defs), [tasks, defs]);
@@ -690,11 +700,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
     }
     return { groups: g, heads: h };
   }, [columns, shown, groupDef, people]);
-  const filtering = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!effMs;
+  const filtering = filter !== "everyone" || kind !== "all" || (!!ffDef && !!fieldFilter?.value) || !!effectiveQuery.trim() || quick.length > 0 || !!quietOnly || !!effMs;
   // filters and grouping that are on (the search is not counted: it has its own box); the Filters row opens itself while any is on
-  const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (effMs ? 1 : 0) + (groupDef ? 1 : 0);
+  const activeCount = (filter !== "everyone" ? 1 : 0) + (kind !== "all" ? 1 : 0) + (ffDef && fieldFilter?.value ? 1 : 0) + quick.length + (quietOnly ? 1 : 0) + (effMs ? 1 : 0) + (groupDef ? 1 : 0);
   /** Clears the search and every filter (grouping stays: it hides nothing). */
-  const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); setMsFilter(""); };
+  const showAllTasks = () => { setQuery(""); setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); setMsFilter(""); };
   const filtersShown = filtersOpen || activeCount > 0;
   const msTitles = useMemo(() => new Map(milestones.map((m) => [m.id, m.title])), [milestones]);
   const timelineMs = effMs === "none" ? [] : msSel ? [msSel] : milestones;
@@ -854,6 +864,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
     try { return await fn(); }
     catch (e) { mini.ui.toastError(explain(e)); void load(); }
     finally { busy.current--; flush(); }
+  };
+  /** Who has room (Labs): gives a task to someone, or back to nobody. Null when it was not saved (the board said why). */
+  const handTask = async (t: Task, to: Address | null): Promise<Task | null> => {
+    const saved = await write(() => handOver(api, t, to));
+    if (!saved || liveBoardApi.current !== api) return null;
+    replaceTask(saved, { keepNewer: true });
+    void sync(true);
+    return saved;
   };
   const say = (msg: string) => setAnnounce((p) => (p === msg ? `${msg}\u00a0` : msg));
   // One surface (labs; BoardSurface.tsx): a card on the personal board can be the same object as a note and a sticky
@@ -1220,7 +1238,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: !!undo, blocked: !!openId || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || completion?.request.api === api, view };
+  kb.current = { canWrite: can.write, canUndo: !!undo, blocked: !!openId || settingsOpen || helpOpen || shareOpen || !!moreMenu || !!msManager || !!held || !!labs.view || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
@@ -1336,6 +1354,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   <div class="tb-tpl" key="template"><ChooseTemplateCard api={api} board={data.board} can={can} onDone={() => void load()} /></div>
   ) });
   const closeMore = () => setMoreMenu(null);
+  // a task sheet or a dialog above a Labs view has the keyboard
+  const labCovered = !!open || !!held || !!completion || !!recoveredTaskDraft;
 
   return (
     <div class={`tb mini-root${embedded ? " embedded" : ""}`}>
@@ -1394,7 +1414,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
             {QUICK_FILTERS.map((q) => (
               <Chip key={q.id} pressed={quick.includes(q.id)} title={q.hint} count={searchPending || !counts[q.id] ? undefined : counts[q.id]} onClick={() => setQuick((c) => toggleQuick(c, q.id))}>{q.label}</Chip>
             ))}
+            <QuietChip quiet={quiet} tasks={searched} pending={searchPending} />
           </ChipGroup>
+          <QuietChoice quiet={quiet} />
           {filterDefs.length > 0 && (
             <span class="tb-ctl" role="group" aria-label="Filter by a field">
               <Icon name="filter" size={13} />
@@ -1430,7 +1452,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
               </select>
             </span>
           )}
-          {activeCount > 0 && <Button size="sm" kind="ghost" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); setMsFilter(""); setGroupId(""); }}>Clear filters</Button>}
+          {activeCount > 0 && <Button size="sm" kind="ghost" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); setMsFilter(""); setGroupId(""); }}>Clear filters</Button>}
         </section>
         {mentionsOpen && !personal && <BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={openMention} defaultOpen onClosed={() => setMentionsOpen(false)} />}
       </div>
@@ -1438,6 +1460,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <Popover x={moreMenu.x} y={moreMenu.y} width={240} label="Board actions" onClose={closeMore}>
           {data && !personal && <MenuItem icon="send" onClick={() => { closeMore(); setShareOpen(true); }}>Share snapshot</MenuItem>}
           {data && <MenuItem icon="flag" onClick={() => { closeMore(); setMsManager({ focus: null }); }}>Milestones</MenuItem>}
+          {labs.walk && data && tasks.length > 0 && <MenuItem icon="play" onClick={() => { closeMore(); labs.show("walk"); }}>Walk the board</MenuItem>}
+          {labs.room && data && !personal && <MenuItem icon="users" onClick={() => { closeMore(); labs.show("room"); }}>Who has room</MenuItem>}
           {canConfigure && <MenuItem icon="gear" onClick={() => { closeMore(); setSettingsOpen(true); }}>Board settings</MenuItem>}
           {!personal && <MenuItem icon="mail" onClick={() => { closeMore(); setMentionsOpen(true); }}>Mentions</MenuItem>}
           <MenuItem icon="keyboard" shortcut="?" onClick={() => { closeMore(); setHelpOpen(true); }}>Keyboard shortcuts</MenuItem>
@@ -1492,7 +1516,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {view === "board" && (
         <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           {columns.map((c) => (
-            <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn}
+            <ColumnView key={c.id} draftProbe={quickAddDraft} column={c} completed={c.id === doneColumn} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} quietDays={quiet.days}
               heads={heads} cardDefs={cardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
               filtered={filtering} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
               canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v) => quickAdd(c.id, t, v)}
@@ -1502,6 +1526,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       </div>}
 
+      {data && labs.view === "walk" && (
+        <WalkBoard tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} personal={personal} where={personal ? "Personal board" : subtitle} filtering={filtering}
+          stale={!!boardReadError} covered={labCovered} store={prefs} onOpen={(t) => setOpenId(t.id)} onClose={() => labs.show(null)} />
+      )}
+      {data && !personal && labs.view === "room" && (
+        <WhoHasRoom tasks={tasks} columns={columns} doneColumn={doneColumn} people={people} meId={meId} today={today} where={subtitle} filtering={filtering}
+          stale={!!boardReadError} canWrite={can.write} onHand={handTask} onOpen={(t) => setOpenId(t.id)} onClose={() => labs.show(null)} />
+      )}
       {data && open && (
         <TaskSheet presenceRoom={presenceRoom} blockFollowing={blockFollowing} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
@@ -1690,6 +1722,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             who: filter, query, quick,
             field: ffDef && fieldFilter?.value ? { name: ffDef.name, value: fieldChoices(ffDef, tasks, people).find((c) => c.value === fieldFilter.value)?.label ?? fieldFilter.value } : null,
             ...(kind !== "all" ? { kind } : {}),
+            ...(quietOnly ? { quiet: quiet.after } : {}),
             ...(effMs === "none" ? { milestone: "none" as const } : msSel ? { milestone: { id: msSel.id, title: msSel.title } } : {}),
           }} />
       )}
@@ -1711,6 +1744,8 @@ function ColumnView(p: {
   heads: Map<string, TaskGroup>; cardDefs: FieldDef[]; people: Person[]; requiredDefs: FieldDef[]; agents: string[]; meId: string; msTitles: Map<string, string>; personal: boolean;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
   alsoOn: (taskId: string) => string;
+  /** Cards gone quiet (Labs): days by task id. */
+  quietDays: ReadonlyMap<string, number>;
   canWrite: boolean; allowAdd: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; onQuickAdd: (title: string, values: FieldValues) => Promise<boolean>;
   onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
@@ -1722,7 +1757,7 @@ function ColumnView(p: {
     const head = p.heads.get(t.id);
     if (head) items.push(<div key={`g-${head.key}`} class="grp-h"><span>{head.label}</span><span class="num">{head.tasks.length}</span></div>);
     if (!dragged) { if (p.dropIndex === k) items.push(line); k++; }
-    items.push(<Card key={t.id} task={t} completed={p.completed} alsoOn={p.alsoOn(t.id)} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
+    items.push(<Card key={t.id} task={t} completed={p.completed} alsoOn={p.alsoOn(t.id)} quietDays={p.quietDays.get(t.id)} cardDefs={p.cardDefs} people={p.people} today={p.today} milestone={t.milestoneId ? p.msTitles.get(t.milestoneId) ?? null : null} personal={p.personal} selected={p.selected === t.id} dragging={dragged} canWrite={p.canWrite} onOpen={p.onOpen} onRun={p.onRun} onDragStart={p.onDragStart} onDragEnd={p.onDragEnd} onKey={p.onKey} />);
   }
   if (p.dropIndex !== null && p.dropIndex >= k) items.push(line);
   return (
@@ -1833,8 +1868,8 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draft
   );
 }
 
-function Card({ task, completed, alsoOn = "", cardDefs, people, today, milestone, personal, selected, dragging, canWrite, onOpen, onRun, onDragStart, onDragEnd, onKey }: {
-  task: Task; completed: boolean; alsoOn?: string; cardDefs: FieldDef[]; people: Person[]; today: string; milestone: string | null; personal: boolean; selected: boolean; dragging: boolean; canWrite: boolean;
+function Card({ task, completed, alsoOn = "", quietDays, cardDefs, people, today, milestone, personal, selected, dragging, canWrite, onOpen, onRun, onDragStart, onDragEnd, onKey }: {
+  task: Task; completed: boolean; alsoOn?: string; quietDays: number | undefined; cardDefs: FieldDef[]; people: Person[]; today: string; milestone: string | null; personal: boolean; selected: boolean; dragging: boolean; canWrite: boolean;
   onOpen: (t: Task) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const due = completed ? null : dueInfo(task.due, today);
@@ -1860,6 +1895,7 @@ function Card({ task, completed, alsoOn = "", cardDefs, people, today, milestone
       </span>}
       {milestone && <MilestoneBadge title={milestone} />}
       {alsoOn && <span class="t-also"><Icon name="link" size={11} /> {alsoOn}</span>}
+      <QuietLine days={quietDays} comments={task.commentCount} />
       {/* On a personal board every task is yours, so an unassigned card names nobody instead of saying Unassigned on each line. */}
       {(!quietOwner || task.work || targetDate || due || task.commentCount > 0) && <span class="t-meta">
         {!quietOwner && <><AssigneeMark task={task} />

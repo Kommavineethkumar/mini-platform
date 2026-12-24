@@ -135,7 +135,7 @@ async function labsPage(s) {
       const about = row(id).getByRole("button", { name: `About ${lab(id).name}` });
       await about.click();
       assert.equal(await about.getAttribute("aria-expanded"), "true");
-      assert.equal((await seen(page.locator(`[data-setting="lab-${id}"] + [role=note]`))), lab(id).sentence);
+      assert.equal((await seen(page.locator(`[data-setting="lab-${id}"] [role=tooltip]`))), lab(id).sentence);
       await about.click();
     }
   });
@@ -144,7 +144,7 @@ async function labsPage(s) {
     for (const l of LABS) {
       const missing = (await state(l.id)).startsWith("Needs ");
       assert.equal(await sw(l.id).getAttribute("aria-checked"), String(l.defaultOn && !missing), l.id);
-      if (!missing) assert((await state(l.id)).startsWith(l.defaultOn ? "On by default." : "Off."), `${l.id}: ${await state(l.id)}`);
+      if (!missing) assert((await state(l.id)).startsWith(l.defaultOn ? "On by default." : "Where:"), `${l.id}: ${await state(l.id)}`);
     }
     assert(LABS.some((l) => l.defaultOn), "no default-on lab in the registry");
   });
@@ -166,7 +166,7 @@ async function labsPage(s) {
     await page.getByText(`${lab(core).name} is on.`, { exact: false }).first().waitFor();
     await openLabs();
     assert.equal(await sw(core).getAttribute("aria-checked"), "true");
-    assert((await state(core)).startsWith("On."));
+    assert((await state(core)).startsWith("Where:"));
     await sw(core).click();
     await page.waitForFunction((id) => document.querySelector(`[data-setting="lab-${id}"] [role=switch]`)?.getAttribute("aria-checked") === "false", core);
   });

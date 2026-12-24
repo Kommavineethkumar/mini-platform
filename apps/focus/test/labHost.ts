@@ -1,0 +1,96 @@
+// A small Mini for the labs' tests: Focus's real worker over an in-memory `storage.kv` per workspace, other apps' actions as
+// each test sets them, and events the test sends. It counts every call, so a test can say that nothing was asked.
+import type { WorkerCtx } from "@mini/sdk/worker";
+import worker from "../src/worker";
+
+type Args = Record<string, unknown>;
+type Handler = (input: Args) => unknown;
+export interface Context { workspace: string; account?: string; org?: string; project?: string }
+
+export function createLabHost() {
+  const stores = new Map<string, Map<string, unknown>>();
+  const listeners = new Map<string, Set<(event: unknown) => void>>();
+  const state = {
+    context: { workspace: "local:one" } as Context,
+    settings: {} as Record<string, unknown>,
+    /** Other apps' actions, by id. An action without a handler is not installed. */
+    actions: new Map<string, Handler>(),
+    listing: undefined as undefined | (() => unknown),
+    /** Refuse storage calls on keys that match. */
+    failKeys: undefined as RegExp | undefined,
+    calls: [] as { name: string; input: Args }[],
+    invokes: [] as Args[],
+    opened: [] as unknown[],
+  };
+  const store = (ws = state.context.workspace) => {
+    const s = stores.get(ws) ?? new Map<string, unknown>();
+    stores.set(ws, s);
+    return s;
+  };
+  const emit = (name: string, event?: unknown) => { for (const fn of [...(listeners.get(name) ?? [])]) fn(event); };
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const kv = (op: string, args: Args): unknown => {
+    const ws = state.context.workspace, s = store(ws), key = String(args.key);
+    if (args.expectedWorkspace !== undefined && args.expectedWorkspace !== ws) throw new Error("storage.kv workspace changed; retry in the original workspace");
+    if (state.failKeys?.test(key)) throw new Error("Storage is not available.");
+    const wrote = () => queueMicrotask(() => emit("storage.changed", { appId: "dev.mini.focus", workspace: ws, key }));
+    if (op === "get" || op === "getGuarded") return { value: s.get(key) ?? null };
+    if (op === "set" || op === "setGuarded") { s.set(key, structuredClone(args.value)); wrote(); return { ok: true }; }
+    if (op === "compareExchange") {
+      const expected = args.expected as { present: boolean; value?: unknown }, next = args.replacement as { present: boolean; value?: unknown };
+      if (expected.present !== s.has(key) || (expected.present && !same(s.get(key), expected.value))) return { swapped: false };
+      if (next.present) s.set(key, structuredClone(next.value)); else s.delete(key);
+      wrote();
+      return { swapped: true };
+    }
+    throw new Error(`Unknown capability op storage.kv/${op}`);
+  };
+  /** Another app's action through `actions.invoke/invoke`, as a test sets it. */
+  let invoke: (args: Args) => unknown = () => ({ status: "ok", output: {} });
+  const cap = async (id: string, op: string, args: Args = {}): Promise<unknown> => {
+    if (id === "storage.kv") return kv(op, args);
+    if (id === "actions.invoke" && op === "list") {
+      state.calls.push({ name: "actions.list", input: args });
+      return state.listing ? state.listing() : { actions: [...state.actions.keys()].map((a) => ({ id: a })) };
+    }
+    if (id === "actions.invoke") { state.invokes.push({ op, ...args }); return op === "invoke" || op === "wait" ? invoke({ op, ...args }) : undefined; }
+    return {};
+  };
+  const mini = {
+    get context() { return state.context; },
+    get settings() { return state.settings; },
+    visible: true,
+    activeInterval: () => () => {},
+    on: (name: string, fn: (event: unknown) => void) => {
+      const set = listeners.get(name) ?? new Set();
+      listeners.set(name, set.add(fn));
+      return () => { set.delete(fn); };
+    },
+    ui: { setTitle: () => {}, openView: (o: unknown) => { state.opened.push(o); } },
+    actions: { did: () => true },
+    cap,
+    call: async (name: string, input: Args = {}): Promise<unknown> => {
+      state.calls.push({ name, input });
+      const own = (worker as unknown as Record<string, (i: Args, c: WorkerCtx) => Promise<unknown>>)[name];
+      if (own) return structuredClone(await own(input, { actor: { kind: "user" }, context: { ...state.context }, settings: {}, log: () => {}, invoke: async () => ({}), cap } as unknown as WorkerCtx));
+      const other = state.actions.get(name);
+      if (!other) throw new Error(`No app provides ${name}.`);
+      return other(input);
+    },
+  };
+  return {
+    mini, state, store, emit,
+    onInvoke: (fn: (args: Args) => unknown) => { invoke = fn; },
+    callsTo: (name: string) => state.calls.filter((c) => c.name === name),
+    listening: (name: string) => listeners.get(name)?.size ?? 0,
+    setLab: (key: string, on: boolean) => { state.settings = { ...state.settings, [key]: on }; emit("settings", state.settings); },
+    setContext: (context: Context) => { state.context = context; emit("context", context); },
+    reset: () => {
+      stores.clear(); listeners.clear(); invoke = () => ({ status: "ok", output: {} });
+      Object.assign(state, { context: { workspace: "local:one" }, settings: {}, actions: new Map(), listing: undefined, failKeys: undefined, calls: [], invokes: [], opened: [] });
+    },
+  };
+}
+
+/** The one the test's `vi.mock("@mini/sdk")` hands to the app. */
+export const host = createLabHost();

@@ -547,7 +547,7 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
           staleMs: SURFACE_LIMITS.reminderStaleMs,
         }
       : null,
-    ...(uses.tables ? { tables: recordWorkerConfig(namespaceOf(d.id), uses.tables) } : {}),
+    ...(uses.tables ? { tables: recordWorkerConfig(namespaceOf(d.id), uses.tables, d.name.trim() || "App") } : {}),
   };
   const records = uses.tables ? `,(${recordActions.toString()}),(${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()})` : "";
   // The config is data inside a script: `<` is escaped only so the text reads the same wherever it is shown.

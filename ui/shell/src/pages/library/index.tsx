@@ -51,6 +51,7 @@ import { ThemeShelf } from "./ThemeShelf";
 import { InstalledUseLine } from "./InstalledUseLine";
 import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
 import { openLedgerLinkOr } from "../../frame/PaneTouch";
+import { labGroupId } from "../settings/labsGroups";
 
 const BROWSER_ID = "dev.mini.browser";
 
@@ -343,7 +344,8 @@ export function LibraryPage(props: PageProps) {
     return <AppSettings appId={appId} tree={tree.data} focus={focus} part={part} askUninstall={askUninstall} onBack={() => props.navigate("library", { tab: "installed" })} toast={props.toast}
       openApp={(id, view, params) => props.openApp(id, view, params)} onGone={() => { refresh(); props.navigate("library", { tab: "installed" }); }}
       openLedgerLine={(line) => { const at = { section: "agent", row: "trust", line }; openLedgerLinkOr(at, () => props.navigate("settings", at)); }}
-      openLedger={(at) => props.navigate("settings", { section: "agent", row: "trust", areasOf: at })} />;
+      openLedger={(at) => props.navigate("settings", { section: "agent", row: "trust", areasOf: at })}
+      openLabs={(id) => props.navigate("settings", { section: "labs", row: labGroupId(id) })} />;
   }
 
   const openEngineSettings = () => props.navigate("settings", { section: "engine" });
