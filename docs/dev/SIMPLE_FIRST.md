@@ -132,6 +132,10 @@ These are names we use while building. Show the plain words instead; the old wor
 | Cable, plug, unplug | Connection, connect, disconnect |
 | Seam | What moved between panes |
 | The Commons | Panes standing around you |
+| Cue sheet, cue | Meeting plan, step |
+| Chord | Shortcut |
+| Show calls | Show commands |
+| Wipe (a theme) | Sweep |
 | Ambient rim | Light on busy panes |
 | Stain | Web text (kept, or about to be sent) |
 

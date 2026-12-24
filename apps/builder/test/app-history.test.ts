@@ -50,9 +50,9 @@ describe("app history (§1.11)", () => {
     expect(back.header).toBe(header);
   });
 
-  it("needs a header for the first turn and refuses a source over 96 KB", async () => {
+  it("needs a header for the first turn and refuses a source over 160 KB", async () => {
     await expect(commit(undefined, turn(1))).rejects.toThrow(/header/);
-    await expect(commit(undefined, { ...turn(1, { html: page(1, 97 * 1024) }), header })).rejects.toThrow(/too large to save/);
+    await expect(commit(undefined, { ...turn(1, { html: page(1, 161 * 1024) }), header })).rejects.toThrow(/too large to save/);
   });
 
   it("saves every source the checks accept: a 60 KB app only warns, so it must not be lost on save", async () => {
@@ -62,6 +62,13 @@ describe("app history (§1.11)", () => {
     const one = await commit(undefined, { ...turn(1, { html }), header });
     const two = await commit(one, turn(2, { html: page(2, 90 * 1024) }));
     expect(two.html).toBe(page(2, 90 * 1024));
+    expect(appBytes(two)).toBeLessThan(APP_BUDGET_BYTES);
+  });
+
+  it("the first and the newest version of the largest app are both kept", async () => {
+    const one = await commit(undefined, { ...turn(1, { html: page(1, 159 * 1024) }), header });
+    const two = await commit(one, turn(2, { html: page(2, 159 * 1024) }));
+    expect(Object.keys(two.snapshots)).toHaveLength(2);
     expect(appBytes(two)).toBeLessThan(APP_BUDGET_BYTES);
   });
 

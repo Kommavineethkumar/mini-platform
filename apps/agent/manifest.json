@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.42.0",
+  "version": "1.46.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -4557,6 +4557,20 @@
       "default": ""
     },
     {
+      "key": "easySteps",
+      "type": "boolean",
+      "title": "Use a cheaper model for easy steps",
+      "description": "Summaries, memory tidying and quick look-ups cost less. Your chat's own model still writes every reply.",
+      "default": true
+    },
+    {
+      "key": "easyModel",
+      "type": "string",
+      "title": "Model for easy steps",
+      "description": "A model id from Settings › Models. Empty lets Mini pick a cheaper one from the same AI service.",
+      "default": ""
+    },
+    {
       "key": "defaultInteractionMode",
       "type": "enum",
       "title": "Act, plan or review",
@@ -4715,7 +4729,7 @@
       "key": "memoryLearnQuietly",
       "type": "boolean",
       "title": "Learn while it works",
-      "description": "The agent saves lasting facts and preferences on its own (you can see, edit and forget them). Off: it only suggests them and you confirm.",
+      "description": "The agent saves lasting facts and preferences you mention on its own (you can see, edit and forget them). What it only read on a web page waits for you in Memory. Off: it only suggests them and you confirm.",
       "default": true
     },
     {
@@ -4779,7 +4793,7 @@
       "key": "memoryDreamModel",
       "type": "string",
       "title": "Model for tidying",
-      "description": "Leave empty to use the chat's model. A smaller model costs less.",
+      "description": "Leave empty to use the model for easy steps, or the chat's own when that is off.",
       "default": ""
     },
     {

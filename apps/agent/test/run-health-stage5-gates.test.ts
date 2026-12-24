@@ -145,7 +145,7 @@ describe("stage 5 gate 5: off until the person turns it on, and used only on the
     expect(spendKeys()).toEqual([]);
   });
 
-  it("one model call, in core/diagnose.ts, asked only by its sheet's actions; nothing that runs a turn can reach any of it", () => {
+  it("one model call, in core/diagnose.ts, asked only by its sheet's actions and a look of a bot its person started; nothing else that runs a turn can reach any of it", () => {
     const own = ["core/background-model.ts", "core/background-spend.ts", "core/background-gate.ts", "core/background-digest.ts", "ui/controllerBackground.ts", "ui/backgroundWords.ts", "ui/BackgroundAi.tsx"];
     for (const f of own) expect(src(f), f).not.toMatch(MODEL_CALL);
 
@@ -153,8 +153,10 @@ describe("stage 5 gate 5: off until the person turns it on, and used only on the
       readdirSync(new URL(`../src/${dir}`, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}${e.name}/`) : /\.tsx?$/.test(e.name) ? [`${dir}${e.name}`] : []));
     // A module specifier (static or dynamic), not a comment that names the file.
     const REACHES = /["'`][^"'`\n]*\/background-(?:model|spend|gate|digest)["'`]/;
-    const allowed = new Set([...own, "core/background-model.ts", "ui/uiState.ts", "core/diagnose.ts", "ui/controllerDiagnose.ts"]);
-    expect(files("").filter((f) => /\baskDiagnosis\(/.test(src(f)))).toEqual(["core/diagnose.ts", "ui/controllerDiagnose.ts"]);
+    const allowed = new Set([...own, "core/background-model.ts", "ui/uiState.ts", "core/diagnose.ts", "ui/controllerDiagnose.ts",
+      // A bot looks by itself only on terms of its own (Conversation.botLooks), never on this switch; it shares the one daily limit.
+      "core/bot-look-run.ts"]);
+    expect(files("").filter((f) => /\baskDiagnosis\(/.test(src(f)))).toEqual(["core/bot-look-run.ts", "core/diagnose.ts", "ui/controllerDiagnose.ts"]);
     expect(files("").filter((f) => /\bprepareBackgroundCall\(/.test(src(f)))).toEqual(["core/background-gate.ts", "ui/controllerDiagnose.ts"]);
     const reachers = files("").filter((f) => REACHES.test(src(f)));
     expect(reachers.filter((f) => !allowed.has(f))).toEqual([]);
@@ -213,7 +215,7 @@ describe("stage 5 gate 7: constants and prices", () => {
       ["o4-mini", 1.1, 4.4], ["o3-mini", 1.1, 4.4], ["o3", 2, 8], ["o1", 15, 60],
       ["llama", 0.2, 0.6], ["mistral", 0.4, 1.2], ["gemini", 1.25, 5],
     ]);
-    expect((JSON.parse(src("../manifest.json")) as { version: string }).version).toBe("1.42.0");
+    expect((JSON.parse(src("../manifest.json")) as { version: string }).version).toBe("1.46.0");
   });
 });
 

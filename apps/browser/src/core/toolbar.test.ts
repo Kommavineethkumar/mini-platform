@@ -198,10 +198,14 @@ describe("toolbarMenu", () => {
   it("carries what the in-pane More menu had", () => {
     const m = ids(base);
     expect(m).not.toContain("menu:newTab");
-    for (const id of ["menu:newPrivate", "menu:reopen", "menu:history", "menu:bookmarks", "zoom", "menu:copyLink", "menu:share", "menu:walkthrough", "menu:openSystem", "menu:find", "page:askPage", "menu:inspect", "menu:inspectPick", "snooze:tonight"]) expect(m).toContain(id);
+    for (const id of ["menu:newPrivate", "menu:reopen", "menu:history", "menu:bookmarks", "zoom", "menu:copyLink", "menu:walkthrough", "menu:openSystem", "menu:find", "page:askPage", "menu:inspect", "menu:inspectPick", "snooze:tonight"]) expect(m).toContain(id);
   });
   it("leaves out what does not apply", () => {
-    expect(ids({ ...base, standalone: true })).not.toContain("menu:share");
+    // Send to… is a page item, so it is at rest in More and can stand in the bar: only for a page that may be sent.
+    const send = (i: ToolbarInput) => toolbarItems(i).find((x) => x.id === "menu:share");
+    expect(send({ ...base, canShare: true })).toMatchObject({ title: "Send to…", default: "menu", shortcut: "Mod+Alt+Shift+S" });
+    expect(send({ ...base, canShare: false })).toBeUndefined();
+    expect(send({ ...base, canShare: true, standalone: true })).toBeUndefined();
     expect(ids({ ...base, standalone: true })).not.toContain("menu:walkthrough");
     expect(ids({ ...base, inspectable: false })).not.toContain("menu:inspect");
     // Print: in the words its engine calls for, and only where the engine can print the page.
@@ -243,6 +247,14 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, practice: true, web: false })).not.toContain("menu:practice");
     expect(ids({ ...base, practice: true, standalone: true })).not.toContain("menu:practice");
   });
+  it("offers Dark page only where it changes something, with a tick while the page is shown dark", () => {
+    const row = (i: Partial<ToolbarInput>) => toolbarMenu({ ...base, ...i }).find((e) => e.id === "menu:darkPage");
+    expect(row({})).toBeUndefined();
+    expect(row({ darkPage: true, web: false })).toBeUndefined();
+    expect(row({ darkPage: true })).toEqual({ id: "menu:darkPage", label: "Dark page", icon: "moon", check: true });
+    expect(row({ darkPage: false })).not.toHaveProperty("check");
+  });
+
   it("offers Translate page only with its Labs switch on, on a web page, beside Find", () => {
     expect(ids(base)).not.toContain("menu:translate");
     expect(ids({ ...base, translate: true, web: false })).not.toContain("menu:translate");

@@ -3,7 +3,7 @@
 // the view. The agent-facing text/outline/search actions are `handler: "ui"` actions answered by the Reader view.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { cleanPrefs, cleanRotation, DEFAULT_PREFS, DOC_PREFIX, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation } from "./core";
+import { cleanPrefs, cleanRotation, DEFAULT_PREFS, DOC_PREFIX, docKey, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation } from "./core";
 import { basename, hostPath, requirePdfPath } from "./policy";
 import { continueWidget, type ContinueWidget } from "./continueWidget";
 import { readingScreen } from "./launcherScreen";
@@ -122,12 +122,7 @@ async function change<R>(ctx: WorkerCtx, keys: string[], plan: (values: unknown[
 /** The stored list as paths: anything that is not a list of strings (a damaged or foreign value) counts as empty. */
 const pathsOf = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((p): p is string => typeof p === "string") : []);
 
-/** Keys are derived from the path so they stay short and safe whatever the file name holds. */
-export function docKey(path: string): string {
-  let a = 0x811c9dc5, b = 0x9e3779b9;
-  for (let i = 0; i < path.length; i++) { const c = path.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b); }
-  return DOC_PREFIX + (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
-}
+export { docKey };
 
 const limit = (v: unknown, fallback: number, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(1, Math.floor(v))) : fallback);
 const progressOf = (page: number, pages: number) => (pages > 1 ? Math.round(((page - 1) / (pages - 1)) * 1000) / 1000 : page >= 1 ? 1 : 0);
