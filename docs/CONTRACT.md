@@ -98,6 +98,10 @@ An action may declare what it would do as one plain sentence, for the command ba
 - **Validity.** An invalid preview is ignored (the action itself is unaffected). The rules are `checkActionPreview` / `fillPreview` in `@mini/types` (`sdk/types/actionPreview.ts`) and their twin `mini_contract::action_preview` (`check_action_preview` / `fill_preview`); both run the shared cases in `sdk/js/contract/action-preview.cases.json`.
 - **Host.** The Rust host keeps the field: `mini-contract`'s `ActionDef` has `preview: Option<ActionPreview>` (skipped when absent), so `GET /api/v1/actions` and app rows (full, and slim, which keeps it as is) carry it as declared. A preview is checked against the action's own `input` when the manifest is read: an invalid one, or one of a kind the host does not know, is dropped (the host logs a warning at install and dev link naming the action and why) and never fails the install or the action.
 
+### What an action says when it worked (`message` in its answer, optional)
+
+An action the person runs from the command bar, the launcher or the menu bar ends in one notice. With `"message": "Saved to Reading."` in the answer the notice is that sentence; without a `message` it is "<the action's title>: done.". An empty `message` says that the app has shown it already (it opened a dialog, moved to what was asked for, or gave a message of its own), so nothing is said on top of it (`ui/shell/src/state/actionSaid.ts`).
+
 ### Undo from the bar (`undo` in an action's answer, optional; LABS-BUILT.md "The bar knows the pane", one undo)
 
 An action's answer may say how to take its change back, as one of the same app's own actions:
@@ -2040,6 +2044,14 @@ With `labs.phonetoday` on (off by default), the desktop shell publishes what tod
 - **Where it is read.** From `schedule.events.list.v1`, `teamboard.tasks.list.v1` and `notes.todos.dated.v1`, each app's own read-only action, in the workspace in front, as the launcher's answer to "today" is. Read when a phone looks and the last reading is over three minutes old, when a widget of those apps changes, and at the latest every few minutes while such a phone is paired. Nothing is asked with the switch off, with no phone paired at `full` or `read_only`, or while Mini is locked; then only `locked` travels.
 - **What a phone may say.** `focus_app {appId: "core", viewId: "today", openIfClosed: false, target: "host", params}` with `{today: 1, kind: "look"}` or `{today: 1, kind: "tick" | "untick" | "open", id}`, counted only with the host's `via: "paired"` and only for an id shown now. A tick runs what the launcher's "Mark as done" does (`teamboard.task.update.v1` to the last column, `notes.todo.set.v1`), as the person, so rules and approvals apply; a task with a review set up cannot be ticked. `untick` puts back only what was ticked there. `open` opens the thing on the computer.
 - **Scopes stay as they are.** A `read_only` phone gets the day and may not tick. `approvals_only` and `selected_apps` never get `core.today`.
+
+### Page updates on the paired phone
+
+Added 2026-12-24, additive. What is new on the pages the person has the Browser watch, on Remote's first tab. No new endpoint, capability or scope. Design, rules and what a lock screen may show: [page-updates-phone.md](design/page-updates-phone.md).
+
+- **What now travels to a paired phone.** `core.pageupdates`: `updates: {v: 1, place, items, more, quietUntil?, locked?, last}`, an item `{id, title, what, site, at, rightAway?, link?}`, at most 20. `what` is one line. `link` is left out for a sign-in page and for an address with a key or a code in it. It comes from `browser.watch.phone.v1`, which answers Mini itself only, and is asked for only while a phone is paired at `full` or `read_only`. While Mini is locked only `locked` travels. The setting `updatesOnPhone` of the Browser turns it off.
+- **What a phone may say.** `focus_app {appId: "core", viewId: "pageupdates", openIfClosed: false, target: "host", params}` with `{updates: 1, kind: "look"}`, `{updates: 1, kind: "seen", place, marks: [{id, upTo}]}` or `{updates: 1, kind: "open", place, id, cmd}`, counted only with the host's `via: "paired"` and only for a page in the list. `seen` is `browser.watch.seen.v1`, never later than the news the Browser found.
+- **Scopes stay as they are.** A `read_only` phone gets the list and may say nothing. `approvals_only` and `selected_apps` never get it.
 
 ### Duplicating what a pane shows (Passing paper, labs)
 

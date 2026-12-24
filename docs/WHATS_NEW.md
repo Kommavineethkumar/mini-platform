@@ -162,6 +162,7 @@ Everything here works on a phone that you paired with Mini.
 
 - **Answer your team from your phone:** When a teammate hands you something, asks a question or mentions you, answer it from your paired phone with a press or a few words.
 - **Send to your phone:** Choose "Send to my phone" in Mini to put a link, a text or a list on your paired phone, and see when it was seen.
+- **Page updates on your phone:** See which of the pages you watch have changed, open one on the phone, or tick it off everywhere. Nothing goes to the phone's lock screen.
 - **Write it down:** Type a thought on your phone and keep it as a note, a task or an event, with Undo.
 - **Join in from your phone:** In a live session, use the phone paired with Mini to vote, raise a hand and react, or move to the next card if you are the host.
 - **See who is here:** See which teammates are around, write to one, open what they have open on your computer, or ask them to look at yours with you.

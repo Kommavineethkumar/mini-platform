@@ -5,9 +5,9 @@ import { useCollabRoom } from "@mini/kit";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { bare, type Ctx } from "./core";
 import {
-  FORMS_FULL, FORMS_LOOK_ONLY, FORMS_OFFLINE, FORMS_ROOM, FORM_CHANGED, FORM_FAILED, FORM_GONE, MAX_FORMS, NO_REQUESTS, REQUESTS_ROOM,
-  formOf, formProblem, newFormId, readForms, requestKey, requestOf, requestProblem, requestsByTask, sameForm,
-  type FormDraft, type FormEntry, type Named, type RequestForm, type RequestsByTask, type StoredRequest,
+  FORMS_FULL, FORMS_LOOK_ONLY, FORMS_OFFLINE, FORMS_ROOM, FORM_CHANGED, FORM_FAILED, FORM_GONE, MAX_FORMS, NO_REFUSALS, NO_REQUESTS, REFUSED_KEPT_MS, REQUESTS_ROOM,
+  askedProblem, formOf, formProblem, newFormId, readForms, refusalKey, refusalOf, refusalsByTask, requestKey, requestOf, requestsByTask, sameForm,
+  type FormDraft, type FormEntry, type Named, type Refusal, type Refusals, type RequestForm, type RequestsByTask, type StoredRequest,
 } from "./forms";
 import { atOnce } from "./roomNow";
 import type { TakeBack } from "./useSavedViews";
@@ -24,6 +24,8 @@ export interface FormStore {
   mayWrite: boolean;
   /** Which form a task came from, and who asked. */
   requests: RequestsByTask;
+  /** Why the team did not take a request on, by the task it was. */
+  refusals: Refusals;
   /** Each gives null when nothing was changed; the person was told why. */
   add(d: FormDraft, at: FormPlace): Promise<RequestForm | null>;
   /** `was`: the form as this person opened it. A change somebody made since is not written over; that it was stopped or opened again is kept. */
@@ -36,6 +38,10 @@ export interface FormStore {
   asked(task: string, form: Named): Promise<boolean>;
   /** `asked` can be kept now. */
   mayAsk: boolean;
+  /** This request goes off the board and is not done: whoever asked reads why. False when that could not be kept. */
+  turnDown(task: { id: string; title: string }, why: string): Promise<boolean>;
+  /** The task is back on the board. */
+  takenBack(task: string): void;
   forget(task: string): void;
 }
 
@@ -72,12 +78,12 @@ export function useForms({ on, ctx, meId, canWrite, tasks, isGone }: {
   /** A team board that has loaded. */
   on: boolean; ctx: Ctx; meId: string; canWrite: boolean; tasks: readonly { id: string }[]; isGone: (task: string) => Promise<boolean>;
 }): FormStore {
-  const room = useBoardRoom<FormEntry>(FORMS_ROOM, formProblem, on, ctx), asks = useBoardRoom<StoredRequest>(REQUESTS_ROOM, requestProblem, on, ctx);
-  const rs = useCollabRoom<FormEntry, never>(room), qs = useCollabRoom<StoredRequest, never>(asks);
+  const room = useBoardRoom<FormEntry>(FORMS_ROOM, formProblem, on, ctx), asks = useBoardRoom<StoredRequest | Refusal>(REQUESTS_ROOM, askedProblem, on, ctx);
+  const rs = useCollabRoom<FormEntry, never>(room), qs = useCollabRoom<StoredRequest | Refusal, never>(asks);
   const known = !!room && (rs.status === "live" || rs.status === "offline");
   const list = useMemo(() => (known ? readForms(rs.entries) : []), [known, rs.entries]);
-  const requests = useMemo(() => (asks ? requestsByTask(qs.entries) : NO_REQUESTS), [asks, qs.entries]);
-  const live = useRef({ room, asks, meId, requests }); live.current = { room, asks, meId, requests };
+  const requests = useMemo(() => (asks ? requestsByTask(qs.entries) : NO_REQUESTS), [asks, qs.entries]), refusals = useMemo(() => (asks ? refusalsByTask(qs.entries) : NO_REFUSALS), [asks, qs.entries]);
+  const live = useRef({ room, asks, meId, requests, refusals }); live.current = { room, asks, meId, requests, refusals };
   const acts = useRef<Pick<FormStore, "add" | "change" | "shut" | "remove">>();
   acts.current ??= (() => {
     /** One change on what the room holds this moment; null, with the reason said, when it was not made. */
@@ -135,13 +141,28 @@ export function useForms({ on, ctx, meId, canWrite, tasks, isGone }: {
     if (!r || r.readOnly || !entry) return false;
     return r.update(requestKey(task), entry).then(() => true, () => false);
   }, []);
+  const turnDown = useCallback(async (task: { id: string; title: string }, why: string) => {
+    const r = live.current.asks;
+    if (!r || r.readOnly) return false;
+    return r.update(refusalKey(task.id), refusalOf(task, why, { id: live.current.meId, name: r.scope.self?.name ?? "" }, Date.now())).then(() => true, () => false);
+  }, []);
+  const takenBack = useCallback((task: string) => {
+    const r = live.current.asks;
+    if (r && !r.readOnly && live.current.refusals.has(task)) void r.remove(refusalKey(task)).catch(() => {});
+  }, []);
   const forget = useCallback((task: string) => {
     const r = live.current.asks;
+    takenBack(task);
     if (r && !r.readOnly && live.current.requests.has(task)) void r.remove(requestKey(task)).catch(() => {});
   }, []);
   const told = useTakeBack();
   const mayWrite = canWrite && known && !rs.readOnly;
-  const links = useMemo(() => new Map([...requests].map(([task, r]) => [task, [r]] as const)), [requests]);
-  useTidyWork({ on: mayWrite && requests.size > 0, tasks, isGone, forget, read: () => { const r = live.current.asks; return r && { links, same: () => live.current.asks === r }; } });
-  return { list, known, mayWrite, mayAsk: !!asks && !qs.readOnly, requests, ...acts.current, told, asked, forget };
+  // Why a request was turned down can be read for a month; a day of that is what the tidying waits by itself.
+  const links = useMemo(() => {
+    const out = new Map<string, { at: number }[]>([...requests].map(([task, r]) => [task, [r]]));
+    for (const [task, no] of refusals) out.set(task, [...(out.get(task) ?? []), { at: no.at + REFUSED_KEPT_MS - 86_400_000 }]);
+    return out;
+  }, [requests, refusals]);
+  useTidyWork({ on: mayWrite && links.size > 0, tasks, isGone, forget, read: () => { const r = live.current.asks; return r && { links, same: () => live.current.asks === r }; } });
+  return { list, known, mayWrite, mayAsk: !!asks && !qs.readOnly, requests, refusals, ...acts.current, told, asked, turnDown, takenBack, forget };
 }

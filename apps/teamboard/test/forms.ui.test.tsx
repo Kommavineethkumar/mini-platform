@@ -27,7 +27,7 @@ const ANA = { id: "ana", name: "Ana" }, ASHA = { id: "asha", name: "Asha" }, PRI
 const FORMS = "board.forms", REQUESTS = "board.requests", ID = "form.design-1", SHARED: Ctx = { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" };
 const DESIGN: FormEntry = { v: 1, name: "Design request", about: "For anything that needs a designer", asks: [{ id: "q1", kind: "line", label: "What do you need?", need: true }, { id: "q2", kind: "choice", label: "How big?", need: true, choices: ["Small", "Large"] }, { id: "q3", kind: "text", label: "What is it for?" }], give: PRIYA, by: ASHA, at: 5 };
 const root = document.body.appendChild(document.createElement("div"));
-let net = teamNet(), portal = followNet(), me = ANA, canWrite = true, tasks: Task[] = [], fields: unknown[] = [], failing: Error | null = null;
+let net = teamNet(), portal = followNet(), me = ANA, canWrite = true, mayDelete = false, gone: Task[] = [], tasks: Task[] = [], fields: unknown[] = [], failing: Error | null = null;
 const open: { close(): void }[] = [];
 const task = (id: string, o: Partial<Task> = {}): Task => ({
   id, title: `Task ${id}`, order: 1, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column: "todo", notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
@@ -35,15 +35,19 @@ const task = (id: string, o: Partial<Task> = {}): Task => ({
 });
 
 beforeEach(() => {
-  net = teamNet(); portal = followNet(); me = ANA; canWrite = true; failing = null; fields = []; h.command.clear(); h.shared.clear(); h.params = undefined;
+  net = teamNet(); portal = followNet(); me = ANA; canWrite = true; mayDelete = false; gone = []; failing = null; fields = []; h.command.clear(); h.shared.clear(); h.params = undefined;
   tasks = [task("a")];
   h.collab = device(net, teamScope(ANA)); h.messages = portal.api("ana");
   h.request.mockImplementation(async (_a: string, method: string, path: string, body?: Record<string, unknown>) => {
     if (method === "GET" && path.endsWith("/board")) return {
       board: { id: "b1", orgId: "org_1", workspaceId: "ws_1", projectId: "prj_1", workspace: { id: "ws_1", name: "Team" }, project: { id: "prj_1", name: "Launch" }, onboarded: true, fields,
         columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }], doneColumn: "done" },
-      tasks, people: [ANA, ASHA, PRIYA].map((p) => ({ ...p, email: `${p.id}@x.test`, role: "member" })), can: { write: canWrite, columns: false },
+      tasks, people: [ANA, ASHA, PRIYA].map((p) => ({ ...p, email: `${p.id}@x.test`, role: "member" })), can: { write: canWrite, delete: mayDelete, restore: true, columns: false },
     };
+    const review = /tasks\/([^/]+)\/deletion-review$/.exec(path)?.[1], back = /tasks\/([^/]+)\/restore$/.exec(path)?.[1];
+    if (review && method === "GET") return { taskId: review, title: tasks.find((t) => t.id === review)?.title, commentCount: 0, reviewedDeletion: "a".repeat(64) };
+    if (review) { gone = [...gone, ...tasks.filter((t) => t.id === review)]; tasks = tasks.filter((t) => t.id !== review); return { ok: true }; }
+    if (back) { const t = gone.find((x) => x.id === back); if (t) tasks = [...tasks, t]; return { task: t }; }
     if (method === "GET" && path.replace(/^\//, "") === "me") return { user: me };
     if (method === "POST" && path.endsWith("/tasks")) {
       if (failing) throw failing;
@@ -291,4 +295,47 @@ it("shows how urgent a request is on its card, and opens the part of the form th
   expect(made()).toMatchObject([{ title: "The printer", labels: ["I cannot work"] }]);
   await press(button("Done"));
   expect(root.querySelector('[data-task="n1"]')?.textContent).toContain("I cannot work");
+});
+
+/** Ana asks for a logo, and Priya, who may delete tasks, has that task open. */
+const asksPriya = async () => {
+  await mount(); await keep(); await press(button("Make a request"));
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Design request")));
+  await type("What do you need?", "A logo"); await pick("Small"); await press(button("Send request")); await press(button("Done"));
+  mayDelete = true; await as(PRIYA); await press(root.querySelector('[data-task="n1"]')); await vi.waitFor(() => expect(button("Turn down")).toBeTruthy());
+};
+const mineNow = async () => { await as(ANA); await press(button("Make a request")); return dialog()?.textContent ?? ""; };
+
+it("turns a request down with a reason, which the person who asked is told and still reads", async () => {
+  await asksPriya();
+  await press(button("Turn down"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Turn down this request?"));
+  await type("Why?", "No budget this month.");
+  await press([...document.querySelectorAll("button")].filter((b) => b.textContent === "Turn down").pop());
+  expect(root.querySelector('[data-task="n1"]')).toBeNull();
+  await vi.waitFor(() => expect(portal.bodies).toEqual(["@{user:ana}: Not taken on: “No budget this month.”"]));
+  expect(portal.inbox).toEqual([{ to: "ana", title: "the task “A logo”" }]);
+  expect(net.stored(REQUESTS)["no:n1"]).toMatchObject({ title: "A logo", why: "No budget this month.", by: { id: "priya" } });
+  const said = await mineNow();
+  expect(said).toMatch(/Your requests.*A logo.*Design request.*Priya: “No budget this month.”.*Not taken on/);
+  expect(document.querySelector(".rf-no button")).toBeNull();
+});
+
+it("takes that back when the task comes back, and says so to whoever asked", async () => {
+  await asksPriya(); await press(button("Turn down"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Turn down this request?"));
+  await press([...document.querySelectorAll("button")].filter((b) => b.textContent === "Turn down").pop());
+  await vi.waitFor(() => expect(portal.bodies).toEqual(["@{user:ana}: Not taken on, with no reason given"]));
+  await press([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Undo")));
+  await vi.waitFor(() => expect(root.querySelector('[data-task="n1"]')).toBeTruthy());
+  await vi.waitFor(() => expect(portal.bodies[1]).toMatch(/^@\{user:ana\}: It is back on the board\.\nmini:/));
+  expect(net.stored(REQUESTS)["no:n1"]).toBeUndefined();
+  expect(await mineNow()).toMatch(/A logo.*To do/);
+});
+
+it("deletes a request of one's own, and a task nobody asked for with a form, as before", async () => {
+  await asksPriya();
+  await as(ANA); await press(root.querySelector('[data-task="n1"]')); await vi.waitFor(() => expect(button("Delete")).toBeTruthy());
+  expect(button("Turn down")).toBeUndefined();
+  await as(PRIYA); await press(root.querySelector('[data-task="a"]')); await vi.waitFor(() => expect(button("Delete")).toBeTruthy());
 });
