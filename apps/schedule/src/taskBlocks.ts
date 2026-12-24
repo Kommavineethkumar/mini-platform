@@ -125,9 +125,9 @@ export const timesSaid = (spans: Span[], now: number, hour12: boolean): string =
 export function noTimeSaid(count: number, thisWeek: boolean): string {
   return `${count} ${count === 1 ? "task" : "tasks"} due ${thisWeek ? "this week" : "in the week shown"} ${count === 1 ? "has" : "have"} no time set aside.`;
 }
-/** "2 blocks passed while their tasks are still open." */
+/** "2 blocks of time did not happen, and their tasks are still open.": the words of the panel (FitPanel.tsx) and of planShift.ts. */
 export const slippedSaid = (count: number): string =>
-  count === 1 ? "1 block of time passed while its task is still open." : `${count} blocks of time passed while their tasks are still open.`;
+  count === 1 ? "1 block of time did not happen, and its task is still open." : `${count} blocks of time did not happen, and their tasks are still open.`;
 
 /** Why a task has no proposal, and what is nearest. */
 export function shortSaid(o: { due: string | undefined; only: number | null; near: Span[]; now: number; hour12: boolean }): string {

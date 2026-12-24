@@ -246,6 +246,18 @@ it("in the last working hour, what did not happen today goes to the next working
   expect(time("report")).toBe("9 9:00");
 });
 
+it("what was left alone in the evening is not brought up again by Fit my tasks", async () => {
+  vi.setSystemTime(on(7, 17, 5));
+  lab.settings = { labsPlansMove: true, labsFitTasks: true };
+  lab.mine.rows = [block("report", on(7, 9))];
+  lab.shared.rows = [];
+  await start();
+  expect(said()).toBe("“Work on report” did not happen today.");
+  expect(inLine()).toEqual(["Move to tomorrow", "Other times", "Leave it"]);
+  await press("Leave it");
+  expect(root.querySelector(".hold-line")).toBeNull();
+});
+
 it("shares one line with the other parts of Schedule: the plan that changed first, then tasks with no time, then focus time to hold", async () => {
   lab.settings = { labsPlansMove: true, labsFitTasks: true, labsHoldFocus: true, labsDayLoad: true };
   tasks = tasks.map((t) => (t.id === "slides" ? { ...t, due: "2024-02-09" } : t));
@@ -256,6 +268,4 @@ it("shares one line with the other parts of Schedule: the plan that changed firs
   expect(lines()).toEqual(["1 task due this week has no time set aside."]);
   // The Board is read once for both.
   expect(lab.call.mock.calls.filter(([x, i]) => x === TASKS && !(i as { assignee?: string }).assignee)).toHaveLength(2);
-  tasks = [];
-  await act(async () => { lab.onVisibility?.(true); });
 });

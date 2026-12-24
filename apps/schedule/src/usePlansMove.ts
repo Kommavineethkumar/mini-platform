@@ -69,6 +69,8 @@ export interface PlansMove {
   moveTo: (b: OwnBlock, at: Span) => void;
   others: (b: OwnBlock) => Span[];
   leave: (keys: string[]) => void;
+  /** The person said to leave this block that did not happen: no other line brings it up again. */
+  leftAlone: (b: { id: string; value: Span }) => boolean;
   writing: boolean;
   note: string | null;
   /** The dashed blocks for the grid, and the blocks they stand in for. */
@@ -191,7 +193,7 @@ export function usePlansMove(a: PlansMoveArgs): PlansMove {
     runLate: () => { cancel(); setNote(null); setBy(delaysNow()[0] ?? null); },
     delay: (next) => { setHand(new Map()); setStay(new Set()); setBy(next); },
     takeOff: (id, on) => setOff((was) => { const next = new Set(was); if (on) next.add(id); else next.delete(id); return next; }),
-    cancel, move, leave, writing, note, ghosts, hidden,
+    cancel, move, leave, leftAlone: (b) => a.on && kept.has(passedKey("missed", b)), writing, note, ghosts, hidden,
     moveTo: (block, to) => move([{ block, to }]),
     apply: () => {
       if (!plan) return;

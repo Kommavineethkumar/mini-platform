@@ -194,14 +194,15 @@ export function FitPanel({ fit, now, hour12, narrow, othersSeeBusy, week, goesBy
 }
 
 export interface FitLineSays { said: string; press: "Review" | "Fit my tasks"; clear?: true }
-/** What is most worth a press while the panel is closed, or null: then the line is not there at all. */
-export function fitLineSays(fit: Fit, now: number, week: Span): FitLineSays | null {
+/** What is most worth a press while the panel is closed, or null: then the line is not there at all. `left`: blocks the person said to leave alone (planShift.ts). */
+export function fitLineSays(fit: Fit, now: number, week: Span, left: (b: TaskBlock) => boolean = () => false): FitLineSays | null {
   const thisWeek = isThisWeek(week, now);
   const n = fit.proposals.length;
   if (n > 0) return { said: fit.note ?? `${n} proposed ${n === 1 ? "block is" : "blocks are"} not added yet.`, press: "Review", clear: true };
   if (fit.board !== "ok") return null;
   if (fit.noTime > 0) return { said: noTimeSaid(fit.noTime, thisWeek), press: "Fit my tasks" };
-  if (fit.slipped.length > 0 && thisWeek) return { said: slippedSaid(fit.slipped.length), press: "Fit my tasks" };
+  const slipped = fit.slipped.filter((b) => !left(b)).length;
+  if (slipped > 0 && thisWeek) return { said: slippedSaid(slipped), press: "Fit my tasks" };
   if (fit.freeable.length > 0 && thisWeek) return { said: `${fit.freeable.length} ${fit.freeable.length === 1 ? "block is for a task that is" : "blocks are for tasks that are"} done.`, press: "Review" };
   return null;
 }

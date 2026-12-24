@@ -174,7 +174,7 @@ export function laterDay(moving: OwnBlock[], around: Around): Move[] {
 }
 
 /** What "Leave it" is remembered by for a block that is late, or did not happen. */
-export const passedKey = (why: "late" | "missed", b: OwnBlock): string => `${why} ${b.id} ${b.value.start}`;
+export const passedKey = (why: "late" | "missed", b: { id: string; value: Span }): string => `${why} ${b.id} ${b.value.start}`;
 
 // ------------------------------------------------------------------ remembered
 

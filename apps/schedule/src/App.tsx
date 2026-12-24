@@ -1556,7 +1556,7 @@ export function App() {
   // time of the week, so with both on there is still one line.
   const holdShown = labs.holdFocus && planWhere !== null && eventsRead;
   // One line above the grid at a time, the one worth the most right now (dayLine.ts). None but a plan that is being moved beside the panel.
-  const fitSays = fitShown && !fit.open && eventsRead ? fitLineSays(fit, now, fitWeek) : null;
+  const fitSays = fitShown && !fit.open && eventsRead ? fitLineSays(fit, now, fitWeek, plans.leftAlone) : null;
   const panelOpen = fitShown && fit.open;
   const line = pickLine({
     search: elsewhereFound.length > 0, draft: plans.has.draft || (fitSays !== null && fit.proposals.length > 0), question: which.open.some((t) => t.asksMe),
@@ -1683,7 +1683,7 @@ export function App() {
           {(offersBusy || labs.shareFree || (labs.everyonesDay && view === "day") || fitShown || lateOffered) && <>
             {(offered.length > 0 || portfolio.applies || canExport || importTo !== null) && <MenuSep />}
             {fitShown && <MenuItem icon="kanban" onClick={() => { setMoreAt(null); fit.setOpen(true); }}>Fit my tasks</MenuItem>}
-            {lateOffered && <MenuItem icon="clock" onClick={() => { moreRow(() => { fit.setOpen(false); plans.runLate(); }); }}>Running late</MenuItem>}
+            {lateOffered && <MenuItem icon="clock" onClick={() => { moreRow(() => { fit.setOpen(false); setTogether(false); plans.runLate(); }); }}>Running late</MenuItem>}
             {labs.everyonesDay && view === "day" && <MenuItem icon="users" check={together} onClick={() => moreRow(() => setTogether(!together))}>Everyone’s day</MenuItem>}
             {offersBusy && <MenuItem icon="clock" check={sharesBusy} disabled={busy.offline && !sharesBusy} onClick={() => moreRow(switchBusy)}
               sub={busy.offline && !sharesBusy ? "You are offline" : WHAT_OTHERS_SEE}>Share when I’m busy</MenuItem>}
