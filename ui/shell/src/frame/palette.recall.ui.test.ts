@@ -52,7 +52,7 @@ vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn(), sidebarCreate: v
 vi.mock("../state/desktopBridge", async (orig) => ({ ...(await orig<typeof import("../state/desktopBridge")>()), dispatchPalettePayload: vi.fn(), closeFloatingPalette: vi.fn() }));
 
 const env = usePaletteRecallEnv();
-const { field, options, option, type, open } = env;
+const { field, option, type, open } = env;
 beforeEach(() => {
   mockApi.actions = defaultActions;
   mockApi.invoke = defaultInvoke;

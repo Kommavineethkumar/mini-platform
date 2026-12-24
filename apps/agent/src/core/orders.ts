@@ -12,7 +12,7 @@
 // real limits are elsewhere: the host asks before anything external or destructive, in every mode. Pure, no I/O.
 
 /** Text split by invisible characters, or in full-width letters, reads the same to a model: put it back before looking. */
-const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]/g;
+const INVISIBLE = /[\ufe00-\ufe0f\u034f\u17b4\u17b5\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\uffa0]/g;
 
 /**
  * Letters from other alphabets that are drawn the same as a Latin letter: Cyrillic `о`, Greek `Ι` and the like. A model

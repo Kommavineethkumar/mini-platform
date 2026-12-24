@@ -21,17 +21,17 @@ export const TOOLS: Record<Group, Tool[]> = {
   ],
   Lines: [
     { do: "sort", title: "Sort A to Z", sub: "Numbers in order too, so 9 is before 10" },
-    { do: "unique", title: "Remove repeated lines", sub: "Keeps the first of each" },
+    { do: "unique", title: "Remove repeated lines", sub: "Keeps the first of each, whatever its capitals" },
     { do: "number", title: "Number the lines", sub: "1. 2. 3. in front of each line" },
-    { do: "unmark", title: "Remove numbers and bullets", sub: "Takes them off the front of each line" },
+    { do: "unmark", title: "Remove numbers and bullets", sub: "Boxes to tick too, off the front of each line" },
     { do: "comma", title: "Lines to a comma list", sub: "One line, with commas between" },
     { do: "split", title: "Comma list to lines", sub: "Each item on its own line" },
   ],
   Letters: [
     { do: "sentence", title: "Sentence case", sub: "A capital only where a sentence starts" },
     { do: "title", title: "Title Case", sub: "A Capital on Each Main Word" },
-    { do: "upper", title: "UPPER CASE", sub: "Every letter a capital" },
-    { do: "lower", title: "lower case", sub: "No capitals" },
+    { do: "upper", title: "UPPER CASE", sub: "Every letter a capital, but not in links" },
+    { do: "lower", title: "lower case", sub: "No capitals, but links stay as they are" },
   ],
 };
 const TITLES = new Map(Object.values(TOOLS).flat().map((t) => [t.do, t.title]));
@@ -67,7 +67,9 @@ const mapLines = (t: string, f: (line: string) => string): string => linesOf(t).
 const filled = (t: string): string[] => linesOf(t).filter((l) => l.trim());
 const spaces = (t: string): string => mapLines(t.replace(/[\u200B\uFEFF]/g, ""), (l) => l.replace(SPACES, " ").trim()).replace(/\n{3,}/g, "\n\n").trim();
 
-const MARK = /^\s*(?:[-*•‣▪–]|\p{Nd}{1,4}[.)])\s+/u;
+const MARK = /^\s*(?:[-*•‣▪–☐☑☒]|\p{Nd}{1,4}[.)])\s+/u;
+/** The box of a checklist, as "- [ ] milk" has it. */
+const TICK = /^\[[ xX]?\]\s+/;
 /** Lines of one paragraph become one line; an empty line still ends it, and a list keeps its rows. A word cut by a hyphen is whole again. */
 function join(t: string): string {
   const out: string[] = [];
@@ -113,19 +115,33 @@ function sort(t: string, lang?: string): string {
   const by = order(lang);
   return filled(t).map((l) => ({ l, k: l.trim() })).sort((a, b) => by(a.k, b.k)).map((x) => x.l).join("\n");
 }
-function unique(t: string): string {
+/** "Milk" repeats "milk", as it does for finding and sorting. A link is the same only letter for letter. */
+function unique(t: string, lang?: string): string {
   const seen = new Set<string>();
-  return linesOf(t).filter((l) => { const k = l.trim().normalize("NFC"); if (!k) return true; if (seen.has(k)) return false; seen.add(k); return true; }).join("\n");
+  return linesOf(t).filter((l) => { const k = lower(l.trim().normalize("NFC"), lang); if (!k) return true; if (seen.has(k)) return false; seen.add(k); return true; }).join("\n");
 }
 function number(t: string): string { let n = 0; return mapLines(t, (l) => (l.trim() ? `${++n}. ${l.trim()}` : l)); }
 /** Items that hold a comma themselves are kept apart by semicolons, which `split` reads back. */
 const comma = (t: string): string => { const all = filled(t).map((l) => l.trim().replace(/[,;]$/, "")); return all.join(all.some((l) => l.includes(",")) ? "; " : ", "); };
 const split = (t: string): string => t.split(t.includes(";") ? /[;\n]/ : /[,،、\n]/).map((x) => x.trim()).filter(Boolean).join("\n");
 
-const upper = (t: string, lang?: string): string => { try { return t.toLocaleUpperCase(lang); } catch { return t.toUpperCase(); } };
-const lower = (t: string, lang?: string): string => { try { return t.toLocaleLowerCase(lang); } catch { return t.toLowerCase(); } };
+/** A web address opens another page, or none, once its capitals change, so no step touches them. Looked for only where a word begins: a long text without spaces stays quick. */
+const LINK = /(?<!\S)\S*?(?:https?:\/\/|www\.)\S+/giu;
+const besideLinks = (t: string, f: (part: string) => string): string => {
+  let at = 0, out = "";
+  for (const m of t.matchAll(LINK)) { out += f(t.slice(at, m.index)) + m[0]; at = m.index + m[0].length; }
+  return out + f(t.slice(at));
+};
+const upper = (t: string, lang?: string): string => besideLinks(t, (p) => { try { return p.toLocaleUpperCase(lang); } catch { return p.toUpperCase(); } });
+const lower = (t: string, lang?: string): string => besideLinks(t, (p) => { try { return p.toLocaleLowerCase(lang); } catch { return p.toLowerCase(); } });
 const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’\p{Join_Control}][\p{L}\p{M}\p{N}]+)*/gu;
-const shouted = (t: string): boolean => /\p{Lu}{2}/u.test(t) && !/\p{Ll}/u.test(t);
+/** A link, an email address or a name like @asha, which are no words of a sentence; or else a word. */
+const ADDRESS = /(?<!\S)\S*?(?:https?:\/\/|www\.|@)\S+/iu;
+const PIECE = new RegExp(`${ADDRESS.source}|${WORD.source}`, "giu");
+const isAddress = (w: string): boolean => ADDRESS.test(w);
+/** The marks behind an address belong to the sentence it stands in. */
+const bare = (address: string): string => address.replace(/[.!?…।॥。！？؟"'”’)\]]+$/u, "");
+const shouted = (given: string): boolean => { const t = given.replace(new RegExp(ADDRESS.source, "giu"), " "); return /\p{Lu}{2}/u.test(t) && !/\p{Ll}/u.test(t); };
 /** NASA and iPhone keep their letters, unless the whole text is in capitals. */
 const ownLetters = (w: string): boolean => /^.+\p{Lu}/u.test(w);
 const first = (w: string, lang?: string): string => { const c = [...w][0] ?? ""; return upper(c, lang) + w.slice(c.length); };
@@ -133,11 +149,12 @@ const first = (w: string, lang?: string): string => { const c = [...w][0] ?? "";
 function sentence(t: string, lang?: string): string {
   const loud = shouted(t);
   let at = 0, start = true;
-  return t.replace(WORD, (w, i: number) => {
+  return t.replace(PIECE, (w, i: number) => {
     const between = t.slice(at, i);
     if (/[.!?…।॥。！？؟]["'”’)\]]*\s|[。！？]|\n/u.test(between)) start = true;
     const was = start;
-    at = i + w.length; start = false;
+    at = i + (isAddress(w) ? bare(w) : w).length; start = false;
+    if (isAddress(w)) return w;
     if (!loud && ownLetters(w)) return w;
     const low = lower(w, lang);
     return was || /^i(?:['’](?:m|ll|d|ve))?$/.test(low) ? first(low, lang) : low;
@@ -147,11 +164,12 @@ const SMALL = new Set("a an and as at but by for from in into nor of on or per t
 function title(t: string, lang?: string): string {
   const loud = shouted(t);
   return mapLines(t, (line) => {
-    const last = [...line.matchAll(WORD)].at(-1)?.index;
+    const last = [...line.matchAll(PIECE)].at(-1)?.index;
     let head = true;
-    return line.replace(WORD, (w, i: number) => {
+    return line.replace(PIECE, (w, i: number) => {
       const edge = head || i === last || /[:.!?]\s+["“‘(]*$/.test(line.slice(Math.max(0, i - 6), i));
       head = false;
+      if (isAddress(w)) return w;
       if (!loud && ownLetters(w)) return w;
       const low = lower(w, lang);
       return !edge && SMALL.has(low) ? low : first(low, lang);
@@ -167,9 +185,9 @@ export function applyStep(t: string, s: Step, lang?: string): string {
     case "straight": return straight(t);
     case "curly": return curly(t);
     case "sort": return sort(t, lang);
-    case "unique": return unique(t);
+    case "unique": return unique(t, lang);
     case "number": return number(t);
-    case "unmark": return mapLines(t, (l) => l.replace(MARK, ""));
+    case "unmark": return mapLines(t, (l) => (MARK.test(l) ? l.replace(MARK, "").replace(TICK, "") : l));
     case "comma": return comma(t);
     case "split": return split(t);
     case "keep": { const f = new RegExp(finder(s.find ?? "", s.wholeWords).source, "iu"); return linesOf(t).filter((l) => f.test(l)).join("\n"); }

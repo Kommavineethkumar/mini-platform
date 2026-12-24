@@ -2332,7 +2332,7 @@ export class AgentStore {
       await dropPictures(this.kv, rid);
       const last = run.segments.map((g) => g.type).lastIndexOf("step");
       const answer = run.segments.slice(last + 1).filter((g) => g.type === "text");
-      const { todo: _t, plan: _p, review: _r, attempts: _a, changeSet: _c, consumedContext: _x, bgTasks: _b, childJobs: _j, deliveries: _d, guard, ...rest } = run;
+      const { todo: _t, plan: _p, review: _r, attempts: _a, changeSet: _c, consumedContext: _x, bgTasks: _b, childJobs: _j, deliveries: _d, ranWith: _w, guard, ...rest } = run;
       const next: Run = { ...rest, steps: [], segments: answer.length ? answer : run.segments.filter((g) => g.type === "text").slice(-1), cleared: now, ...(guard ? { guard: { ...guard, reasons: [] } } : {}) };
       await this.saveRun(next);
       if (withoutRun(await this.kv.get<unknown>(HOOK_LOG_KEY), rid)) await updateKv<unknown>(this.kv, HOOK_LOG_KEY, (log) => withoutRun(log, rid));

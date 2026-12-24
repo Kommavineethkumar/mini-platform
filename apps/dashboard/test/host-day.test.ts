@@ -7,9 +7,9 @@ const calls: { action: string; input: unknown }[] = [];
 let here: { id: string; sideEffect: string }[] = [];
 let lists = 0;
 const listed = () => { lists++; return { actions: here }; };
-vi.mock("@mini/sdk", () => {
+vi.mock("@mini/sdk", async (orig) => {
   const answer = async (action: string, input: unknown) => { calls.push({ action, input }); return { status: "ok", output: { events: [{ title: "Dentist" }] } }; };
-  return { mini: { hostUrl: "http://host", request: async (_m: string, path: string) => (path.startsWith("/api/v1/actions") ? listed() : {}), invoke: answer, call: async (a: string, i: unknown) => (await answer(a, i)).output } };
+  return { ...(await orig<typeof import("@mini/sdk")>()), mini: { hostUrl: "http://host", request: async (_m: string, path: string) => (path.startsWith("/api/v1/actions") ? listed() : {}), invoke: answer, call: async (a: string, i: unknown) => (await answer(a, i)).output } };
 });
 const { mini } = await import("@mini/sdk");
 const { askAgain } = await import("@mini/kit");
@@ -89,7 +89,7 @@ it("a widget an assistant queued for the day shows a refusal and no title", asyn
 it("lists what the apps can do once for a card that asks for several of these, and again later", async () => {
   here = ["schedule.day.v1", "schedule.hours.read.v1", "schedule.blocks.list.v1"].map((id) => ({ id, sideEffect: "none" }));
   const h = host();
-  await Promise.all([h.readDay?.({}), h.readHours?.({}), h.readBlocks?.({}), h.actions()]);
+  await Promise.all([h.readDay?.({}), h.readHours?.({}), h.readBlocks?.({})]);
   expect(calls).toHaveLength(3);
   expect(lists).toBe(1);
   askAgain(mini);

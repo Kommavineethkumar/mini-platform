@@ -41,21 +41,10 @@ export interface Desk {
   remove: (w: WorkoutOut) => void;
 }
 
-/** Copies text; false when this window cannot. */
-export async function copyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* the frame may not use it: the older way below */ }
-  const back = document.activeElement as HTMLElement | null, box = document.createElement("textarea");
-  box.value = text;
-  box.className = "sr-only";
-  document.body.append(box);
-  box.select();
-  try { return document.execCommand("copy"); } catch { return false; } finally { box.remove(); back?.focus(); }
-}
-
 /** Hands the person a file to save. False when this window cannot. */
-export function saveFile(name: string, text: string): boolean {
+export function saveFile(name: string, text: string, type = "text/csv"): boolean {
   try {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" })), a = document.createElement("a");
+    const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` })), a = document.createElement("a");
     a.href = url;
     a.download = name;
     a.hidden = true;

@@ -5,7 +5,7 @@
 // the pane's flow under the page, so it never covers a native page. An answer's words came from a model that read web pages: they are
 // drawn as plain text, and only pages the job opened itself can be pressed.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Empty, Icon, IconButton, PageHead, Spinner, formatShortcut, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Empty, Icon, IconButton, MenuItem, MenuSep, PageHead, Spinner, formatShortcut, useDelayed, useKeepFocus, useListMotion, type IconName } from "@mini/kit";
 import { answerText, frontJob, isWorking, type Job } from "../core/jobs";
 import { savedWords } from "../core/readLater";
 import { answerPanel, askAgain, letModelRead, lookedAt, openAtAnswer, stopAsking, stopRepeating } from "../pageAnswer/ask";
@@ -14,8 +14,9 @@ import { hostOf } from "../core/url";
 import { forgetJob, jobLine, jobNow, jobTab, jobs, jobsStatus, loadJobs, openJobChat, putAway, stopJob, tryAgain } from "../jobs";
 import { activeTab } from "../state";
 import { copyAndToast } from "../tabActions";
-import { SiteTile } from "./common";
+import { Popup, SiteTile, anchorBelow } from "./common";
 import { focusFell } from "./focusFell";
+import { sentence, whenSaid } from "../watch/core/list";
 import "./Jobs.css";
 
 export const JOB_KEY = "Mod+Shift+Enter";
@@ -76,26 +77,30 @@ function Proof({ job, said }: { job: Job; said: NonNullable<Job["said"]> }) {
 
 const copyAnswer = (job: Job) => void copyAndToast(answerText(job), "Answer copied", "Couldn’t copy the answer");
 
-/** The buttons an ended job has, the most likely one first. */
-function EndedActions({ job, card }: { job: Job; /** On the card, where it is the one thing to press. */ card?: boolean }) {
-  if (job.on) return <AnswerActions job={job} on={job.on} card={card} />;
-  return <>
-    {job.state === "done"
-      ? <Button size="sm" kind="ghost" icon="copy" onClick={() => copyAnswer(job)}>Copy</Button>
-      : <Button size="sm" kind="ghost" icon="refresh" onClick={() => void tryAgain(job)}>Try again</Button>}
-    {job.chatId && <Button size="sm" kind="ghost" icon="agent" onClick={() => openJobChat(job)}>{job.state === "done" ? "Ask more" : "Open its chat"}</Button>}
-  </>;
+/** What can be done with an ended job: the one most people would do, then the rest, which the list keeps in the row's menu. */
+interface Act { label: string; icon?: IconName; run(): unknown }
+function actsOf(job: Job): { first: Act; rest: Act[] } {
+  const on = job.on, found = on ? job.said?.says === "found" : job.state === "done";
+  const copy: Act = { label: "Copy", icon: "copy", run: () => copyAnswer(job) };
+  if (!on) {
+    const chat: Act[] = job.chatId ? [{ label: found ? "Ask more" : "Open its chat", icon: "agent", run: () => openJobChat(job) }] : [];
+    return { first: found ? copy : { label: "Try again", icon: "refresh", run: () => tryAgain(job) }, rest: chat };
+  }
+  const look: Act = { label: job.said ? "Look now" : "Try again", icon: "refresh", run: () => askAgain(job) };
+  const all: Act[] = [
+    ...(job.needs === "model" ? [{ label: "Use my AI service", run: () => letModelRead(job) }] : []), ...(found ? [copy] : []), ...(job.needs ? [] : [look]),
+    ...(job.repeat ? [{ label: "Stop bringing this", icon: "x" as const, run: () => stopRepeating(job) }]
+      : job.said ? [{ label: "Get it again…", icon: "clock" as const, run: () => { answerPanel.value = { url: on.url, title: on.title, ask: job.ask, every: "day" }; } }] : []),
+  ];
+  return { first: all[0] ?? look, rest: all.slice(1) };
 }
 
-/** The same for an answer from one page. */
-function AnswerActions({ job, on, card }: { job: Job; on: NonNullable<Job["on"]>; card?: boolean }) {
-  return <>
-    {job.needs === "model" && <Button size="sm" kind={card ? "primary" : undefined} onClick={() => void letModelRead(job)}>Use my AI service</Button>}
-    {job.said?.says === "found" && <Button size="sm" kind="ghost" icon="copy" onClick={() => copyAnswer(job)}>Copy</Button>}
-    {!job.needs && <Button size="sm" kind="ghost" icon="refresh" onClick={() => void askAgain(job)}>{job.said ? "Look now" : "Try again"}</Button>}
-    {job.repeat ? <Button size="sm" kind="ghost" onClick={() => void stopRepeating(job)}>Stop bringing this</Button>
-      : job.said && <Button size="sm" kind="ghost" icon="clock" onClick={() => { answerPanel.value = { url: on.url, title: on.title, ask: job.ask, every: "day" }; }}>Get it again…</Button>}
-  </>;
+const ActButton = ({ act, primary }: { act: Act; primary?: boolean }) => <Button size="sm" kind={primary ? "primary" : "ghost"} icon={act.icon} onClick={() => void act.run()}>{act.label}</Button>;
+
+/** On the card, where the answer has just come: to look once more can wait for the list. */
+function CardActions({ job }: { job: Job }) {
+  const { first, rest } = actsOf(job), asks = job.needs === "model";
+  return <><ActButton act={first} primary={asks} />{rest.filter((a) => a.label !== "Look now" || first.label !== "Copy").map((a) => <ActButton key={a.label} act={a} />)}</>;
 }
 
 /** What a job that is under way offers: look at its tab, answer it, stop it. */
@@ -136,7 +141,7 @@ export function JobStrip({ onOpen, onShowTab, onAll, onAway }: { onOpen: OpenPag
       <div class="job-acts">
         {others > 0 && <Button size="sm" kind="ghost" onClick={onAll}>{`${others} more`}</Button>}
         {working ? <WorkingActions job={job} onShowTab={onShowTab} /> : <>
-          <EndedActions job={job} card />
+          <CardActions job={job} />
           <IconButton icon="x" label="Put this away. It stays in Answers" size={13} onClick={() => { away.current = true; lookedAt(job); void putAway(job.id); }} />
         </>}
       </div>
@@ -151,7 +156,9 @@ function KeepPlace({ within }: { within: { current: HTMLElement | null } }) {
 }
 
 /** "Every day at 08:00, when it is different". */
-const repeats = (r: NonNullable<Job["repeat"]>): string => `${r.when.charAt(0).toUpperCase()}${r.when.slice(1)}${r.speak === "each" ? "" : ", when it is different"}`;
+const repeats = (r: NonNullable<Job["repeat"]>): string => `${sentence(whenSaid(r.when))}${r.speak === "each" ? "" : ", when it is different"}`;
+
+const MENU_WIDTH = 220;
 
 /** mini://answers: every job, newest first, until the person removes it. */
 export function AnswersPage({ onOpen, onShowTab }: { onOpen: OpenPage; onShowTab(id: string): void }) {
@@ -160,11 +167,13 @@ export function AnswersPage({ onOpen, onShowTab }: { onOpen: OpenPage; onShowTab
   useListMotion(rows, list.map((j) => j.id), { ready: status === "ready", view: "answers" });
   // A removed answer takes its button with it: focus goes to the next one, and to the heading after the last.
   const gone = useRef<number>();
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null), shown = menu && list.findIndex((j) => j.id === menu.id), picked = shown === null ? undefined : list[shown];
+  const pick = (run: () => unknown) => () => { setMenu(null); void run(); };
   useLayoutEffect(() => {
     const at = gone.current;
     gone.current = undefined;
     if (at === undefined || (document.activeElement && document.activeElement !== document.body)) return;
-    const left = rows.current?.querySelectorAll<HTMLElement>("[data-remove] button") ?? [];
+    const left = rows.current?.querySelectorAll<HTMLElement>("[data-more] button") ?? [];
     (left[Math.min(at, left.length - 1)] ?? heading.current)?.focus({ preventScroll: true });
   }, [list]);
   return (
@@ -177,17 +186,26 @@ export function AnswersPage({ onOpen, onShowTab }: { onOpen: OpenPage; onShowTab
       {list.length > 0 && <ul ref={rows} aria-label="Answers">
         {list.map((job, i) => (
           <li key={job.id} data-flip-key={job.id} class="job-item">
-            <div class="job-top"><h2 class="job-ask" dir="auto">{job.ask}</h2><span class="muted">{isWorking(job) ? line(job) : job.repeat ? repeats(job.repeat) : `${job.state === "stopped" ? "Stopped · " : ""}${savedWords(job.endedAt ?? job.startedAt, Date.now())}`}</span></div>
-            <Outcome job={job} onOpen={onOpen} />
-            <div class="job-acts">
-              {isWorking(job) ? <WorkingActions job={job} onShowTab={onShowTab} /> : <>
-                <EndedActions job={job} />
-                <span data-remove=""><IconButton icon="trash" label={`Remove the answer to ${job.ask.slice(0, 60)}`} size={13} onClick={() => { gone.current = i; void (async () => { if (await stopRepeating(job)) await forgetJob(job.id); })(); }} /></span>
-              </>}
+            <div class="job-main"><h2 class="job-ask" dir="auto">{job.ask}</h2><Outcome job={job} onOpen={onOpen} /></div>
+            <div class="job-side">
+              <span class="muted">{isWorking(job) ? line(job) : job.repeat ? repeats(job.repeat) : `${job.state === "stopped" ? "Stopped · " : ""}${savedWords(job.endedAt ?? job.startedAt, Date.now())}`}</span>
+              <div class="job-acts">
+                {isWorking(job) ? <WorkingActions job={job} onShowTab={onShowTab} /> : <>
+                  <ActButton act={actsOf(job).first} />
+                  <span data-more=""><IconButton icon="more" label={`More for ${job.ask.slice(0, 60)}`} title="More" size={14} haspopup="menu" expanded={menu?.id === job.id} onClick={(e) => setMenu({ id: job.id, ...anchorBelow(e.currentTarget as HTMLElement, MENU_WIDTH) })} /></span>
+                </>}
+              </div>
             </div>
           </li>
         ))}
       </ul>}
+      {menu && picked && !isWorking(picked) && (
+        <Popup x={menu.x} y={menu.y} width={MENU_WIDTH} label="Actions for this answer" onClose={() => setMenu(null)}>
+          {actsOf(picked).rest.map((a) => <MenuItem key={a.label} icon={a.icon} onClick={pick(a.run)}>{a.label}</MenuItem>)}
+          {actsOf(picked).rest.length > 0 && <MenuSep />}
+          <MenuItem icon="trash" onClick={pick(async () => { gone.current = shown ?? undefined; if (await stopRepeating(picked)) await forgetJob(picked.id); })}>Remove</MenuItem>
+        </Popup>
+      )}
     </div></div>
   );
 }

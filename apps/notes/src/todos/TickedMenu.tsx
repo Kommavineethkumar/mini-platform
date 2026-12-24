@@ -14,15 +14,20 @@ export interface ListAgain {
   write: (text: string) => void;
 }
 
-/** The last change made here, so the toast's Undo can take it back. Any other change with an Undo of its own calls `forget`. */
+/** How a change is written when not the way of `ListAgain.write`, and what is said once it is taken back. */
+export interface ChangeWords { back?: string; write?: () => void }
+
+/** The last change made here (the ticked to-dos, or code taken from its file, code/useCodeCards.ts), so the toast's Undo can take it back. Any other change with an Undo of its own calls `forget`. */
 export function useListAgain({ untouched, write }: ListAgain) {
   const last = useRef<{ noteId: string | null; before: string; after: string; back: string } | null>(null);
   return {
-    change: (noteId: string | null, before: string, after: string, said: string, back = "The list is back as it was") => {
-      if (after === before || !untouched(noteId, before)) return;
+    /** Answers whether the note was changed. */
+    change: (noteId: string | null, before: string, after: string, said: string, { back = "The list is back as it was", write: own }: ChangeWords = {}): boolean => {
+      if (after === before || !untouched(noteId, before)) return false;
       last.current = { noteId, before, after, back };
-      write(after);
+      if (own) own(); else write(after);
       void mini.ui.toast(said, UNDO);
+      return true;
     },
     forget: () => { last.current = null; },
     /** Whether the Undo that was pressed was about this. */

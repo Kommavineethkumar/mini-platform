@@ -6,7 +6,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :where(.qrcodes, .mini-dialog) :where(p, h1, h2, ul) { margin: 0; padding: 0; }
 :where(.qrcodes) :where(ul) { list-style: none; }
 .qr-main { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-8); }
-.qr-title { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
+.qr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 28px; }
+.qr-title { min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
 .qr-note { color: var(--muted); font-size: var(--fs-meta); }
 
 /* ---------------------------------------------------------------- making one: the form, and the code beside it */

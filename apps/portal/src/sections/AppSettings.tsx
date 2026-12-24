@@ -387,14 +387,14 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
   const current = typeof cfg.values.template === "string" ? cfg.values.template : "simple";
   const where = level === "org" ? "the whole organisation (the default for every board)" : level === "workspace" ? `the ${scopeName ?? "chosen"} workspace` : `the ${scopeName ?? "chosen"} project board`;
 
-  const body = (tpl: BoardTemplate, moveTasks: boolean) => ({
+  const body = (moveTasks: boolean) => ({
     level, moveTasks, resetBelow: level !== "project" && resetBelow ? true : undefined,
     ...(level === "workspace" ? { workspaceId: targetId } : level === "project" ? { projectId: targetId } : {}),
   });
   const apply = async (tpl: BoardTemplate, moveTasks = false) => {
     setBusy(tpl.id); setProblem(null);
     try {
-      await api.applyBoardTemplate(org, tpl.id, body(tpl, moveTasks));
+      await api.applyBoardTemplate(org, tpl.id, body(moveTasks));
       setAsk(null);
       toast(`${tpl.name} applied to ${scopeName ?? "the organisation"}`);
       await onApplied();

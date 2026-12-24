@@ -5,6 +5,7 @@ import type { CollabScope } from "@mini/types";
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { cleanAnswer, myPicks, readyQuestion, winnerOf, withMine } from "@mini/types/itemQuestion";
 import { POLLS_MAX, canReopen, lateWith, madeKey, madeValue, parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf, tidyPolls, type Counted, type Poll, type Polls } from "@mini/types/teamPolls";
+import { RULE_VIA } from "@mini/types/teamRules";
 import { askedNews, askedRoom, closesWithPlace, entriesNow, justAsked, nameIn, pressedOn, withName, writeAsked, type AskedRoom } from "./askedRoom";
 import { audienceContext, lockedNow } from "./audience";
 import { NotKept, whyNotKept } from "./firstStepsStore";
@@ -91,15 +92,15 @@ async function fresh(scope: CollabScope): Promise<ReadonlyMap<string, CoreEntry>
 }
 const isOf = (all: Iterable<CoreEntry>, key: string, t: number): Counted | undefined => { const p = pollsOf(all, t); return [...p.open, ...p.over].find((c) => c.poll.key === key); };
 /** Ask everybody here. Gives the key of the poll. Throws `NotKept` with the reason. */
-export async function askPoll(scope: CollabScope, d: Pick<PollDraft, "text" | "answers" | "several"> & { id?: string }, name: string, until?: number): Promise<string> {
+export async function askPoll(scope: CollabScope, d: Pick<PollDraft, "text" | "answers" | "several"> & { id?: string }, name: string, until?: number, via?: string): Promise<string> {
   const ready = readyQuestion(d.text, d.answers.map(cleanAnswer), d.several), id = d.id ?? randomWord(12), me = scope.self?.id;
   if (!("question" in ready) || !me) throw new NotKept(("why" in ready && ready.why) || "Write a question and at least two answers.");
   try {
     const entries = await fresh(scope), t = Date.now(), key = pollKey(id, me), had = entries.get(key);
     if (!had && pollsOf(entries.values(), t).open.length >= POLLS_MAX) throw new NotKept(`${POLLS_MAX} polls are the most at one time. One has to close first.`);
     // What nobody reads any more goes first. It is no reason not to ask.
-    await writeAsked(scope, tidyPolls(entries.values(), t)).catch(() => {});
-    if (!(await writeAsked(scope, [{ op: "set", id: key, value: pollValue({ question: ready.question, byName: name, asked: t, ...(until ? { until } : {}) }), ifSeq: had?.seq ?? 0 }])).size) throw new NotKept(AWAY);
+    await writeAsked(scope, tidyPolls(entries.values(), t, me)).catch(() => {});
+    if (!(await writeAsked(scope, [{ op: "set", id: key, value: pollValue({ question: ready.question, byName: name, asked: t, ...(until ? { until } : {}), ...(via ? { via } : {}) }), ifSeq: had?.seq ?? 0 }])).size) throw new NotKept(AWAY);
     return key;
   } catch (e) { throw whyNotKept(e, scope); }
 }
@@ -109,16 +110,17 @@ const sending = new Map<string, Promise<string | null>>(), wanted = new Map<stri
 const TRIES = 5;
 /**
  * Pick these answers in place of what was picked before; none takes it back. Quick presses end as the last one, and where several can
- * be picked, what another window of the person pressed stays. Null when done, else why not.
+ * be picked, what another window of the person pressed stays. `from`: what stood picked where they pressed, for a place that is not in
+ * front. Null when done, else why not.
  */
-export function answerPoll(scope: CollabScope, poll: Poll, to: readonly number[]): Promise<string | null> {
+export function answerPoll(scope: CollabScope, poll: Poll, to: readonly number[], from: readonly number[] = []): Promise<string | null> {
   const me = scope.self?.id;
   if (!me) return Promise.resolve(AWAY);
   setMaking(poll.key, to); wanted.set(poll.key, to);
   const under = sending.get(poll.key);
   if (under) return under;
   const id = pollPickId(poll, me), here = askedRoom.peek(), mineIn = (all: Iterable<CoreEntry>) => { const c = isOf(all, poll.key, Date.now()); return { c, picks: c ? myPicks(c.tally, me) : [] }; };
-  let was: readonly number[] = here?.scope.key === scope.key ? mineIn(here.entries.values()).picks : [];
+  let was: readonly number[] = here?.scope.key === scope.key ? mineIn(here.entries.values()).picks : from;
   const run = (async () => {
     try {
       for (let tries = 0; tries < TRIES;) {
@@ -196,7 +198,7 @@ function tell(scope: CollabScope, entries: readonly CoreEntry[]): void {
   for (const e of entries) {
     const p = parsePoll(e);
     if (!p || p.by === scope.self?.id || p.closed || !justAsked(p)) continue;
-    withName(scope, p.by, p.byName, (name) => { if (!held()) toast(`${name} asks: ${p.question.text}`, { icon: "chat", action: "Answer", onAction: () => openPolls(scope, { at: p.key }), private: true, alsoOnPage: true }); });
+    withName(scope, p.by, p.byName, (name) => { if (!held()) toast(`${p.via === RULE_VIA ? "A team rule" : name} asks: ${p.question.text}`, { icon: "chat", action: "Answer", onAction: () => openPolls(scope, { at: p.key }), private: true, alsoOnPage: true }); });
   }
 }
 let wired = false;

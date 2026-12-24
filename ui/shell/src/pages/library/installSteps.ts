@@ -27,13 +27,14 @@ export const forYou = (where: string): string => (where === "Just me" ? "you onl
 
 /** The Confirm step's words (LIB-03): the app, its version and who it is for, and what the press does next. */
 export interface ConfirmCopy { line: string; next: string; button: string }
-export function confirmCopy(o: { name: string; version: string; where: string; asks?: readonly Pick<CapabilityRequest, "id">[] }): ConfirmCopy {
+/** `alone`: nobody else could be meant, so nothing says who it is for. */
+export function confirmCopy(o: { name: string; version: string; where: string; alone?: boolean; asks?: readonly Pick<CapabilityRequest, "id">[] }): ConfirmCopy {
   const consent = needsConsent(o.asks);
   const where = forWhom(o.where);
-  const line = `Install ${o.name} ${o.version} for ${where}.`;
+  const line = `Install ${o.name} ${o.version}${o.alone ? "" : ` for ${where}`}.`, button = o.alone ? "Install" : `Install for ${where}`;
   if (consent) return { line, next: "Next you see what it can reach and choose what to allow. Nothing installs until you accept.", button: "Continue" };
-  if (consent === false) return { line, next: "It asks for nothing you need to allow, so it installs when you press Install.", button: `Install for ${where}` };
-  return { line, next: "If it asks for any permission, you choose what to allow before anything installs.", button: `Install for ${where}` };
+  if (consent === false) return { line, next: "It asks for nothing you need to allow, so it installs when you press Install.", button };
+  return { line, next: "If it asks for any permission, you choose what to allow before anything installs.", button };
 }
 
 /** What an install added to Mini, from the installed manifest: screens, actions, a background worker, settings, widgets. */

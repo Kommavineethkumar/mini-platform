@@ -65,7 +65,7 @@ function token(theme: Theme, name: string, seen = 0): string {
 }
 function solid(theme: Theme, name: string): Rgb {
   const p = parseColor(token(theme, name));
-  if (!p || p.alpha !== 1) throw new Error(`${name} is not an opaque colour in the ${theme} theme`);
+  if (p?.alpha !== 1) throw new Error(`${name} is not an opaque colour in the ${theme} theme`);
   return p.rgb;
 }
 const GROUNDS = ["--ground", "--side", "--raised"] as const;

@@ -2,7 +2,7 @@
 // of them is on screen. docs/design/agent-shared-chats.md
 import { useCollabRoom } from "@mini/kit";
 import type { CollabScope } from "@mini/sdk";
-import { useEffect, useMemo, useRef } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { readChatWithRuns } from "../../core/recall";
 import { type Ask, ASKS_ROOM, asksOf, checkAsk, type TeamAsk } from "../../core/team/asks";
 import { OFFLINE, ShareProblem } from "../../core/team/copy";
@@ -12,6 +12,7 @@ import { mayRemove } from "../../core/team/prompts";
 import { type Person, whyNot } from "../../core/team/shared";
 import type { Controller } from "../controller";
 import { useRoom } from "./rooms";
+import { tellLater, useClearTold } from "./told";
 
 export interface AskDesk {
   asks: TeamAsk[];
@@ -22,6 +23,8 @@ export interface AskDesk {
   /** Put what an agent asked to the team, and note on this device where it came from. */
   ask: (q: { text: string; choices?: readonly string[]; many?: boolean }, from: Asked) => Promise<Ask>;
   answer: (ask: TeamAsk, a: { picks?: readonly number[]; text?: string }) => Promise<void>;
+  /** The person who asked has these answers in front of them. */
+  seen: (ask: TeamAsk) => void;
   close: (ask: TeamAsk) => Promise<void>;
   remove: (ask: TeamAsk) => Promise<void>;
   /** This device needs its note about a question no more. */
@@ -38,6 +41,10 @@ export function useTeamAsks(c: Controller, scope: CollabScope): AskDesk {
   const visit = useRef(new AbortController());
   useEffect(() => { const mine = new AbortController(); visit.current = mine; return () => mine.abort(); }, [scope.key]);
   useEffect(() => { if (room && me && up && !readOnly) void sweepAsks(room as unknown as ListRoom, me); }, [room, up, readOnly]);
+  // How many answers to each question were on screen here.
+  const [seen, setSeen] = useState<Readonly<Record<string, number>>>({});
+  const unseen = asks.filter((a) => a.by.id === me?.id && a.closed === undefined && a.replies.length > (seen[a.id] ?? 0));
+  useClearTold(c, scope, "questions", asks.filter((a) => a.by.id === me?.id).map((a) => a.by.name), unseen.map((a) => a.id), !!room && up && !readOnly);
   const need = () => {
     if (!room || !me) throw new ShareProblem(OFFLINE);
     return { room: room as unknown as ListRoom, me };
@@ -56,7 +63,12 @@ export function useTeamAsks(c: Controller, scope: CollabScope): AskDesk {
       await device.change("asks", (all) => { all[ask.id] = from; }).catch(() => {});
       return ask;
     },
-    answer: async (a, said) => { const at = need(); await answerAsk(at.room, at.me, a.id, said, visit.current.signal); },
+    seen: (a) => setSeen((now) => now[a.id] === a.replies.length ? now : { ...now, [a.id]: a.replies.length }),
+    answer: async (a, said) => {
+      const at = need();
+      // An answer they were told about and that is changed since is still one thing to look at.
+      if (await answerAsk(at.room, at.me, a.id, said, visit.current.signal)) tellLater(c, scope, a.by, "answered", a.id);
+    },
     close: async (a) => { const at = need(); await closeAsk(at.room, at.me, a.id, visit.current.signal); await forget([a.id]).catch(() => {}); },
     remove: async (a) => { const at = need(); await removeAsk(at.room, at.me, scope.role, a.id, visit.current.signal); c.mini.shared?.gone?.(a.id); await forget([a.id]).catch(() => {}); },
   };

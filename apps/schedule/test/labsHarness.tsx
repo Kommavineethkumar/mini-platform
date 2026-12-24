@@ -79,6 +79,8 @@ export const lab = {
   /** What the installed apps can do. */
   actions: [] as { id: string }[],
   openView: vi.fn(),
+  /** Whether the person may write in the team's place. */
+  mayWrite: true,
   /** What an intent answers. */
   sendIntent: vi.fn(async (_req: unknown): Promise<unknown> => ({ ok: true, handler: null })),
   /** The shell's toast. Left out, the host has none, and what it would say is spoken in the page. */
@@ -175,6 +177,7 @@ export const sdkMock = (real: object) => ({
     },
     intents: { send: (req: unknown) => lab.sendIntent(req) },
     collab: {
+      teamScope: () => ({ capabilities: { canWrite: lab.mayWrite } }),
       room: async (name: string, options?: { notifySetConfirmation?: boolean }) => {
         lab.opened.push(name);
         lab.openedWith[name] = options;
@@ -261,6 +264,7 @@ export let root: HTMLDivElement;
 export function setUp(now: number, width = 1200) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
+  lab.mayWrite = true;
   // Nothing the test before asked answers this one.
   for (const l of [...seen]) l(false);
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width });

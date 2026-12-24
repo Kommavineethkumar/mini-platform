@@ -81,7 +81,7 @@ export const LISTED = 200;
 export const LISTED_MOST = 2000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; back?: { view: string; params: Record<string, unknown> }; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint; /** Where it went, when a team’s place is open. */ message?: string } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; back?: { view: string; params: Record<string, unknown> }; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; /** This chat had made it already, so nothing was added. */ already?: true; undo?: UndoHint | null; /** Where it went, when a team’s place is open. */ message?: string } };
   "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number; total?: boolean } | undefined; output: { notes: NoteView[]; total?: number } };
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.get.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView } };
@@ -373,6 +373,8 @@ function joinPlain(before: string, line: string, bothItems: boolean): string {
 }
 
 const HEADING_LINE = /^\s*#{1,6}[ \t]+\S/;
+/** Where a block of code begins or ends, also in a quote: a mark, not words. */
+const CODE_FENCE = /^\s*(?:>\s?)*(?:`{3,}[^`]*|~{3,}.*)$/;
 /**
  * Text after the title line, flattened and without its Markdown marks, for list previews. Reads only as far as it shows.
  * Lines that only hold pictures say nothing here, unless there is nothing else to say: then how many there are.
@@ -392,7 +394,7 @@ function flatten(text: string, max: number, enough?: (soFar: string) => boolean)
   for (let at = end + 1; at < text.length;) {
     const next = text.indexOf("\n", at);
     const stop = next < 0 ? text.length : next;
-    const raw = text.slice(at, stop), line = isPictureLine(raw) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
+    const raw = text.slice(at, stop), line = isPictureLine(raw) || CODE_FENCE.test(raw) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
     if (line) {
       // A heading runs into what is under it otherwise: "Before we go: Book the hotel".
       preview = joinPlain(heading && /[\p{L}\p{N})]$/u.test(preview) ? `${preview}:` : preview, line, item && isItem);
@@ -1047,7 +1049,14 @@ export const MAX_REVISIONS = 10;
 /** Saves closer together than this are one editing burst: only the text before the burst is kept. */
 export const REVISION_GAP_MS = 60_000;
 
-export const wordCount = (t: string): number => (t.trim() ? t.trim().split(/\s+/).length : 0);
+/** What starts a line of a list: its bullet or number, and a to-do's box. */
+const LIST_MARK = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\](?=\s|$))?/gm;
+/** The words of a text: runs with a letter or a number in them, so the marks of a list, a heading or a table's row are none. */
+export function wordCount(t: string): number {
+  let count = 0;
+  for (const _ of t.replace(LIST_MARK, "").matchAll(/[\p{L}\p{N}]\S*/gu)) count++;
+  return count;
+}
 const squash = (t: string) => t.replace(/\s+/g, " ").trim();
 
 /** A change worth a snapshot: more than whitespace, and there was something to keep. */
@@ -1123,19 +1132,29 @@ export const trashedNotes = <T extends Note>(notes: T[]): T[] => notes.filter(is
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 
+/**
+ * Asked for each line of a text in turn: whether it is in, or marks, a fenced block of code. One in a quote (code kept from the
+ * Editor, code/block.ts) counts as well, and ends with its quote.
+ */
+export function codeReader(): (line: string) => boolean {
+  let fence: string | null = null, quoted = false;
+  return (line) => {
+    const quote = /^\s{0,3}(?:>\s?)+/.exec(line)?.[0] ?? "";
+    if (fence && quoted && !quote) fence = null;
+    const [, mark, rest] = (fence && !quoted ? line : line.slice(quote.length)).match(FENCE) ?? [];
+    if (fence) {
+      if (mark?.[0] === fence[0] && mark.length >= fence.length && !rest?.trim()) fence = null;
+      return true;
+    }
+    if (mark) { fence = mark; quoted = !!quote; }
+    return !!mark;
+  };
+}
+
 /** Each line with whether it is inside (or delimits) a fenced code block: nothing in there is a task, a tag or a link. */
 export function scanLines(markdown: string): { text: string; code: boolean }[] {
-  const out: { text: string; code: boolean }[] = [];
-  let fence: string | null = null;
-  for (const text of markdown.split(/\r?\n/)) {
-    const marker = text.match(FENCE);
-    if (fence) {
-      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
-      out.push({ text, code: true });
-    } else if (marker) { fence = marker[1]; out.push({ text, code: true }); }
-    else out.push({ text, code: false });
-  }
-  return out;
+  const code = codeReader();
+  return markdown.split(/\r?\n/).map((text) => ({ text, code: code(text) }));
 }
 
 /** A task-list line: the marker up to the box, the box's mark, and the rest. The renderer and the toggle share this. */
@@ -1185,7 +1204,7 @@ export function extractTags(markdown: string): string[] {
   }
   const hasFences = markdown.indexOf("```") >= 0 || markdown.indexOf("~~~") >= 0;
   const seen = new Set<string>();
-  let fence: string | null = null;
+  const code = codeReader();
   let start = 0;
   const len = markdown.length;
   while (start <= len) {
@@ -1194,14 +1213,7 @@ export function extractTags(markdown: string): string[] {
     const lineEnd = end > start && markdown.charCodeAt(end - 1) === 13 ? end - 1 : end;
     const line = markdown.slice(start, lineEnd);
     start = end + 1;
-    if (hasFences) {
-      const marker = line.match(FENCE);
-      if (fence) {
-        if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
-        continue;
-      }
-      if (marker) { fence = marker[1]; continue; }
-    }
+    if (hasFences && code(line)) continue;
     if (line.indexOf("#") < 0) continue;
     const clean = uncovered(line);
     TAG.lastIndex = 0;
@@ -1237,7 +1249,7 @@ export function extractWikiLinks(markdown: string): string[] {
   const hasFences = markdown.indexOf("```") >= 0 || markdown.indexOf("~~~") >= 0;
   const hasBackticks = markdown.indexOf("`") >= 0;
   const seen = new Map<string, string>();
-  let fence: string | null = null;
+  const code = codeReader();
   let start = 0;
   const len = markdown.length;
   while (start <= len) {
@@ -1246,14 +1258,7 @@ export function extractWikiLinks(markdown: string): string[] {
     const lineEnd = end > start && markdown.charCodeAt(end - 1) === 13 ? end - 1 : end;
     const line = markdown.slice(start, lineEnd);
     start = end + 1;
-    if (hasFences) {
-      const marker = line.match(FENCE);
-      if (fence) {
-        if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
-        continue;
-      }
-      if (marker) { fence = marker[1]; continue; }
-    }
+    if (hasFences && code(line)) continue;
     if (line.indexOf("[[") < 0) continue;
     const clean = hasBackticks && line.indexOf("`") >= 0 ? stripCodeSpans(line) : line;
     WIKI_LINK_RE.lastIndex = 0;

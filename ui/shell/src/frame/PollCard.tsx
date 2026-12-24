@@ -4,6 +4,7 @@ import type { ComponentChildren } from "preact";
 import { ErrorNote, agoInline } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import type { Counted } from "@mini/types/teamPolls";
+import { RULE_VIA } from "@mini/types/teamRules";
 import { needNames, peopleKnown } from "../state/askedRoom";
 import { closesWords, myPicks, outcomeWords, pressed } from "../state/itemQuestionLogic";
 import { answerPoll, mayAnswer } from "../state/pollsStore";
@@ -14,7 +15,7 @@ import "./polls.css";
 /** "3 people answered" */
 export const answeredWords = (people: number): string => (people ? `${people} ${people === 1 ? "person" : "people"} answered` : "No answers yet");
 /** Who asked, and through which agent. */
-export const askerWords = (c: Counted, scope: CollabScope): string => `${c.poll.by === scope.self?.id ? "You" : c.poll.byName}${c.poll.via ? ` via ${c.poll.via}` : ""}`;
+export const askerWords = (c: Counted, scope: CollabScope): string => `${c.poll.by === scope.self?.id ? "You" : c.poll.byName}${c.poll.via ? ` via ${c.poll.via === RULE_VIA ? "a team rule" : c.poll.via}` : ""}`;
 
 export function PollCard({ c, scope, heading: H = "h3", children }: { c: Counted; scope: CollabScope; heading?: "h3" | "h4"; children?: ComponentChildren }) {
   const [failed, setFailed] = useState<string | null>(null);

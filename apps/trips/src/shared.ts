@@ -180,17 +180,6 @@ export function useTrips(open: string | null, alone: () => boolean, onGone: (was
   return { ...state, trip: state.asked === open ? state.trip : null, reload };
 }
 
-/** Copies text; false when this window cannot. */
-export async function copyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* the frame may not use it: the older way below */ }
-  const back = document.activeElement as HTMLElement | null, box = document.createElement("textarea");
-  box.value = text;
-  box.className = "sr-only";
-  document.body.append(box);
-  box.select();
-  try { return document.execCommand("copy"); } catch { return false; } finally { box.remove(); back?.focus(); }
-}
-
 /** Up and Down go to the same control of the row above or below (the kit's rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;

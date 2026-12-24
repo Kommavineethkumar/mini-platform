@@ -187,7 +187,7 @@ async fn installs_that_break_the_rule_are_turned_off_at_startup_with_a_notice_an
         s.app_upsert(&mini_contract::InstalledApp {
             id: parsed.id.clone(),
             version: parsed.version.clone(),
-            manifest: parsed,
+            manifest: parsed.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,

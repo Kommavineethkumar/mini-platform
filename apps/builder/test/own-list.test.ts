@@ -27,3 +27,10 @@ it("makes an app whose fields can be changed by hand", () => {
   const got = applyFields(html, [{ ...(t as NonNullable<typeof t>), rows: (t?.rows ?? []).map((r) => (r.label === "Status" ? { ...r, options: r.options?.map((o) => (o.word === "Done" ? { ...o, word: "Gone" } : o)) } : r)) }]);
   expect("html" in got && got.html).toContain('["Gone"].includes(r.status)');
 });
+
+it("makes a list whose name is more than one word", () => {
+  for (const said of ["House plants", "Shopping list", "Books to read", "Our spare parts"]) {
+    const read = readFields(composeApp(ownApp(ownList(said, [newRow("Name"), newRow("Kept in"), newRow("Status", "choice", ["New", "Done"]), newRow("Bought on", "date"), newRow("Cost", "number")]))).html);
+    expect(read?.tables[0]?.rows.map((r) => r.label)).toEqual(["Name", "Kept in", "Status", "Bought on", "Cost"]);
+  }
+});
