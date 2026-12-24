@@ -101,14 +101,24 @@ function asciiMask(s: string): number {
   return mask;
 }
 
-/** In-order subsequence match: "tms" matches "Terminal session". Returns a small score or 0. */
+/**
+ * In-order subsequence match: "tms" matches "Terminal session", "trminal" matches "Terminal". It starts where a word starts, and
+ * a longer query may skip letters only a few times: almost any sentence holds the letters of "terminal" in order somewhere.
+ * Returns a small score or 0.
+ */
 function subsequence(q: string, t: string): number {
-  let i = 0, gaps = 0, last = -1;
-  const ql = q.length, tl = t.length;
-  for (let j = 0; j < tl && i < ql; j++) {
-    if (t.charCodeAt(j) === q.charCodeAt(i)) { if (last >= 0 && j - last > 1) gaps++; last = j; i++; }
+  const ql = q.length, tl = t.length, first = q.charCodeAt(0);
+  const most = ql < 5 ? ql : ql >> 1;
+  for (let s = 0; s <= tl - ql; s++) {
+    if (t.charCodeAt(s) !== first || (s > 0 && !isSep(t[s - 1]))) continue;
+    let i = 1, gaps = 0, last = s;
+    for (let j = s + 1; j < tl && i < ql; j++) {
+      if (t.charCodeAt(j) === q.charCodeAt(i)) { if (j - last > 1) gaps++; last = j; i++; }
+    }
+    if (i < ql) return 0; // a later start holds no more letters
+    if (gaps <= most) return Math.max(1, 12 - gaps * 2);
   }
-  return i === ql ? Math.max(1, 12 - gaps * 2) : 0;
+  return 0;
 }
 
 /** Score one normalized query token against an already-normalized string without regex split allocations. */
@@ -126,6 +136,9 @@ function tokenScoreNorm(token: string, t: string, tokenHasSep: boolean): number 
   }
   return 45;
 }
+
+/** A row's second line is a sentence, so a word counts there only as it is typed, never by its letters scattered over the sentence. */
+const subScore = (tk: PreparedToken, sub: string): number => (sub.includes(tk.text) ? Math.round(tokenScoreNorm(tk.text, sub, tk.hasSep) * 0.5) : 0);
 
 /** Score one query token against one string. */
 export function tokenScore(token: string, text: string): number {
@@ -221,7 +234,7 @@ function scorePrepared(item: PaletteItem, tokens: PreparedToken[], usage?: Usage
     const title = (n.titleMask & mask) === mask ? tokenScoreNorm(tk.text, n.title, tk.hasSep) : 0;
     // An exact keyword can contribute at most 60, and a subtitle at most 50.
     if (title >= 60) { total += title; continue; }
-    const sub = n.sub && (n.subMask & mask) === mask ? Math.round(tokenScoreNorm(tk.text, n.sub, tk.hasSep) * 0.5) : 0;
+    const sub = n.sub && (n.subMask & mask) === mask ? subScore(tk, n.sub) : 0;
     let kw = 0;
     if (n.keywords && n.kwMasks) {
       for (let ki = 0; ki < n.keywords.length; ki++) {
@@ -290,6 +303,7 @@ export function rankItems(items: PaletteItem[], query: string, scope: Scope = "a
  * Settings, not an agent action that mentions settings; "Revert layout to original", which the layout editor tells people to
  * type, must never run an agent action). An exact title wins at any length; a beginning needs 4+ characters. Exact beats a
  * beginning, a command beats a page, and among pages the shortest title wins ("Settings" before "Settings · Appearance").
+ * The beginning of an app's name leads from its second letter ("te" opens Terminal): people start an app this way many times a day.
  * A command whose title ends with the query as a whole word counts as a beginning ("inbox" leads with "Open inbox"), and
  * so does a command (shell or system) whose title words the query names in any order ("toggle theme"). An app ranks like
  * a page: typing its name opens it ("Vault" opens Vault, not the "Vault status widget" action).
@@ -319,7 +333,7 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     const n = normalizedOf(i);
     const t = n.titleClean;
     if (t === q) return page || app ? 3 : 4;
-    if (q.length >= 4 && t.startsWith(q)) return page || app ? 1 : 2;
+    if (q.length >= (app ? 2 : 4) && t.startsWith(q)) return page || app ? 1 : 2;
     if (app) return 0;
     // a command named by its object ("inbox" for "Open inbox"): frames without a top bar reach it only from here
     if (!page && tailNeedle && t.endsWith(tailNeedle)) return 2;
