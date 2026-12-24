@@ -480,6 +480,12 @@ describe("selection", () => {
     expect(sel({ editable: true })).toMatchObject({ editable: true });
     expect(sel({ editable: "yes" })).toEqual({ type: "selection", text: "hi" });
   });
+  it("keeps whereFrom only as true, with words that are not private", () => {
+    expect(sel({ whereFrom: true })).toEqual({ type: "selection", text: "hi", whereFrom: true });
+    expect(sel({ whereFrom: "yes" })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ whereFrom: true, text: "" })).toEqual({ type: "selection", text: "" });
+    expect(sel({ whereFrom: true, private: true })).toEqual({ type: "selection", text: "", private: true });
+  });
   it("forces the text empty when private", () => {
     expect(sel({ text: "secret", private: true, url: "https://a.example" })).toEqual({ type: "selection", text: "", url: "https://a.example", private: true });
   });

@@ -52,6 +52,16 @@ describe("reading a pasted list", () => {
     expect(pairs("1789 - French Revolution\n1914 - First World War")).toEqual([["1789", "French Revolution"], ["1914", "First World War"]]);
     expect(pairs("1) cat - gato\n2) dog - perro")).toEqual([["cat", "gato"], ["dog", "perro"]]);
   });
+  it("takes numbers that count up off, also when some lines are without one", () => {
+    expect(pairs("1. cat - gato\n2. dog - perro\nbird - pájaro")).toEqual([["cat", "gato"], ["dog", "perro"], ["bird", "pájaro"]]);
+    expect(pairs("7. Beethoven - A major\n9. Beethoven - D minor\nIn C - Riley")).toEqual([["7. Beethoven", "A major"], ["9. Beethoven", "D minor"], ["In C", "Riley"]]);
+  });
+  it("reads questions with their answers under them, beside ordinary lines", () => {
+    expect(pairs("Q: What is DNA?\nA: The molecule\nthat carries genes\n\n**Q2:** Who: he or she?\n**A2:** Both\ncat - gato")).toEqual([["What is DNA?", "The molecule\nthat carries genes"], ["Who: he or she?", "Both\ncat - gato"]]);
+    expect(pairs("cat - gato\nQ: a?\nA: b\n\ndog - perro")).toEqual([["cat", "gato"], ["a?", "b"], ["dog", "perro"]]);
+    expect(pairs("a: 1\nq: 2")).toEqual([["a", "1"], ["q", "2"]]);
+    expect(parseList("Q: alone\ncat - gato").bad.map((b) => b.text)).toEqual(["Q: alone"]);
+  });
   it("reads Chinese, Japanese and Arabic lists with their own punctuation", () => {
     expect(pairs("水：water\n火：fire")).toEqual([["水", "water"], ["火", "fire"]]);
     expect(pairs("كتاب - book\nقلم - pen")).toEqual([["كتاب", "book"], ["قلم", "pen"]]);
