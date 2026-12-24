@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Lets your agents use what Mini itself can do: fetch a web address, run a program, look at git, keep small values, ask a model, shorten a long text, read the activity log and set reminders. Every use goes through Mini's rules, and you are asked first where it matters.",
+  "description": "Lets your agents use what Mini itself can do: fetch a web address, run a program, look at git, keep small values, ask a model, shorten a long text, read the activity log, set reminders and arrange your launcher. Every use goes through Mini's rules, and you are asked first where it matters.",
   "icon": "icon.svg",
   "category": "admin",
   "entry": {
@@ -747,6 +747,267 @@
       "handler": "worker"
     },
     {
+      "id": "platform.launcher.get.v1",
+      "title": "Read the launcher",
+      "description": "What the person changed about their launcher (the box that Mod+K opens): aliases, pins, hidden rows and their own commands. Also lists the commands their apps add to it, each with its row id. Read it before you change something, so that you use the right row and keep what is there.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "type": "object",
+            "description": "What the person changed: aliases ({row: alias}), hidden, shown and pins (row ids), and commands (their own)."
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "row": {
+                  "type": "string"
+                },
+                "appId": {
+                  "type": "string"
+                },
+                "app": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "subtitle": {
+                  "type": "string"
+                },
+                "mode": {
+                  "type": "string"
+                },
+                "arguments": {
+                  "type": "array"
+                }
+              },
+              "required": [
+                "row",
+                "appId",
+                "app",
+                "title",
+                "mode"
+              ]
+            }
+          }
+        },
+        "required": [
+          "settings",
+          "commands"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.launcher.update.v1",
+      "title": "Change the launcher",
+      "description": "Changes the person's launcher: give a row an alias, hide or show it, pin or unpin it, add or change one of the person's own commands, or remove one. Every change in the list is made, or none. A command does one of four things: ask (sends a prompt to the agent), run (runs one app action with a fixed input), open (opens an app or one of its views) or link (opens a web or mail address). {input} in a prompt or an address becomes what the person types beside the command. Nothing runs now: the first time the person uses a command you made or changed, Mini shows what it will do and asks them, so tell them that. Do only what they asked for.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "changes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "description": "The changes, in order.",
+            "items": {
+              "type": "object",
+              "required": [
+                "do"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "do": {
+                  "type": "string",
+                  "enum": [
+                    "alias",
+                    "hide",
+                    "show",
+                    "pin",
+                    "unpin",
+                    "command",
+                    "remove"
+                  ],
+                  "description": "alias needs row and alias. hide, show, pin and unpin need row. command needs command. remove needs id."
+                },
+                "row": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "The id of a row: app:<app id>, launch:<app id>/<command id>, action:<action id>, view:<app id>/<view id>, page:<page id> (such as page:settings), cmd:<command id> or own:<id> for one of the person's own commands. platform.launcher.get.v1 lists the launch: rows and the person's own commands."
+                },
+                "alias": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "maxLength": 40,
+                  "description": "One word of at most 20 characters that finds the row at once. null removes it."
+                },
+                "at": {
+                  "type": "integer",
+                  "description": "Where to pin it: 0 is first. Without it, last. At most 9 pins."
+                },
+                "id": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "description": "The id of the own command to remove."
+                },
+                "command": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "title",
+                    "do"
+                  ],
+                  "additionalProperties": false,
+                  "description": "One of the person's own commands. The same id replaces the one that has it.",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$",
+                      "description": "A short name for it, such as plan-day. Its row is own:<id>."
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60,
+                      "description": "What it does, starting with a verb: Plan my day."
+                    },
+                    "subtitle": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "icon": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9-]{1,40}$",
+                      "description": "An icon name such as calendar, search, plus or link."
+                    },
+                    "keywords": {
+                      "type": "array",
+                      "maxItems": 12,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40
+                      },
+                      "description": "More words that find it."
+                    },
+                    "do": {
+                      "type": "string",
+                      "enum": [
+                        "ask",
+                        "run",
+                        "open",
+                        "link"
+                      ],
+                      "description": "ask needs prompt. run needs action, and may have input. open needs app, and may have view and params. link needs url."
+                    },
+                    "prompt": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000,
+                      "description": "ask: what to ask the agent. {input} becomes what the person types."
+                    },
+                    "action": {
+                      "type": "string",
+                      "maxLength": 120,
+                      "description": "run: the action's id, such as notes.create.v1, exactly as Mini lists it."
+                    },
+                    "input": {
+                      "type": "object",
+                      "description": "run: the action's input."
+                    },
+                    "app": {
+                      "type": "string",
+                      "maxLength": 120,
+                      "description": "open: the app's id, such as dev.mini.notes."
+                    },
+                    "view": {
+                      "type": "string",
+                      "maxLength": 80,
+                      "description": "open: one of the app's views. Without it, its main view."
+                    },
+                    "params": {
+                      "type": "object",
+                      "description": "open: what to hand the view."
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2048,
+                      "description": "link: an address that starts with https://, http:// or mailto:. {input} becomes what the person types."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "type": "object",
+            "description": "What the person changed: aliases ({row: alias}), hidden, shown and pins (row ids), and commands (their own)."
+          }
+        },
+        "required": [
+          "settings"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.launcher.open.v1",
+      "title": "Open the launcher",
+      "description": "Shows the launcher in front of the person with one row selected, or with text typed in it. It never runs anything: the person presses Return themselves. Give row, query, both, or neither for an empty launcher.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The id of a row: app:<app id>, launch:<app id>/<command id>, action:<action id>, view:<app id>/<view id>, page:<page id> (such as page:settings), cmd:<command id> or own:<id> for one of the person's own commands. platform.launcher.get.v1 lists the launch: rows and the person's own commands."
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The text to type in it, on one line."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "shown": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "shown"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "platform.reminder.set.v1",
       "title": "Set a reminder",
       "description": "Shows the person a notification with your text on a timer while Mini is open: every so often (every) or once a day at a time (daily). Give the same id again to change it. For work an agent should redo on a timer, a bot or a routine fits better.",
@@ -995,6 +1256,10 @@
     {
       "id": "condense",
       "reason": "Shorten a long text with your own AI model when an agent asks for a shorter version"
+    },
+    {
+      "id": "shell.launcher",
+      "reason": "Add a command to your launcher, pin, hide or rename things there, and open it, when you ask an agent to"
     }
   ],
   "roles": [
