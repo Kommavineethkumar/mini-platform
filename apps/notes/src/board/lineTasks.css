@@ -12,6 +12,8 @@
 .notes .md .line-task-make:not([data-busy]) { opacity: 0; }
 .notes .md .md-task:is(:hover, :focus-within) > .line-task-make { opacity: 1; }
 @media (hover: none) { .notes .md .line-task-make { opacity: 1; } }
+/* It keeps its place while it is not seen. In a narrow pane that is its icon's place alone, so the to-do's own words do not wrap for it. */
+.notes.compact .md .line-task-make:not([data-busy]) .line-task-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .notes .line-task-bar { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: var(--sp-1); }
 .notes .line-task-bar .line-task { flex: 0 1 auto; max-width: none; font-size: inherit; }
 .notes .line-task-this { flex: none; }
