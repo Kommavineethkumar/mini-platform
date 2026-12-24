@@ -1877,6 +1877,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const doneCount = doneColumn ? (totalByColumn[doneColumn] ?? []).length : 0;
   const headRight = (
     <>
+      {/* In the head's own line, so the board below stays still when a teammate comes or goes. */}
+      {!personal && <BoardCollaboration room={presenceRoom} onOpen={followTask} />}
       {data && doneColumn && tasks.length > 0 && <span class="tb-head-done muted num">{doneCount} of {tasks.length} done</span>}
       {data && !personal && <span class="tb-sync" role="img" aria-label={syncText} title={syncText}>
         <Dot color={boardReadError ? "var(--warn)" : live ? "var(--ok)" : "var(--faint)"} />
@@ -1965,7 +1967,6 @@ export function Board({ ctx }: { ctx: Ctx }) {
         ) : (
           <PageHead icon="kanban" title="Board" count={data && tasks.length > 0 ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
-        {!personal && <BoardCollaboration room={presenceRoom} onOpen={followTask} />}
         <div class="tb-bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
           <span class="tb-ctl tb-find" data-mini-region="search-bar" data-mini-region-label="Search">
             <span class="tb-find-icon" aria-hidden="true"><Icon name="search" size={14} /></span>
