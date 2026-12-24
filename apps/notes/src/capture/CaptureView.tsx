@@ -15,6 +15,11 @@ import { useLabSwitch } from "../labSwitch";
 import { CapturedPicture } from "../pictures/PictureViews";
 import "./capture.css";
 
+/** The manifest view that opens the sheet on "Existing note": another app's "Add to a note". */
+export const APPEND_VIEW = "append";
+const adding = () => mini.view?.id === APPEND_VIEW;
+const sheetName = () => (adding() ? "Add to a note" : "Save to Notes");
+
 type Place = "mine" | "team";
 type Phase = "form" | "saving" | "saved" | "cancelled";
 
@@ -92,7 +97,7 @@ export function CaptureView() {
   }, [held.n]);
 
   useEffect(() => {
-    try { mini.ui?.setTitle?.("Save to Notes", hostOf(capture?.url) || undefined); } catch { /* not hosted */ }
+    try { mini.ui?.setTitle?.(sheetName(), hostOf(capture?.url) || undefined); } catch { /* not hosted */ }
   }, [capture]);
 
   // Unedited captures still take the new hand-off immediately. Keep at most one preview waiting while local typing is unsaved.
@@ -139,7 +144,7 @@ function Sheet({ capture, busy, handoff, setHeading }: {
     setLine(next);
   };
   const [place, setPlace] = useState<Place>("mine");
-  const [existing, setExisting] = useState(false);
+  const [existing, setExisting] = useState(adding);
   const [target, setTarget] = useState<Target | null>(null);
   // The heading of the chosen note to add under, by its place in the list; null: at the end. It goes with the note it was chosen in.
   const [under, setUnder] = useState<{ note: Target; index: number } | null>(null);
@@ -286,7 +291,7 @@ function Sheet({ capture, busy, handoff, setHeading }: {
   return (
     <div class="capture mini-root" ref={rootRef}>
       <header class="capture-head">
-        <h1 ref={capture.title ? undefined : setHeading} tabIndex={capture.title ? undefined : -1}>Save to Notes</h1>
+        <h1 ref={capture.title ? undefined : setHeading} tabIndex={capture.title ? undefined : -1}>{sheetName()}</h1>
         {from && <div class="muted capture-sm capture-from">{from}</div>}
         {capture.title && <h2 ref={setHeading} class="capture-title" tabIndex={-1}>{capture.title}</h2>}
       </header>
