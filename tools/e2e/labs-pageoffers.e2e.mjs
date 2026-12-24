@@ -15,6 +15,9 @@ import { fileURLToPath } from "node:url";
 import { chromePath } from "../chrome-path.mjs";
 import { check, done, setup, snap } from "./lib.mjs";
 
+/** The menu's tools for a page wait in named groups, and a group a person opened stays open the next time. */
+const saveGroup = async (on) => { const g = on.getByRole("menuitem", { name: "Save from this page" }); await g.waitFor(); if ((await g.getAttribute("aria-expanded")) !== "true") await g.click(); };
+
 const root = resolve(fileURLToPath(new URL("../..", import.meta.url))), APP = "dev.mini.browser", CHROMIUM = "dev.mini.engine.chromium";
 const fixture = (name) => readFileSync(join(root, "apps/browser/src/test-support/offers", `${name}.html`), "utf8").replace("<head>", `<head><style>body{font:16px/1.5 system-ui;margin:0 auto;max-width:760px;padding:24px;color:#1d2433}table{border-collapse:collapse}td,th{padding:4px 12px;border:1px solid #d5dae3;text-align:left}</style>`);
 const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
@@ -62,7 +65,7 @@ const panelPart = async () => {
         void page.route("**/api/v1/status", async (route) => { const r = await route.fetch(); await json(route, { ...(await r.json()), role: "desktop" }); });
       } });
     };
-    const more = async (frame) => { await frame.getByRole("button", { name: "More", exact: true }).first().click(); const all = frame.getByRole("menuitem", { name: "More…", exact: true }); await frame.waitForTimeout(1200); if (await all.count()) await all.click(); await frame.getByRole("menuitem", { name: "Get a table from this page…" }).waitFor(); };
+    const more = async (frame) => { await frame.getByRole("button", { name: "More", exact: true }).first().click(); const all = frame.getByRole("menuitem", { name: "More…", exact: true }); await frame.waitForTimeout(1200); if (await all.count()) await all.click(); await saveGroup(frame); await frame.getByRole("menuitem", { name: "Get a table from this page…" }).waitFor(); };
     const panel = async (frame) => { await more(frame); await frame.getByRole("menuitem", { name: "Add from this page…" }).click(); const d = frame.getByRole("dialog", { name: "Add from this page" }); await d.waitFor(); return d; };
 
     await check("switch off: no row in the menu", async () => {
@@ -172,6 +175,7 @@ const handPart = async () => {
       await page.getByRole("button", { name: "More", exact: true }).first().click(); await page.waitForTimeout(400);
       const item = page.getByRole("menuitem", { name: "Add from this page…" });
       if (!(await item.count())) await page.getByRole("menuitem", { name: "More…", exact: true }).click();
+      if (!(await item.count())) await saveGroup(page);
       await item.first().click(); const d = frame.getByRole("dialog", { name: "Add from this page" }); await d.waitFor(); return d;
     };
     /** Press a row's button, then the app in Mini's own chooser. */
