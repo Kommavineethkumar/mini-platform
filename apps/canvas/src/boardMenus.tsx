@@ -22,8 +22,8 @@ export function useAnchored(): [at: At, toggle: (e: MouseEvent) => void, close: 
   return [at, toggle, () => setAt(null)];
 }
 
-/** The shape tools that are not tabs: one menu of them, each with its one-key shortcut. */
-export function ShapePicker({ tool, shapes, onPick }: { tool: string; shapes: readonly ToolEntry[]; onPick: (value: ToolEntry["value"]) => void }) {
+/** The shape tools that are not tabs: one menu of them, each with its one-key shortcut. `onApps` (Labs) adds things of other apps (ThingPicker.tsx), the last row. */
+export function ShapePicker({ tool, shapes, onPick, onApps = null }: { tool: string; shapes: readonly ToolEntry[]; onPick: (value: ToolEntry["value"]) => void; onApps?: (() => void) | null }) {
   const [at, toggle, close] = useAnchored();
   return (
     <>
@@ -33,6 +33,7 @@ export function ShapePicker({ tool, shapes, onPick }: { tool: string; shapes: re
           {shapes.map((s) => (
             <MenuItem key={s.value} check={tool === s.value} selected={tool === s.value} shortcut={s.key.toUpperCase()} onClick={() => { close(); onPick(s.value); }}><span class="shape-pick"><ToolIcon tool={s.value} />{s.label}</span></MenuItem>
           ))}
+          {onApps && <><MenuSep /><MenuItem icon="plus" onClick={() => { close(); onApps(); }}>Add from your apps…</MenuItem></>}
         </Popover>
       )}
     </>

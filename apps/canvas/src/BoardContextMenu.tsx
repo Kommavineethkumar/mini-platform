@@ -49,6 +49,8 @@ export interface ContextActs {
   selectAlike(by: Alike): void;
   fit(): void;
   layouts(): void;
+  /** Open the picker of things from other apps. */
+  apps?(): void;
   commandMenu(): void;
 }
 
@@ -65,7 +67,7 @@ export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
  * `task` (MakeTask.tsx) makes the shape's task on the team's Board or opens it. It takes the place of Copy link, which the toolbar
  * shows too and which waits behind "More…" then, so the menu keeps its ten rows.
  */
-export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
+export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; /** "Open in Board" on a card of another app's thing (useThings.tsx): in the place of Edit text, as its words are its app's. */ open?: ContextRow | null; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
   const link: ContextRow = { label: frame ? "Copy link to this frame" : "Copy link to selection", icon: "link", run: a.copyLink };
@@ -75,7 +77,8 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     ...(moreAlike(o.doc, o.order, o.selection, "colour") ? [{ label: "Select all in this colour", run: () => a.selectAlike("colour") }] : []),
   ];
   const task = o.task ? [o.task] : [];
-  if (o.readOnly) return { groups: [task, [copy, link], [...same, zoom]], more: [] };
+  const opens = o.open ? [o.open] : [];
+  if (o.readOnly) return { groups: [opens, task, [copy, link], [...same, zoom]], more: [] };
   const around: ContextRow[] = o.selection.some((id) => isBox(o.doc.get(id))) ? [{ label: "Put in a new frame", icon: "plus", keys: "Mod+G", run: a.frame }] : [];
   const off: ContextRow[] = frame ? [{ label: "Remove frame, keep shapes", icon: "minus", run: a.unframe }] : [];
   const kind = kindOf(o.doc, o.selection);
@@ -89,7 +92,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   ];
   const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: "Tidy up", icon: "grid", keys: TIDY_UP_KEY, run: a.tidyUp }] : [];
   return { more: [...(o.task ? [link] : []), ...steps, ...change, ...around, ...off, ...same, zoom], groups: [
-    only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : tidy,
+    opens.length ? opens : only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : tidy,
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },
       copy,
@@ -105,14 +108,14 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   ] };
 }
 
-/** The rows for the empty board, at the point the menu was opened. */
-export function boardRows(o: { count: number; readOnly: boolean }, a: ContextActs): ContextMenu {
+/** The rows for the empty board, at the point the menu was opened. `apps`: things from other apps can be added (Labs). */
+export function boardRows(o: { count: number; readOnly: boolean; apps?: boolean }, a: ContextActs): ContextMenu {
   const all: ContextRow[] = o.count > 0 ? [{ label: "Select all", keys: "Mod+A", run: a.selectAll }] : [];
   const fit: ContextRow[] = o.count > 0 ? [{ label: "Zoom to fit", icon: "map", keys: "Shift+1", run: a.fit }] : [];
   const menu: ContextRow = { label: "Command menu", icon: "search", keys: "Mod+J", run: a.commandMenu };
   if (o.readOnly) return { groups: [[...all, ...fit], [menu]], more: [] };
   return { more: [], groups: [
-    [{ label: "Add a sticky note", icon: "note", run: () => a.add("sticky") }, { label: "Add text", icon: "edit", run: () => a.add("text") }],
+    [{ label: "Add a sticky note", icon: "note", run: () => a.add("sticky") }, { label: "Add text", icon: "edit", run: () => a.add("text") }, ...(o.apps ? [{ label: "Add from your apps…", icon: "plus", run: () => a.apps?.() }] : [])],
     [{ label: "Paste here", keys: "Mod+V", run: a.paste }, ...all],
     [...fit, { label: "Start from a layout…", icon: "grid", run: a.layouts }, menu],
   ] };

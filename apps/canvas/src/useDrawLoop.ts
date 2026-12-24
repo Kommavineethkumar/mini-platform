@@ -12,6 +12,7 @@ import { connectorPath, type ConnectorPath } from "./connector";
 import { connectorBetween, reattachOps } from "./connectorOps";
 import { copyInHand } from "./leaveCopy";
 import { tellGlide } from "./glideSignal";
+import type { ThingsNow } from "./thingDraw";
 import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
 import { descendants, isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
@@ -70,6 +71,8 @@ export interface DrawLoopHost {
   taskPinsRef?: { current: HTMLDivElement | null };
   /** Where a shape came from (useShapeSources.tsx): the button under the one selected shape, placed the same way. */
   sourcePinsRef?: { current: HTMLDivElement | null };
+  /** Things of other apps (useThings.tsx): how each card's thing is now. */
+  thingsRef?: { current: ThingsNow | null };
   /** The theme's colours as last read; null to read them again at the next paint. */
   palette: { current: Palette | null };
   /** Where the canvas is on screen, as last measured; forgotten when the stage or the window moves. */
@@ -754,7 +757,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     lastDraft.current = drafted;
     const scene: Scene = {
       // The outline belongs to what the hand moves; while that is a copy, the shapes left behind go without.
-      layout, moved: placed, selection: picked,
+      layout, moved: placed, selection: picked, things: host.thingsRef?.current ?? null,
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
       draft: inFlight.draft,
