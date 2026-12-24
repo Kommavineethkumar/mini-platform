@@ -292,10 +292,10 @@ describe("a computer that has other things to do", () => {
   it("looks once an hour at most on the battery", async () => {
     const h = host({ computer: { paused: false, power: "battery" } });
     await create(h, { every: 15 });
-    expect(h.watch().nextAt! - clock).toBeGreaterThanOrEqual(60 * 60_000);
+    expect((h.watch().nextAt ?? Number.NaN) - clock).toBeGreaterThanOrEqual(60 * 60_000);
     h.state.computer = { paused: false, power: "plugged" };
     await later(h);
-    expect(h.watch().nextAt! - clock).toBeLessThanOrEqual(20 * 60_000);
+    expect((h.watch().nextAt ?? Number.NaN) - clock).toBeLessThanOrEqual(20 * 60_000);
   });
 });
 

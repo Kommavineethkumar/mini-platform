@@ -31,9 +31,10 @@
 .flk, .ls { --exit: on; --exit-y: -2px; }
 .ls[data-side="above"] { --exit-y: 2px; }
 .rh-wrap, .cs-wrap, .ink-prompt, .welcome-tour { --exit: on; --exit-y: var(--motion-shift); }
-.pt-panel, .lp-actions, .desktab, .molt-note { --exit: on; }
+.pt-panel, .lp-actions, .desktab, .molt-note, .kw, .tide-tray, .magnet-banner, .dt-preview { --exit: on; }
 /* The layout editor's bar goes back down, and its questions, with every dialog the shell draws itself, fade with their backdrop. */
 .ed-toolbar { --exit: on; --exit-y: calc(var(--motion-shift) * 2); }
+.ed-insp.floating { --exit: on; --exit-x: calc(var(--motion-shift) * 2); }
 .ed-modal, .sl-modal { --exit: on; }
 /* What covers the window gives it back with a fade: the desk from above, the Hyper map, a screenshot, a phone's Rooms and its fan, away. */
 .zd, .hyper-map, .lightbox, .ph-home, .pf-scrim, .pf-box, .tr-scrim, .gl-away { --exit: on; }

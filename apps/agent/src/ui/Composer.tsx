@@ -48,7 +48,7 @@ import { HeroOrb } from "./DitherBackdrop";
 import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc, shortName } from "./images";
-import { OFFICE_ACCEPT, OFFICE_ATTACH, droppedPdf, officeFiles } from "./officeText";
+import { OFFICE_ACCEPT, OFFICE_ATTACH, documentFiles } from "./officeText";
 import { takeSkillDrop } from "./skillDrop";
 import { lazyModule } from "./lazy";
 import { type Door, TeamDoor } from "./team/door";
@@ -1051,7 +1051,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
           <div ref={body} style={{ display: "contents" }}>
             {view === "main" && (
               <>
-                {fileSrc && row("file", "Attach files…", "A file by name or path, or a Word, Excel or PowerPoint file", () => setView("files"))}
+                {fileSrc && row("file", "Attach files…", "A file by name or path, or a PDF, Word, Excel or PowerPoint file", () => setView("files"))}
                 {(context.length > 0 || onInsert) && row("doc", "Add context", contextSub.charAt(0).toUpperCase() + contextSub.slice(1), () => setView("context"))}
                 {besideNew.length > 0 && row("doc", "What's beside this", besideNew.slice(0, 3).map((r) => r.label).join(", ") + (besideNew.length > 3 ? ` and ${besideNew.length - 3} more` : ""), () => { close(); void c.attachAllBeside(); })}
                 {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, HEIC, WebP or GIF; or paste or drop one", () => {
@@ -1078,7 +1078,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                 </form>
                 {matches.map((m) => <div key={m.path} style={{ display: "contents" }}>{row("file", m.name, m.folder || "Top of the workspace", () => { void c.attach(fileSrc, m.path); close(); })}</div>)}
                 {looked && !matches.length && <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{NO_FILE_FOUND}</p>}
-                {row("file", "From this computer…", "Word, Excel or PowerPoint", () => { close(); onPickDocuments(); })}
+                {row("file", "From this computer…", "PDF, Word, Excel or PowerPoint", () => { close(); onPickDocuments(); })}
               </>
             )}
             {view === "context" && (
@@ -2063,7 +2063,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const mode = modeWords(imode, s.mode);
   // Images: pasted, dropped on the composer, or picked from disk. Other files are refused in words.
   const takeImages = (files: File[], label?: string) => { if (files.length) void c.attachImageFiles?.(files, label); };
-  // Word, Excel and PowerPoint files: dropped or picked from disk, read in the window.
+  // PDF, Word, Excel and PowerPoint files: dropped or picked from disk, read in the window.
   const takeDocuments = (files: File[]) => { if (files.length) void c.attachDocumentFiles?.(files); };
   const box = useRef<HTMLDivElement>(null);
   // Mini's notices stay off the box and what sits on it (queued messages, notes); on the welcome page, off the box alone.
@@ -2106,16 +2106,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       if (words) live.current.c.noteHandedIn?.(words);
       if (!takes(e)) return;
       e.preventDefault();
-      const pics = imageFiles(e.dataTransfer), docs = officeFiles(e.dataTransfer);
+      const pics = imageFiles(e.dataTransfer), docs = documentFiles(e.dataTransfer);
       if (pics.length) live.current.takeImages(pics, "Dropped image");
       if (docs.length) live.current.takeDocuments(docs);
       // A skill file, the folder it is in, or a package of skills: shown in the Skills sheet to read, and saved only from there.
       const skill = !pics.length && !docs.length ? takeSkillDrop(e.dataTransfer) : undefined;
       if (skill && live.current.c.addSkillFile) void live.current.c.addSkillFile(skill);
-      else if (!pics.length && !docs.length) {
-        const pdf = droppedPdf(e.dataTransfer) && live.current.c.attachSources?.().some((x) => x.openPdf);
-        live.current.c.set?.({ error: pdf ? OFFICE_ATTACH.pdfDropped : OFFICE_ATTACH.refused });
-      }
+      else if (!pics.length && !docs.length) live.current.c.set?.({ error: OFFICE_ATTACH.refused });
     };
     const on: [string, (e: DragEvent) => void][] = [["dragenter", enter], ["dragover", over], ["dragleave", leave], ["drop", drop]];
     for (const [name, fn] of on) el.addEventListener(name, fn as EventListener);
@@ -2278,7 +2275,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         )}
         {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
-          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
+          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or PDF, Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
           {shades && <NowStrip c={c} s={s} quiet={porthole && !!previewRun(s, true)} />}
           {hero && <div class="composer-id"><HeroOrb />
             {/* One line at every width: beside "Review context" the line is cut with an ellipsis, so the row keeps its height. */}

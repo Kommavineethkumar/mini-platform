@@ -704,7 +704,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (forced-colors: active) {
   .canvas-app .colour-bar { outline: 1px solid CanvasText; }
   /* These draw their edge as a shadow, which the system drops. */
-  .canvas-app .canvas-overview, .canvas-app .fb-taglist, .canvas-app .review-round { border: 1px solid CanvasText; }
+  .canvas-app .canvas-overview, .canvas-app .fb-taglist, .canvas-app .review-round,
+  .canvas-app :is(.chat-people, .annot-answer, .annot-tray, .annot-composer) { border: 1px solid CanvasText; }
+  .canvas-app .chat-people li[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .canvas-app .colour-chip[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; border-color: HighlightText; color: HighlightText; }
   .canvas-app .layers button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .canvas-app .layers > li:is([data-drop="above"], [data-drop="below"])::after { background: Highlight; }

@@ -17,6 +17,7 @@
 .rt-card[aria-hidden] { cursor: default; }
 .rt-card:not([aria-hidden]):hover { background: linear-gradient(var(--hover), var(--hover)), var(--raised); }
 .rt-card[data-on] { box-shadow: inset 0 0 0 var(--bw-strong) var(--ink); }
+@media (forced-colors: active) { .rt-card { border: 1px solid CanvasText; } .rt-card[data-on] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .rt-card:has(:focus-visible) { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--bw-strong); }
 .rt-card b { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .rt-day { color: var(--muted); font-size: var(--fs-sm); }
