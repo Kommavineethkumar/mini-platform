@@ -61,7 +61,7 @@ Each kind has three lanes, and a card always starts in the first:
 - **Done on the Board.** In a build session, when cards in `To build` or `Building` have a task that is done on the Board, one line at the top says `2 cards are done on the Board`, with `Move them to Done`. Pressing it moves those cards alone (also out of a stack), as one step with `Undo`. Nothing moves by itself, and moving a card in Creative changes nothing on the Board. The X puts the line away until you open the session again. Someone who can only look sees the line without the button. The other kinds have no lane for what is finished, so nothing shows there.
 - **Keys.** With the keyboard on a card, 1, 2 or 3 moves it to that lane, Delete deletes it, and Ctrl+C (Command+C on a Mac) copies its words, for people who can only look too; the card says `Copied` (see [Keyboard](#keyboard)).
 - **Editing and Undo.** A saved edit shows `Card changed` with `Undo` for 6 seconds, which puts the earlier words back; if someone else has changed or deleted the card meanwhile, their change stays and the notice says so.
-- **Several cards at once.** Ctrl (Command on a Mac) and a press on a card, X on it, a finger resting on it, or `Select` in its menu selects it; Shift and a press selects every card between it and the last one pressed in its lane. Ctrl+A (Command+A) on a card selects its whole lane, and Shift with Up or Down takes the selection on card by card, or back. While any card is selected, a plain press on another selects it too. A selected card says `Selected`, and a bar under the board says `3 cards selected`, with `Move to`, `Label`, `Make tasks` (the sheet of [What next](#what-next), with only these cards, all ticked), `Vote`, `Copy` (a list, one line a card), `Delete` and an X that clears the selection, as Escape does. What does not fit on its one line waits under `⋯`. `Vote` gives each selected card one vote, if you have enough left (otherwise it gives none and says how many you have); once all of them have your vote it says `Voted`, and pressing it takes the votes back. `Move to` lists the lanes, each with the mark it has on the board, without one that all of them are in already. It also holds `Copy to another session`: the six other sessions nearest to now, and one press copies the cards there with their labels and who wrote them, in the same lane where that session has it and in its first lane otherwise. Votes and answers stay behind, and the notice that says so offers `Open`, which goes to that session, and `Undo`, which takes the copies off again. Dragging one of them, and the keys 1 to 3, V, L, Delete and Ctrl+C on one of them, act on all of them. Each step is one step with one `Undo`; a card someone has changed since stays as it is, and the notice says how many. Cards that a search hides are left alone. Someone who can only look can select and copy.
+- **Several cards at once.** Ctrl (Command on a Mac) and a press on a card, X on it, a finger resting on it, or `Select` in its menu selects it; Shift and a press selects every card between it and the last one pressed in its lane. Ctrl+A (Command+A) on a card selects its whole lane, and Shift with Up or Down takes the selection on card by card, or back. While any card is selected, a plain press on another selects it too. A selected card says `Selected`, and a bar under the board says `3 cards selected`, with `Move to`, `Label`, `Make tasks` (the sheet of [What next](#what-next), with only these cards, all ticked), `Vote`, `Send to`, `Copy` (a list, one line a card), `Delete` and an X that clears the selection, as Escape does. What does not fit on its one line waits under `⋯`. `Vote` gives each selected card one vote, if you have enough left (otherwise it gives none and says how many you have); once all of them have your vote it says `Voted`, and pressing it takes the votes back. `Move to` lists the lanes, each with the mark it has on the board, without one that all of them are in already. It also holds `Copy to another session`: the six other sessions nearest to now, and one press copies the cards there with their labels and who wrote them, in the same lane where that session has it and in its first lane otherwise. Votes and answers stay behind, and the notice that says so offers `Open`, which goes to that session, and `Undo`, which takes the copies off again. Dragging one of them, and the keys 1 to 3, V, L, Delete and Ctrl+C on one of them, act on all of them. Each step is one step with one `Undo`; a card someone has changed since stays as it is, and the notice says how many. Cards that a search hides are left alone. Someone who can only look can select and copy.
 - **Delete and Undo.** `Card deleted` with `Undo` for 6 seconds. Undo brings the card back with its votes and gives it the keyboard. A deleted card, whoever deleted it, folds away where it stood (it fades and shrinks a little) while the cards under it close the gap; a card moved to another lane does not. A picture of the card does this, so nothing in it can be pressed or is read out, and when more than 3 cards go at once they simply go.
 - **Moving and Undo.** A card moved to another lane, from its menu, with a key or dragged, shows `Card moved to <lane>` with `Undo` in the same place for 6 seconds. Undo moves it back, with the keyboard; a stack goes back whole (`Card stacks`, Labs). If someone else has moved or deleted the card meanwhile, their change stays and the notice says so. Only the latest step (a move, a delete, a label, an edit, a rename or a pasted list) can be undone.
 - **Finding a card.** Once the board holds more than 12 cards, a `Find a card` search shows over the lanes (S goes to it), with a chip for each label in use and its count. It matches every word in a card's text or its writer's name, in any order, ignoring case and accents. The lanes then show only the cards that match, on your screen alone (`2 of 9` beside the lane, `3 of 24 cards match` under the search; `No matches in this lane` where there are none), and stacks lie flat. Enter goes to the first card found; Escape clears the words, then the label. A card you add meanwhile always shows. The recap and the summary stay whole.
@@ -221,9 +221,32 @@ Articles, Notes, Agent, Board and Files, with `sendToSession` in the SDK), and `
   nothing. The cards land in the lane one after another as your own, with the notice `3 cards from Board added to Agenda.` and `Undo`
   for the whole step. A card whose words and source are on the board already is not added again, and the notice says how many were.
 
+With Creative open in several panes, what was sent goes to the pane with a session open in the same project, the one used last when there
+are several, and not to a pane on the list; the sheet opens over that session and its window part gets the keyboard. With no such pane it
+stays where it came. The panes talk through Mini on this computer only (`panes.ts`).
+
 A send is offered once, so a layout put back does not ask again; pressing `Send to…` again does. A hand-off older than 10 minutes, or
 a send Creative cannot use, is said on the list. While the list is view-only the
 sheet says so and adds nothing.
+
+### Bring in from inside a session
+
+The other way round: without leaving the session, `Bring in from other apps…` in `More` (B, or in the session's commands) opens a sheet of what the
+project's other apps have, for anyone who can write on the board.
+
+- **What there is to pick.** A search on top, then `Tasks` (the Board's open tasks, with who has each and its column; done ones come up
+  in a search, last), `Notes` (the title and when it was edited; a search looks through the text too) and `Pages` (Browser's open
+  pages, then its bookmarks, with their site). Only the apps that are here and may be read are offered, and with one there is nothing
+  to choose. An app is asked only once its tab is looked at, never before the sheet is open, and what it answers is forgotten when the
+  sheet closes. Private pages and bookmarks, and pages the Agent opened, are never in the list. At most 50 rows show; a search finds the rest.
+- **Picking.** Press a row, or go down the list with the arrow keys and tick with Space; a letter typed there goes on in the search.
+  What is picked stays picked in another tab or another search, `Show picked` lists it alone, and the button counts it: `Add 3 cards`,
+  40 at most at a time. A thing that is on the board already says `Already here` and cannot be picked.
+- **Where it goes.** The lane the keyboard was in last, or the one shown on a narrow window, unless you choose another. The cards land
+  as one step with `Undo`, like those another app sends, and each keeps the button to what it came from. A note brings its title and
+  never its text.
+- **In a session other people can open** the sheet says at the top that everyone there will see what is brought in. A page's address and a Board
+  task go on the card for all; where a note is stays on this device (see `Where a card came from` above).
 
 ### Labs: Cards light up with votes
 
@@ -831,6 +854,7 @@ Under reduced motion (the system setting or Mini's own), nothing slides, eases o
 | S | Anywhere outside a field | Go to `Find a card` (only when it shows) |
 | Enter | `Find a card` | Go to the first card found |
 | Escape | `Find a card` | Clear the words, then the label |
+| B | Anywhere outside a field | Bring in tasks, notes and pages from your other apps (also in `More`) |
 | `?` | Anywhere outside a field | Show the keyboard shortcuts (also in `More`) |
 | Enter | Add field or card edit | Add the card, or save the edit |
 | Shift+Enter | Add field or card edit | New line |
@@ -901,7 +925,9 @@ Creative's tests hold most of these; keep them when changing it.
 | Voting rules, labels | `apps/creative/src/model.ts` (`rulesOf`, `votesLeft`, `veil`, `LABELS`), `Session.tsx` (`VoteMeter`) |
 | Present a board (Labs) | `apps/creative/src/present.ts`, `showItems.ts` (the `show` entry), `PresentShow.tsx`, `present.css` |
 | Keyboard shortcuts sheet | `apps/creative/src/shortcuts.ts`, `KeyboardSheet.tsx` |
+| Several panes of Creative | `apps/creative/src/panes.ts` (which pane has a session open, and handing it what was sent), `App.tsx` |
 | Into a session from any app | `apps/creative/src/arrivals.ts` (what a send puts on the sheet, which cards are new, words) over the kit's `ui/kit/src/sentIn.ts` (reading words and pages from any app), `sessionChoices.ts` (which sessions, a look into one), `AddToSession.tsx`, `addToSession.css`, `cardsSent.ts` (onto the board), `App.tsx`; the senders' side in `sdk/js/src/sessionCards.ts` |
+| Bring in, from inside a session | `apps/creative/src/bringSources.ts` (which apps, what is asked and kept of the answer, words), `BringIn.tsx` (the sheet, B), `bringIn.css`; the cards go on through `cardsSent.ts` |
 | Where a card came from | `apps/creative/src/cardSource.ts` (reading one, what a team may have, words, opening it, what is kept on this device), `SourceChip.tsx`, `sourceChip.css` |
 | Session commands (Labs) | `apps/creative/src/commands.ts` (what is listed), `CommandBar.tsx`, `commands.css` |
 | Save as file | `apps/creative/src/saveFile.ts` |

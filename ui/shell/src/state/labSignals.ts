@@ -175,6 +175,9 @@ export const labLibRollBack = signal(false);
 /** Where things went (labs.wentto): which app a note, a task or an event was sent to, on this device, so what was made can be opened from it (state/wentTo.ts). */
 export const labWentTo = signal(false);
 
+/** Send to another project (labs.sendplace): "Another project…" in the "Send to…" window (frame/sendElsewhere.ts). */
+export const labSendPlace = signal(false);
+
 /** Typed fields in app settings (labs.typedfields, flow SET-34): an app setting of type json is edited as JSON with its parse error, and a number with min and max shows its range ("2 to 60") and is checked against it (pages/library/AppSettings.tsx). Off: a number is a plain field (the host still checks its range), and a json setting is named but not edited. */
 export const labTypedFields = signal(false);
 
@@ -186,6 +189,8 @@ export const labOtherSchedules = signal(false);
 export const labTabCards = signal(false);
 /** Live cards for websites (labs.sitecards): resting on a web tab shows a card of facts from its open page, made by the person or ready-made (frame/sidebar/siteCard.tsx; docs/design/live-cards.md). Off: no page is read for a card. */
 export const labSiteCards = signal(false);
+/** Make an app from this (labs.makeapp): a note, a table, a task, an event, a file or a page opens Builder with what it holds (frame/makeApp.ts; docs/design/cross-app-flow.md). Off: no app offers it and nothing is handed over. */
+export const labMakeApp = signal(false);
 /** Molt (labs.molt): an open app that gets a new version changes in place, under a ripple, without a blank pane. */
 export const labMolt = signal(false);
 /** Unfold (labs.unfold): Mini opens with its glass flower rising to the middle of the screen and unfolding into the window (state/unfold.ts, frame/unfold.css). */
@@ -198,6 +203,8 @@ export const labWinPicture = signal(false);
 export const labFledge = signal(false);
 /** Widgets at a glance (labs.widgetglance): one key opens every sidebar and top bar widget as a sheet of cards (state/widgetGlance.ts). Off: the key is left alone. */
 export const labWidgetGlance = signal(false);
+/** Keep a widget on screen (labs.keepwidget): a widget's menu floats its card over whatever app is open (state/keptWidgets.ts, frame/KeptWidgets.tsx). Off: no menu offers it and no card shows; the ones kept wait in the setting. */
+export const labKeepWidget = signal(false);
 
 /** Sites that wait while you focus (labs.siteswait): during a focus block the Browser keeps the sites the person chose in Focus for later (frame/sitesWait.ts tells both apps). Off: neither hears of it. */
 export const labSitesWait = signal(false);
