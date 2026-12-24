@@ -14,6 +14,7 @@ import { CLOSING_WARN_MS } from "./core/liveBits";
 import { acknowledgement, echoesSpoken, isNonSpeech, StepNarration, type Spoken } from "./core/narration";
 import { CALL_ANSWER_MS, CALL_SAY, CALL_STILL_MS, hungUpNote, MAIN_AGENT, MISSES_BEFORE_TAP, pickUpLine, RING_MAX_MS, type CallWith } from "./core/call";
 import type { AskResult } from "./core/ownCalls";
+import { applyFixes, type WordFix } from "./core/wordFixes";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
 import { talkPointMessage, type HeardSample, type TalkAgentTarget, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
 import type { Clip, Meter, Recording } from "./platform/recorder";
@@ -42,6 +43,8 @@ export interface Platform {
   botPictures?(bots: BotTarget[], have?: Record<string, string>): Promise<Record<string, string>>;
   target?(): Promise<string>;
   ask?(prompt: string, conversationId: string, mustExist: boolean): Promise<{ status?: string; text?: string }>;
+  /** The words the person said Voice gets wrong, with what to write instead (core/wordFixes.ts). */
+  wordFixes?(): Promise<WordFix[]>;
   /** One run. `card`: also its card (the plan's step titles and the current one), for per-step narration (VOI-04). */
   getRun?(id: string, o?: { card?: boolean }): Promise<{ status: string; text?: string; card?: unknown }>;
   /** Stop a headless run nobody waits for any more (`agent.run.cancel.v1`). */
@@ -76,6 +79,8 @@ export const SAME_SEND_MS = 800;
 /** Meter levels (core/level.ts `toMeter`): above SPEECH_ON it is speech; the silence clock restarts while above SPEECH_OFF. */
 export const SPEECH_ON = 0.22;
 export const SPEECH_OFF = 0.16;
+/** Words are sent as they were heard rather than wait longer than this for the list of corrections. */
+const FIXES_WAIT_MS = 500;
 const SENDING_MIN_MS = 600;
 /** How long Voice waits to say an answer before it leaves it to the Agent's own view. */
 const ANSWER_MS = 25_000;
@@ -626,7 +631,15 @@ export class VoiceController {
     if ((this.p.settings().noiseGate && echoesSpoken(text, this.spoken, now)) || echoesSpoken(text, this.spoken.filter((e) => e.fromApp), now)) { if (this.missed()) return; this.dispatch({ type: "ready" }); this.level = 0; return; }
     this.misses = 0;
     this.heardAt = now;
-    await this.send(text, mine);
+    const fixed = this.p.wordFixes ? await this.withFixes(text, this.p.wordFixes()) : text;
+    if (mine !== this.session) return;
+    await this.send(fixed, mine);
+  }
+
+  /** What was heard with the person's own corrections made; as it was heard when they cannot be read. */
+  private async withFixes(text: string, read: Promise<WordFix[]>): Promise<string> {
+    const none: WordFix[] = [];
+    return applyFixes(text, await Promise.race([read.catch(() => none), this.p.sleep(FIXES_WAIT_MS).then(() => none)]));
   }
 
   /** Send words on: to the command bar, to the voice message they are for, or to the Agent. */

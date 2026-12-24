@@ -8,6 +8,8 @@ import { CHAT_LABEL, CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, COPIED_ST
 import { isKeptRow } from "../core/recent";
 import { moreProblem, type AskResult } from "../core/ownCalls";
 import type { Chats } from "./useChats";
+import { fixFrom, type WordFix } from "../core/wordFixes";
+import { FixOffer } from "./WordFixList";
 import { FixWords } from "./FixWords";
 import "./history.css";
 
@@ -92,7 +94,7 @@ const FOCUS_TRIES = 30;
  * listens and goes on in it, so nothing has to be explained again.
  * `onRemove` takes a row out, here and from what is kept, with Undo where it was; both answer whether it worked.
  */
-export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, wordsOf, fix, onRemove, onPutBack, chats, onOpenChat, onMore, empty }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void; onCopy?: (heard: string) => Promise<boolean>; wordsOf?: (id: string) => Promise<string>; fix?: { who: string; send: (text: string) => Promise<AskResult | undefined> }; onRemove?: (row: { id: string; at: number }) => Promise<boolean>; onPutBack?: () => Promise<boolean>; chats?: Chats; onOpenChat?: (chat: string) => void; onMore?: (id: string) => Promise<AskResult | undefined>; empty?: boolean }) {
+export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, wordsOf, fix, onRemove, onPutBack, chats, onOpenChat, onMore, onKeepFix, empty }: { s: VoiceSessionState; call: Call; pill: (agent: string | null) => preact.ComponentChildren; onOpenAgent: () => void; onKeep?: (heard: string) => void; onCopy?: (heard: string) => Promise<boolean>; wordsOf?: (id: string) => Promise<string>; fix?: { who: string; send: (text: string) => Promise<AskResult | undefined> }; onRemove?: (row: { id: string; at: number }) => Promise<boolean>; onPutBack?: () => Promise<boolean>; chats?: Chats; onOpenChat?: (chat: string) => void; onMore?: (id: string) => Promise<AskResult | undefined>; /** Keeps a correction for next time. Without it none is offered. */ onKeepFix?: (fix: WordFix) => Promise<boolean>; empty?: boolean }) {
   const [msg, setMsg] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   /** The answers opened up: a row shows two lines of one until then. `cut` is whether the open menu's row has more to show. */
@@ -114,7 +116,9 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, wordsO
     const to = [...listEl.current?.querySelectorAll<HTMLElement>("li") ?? []].find((li) => li.dataset.row === key)?.querySelector<HTMLElement>(sel);
     if (to) to.focus(); else if (tries > 1) focusIn(key, sel, tries - 1);
   });
-  const stopFixing = (id: string) => { setFixing(null); focusIn(id, ".hist-more button"); };
+  /** The one word the person just corrected, offered to be kept. */
+  const [offer, setOffer] = useState<WordFix | null>(null);
+  const stopFixing = (id: string, sent?: string) => { if (sent !== undefined) setOffer(onKeepFix && fixing ? fixFrom(fixing.words, sent) : null); setFixing(null); focusIn(id, ".hist-more button"); };
   /** The row just taken out, for Undo. */
   const [gone, setGone] = useState<{ id: string; at: number } | null>(null);
   const remove = async (row: { id: string; at: number }) => {
@@ -156,6 +160,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, wordsO
   return (
     <>
       <div class="hist-head"><span class="cap">Recent{rows.length > 1 && <span class="faint num" title={`${rows.length} recent requests`}> · {rows.length}</span>}</span><LinkButton onClick={onOpenAgent}>Open Agent</LinkButton></div>
+      {offer && onKeepFix && <FixOffer key={`${offer.from} ${offer.to}`} fix={offer} onKeep={onKeepFix} onClose={(words) => { setOffer(null); setMsg(words); if (rows[0]) focusIn(rows[0].id, ".hist-more button"); }} />}
       <ul ref={listEl} class="history" aria-label="Recent requests">
         {rows.map((h, i) => {
           const keep = onKeep && h.text.trim() ? onKeep : null;
@@ -174,7 +179,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, wordsO
             <Fragment key={h.id}>
             {i === wasAt && removed}
             <li data-row={h.id}>
-              {inBox && fixIt ? <FixWords words={fixing.words} cut={cutShort} who={fixIt.who} onSend={fixIt.send} onClose={() => stopFixing(h.id)} /> : <div class="q">{h.text}{mayBeCut(h.text) && "…"}</div>}
+              {inBox && fixIt ? <FixWords words={fixing.words} cut={cutShort} who={fixIt.who} onSend={fixIt.send} onClose={(sent) => stopFixing(h.id, sent)} /> : <div class="q">{h.text}{mayBeCut(h.text) && "…"}</div>}
               {h.reply && !inBox && <div class={`a faint${whole.includes(h.id) ? " whole" : ""}`}>{h.reply}</div>}
               <div class="meta">
                 {pill(h.agent)}<span class="faint num" title={new Date(h.at).toLocaleString()}>{ago(h.at)}</span>{wordsLabel(h.text) && <span class="faint num hist-words">· {wordsLabel(h.text)}</span>}<span style={{ flex: 1 }} />
