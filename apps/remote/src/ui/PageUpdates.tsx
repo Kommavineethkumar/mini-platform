@@ -110,7 +110,8 @@ export function usePageUpdates({ sessionId, digest, online, visible, dnd, send, 
     if (!live) { had.current = null; return; }
     if (!digest || digest.locked) return;
     const before = had.current, now = Date.now();
-    had.current = new Map(digest.items.map((u) => [u.id, u.at]));
+    // A page that comes back with what it had, as after "Undo" on the computer, has not changed: what was here before is remembered.
+    had.current = new Map([...(before ?? []), ...digest.items.map((u) => [u.id, u.at] as const)]);
     if (!before || dnd || (digest.quietUntil ?? 0) > now) return;
     const came = digest.items.filter((u) => u.rightAway && u.at > (before.get(u.id) ?? 0)), [first] = came;
     if (!first) return;

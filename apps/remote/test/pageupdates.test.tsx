@@ -195,6 +195,14 @@ describe("the card", () => {
       await draw(p, { d: digest([right("e", NOW + 2)]) });
       expect(p.buzzes).toBe(2);
     });
+    it("does not say that a page changed which only came back to the list, as after Undo on the computer", async () => {
+      const p = await start(digest([right("a", NOW - MIN), right("b", NOW - MIN)]));
+      await draw(p, { d: digest([right("a", NOW - MIN)]) });
+      await draw(p, { d: digest([right("a", NOW - MIN), right("b", NOW - MIN)]) });
+      expect([p.said, p.buzzes]).toEqual([[], 0]);
+      await draw(p, { d: digest([right("b", NOW), right("a", NOW - MIN)]) });
+      expect(p.said).toEqual(["Page b changed"]);
+    });
     it("says nothing in quiet hours, in Do Not Disturb, or of a page for the daily summary", async () => {
       const p = await start(digest([]));
       await draw(p, { d: digest([right("a", NOW)], { quietUntil: NOW + 60 * MIN }) });

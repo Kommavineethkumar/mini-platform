@@ -19736,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.108.0",
-    "sha256": "0c2180623389949e19080a76cd5e2eb42b01016c19e6951a7669b4b10cb9549c",
-    "size": 2016772,
+    "version": "1.109.0",
+    "sha256": "65c1701ac4a5da0e3f22cdd3921cc02ce7043caf83482853ef34686c09f4c89e",
+    "size": 2017710,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.108.0",
+      "version": "1.109.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -26302,6 +26302,13 @@
           "title": "Quiet hours end",
           "description": "On a 24-hour clock, like 08:00.",
           "default": "08:00"
+        },
+        {
+          "key": "updatesOnPhone",
+          "type": "boolean",
+          "title": "Page updates on your paired phone",
+          "description": "Show what changed on the pages you watch in Mini on a phone you paired, while it is open there. Nothing goes to the phone's lock screen.",
+          "default": true
         },
         {
           "key": "sleepAfterMinutes",
@@ -89343,19 +89350,19 @@
   },
   {
     "packageId": "dev.mini.remote",
-    "version": "1.28.0",
-    "sha256": "2f5dab2f5becbc70216acf57dabde75fc7cb69e747030683ba4af432aa54f166",
-    "size": 386102,
+    "version": "1.29.0",
+    "sha256": "e5da071b854c4a5b53f6cf49e91ac98a28d939bba758c8abf2dbb007e6ad48b4",
+    "size": 433148,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
       "name": "Remote",
-      "version": "1.28.0",
+      "version": "1.29.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-      "description": "A Touch Bar and control deck for the app you are using: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere.",
+      "description": "Buttons for the app you are using, in a bar under your work: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere.",
       "icon": "icon.svg",
       "category": "productivity",
       "entry": {
@@ -89633,7 +89640,7 @@
           "key": "followActiveByDefault",
           "type": "boolean",
           "title": "Follow active app automatically",
-          "description": "Remote's Touch Bar shows the app you are using. Turn off to keep it on the app you chose last.",
+          "description": "Remote shows the app you are using. Turn off to keep it on the app you chose last.",
           "default": true
         },
         {

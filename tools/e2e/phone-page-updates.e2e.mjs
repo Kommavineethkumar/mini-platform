@@ -40,6 +40,8 @@ try {
     // The Browser brings Mini's sidebar in step after every change to its watches.
     await invoke("browser.watch.edit.v1", { id, tell: "notice" });
   };
+  // Whatever the clock says: quiet hours are on by default, and have a check of their own below.
+  await h.api("PUT", `/api/v1/apps/${BROWSER}/settings`, { updatesQuiet: false });
   await kv("set", { key: "browser.watch.list", value: { v: 1, watches: pages } });
   await change("w_room", "Saturday is free again", now - 300 * MIN);
   await change("w_hall", "Tickets are on sale from 10:00", now - 90 * MIN);
@@ -59,7 +61,8 @@ try {
     await context.addInitScript(() => {
       window.__notices = 0; window.__buzzes = 0;
       try { Object.defineProperty(window, "Notification", { value: class { constructor() { window.__notices++; } }, configurable: true }); } catch { /* it has none */ }
-      navigator.vibrate = () => { window.__buzzes++; return true; };
+      // A press gives a tick of its own (10 ms), which is not what is counted here.
+      navigator.vibrate = (ms) => { if (ms > 50) window.__buzzes++; return true; };
     });
     const page = await context.newPage();
     page.on("pageerror", (e) => check(false, "an error on a phone", String(e).slice(0, 200)));
@@ -92,8 +95,21 @@ try {
   const buzzes = () => one.evaluate(() => window.__buzzes), pressed = await buzzes();
   await change("w_hall", "Four seats came back");
   check(await until(async () => (await one.locator(".pu").textContent()).includes("Four seats came back")), "news reaches a phone that is open");
-  check((await one.locator(".notice").textContent()) === "Winter concert changed" && (await buzzes()) - pressed === 1, "and is said once, with one buzz");
+  check(await until(async () => (await one.locator(".notice").textContent()) === "Winter concert changed" && (await buzzes()) > pressed), "and is said");
+  await sleep(1500);
+  check((await buzzes()) - pressed === 1, "once, with one buzz", (await buzzes()) - pressed);
   check((await one.evaluate(() => window.__notices)) === 0 && (await one.title()) === "Remote", "no notification is raised, and the tab's name says nothing of it");
+
+  const clock = (h) => `${String((new Date().getHours() + h + 24) % 24).padStart(2, "0")}:00`;
+  await h.api("PUT", `/api/v1/apps/${BROWSER}/settings`, { updatesQuiet: true, updatesQuietFrom: clock(-1), updatesQuietTo: clock(2) });
+  await until(async () => !(await one.locator(".notice").textContent()));
+  await change("w_room", "Friday is free too");
+  check(await until(async () => (await rows(one)).includes("Reading room")), "in quiet hours news is in the list");
+  await sleep(1000);
+  check(!(await one.locator(".notice").textContent()), "and nothing is said of it");
+  await h.api("PUT", `/api/v1/apps/${BROWSER}/settings`, { updatesQuiet: false });
+  await mark(one, "Reading room").click();
+  check(await until(async () => !(await news()).includes("Reading room")), "it is marked as seen like the others");
 
   await one.context().setOffline(true);
   check(await until(() => one.locator(".conn-banner, .mini-banner").count(), 45_000), "a phone without a connection says so");
