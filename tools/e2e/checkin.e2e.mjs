@@ -102,13 +102,13 @@ try {
   await check("Draft from my tasks without Team board installed says so, instead of failing silently", async () => {
     await frame.getByRole("button", { name: "Draft from my tasks" }).click();
     await frame.waitForFunction(() => document.querySelector('[role="alert"], .banner, .notice, [role="status"]')?.textContent?.trim(), null, { timeout: 15000 });
-    assert.match(await body(), /No installed app provides teamboard\.tasks\.list\.v1/);
+    assert.match(await body(), /Board tasks aren’t available here/);
   });
 
   await check("Release gates: local milestone, sign-offs add/tick/persist", async () => {
     await frame.getByRole("tab", { name: "Release gates" }).click();
     await snap(page, "checkin-gates");
-    await frame.getByLabel("Local milestone").fill("Beta");
+    await frame.getByRole("textbox", { name: "Local milestone" }).fill("Beta");
     await frame.getByRole("button", { name: "Add milestone" }).click();
     await frame.getByText("Sign-offs").waitFor({ timeout: 10000 });
     const add = frame.getByRole("button", { name: "Add sign-off" });
