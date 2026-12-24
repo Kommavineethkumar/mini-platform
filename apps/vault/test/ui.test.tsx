@@ -737,3 +737,18 @@ it("checks an older passphrase here, forgets it when Vault is hidden, and stores
   await act(async () => { mock.handlers.visibility?.({ visible: false }); mock.handlers.visibility?.(false); });
   expect(input("Passphrase").value).toBe("");
 });
+
+it("calls what Mini keeps for itself by its name, and offers no Delete that would be refused", async () => {
+  mock.items = [{ id: "p1", kind: "portal_token", name: "Mini personal portal", site: "http://127.0.0.1:7421", hasTotp: false }, { id: "n1", kind: "note", name: "Door", hasTotp: false }];
+  await act(async () => render(<App />, host));
+  await flush();
+  const rows = [...host.querySelectorAll<HTMLButtonElement>(".item")];
+  expect(rows.map(r => r.querySelector("small")?.textContent)).toEqual(["Managed by Mini", "Secure note"]);
+  await act(async () => found("row", rows[0]).click());
+  const detail = found("details", host.querySelector(".detail"));
+  expect(detail.textContent).toContain("Mini made this to stay signed in");
+  expect(detail.textContent).not.toMatch(/Secure note|Password/);
+  expect(button("Delete")).toBeUndefined();
+  await act(async () => found("row", rows[1]).click());
+  expect(button("Delete")).toBeDefined();
+});
