@@ -548,6 +548,7 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 /* The time ribbon takes what the chips leave of their row; with too little left it goes on a row of its own. */
 .sb-chips > .tp-ribbon { flex: 1 1 88px; width: auto; min-height: 24px; margin: 0; }
 .sidebar.rail .sb-chips { flex-direction: column; padding: 0; }
+.sidebar.rail .sb-chips > .sb-scope { align-self: center; }
 @media (forced-colors: active) { .sb-scope { background: Canvas; color: CanvasText; border: 1px solid ButtonBorder; } }
 
 /* ---------------------------------------------------------------- pinned layouts (frame/sidebar/PinnedLayouts.tsx)
