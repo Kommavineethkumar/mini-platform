@@ -13,7 +13,7 @@ const setUp = async (actor: unknown = { kind: "app", appId: "dev.mini.recipes" }
   const f = fakeCtx({ actor: actor as never, actions: ACTIONS, invoke: (a, i) => a === "files.copy.v1" ? { path: `${i.path} copy`, big: "x".repeat(5000), undo: { action: "files.trash.v1", input: { path: `${i.path} copy` } } } : { item: {} } });
   await worker["recipes.save.v1"]({ recipe: { id: "r", title: "R", mode: "ask", steps: [{ action: "files.copy.v1", input: { path: "{{p}}" } }], actions: ["files.copy.v1"], inputs: [{ name: "p", label: "P", type: "path" }] } as never }, f.ctx);
   const run = (list: string, n: number) => worker["recipes.run.v1"]({ id: "r", inputs: { p: `f${n}` }, list: { id: list, n, name: `File ${n}` } }, f.ctx) as Promise<RunRecord>;
-  return { f, run, kept: () => (f.store.get(KEY.listRuns + "r") ?? []) as RunRecord[] };
+  return { f, run, kept: () => (f.store.get(`${KEY.listRuns}r`) ?? []) as RunRecord[] };
 };
 
 describe("the runs of a list", () => {
@@ -39,7 +39,7 @@ describe("the runs of a list", () => {
     expect(last?.rows.map((r) => r.name)).toEqual(["File 0", "File 1"]);
     expect(last?.rows[0]?.run?.id).toBe(again.id);
     await worker["recipes.delete.v1"]({ id: "r" }, f.ctx);
-    expect(f.store.has(KEY.listRuns + "r")).toBe(false);
+    expect(f.store.has(`${KEY.listRuns}r`)).toBe(false);
   });
   it("is only for the person and Recipes itself, and only when it is said right", async () => {
     const agent = await setUp({ kind: "agent", agentId: "x" });

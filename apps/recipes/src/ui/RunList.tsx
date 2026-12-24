@@ -14,7 +14,7 @@ import { RunResult, copyText } from "./parts";
 import { ListUndoBar, leftWhy, undoneLine, undoneWord, useListUndo } from "./ListUndo";
 import { PickedList, type Ticks } from "./PickedList";
 import { useListPreview } from "./listPreview";
-import { type Picked, filledBy, thingItems, thingKey, thingsWords } from "../forThings";
+import { type Picked, addsToOneNote, filledBy, thingItems, thingKey, thingsWords } from "../forThings";
 import { lastList, rowsAsKept } from "../listRuns";
 
 const placeNow = (): string => { try { const c = mini.context; return JSON.stringify([c.account, c.org, c.workspace, c.project]); } catch { return ""; } };
@@ -183,7 +183,9 @@ export function LastListLine({ list, recipeId, place }: { list: RunListApi; reci
 function Row({ row, actions, onUndone }: { row: ListRow; actions: readonly ActionInfo[]; onUndone?: () => unknown }) {
   const [open, setOpen] = useState(false);
   const undone = undoneWord(row.run);
-  const what = leftWhy(row.run) ?? row.why ?? (row.run?.steps.map((s) => s.made?.name).filter(Boolean).pop() || gave(row.run, 160));
+  // What it made, by name, says more than the fields of the last answer.
+  const made = row.run?.steps.map((s) => s.made?.name).filter(Boolean).pop();
+  const what = leftWhy(row.run) ?? row.why ?? (made && made !== row.name ? made : made ? "" : gave(row.run, 160));
   const words = <>
     <span class="rlist-mark">{row.state === "running" ? <Spinner size={12} /> : <Icon name={ICON[row.state]} size={12} />}</span>
     <span class="rlist-what"><span class="rlist-value">{row.name ?? row.value}</span>{what && <span class="rlist-why">{what}</span>}</span>
@@ -261,11 +263,13 @@ export function RunListPanel({ list, recipe, values, actions = [], onChange, onC
     <div class="rc-sub">The same for every run</div>
     <InputsForm recipe={{ ...recipe, inputs: rest }} values={values} onChange={(v) => { preview.clear(); onChange(v); }} onComposition={onComposition} />
   </>;
+  const oneNote = given && addsToOneNote(recipe, given.ticks.ticked);
   if (given) return (
     <section ref={box} class="rlist" aria-label="Run on these">
       {(preview.line || preview.error) && (preview.error ? <div class="rc-err" role="alert">{preview.error}</div> : <div class="pr-line" role="status">{preview.line}</div>)}
       <PickedList ticks={given.ticks} left={given.left} disabled={preview.running} says={(t) => preview.says(thingKey(t))} onChange={preview.clear} />
       {same}
+      {oneNote && <div class="rc-sub">“{oneNote}” adds to the same note each time, so undo may not take all of it back.</div>}
       {list.error && <div class="rc-err" role="alert">{list.error}</div>}
     </section>
   );
@@ -329,10 +333,10 @@ export function RunListFooter({ list, disabled }: { list: RunListApi; disabled: 
         <Button key="fresh" kind="ghost" icon="left" disabled={busy} onClick={list.fresh}>{list.past === null ? "Back to the list" : "Back"}</Button>
         <Button key="copy" icon="copy" title="Copy the results as a table, to paste into a spreadsheet" onClick={() => copyText(resultsTable(given ? "Name" : input?.label ?? "Value", rows), "Results copied")}>Copy results</Button>
       </div>
-      <div>
+      {failed + left > 0 && <div>
         {failed > 0 && <Button key="failed" kind={left ? undefined : "primary"} icon="refresh" disabled={disabled} onClick={() => list.again("failed")}>{failed === 1 ? "Try the one that failed again" : `Try the ${failed} that failed again`}</Button>}
         {left > 0 && <Button key="left" kind="primary" icon="play" disabled={disabled} onClick={() => list.again("left")}>{left === 1 ? "Run the one left" : `Run the ${left} left`}</Button>}
-      </div>
+      </div>}
     </div>
   );
 }

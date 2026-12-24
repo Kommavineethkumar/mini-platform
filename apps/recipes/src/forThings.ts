@@ -6,7 +6,7 @@
 //
 // Each thing is checked as one alone is (forThing.ts), and what can't be used is counted, never dropped in silence. Pure.
 import { SEVERAL_MAX, WHY_LEFT, type LeftOut, type WhyLeft } from "@mini/sdk/run-on-several";
-import { type Recipe, type RecipeInput, resolveInputs } from "./core";
+import { type Recipe, type RecipeInput, resolveInputs, stepName } from "./core";
 import { type ForThing, INPUT_FOR, THING_WORD, type ThingKind, inputFor, inputsWith, readForThing } from "./forThing";
 import { type ListItem, listOffer } from "./runList";
 import type { RecipeForm } from "./ui/Editor";
@@ -79,6 +79,17 @@ export const thingItems = (recipe: Recipe, same: Readonly<Record<string, string>
 
 /** The things as an input for several holds them: one on each line. */
 export const linesOf = (things: readonly ForThing[]): string => things.map((t) => t.value).join("\n");
+
+/**
+ * The step that adds to one and the same note at every run, or undefined. Notes takes back a change only while the note is as
+ * that change left it, so of fifty runs that add to one note most can't be undone: that is said before they run.
+ */
+export function addsToOneNote(recipe: Recipe, things: readonly ForThing[]): string | undefined {
+  const own = [...filledBy(recipe, things)];
+  const varies = (v: unknown) => typeof v === "string" && (/\{\{\s*steps\b/.test(v) || own.some((n) => new RegExp(`\\{\\{\\s*(?:inputs\\.)?${n}\\s*\\}\\}`).test(v)));
+  const step = things.length > 1 ? recipe.steps.find((s) => s.action === "notes.append.v1" && !varies(s.input?.title) && !varies(s.input?.id)) : undefined;
+  return step && stepName(step);
+}
 
 // ---------------------------------------------------------------- in words
 

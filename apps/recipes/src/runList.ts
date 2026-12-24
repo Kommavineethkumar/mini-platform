@@ -37,6 +37,7 @@ export function listOffer(recipe: Recipe): { offered: boolean; why?: string } {
   // The Browser keeps one page per watch ID and refuses a second one, so every run after the first would fail. With no ID it
   // goes by the page's address.
   if (recipe.steps.some((s) => s.action === "browser.page.compare.v1" && s.input?.watchId)) return { offered: false, why: "It can’t run for a list: each page needs a short name of its own." };
+  if (recipe.steps.some((s) => s.action === "focus.session.start.v1")) return { offered: false, why: "It can’t run for a list: only one focus block runs at a time." };
   return { offered: true };
 }
 
