@@ -8,15 +8,23 @@ export const APP = {
   vault: { id: "dev.mini.vault", name: "Vault" }, browser: { id: "dev.mini.browser", name: "Browser" },
   notes: { id: "dev.mini.notes", name: "Notes" }, files: { id: "dev.mini.files", name: "Files" },
   editor: { id: "dev.mini.editor", name: "Editor" },
+  board: { id: "dev.mini.teamboard", name: "Board" }, spending: { id: "dev.mini.spending", name: "Spending" },
+  people: { id: "dev.mini.keepintouch", name: "Keep in touch" },
+  flashcards: { id: "dev.mini.flashcards", name: "Flashcards" }, cookbook: { id: "dev.mini.cookbook", name: "Cookbook" },
+  belongings: { id: "dev.mini.belongings", name: "Belongings" }, bills: { id: "dev.mini.bills", name: "Bills" },
+  trips: { id: "dev.mini.trips", name: "Trips" }, sharedcosts: { id: "dev.mini.sharedcosts", name: "Shared costs" },
+  habits: { id: "dev.mini.habits", name: "Habits" }, chores: { id: "dev.mini.chores", name: "Chores" },
 } as const;
 export type AppKey = keyof typeof APP;
 
 export interface Place {
-  id: "hand" | "note" | "bookmarks" | "keep" | "package" | "workspace";
+  id: "hand" | "note" | "bookmarks" | "keep" | "package" | "workspace" | "restore";
   /** The app that takes it. */
   app?: AppKey;
   /** What will happen, one or two short sentences. */
   will: string;
+  /** Its content could be for more than one app: said also while the app it goes to is not here. */
+  unsure?: true;
   /** The button that does it. */
   verb: string;
   /** The offer to switch to it, when it is not the one chosen. */
@@ -31,6 +39,9 @@ const keep = (app: AppKey, tail = `opens in ${APP[app].name}`): Place =>
   ({ id: "keep", app, will: `A copy goes in ${FOLDER} and ${tail}.`, verb: `Open in ${APP[app].name}`, instead: "Keep it in the workspace folder" });
 const JUST_KEEP: Place = { id: "keep", app: "files", will: `A copy goes in ${FOLDER}. Files lists it there.`, verb: "Keep it", instead: "Keep it in the workspace folder" };
 
+/** Vault, and what a person should know about the file itself. */
+export const vaultPlace = (): Place => ({ id: "hand", app: "vault", will: "Vault says what it found and asks before it seals them. Anyone who opens this file can read the passwords in it, so delete it afterwards.", verb: "Continue in Vault" });
+
 /** What a file is called, and the places it can go. */
 export function wordsFor(f: Found & { count?: number; unreadable?: true }): FileWords {
   if (f.unreadable) return { icon: "warn", what: "Mini could not read this file. Check that it is still there, and choose it again.", places: [] };
@@ -41,8 +52,7 @@ export function wordsFor(f: Found & { count?: number; unreadable?: true }): File
       { ...keep("reader", "opens in Reader, which then keeps your page"), instead: "Keep a copy in the workspace folder" }] }),
     calendar: () => c === 0 ? { icon: "cal", what: "Calendar file with no events in it.", places: [] } : ({ icon: "cal", what: c === undefined ? "Calendar" : n(c, "event"), places: [
       { id: "hand", app: "schedule", will: "Schedule shows them and asks before it adds any.", verb: "Continue in Schedule", instead: "Add to Schedule" }] }),
-    passwords: () => c === 0 ? { icon: "key", what: "Password list with no logins in it.", places: [] } : ({ icon: "key", what: c === undefined ? "Passwords" : n(c, "login"), places: [
-      { id: "hand", app: "vault", will: "Vault says what it found and asks before it seals them.", verb: "Continue in Vault" }] }),
+    passwords: () => c === 0 ? { icon: "key", what: "Password list with no logins in it.", places: [] } : ({ icon: "key", what: c === undefined ? "Passwords" : n(c, "login"), places: [vaultPlace()] }),
     passwordsOther: () => ({ icon: "key", what: "Passwords Vault can't read. Export a CSV file from your browser or password app, and bring that in instead. Nothing was kept.", places: [] }),
     bookmarks: () => c === 0 ? { icon: "bookmark", what: "Bookmarks file with no bookmarks in it.", places: [] } : ({ icon: "bookmark", what: c === undefined ? "Bookmarks" : n(c, "bookmark"), places: [
       { id: "bookmarks", app: "browser", will: "Added to the Browser's Bookmarks.", verb: "Add to Bookmarks" }] }),
@@ -67,12 +77,16 @@ export function wordsFor(f: Found & { count?: number; unreadable?: true }): File
 
 /** What stands in the way of a place now. An app that is not here comes before a folder that is not chosen. */
 export type Needs = { app: AppKey } | { folder: true } | null;
-export function needsOf(p: Place | undefined, has: { app: (id: string) => boolean; folder: boolean | null }): Needs {
+export function needsOf(p: Place | undefined, has: { app: (id: string) => boolean; folder: boolean | null; makes?: boolean }): Needs {
   if (!p) return null;
   if (p.app && !has.app(APP[p.app].id)) return { app: p.app };
   // `null`: not known yet (nothing has asked the host), which is no reason to stop anyone.
-  return p.id === "keep" && has.folder === false ? { folder: true } : null;
+  // Where Mini can make the folder, bringing the file in makes it, and the row says so (`madeWords`).
+  return p.id === "keep" && has.folder === false && !has.makes ? { folder: true } : null;
 }
+
+/** Said with where a file goes when the press also makes the workspace's folder. */
+export const madeWords = (place: string | null): string => `Mini makes that folder first${place ? `, at ${place}` : ""}, with two short notes in it.`;
 
 /** "a.csv", "a 2.csv", "a 3.csv": the names tried when one is taken, so a file already there is never written over. */
 export function freeName(name: string, tries: number): string {

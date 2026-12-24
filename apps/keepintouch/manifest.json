@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.keepintouch",
   "name": "Keep in touch",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -641,7 +641,7 @@
             "description": "It was noted before, so nothing was added"
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
             "properties": {
               "action": {

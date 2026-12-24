@@ -30,6 +30,11 @@
 .canvas-app .canvas-present-title { min-width: 0; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--sp-1); }
 .canvas-app .canvas-present-deck { position: relative; box-sizing: border-box; width: min(280px, calc(100% - 24px)); max-height: 40%; overflow-y: auto; margin: 0 0 var(--sp-1); padding: calc(var(--sp-1) + 1px); list-style: none; border: 0; border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
 .canvas-app .canvas-present-deck li { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); }
+/* The whole row is its checkbox's label, as tall as a menu's row, and under a finger as tall as a finger. */
+.canvas-app .canvas-present-deck li:has(> label) { padding-block: 0; }
+.canvas-app .canvas-present-deck label { min-height: max(26px, var(--menu-row, 26px)); }
+@media (pointer: coarse) { :root:not([data-pointer="fine"]) .canvas-app .canvas-present-deck label { min-height: var(--hit); } }
+.canvas-app .canvas-present-deck li:has(> label):not([data-current]):hover { background: var(--c-row-hov-c, var(--hover)); }
 .canvas-app .canvas-present-deck li[data-current] { background: var(--c-row-sel-c, var(--sel)); }
 .canvas-app .canvas-present-deck label { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-15); }
 .canvas-app .canvas-present-deck label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

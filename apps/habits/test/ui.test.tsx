@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fake = vi.hoisted(() => ({
+  handled: {} as Record<string, (input: unknown) => unknown>,
   listeners: new Map<string, Set<(e: unknown) => void>>(), title: [] as unknown[], tick: () => {}, fail: "" as string,
   settings: {} as Record<string, unknown>, cap: async (_c: string, _op: string, _args: unknown): Promise<unknown> => ({}),
   call: async (_action: string, _input: unknown): Promise<unknown> => ({}),
@@ -14,7 +15,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return {
     ...(await orig<typeof import("@mini/sdk")>()),
     mini: {
-      app: { id: "dev.mini.habits" }, context: { workspace: "w1" }, on, onResync: () => () => {}, onActive: (fn: (a: boolean) => void) => { fn(true); return () => {}; },
+      handle: (name: string, fn: (input: unknown) => unknown) => { fake.handled[name] = fn; return () => { delete fake.handled[name]; }; }, app: { id: "dev.mini.habits" }, context: { workspace: "w1" }, on, onResync: () => () => {}, onActive: (fn: (a: boolean) => void) => { fn(true); return () => {}; },
       activeInterval: (fn: () => void) => { fake.tick = fn; return () => {}; }, ui: { setTitle: (...a: unknown[]) => { fake.title = a; } },
       get settings() { return fake.settings; }, cap: (c: string, op: string, args: unknown) => fake.cap(c, op, args),
       updateSettings: async (patch: object) => { fake.settings = { ...fake.settings, ...patch }; return fake.settings; },
@@ -374,6 +375,14 @@ describe("files", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); await settle();
   };
   const words = () => (document.body.textContent ?? "").replace(/\s+/g, " ");
+  it("shows a file brought in from Mini in the same window, adds nothing by itself, and is turned away while a window is open", async () => {
+    await open();
+    const bring = async (id: string): Promise<unknown> => { let said: unknown; await act(async () => { said = fake.handled["file.bring"]?.({ id, file: new File(["Date,Run,Read\n2026-12-24,2,\n2026-12-23,2,2\n"], "Checkmarks.csv") }); }); await act(async () => { await new Promise((r) => setTimeout(r, 30)); }); await settle(); return said; };
+    expect(await bring("1")).toEqual({ taken: true });
+    const shown = (document.querySelector('[role="dialog"]')?.textContent ?? "").replace(/\s+/g, " ");
+    expect(shown).toContain("habit");
+    expect(await bring("2")).toEqual({ taken: false, why: "Finish or close what is open in Habits first." });
+  });
   it("brings in Loop's own file from the empty screen, and takes it back", async () => {
     await open();
     await press("Import them");

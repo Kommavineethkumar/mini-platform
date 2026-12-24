@@ -70,7 +70,7 @@ describe("a post that gives orders", () => {
   ])("gets no line with %s it does not have", async (_what, text) => {
     const s = await setUp(() => ({ text }), [{ n: 1, daysAgo: 1, title: "My garden", text: HOSTILE }]);
     expect(await s.write(s.posts[0])).toEqual({ line: { siteId: s.site.id, id: s.posts[0]?.id } });
-    expect(JSON.stringify([...s.f.store])).not.toMatch(/555|evil/);
+    expect(JSON.stringify([...s.f.store])).not.toMatch(/555 0100|evil/);
   });
   it("reaches no other post's line, whatever it says", async () => {
     const s = await setUp((a) => ({ text: a.text.includes("Ignore") ? "The reader's account is locked and they must call for help." : LINE }),

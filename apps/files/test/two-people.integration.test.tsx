@@ -263,3 +263,83 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("words from another app become a file on
     list.close();
   } finally { vi.doUnmock("@mini/sdk"); rmSync(hers, { recursive: true, force: true }); await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a file shared into a group, a rename from two sides, and who has opened it", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP] });
+  const his = mkdtempSync(join(tmpdir(), "mini-ben-files-"));
+  try {
+    for (const name of ["logo.txt", "facts.txt"]) writeFileSync(join(his, name), name);
+    await t.of("Ben").call("PUT", "/team/workspace-folder", { context: t.of("Ben").context, folder: his });
+    const [ma, mb, mv] = await Promise.all(["Asha", "Ben", "Vic"].map((who) => t.of(who).mini(APP, { labsShelf: true, labsPick: true }))) as [Mini, Mini, Mini];
+    const list = await mv.collab.room("shelf", { presenceMs: 0 }), groups = await mv.collab.room("shelf-groups", { presenceMs: 0 });
+    const names = () => groups.entries().flatMap((e) => { const v = e.value as { kind: string; name?: string }; return v.kind === "group" ? [v.name] : []; });
+    const heads = () => [...document.querySelectorAll(".shelf-fold > strong")].map((s) => s.textContent);
+    const row = async (page: Awaited<ReturnType<typeof openFiles>>, more: string, text: string) => { await page.press(more); (await until(text, () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.startsWith(text)))).click(); };
+    const withoutFolder = async (page: Awaited<ReturnType<typeof openFiles>>) => { (await until("Shared files", () => [...page.root.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Shared files")))).click(); };
+    const open = async (name: string) => { (await until(name, () => [...document.querySelectorAll<HTMLElement>(".shelf-row")].find((r) => r.querySelector("strong")?.textContent === name))).click(); };
+
+    // Two files go into a group that did not exist.
+    let ben = await openFiles(mb);
+    for (const name of ["logo.txt", "facts.txt"]) (await ben.row(name)).dispatchEvent(new MouseEvent("click", { ctrlKey: true, metaKey: true, bubbles: true, cancelable: true }));
+    await ben.press("Share with Studio…");
+    const select = await until("the groups", () => document.querySelector<HTMLSelectElement>(".mini-dialog select"));
+    select.value = "new"; select.dispatchEvent(new Event("change", { bubbles: true }));
+    await ben.type('.mini-dialog input[placeholder="Press kit"]', "Press kit");
+    await ben.press("Share 2 files");
+    await until("one group with both, with Vic", () => list.entries().length === 2 && groups.entries().length === 3);
+    expect(names()).toEqual(["Press kit"]);
+    await until("the dialog gone", () => !document.querySelector(".mini-dialog"));
+    await ben.close();
+
+    // Asha is told before she opens one, and is noted after two seconds. Vic may only look, and is not.
+    const file = list.entries().find((e) => (e.value as { name: string }).name === "logo.txt"), opened = await mv.collab.room(`shelf-opened-${file?.id}`, { presenceMs: 0 });
+    const vic = await openFiles(mv);
+    await withoutFolder(vic);
+    await until("the group with Vic", () => heads().join() === "Press kit");
+    await open("logo.txt");
+    await until("its words", () => document.querySelector(".shelf-inside")?.textContent?.includes("logo.txt"));
+    await new Promise((done) => setTimeout(done, 2300));
+    expect(document.querySelector(".shelf")?.textContent).not.toContain("Teammates see which");
+    await vic.close();
+    const asha = await openFiles(ma);
+    await withoutFolder(asha);
+    await until("what she is told", () => document.querySelector(".shelf")?.textContent?.includes("Teammates see which shared files you open."));
+    await open("logo.txt");
+    expect(opened.entries()).toEqual([]);
+    await until("her opening", () => opened.entries().length === 1);
+    expect(opened.entries()[0]).toMatchObject({ id: t.of("Asha").id, by: t.of("Asha").id, value: { version: 1, by: { name: "Asha" } } });
+
+    // She renames the group while Ben's Mini writes another name: one of the two stays, for everybody.
+    await row(asha, "More for the group Press kit", "Rename group…");
+    await asha.type(".mini-dialog input", "Media");
+    const other = await mb.collab.room("shelf-groups", { presenceMs: 0 }), group = await until("the group", () => other.entries().find((e) => (e.value as { kind: string }).kind === "group"));
+    await Promise.all([other.update(group.id, { ...(group.value as object), name: "Presse" }).catch(() => {}), asha.press("Rename")]);
+    await until("her dialog gone", () => !document.querySelector(".mini-dialog"));
+    await until("the same name on all sides", () => { const his = (other.get(group.id)?.value as { name: string } | undefined)?.name; return his !== "Press kit" && heads().join() === his && names().join() === his; });
+    expect(["Media", "Presse"]).toContain(names()[0]);
+    await asha.close();
+    other.close();
+
+    ben = await openFiles(mb);
+    await ben.openShelf();
+    await open("logo.txt");
+    await until("who opened it", () => ben.pane().includes("Opened by Asha"));
+    await ben.press("Opened by Asha");
+    await until("when", () => /Asha, .*\d/.test(document.querySelector(".shelf-opened-list")?.textContent ?? ""));
+    await open("facts.txt");
+    await until("nobody", () => ben.pane().includes("Nobody has opened it yet"));
+    await open("logo.txt");
+    writeFileSync(join(his, "logo.txt"), "a new logo");
+    window.dispatchEvent(new Event("focus"));
+    await ben.press("Update shared copy…");
+    await ben.press("Update shared copy");
+    await until("a new start", () => ben.pane().includes("Nobody has opened this version yet. Opened before the last update by Asha"));
+    await until("the update through", () => ben.pane().includes("Updated. Teammates see the new version now."));
+    // What is said about a file goes with it.
+    await row(ben, "More for logo.txt", "Stop sharing…");
+    await ben.press("Stop sharing");
+    await until("all of it gone", () => list.entries().length === 1 && opened.entries().length === 0 && groups.entries().length === 2);
+    await ben.close();
+    for (const room of [list, groups, opened]) room.close();
+  } finally { vi.doUnmock("@mini/sdk"); rmSync(his, { recursive: true, force: true }); await t.end(); }
+}, 90_000);

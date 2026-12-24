@@ -28,6 +28,8 @@ import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentRejection } from "../core/resilience";
 import { Sources } from "./AnswerSources";
+import { PutBack } from "./PutBack";
+import { ComingUpCard } from "./ComingUpCard";
 import { RecipeOffers } from "./RecipeOffer";
 import { TestRuns } from "./TestRuns";
 import { CrewCard, leadRunOf } from "./CrewCard";
@@ -1443,6 +1445,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
           </>
         ),
       )}
+      <ComingUpCard run={run} c={c} />
       <RecipeOffers run={run} c={c} />
       <TestRuns run={run} c={c} />
       {!compact && run.plan && <RunPlan run={run} c={c} live={live} actions={planActions} />}
@@ -1482,6 +1485,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
       {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
       {!compact && !isResearchReport(run, reply) && !tableNamesSources(run) && <Sources key={run.id} sources={run.sources} steps={run.steps} c={c} />}
+      {!compact && !live && <PutBack run={run} c={c} />}
       {!compact && !live && <Noticed run={run} c={c} />}
       {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
