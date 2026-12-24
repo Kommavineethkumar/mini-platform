@@ -71,6 +71,7 @@ import { CatchUpDialog } from "./CatchUpDialog";
 import { findSaid } from "./saidFound";
 import { SaidFound } from "./SaidLines";
 import { eventsWord, weekWords, type Goes } from "./repeatWeek";
+import { homeDates } from "@mini/types/region";
 import { StartLine, readsEnglish } from "./StartLine";
 import { WeekBlocksPanel } from "./WeekBlocksPanel";
 import { blockEvents, firstChoice, ghostsOf, namesSaid, type BlocksChoice } from "./weekBlocks";
@@ -2893,8 +2894,8 @@ export function App() {
       onChange={setBlocks} onAdd={() => void addBlocks()} onClose={() => setBlocks(null)} />
   ) : stored.length === 0 && eventsRead && !canCreate ? <p class="hint">Nothing is planned here yet.</p>
     : stored.length === 0 && eventsRead && !q && !fitSays ? (
-      <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined} onPaste={canCreate && readsEnglish(navigator.language) ? () => setOpen({ mode: "paste" }) : undefined}
-        typed={readsEnglish(navigator.language) ? { base: plainDraft, names: otherNames, now, weekStart, hour12,
+      <StartLine onBlocks={openBlocks.current ?? undefined} onImport={importTo !== null ? () => setMoving("import") : undefined} onPaste={canCreate && readsEnglish(homeDates()) ? () => setOpen({ mode: "paste" }) : undefined}
+        typed={readsEnglish(homeDates()) ? { base: plainDraft, names: otherNames, now, weekStart, hour12,
           onOpen: (draft, exact) => openNew(draft, exact) } : undefined} />
     ) : null;
 

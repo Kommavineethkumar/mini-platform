@@ -12,6 +12,7 @@
 //
 // Times are local (Date), like the clock the person sees.
 
+import { homeHour12 } from "@mini/types/region";
 import type { KinLink as PublishedKin, SnoozeRepeat } from "@mini/types";
 import { floatWaiting, floatWaitingEntries, waitsOnYou, withoutCarriedRuns } from "./agentRow";
 
@@ -123,13 +124,15 @@ export function foldCutoff(now: number): number {
 }
 const PART_NAME: Record<DayPart, string> = { night: "Last night", morning: "Morning", afternoon: "Afternoon", evening: "Evening" };
 
-/** `9 AM`, `1 PM`, `12 PM`. */
+/** `9 AM`, `1 PM`, `12 PM`; `09:00`, `13:00` on a 24-hour clock. */
 export function hourLabel(t: number): string {
   const h = new Date(t).getHours();
+  if (!homeHour12()) return `${String(h).padStart(2, "0")}:00`;
   return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`;
 }
-/** The Now line's clock: `3:42` (12-hour, no suffix, as in Calendar). */
+/** The Now line's clock: `3:42` (12-hour, no suffix, as in Calendar), or `15:42`. */
 export function nowLabel(t: number): string {
+  if (!homeHour12()) return clock(t);
   const d = new Date(t);
   const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12;
   return `${h}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -138,13 +141,10 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const dayShort = (t: number): string => (DAYS[new Date(t).getDay()] ?? "").slice(0, 3);
 const monthShort = (t: number): string => (MONTHS[new Date(t).getMonth()] ?? "").slice(0, 3);
-/** `Saturday, October 24`. */
-export function dateLabel(t: number): string {
-  const d = new Date(t);
-  return `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
-}
+/** `Saturday, October 24`, or `Saturday 24 October` where the day comes first. */
+export const dateLabel = (t: number): string => new Date(t).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 export const clock = (t: number) => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`; };
-const ampm = (t: number) => { const d = new Date(t); const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12; return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "AM" : "PM"}`; };
+const ampm = (t: number) => { if (!homeHour12()) return clock(t); const d = new Date(t); const h = d.getHours() % 12 === 0 ? 12 : d.getHours() % 12; return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "AM" : "PM"}`; };
 
 /**
  * When a snoozed entry comes back, in the words of Day's "Later" list: Tonight, Tomorrow, `Mon 9:00`, `Nov 12`. The bare
