@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.24.0",
+  "version": "0.23.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
