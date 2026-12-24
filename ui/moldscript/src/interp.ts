@@ -97,7 +97,9 @@ const describe = (e: Expr): string =>
 export class Interpreter {
   steps = 0;
   private readonly builtins = new Scope(null, true);
-  private readonly top = new Scope(this.builtins, true);
+  /** Values from outside that a script may read and not set (`give`). */
+  private readonly given = new Scope(this.builtins, true);
+  private readonly top = new Scope(this.given, true);
   private readonly closures = new WeakMap<object, Closure>();
   private readonly errorFrames = new WeakMap<object, Frame[]>();
   /** Set around every step of a task (see `drive`), so evaluation code reads the context of the task it is running. */
@@ -117,6 +119,11 @@ export class Interpreter {
 
   /** Gives scripts a variable from outside; one of that name is replaced. */
   define(name: string, v: unknown): void { this.top.declare(name, v); }
+  /** The values scripts find by these names from now on, in the place of those given before and of a variable a script left there. */
+  give(values: ReadonlyMap<string, unknown>): void {
+    this.given.vars.clear();
+    for (const [name, v] of values) { this.top.vars.delete(name); this.given.declare(name, v, true); }
+  }
   isBuiltin(name: string): boolean { return this.builtins.vars.has(name); }
 
   /** Source text of a script function (how tools are saved), or undefined for built-in functions. */

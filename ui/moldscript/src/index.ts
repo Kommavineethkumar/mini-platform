@@ -4,3 +4,5 @@
 export { stdlib } from "./builtins";
 export { errorText, safeString, type Frame, type RunResult, type ScriptError } from "./errors";
 export { BLOCKED, Interpreter } from "./interp";
+export type { Expr, Pattern, Stmt } from "./ast";
+export { parse } from "./parse";

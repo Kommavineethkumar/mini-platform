@@ -115,3 +115,10 @@ A field of type `file` keeps a picture or a document with its record: a receipt,
 - The Agent and other apps read a file's name, type and size. They cannot read its content or set one, so a file field is never
   required.
 - Shared records carry only the note of the file. The file stays on the computer of who added it, and a teammate is told so.
+
+## What a person changed by hand
+
+A table may also have `labels`, `hidden`, `was` and `added`, written by Fields and by an app made from a list or a spreadsheet
+([builder-fields](builder-fields.md)). `readTables` gives a field its `label` and the old words of its choice (`was`), and keeps hidden
+fields apart from the others (`TableSpec.hidden`), so the Agent's actions, the Records window and the form never see one. The page reads a
+hidden field as empty and cannot write to it.
