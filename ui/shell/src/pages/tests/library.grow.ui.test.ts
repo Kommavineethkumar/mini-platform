@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Apps that grow (labs.grow) in Library › Installed: with the lab off the Installed table is unchanged; with it on the apps show as a
-// garden whose tiles each say why they are the size they are, a wilted app asks "Remove it?", and its press only opens the app's own
+// garden whose tiles each say why they are the size they are, a wilted app asks "Uninstall it?", and its press only opens the app's own
 // Uninstall confirmation. Nothing is uninstalled, turned off or hidden without the person's press there.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -83,7 +83,7 @@ describe("Library › Installed with Apps that grow", () => {
     expect(tiles[0]?.textContent).toContain("Medium because you opened it 5 times and used it for about 20 minutes in the last 30 days.");
     expect(tiles[1]?.dataset.stage).toBe("wilted");
     expect(tiles[1]?.textContent).toContain("Small and wilted because Mini hasn't seen you open it in the 7 weeks since Mini started watching.");
-    expect(tiles[1]?.textContent).toContain("You haven't opened this in 7 weeks. Remove it?");
+    expect(tiles[1]?.textContent).toContain("You haven't opened this in 7 weeks. Uninstall it?");
     expect(tiles[0]?.querySelector(".grow-nudge")).toBeNull();
     // The sentence is the tile's description, so it is read with the name.
     const open = tiles[1]?.querySelector(".grow-open");
@@ -110,9 +110,9 @@ describe("Library › Installed with Apps that grow", () => {
     wireGrow();
     const enable = vi.spyOn(api, "enable");
     await show();
-    expect(root.textContent).toContain("Remove it?");
+    expect(root.textContent).toContain("Uninstall it?");
     await act(async () => root.querySelector<HTMLButtonElement>('[aria-label="Not now for Paint"]')?.click());
-    expect(root.textContent).not.toContain("Remove it?");
+    expect(root.textContent).not.toContain("Uninstall it?");
     expect(root.textContent).toContain("Paint");
     expect(enable).not.toHaveBeenCalled();
   });
@@ -131,7 +131,7 @@ describe("the garden", () => {
       onOpen: (id: string) => calls.push(`open ${id}`), onRemove: (id: string) => calls.push(`remove ${id}`), onNotNow: (id: string) => calls.push(`not now ${id}`), onStartOver: () => calls.push("start over") }), root));
     expect([...root.querySelectorAll<HTMLElement>(".grow-tile")].map((t) => t.dataset.size)).toEqual(["4", "1", "1"]);
     expect(root.textContent).toContain("Mini is not counting how you use it (Settings › Privacy: Suggest widgets from how I use Mini), so tiles keep the size they had.");
-    expect(root.textContent).toContain("You haven't opened this in 6 weeks. Remove it?");
+    expect(root.textContent).toContain("You haven't opened this in 6 weeks. Uninstall it?");
     act(() => { root.querySelector<HTMLButtonElement>(".grow-open")?.click(); });
     act(() => { root.querySelector<HTMLButtonElement>('[aria-label="Uninstall Alpha…"]')?.click(); });
     act(() => { root.querySelector<HTMLButtonElement>('[aria-label="Not now for Alpha"]')?.click(); });
@@ -162,7 +162,7 @@ describe("weeks from now", () => {
     expect(slider()?.labels?.[0]?.textContent).toBe("Weeks from now");
     expect(slider()?.max).toBe("8");
     expect(root.querySelector("output")?.textContent).toBe("Now");
-    expect(root.textContent).toContain("Remove it?");
+    expect(root.textContent).toContain("Uninstall it?");
     expect(root.querySelector<HTMLElement>(".grow-preview-note")?.hidden).toBe(true);
     expect(asked).toEqual([]);
 
@@ -179,14 +179,14 @@ describe("weeks from now", () => {
     expect(tiles.map((t) => t.querySelector(".grow-name")?.textContent)).toEqual(["Alpha", "Beta"]);
     expect(tiles.map((t) => `${t.dataset.size} ${t.dataset.stage}`)).toEqual(["1 wilted", "4 growing"]);
     expect(tiles[0]?.textContent).toContain("Would be small and wilted in 3 weeks.");
-    expect(root.textContent).not.toContain("Remove it?");
+    expect(root.textContent).not.toContain("Uninstall it?");
     expect(root.querySelector('[aria-label="Uninstall Alpha…"]')).toBeNull();
 
     act(() => { button("Back to now")?.click(); });
     expect(root.querySelector("output")?.textContent).toBe("Now");
     expect(root.querySelector<HTMLElement>(".grow-preview-note")?.hidden).toBe(true);
     expect(root.textContent).toContain("Small and wilted now.");
-    expect(root.textContent).toContain("Remove it?");
+    expect(root.textContent).toContain("Uninstall it?");
     expect(button("Back to now")).toBeUndefined();
   });
 
