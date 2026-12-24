@@ -302,6 +302,64 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("shared notebook pages with a real
     await book.removePage(id); await book.close();
   }, 120_000);
 
+  it("Asha changes a page while Ben and Vic are elsewhere: each is told on coming back, Ben puts her old words back, and Vic only reads", async () => {
+    const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
+    const book = await openTeamBook(minis[0].collab), raw = await minis[1].collab.room(PAGES_ROOM, { presenceMs: 0 });
+    const id = await book.share({ title: "Budget", snippets: [text("Rent\nFood\nTravel"), script("throw new Error('ran')"), text("An old idea")] });
+    const [first, , third] = book.page(id)?.snippets.map((s) => s.id) ?? [];
+    if (!first || !third) throw new Error("no snippets");
+    const openBudget = async (mini: Mini) => { const page = await openPage(mini, "Notebook", "Budget"); await page.row("Budget"); await until("the snippets", () => page.snippets().length > 1); return page; };
+    const line = (page: Awaited<ReturnType<typeof openBudget>>) => page.root.querySelector(".sf-news-line p")?.textContent;
+    const lines = (page: Awaited<ReturnType<typeof openBudget>>) => [...page.root.querySelectorAll(".sf-diff p")].map((p) => p.textContent);
+    const kept = async (mini: Mini) => (await mini.kv.list("seen:")).length;
+
+    // Both read it with Asha there, and leave. What they saw is on their own device.
+    for (const mini of [minis[1], minis[2]]) {
+      const page = await openBudget(mini);
+      book.at(id, first); book.at(id);
+      await until("the page as it was seen, and Asha's name", async () => (await kept(mini)) === 1 && (await mini.kv.list("seen-names:")).length === 1);
+      expect(line(page)).toBeUndefined();
+      page.close();
+    }
+    book.write(id, first, "Rent\nFood and drink\nTravel"); book.removePart(id, third); book.insert(id, "text", "A new idea", 9);
+    await book.flush();
+    await until("her changes at the Portal", () => JSON.stringify(raw.entries()).includes("Food and drink") && !JSON.stringify(raw.entries()).includes("An old idea"));
+
+    const ben = await openBudget(minis[1]), vic = await openBudget(minis[2]);
+    for (const page of [ben, vic]) {
+      await until("the line", () => /^Asha changed 1 snippet and added 1 since .+\. 1 was removed\.$/.test(line(page) ?? ""));
+      await page.press("Show changes");
+      (await until("the mark", () => page.snippets()[0]?.querySelector<HTMLElement>(".sf-news-mark button"))).click();
+      await until("both versions", () => same(lines(page), ["Rent", "\u2212Removed: Food", "+Added: Food and drink", "Travel"]));
+      expect(page.root.querySelector(".sf-news-gone")?.textContent).toContain("An old idea");
+    }
+    expect(vic.find("Put this back")).toBeUndefined();
+
+    // Asha changes it once more while Ben looks: the press is not offered over words he has not seen.
+    book.write(id, first, "Rent\nFood, drink\nTravel"); await book.flush();
+    await ben.says("Asha changed it again.");
+    await ben.press("Show the newest"); await ben.press("Put this back", "button", () => ben.snippets()[0]);
+    await until("the old words with Asha", () => words(book, id)?.[0] === "Rent\nFood\nTravel");
+    expect(raw.get(`s/${id}/${first}`)?.by).toBe(raw.scope.self.id);
+    await ben.press("Undo");
+    await until("hers again", () => words(book, id)?.[0] === "Rent\nFood, drink\nTravel");
+    await ben.press("Put this back", "button", () => ben.root.querySelector(".sf-news-gone"));
+    await until("the removed one with Asha", () => words(book, id)?.includes("An old idea"));
+
+    // Nothing ran, and nothing of this is in the room.
+    for (const page of [ben, vic]) expect(page.root.querySelector(".sf-result")).toBeNull();
+    expect(JSON.stringify(raw.entries())).not.toMatch(/seen/);
+    await vic.press("Mark as seen");
+    await until("no line", () => !line(vic));
+
+    // No longer shared, it leaves their devices too.
+    await book.removePage(id);
+    for (const mini of [minis[1], minis[2]]) await until("nothing kept", async () => (await kept(mini)) === 0);
+    raw.close();
+    for (const p of [ben, vic]) p.close();
+    await book.close();
+  }, 120_000);
+
   it("Asha shares a view, Ben and Vic read it and add copies that run only once turned on, and a new version waits for Ben", async () => {
     const minis = [await t.of("Asha").mini(APP), await t.of("Ben").mini(APP), await t.of("Vic").mini(APP)] as const;
     const raw = await minis[1].collab.room<{ title: string; about: string; source: string }>(VIEWS_ROOM, { presenceMs: 0 });
