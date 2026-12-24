@@ -26,6 +26,8 @@ import { ItemLinkChip } from "./ItemLinkChip";
 import { CommentMenu, DecidedList, Decisions, TaskForm, TaskMade } from "./ItemOutcomes";
 import { AskMenu, LookForm, LookLine, type LookAsk } from "./ItemLook";
 import { AskForm, QuestionCard, WaitingQuestion } from "./ItemQuestion";
+import { useFirstNew } from "../pages/common/firstNew";
+import { STOPS_FROM, useRowStops } from "../pages/common/rowStops";
 import { LookOnly } from "./LookOnly";
 import { useMentions, usePeople } from "./MentionList";
 import { StatusHint } from "./StatusHint";
@@ -241,14 +243,35 @@ function Log({ t, again, decided, lit, onLeft, onTask, onWrite }: { t: Thread; a
     e.preventDefault();
     to?.focus();
   };
+  // Comments from before are not news: the log says nothing of them as they come in, only how many there are.
+  const [quiet, setQuiet] = useState(false);
+  const loud = useRef<ReturnType<typeof setTimeout>>();
+  // None are left to ask for, so the button goes: the comments themselves, which scroll, have the keyboard then.
+  const asked = useRef(false);
+  useLayoutEffect(() => {
+    if (t.more || !asked.current) return;
+    asked.current = false;
+    const on = document.activeElement;
+    if (!on || on === document.body) box.current?.focus({ preventScroll: true });
+  }, [t.more]);
+  useEffect(() => () => clearTimeout(loud.current), []);
   const more = async () => {
-    setOlder("busy");
-    try { await loadOlder(); setOlder(""); } catch { setOlder("failed"); }
+    const had = t.messages.length;
+    clearTimeout(loud.current);
+    asked.current = !!document.activeElement?.closest(".idisc-old");
+    setOlder("busy"); setQuiet(true);
+    try {
+      await loadOlder();
+      setOlder("");
+      const now = thread.peek(), came = now?.ref === t.ref ? now.messages.length - had : 0;
+      if (came > 0) announce(`${came} older ${came === 1 ? "comment" : "comments"} above.${now?.more ? "" : " That is all of them."}`);
+    } catch { setOlder("failed"); }
+    loud.current = setTimeout(() => setQuiet(false), 300);
   };
   return (
     <div class="idisc-log">
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: long comments scroll, so the keyboard must reach them */}
-      <div class="db" ref={box} tabIndex={0} role="log" aria-label="Comments" onScroll={(e) => {
+      <div class="db" ref={box} tabIndex={0} role="log" aria-live={quiet ? "off" : undefined} aria-label="Comments" onScroll={(e) => {
         const el = e.currentTarget;
         atFoot.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR;
         if (atFoot.current && below) setBelow(false);
@@ -281,7 +304,7 @@ function Comment({ m, run, t, now, decided, lit, stop, onStop, onLeft, onTask, o
       onBlur={lit ? (e) => { if (e.target === e.currentTarget) onLeft(); } : undefined} onFocusCapture={(e) => { if ((e.target as HTMLElement).classList.contains("idisc-more")) onStop(m.id); }}>
       <span class="idisc-face">{!run && <Avatar name={who} size={24} />}</span>
       <div class="idisc-said">
-        {run ? <span class="sr-only">{who}</span> : <div class="idisc-meta"><span class="idisc-who">{who}</span>{via && <span class="idisc-via">via {via}</span>}<time dateTime={new Date(m.at).toISOString()}>{saidAt(m.at, now)}</time>{m.subject === HANDOVER_SUBJECT && <span>handed this over</span>}{q && <span>asks</span>}</div>}
+        {run ? <span class="sr-only">{`${who}, ${saidAt(m.at, now)}`}</span> : <div class="idisc-meta"><span class="idisc-who">{who}</span>{via && <span class="idisc-via">via {via}</span>}<time dateTime={new Date(m.at).toISOString()}>{saidAt(m.at, now)}</time>{m.subject === HANDOVER_SUBJECT && <span>handed this over</span>}{q && <span>asks</span>}</div>}
         {q ? <QuestionCard m={m} q={q} t={t} decided={!!own} nameOf={(a) => nameOf(t, a)} onWrite={onWrite}><Words body={q.text} t={t} /></QuestionCard> : <p class="idisc-text"><Words body={m.body} t={t} /></p>}
         {own ? <div class="idisc-made"><Icon name="check" size={13} /><span>Decided</span></div>
           : decided?.some((d) => d.was?.id === m.id) && <div class="idisc-made"><span>Replaced by a newer decision</span></div>}
@@ -439,6 +462,7 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
 // ---------------------------------------------------------------- the list
 
 const ROWS_SHOWN = 30;
+const ROWS = ".team-list > li";
 
 function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list" }>; titleId: string; title: string }) {
   const [filter, setFilter] = useState<ListFilter | "yours" | "decided">("open");
@@ -461,6 +485,8 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
     openDiscussion({ appId: e.app, viewId: e.view, key: e.key, title: e.title, scope: s.scope }, { back: true });
   };
   const again = () => void loadIndex(s.scope);
+  const toNew = useFirstNew(box, ROWS);
+  useRowStops(() => box.current, ROWS, (filter === "decided" ? decided : rows).length > STOPS_FROM);
   return (
     <>
       <Head titleId={titleId} title={title} sub={place}>
@@ -471,14 +497,14 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
           : index.status === "failed" ? connection.value === "online"
             ? <StatePanel kind="error" title="Mini cannot load the discussions" message="Check the connection to your Portal, then try again." action={{ label: "Try again", onClick: again }} />
             : <StatePanel kind="offline" title="You are offline" message="The discussions show again when Mini is connected." action={{ label: "Try again", onClick: again }} />
-            : filter === "decided" ? decided.length ? <DecidedList entries={decided} place={place} max={ROWS_SHOWN} me={me} now={now} appName={appName} onOpen={openRow} />
+            : filter === "decided" ? decided.length ? <DecidedList box={box} entries={decided} place={place} max={ROWS_SHOWN} me={me} now={now} appName={appName} onOpen={openRow} />
               : <Empty icon="check" title="No decisions" sub="Choose Mark as decided on a comment, and it is kept here with its item." />
             : !rows.length ? filter === "yours" ? <Empty icon="bell" title="Nothing here is yours now" sub="What you comment on, what is handed to you, and what you choose Tell me what is new for shows here." />
               : (filter === "open"
               ? <Empty icon="chat" title="No open discussions" sub={`Open something in ${place} and choose Discuss from its View options menu.`} />
               : <Empty icon="check" title="Nothing resolved yet" sub="Discussions you or a teammate resolve are kept here." />)
               : <ul ref={list} class="team-list">{rows.slice(0, all ? undefined : ROWS_SHOWN).map((e) => <Row key={e.id} e={e} question={questions.get(e.conversation)} unread={unreadIn(e, readSeq(s.scope, e.conversation), me)} me={me} now={now} onOpen={() => openRow(e)} />)}</ul>}
-        {!all && rows.length > ROWS_SHOWN && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${rows.length}`}</Button>}
+        {!all && rows.length > ROWS_SHOWN && <Button size="sm" kind="ghost" onClick={() => { toNew(); setAll(true); }}>{`Show all ${rows.length}`}</Button>}
       </div>
     </>
   );

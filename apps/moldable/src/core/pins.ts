@@ -12,9 +12,9 @@ import { asSpec, preview, RAW_ID, text, type Tone, type ViewDef, type ViewSpec }
 export type PinSpec = Extract<ViewSpec, { kind: "text" | "list" | "table" | "bars" | "line" | "treemap" | "graph" }>;
 /** `of`: how many rows (points, characters) the result had, when only the first are here. `wide`: the same for columns, lines and links. */
 export interface Copy { spec: PinSpec; of?: number; wide?: number }
-export interface PinEntry extends Copy { v: 1; /** Which version of the script it came from (`sourceMark`). */ mark: string; /** What the person was called then. */ by: string }
+export interface PinEntry extends Copy { v: 1; /** Which version of the script it came from (`sourceMark`). */ mark: string; /** Which answers on the page it was made with (`answersMark`), for one that comes from any. */ given?: string; /** What the person was called then. */ by: string }
 export interface Pin extends Copy {
-  key: string; page: string; part: string; mark: string; at: number;
+  key: string; page: string; part: string; mark: string; given?: string; at: number;
   by: string; mine: boolean;
   /** Kept on this device until there is a connection. */
   waiting: boolean;
@@ -83,11 +83,11 @@ export async function drawn(views: readonly ViewDef[], value: unknown, printed: 
 }
 
 /** What goes into the room for a result, all but the name. */
-export function entryOf(spec: ViewSpec, source: string): Omit<PinEntry, "by"> {
+export function entryOf(spec: ViewSpec, source: string, given?: string): Omit<PinEntry, "by"> {
   let out: Omit<PinEntry, "by"> | undefined;
   for (const [rows, word] of SIZES) {
     // Through JSON, so that what is shown before it goes is to the letter what arrives.
-    out = JSON.parse(JSON.stringify({ v: 1, ...copyOf(spec, rows, word), mark: sourceMark(source) }));
+    out = JSON.parse(JSON.stringify({ v: 1, ...copyOf(spec, rows, word), mark: sourceMark(source), given }));
     // Leaves room for the name.
     if (entryBytes(out) <= PIN_MOST - 512) break;
   }
@@ -105,15 +105,16 @@ export function pinProblem(key: string, value: unknown): string | null {
 const more = (n: unknown, than: number): number | undefined => (typeof n === "number" && Number.isSafeInteger(n) && n > than ? n : undefined);
 
 /** What was read of a pin, kept as long as its value: a room tells of all of its entries at each change, and hundreds of drawings take a while. */
-const readings = new WeakMap<object, (Copy & { mark: string; by: string }) | null>();
-function reading(key: string, value: unknown): (Copy & { mark: string; by: string }) | null {
+type Read = Copy & Pick<Pin, "mark" | "given" | "by">;
+const readings = new WeakMap<object, Read | null>();
+function reading(key: string, value: unknown): Read | null {
   if (value === null || typeof value !== "object") return null;
   let read = readings.get(value);
   if (read === undefined) {
     read = null;
     if (!pinProblem(key, value)) {
       const e = value as PinEntry, { spec } = copyOf(asSpec(e.spec)), [had, across] = sizeOf(spec), of = more(e.of, had), wide = more(e.wide, across);
-      read = { spec, ...(of ? { of } : {}), ...(wide ? { wide } : {}), mark: e.mark, by: calledBy(e.by) };
+      read = { spec, ...(of ? { of } : {}), ...(wide ? { wide } : {}), mark: e.mark, ...(typeof e.given === "string" ? { given: e.given } : {}), by: calledBy(e.by) };
     }
     readings.set(value, read);
   }
