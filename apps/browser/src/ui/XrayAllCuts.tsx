@@ -4,9 +4,8 @@
 // only that entry, on the person's own press, and the line that says so has Undo for that press. Opening the list is
 // never stored, nothing is fetched, and nothing reaches the Agent.
 import { useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, useListMotion } from "@mini/kit";
 import { ALL_CUTS_FIRST, ALL_CUTS_NOTE, ALL_CUTS_TITLE, allCutsButton, allCutsCount, allCutsDone, allCutsLead, CUT_AGAIN, cutAgainTitle, FROM_REGULAR, otherSiteDetail, UNCUT_ALL, uncutAllTitle, uncutEverywhereTitle, type AllCuts } from "../core/xrayAllCuts";
-import { useRowMotion } from "./rowMotion";
 
 export interface AllCutsActions {
   /** Cut (or lift) sites on pages of another page site. */
@@ -30,7 +29,7 @@ export function XrayAllCuts({ data, isPrivate, actions }: { data: AllCuts; isPri
   const [done, setDone] = useState<Done | null>(null);
   const sites = all ? data.sites : data.sites.slice(0, ALL_CUTS_FIRST);
   const box = useRef<HTMLDivElement>(null);
-  useRowMotion(box, open ? [...sites.map((r) => r.page), ...data.everywhere.map((e) => `every:${e.site}`)] : [], { ready: open, layout: done?.line });
+  useListMotion(box, open ? [...sites.map((r) => r.page), ...data.everywhere.map((e) => `every:${e.site}`)] : [], { ready: open, layout: done?.line });
   if (!allCutsCount(data) && !done) return null;
   const uncut = (page: string, list: string[]) => {
     actions.onCuts(page, list, false);

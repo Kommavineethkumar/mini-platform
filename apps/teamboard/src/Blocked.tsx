@@ -5,11 +5,14 @@ import type { BlockedBy, Column, Task } from "./core";
 import type { BoardApi } from "./portal";
 import { MAX_DEPENDENCIES, blockerCandidates } from "./plan";
 import { openBlockers } from "./triage";
+import { BlockerHolder, type AskContext } from "./TaskWaits";
 
 /** The calm question asked before a blocked task is started anyway. Without `onConfirm` (the reader does not run the
  *  board, so the portal would refuse the override) it only says why the card stays and what it waits on. */
-export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onConfirm }: {
+export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onConfirm, holder }: {
   title: string; columnName: string; blockers: BlockedBy[]; onCancel: () => void; onConfirm?: () => void;
+  /** Who has a blocker, in words; undefined when this person cannot see it. */
+  holder?: (id: string) => string | undefined;
 }) {
   const reviewed = useRef(true);
   const cancel = () => {
@@ -33,7 +36,7 @@ export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onCon
         {blockers.length > 0 ? (
           <>
             <div class="cap">Waiting on</div>
-            <ul class="gate-list">{blockers.map((b, i) => <li key={b.id || i}>{b.title}</li>)}</ul>
+            <ul class="gate-list">{blockers.map((b, i) => <li key={b.id || i}>{b.title}{holder?.(b.id) && <span class="muted"> · {holder(b.id)}</span>}</li>)}</ul>
           </>
         ) : <p class="gate-p muted">Some of what it waits on is not visible to you.</p>}
       </div>
@@ -42,12 +45,14 @@ export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onCon
 }
 
 /** "Blocked by": the tasks this one waits on, with a way to add and remove them. Changes are saved at once, like comments. */
-export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenTask, confirmedColumns, doneColumn }: {
+export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenTask, confirmedColumns, doneColumn, ask }: {
   task: Task; tasks: Task[]; api: Pick<BoardApi, "addDependency" | "removeDependency">; canEdit: boolean; onChanged: (t: Task) => void;
   /** Opens a blocker. Offered only for one on this board the reader can see (the portal lists no other). */
   onOpenTask?: (id: string) => void;
   /** Present only with the mounted Board's confirmed, non-optimistic task list. */
   confirmedColumns?: Column[];
+  /** A team board: says who has each blocker, and lets a person ask them about it. */
+  ask?: AskContext | undefined;
   /** Where finished work sits: it is offered last. */
   doneColumn?: string | undefined;
 }) {
@@ -205,6 +210,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
                 <span>Last confirmed on this board: {status.column} · {status.due ? `Due ${status.due}` : "No due date"}</span>
               </details>}
               {canEdit && <IconButton icon="x" label={`Remove blocker ${b.title}`} size={12} disabled={busy} onClick={() => void remove(b)} />}
+              {ask && <BlockerHolder task={task} blocker={b} tasks={tasks} ask={ask} canAsk={canEdit} />}
             </li>
           ); })}
         </ul>

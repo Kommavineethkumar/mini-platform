@@ -43,4 +43,10 @@ describe("reorder", () => {
     const bot = { botId: "b", extra: { note: "{{steps.0.output.text}}" } };
     expect(reorder([{ input: "{}" }, { input: "{}" }, { input: "{}", bot }], "", [1, 0, 2]).steps[2]?.bot).toEqual({ botId: "b", extra: { note: "{{steps.1.output.text}}" } });
   });
+
+  it("keeps a step's list and its condition pointing at the same step", () => {
+    const steps = [{ input: "{}" }, { input: "{}" }, { input: '{"t":"{{item.name}}"}', each: "{{steps.1.output.files}}", when: { value: "{{steps.1.output.count}}", is: "some" } }];
+    const moved = reorder(steps, "", [1, 0, 2]).steps[2];
+    expect(moved).toMatchObject({ each: "{{steps.0.output.files}}", when: { value: "{{steps.0.output.count}}", is: "some" }, input: '{"t":"{{item.name}}"}' });
+  });
 });

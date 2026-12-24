@@ -702,7 +702,7 @@ describe("task sheet comments", () => {
     await act(() => { input.value = finished; input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
     expect(mention.disabled).toBe(false);
     await act(() => choose());
-    expect(input.value).toBe(`${body} `);
+    expect(input.value).toBe(`${finished} @${teammate.name} `); // their name in the box, their id in what is sent
     expect(writes()).toEqual([]);
     await act(async () => { post.click(); await vi.advanceTimersByTimeAsync(0); });
     expect(writes()).toEqual([["POST", "/tasks/t1/comments", { body, via: undefined }]]);

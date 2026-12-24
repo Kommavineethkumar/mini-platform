@@ -2,14 +2,13 @@
 // sees exactly what the Agent will be handed, and sends it as a draft.
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, IconButton, TextArea } from "@mini/kit";
+import { Button, Dialog, IconButton, TextArea, useListMotion } from "@mini/kit";
 import { DESIGN_LIMITS, designAsk, type DesignPart } from "../core/designPick";
 import { designDraft, designPicking, discardDesignDraft, noteDesignPart, pointOutElement, removeDesignPart, sendDesignDraft, startDesignPick, type PointOutcome } from "../designPick";
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
 import { DesignPickSummary } from "./DesignPickSummary";
-import { useRowMotion } from "./rowMotion";
 
 /** How close to the limit a note gets before its count is shown. */
 const COUNT_FROM = DESIGN_LIMITS.note - 200;
@@ -67,7 +66,7 @@ function DraftDialog(props: { tabId: string }) {
   const composingNow = () => parts.some((p) => p.id === composingPart.peek());
 
   const list = useRef<HTMLUListElement>(null);
-  useRowMotion(list, parts.map((p) => p.id));
+  useListMotion(list, parts.map((p) => p.id));
   const previousCount = useRef(count);
   // Open on the newest part, but only fall back to it after removal if focus was lost.
   useEffect(() => {
