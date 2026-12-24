@@ -60,7 +60,8 @@ async function turnOn(kind: SettleKind, r: Read): Promise<{ back: () => Promise<
     if (!kept) throw new Error("Mini could not put it there.");
     return { back: async () => kept.undo(), ...(kept.moved.length ? { said: `It is in the sidebar. ${kept.moved.join(" and ")} moved to All apps.` } : {}) };
   }
-  const w = widget!;
+  if (!widget) throw new Error("This app has no widget to show.");
+  const w = widget;
   if (r.rows.some((x) => x.kind === "widget" && x.title.includes("sidebar"))) {
     addToSidebar({ app: app.id, widget: w.id, size: w.size === "s" ? "s" : "m" });
     return { back: async () => { const at = sidebarWidgets.peek().find((x) => x.app === app.id && x.widget === w.id); if (at) removeFromSidebar(at.id); } };
@@ -72,8 +73,7 @@ async function turnOn(kind: SettleKind, r: Read): Promise<{ back: () => Promise<
 }
 
 /** What the widget looks like, small. A picture: its rows cannot be pressed or read out here. */
-function Picture({ r }: { r: Read }) {
-  const w = r.widget!;
+function Picture({ r, w }: { r: Read; w: SettleWidget }) {
   const wide = w.size !== "s";
   return (
     <div class={`settle-pic${wide ? " wide" : ""}`} role="img" aria-label={`Picture of the ${w.title} widget`}>
@@ -110,7 +110,7 @@ function Row({ r, row }: { r: Read; row: SettleRow }) {
         <div class="settle-s" role="status">{on ? said : row.sub}</div>
         {error && <ErrorNote error={error} />}
       </div>
-      {row.kind === "widget" && r.picture && <Picture r={r} />}
+      {row.kind === "widget" && r.widget && r.picture && <Picture r={r} w={r.widget} />}
       <Toggle on={on} label={row.title} onChange={() => void flip()} />
     </li>
   );

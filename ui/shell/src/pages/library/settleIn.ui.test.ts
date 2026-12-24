@@ -75,9 +75,9 @@ describe("the step", () => {
   let root: HTMLElement;
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
   const row = (kind: string) => document.querySelector<HTMLElement>(`[data-settle="${kind}"]`);
-  const sw = (kind: string) => row(kind)!.querySelector<HTMLButtonElement>('[role="switch"]')!;
-  const press = async (kind: string) => { await act(async () => { sw(kind).click(); }); await flush(); };
-  const isOn = (kind: string) => sw(kind).getAttribute("aria-checked") === "true";
+  const sw = (kind: string) => row(kind)?.querySelector<HTMLButtonElement>('[role="switch"]');
+  const press = async (kind: string) => { await act(async () => { sw(kind)?.click(); }); await flush(); };
+  const isOn = (kind: string) => sw(kind)?.getAttribute("aria-checked") === "true";
   const show = async (o: { had?: object; dialog?: boolean } = {}) => {
     act(() => render(o.dialog ? h(SettleDialog, { appId: ID, onClose: () => {} }) : h(SettleIn, { appId: ID, had: o.had as never }), root));
     await flush();
@@ -114,14 +114,14 @@ describe("the step", () => {
     await press("work");
     expect(turn).toHaveBeenLastCalledWith(ID, "enable");
     expect(isOn("work")).toBe(true);
-    expect(row("work")!.textContent).toContain("Settings › Background tasks");
+    expect(row("work")?.textContent).toContain("Settings › Background tasks");
     await press("work");
     expect(turn).toHaveBeenLastCalledWith(ID, "disable");
     expect(isOn("work")).toBe(false);
   });
   it("puts its widget on the Dashboard with a picture of it, and takes that very one off again", async () => {
     await show();
-    expect(row("widget")!.querySelector('[role="img"]')?.textContent).toContain("3");
+    expect(row("widget")?.querySelector('[role="img"]')?.textContent).toContain("3");
     await press("widget");
     expect(invoke).toHaveBeenLastCalledWith({ action: "dashboard.tile.add.v1", input: { kind: "widget", app: ID, widget: "summary", size: "s" } });
     expect(isOn("widget")).toBe(true);
@@ -166,7 +166,7 @@ describe("the step", () => {
     vi.mocked(api.coreSettings).mockRejectedValue(new Error("offline"));
     await press(kind);
     expect(isOn(kind)).toBe(false);
-    expect(row(kind)!.querySelector('[role="alert"], .mini-error, .err')?.textContent ?? row(kind)!.textContent).toMatch(/does not allow|Not allowed|could not/);
+    expect(row(kind)?.querySelector('[role="alert"], .mini-error, .err')?.textContent ?? row(kind)?.textContent).toMatch(/does not allow|Not allowed|could not/);
   });
   it("stands in the window that ends adding an app from a teammate or a file, once, with one main button", async () => {
     act(() => render(h(ReadyDialog, { app: app() as never, settle: true, reach: [], name: "Follow-ups", tree: undefined, onDone: () => {} }), root));

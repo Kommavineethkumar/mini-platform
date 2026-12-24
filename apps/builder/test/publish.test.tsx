@@ -141,7 +141,7 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     const settleIn = vi.fn();
     let rows: InstalledApp[] = [];
     await mount({ settle: settleIn, installed: async () => rows }, { ...(await appDraft()), id: "com.acme.tally-a1b2c3" });
-    const has = () => buttons(panel()!).some((b) => b.textContent === "Make it part of your day");
+    const has = () => buttons(panel() ?? undefined).some((b) => b.textContent === "Make it part of your day");
     await act(async () => { publishButton()?.click(); });
     await settle();
     expect(has()).toBe(false);

@@ -139,7 +139,7 @@ describe("an app asked to settle in", () => {
   const frameOf = (appId: string) => {
     layout.value = { mode: 1, items: [{ id: "it_1", appId, viewId: "main" } as never] };
     document.body.innerHTML = '<iframe data-item="it_1"></iframe>';
-    return document.querySelector("iframe")!.contentWindow;
+    return document.querySelector("iframe")?.contentWindow;
   };
   const post = (data: unknown, source: unknown) => window.dispatchEvent(new MessageEvent("message", { data, source: source as Window }));
   const ask = { type: "mini.builder.settle", appId: ID };

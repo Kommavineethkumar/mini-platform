@@ -161,8 +161,8 @@ describe("asking the agent to build a widget", () => {
 });
 
 describe("a widget added, taken back and added once more", () => {
-  const add = () => queueTile([], { kind: "widget", app: "com.acme.follow", widget: "summary", size: "s" }).entry!;
-  const undo = (e: Record<string, unknown>) => queueTileRemoval({ ids: [e.id] }).entry!;
+  const add = () => queueTile([], { kind: "widget", app: "com.acme.follow", widget: "summary", size: "s" }).entry ?? {};
+  const undo = (e: Record<string, unknown>) => queueTileRemoval({ ids: [e.id] }).entry ?? {};
   const shown = (doc: Doc) => doc.items.filter((i) => i.ref.t === "app" && i.ref.app === "com.acme.follow").map((i) => i.id);
   it("is there once, whether the Dashboard was open in between or not", () => {
     const one = add(), two = add();
