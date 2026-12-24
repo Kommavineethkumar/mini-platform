@@ -5,7 +5,6 @@
 // broken over two lines of a PDF, a line break where there was a space. Those are folded on both sides. A changed letter, a
 // left-out word or two passages joined into one is not found, on purpose.
 
-// biome-ignore lint/suspicious/noMisleadingCharacterClass: single characters that are not seen, not a joined emoji
 const UNSEEN = /[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
 
 /** Text with everything folded that says how a passage was set, never what it says. */

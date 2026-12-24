@@ -29,7 +29,7 @@ export interface OpenArgs { app: string; view?: string; params?: unknown; slot?:
 /** Schedule's day with titles. Only `readDay` reads it. */
 export const DAY_ACTION = "schedule.day.v1";
 /** What became of a hand-off: `none` means no app here takes it, `cancelled` that the person closed the chooser. */
-export interface SentIntent { ok: boolean; status: string; handler?: string | null; message?: string }
+export interface SentIntent { ok: boolean; status: string; handler?: string | null; /** What the action of the app that took it answered. */ output?: unknown; message?: string }
 /** `onPending`: Mini asks the person first. `onAllowed`: they said yes. `signal`: stop waiting for them. */
 export interface PressOptions { onPending?: () => void; onAllowed?: () => void; signal?: AbortSignal }
 

@@ -664,9 +664,9 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   }, [c, checkRun, step.id]);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a row of the step's note and its presses, not a form; a fieldset brings a form's box and disabled semantics
-    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : botmem ? "Customs: the bot's memory kept in another room" : stores ? `Customs: items in ${stop.appName ?? "another app"} kept in another room` : terminal ? "Customs: terminal sessions kept in another room" : panes ? `Customs: ${stop.itemId === "tab" ? "tabs" : stop.itemId === "file" ? "workspace files" : stop.itemId === "session" ? "terminal sessions" : "notes"} you put in another room` : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
+    <div class="step-customs" role="group" aria-label={results ? "Tool results kept in another room" : botmem ? "The bot's memory kept in another room" : stores ? `Items in ${stop.appName ?? "another app"} kept in another room` : terminal ? "Terminal sessions kept in another room" : panes ? `${stop.itemId === "tab" ? "Tabs" : stop.itemId === "file" ? "Workspace files" : stop.itemId === "session" ? "Terminal sessions" : "Notes"} you put in another room` : files ? "Workspace files kept in another room" : notes ? "Notes in Notes kept in another room" : "Kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
-      <Pill kind="warn" icon="lock">Customs</Pill>
+      <Pill kind="warn" icon="lock">Other room</Pill>
       <span class="muted">{customsChipText(stop)}</span>
       {hallway
         ? <span class="muted">{background ? BACKGROUND_WALL : "A run outside your rooms reads only what belongs to no room."}</span>

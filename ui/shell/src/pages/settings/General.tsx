@@ -21,6 +21,7 @@ import { LinkApps } from "./LinkApps";
 import { TipsSoFar } from "./TipsSoFar";
 import { labBar, labMoving, labSeasons } from "../../state/labSignals";
 import { YourLauncher, launcherSummary } from "./YourLauncher";
+import { foundWords } from "../../state/foundWords";
 import { seasonWhyNow } from "../../state/seasonsStore";
 import { setTipsOff, tipsOff } from "../../state/firstHints";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
@@ -50,7 +51,7 @@ export function General(props: PageProps) {
   const mode = LAYOUT_MODES.find((m) => m.id === layoutMode.value);
   const keys = `${formatShortcut("Mod+K")} and ${formatShortcut("Mod+\\")} still reach everything.`;
   const loading = cs.loading && !cs.data;
-  const moreSet = layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0) || launcherSummary({ ...launcherSettings.value, pins: [] }) !== "";
+  const moreSet = layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0) || launcherSummary({ ...launcherSettings.value, pins: [] }, foundWords.value.length) !== "";
   return (
     <>
       <SectionHead title="General" sub="Where Mini opens and how it is laid out." />
