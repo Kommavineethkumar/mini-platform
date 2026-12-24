@@ -78,5 +78,4 @@ Because records change from outside the page, an app works out totals from the r
 ## Not here yet
 
 - Rules between fields ("closed needs a date"): the page checks those for its own form; the Agent's change does not run them.
-- Functions the app offers the Agent (convert an amount, draft an invoice). Those need code from the model in the worker,
-  bounded by the side effect Mini gives each one.
+Functions the app offers the Agent (convert an amount, draft an invoice) are tools: `builder-app-tools.md`.

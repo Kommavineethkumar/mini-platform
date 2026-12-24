@@ -86,12 +86,12 @@ describe("Settings › Labs, the Agent's labs", () => {
     stored[AGENT_APP] = { labsStain: true, labsReplay: "true", labsShades: 1, labsCrew: false, labsNotebook: true };
     await mount();
     expect(toggle("stain").getAttribute("aria-checked")).toBe("true");
-    expect(sub("stain")).toBe("On. Where: Agent requests.");
+    expect(sub("stain")).toBe("Where: Agent requests.");
     expect(toggle("notebook").getAttribute("aria-checked")).toBe("true");
     for (const id of ["replay", "stream", "shades", "crew", "porthole", "zoom", "wakelater", "worktreeseed", "liveboard"]) {
       expect(toggle(id).getAttribute("aria-checked"), id).toBe("false");
       expect(toggle(id).disabled, id).toBe(false);
-      expect(sub(id), id).toMatch(/^Off\. Where: /);
+      expect(sub(id), id).toMatch(/^Where: /);
     }
   });
 
@@ -172,6 +172,6 @@ describe("Settings › Labs, the Agent's labs", () => {
     await flush();
     expect(toggle("zoom").disabled).toBe(false);
     expect(toggle("zoom").getAttribute("aria-checked")).toBe("true");
-    expect(sub("zoom")).toBe("On. Where: Agent, pinch the chat or the length switch at its top.");
+    expect(sub("zoom")).toBe("Where: Agent, pinch the chat or the length switch at its top.");
   });
 });
