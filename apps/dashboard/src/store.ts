@@ -334,7 +334,9 @@ export class Store {
   // ---------------------------------------------------------------- saving
   saveSoon(): void {
     const doc = this.doc.value;
-    if (doc && !this.fixed.value && !(this.fromTeam && !doc.edited)) this.pending.set(this.loadedWorkspace, doc);
+    // The first change of the person's makes a team's dashboard their own: reading the organization again must not take it off screen.
+    if (doc?.edited && !this.fixed.value) this.fromTeam = false;
+    if (doc && !this.fixed.value && !this.fromTeam) this.pending.set(this.loadedWorkspace, doc);
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => { this.saveTimer = null; void this.flush(); }, this.saveDelay);
   }
