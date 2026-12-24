@@ -427,7 +427,7 @@ export type LabId =
   | "picknotes"
   | "tidytags"
   | "noteparts"
-  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards"
+  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards" | "keptlists" | "reword"
   | "editpicture"
   | "morekinds"
   | "filefinder" | "fileflags" | "foldersetup" | "newhere"
@@ -449,7 +449,7 @@ export type LabId =
   | "lookphotos"
   | "pdfpages"
   | "fillsign"
-  | "collectpage" | "earliertimes" | "afterwards" | "during";
+  | "collectpage" | "earliertimes" | "afterwards" | "during" | "nextSteps";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -2567,6 +2567,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsDuring" },
   },
   {
+    id: "nextSteps",
+    name: "Your next steps",
+    sentence: "One list of what you said you would do, over all of your meetings: what is due first, then the rest. Tick a step off there or in the event, make it a task, or open the meeting it came from. What others took on in your meetings is below it.",
+    where: "Schedule, More, \"Your next steps…\"",
+    switch: { kind: "app", app: SCHEDULE_APP, key: "labsNextSteps" },
+  },
+  {
     id: "todos",
     name: "To-dos in one place",
     sentence: "Every open checkbox from all your notes on one page, grouped by the date in the line. Tick one there and it is ticked in its note, with Undo for a few seconds; press its words to open the note at that line.",
@@ -2651,6 +2658,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsTemplates" },
   },
   {
+    id: "keptlists",
+    name: "Lists you keep",
+    sentence: "Press Keep this list when the notes list shows what you often look for, such as #work with to-dos. It stays in the list of sources with a count, always up to date. A list can ask for several tags, and a new note made in it gets them.",
+    where: "Notes list: \"Keep this list\", while a search or filter is on",
+    switch: { kind: "app", app: NOTES_APP, key: "labsKeptLists" },
+  },
+  {
     id: "notepictures",
     name: "Pictures in notes",
     sentence: "The picture is saved in your Pictures folder, and the note stays plain text with a line that names it. Pictures on the web stay links.",
@@ -2726,6 +2740,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Adds Today to a team's notes: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type, and arrows walk between the days.",
     where: "Notes in a team workspace or project, top of the list: \"Today\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsTeamToday" },
+  },
+  {
+    id: "reword",
+    name: "Reword what you choose",
+    sentence: "Choose some words in a note and have your model fix the spelling, make them shorter, clearer or friendlier, or change them the way you say. You see what goes and what comes, word by word, and nothing changes until you take it. Only the words you chose are sent.",
+    where: "Open note: choose some words, then \"Reword\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsReword" },
   },
   {
     id: "notecomments",
