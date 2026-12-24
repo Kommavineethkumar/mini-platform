@@ -7,6 +7,7 @@ import { mini } from "@mini/sdk";
 import { Icon, Kbd, peerHue, useFocusScope } from "@mini/kit";
 import { COMMAND_KEYS, commandsLab, reactOfDigit, recentId, remember, remembered, RECENT_KEY, TOLD_KEY, type Command, type LiveKind } from "./commands";
 import "./commands.css";
+import { onDevice } from "./kept";
 
 export const COMMANDS_TITLE = "Commands";
 export const COMMANDS_PLACEHOLDER = "Find a command, a card or a person, or write a card";
@@ -18,7 +19,7 @@ export function useCommandsLab(): boolean {
   return on;
 }
 
-const store = (): Storage | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
+const store = () => onDevice;
 
 function typingIn(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;

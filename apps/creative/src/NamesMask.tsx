@@ -9,6 +9,7 @@ import {
   ANON_NAME, justSigned, loadMine, NAMES_OFF_ASIDE, NAMES_OFF_LINES, NAMES_OFF_PILL, namesLab, rememberMine, signedTitle,
   smallRoomText, TURN_ON, UNMASK_MS,
 } from "./namesOff";
+import { onDevice } from "./kept";
 
 /** Creative's `labsNamesOff` setting, followed live; off when Creative is not hosted. */
 export function useNamesLab(): boolean {
@@ -17,7 +18,7 @@ export function useNamesLab(): boolean {
   return on;
 }
 
-const storage = (): Storage | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
+const storage = () => onDevice;
 
 /** The anonymous cards you wrote in this session on this device, and how to add one. Kept on this device only. */
 export function useMineAnon(session: string): { mine: ReadonlySet<string>; remember: (id: string) => void } {

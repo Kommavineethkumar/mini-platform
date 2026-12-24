@@ -16,11 +16,21 @@
 // trusted, cut what can be cut, and cap every count. See `KEPT_LIMITS` for the numbers and each parser for the rules.
 //
 // 1.1 adds one OPTIONAL read-only action, `<ns>.kept.item.v1` (feature `item`): one row's fuller plain text and a few
-// labelled facts, asked for only when a person opens that row in Notes. A 1.0 provider simply has none.
+// labelled facts, asked for when a person opens that row in Notes or quotes it in a note. A 1.0 provider simply has none.
+//
+// 1.2 adds two OPTIONAL things; a side that does not know them answers and reads as it always did.
+// - A row a search found may carry `match`: the words around what was looked for, when the row's own title and snippet do not
+//   show them (keptMatch.ts has the helpers).
+// - An about call may name the place itself (`source`, a `sourceKey`: source.ts, docs/design/sources.md), so a provider can
+//   answer "what was made from this": boards with a card from the page, chats whose answer rests on the PDF. Those sections
+//   say `uses`.
 import { isRecord } from "./protocol";
+import { sourceKey, sourceUrl } from "./source";
+
+export { keptAround, keptHasAll, keptMatchIn, keptQueryWords } from "./keptMatch";
 
 export const KEPT_INTERFACE = "kept.items";
-export const KEPT_VERSION = "1.1.0";
+export const KEPT_VERSION = "1.2.0";
 export const KEPT_RANGE = "^1.0.0";
 /** The action ids a provider answers, by convention: its own action namespace, then these. */
 export const KEPT_LIST_SUFFIX = ".kept.list.v1";
@@ -32,7 +42,7 @@ export const KEPT_LIMITS = {
   // a source
   sourceId: 32, sourceLabel: 40, iconName: 40, sources: 16,
   // an item
-  itemId: 128, title: 200, snippet: 300, badge: 24, scope: 60, view: 64, openParamsBytes: 1024, openParamsDepth: 8,
+  itemId: 128, title: 200, snippet: 300, match: 300, badge: 24, scope: 60, view: 64, openParamsBytes: 1024, openParamsDepth: 8,
   // a list answer
   listItems: 100, listDefault: 50, cursor: 512,
   // an about answer
@@ -75,6 +85,8 @@ export interface KeptItem {
   /** Plain text, one line, at most 200 characters. */
   title: string;
   snippet?: string;
+  /** 1.2, only in the answer to a `query`: the line where its words stand, when title and snippet do not show it. At most 300 characters. */
+  match?: string;
   badge?: string;
   scope?: string;
   /** Milliseconds since the epoch. */
@@ -98,11 +110,15 @@ export interface KeptSection {
   label: string;
   total: number;
   items: KeptItem[];
+  /** 1.2: these were made from the place asked about (`KeptAboutInput.source`), rather than kept beside it. */
+  uses?: true;
 }
 
 export interface KeptAbout {
   /** Only non-empty sections. */
   sections: KeptSection[];
+  /** 1.2: the provider stopped before it had looked through everything, so there may be more. */
+  partial?: true;
 }
 
 export type KeptSubject =
@@ -121,7 +137,11 @@ export interface KeptFact {
 /** A `<ns>.kept.item.v1` answer: the row again, its fuller text and a few facts; `item: null` when there is no such row for this caller. */
 export interface KeptDetail {
   item: KeptItem | null;
-  /** Plain text, line breaks kept, at most 4000 characters: what the title and snippet had to cut. */
+  /**
+   * Plain text, line breaks kept, at most 4000 characters: what the title and snippet had to cut. For a passage (a row whose
+   * `open.params` has a `quote`) it is the passage's own words and nothing else, because Notes puts them in a note as a quote; the
+   * person's remark on it is a fact.
+   */
   text?: string;
   /** At most 8. */
   facts?: KeptFact[];
@@ -129,7 +149,12 @@ export interface KeptDetail {
 
 export interface KeptListInput { source?: string; query?: string; limit?: number; cursor?: string }
 export interface KeptItemInput { source: string; id: string }
-export interface KeptAboutInput { subject: KeptSubject; limit?: number }
+export interface KeptAboutInput {
+  subject: KeptSubject;
+  limit?: number;
+  /** 1.2: the place as a `sourceKey` (`keptSourceOf`). With it, a provider also answers what was made from that place. */
+  source?: string;
+}
 
 /** The action map a provider declares (for `mini.typed<KeptActions<"agent">>()` and worker typing). */
 export type KeptActions<NS extends string> = {
@@ -325,7 +350,7 @@ export function parseKeptSource(raw: unknown): KeptSource | null {
  * or surrounding spaces (an id cut short would name another thing), a `source` that is not a source id (or, when
  * `sources` is given, not one of them), a `title` that is not text, an `open` that `parseKeptOpen` refuses (no view,
  * params that are not plain JSON or over 1 KB: cutting them would open the wrong thing). Cut to one line: `title`
- * (200), `snippet` (300), `badge` (24), `scope` (60). Left out: optional fields of the wrong type, an `updatedAt` that
+ * (200), `snippet` (300), `match` (300), `badge` (24), `scope` (60). Left out: optional fields of the wrong type, an `updatedAt` that
  * is not a time, a `pinned` that is not `true`. Unknown fields are not copied.
  */
 export function parseKeptItem(raw: unknown, sources?: ReadonlySet<string>): KeptItem | null {
@@ -342,6 +367,8 @@ export function parseKeptItem(raw: unknown, sources?: ReadonlySet<string>): Kept
     const out: KeptItem = { id, source, title, open };
     const snippet = keptLine(own(raw, "snippet"), KEPT_LIMITS.snippet);
     if (snippet) out.snippet = snippet;
+    const match = keptLine(own(raw, "match"), KEPT_LIMITS.match);
+    if (match) out.match = match;
     const badge = keptLine(own(raw, "badge"), KEPT_LIMITS.badge);
     if (badge) out.badge = badge;
     const scope = keptLine(own(raw, "scope"), KEPT_LIMITS.scope);
@@ -411,7 +438,7 @@ function parseSection(raw: unknown, perSection: number): KeptSection | null {
   if (!label) return null;
   const items = many(own(raw, "items"), perSection, (v) => parseKeptItem(v), (i) => `${i.source}\n${i.id}`);
   if (!items.length) return null;
-  return { id, label, total: Math.max(count(own(raw, "total")) ?? 0, items.length), items };
+  return { id, label, total: Math.max(count(own(raw, "total")) ?? 0, items.length), items, ...(own(raw, "uses") === true ? { uses: true as const } : {}) };
 }
 
 /**
@@ -426,7 +453,7 @@ export function parseKeptAbout(raw: unknown, perSection: number = KEPT_LIMITS.se
     const rs = own(raw, "sections");
     if (!Array.isArray(rs)) return null;
     const limit = Math.max(0, Math.min(KEPT_LIMITS.sectionItems, Math.floor(perSection) || 0));
-    return { sections: many(rs, KEPT_LIMITS.sections, (v) => parseSection(v, limit), (s) => s.id) };
+    return { sections: many(rs, KEPT_LIMITS.sections, (v) => parseSection(v, limit), (s) => s.id), ...(own(raw, "partial") === true ? { partial: true as const } : {}) };
   } catch {
     return null;
   }
@@ -525,6 +552,47 @@ export function parseKeptSubject(raw: unknown): KeptSubject | null {
   } catch {
     return null;
   }
+}
+
+// ---------------------------------------------------------------- what was made from a place (1.2)
+
+/** The page or PDF of a subject as a `sourceKey`, to ask what was made from it. Null for a chat, or an address no source keeps. For a view: it needs `URL`. */
+export function keptSourceOf(s: KeptSubject): string | null {
+  if (s.kind === "document") return sourceKey({ kind: "document", path: s.path });
+  const url = s.kind === "page" ? sourceUrl(s.url) : null;
+  return url ? sourceKey({ kind: "page", url }) : null;
+}
+
+/** A `sourceKey` of a page or PDF taken apart for comparing: what an about call's `source` asks for. */
+export type KeptPlace = { kind: "page"; at: string; query: string } | { kind: "document"; path: string };
+
+/** An address without what does not tell pages apart here: the scheme, `www.`, tracking fields and the order of the rest. */
+function pageAt(url: unknown): { at: string; query: string } | null {
+  const a = parseKeptAddress(url);
+  return a ? { at: `${a.authority.replace(/^www\./, "")}${a.path}`, query: a.query } : null;
+}
+
+/** The `source` of an about call as a provider reads it, or null when it names no page or PDF. Never throws. */
+export function parseKeptPlace(raw: unknown): KeptPlace | null {
+  if (typeof raw !== "string") return null;
+  if (raw.startsWith("page:")) {
+    const page = pageAt(`https://${raw.slice(5)}`);
+    return page ? { kind: "page", ...page } : null;
+  }
+  const path = raw.startsWith("document:") ? exactId(raw.slice(9), KEPT_LIMITS.subjectPath) : null;
+  return path ? { kind: "document", path } : null;
+}
+
+/**
+ * Whether a source an app stored (a `SourceRef`, or anything that says `kind` and `url` or `path`) is `place`. Pages compare as
+ * everywhere in `kept.items` (`sameKeptPage`), whatever their scheme and `www.`; a PDF by its whole path, any of its pages.
+ * No `URL`, so a worker can ask. Never throws.
+ */
+export function atKeptPlace(stored: unknown, place: KeptPlace): boolean {
+  if (!isRecord(stored) || stored.kind !== place.kind) return false;
+  if (place.kind === "document") return stored.path === place.path;
+  const page = pageAt(stored.url);
+  return !!page && page.at === place.at && (!page.query || !place.query || page.query === place.query);
 }
 
 // ---------------------------------------------------------------- discovery

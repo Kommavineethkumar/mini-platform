@@ -7,7 +7,7 @@
 // Lines waiting to be brought up go into the note in that same write.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { KEY_PREFIX, MAX_TEXT, agentsOnlyRead, byAgent, extractActionItemLines, fromPerson, isTrashed, newId, stampWriter, type Note } from "../core";
-import { readFollowUp } from "../followup/model";
+import { decisionLines } from "../board/decided";
 import { BRING_KEY, PER_MEETING, STAYS, bringCount, bringList, bringOf, forMeeting, hasLine, keptLines, putLines, storedBring, takeLine, type Bring, type MeetingAddInput, type MeetingAddOutput, type MeetingUndoInput, type MeetingUndoOutput } from "./bring";
 import { meetingFacts, meetingOf, startNote, type MeetingFindInput, type MeetingFindOutput, type MeetingStartInput, type MeetingStartOutput } from "./model";
 import { MEETING_KEY, earlierOf, meetingBook, meetingDay, recordOf, remember, stored, type Meeting, type MeetingBook, type MeetingRecord } from "./record";
@@ -64,7 +64,7 @@ export async function findMeeting(input: MeetingFindInput, ctx: WorkerCtx, store
   const { meetings, bring } = await book(ctx), { note, last } = await look(store, meetings, m);
   const things = (note ? bringCount(note.text) : 0) + forMeeting(bring, m).filter((b) => !b.noteId).length;
   return {
-    ...(note ? { note: { noteId: note.id, openTodos: openIn(note), decisions: readFollowUp(note.text).lines.decided.length } } : {}),
+    ...(note ? { note: { noteId: note.id, openTodos: openIn(note), decisions: decisionLines(note.text).length } } : {}),
     ...(last ? { last: { noteId: last.note.id, day: meetingDay(last.at), openTodos: openIn(last.note), ...(stays(last.note, ctx) ? { stays: true as const } : {}) } } : {}),
     ...(things ? { bring: things } : {}),
   };

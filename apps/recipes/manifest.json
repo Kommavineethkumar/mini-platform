@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.recipes",
   "name": "Recipes",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -202,6 +202,28 @@
           },
           "weekdays": {
             "type": "boolean"
+          },
+          "monthly": {
+            "type": "string",
+            "description": "Once a month at at: a date like 15 (the last day in shorter months), or last day, first monday, last friday, first working day, last working day."
+          },
+          "weeks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52,
+            "description": "Every N weeks at at, counted from the day from, on that weekday."
+          },
+          "from": {
+            "type": "string",
+            "description": "The day weeks counts from, like 2027-01-04."
+          },
+          "once": {
+            "type": "string",
+            "description": "One day like 2027-01-04, at at. The routine turns itself off after it ran."
+          },
+          "at": {
+            "type": "string",
+            "description": "Time of day like 09:00 for monthly, weeks and once. 09:00 if left out."
           },
           "cron": {
             "type": "string",
@@ -955,7 +977,7 @@
     {
       "id": "recipes.routine.create.v1",
       "title": "Create a routine",
-      "description": "Schedules a routine. Give a recipeId to run a recipe, or a conversationId and prompt to send a heartbeat into a chat. Give exactly one of every, daily or cron, or triggerOnEvent alone for one that runs only when something happens. A routine made by the agent starts in Ask mode at most.",
+      "description": "Schedules a routine. Give a recipeId to run a recipe, or a conversationId and prompt to send a heartbeat into a chat. Give exactly one of every, daily, monthly, weeks, once or cron, or triggerOnEvent alone for one that runs only when something happens. A routine made by the agent starts in Ask mode at most.",
       "input": {
         "type": "object",
         "properties": {
@@ -1002,6 +1024,28 @@
           "catchUp": {
             "type": "boolean",
             "description": "Run once after waking if a scheduled run was missed."
+          },
+          "monthly": {
+            "type": "string",
+            "description": "Once a month at at: a date like 15 (the last day in shorter months), or last day, first monday, last friday, first working day, last working day."
+          },
+          "weeks": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 52,
+            "description": "Every N weeks at at, counted from the day from, on that weekday."
+          },
+          "from": {
+            "type": "string",
+            "description": "The day weeks counts from, like 2027-01-04."
+          },
+          "once": {
+            "type": "string",
+            "description": "One day like 2027-01-04, at at. The routine turns itself off after it ran."
+          },
+          "at": {
+            "type": "string",
+            "description": "Time of day like 09:00 for monthly, weeks and once. 09:00 if left out."
           },
           "cron": {
             "type": "string"

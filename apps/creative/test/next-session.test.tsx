@@ -101,6 +101,19 @@ describe("the next one", () => {
   });
 });
 
+it("goes to the session cards were copied to, from the notice", async () => {
+  await openEnded([{ id: "old", value: info() }, { id: "plan", value: info({ title: "Plan the offsite", at: THEN - 5 }) }]);
+  await act(async () => { const c = root.querySelector<HTMLElement>('[data-card="a"]'); c?.focus(); c?.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true, cancelable: true })); });
+  await act(async () => { button("Move to")?.click(); });
+  const row = (words: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.startsWith(words));
+  await act(async () => { row("Copy to another session")?.click(); });
+  await act(async () => { row("Plan the offsite")?.click(); });
+  await until(() => expect(button("Open Plan the offsite")).toBeTruthy());
+  await act(async () => { button("Open Plan the offsite")?.click(); });
+  await until(() => expect(root.querySelector("h1")?.textContent).toContain("Plan the offsite"));
+  await until(() => expect(root.querySelector('section.lane[aria-label="Actions"]')?.textContent).toContain("Book the venue"));
+});
+
 describe("which session is next, and its name", () => {
   const of = { session: "old", title: "Weekly sync", kind: "meeting" as const };
   it("is the first later one of that name and kind", () => {

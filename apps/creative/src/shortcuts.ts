@@ -81,6 +81,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ["Left", "Right"], what: "Nearest card in the next lane" },
       { keys: [COPY_KEYS], what: "Copy the words of the card" },
       { keys: [shown(KEYS.pick)], what: "Select the card, or let it go; the keys below then act on every selected card" },
+      { keys: ["Shift+Up", "Shift+Down"], what: "Select from this card to the next ones, one at a time" },
       { keys: [shown(KEYS.source)], what: "Open where the card came from, when it says" },
       { keys: [PICK_ALL_KEYS], what: "Select every card in the lane" },
       { keys: [shown(KEYS.vote)], what: "Vote, or take your vote back", writes: true },
@@ -106,7 +107,7 @@ export const SESSION_SHORTCUTS: readonly ShortcutGroup[] = [
     rows: [
       { keys: ["F2"], what: "Rename the session, on its title", writes: true },
       { keys: ["Left", "Right", "Home", "End"], what: "Show another lane, on the lane tabs of a narrow window" },
-      { keys: ["Escape"], what: "Let go of the selected cards, put back a card being dragged, close Full view or leave People" },
+      { keys: ["Escape"], what: "Clear the selection, put back a card being dragged, close Full view or leave People" },
     ],
   },
 ];

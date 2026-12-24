@@ -125,7 +125,7 @@ Added 2026-12-24. A person can say in a few words how things are with them ("Out
 
 - **Setting it.** "Say how you are" at the top of "Here now", or "Set your status" in the command bar: one line of up to 60 characters, then for an hour, until tomorrow, until it is cleared, or until a day the person picks within a year. Four ready ones take one press. "Clear" and "Clear your status" take one press too.
 - **Seeing it.** In "Here now" it stands under the name of whoever is online; below, "Away" lists those who are not online and have said something. With nobody online, the faces become one quiet icon while there is a status to see. Asking someone to join (in the list and the command bar), handing over and mentioning say it beside the choice, as "Leo says: Back on Monday". It informs and stops nobody.
-- **The room.** `status` under app id `core`, one entry per person with the id `status:<their Portal user id>`: `{ v: 1, text, at, until?, day?, via? }`. `until` is a moment. `via` names the agent that said it for the person, and is shown behind the words: "Out today, via Claude". `day` ("2026-12-28") stands beside it when the status ends as that day begins, so it reads "until Monday" in every time zone.
+- **The room.** `status` under app id `core`, one entry per person with the id `status:<their Portal user id>`: `{ v: 1, text, at, until?, day?, via?, cover? }`. `cover` is who looks after their work until then ([project-starters.md](project-starters.md), "While you are away"). `until` is a moment. `via` names the agent that said it for the person, and is shown behind the words: "Out today, via Claude". `day` ("2026-12-28") stands beside it when the status ends as that day begins, so it reads "until Monday" in every time zone.
 - **Whose it is.** The Portal stamps every entry with the user who wrote it (`by`), and an entry counts only when that is the person its id names. So nobody can say something for somebody else. What a changed Mini of a teammate who may write here can do is write over or delete another's entry: the status is then gone, never different, and its owner can say it again. Only a rule in the Portal could prevent that.
 - **Checked.** Text is one line without hidden characters, cut at 60. An end that is not a time drops the entry, one further away than a year is brought nearer, and a `day` that does not fit `until` is left out.
 - **It ends by itself.** Every Mini stops showing it at its end (looked at every 30 s). The owner's own Mini deletes it, with `ifSeq`, so a newer one stays, when that workspace is next in front.
@@ -194,6 +194,16 @@ Added 2026-12-24. "React" beside a message in Portal's Messages puts one of five
 - A mark is seen as it is made. The event names the message only; the marks are read with the messages' own permission, so an app without it learns nothing of them.
 - There are none where someone in the conversation is on another portal or in another organisation, since they would not see them, and none to put where someone may only read. A portal from before them shows no "React".
 
+### Correcting a message
+
+Added 2026-12-24. "Edit" beside one's own message in Portal's Messages opens its words where they stand; "Take back" is there too (`apps/portal/src/sections/ChangeMessage.tsx`, `apps/portal/src/changing.ts` and `apps/portal/src/useChanges.ts`; the portal's side is in `crates/mini-portal/src/service/message_changes.rs`).
+
+- Enter saves, Escape leaves it as it was, and the Up arrow in an empty message box opens the last one. A corrected message says "Edited".
+- One taken back keeps its place, with a line that says so, so answers to it still point at something and nobody's unread count moves. It asks once, because the words are gone for everyone.
+- People see it as it happens, also in the answers that quote it and in the list. The inbox reads the new words; whoever is newly named is told, and whoever is no longer named is not left with a line about it.
+- A question, or a message that hands over a shared item, is only taken back: people already answer its lines.
+- Mail stays as it was sent, and there is no "Edit" where someone in the conversation is on another portal or in another organisation, since their copy would not change. A portal from before this shows none.
+
 ### Work from a message
 
 Added 2026-12-24. "Add to…" beside a message in Portal's Messages makes a task, an event or a note of it, with the way back (`apps/portal/src/sections/FromMessage.tsx`; the rules are in `apps/portal/src/fromMessage.ts`).
@@ -250,6 +260,10 @@ While no Mini window is in front, what arrives is only counted on the bell. When
 - **One rule.** A mute keeps back unread mentions and news. What is given to the person always comes through: a task, a hand-over, a review, a plan, a teammate asking to share an app.
 - **Kept back means quiet, not read.** What is held is not on the bell's count, not read out, not on Home ("With your team") and not in a focus block's dot. It stays unread on the Portal, waits under **Muted** at the end of the list, where it can be opened, and is back in the list when the mute ends. An item's own discussion count is not changed.
 - **Where it is kept.** The core setting `inbox.mutes`, at most 200, on this computer: the Portal and the person's other devices do not know of it. Every window follows it.
+
+### What the bell counts
+
+The bell counts every unread row. **Settings › Notifications › Count only what waits on you** (off as Mini comes, `state/inboxBell.ts`, the core setting `inbox.bellWaiting`) makes it count the rows under "Waiting on you" alone. The rest still arrives in the inbox under New, but is not counted, read out or part of the catch-up (`counted` in `state/inbox.ts`). A row that is back from a snooze counts either way, and so does what an agent asks.
 
 ### Snoozing a row
 

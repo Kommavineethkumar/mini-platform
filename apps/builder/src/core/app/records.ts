@@ -569,7 +569,7 @@ type CapHost = {
   /** Answers the app's own actions that need the page: `handler: "ui"`. */
   onCommand?(fn: (name: string, args: unknown) => Promise<unknown>): void;
   /** The store to work over when the workspace can share this app's records (runtime.ts `AppHost`). */
-  share?(own: RecordStore, tables: string[]): Promise<RecordStore>;
+  share?(own: RecordStore, tables: string[], words?: Record<string, { one: string; title: string }>): Promise<RecordStore>;
 } | null;
 
 /**
@@ -976,7 +976,7 @@ function bootRecords(win: Window & { __mb?: unknown }, cfg: RecordBootConfig, to
       files = makeFiles ? makeFiles(host, queue) : null;
       store = own;
       // Without a way to share, or when it fails, the app keeps its records here as it always did.
-      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name)).catch(() => own);
+      if (host && typeof host.share === "function") store = await host.share(own, cfg.tables.map((t) => t.name), Object.fromEntries(cfg.tables.map((t) => [t.name, { one: t.one, title: t.title }]))).catch(() => own);
       // Not waited for: the app starts without it.
       if (await read(load)) void files?.sweep(cfg.tables, (name) => rows.get(name)?.values() ?? [], Date.now()).catch(() => undefined);
       // The Agent's changes to shared records (`recordManifestActions`). Mini asked the person before this is called, and

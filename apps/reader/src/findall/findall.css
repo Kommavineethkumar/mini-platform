@@ -1,0 +1,32 @@
+/* Find in all PDFs on the start screen (findall/): the field, and the PDFs found with their passages. */
+/* With something asked, the list has the screen: from the top, so the field stays where it is as results come. */
+.empty-state[data-finding] { max-width: 640px; margin-block: 0 auto; padding-top: var(--sp-5); } /* style-ok: a readable line of a passage */
+.find-all { display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; text-align: start; }
+.find-all-list, .find-all-list ul, .find-all-unread ul { list-style: none; margin: 0; padding: 0; }
+.find-all-list { display: flex; flex-direction: column; gap: var(--sp-2); }
+.find-all-doc { padding: var(--sp-1); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
+.find-all-name, .find-all-passage > button { display: flex; width: 100%; min-width: 0; box-sizing: border-box; border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.find-all-name { align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-2); }
+.find-all-title { overflow: hidden; font-size: var(--fs-body); font-weight: var(--fw-medium); text-overflow: ellipsis; white-space: nowrap; }
+.find-all-facts { overflow: hidden; color: var(--muted); font-size: var(--fs-meta); text-overflow: ellipsis; white-space: nowrap; }
+.find-all-passage { position: relative; display: flex; align-items: flex-start; border-radius: var(--c-row-r, var(--r-md)); }
+.find-all-passage > button { align-items: baseline; gap: var(--sp-25); padding: var(--sp-15) var(--sp-2); font-size: var(--fs-sm); line-height: 1.5; }
+.find-all-page { flex: none; min-width: 52px; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; } /* style-ok: "Page 128" on one line, the passages under each other */
+.find-all-words { flex: 1; min-width: 0; color: var(--ink2); overflow-wrap: anywhere; }
+.find-all mark { border-radius: var(--r-2xs); background: var(--mark); color: var(--ink); }
+.find-all-name:hover, .find-all-passage:hover { background: var(--c-row-hov-c, var(--hover)); }
+/* Always drawn: the arrow keys bring focus here from the field, which some engines do not count as the keyboard. */
+.find-all-name:focus, .find-all-passage > button:focus { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The way to Notes shows on the row in use, and always where there is no pointer to rest on it. */
+.find-all-act { flex: none; margin: var(--sp-05) var(--sp-1) 0 0; opacity: 0; }
+.find-all-passage:hover .find-all-act, .find-all-passage:focus-within .find-all-act { opacity: 1; }
+@media (hover: none) { .find-all-act { opacity: 1; } }
+.find-all-went { display: flex; align-items: center; gap: var(--sp-15); margin: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.find-all-none { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.find-all-none p { margin: 0; }
+.find-all-none p:first-child { color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.empty-state .find-all .find-all-unread { width: 100%; margin: 0; }
+.empty-state .find-all .find-all-unread > summary { justify-content: flex-start; }
+.find-all-unread ul { margin-top: var(--sp-1); }
+@media (max-width: 480px) { .find-all-passage > button { flex-direction: column; gap: 0; } }
+@media (forced-colors: active) { .find-all-doc { border: 1px solid CanvasText; } .find-all mark { background: Mark; color: MarkText; } }
