@@ -19,6 +19,7 @@ import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage,
 import { parseBarFillShown, type BarFillShownMessage } from "@mini/types/barFill";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
+import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { SHARED_ASKS, parseSharedItem, parseSharedKey, type SharedAsk, type SharedItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
@@ -61,6 +62,8 @@ export type AppMessage =
   | { type: "shared.ask"; act: SharedAsk }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
   | { type: "shared.open"; app: string; key: string; context?: Context }
+  /** What this view shows takes Browser tabs dropped on it, as a board, a note or a chat, or nothing (state/pageTakers.ts). */
+  | { type: "pages.into"; into: PagesInto | null }
   /** What the paired phone shows while this view presents, or null (state/phonePadStore.ts). */
   | { type: "phone.show"; pad: PhonePad | null }
   | { type: "island"; state: string; text: string; progress?: unknown }
@@ -150,7 +153,7 @@ export type AppMessage =
   | HandTargetMessage
   /** Phone as a remote hand (labs): what the frame's press did, answering the shell's `hand.press`. */
   | HandDoneMessage
-  | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean; place?: SeamPlace }
+  | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean; place?: SeamPlace; whereFrom?: boolean }
   /** Flow BRW-21: the Browser's right-click menu ran one of the Lasso card's text shortcuts (the shell acts on it only from the Browser's frame). */
   | { type: "lasso.run"; action: LassoRunAction; text: string; rect?: { x: number; y: number; w: number; h: number }; url?: string; title?: string }
   /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
@@ -206,6 +209,13 @@ export type AppMessage =
   | { type: "announce"; text: string; priority: "polite" | "assertive" }
   // The app's own page threw after it loaded (an uncaught error or an unhandled rejection); `blank`: nothing is left on the page.
   | { type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
+  /** An app made in Builder: its page holds changes that Mini has not stored (`on`), or everything is stored again. */
+  | { type: "unsaved"; on: boolean }
+  /**
+   * An app made in Builder before 1.8.0 could not save, or not read what it had saved (`reading`). Its page says so to nobody else and
+   * does not try again. The one message without `mini: 1`: those pages are in people's Mini as they are.
+   */
+  | { type: "old.unsaved"; reading: boolean }
   // An app's own navigation bar handed to the top band (docs/design/browser-chrome-in-topbar.md): its state (`null` takes it back), and a
   // keyboard route into the band's address field (⌘L pressed where only the app hears it).
   | { type: "toolbar.state"; state: ToolbarState | null }
@@ -332,6 +342,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
   if (!expectedSource || ev.source !== expectedSource) return null;
   if (ev.origin !== "null" && ev.origin !== hostOrigin) return null;
   const d = ev.data;
+  if (isObj(d) && d.mini === undefined && d.type === "app-storage-error" && typeof d.message === "string") return { type: "old.unsaved", reading: d.message.startsWith("Could not load") };
   if (!isObj(d) || d.mini !== 1 || typeof d.type !== "string") return null;
   // Before the generic `id` check: a layout region id may be up to 400 characters.
   if (d.type.startsWith("layoutEdit.")) return parseLayoutEditMessage(d);
@@ -347,6 +358,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "shared.show": {
       const item = d.item === null ? null : parseSharedItem(d.item);
       return item || d.item === null ? { type: "shared.show", item } : null;
+    }
+    case "pages.into": {
+      const into = parsePagesInto(d.into);
+      return into || d.into === null ? { type: "pages.into", into } : null;
     }
     case "phone.show": {
       const pad = d.pad === null ? null : parsePhonePad(d.pad);
@@ -518,6 +533,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         ...(isPrivate ? { private: true } : {}),
         // Living seams: where in the app the text was selected (`mini.seam.place`, ids only), never with a private selection.
         ...(place ? { place } : {}),
+        // The app can show where these words come from (an answer of the Agent that read something).
+        ...(d.whereFrom === true && !isPrivate && d.text ? { whereFrom: true } : {}),
       };
     }
     case "lasso.run": { // flow BRW-21: a Lasso shortcut from the Browser's right-click menu, on the text it names
@@ -741,6 +758,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const message = typeof d.message === "string" ? d.message.replace(/\s+/g, " ").trim().slice(0, APP_ERROR_MAX) : "";
       return { type: "app.error", kind: d.kind, blank: d.blank, message };
     }
+    case "unsaved":
+      return typeof d.on === "boolean" ? { type: "unsaved", on: d.on } : null;
     case "toolbar.state": {
       if (d.state === null) return { type: "toolbar.state", state: null };
       const state = parseToolbarState(d.state);

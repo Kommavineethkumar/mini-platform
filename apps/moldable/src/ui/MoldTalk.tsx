@@ -10,7 +10,7 @@ import type { Session, Tool } from "../core/session";
 import type { Tone, ViewSpec } from "../core/views";
 import { Cell, GroupHead, RowNote } from "./BasicViews";
 import { ChartView } from "./ChartViews";
-import { useFocusAfter } from "./hooks";
+import { useFocusAfter, useKeptText } from "./hooks";
 
 type Table = Extract<ViewSpec, { kind: "table" }>;
 type TableRow = Table["rows"][number];
@@ -85,7 +85,7 @@ const latest = (session: Session, tool: Tool): Tool => session.listTools().find(
 
 /** `spec` is the view as it shows now, `plain` the same view before any accepted change. */
 export function MoldTalk({ tool, session, spec, plain = spec }: { tool: Tool; session: Session; spec: ViewSpec | undefined; plain?: ViewSpec }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useKeptText(session, `talk:${tool.id}`);
   const [hunks, setHunks] = useState<Change[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [missed, setMissed] = useState<NotUnderstood[]>([]);

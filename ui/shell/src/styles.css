@@ -636,10 +636,6 @@ body { overscroll-behavior: none; }
 /* The band's window switcher and the focused room's pill (frame/TopBand.tsx). */
 .tb-win { position: relative; display: inline-flex; }
 .tb-collab { display: inline-flex; min-width: 0; }
-/* In a workspace this person can edit there is nothing to point out: the icon rests like the ones beside it. View only, a personal
-   copy and being offline keep the kit's ring. */
-.tb-collab .collab-pill[data-compact][data-state="edit"]:not([data-offline], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
-.tb-collab .collab-pill[data-compact][data-state="edit"]:not([data-offline]):hover { background: var(--hover); }
 @media (max-width: 720px) { .tb-win { display: none; } }
 
 /* ---------------------------------------------------------------- one continuous shell plane
