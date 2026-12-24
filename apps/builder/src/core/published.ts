@@ -65,6 +65,8 @@ export function markedOut(d: Draft, version: string, to: SentTo): Draft {
 const pageOf = (app: AppDraft, entry: SentVersion): string | undefined =>
   app.snapshots[entry.sha ?? app.turns.find((t) => t.id === entry.turn)?.sha ?? ""];
 
+/** The page of the version people have, or may have: one was made to give out, and Mini has not said yet where it went. */
+export const livePage = (d: Draft): string | undefined => { const live = liveVersion(d) ?? d.sent?.[0]; return d.app && live ? pageOf(d.app, live) : undefined; };
 /** Someone has it: an admin who was only asked does not count. */
 const wentOut = (x: SentVersion): boolean => x.out?.some((to) => to !== "asked") ?? false;
 /** Its package left Builder for other people, or waits with their admin: what this version holds can no longer change. */

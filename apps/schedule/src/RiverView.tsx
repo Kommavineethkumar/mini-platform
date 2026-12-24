@@ -5,11 +5,12 @@
 // "Plan here" from the keyboard, to plan it as an Only me block. In a narrow pane the next two islands and the water between
 // them come first, with the whole day a press away.
 // The river never moves, resizes or deletes an event: a stone or a buoy opens the same dialog as everywhere else in Schedule.
-import type { Ref } from "preact";
+import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Segmented } from "@mini/kit";
 import { OVERLAY_APP } from "./overlays";
-import { KIND_ICON, KIND_LABEL, atMinute, clock, dayFromKey, layoutDay, rangeLabel, startOfDay, statusOf, type Occurrence } from "./model";
+import type { KeptSpan } from "./kept";
+import { KIND_ICON, KIND_LABEL, addDays, atMinute, clock, dayFromKey, layoutDay, minuteOfDay, rangeLabel, startOfDay, statusOf, type Occurrence } from "./model";
 import {
   NARROW_PX, aheadOf, buoyLabel, buoysOf, flagLabel, flagReach, flagsOf, freeLabel, isBuoy, islandsWords, layoutFor, narrowLabel, nextIslands, nowOnDay, planSpan,
   reachesOf, riverWindow, stonesOf,
@@ -55,6 +56,10 @@ export interface RiverProps {
   onLayout?: (l: RiverLayout) => void;
   /** The person's own working hours (workHours.ts): the part of the day drawn when nothing asks for more. */
   hours?: WorkHours | undefined;
+  /** Who is away that day, the times others offer and what is kept free of meetings, as the Agenda has them at the head of a day. Null when there is nothing to say. */
+  says?: ComponentChildren;
+  /** The part of each time that is kept free of meetings (kept.ts) on this day, drawn behind everything else. */
+  kept?: readonly KeptSpan[];
   tasks: RiverTask[];
   /** Why there are no tasks to offer, in words; null when the list is simply what it is. */
   tasksNote: string | null;
@@ -85,7 +90,7 @@ function dueWords(t: RiverTask, day: number, hour12: boolean): string {
   return t.when === "overdue" ? `Overdue since ${said}` : `Due ${said}`;
 }
 
-export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, hours: work, cannotPlan, onlyMe, othersSeeBusy, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned, rootRef }: RiverProps) {
+export function River({ day, entries, today, layout = "vertical", onLayout, says, kept = [], tasks, tasksNote, now, hour12, hours: work, cannotPlan, onlyMe, othersSeeBusy, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned, rootRef }: RiverProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [selection, paintSelection] = useState<{ id: string } | null>(null);
   const currentSelection = useRef<typeof selection>(null);
@@ -191,6 +196,8 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
           <Button size="sm" kind="ghost" expanded={wholeDay} onClick={() => setWholeDay(!wholeDay)}>
             {wholeDay ? "Show only the next two islands" : "Show the whole day"}
           </Button>
+          {/* The islands are always today's: what another day has to say comes with the whole of that day. */}
+          {says && (isToday || wholeDay) && <div class="agenda-says">{says}</div>}
         </div>
       )}
 
@@ -202,6 +209,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
               <Segmented kind="choice" label="Which way the day runs" items={DIRECTIONS} value={layout} onChange={onLayout} />
             </div>
           )}
+          {says && !narrow && <div class="agenda-says">{says}</div>}
           <h2>Tasks to plan</h2>
           {/* How to plan is said once there is a task to plan; why planning is off is said whenever it is. */}
           {(tasks.length > 0 || cannotPlan) && <p class="river-hint">
@@ -282,6 +290,10 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
             </div>
             <div class={`river-channel${dragging ? " dragging" : ""}`}>
               <div class="river-water" aria-hidden="true" />
+              {kept.map((s) => {
+                const from = Math.max(win.from, minuteOfDay(s.start)), to = Math.min(win.to, s.end === addDays(day, 1) ? 1440 : minuteOfDay(s.end));
+                return to > from && <div key={`k${s.time.id}${s.start}`} class="kept-band" aria-hidden="true" style={along(from, to)}><span class="t">No meetings</span></div>;
+              })}
               {open.map((s) => {
                 const label = freeLabel(s, nowMinute);
                 const a = aheadOf(s, nowMinute);
