@@ -185,6 +185,12 @@ describe("the Memory sheet's tabs and item buttons", () => {
       expect(c.confirmMemory).toHaveBeenLastCalledWith(["o"]);
     });
 
+    it("says which note a suggestion would replace", async () => {
+      await show(make({ items: [need(items[0]), learned({ id: "s", text: "Northwind Print is billed weekly", status: "proposed", conflictWith: ["m_fact"], why: "This disagrees with a note you wrote or confirmed, so it was not applied." })] }).ui);
+      await click(tab("To check · 1"));
+      expect(part("Suggested").textContent).toContain("Saving it replaces “Northwind Print is billed monthly”.");
+    });
+
     it("shows five of a long part and the rest on request, and no tab when there is nothing", async () => {
       await show(make({ items: Array.from({ length: 8 }, (_, n) => learned({ id: `p${n}`, text: `Suggestion ${n}`, status: "proposed" })) }).ui);
       await click(tab("To check · 8"));

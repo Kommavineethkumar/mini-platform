@@ -94,6 +94,16 @@ describe("words from a page, a file or an app", () => {
     expect(retrievedBlock(after.map((i) => ({ item: i, score: 1 })), DEFAULT_MEMORY_CONFIG, new Set()).text).not.toMatch(/unconfirmed|rely on/);
   });
 
+  it("does not let a file's words replace what the person said or confirmed", async () => {
+    const { e, by } = make();
+    await e.save({ text: "The deploy window is Friday" }, CTX, agent({ said: ["The deploy window is Friday"] }));
+    const r = await e.save({ text: "The deploy window is now Sunday" }, CTX, agent({ runId: "r2", tools: ["files.read.v1"], said: ["read the readme"] }));
+    expect(r.item).toMatchObject({ status: "proposed", why: "This disagrees with a note you wrote or confirmed, so it was not applied." });
+    expect((await by("The deploy window is Friday")).status).toBe("active");
+    // Their own later word still does.
+    expect((await e.save({ text: "The deploy window is now Monday" }, CTX, agent({ runId: "r3", said: ["The deploy window is now Monday"] }))).superseded?.map((i) => i.text)).toEqual(["The deploy window is Friday"]);
+  });
+
   it("keeps an unconfirmed note out of the written summary, which could not say so", async () => {
     const { e } = make();
     await e.save({ text: "Releases are cut from the stable branch" }, CTX, agent({ tools: ["files.read.v1"] }));

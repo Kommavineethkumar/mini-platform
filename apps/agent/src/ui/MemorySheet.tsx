@@ -125,6 +125,8 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
     ...(m.personWide && !it.origin.org && !m.ctx.org && it.scope !== "person" ? [{ value: "person" as const, label: "Use everywhere" }] : []),
   ];
   const used = it.status === "active" && !it.struck;
+  // What a suggestion would take the place of, unless its reason already says so.
+  const replaces = it.status === "proposed" ? s.memory.items.filter((i) => it.conflictWith?.includes(i.id) && !it.why?.includes(i.text.slice(0, 80))) : [];
   const editable = it.type !== "episode" && it.status !== "superseded";
   const pick = (go: () => void) => () => { setMenuAt(null); go(); };
   return (
@@ -140,6 +142,7 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
         <div class="mem-sub mem-from"><From c={c} it={it} chat={chat} />{it.type === "episode" ? ` · ${daysLeft(it)}` : ""}</div>
         {held && <div class="mem-sub mem-held-source">{heldSource(it)}</div>}
         {(ask?.why ?? it.why) && <div class="mem-sub">{ask?.why ?? it.why}</div>}
+        {replaces.length > 0 && <div class="mem-sub">Saving it replaces {replaces.map((i) => `“${i.text}”`).join(" and ")}.</div>}
         <div class="mem-chips">
           {held && <Pill kind="danger" icon="warn">Held: a page tried to instruct</Pill>}
           {it.digest && <Pill>{it.digest.period === "week" ? "Weekly summary" : "Daily summary"}</Pill>}

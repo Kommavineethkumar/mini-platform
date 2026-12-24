@@ -33,6 +33,7 @@ import { PASTE_MIN_WORDS, PasteProbe, matchSources, type PasteMatches, type Past
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
 import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type ImportSummary, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
 
+const DISAGREES = "This disagrees with a note you wrote or confirmed, so it was not applied.";
 const PAGE_SCOPES: readonly PageScope[] = ["person", "workspace", "project"];
 
 export class MemoryError extends Error {
@@ -972,6 +973,8 @@ export class MemoryEngine {
       const superseded: MemoryItem[] = [];
       const conflicts: MemoryItem[] = [];
       let replaceTargets: MemoryItem[] = [];
+      // The person's notes: what they wrote, and, for words that are not theirs, what they said or confirmed too (D162).
+      const theirs = (i: MemoryItem) => i.author === "person" || (!own && !!(i.source.said || i.checkedAt));
       if (type !== "episode") {
         if (req.replaces) {
           replaceTargets = findReplaced(req.replaces, scopedActive);
@@ -1006,18 +1009,18 @@ export class MemoryEngine {
           else conflicts.push(...related.map((x) => x.i));
         }
         // An agent never replaces what the person wrote: it becomes a proposal that says so.
-        if (!typed && replaceTargets.some((i) => i.author === "person")) {
-          const mine = replaceTargets.filter((i) => i.author === "person");
+        if (!typed && replaceTargets.some(theirs)) {
+          const mine = replaceTargets.filter(theirs);
           conflicts.push(...mine);
-          replaceTargets = replaceTargets.filter((i) => i.author !== "person");
+          replaceTargets = replaceTargets.filter((i) => !theirs(i));
           status = "proposed";
-          why = "This disagrees with a note you wrote, so it was not applied.";
+          why = DISAGREES;
         }
       }
       // What an agent infers never sits quietly next to something the person wrote that it contradicts: the person decides.
-      if (!typed && status === "active" && conflicts.some((c) => c.author === "person")) {
+      if (!typed && status === "active" && conflicts.some(theirs)) {
         status = "proposed";
-        why = "This disagrees with a note you wrote, so it was not applied.";
+        why = DISAGREES;
       }
       // Digests are bounded by the calendar, so they do not take room from notes.
       const full = () => shard.items.reduce((n, i) => n + (i.digest ? 0 : 1), 0) >= cfg.maxItemsPerScope;
