@@ -10,12 +10,12 @@ type BoxProps = Omit<JSX.HTMLAttributes<HTMLElement>, "ref" | "rows"> & { childr
 
 /**
  * Slides what stands around `ref` on the page, at every level of it, when a press made `ref` taller or shorter: `state` names what
- * it holds. The places are read while the old content is still there, as `useListMotion` reads its rows. `fresh` fades in what is new.
+ * it holds. The places are read while the old content is still there, as `useListMotion` reads its rows. What is new fades in.
  */
-function useMakesRoom(ref: RefObject<HTMLElement | null>, state: string, fresh: boolean, on = true): void {
+function useMakesRoom(ref: RefObject<HTMLElement | null>, state: string): void {
   const last = useRef(state);
   const before = useRef<Unfold | null>(null);
-  if (on && state !== last.current && !before.current && ref.current) {
+  if (state !== last.current && !before.current && ref.current) {
     before.current = beforeUnfold(ref.current, !state);
     // What `ref` itself holds has motion of its own.
     for (const el of before.current?.stood.keys() ?? []) if (ref.current.contains(el)) before.current?.stood.delete(el);
@@ -24,7 +24,7 @@ function useMakesRoom(ref: RefObject<HTMLElement | null>, state: string, fresh: 
     last.current = state;
     const was = before.current, el = ref.current;
     before.current = null;
-    if (was && el) afterUnfold({ ...was, open: !!state }, fresh ? [...el.children] as HTMLElement[] : []);
+    if (was && el) afterUnfold({ ...was, open: !!state }, [...el.children] as HTMLElement[]);
   }, [state]);
 }
 
@@ -36,15 +36,15 @@ function useMakesRoom(ref: RefObject<HTMLElement | null>, state: string, fresh: 
  */
 export function Reveal({ shows, children }: { shows: string; children?: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null);
-  useMakesRoom(ref, shows, true);
+  useMakesRoom(ref, shows);
   return <div ref={ref} class="portal-reveal">{children}</div>;
 }
 
 /**
  * The element around a list whose rows can be followed: one that is decided or removed fades where it stood, the others
- * close the gap, a new one settles in. `keys` are its rows as drawn, in order.
+ * close the gap, a new one settles in, and what stands under the list follows. `keys` are its rows as drawn, in order.
  */
-export function Rows({ as = "ul", keys, view, layout, rows = ":scope > *", within, ...rest }: BoxProps & {
+export function Rows({ as = "ul", keys, view, layout, rows = ":scope > *", ...rest }: BoxProps & {
   as?: "ul" | "div" | "section";
   keys: readonly string[];
   /** What the list is showing (its tab, filter or scope): other rows, so the list settles as a whole. */
@@ -53,27 +53,16 @@ export function Rows({ as = "ul", keys, view, layout, rows = ":scope > *", withi
   layout?: string;
   /** Which elements are the rows, when they are not its direct children. */
   rows?: string;
-  /** A larger box that also holds what sits under the list, so `rows` can name it too and it follows instead of jumping. */
-  within?: RefObject<HTMLElement>;
 }) {
   const ref = useRef<HTMLElement>(null);
-  useListMotion(within ?? ref, keys, { selector: rows, view, layout });
-  // What stands under the list, anywhere on the page, follows a row that made it longer or shorter. Another view settles as a whole.
-  const viewed = useRef(view);
-  const same = viewed.current === view;
-  useLayoutEffect(() => { viewed.current = view; }, [view]);
-  useMakesRoom(ref, `${view ?? ""}\u0002${layout ?? ""}\u0002${keys.join("\u0001")}`, false, same);
+  useListMotion(ref, keys, { selector: rows, view, layout });
   const Tag = as as "div";
   return <Tag {...(rest as JSX.HTMLAttributes<HTMLDivElement>)} ref={ref as RefObject<HTMLDivElement>} />;
 }
 
 /** `Rows` around a kit Table. */
-export function TableRows({ keys, view, under, children }: {
-  keys: readonly string[]; view?: string; children?: ComponentChildren;
-  /** What sits under the table and follows it: the box that holds both, and a selector for it. */
-  under?: { box: RefObject<HTMLElement>; selector: string };
-}) {
-  return <Rows as="div" class="portal-tablerows" within={under?.box} rows={`tbody > tr${under ? `, ${under.selector}` : ""}`} keys={under ? [...keys, "under"] : keys} view={view}>{children}</Rows>;
+export function TableRows({ keys, view, children }: { keys: readonly string[]; view?: string; children?: ComponentChildren }) {
+  return <Rows as="div" class="portal-tablerows" rows="tbody > tr" keys={keys} view={view}>{children}</Rows>;
 }
 
 /** `ref` settles when the person's press put something else in it. `shows` is empty while nothing is there yet: the first thing to arrive is not a change. */
