@@ -219,6 +219,22 @@ it("waits to become slim until nobody is typing, so the field does not move unde
   expect(section()?.classList.contains("slim")).toBe(true);
 });
 
+it("gives its place to a line that says more, and is back when that line has gone", async () => {
+  await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" }, [card]);
+  const list = root.querySelector<HTMLElement>("main.session") as HTMLElement;
+  const lines = () => [...list.children].filter((n) => n.matches(".creative-notice-slot, .start"));
+  expect(lines()).toEqual([section()]);
+  const c = root.querySelector<HTMLElement>('[data-card="c1"]') as HTMLElement;
+  await act(async () => { c.focus(); c.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true, cancelable: true })); });
+  await vi.waitFor(() => expect(lines()).toHaveLength(1));
+  expect(section()).toBeNull();
+  expect(lines()[0]?.classList.contains("in-place")).toBe(true);
+  expect(lines()[0]?.textContent).toContain("Undo");
+  await act(async () => { lines()[0]?.querySelector<HTMLButtonElement>(".mini-banner-dismiss button")?.click(); });
+  await vi.waitFor(() => expect(section()?.classList.contains("slim")).toBe(true));
+  expect(lines()).toEqual([section()]);
+});
+
 describe("the host's timer, to be read from across a room", () => {
   const withTimer = (minutes: number, ago = 0) => ({ ...hosting(), state: { ...(hosting().state as object), timer: { label: "", startedAt: Date.now() - ago, endsAt: Date.now() - ago + minutes * MIN } } });
   const last = () => root.querySelector<HTMLElement>(".live-bar + .timer-last");

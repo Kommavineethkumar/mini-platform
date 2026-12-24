@@ -168,12 +168,13 @@ describe("bringing them in", () => {
     expect(a.line()).toBeNull();
   });
 
-  it("a write that fails says so and keeps the line to press again", async () => {
+  it("a write that fails says so, and the line is back to press again once that is read", async () => {
     const { board, old } = put();
     const a = await open();
     board.gate.fail = new Error("No answer.");
     await a.press("Bring them in");
     expect(a.root.querySelector('.creative-notice[data-tone="danger"]')?.textContent).toContain("The actions were not brought in: No answer.");
+    await act(async () => { a.root.querySelector<HTMLButtonElement>(".creative-notice .mini-banner-dismiss button")?.click(); });
     expect(a.line()).toBe(offer);
     expect((old?.value("a") as Card | undefined)?.taken).toBeUndefined();
     board.gate.fail = undefined;

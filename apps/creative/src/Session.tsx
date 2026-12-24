@@ -65,7 +65,8 @@ import { ThumbDock, useThumbReachLab } from "./ThumbDock";
 import { copiesOf, copyTargets, inSession, type CopyTarget } from "./copyCards";
 import { useHoldPick } from "./holdPick";
 import { NEXT_FAILED, OPEN_NEXT, START_NEXT } from "./nextSession";
-import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
+import { topLine } from "./topLine";
+import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoBanner, useUndo } from "./undo";
 import { arranged, byPlace, gapAt, NO_PLACES, placeAt, placesAt, placeKey, placesOf, type Places } from "./places";
 import { cardsText, NO_PICKS, pickedCards, pickedSaid, pickedStay, pickedText, pickLane, pickNext, pickRange, togglePick, tooFewVotes, type Picks } from "./picked";
 import { PickedBar } from "./PickedBar";
@@ -1703,10 +1704,12 @@ function TimerLast({ timer, onSaid }: { timer: { startedAt: number; endsAt: numb
 const START_ADDS = "Starting adds a timer, raised hands and reactions.";
 
 // Memo: it follows the live session on its own, so a vote or a lane change on the board does not draw it again.
-const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, onSaid, next, readonly = false, cards = false, lobby = null, onScreen = null }: {
+const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, onSaid, next, readonly = false, cards = false, lobby = null, onScreen = null, waits = false, onLine }: {
   live: LiveSession; opening: Opening; onPeople: () => void; onStart: () => Promise<unknown> | void; /** Said in the screen's one status line. */ onSaid: (text: string) => void; /** What the session leads on to, once it has ended. */ next?: NextJobs; readonly?: boolean; /** The board holds cards. */ cards?: boolean;
   /** Waiting room (Labs): the room to read presence from, or null when the switch is off (WaitingRoom.tsx). */
   lobby?: LobbyRoom | null; onScreen?: string | null;
+  /** Another line has the one place above the board (topLine.ts): the slim line waits. `onLine`: whether there is a slim line. */
+  waits?: boolean; onLine?: (on: boolean) => void;
 }) {
   const snap = useLiveSession(live);
   // While a start is in flight the button says "Starting…" with the kit spinner and takes no second press. The two
@@ -1734,6 +1737,8 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
     setStarting(true);
     void Promise.resolve(onStart()).finally(() => setStarting(false));
   };
+  const slimNow = slim && snap?.phase === "idle" && !lobby;
+  useLayoutEffect(() => { onLine?.(slimNow); }, [slimNow, onLine]);
   if (!snap) return null;
   if (snap.phase === "live") eased.current = false;
   else if (lastPhase.current === "live" && snap.phase === "ended") eased.current = true;
@@ -1749,7 +1754,7 @@ const LiveHeader = memo(function LiveHeader({ live, opening, onPeople, onStart, 
         <SessionTime starts={opening.starts} ends={opening.ends} />
       )}
       {/* After the end, someone who cannot start again already reads that in the bar's ended row. */}
-      {snap.phase !== "live" && (snap.phase === "idle" || snap.canStart) && !(lobby && snap.phase === "idle") && (
+      {snap.phase !== "live" && (snap.phase === "idle" || snap.canStart) && !(lobby && snap.phase === "idle") && !(waits && line) && (
         <section class={`start${eased.current ? " start-in" : ""}${line ? " slim" : ""}`} aria-label="Start the session">
           <div>
             <strong>{snap.phase === "ended" ? "This session has ended." : "This session has not started."}</strong>
@@ -3938,7 +3943,6 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const showDraft = !!draft && !rs.readOnly && canCopy();
   // Being offline is one calm line at the top, yielding to anything that needs the person's attention more.
   const offline = !error && rs.status === "offline" && rs.room === room;
-  const offlineLine = offline && !showDraft && notice?.tone !== "error";
   // The pill at the top of the board waits the same short moment as the skeleton, so a blip shows nothing.
   const reconnecting = useLate(offline, SKELETON_DELAY_MS);
 
@@ -4526,6 +4530,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     onDone: () => { if (land && room?.get(land.card)?.value.t !== "card") setNotice({ text: CARD_GONE, tone: "ok" }); onLanded?.(); },
   });
   const catchUpShown = catchUpOn && caught !== null && steps.length > 0;
+  // The one line above the board (topLine.ts); the slim "not started" line says here that it is one of them.
+  const [startLine, setStartLine] = useState(false);
+  const above = topLine({
+    error: !!error, failed: notice?.tone === "error", undo: undoShown, draft: showDraft, offline, notice: !!notice,
+    catchUp: room !== null && !loading && catchUpShown, lastTime: !!last.offer, doneOnBoard: !!doneCards && !doneAway, start: startLine,
+  });
   // What's happening (Labs, ActivityLine.tsx): Creative's own `labsActivity` setting, followed live. Off, nothing is followed,
   // nothing is shared beyond what the session already shares, and the header is as it was.
   const [activityOn, setActivityOn] = useState(() => { try { return activityLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -5358,34 +5368,38 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           onPutBack={(s) => void history.putBack(s)} onClose={() => setHistoryOpen(false)} />
       )}
 
-      {/* One message at a time: a room that failed to open says so before anything else, then a failed action or a
-          card draft to review, then being offline, then a quiet confirmation. The room offers no retry, so no Try again.
-          A failure comes a moment after the change was shown: its slot opens, so the board eases down rather than jumps.
-          Cards whose tasks are done on the Board come last: they can wait. */}
-      {error ? <ErrorNote error={error} /> : undoShown && undoOffer ? (
-        <UndoNotice text={undoOffer.text} said={undoOffer.said} open={undoOffer.open} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />
-      ) : notice?.tone === "error" || (notice && !offlineLine) ? (
-        <NoticeSlot class="creative-error-slot"><Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner></NoticeSlot>
-      ) : offlineLine ? (
-        <NoticeSlot class="creative-offline-slot"><Banner class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{rs.readOnly ? OFFLINE_VIEW_TEXT : OFFLINE_TEXT}</Banner></NoticeSlot>
-      ) : doneCards && !doneAway && !showDraft && !catchUpShown && !last.offer && (
-        <NoticeSlot class="creative-error-slot"><Banner class="creative-notice" tone="info" toneLabel="" role="status" onDismiss={() => setDoneAway(true)}
-          action={rs.readOnly ? undefined : <Button size="sm" onClick={() => act.moveMany(doneCards.lane.id, doneCards.cards)}>{moveDoneLabel(doneCards)}</Button>}>{doneOnBoardText(doneCards.cards.length)}</Banner></NoticeSlot>
-      )}
-      {showDraft && (
-        <NoticeSlot class="creative-error-slot">
-          <Banner key={draft.id} class="creative-notice" tone="danger" role="alert" title={draft.reason}
-            dismissLabel="Dismiss card draft" onDismiss={() => setDrafts(previous => previous.filter(d => d.id !== draft.id))}>
-            <input class="inp" aria-label="Card draft" readOnly value={draft.text} />
-            {drafts.length > 1 && <span>{drafts.length - 1} more to review</span>}
-          </Banner>
+      {/* One line at a time above the board, in one place and one order (topLine.ts). The slot stays while the lines in it
+          change, so the board eases down for the first one and back after the last, and does not move between them.
+          The room offers no retry, so an error has no Try again. */}
+      {above === "error" ? <ErrorNote error={error} /> : above !== null && above !== "start" && (
+        <NoticeSlot class={above === "undo" ? "creative-undo-slot" : above === "offline" ? "creative-offline-slot" : "creative-error-slot"} inPlace={startLine}>
+          {above === "undo" && undoOffer ? (
+            <UndoBanner text={undoOffer.text} said={undoOffer.said} open={undoOffer.open} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />
+          ) : above === "draft" && draft ? (
+            <Banner key={draft.id} class="creative-notice" tone="danger" role="alert" title={draft.reason}
+              dismissLabel="Dismiss card draft" onDismiss={() => setDrafts(previous => previous.filter(d => d.id !== draft.id))}>
+              <input class="inp" aria-label="Card draft" readOnly value={draft.text} />
+              {drafts.length > 1 && <span>{drafts.length - 1} more to review</span>}
+            </Banner>
+          ) : above === "offline" ? (
+            <Banner key="offline" class="creative-notice creative-offline" tone="info" icon="cloudoff" toneLabel="" role="status">{rs.readOnly ? OFFLINE_VIEW_TEXT : OFFLINE_TEXT}</Banner>
+          ) : (above === "failed" || above === "notice") && notice ? (
+            <Banner key={above} class="creative-notice" tone={above === "failed" ? "danger" : "ok"} role={above === "failed" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
+          ) : above === "catchUp" && caught ? (
+            <CatchUpLine caught={caught} steps={total} walked={walked.size} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
+          ) : above === "lastTime" && last.offer ? (
+            <LastTimeLine last={last.offer} title={opening.title} onBring={bringLast} onClose={() => { last.close(); setSaid(""); }} />
+          ) : above === "doneOnBoard" && doneCards ? (
+            <Banner key="done" class="creative-notice" tone="info" toneLabel="" role="status" onDismiss={() => setDoneAway(true)}
+              action={rs.readOnly ? undefined : <Button size="sm" onClick={() => act.moveMany(doneCards.lane.id, doneCards.cards)}>{moveDoneLabel(doneCards)}</Button>}>{doneOnBoardText(doneCards.cards.length)}</Banner>
+          ) : null}
         </NoticeSlot>
       )}
 
       {live && (
         <>
           <LiveHeader live={live} opening={opening} onPeople={showPeopleList} onStart={start} onSaid={setSaid} next={copyable ? next : nextOne} readonly={rs.readOnly} cards={!loading && board.cards > 0}
-            lobby={lobbyOn ? room : null} onScreen={stageView ? oneLine(stageView.text) : null} />
+            lobby={lobbyOn ? room : null} onScreen={stageView ? oneLine(stageView.text) : null} waits={above !== null && above !== "start"} onLine={setStartLine} />
           <LivePhone live={live} title={opening.title} card={stageView} order={phoneOrder} voted={rs.readOnly || !onStage || (spent !== undefined && !onStage.mine) ? undefined : onStage.mine}
             onVote={() => { if (onStage) act.vote(onStage); }} onShow={(id) => act.show(id)} />
           {planLabOn && room && !loading && !rs.readOnly && <HostPlan live={live} plan={plan} kind={kind} me={me} write={setPlan} />}
@@ -5469,10 +5483,6 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && (rules.votes > 0 || veiled) && (
         <VoteMeter rules={rules} left={left} used={used} canRun={canRun} onShow={showVotes} nudged={nudge > 0} coins={coinsOn} />
       )}
-      {room && !loading && catchUpShown && caught && (
-        <CatchUpLine caught={caught} steps={total} walked={walked.size} hues={hues} onStep={stepCatchUp} onClose={() => { closeCatchUp(); setSaid(""); }} />
-      )}
-      {last.offer && !catchUpShown && <LastTimeLine last={last.offer} title={opening.title} onBring={bringLast} onClose={() => { last.close(); setSaid(""); }} />}
       {room && !loading && <ActionItemsLayer cardText={(id) => cards.get(id)?.card.text ?? ""} />}
       {/* Catch me up (Labs, catchMeUp.ts): the story so far for someone who walks in late or looks away. */}
       {room && !loading && (

@@ -66,6 +66,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A failed change, or a card draft to review, comes a moment after the change was shown: its slot opens the same way. */
 .creative-error-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
 .creative-error-slot > .creative-notice { align-self: start; }
+/* A line in the place of the slim "not started" line, which is as tall: nothing opens (topLine.ts). */
+.creative-app.session > .creative-notice-slot.in-place { animation: none; }
+.creative-app.session > .creative-notice-slot > .catch-up { align-self: start; animation: none; }
 /* A notice put away (Undo, Dismiss, back online): a still picture of it (slide.ts closeNotice) fades and lifts a little
    as its slot closes, in the kit's exit time, so what is below eases up. It takes no presses. */
 @keyframes creative-notice-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(calc(var(--sp-1) * -1)); } }
@@ -200,7 +203,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .start > div { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .creative-app .start .muted { font-size: var(--fs-sm); }
 /* Once the board holds cards: one slim line with the same button, so the cards have the room. */
-.creative-app .start.slim { flex-wrap: nowrap; gap: var(--sp-2); margin-top: var(--sp-1); padding: 0; border: 0; }
+.creative-app .start.slim { flex-wrap: nowrap; gap: var(--sp-2); margin-top: var(--sp-2); padding: var(--sp-1) 0; border: 0; }
 .creative-app .start.slim > div { flex: 1 1 0; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); font-size: var(--fs-sm); }
 .creative-app .start.slim strong { color: var(--muted); font-weight: var(--fw-regular); }
 .creative-app .start.slim > .btn { flex: none; }
