@@ -1,7 +1,7 @@
 // What the people of this board have open on the organisation's other boards, for Who has room: as much of it as the reader
 // may open anyway, since the portal leaves out every board they cannot read. Read while the view is open, held in memory only.
 import { placeOf } from "./handSeveral";
-import { few } from "./handReads";
+import { few } from "./few";
 import { assignedUserId } from "./core";
 import type { Ctx, MyTask, Person, Task } from "./core";
 import type { BoardApi } from "./portal";

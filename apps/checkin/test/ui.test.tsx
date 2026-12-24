@@ -333,7 +333,7 @@ it("ignores pulled draft sources that arrive after a workspace switch", async ()
     completed.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
-  await act(async () => { finish({ ...board, tasks: [{ ...board.tasks[0]!, title: "Previous workspace source" }] }); });
+  await act(async () => { finish({ ...board, tasks: [{ ...board.tasks[0], title: "Previous workspace source" }] }); });
   await vi.waitFor(() => expect(button("Draft from my tasks").disabled).toBe(false));
   expect(host.querySelector('[aria-label="Draft sources"]')).toBeNull();
   expect(host.textContent).not.toContain("Previous workspace source");
@@ -1250,10 +1250,10 @@ it("marks only off-track and at-risk check-ins with a pill", async () => {
   await act(async () => { render(<App />, host); });
   await vi.waitFor(() => expect(host.querySelectorAll("article")).toHaveLength(2));
   const [calm, shaky] = [...host.querySelectorAll("article")];
-  expect(calm!.innerHTML).not.toContain("--r-pill");
-  expect(calm!.querySelector(".sr-only")?.textContent).toBe("On track");
-  expect(shaky!.textContent).toMatch(/at risk/i);
-  expect(shaky!.innerHTML).toContain("--r-pill");
+  expect(calm.innerHTML).not.toContain("--r-pill");
+  expect(calm.querySelector(".sr-only")?.textContent).toBe("On track");
+  expect(shaky.textContent).toMatch(/at risk/i);
+  expect(shaky.innerHTML).toContain("--r-pill");
 });
 
 it("shows how many days in a row someone has checked in", async () => {

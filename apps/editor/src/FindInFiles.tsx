@@ -168,7 +168,7 @@ export function FindInFiles({ initial = "", memory, run, replace, desk, held, on
     : err ? err
     : busy && !res ? "Searching…"
     : !res ? ""
-    : !res.groups.length ? (res.truncated ? "No matches in the files searched. Some files weren’t searched." : `No results for ${nothingWords(q.trim(), scope)}`)
+    : !res.groups.length ? (res.truncated ? "No matches in the files searched. Some files weren’t searched." : `No results for ${nothingWords(q.trim(), scope, caseSensitive)}`)
     : `${linesIn(res)}${res.truncated ? " (some files or matches couldn’t be included)" : ""}`;
 
   const toField = () => input.current?.focus({ preventScroll: true });
@@ -200,6 +200,7 @@ export function FindInFiles({ initial = "", memory, run, replace, desk, held, on
         {!replacing && <>{statusLine}{offerAll}</>}
         {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "find-in-files" }} action={onLibrary ? { label: "Open in Library", onClick: onLibrary } : undefined} />}
         {!held && err && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}
+        {!held && !err && !short && !replacing && caseSensitive && res && !res.groups.length && <div class="fif-status"><Button size="sm" onClick={() => { input.current?.focus({ preventScroll: true }); changeCriteria({ caseSensitive: false }); }}>Search without Match case</Button></div>}
         {replacing ? <ReplacePane host={replace} res={short || !res?.texts ? null : res} query={q} caseSensitive={caseSensitive} otherOf={desk?.otherOf} focusList={listAsked} onPick={pick} onAgain={() => changeCriteria({})} onClose={dismiss}>{!res?.groups.length && <>{statusLine}{offerAll}</>}</ReplacePane> : <>
         <div ref={list} class="qo-list" id={listId} role="listbox" aria-label="Results">
           {!short && res?.groups.map((g) => {

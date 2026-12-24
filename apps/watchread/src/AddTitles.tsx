@@ -67,7 +67,7 @@ function useAdding({ rows, usual, today, kind = "film", start = "", onAdd, onAdd
   const [busy, setBusy] = useState(false), [missing, setMissing] = useState(false), [empty, setEmpty] = useState(false), [error, setError] = useState("");
   const lines = useMemo(() => understandLines(text, { thisYear: Number(today.slice(0, 4)), from: usual.people, where: usual.places }), [text, usual, today]);
   const shelf = useMemo(() => new Shelf(rows), [rows]);
-  const got = lines.length === 1 ? lines[0]?.got : undefined, draft: Draft | null = got ? { ...EMPTY, kind, ...got, ...changed } : null;
+  const alone = lines.length === 1 ? lines[0]?.got : undefined, bare = !!alone && /^https?:\/\/\S+$/i.test(alone.name), got = alone && bare ? { ...alone, name: "", notes: alone.name } : alone, draft: Draft | null = got ? { ...EMPTY, kind, ...got, ...changed } : null;
   const twin = draft?.name.trim() ? shelf.find({ name: draft.name, kind: draft.kind, ...(draft.year ? { year: draft.year } : {}), ...(draft.by ? { by: draft.by } : {}) }) : undefined;
   const many = useMemo(() => {
     if (lines.length < 2) return [];
@@ -90,7 +90,7 @@ function useAdding({ rows, usual, today, kind = "film", start = "", onAdd, onAdd
     try { await (draft ? onAdd({ ...placed(got), ...fieldsOf(draft) }) : onAddMany(fresh)); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   return {
-    text, draft, many, busy, error, empty, missing, twin: twin && `${twin.name} is already here: ${standsIn(twin, today)}.`, at: got && draft?.kind === (got.kind ?? kind) ? atText(got) : undefined,
+    text, draft, many, busy, bare, error, empty, missing, twin: twin && `${twin.name} is already here: ${standsIn(twin, today)}.`, at: got && draft?.kind === (got.kind ?? kind) ? atText(got) : undefined,
     label: many.length ? (fresh.length === 1 ? "Add 1 title" : `Add ${fresh.length} titles`) : "Add title", stuck: many.length ? !fresh.length : !!twin,
     type: (v: string) => { setText(v); setError(""); setEmpty(false); if (!v.trim()) { setChanged({}); setMissing(false); } }, change: (part: Partial<Draft>) => { setChanged((c) => ({ ...c, ...part })); setError(""); if (part.name) setMissing(false); },
     keys: (e: KeyboardEvent) => {
@@ -112,7 +112,7 @@ function AddBox({ a, usual }: { a: Adding; usual: Usual }) {
     <div class="wr-form">
       <div class="wr-box">
         <TextArea label="What do you want to watch or read" value={a.text} onInput={a.type} error={a.empty ? "Write down a title first, like “Dune book from Ravi”." : undefined} rows={many.length ? Math.min(6, many.length + 1) : 2} placeholder="Dune book from Ravi"
-          hint={many.length || a.twin ? undefined : draft ? "Press Enter to add it, or check what was understood first." : "Write it as you would say it. Or paste a list, one title on each line."} />
+          hint={many.length || a.twin ? undefined : a.bare ? "This link does not say what it goes to. Write its title below, and the link stays in the notes." : draft ? "Press Enter to add it, or check what was understood first." : "Write it as you would say it. Or paste a list, one title on each line."} />
       </div>
       <p class="sr-only" role="status">{many.length ? `${many.length} titles understood` : a.twin ?? ""}</p>
       {a.twin && <p class="wr-note">{a.twin} Change the kind or the year if this is another one.</p>}

@@ -114,7 +114,7 @@ describe("bringing records in", () => {
     expect(h.api().draws - draws).toBeLessThanOrEqual(2);
     expect(p.el("#list").textContent).toBe("Acme:Won,Birch:Won,Cedar:New");
     // Changed since: that one stays when the rest is taken back.
-    h.api().deals.update(h.api().deals.all()[1]!.id, { value: 9 });
+    h.api().deals.update(h.api().deals.all()[1].id, { value: 9 });
     await h.press("Undo");
     await h.title("Records");
     expect(h.text()).toContain("It is as it was before. 1 record was changed since, so it stays.");

@@ -71,7 +71,7 @@ describe("host events the shell used to drop (PL-19)", () => {
     await settle(60);
     for (const s of spies) expect(s).toHaveBeenCalled();
     expect(fetchApps).toHaveBeenCalledExactlyOnceWith(new URLSearchParams({ workspace: personal.workspace }));
-    expect(ticks.map((t, i) => t.value - before[i]!)).toEqual(ticks.map(() => 1));
+    expect(ticks.map((t, i) => t.value - before[i])).toEqual(ticks.map(() => 1));
   });
 });
 

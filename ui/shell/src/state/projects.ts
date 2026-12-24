@@ -4,6 +4,7 @@
 // It only ever points. A thing in a project stays its app's: it can be in several projects, taking it out or deleting the
 // project never closes or deletes it, and putting it in never shows it to anyone. A private tab is never written down. No
 // signals and no storage here (state/projectsStore.ts owns those).
+import * as MINI from "@mini/types/appIds";
 import { isOwnBoardId } from "@mini/types/projectBoard";
 import { pageUrl } from "@mini/types/pageAddress";
 import { type ProjectEnv, readEnv } from "@mini/types/projectEnv";
@@ -73,8 +74,8 @@ const clip = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n)
 
 /** Each of Mini's own apps keeps one colour in every project's band; another app gets one from its id. */
 const APP_COLOR: Readonly<Record<string, string>> = {
-  "dev.mini.browser": "blue", "dev.mini.notes": "yellow", "dev.mini.agent": "orange", "dev.mini.canvas": "purple", "dev.mini.creative": "pink",
-  "dev.mini.builder": "green", "dev.mini.editor": "teal", "dev.mini.terminal": "gray", "dev.mini.reader": "red", "dev.mini.files": "brown", "dev.mini.teamboard": "indigo",
+  [MINI.browser]: "blue", [MINI.notes]: "yellow", [MINI.agent]: "orange", [MINI.canvas]: "purple", [MINI.creative]: "pink",
+  [MINI.builder]: "green", [MINI.editor]: "teal", [MINI.terminal]: "gray", [MINI.reader]: "red", [MINI.files]: "brown", [MINI.teamboard]: "indigo",
 };
 export const appColor = (appId: string): string => colorOf(appId, APP_COLOR[appId]);
 export const projectColor = (p: Pick<Project, "id" | "color">): string => colorOf(p.id, p.color);
@@ -101,9 +102,9 @@ export function itemOf(e: SbEntry, now: number): ProjectItem | null {
 
 export const itemKey = (i: Pick<ProjectItem, "appId" | "id">) => keyOf(i);
 
-export const FILES_APP = "dev.mini.files", READER_APP = "dev.mini.reader", EDITOR_APP = "dev.mini.editor";
+export const FILES_APP = MINI.files, READER_APP = MINI.reader, EDITOR_APP = MINI.editor;
 /** The things of this app are events, by its own ids: "me:" stands before one that only the person can see in a team's workspace. */
-export const SCHEDULE_APP = "dev.mini.schedule";
+export const SCHEDULE_APP = MINI.schedule;
 /** The project without its events: while they have no place in it (Labs, "Events in projects"), and in all the Agent is told. */
 export function withoutEvents<P extends Pick<Project, "items">>(p: P): P {
   return p.items.some((i) => i.appId === SCHEDULE_APP) ? { ...p, items: p.items.filter((i) => i.appId !== SCHEDULE_APP) } : p;

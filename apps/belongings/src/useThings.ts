@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { belongings, explain } from "./api";
-import { guessCurrency } from "@mini/types/currencies";
+import { homeCurrency } from "@mini/types/region";
 import { localDay } from "./days";
 import { COVER, photoKey, type Cover, type Photo } from "./photos";
 import { readThing } from "./thing";
@@ -18,10 +18,7 @@ const READ_KEYS = 200;
 export interface Loaded { list: ThingList | null; /** Goes up with every read, for what is read beside the list. */ version: number; error: string; reload: () => Promise<void> }
 
 /** The browser knows the person's country better than the worker does, so its guess stands until they choose. */
-const myCurrency = (l: ThingList): string => {
-  if (l.decided) return l.currency;
-  try { return guessCurrency(navigator.languages, new Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { return l.currency; }
-};
+const myCurrency = (l: ThingList): string => (l.decided ? l.currency : homeCurrency());
 
 export function useThings(): Loaded {
   const [state, setState] = useState<{ list: ThingList | null; version: number; error: string }>({ list: null, version: 0, error: "" });

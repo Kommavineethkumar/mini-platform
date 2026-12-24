@@ -2,6 +2,7 @@
 // docs/design/projects.md, "Its files and terminals"): the workspace's projects, the one this window is in, and of what is in each only that
 // app's OWN ids, as in projectFrames.ts. No other app is told. Which project it is goes on being said while someone else may be looking,
 // because a tab strip that changed by itself would tell more than it hides; the names and folders are left out then.
+import * as MINI from "@mini/types/appIds";
 import { effect } from "@preact/signals";
 import { labProjectDesk, labProjects } from "../state/labSignals";
 import { liveFrames } from "../state/liveFrames";
@@ -14,7 +15,7 @@ import { canRunSetup } from "./sidebar/projectSetup";
 
 /** The command they listen for (ui/kit/src/projectDesk.ts `DESK_COMMAND`). */
 export const DESK_COMMAND = "labs.projectDesk";
-const TOLD: ReadonlySet<string> = new Set(["dev.mini.editor", TERMINAL_APP]);
+const TOLD: ReadonlySet<string> = new Set([MINI.editor, TERMINAL_APP]);
 
 export function deskWord(o: { workspace: string; here: Project | null; projects: readonly Project[]; names: boolean; /** The line that sets variables can be typed here. */ vars?: boolean }, appId: string): Record<string, unknown> {
   return {

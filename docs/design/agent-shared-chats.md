@@ -8,6 +8,9 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
 
 - In a team workspace or project, a chat's More menu and its menu in the chat list have **Share with \<workspace\>…**. The dialog shows the
   name, an optional note, and every message exactly as it would go, each with its own tick. **Share chat** puts the copy there.
+- **One answer**: an answer's own More menu has the same **Share with \<workspace\>…**. The dialog then starts with only that answer and what
+  was asked for it ticked, says how many other messages stay with the person, the checklist too, and shows them on **Show them**. In a chat that is shared
+  already it adds to what teammates have and takes nothing back.
 - **How long** in that dialog: until the person stops it, or for a day, a week or a month. The chat says until when. After that it is on no
   one's list, no agent finds it, and its messages are removed the next time the person who shared it opens the Agent there. Updating the
   chat can change it. What a teammate added to a chat of their own by then stays with them.
@@ -29,6 +32,11 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   mode and permissions. Nothing is sent until they write, and nothing goes back to the sharer.
 - **Under each answer** in a shared chat are Copy and **Ask about this**. That starts a chat of the reader's own with the shared one attached and
   the answer, up to 600 characters of it, as a quote in the message box to write under. Nothing is sent until they send it.
+- **Checking an answer** is beside those, for teammates who can write: **It's right**, or **Not right…** and what isn't. Everyone who reads the chat
+  sees who said what, under the answer, and a line at the top goes to one that isn't right. It goes along to whoever continues or catches up on
+  the chat, so their agent doesn't take a wrong answer for a fact. The chat's owner also gets what isn't right as an ordinary suggestion over their
+  message box, and their agent hears of it only when they send it. Each person can take their own back. Checking one's own chat works the same,
+  without the suggestion.
 - **New since you read it** is a line in an updated chat, over the first message that came after the reader's last look. "Show what's new" at the
   top goes to it. The device keeps how many messages were read and a mark of the last one, never its words, and nobody is told. The line is
   left out when that last message is no longer there, since what is new can't be told then.
@@ -84,7 +92,8 @@ A later message is never sent by itself. **Update…** shows the new messages ti
 the press.
 
 In the sharer's own chat a line stands under the last message that was there when it was shared, once there is a newer one: "Shared with
-Design up to here, without 2 messages", and **Update…**. It reads this device's own note of what went, so a teammate never sees it and
+Design up to here, without 2 messages", or "Only 2 messages up to here are shared with Design" where most of them stayed, as after sharing
+one answer, and **Update…**. It reads this device's own note of what went, so a teammate never sees it and
 nothing is asked of a room for it. It is there only while the chat is still shared: an owner or admin who stops it takes it away too.
 
 Reading a shared chat gives a teammate no way to act with the sharer's permissions: there is no run in it, no approval and no way to write
@@ -136,6 +145,7 @@ the chats it found and who shared them, and none of their messages. Nobody is to
 | `chat-now` | the shared chat's id: `id, by, at, is` (`working`, `waiting` or `finished`) |
 | `chat-next` | the later shared chat's id: `id, after, by, at` |
 | `chat-parts` | the shared chat's id and a mark of the line: `id, by, at, is` (on it or done); never the line's words |
+| `chat-checks` | `c<token>`: `id, chat, on` (a mark of the answer, never its words), `by, at, is` (right or wrong)`, text?, tip?` (the suggestion it made) |
 | `chat-top` | the shared chat's id: `id, by, at` |
 | `chat-asks` | `q<token>`: `id, by, at, text, choices?, many?, closed?`; `r<token>`, one per person and question: `id, ask, by, at, picks?, text?` |
 | `chat-prompts` | one per prompt: `id, by, at, name, text` |
@@ -155,14 +165,14 @@ Mini doesn't know is left out, so an older one shows the messages without the ch
 The device keeps, per workspace or project: which versions were seen or put away, which of the person's own chats is behind each share with the
 messages that went and those left out, and which rooms still need clearing. The guidelines a person turned on are kept beside it, as they read them. The chat's id on the device is never sent.
 
-The rooms open with the page or the dialog, and with a chat this device shared, to show what is suggested for it. When that chat has a checklist, the room of who does what opens with it. The room
+The rooms open with the page or the dialog, and with a chat this device shared, to show what is suggested for it. When that chat has a checklist, the room of who does what opens with it. The room of checks opens with a shared chat that is being read, or taken along. The room
 of what is being worked on also opens while a chat the person chose to show is working. On the page a new chat starts on, the list and the questions open once the page has stood for a moment, and the list once a few words of the first message are typed. Any other chat opens no
 room. The prompts' room opens with their page and when `/` is typed in a team workspace. The room of the guidelines opens with their dialog, and while someone who turned them on has the Agent open. An agent that looks in shared chats opens the list and the copies it reads, and closes them. The room of questions opens with Shared chats and with a chat that asked one. An open question goes after 7 days, a closed one after a day.
-What a chat continues goes when either of the two is no longer shared. So does a place at the top. Suggestions go when their chat is no longer shared, and 14 days after they were used.
+What a chat continues goes when either of the two is no longer shared. So does a place at the top. Checks go with their chat. Suggestions go when their chat is no longer shared, and 14 days after they were used.
 
 ## Limits
 
-512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion, 5 chats at the top. 100 prompts, 6,000 characters each. 3,000 characters of guidelines. 10 open questions a person, 1,500 characters and 12 choices each, 2,000 characters an answer. One look by an agent lists 10 chats, reads through the 24 that changed last, takes 12 seconds at most and reads 24,000 characters of one chat. An own chat
+512 KB and 2,000 messages a chat, 120 characters of name, 200 of note, 40 lines of checklist with 240 characters each, 2,000 of a suggestion, 1,000 of what isn't right, 100 checks a person and chat, 5 chats at the top. 100 prompts, 6,000 characters each. 3,000 characters of guidelines. 10 open questions a person, 1,500 characters and 12 choices each, 2,000 characters an answer. One look by an agent lists 10 chats, reads through the 24 that changed last, takes 12 seconds at most and reads 24,000 characters of one chat. An own chat
 takes what an attachment may hold (40,000 characters): the checklist first, then the newest messages, and the chip says it was cut.
 
 ## Known gaps
@@ -171,6 +181,7 @@ takes what an attachment may hold (40,000 characters): the checklist first, then
   off every list, and a version of Mini from before this doesn't show a chat that has an end at all.
 - Redaction goes by what keys usually look like. It does not know a name, an address or a figure that should stay private.
 - The hash shows damage, not who wrote it. A row whose `by` is not the account that wrote it is left out of the list.
+- A check belongs to an answer's words. Two answers that say the same share it, and one that reads differently after an update starts unchecked.
 - Another device of the same person does not know which chat is behind a share, so it can stop sharing
   but not update, and shows suggestions on the shared chat's page only.
 - The agent waits 30 minutes for an answer, whoever was asked. Asking the team doesn't make it wait longer.

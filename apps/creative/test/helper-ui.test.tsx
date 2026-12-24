@@ -113,9 +113,9 @@ describe("session helper", () => {
     expect(strip()!.classList.contains("thinking")).toBe(true);
     await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
     const ops = (room.batch.mock.calls.at(-1) as unknown as [unknown])[0] as { op: string; id: string; value: { t: string; kind: string; groups: { cards: string[] }[] } }[];
-    expect(ops[0]!.id.startsWith("hn:")).toBe(true);
-    expect(ops[0]!.value).toMatchObject({ t: "helpnote", kind: "groups", why: "asked", by });
-    expect(ops[0]!.value.groups[0]!.cards.sort()).toEqual(["a", "b"]);
+    expect(ops[0].id.startsWith("hn:")).toBe(true);
+    expect(ops[0].value).toMatchObject({ t: "helpnote", kind: "groups", why: "asked", by });
+    expect(ops[0].value.groups[0].cards.sort()).toEqual(["a", "b"]);
   });
 
   it("shows the newest note, and its themes light their cards", async () => {

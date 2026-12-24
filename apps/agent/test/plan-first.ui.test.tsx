@@ -121,7 +121,7 @@ describe("from a big ask to the account of it", () => {
     expect(sent).toHaveLength(1);
     expect(root.querySelector(".plan-card")?.textContent).toContain("Read every note");
     await press("Change steps");
-    await act(() => { const f = root.querySelectorAll<HTMLTextAreaElement>(".plan-edit textarea")[1]!; f.value = "Merge only exact doubles"; f.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { const f = root.querySelectorAll<HTMLTextAreaElement>(".plan-edit textarea")[1]; f.value = "Merge only exact doubles"; f.dispatchEvent(new Event("input", { bubbles: true })); });
     await press("Save steps");
     expect(root.querySelector(".plan-card")?.textContent).toContain("Merge only exact doubles");
     expect(sent).toHaveLength(1); // nothing was started by it

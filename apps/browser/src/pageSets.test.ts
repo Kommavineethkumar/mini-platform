@@ -178,7 +178,7 @@ describe("on the new tab page", () => {
     came(PREP - 1000);
     start();
     expect(startUpdates.value.map((u) => [u.title, u.what])).toEqual([["Morning", "2 pages are ready"]]);
-    await startUpdates.value[0]!.open();
+    await startUpdates.value[0].open();
     await flush();
     expect(S.tabs.value.activeId).toBe("p0");
     expect(startUpdates.value).toEqual([]);
@@ -186,7 +186,7 @@ describe("on the new tab page", () => {
   it("can be cleared", () => {
     came(PREP - 2000);
     start();
-    startUpdates.value[0]!.dismiss();
+    startUpdates.value[0].dismiss();
     expect(startUpdates.value).toEqual([]);
   });
 });

@@ -63,14 +63,14 @@ const Part = ({ title, fresh, children }: { title: string; /** Asked for just no
 
 interface PersonPageProps {
   row: PersonRow; version: number; today: string;
-  onTalked: (row: PersonRow) => void; onAnotherDay: (row: PersonRow) => void; onMenu: (at: MenuAt) => void;
+  onTalked: (row: PersonRow) => void; onAnotherDay: (row: PersonRow) => void; onBirthday: (row: PersonRow) => void; onMenu: (at: MenuAt) => void;
   /** Runs a change and says it, with the way back. A problem is thrown, for the field that asked. */
   onChange: (said: string, work: () => Promise<Changed>) => Promise<void>;
   onEntry: (row: PersonRow, entry: { talk: Talk } | { note: Note } | { gift: Gift } | { promise: Promised | null }) => void;
   onSay: (text: string, ok: boolean) => void;
 }
 
-export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu, onChange, onEntry, onSay }: PersonPageProps) {
+export function PersonPage({ row, version, today, onTalked, onAnotherDay, onBirthday, onMenu, onChange, onEntry, onSay }: PersonPageProps) {
   const [person, setPerson] = useState<PersonOut | null>(null);
   const [error, setError] = useState(""), [tries, setTries] = useState(0);
   const [all, setAll] = useState(false);
@@ -135,9 +135,10 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
           ))}</ul>}
           <Asked on={gifting === "asked"}><AddLine keep={`gift ${row.id}`} label="A gift idea" placeholder={person.gifts.length ? "Add another" : "A book about birds"} button="Add this gift idea" onAdd={(idea) => onChange("Gift idea added", () => keep.call("keepintouch.gift.add.v1", { id: row.id, idea }))} onLeave={person.gifts.length ? undefined : endGift} /></Asked>
         </Part> : null}
-        {(!gifts || !person.promises.length) && <span ref={ask} class="kt-adds">
+        {(!gifts || !person.promises.length || !row.birthday) && <span ref={ask} class="kt-adds">
           {!gifts && <Button size="sm" icon="plus" onClick={() => setGifting("asked")}>Add a gift idea</Button>}
           {!person.promises.length && <Button size="sm" icon="plus" haspopup="dialog" onClick={() => onEntry(row, { promise: null })}>Add a promise</Button>}
+          {!row.birthday && <Button size="sm" icon="plus" haspopup="dialog" onClick={() => onBirthday(row)}>Add a birthday</Button>}
         </span>}
         {contact && Object.keys(contact).length > 0 && <Part title="Contact">
           <dl class="kt-facts">

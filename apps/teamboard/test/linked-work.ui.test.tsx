@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main", get params() { return h.params; } }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, settings: {},
   get collab() { return h.collab; },
-  kv: { get: async (k: string) => h.kv.get(k), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { h.kv.delete(k); } },
+  kv: { get: async (k: string) => h.kv.get(k), set: async (k: string, v: unknown) => { if (k.startsWith("teamboard.offline.")) throw new Error("no room"); h.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { h.kv.delete(k); } },
   call: async () => ({}), ui: { toast: h.toast, toastError: h.toastError, openView: h.openView, setTitle() {} },
   on: (name: string, cb: (c: unknown) => void) => { const to = name === "command" ? h.commands : name === "storage.changed" ? h.stored : null; to?.add(cb); return () => { to?.delete(cb); }; },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: h.apps,

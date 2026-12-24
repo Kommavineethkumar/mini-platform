@@ -85,14 +85,14 @@ describe("Rooms · rooms list", () => {
       expect(field).not.toBeNull();
       expect(document.activeElement).toBe(field);
       act(() => { field.value = "Writing"; field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-      expect(rooms.value[0]!.name).toBe("Writing");
+      expect(rooms.value[0].name).toBe("Writing");
       expect(env.root.querySelector(".rm-rename")).toBeNull();
       // A click on the name renames too; Escape after typing keeps the old name even though the field then blurs.
       act(() => env.root.querySelector<HTMLButtonElement>(".rm-name")!.click());
       const again = env.root.querySelector<HTMLInputElement>(".rm-rename")!;
       act(() => { again.value = "Scratch"; again.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
       act(() => { again.dispatchEvent(new FocusEvent("blur")); });
-      expect(rooms.value[0]!.name).toBe("Writing");
+      expect(rooms.value[0].name).toBe("Writing");
     });
 
     it("names the cells by app and active tab, and only the focused one is pressed", () => {
@@ -103,7 +103,7 @@ describe("Rooms · rooms list", () => {
       expect(cells.map((c) => c.getAttribute("aria-label"))).toEqual(["Browser pane: Ring buffer vs durable queue", "Editor pane"]);
       expect(cells.map((c) => c.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
       expect(cells.map((c) => c.tabIndex)).toEqual([0, -1]);
-      act(() => cells[1]!.click());
+      act(() => cells[1].click());
       expect(focusedId.value).toBe("e");
     });
 
@@ -111,9 +111,9 @@ describe("Rooms · rooms list", () => {
       layout.value = { mode: 2, items: [{ ...v("r", "core"), viewId: "reminders" }, v("e", "editor")] } as typeof layout.value;
       draw();
       const [page, app] = [...env.root.querySelectorAll<HTMLElement>(".rm-cell")];
-      expect(page!.querySelector("img")).toBeNull();
-      expect(page!.querySelector("svg")).not.toBeNull();
-      expect(page!.querySelector("svg")!.innerHTML).not.toBe(app!.querySelector("svg")?.innerHTML);
+      expect(page.querySelector("img")).toBeNull();
+      expect(page.querySelector("svg")).not.toBeNull();
+      expect(page.querySelector("svg")!.innerHTML).not.toBe(app.querySelector("svg")?.innerHTML);
     });
 
     it("lists the other rooms as options with what they hold, and enters one on Enter", () => {
@@ -124,9 +124,9 @@ describe("Rooms · rooms list", () => {
       draw();
       const opts = [...env.root.querySelectorAll<HTMLElement>('[role="listbox"][aria-label="Rooms"] [role="option"]')];
       expect(opts).toHaveLength(1);
-      expect(opts[0]!.getAttribute("aria-label")).toMatch(/^Write, 2 panes: Browser, Editor\. Last here /);
-      expect(opts[0]!.querySelector(".rm-mini.small")?.getAttribute("aria-hidden")).toBe("true");
-      act(() => { opts[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+      expect(opts[0].getAttribute("aria-label")).toMatch(/^Write, 2 panes: Browser, Editor\. Last here /);
+      expect(opts[0].querySelector(".rm-mini.small")?.getAttribute("aria-hidden")).toBe("true");
+      act(() => { opts[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
       expect(rooms.value.find((r) => r.id === currentRoomId.value)?.name).toBe("Write");
     });
 
@@ -140,14 +140,14 @@ describe("Rooms · rooms list", () => {
       const opts = () => [...env.root.querySelectorAll<HTMLElement>('[role="listbox"][aria-label="Rooms"] [role="option"]')];
       expect(opts()).toHaveLength(2);
       const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
-      const first = opts()[0]!;
-      const survivor = opts()[1]!.getAttribute("data-room-row");
+      const first = opts()[0];
+      const survivor = opts()[1].getAttribute("data-room-row");
       first.focus();
       act(() => { first.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
       await act(frame);
       expect(opts()).toHaveLength(1);
       expect(document.activeElement?.getAttribute("data-room-row")).toBe(survivor);
-      act(() => { opts()[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
+      act(() => { opts()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
       await act(frame);
       expect(opts()).toHaveLength(0);
       expect(document.activeElement?.classList.contains("rm-add") || document.activeElement?.classList.contains("rm-name")).toBe(true);
@@ -896,12 +896,12 @@ describe("Rooms · kin", () => {
       expect(rowOf("t2").classList.contains("dim")).toBe(false);
       expect(env.root.querySelector(".rm-body")!.hasAttribute("data-kin")).toBe(true);
       // Arrow keys move through the thread; pressing one opens it; looking changed nothing.
-      items[0]!.focus();
-      press(items[0]!, "ArrowDown");
+      items[0].focus();
+      press(items[0], "ArrowDown");
       expect(document.activeElement).toBe(items[1]);
-      act(() => items[1]!.click());
+      act(() => items[1].click());
       expect(vi.mocked(sidebarCommand)).toHaveBeenCalledWith(expect.objectContaining({ id: "t3" }), "activate");
-      press(items[1]!, "Escape");
+      press(items[1], "Escape");
       expect(kinShown.value).toBeNull();
       expect(env.root.querySelector(".rm-kin")).toBeNull();
       expect(env.root.querySelector(".sb-item.dim")).toBeNull();
@@ -936,7 +936,7 @@ describe("Rooms · kin", () => {
       const here = panel.querySelector<HTMLElement>(".rm-kin-here")!;
       expect(here.getAttribute("aria-current")).toBe("true");
       expect(here.textContent).toBe("Back pressurethis tab");
-      expect(here.compareDocumentPosition(items[1]!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy(); // after the steps back
+      expect(here.compareDocumentPosition(items[1]) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy(); // after the steps back
       expect([...panel.querySelectorAll("li")].map((li) => (li as HTMLElement).style.getPropertyValue("--rm-kin-d"))).toEqual(["0", "1", "2"]);
       // Every row on the thread is lit and says which way it is; the rest step back.
       expect(rowOf("t1").querySelector(".rm-kin-rel")!.textContent).toBe("further back");
@@ -945,11 +945,11 @@ describe("Rooms · kin", () => {
       expect(["t1", "t2", "t3", "t9"].filter((id) => rowOf(id).classList.contains("dim"))).toEqual(["t9"]);
       // Focus lands in the thread; arrows move over the steps only (not the row itself); Done puts everything back.
       expect(document.activeElement).toBe(items[0]);
-      press(items[0]!, "ArrowDown");
+      press(items[0], "ArrowDown");
       expect(document.activeElement).toBe(items[1]);
-      press(items[1]!, "ArrowDown");
+      press(items[1], "ArrowDown");
       expect(document.activeElement).toBe(items[1]);
-      press(items[1]!, "Home");
+      press(items[1], "Home");
       expect(document.activeElement).toBe(items[0]);
       act(() => panel.querySelector<HTMLButtonElement>(".rm-kin-head button")!.click());
       await new Promise((r) => requestAnimationFrame(r));
@@ -1146,7 +1146,7 @@ describe("Rooms · kin", () => {
     it("stores the opener on the room's copy of a tab", () => {
       sidebarEntries.value = THREAD.map((e) => ({ ...e, ownerInstance: "b" }));
       saveAsRoom({ name: "Research" });
-      const refs = Object.values(roomsState.value.rooms[0]!.tabs).flatMap((t) => [t!.active, ...t!.recent]);
+      const refs = Object.values(roomsState.value.rooms[0].tabs).flatMap((t) => [t.active, ...t.recent]);
       expect(refs.find((r) => r?.id === "t2")?.from?.[0]).toMatchObject({ rel: "opened", from: { appId: "browser", id: "t1" } });
     });
   });
@@ -1339,23 +1339,23 @@ describe("Rooms · kin beside", () => {
       expect(items).toEqual(["Ring buffers, opened it", "Queue notes, opened from it"]);
       // The note is kin in another app: it can go beside the tab too (rooms.kinBesideApps.ui.test.ts).
       expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Ring buffers beside this", "Open Queue notes beside this"]);
-      expect(beside()[0]!.closest("li")!.querySelector(".rm-kin-item")!.getAttribute("aria-label")).toBe("Ring buffers, opened it");
+      expect(beside()[0].closest("li")!.querySelector(".rm-kin-item")!.getAttribute("aria-label")).toBe("Ring buffers, opened it");
       // From the button, the arrows move on through the thread.
-      beside()[0]!.focus();
-      press(beside()[0]!, "ArrowDown");
+      beside()[0].focus();
+      press(beside()[0], "ArrowDown");
       expect(document.activeElement!.getAttribute("aria-label")).toBe("Queue notes, opened from it");
     });
 
     it("puts the one further back on the left, moves nothing out of a pane for good, and Undo puts the panes back", async () => {
       draw();
       press(rowOf("t2").querySelector(".sb-r")!, "k");
-      act(() => beside()[0]!.click());
+      act(() => beside()[0].click());
       // Both tabs were in one Browser view: the opener moves to a new view on the left, the row stays in its view on the right.
       const cols = shown();
       expect(cols).toHaveLength(2);
-      expect(cols[0]!.appId).toBe(B);
-      expect(cols[0]!.params).toEqual({ tabId: "t1", adoptFrom: "b", moveTab: true });
-      expect(cols[1]!.id).toBe("b");
+      expect(cols[0].appId).toBe(B);
+      expect(cols[0].params).toEqual({ tabId: "t1", adoptFrom: "b", moveTab: true });
+      expect(cols[1].id).toBe("b");
       expect(layout.value.items.some((i) => i.id === "e")).toBe(true); // the Editor is a hidden column, not closed
       expect(focusedId.value).toBe("b"); // focus stays with the row whose thread is shown
       expect(vi.mocked(sidebarCommand)).toHaveBeenCalledWith(expect.objectContaining({ id: "t2" }), "activate");
@@ -1370,12 +1370,12 @@ describe("Rooms · kin beside", () => {
     });
 
     it("a relative further on goes on the right, and tabs already in two views keep their views", () => {
-      sidebarEntries.value = [ROWS[0]!, { ...ROWS[1]!, ownerInstance: "b2" }];
+      sidebarEntries.value = [ROWS[0], { ...ROWS[1], ownerInstance: "b2" }];
       layout.value = { mode: 2, items: [v("b", B), v("e", "editor"), { ...v("b2", B), slot: "pane" }] };
       draw();
       press(rowOf("t1").querySelector(".sb-r")!, "k");
       expect(beside().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Durable queues beside this"]);
-      act(() => beside()[0]!.click());
+      act(() => beside()[0].click());
       expect(shownCols()).toEqual(["b", "b2"]);
       expect(focusedId.value).toBe("b");
       expect(vi.mocked(sidebarCommand).mock.calls.map(([e, c]) => `${e.id}:${c}`)).toEqual(["t2:activate", "t1:activate"]);
@@ -1384,7 +1384,7 @@ describe("Rooms · kin beside", () => {
     it("Undo never steps back a change made after the press", async () => {
       draw();
       press(rowOf("t2").querySelector(".sb-r")!, "k");
-      act(() => beside()[0]!.click());
+      act(() => beside()[0].click());
       const after = layout.value;
       layout.value = { ...after, mode: 1 };
       act(() => lastToast().onAction!());
@@ -1396,24 +1396,24 @@ describe("Rooms · kin beside", () => {
     it("a second press on tabs already side by side changes nothing", () => {
       draw();
       press(rowOf("t2").querySelector(".sb-r")!, "k");
-      act(() => beside()[0]!.click());
+      act(() => beside()[0].click());
       // The Browser now says which view shows which tab, as it does after a move.
-      const left = shown()[0]!.id;
-      sidebarEntries.value = [{ ...ROWS[0]!, ownerInstance: left }, { ...ROWS[1]!, state: { active: true } }];
+      const left = shown()[0].id;
+      sidebarEntries.value = [{ ...ROWS[0], ownerInstance: left }, { ...ROWS[1], state: { active: true } }];
       const before = layout.value;
       const n = toasts.value.length;
-      const t2 = sidebarEntries.value[1]!;
-      expect(openKinBeside(t2, { key: K("t1"), rel: "opened", dir: "from", entry: sidebarEntries.value[0]!, title: "Ring buffers", private: false, room: null })).toBe(false);
+      const t2 = sidebarEntries.value[1];
+      expect(openKinBeside(t2, { key: K("t1"), rel: "opened", dir: "from", entry: sidebarEntries.value[0], title: "Ring buffers", private: false, room: null })).toBe(false);
       expect(layout.value).toBe(before);
       expect(toasts.value).toHaveLength(n);
     });
 
     it("is not offered with the lab off, in a window too narrow for two panes, or for a private or closed relative", () => {
-      const row = ROWS[1]!;
-      const rel = { entry: ROWS[0]!, private: false };
+      const row = ROWS[1];
+      const rel = { entry: ROWS[0], private: false };
       expect(canOpenBeside(row, rel)).toBe(true);
       expect(canOpenBeside(row, { entry: null, private: false })).toBe(false);
-      expect(canOpenBeside(row, { entry: { ...ROWS[0]!, private: true }, private: true })).toBe(false);
+      expect(canOpenBeside(row, { entry: { ...ROWS[0], private: true }, private: true })).toBe(false);
       expect(canOpenBeside({ ...row, private: true }, rel)).toBe(false);
       expect(canOpenBeside(row, { entry: row, private: false })).toBe(false);
       winW.value = 900;
@@ -1421,7 +1421,7 @@ describe("Rooms · kin beside", () => {
       winW.value = 1400;
       labKin.value = false;
       expect(canOpenBeside(row, rel)).toBe(false);
-      expect(openKinBeside(row, { key: K("t1"), rel: "opened", dir: "from", entry: ROWS[0]!, title: "Ring buffers", private: false, room: null })).toBe(false);
+      expect(openKinBeside(row, { key: K("t1"), rel: "opened", dir: "from", entry: ROWS[0], title: "Ring buffers", private: false, room: null })).toBe(false);
       expect(layout.value).toBe(START);
     });
   });
@@ -1457,13 +1457,13 @@ describe("Rooms · kin beside", () => {
       expect(cmd("rooms.kin").available()).toBe(true);
       expect(cmd("rooms.kinHide").available()).toBe(false);
       winW.value = 1000; // the sidebar is a rail here: the command opens it as a sheet
-      act(() => ROOMS_COMMANDS["rooms.kin"]!());
+      act(() => ROOMS_COMMANDS["rooms.kin"]());
       expect(sidebarSheet.value).toBe(true);
       expect(kinShown.value).toBe(K("t1"));
       expect(env.root.querySelector("section.rm-kin")!.getAttribute("aria-label")).toBe("Related to Ring buffers");
       expect(cmd("rooms.kin").available()).toBe(false);
       expect(cmd("rooms.kinHide").available()).toBe(true);
-      act(() => ROOMS_COMMANDS["rooms.kinHide"]!());
+      act(() => ROOMS_COMMANDS["rooms.kinHide"]());
       expect(kinShown.value).toBeNull();
     });
 
@@ -1479,7 +1479,7 @@ describe("Rooms · kin beside", () => {
       setSidebarLayout("rooms", "window");
       sidebarEntries.value = [tab("t9", { title: "Lunch menu", state: { active: true } })];
       expect(kinTarget()).toBeNull();
-      act(() => ROOMS_COMMANDS["rooms.kin"]!());
+      act(() => ROOMS_COMMANDS["rooms.kin"]());
       expect(kinShown.value).toBeNull();
     });
   });

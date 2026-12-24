@@ -1,6 +1,7 @@
 // The Browser's own keys (Find in page, the address field, tabs, reload, zoom) pressed while one of its web pages has the keyboard,
 // on Windows and Linux: the desktop's page script names the key and it arrives here (`window.__MINI_SHELL__.browserKey`, main.tsx).
 // In the shell's own document the same keys are read by browserKeys.ts, and inside the Browser's frame by the Browser.
+import * as MINI from "@mini/types/appIds";
 import { isBrowserKey, type BrowserKey } from "@mini/types/shellKeys";
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
@@ -24,7 +25,7 @@ let swap: ReturnType<typeof setTimeout> | undefined;
 export function runPageBrowserKey(key: unknown): boolean {
   if (!isBrowserKey(key) || recordingChord.peek() || paletteOpen.peek() || launcherOpen.peek() || layoutEditPhase.peek() !== "off") return false;
   const view = focused.peek();
-  if (view?.appId !== "dev.mini.browser") return false;
+  if (view?.appId !== MINI.browser) return false;
   clearTimeout(swap);
   pageKeyed();
   if (!STAYS.has(key)) {

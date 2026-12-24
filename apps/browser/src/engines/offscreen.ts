@@ -405,7 +405,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
       if (touch) { touch.multi = true; touch.longPressed = false; }
       return;
     }
-    const t = list[0]!;
+    const t = list[0];
     touch = {
       id: t.identifier ?? 0, startX: t.clientX, startY: t.clientY, lastX: t.clientX, lastY: t.clientY,
       lastTime: performance.now(), vx: 0, vy: 0, panning: wasCoasting, longPressed: false, multi: false,
@@ -424,7 +424,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
     if (e.cancelable) e.preventDefault();
     const list = e.touches ? Array.from(e.touches) : [];
     if (list.length !== 1) { clearLongPress(); touch.multi = true; return; }
-    const t = list.find((x) => (x.identifier ?? 0) === touch!.id) ?? list[0]!;
+    const t = list.find((x) => (x.identifier ?? 0) === touch!.id) ?? list[0];
     if (!touch.panning) {
       if (Math.hypot(t.clientX - touch.startX, t.clientY - touch.startY) < TOUCH_SLOP) return;
       touch.panning = true;
