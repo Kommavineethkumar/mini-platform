@@ -53,12 +53,12 @@ export function useTabRow(paths: readonly string[], active: string | null, close
     onKeyDown: (e: JSX.TargetedKeyboardEvent<HTMLElement>) => {
       if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const path = pathOf(e.target), i = path === undefined ? -1 : paths.indexOf(path);
-      if (i < 0) return;
+      if (i < 0 || path === undefined) return;
       const n = paths.length;
       const to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
       if (to < 0 && e.key !== "Delete") return;
       e.preventDefault();
-      if (to < 0) close(paths[i]!);
+      if (to < 0) close(path);
       else e.currentTarget.querySelectorAll<HTMLElement>("[data-tab] button.name")[to]?.focus();
     },
   };
