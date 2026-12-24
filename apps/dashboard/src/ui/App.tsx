@@ -2,7 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, Toast, Toolbar as KitToolbar, ToolbarButton, inShell } from "@mini/kit";
 import { signal } from "@preact/signals";
-import { StoreCtx, catalogDrag, editing as editSignal, modal } from "./ctx";
+import { StoreCtx, catalogDrag, editing as editSignal, modal, wrapOpen } from "./ctx";
 import { Grid } from "./Grid";
 import { Suggested, cards } from "./Suggested";
 import { WrittenForYou } from "./WrittenForYou";
@@ -11,6 +11,7 @@ import { ConfirmTile } from "./ActionTile";
 import { PulseStrip, SetupChecklist, useSetupAndPulse } from "./Setup";
 import { useLazy } from "./lazy";
 import { audience } from "./Redacted";
+import { labOn } from "../core/labs";
 import { shelfCards } from "../core/suggested";
 import type { Store } from "../store";
 import type { DashWriter } from "../dashWriter";
@@ -19,6 +20,9 @@ const loadCatalog = () => import("./Catalog");
 const loadGallery = () => import("./Gallery");
 const loadBuilder = () => import("./Builder");
 const loadDialogs = () => import("./Dialogs");
+const loadCalm = () => import("./CalmToggle");
+const loadLook = () => import("./LookDialog");
+const loadWrapUp = () => import("./WrapUpCard");
 
 /** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
 export const catalogOpen = signal(true);
@@ -34,6 +38,9 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
   const editing = store.editing.value;
   const fixed = store.fixed.value;
   const startsHere = store.policy.value.startPage === "dashboard";
+  // Only what changed (Labs): mounted while editing too (it shows nothing then), so the look it compares with is kept.
+  const calmOn = labOn(store.mine.value, "labsCalmboard");
+  const calmMod = useLazy(loadCalm, calmOn);
   return (
     <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       {!embedded && <h1>Dashboard</h1>}
@@ -41,6 +48,7 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
       {!fixed && startsHere && <span class="muted org-note" role="note"><Icon name="info" size={13} /> Your organization opens Mini here</span>}
       {editing && !fixed && <span class="muted org-note" role="note">Drag to move · E to finish</span>}
       <span class="grow" />
+      {calmOn && calmMod && <calmMod.CalmToggle store={store} />}
       {editing && !fixed ? (
         <KitToolbar roving={false} role="toolbar" label="Edit dashboard" class="bar-btns">
           <ToolbarButton kind="primary" icon="plus" pressed={catalogOpen.value} onClick={() => (catalogOpen.value = !catalogOpen.value)}>Add widget</ToolbarButton>
@@ -91,6 +99,10 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const galleryMod = useLazy(loadGallery, m?.t === "gallery");
   const builderMod = useLazy(loadBuilder, m?.t === "builder");
   const dialogsMod = useLazy(loadDialogs, m?.t === "io" || m?.t === "reset" || m?.t === "presets" || m?.t === "settings");
+  // Look closer (Labs): switched off, or the layout being edited, the large view closes with it.
+  const lookOn = m?.t === "look" && labOn(store.mine.value, "labsLookcloser") && !store.editing.value;
+  const lookMod = useLazy(loadLook, lookOn);
+  useEffect(() => { if (m?.t === "look" && !lookOn) modal.value = null; }, [m, lookOn]);
   // Escape leaves edit mode when nothing else is open.
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented && store.editing.value && !modal.value && !editSignal.value && !catalogDrag.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
@@ -109,7 +121,12 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const [showShelves, setShowShelves] = useState(false);
   const setupOn = !!(store.setup.value && !store.setup.value.dismissed);
   const nSug = shelfCards(cards.value, doc, audience.value).length;
-  const holdShelves = setupOn && !showShelves && nSug > 0;
+  // Wrap up the day (Labs): never on a dashboard the organization fixed. While its card is open the shelves wait the same way.
+  const wrapOn = Boolean(doc && !store.editing.value && !store.fixed.value && labOn(store.mine.value, "labsWrapup"));
+  const wrapMod = useLazy(loadWrapUp, wrapOn);
+  const afterWrap = wrapOn && wrapOpen.value && !showShelves;
+  const writtenWaits = afterWrap && nSug === 0 && !!writer?.on.value && writer.proposals().length > 0;
+  const holdShelves = (setupOn || afterWrap) && !showShelves && nSug > 0;
   // The shell names the app; the title reports the mode or the open sheet.
   const embedded = inShell();
   const activeTitle = m?.t === "gallery" ? "Add widget" : m?.t === "builder" ? (m.edit ? "Edit widget" : "Build widget") : m?.t === "io" ? "Export or import"
@@ -127,9 +144,11 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
           {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
           {doc && <PulseStrip store={store} />}
           {doc && <SetupChecklist store={store} />}
+          {wrapOn && wrapMod && <wrapMod.WrapUpCard store={store} setupOn={setupOn} />}
+          {writtenWaits && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setShowShelves(true)}>Show suggestions</Button></div>}
           {doc && holdShelves && <div class="setup-wrap"><Button size="sm" kind="ghost" onClick={() => setShowShelves(true)}>{`Show ${nSug} suggestion${nSug === 1 ? "" : "s"}`}</Button></div>}
           {doc && !holdShelves && <Suggested store={store} />}
-          {doc && !holdShelves && <WrittenForYou store={store} writer={writer} />}
+          {doc && !holdShelves && !afterWrap && <WrittenForYou store={store} writer={writer} />}
           {!doc ? !store.loadError.value && <div class="boot" role="status">Loading your dashboard…</div>
             : doc.items.length === 0 && !store.editing.value ? (
               <EmptyPanel class="blank-start" icon="grid" level={2}
@@ -144,6 +163,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
         <div class="sr" aria-live="polite" role="status">{store.announce.value}</div>
         {store.toastText.value && <div class="toast-pos"><Toast text={store.toastText.value} icon={store.toastIcon.value} {...(store.presetUndo.value ? { action: "Undo", onAction: () => store.undoPreset() } : {})} /></div>}
         <ConfirmTile />
+        {lookOn && lookMod && <lookMod.LookDialog store={store} id={m.id} />}
         {m?.t === "gallery" && galleryMod && <galleryMod.Gallery />}
         {m?.t === "builder" && builderMod && <builderMod.Builder edit={m.edit} seedAction={m.seed?.decl?.action} />}
         {m?.t === "io" && dialogsMod && <dialogsMod.IODialog />}

@@ -11,11 +11,13 @@ import type { GlanceAskTo, GlanceBot } from "../../state/glanceChat";
 import { type GlanceModel, menubarActivities } from "../../state/glanceModel";
 import { glance, sendGlanceAct } from "../../state/glancePresenter";
 import { formatChord, osOf } from "../../state/shortcutsModel";
+import type { Attachment } from "./attach";
 import { AskBox } from "./AskBox";
 import { ControlPanel } from "./ControlPanel";
 import { Conversation, lastAsked } from "./Conversation";
 import { glanceIsQuiet, NeedsYou, PickUp, QuickActions, rowIcon, StatusRow, WorkingNow } from "./GlanceSections";
 import type { MiniMood } from "./MiniFace";
+import { CloseKept, isKept, KeepOpenItem, useHeadDrag } from "./tearOff";
 import { Face, WhoName } from "./Who";
 import "./menubar.css";
 
@@ -94,6 +96,7 @@ function More({ paused, model }: { paused: boolean; model: GlanceModel | null })
         <Popover x={at.x} y={at.y} width={260} label="More" onClose={() => setAt(null)}>
           <MenuItem icon={paused ? "play" : "pause"} onClick={go(() => sendMenubarAction(paused ? "resume" : "pause"))}>{paused ? RESUME_LABEL : PAUSE_LABEL}</MenuItem>
           <MenuItem icon="server" onClick={go(() => sendMenubarAction("running"))}>Background tasks</MenuItem>
+          <KeepOpenItem go={go} />
           <MenuSep />
           {model && <MenuItem icon="sliders" onClick={go(() => { void sendGlanceAct({ kind: "open", target: "customize" }); })}>Customize this window…</MenuItem>}
           <MenuItem icon="gear" onClick={go(() => sendMenubarAction("settings"))}>Settings</MenuItem>
@@ -150,6 +153,8 @@ export function MenuBarPopover() {
   const [mode, setMode] = useState<GlanceAskTo>("agent");
   // What is typed and not sent stays while the window is hidden: a click outside closes it, and must not lose the words.
   const [text, setText] = useState("");
+  // Copied things wait in this window only: they are let go with it, a minute after it closes.
+  const [files, setFiles] = useState<readonly Attachment[]>([]);
   // The desktop lets the hidden window go after a while, so what it is left with is handed to the main shell, and a new window starts
   // from that. It is taken up once, before the person has done anything in this one.
   const fresh0 = useRef(true);
@@ -157,6 +162,8 @@ export function MenuBarPopover() {
   // The desktop learns of a lock before the main shell republishes: a model made for an unlocked session is not drawn then.
   const model = glance.value && (!snap.locked || glance.value.audience === "locked") ? glance.value : null;
   const locked = snap.locked || model?.audience === "locked";
+  // What was copied may be private: a lock puts it away, as it does what was asked.
+  useEffect(() => { if (locked) setFiles([]); }, [locked]);
   const chat = !locked ? model?.chat : undefined;
   const modes = (!locked && model?.ask) || [];
   // Who the conversation is with: Mini, or a bot. The one held may be with someone else than the one picked just now.
@@ -169,9 +176,11 @@ export function MenuBarPopover() {
     if (b || (chat && !chat.with)) setView("chat"); else show("home");
     requestAnimationFrame(() => input.current?.focus());
   };
+  const stays = isKept();
   const inPanel = view === "panel" && !!model && !locked;
   const now = modes.includes(mode) ? mode : modes[0] ?? "agent";
   useFit(root, shown);
+  useHeadDrag(root);
 
   const kept = model?.keep;
   useEffect(() => {
@@ -205,7 +214,7 @@ export function MenuBarPopover() {
       // Escape goes one step back: a menu closes itself first, then the conversation or the panel, then the window.
       if (e.key === "Escape") {
         e.preventDefault();
-        if (live.current.deep) live.current.back(); else closeMenubarPopover();
+        if (live.current.deep) live.current.back(); else if (!menubarSession.peek().kept) closeMenubarPopover();
         return;
       }
       if (e.altKey || e.metaKey || e.ctrlKey || document.querySelector("[role='menu']")) return;
@@ -281,12 +290,12 @@ export function MenuBarPopover() {
   const others = running - (chat?.busy ? 1 : 0);
   const line = !inChat || pauseLeft(snap.pausedUntil, Date.now()) ? state : others > 0 ? `${others} more running` : who?.line ?? "Your conversation";
   const face: MiniMood = locked || paused ? "paused" : waiting > 0 ? "needs-you" : chat?.busy ? "thinking" : running > 0 ? "working" : "idle";
-  const box = { modes, text, onText: setText, inputRef: input, voice: !!model?.voice, onVoice: () => sendMenubarAction("voice") };
+  const box = { modes, text, onText: setText, files, onFiles: setFiles, inputRef: input, voice: !!model?.voice, onVoice: () => sendMenubarAction("voice") };
   const fresh = !!model && glanceIsQuiet(model) && !model.recent?.length && !model.made && !chat && !model.widgets.length && !model.status.length;
 
   return (
     // `is-open` is on only while the window is up, so the open motion plays again each time it appears.
-    <div class={`mb-pop${shown ? " is-open" : ""}`} data-view={inChat ? "chat" : inPanel ? "panel" : "home"} role="dialog" aria-label="Mini" ref={root}>
+    <div class={`mb-pop${shown ? " is-open" : ""}`} data-view={inChat ? "chat" : inPanel ? "panel" : "home"} data-kept={stays ? "" : undefined} role="dialog" aria-label="Mini" ref={root}>
       <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said}</div>
       {inChat ? (
         // The conversation has Mini on top, looking at the person: what it does while it works is said by its face and the line under it.
@@ -300,6 +309,7 @@ export function MenuBarPopover() {
           <span class="mb-side is-end">
             {talk && !talk.busy && !who && <IconButton icon="plus" label="New chat" onClick={() => { void sendGlanceAct({ kind: "chat", op: "clear" }); back(); }} />}
             <IconButton icon="popout" label="Open Mini" onClick={() => { if (talk?.canOpen) void sendGlanceAct({ kind: "open", target: "chat" }); else sendMenubarAction("open"); }} />
+            <CloseKept />
           </span>
         </div>
       ) : (
@@ -309,9 +319,11 @@ export function MenuBarPopover() {
             {inPanel ? <span class="mb-name">Control panel</span> : <WhoName who={null} bots={bots} onPick={pick} />}
             <span class="mb-line" key={line}>{line}</span>
           </div>
-          {!locked && <Button size="sm" kind="ghost" icon="popout" onClick={() => sendMenubarAction("open")}>Open Mini</Button>}
+          {!locked && (stays ? <IconButton icon="popout" label="Open Mini" onClick={() => sendMenubarAction("open")} />
+            : <Button size="sm" kind="ghost" icon="popout" onClick={() => sendMenubarAction("open")}>Open Mini</Button>)}
           {!locked && model && !inPanel && <IconButton icon="grid" label="Control panel" onClick={() => show("panel")} />}
           {!locked && <More paused={paused} model={model} />}
+          <CloseKept />
         </div>
       )}
 

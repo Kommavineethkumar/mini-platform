@@ -5,8 +5,8 @@
 // page stays live under the dropdown. The band also draws the page loading line on its bottom edge and keeps Reload / Stop as one button.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
-import type { RefObject } from "preact";
-import { Button, Checkbox, Chip, Dialog, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, Segmented, formatShortcut, listStep, useTooltip } from "@mini/kit";
+import type { ComponentChildren, RefObject } from "preact";
+import { Button, Checkbox, Chip, Dialog, Icon, IconButton, Kbd, ListRow, MenuItem, MenuSep, Popover, Segmented, formatShortcut, listStep, useTooltip } from "@mini/kit";
 import { PILL_ICON_ONLY, TAB_SEARCH_PREFIX, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
 import { addressPalette, setAddressPalette, addressRequest, bandView, classicSinglePane, horizontalTabApps, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, pasteIntoBar, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
@@ -367,6 +367,11 @@ function ReloadButton({ view }: { view: BandView }) {
 
 const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe", ask: "agent" };
 
+/** One key hint in the suggestions' footer: the keys as this computer writes them (⌘↵ on a Mac, Ctrl+Enter elsewhere), then what they do. */
+const KeyHint = ({ keys, children }: { keys: readonly string[]; children: ComponentChildren }) => (
+  <span>{keys.map((k) => <Kbd key={k}>{formatShortcut(k)}</Kbd>)} {children}</span>
+);
+
 /** What the footer says Enter does with the row it would take: ask Mini on the Browser's "Ask Mini" row (BRW-02), open at the change, or go. */
 export const enterWord = (r: ToolbarSuggestion | undefined) => r?.kind === "ask" ? "ask Mini" : r?.note ? "open at the change" : "go";
 
@@ -631,17 +636,24 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
       {/* One live region, there from the moment the panel opens, so a screen reader hears each change in the results (a region
           mounted already filled is often not announced). The visible no-match line below is just text. */}
       <p class="sr-only" role="status" aria-live="polite">{noMatches ? "No matching tabs" : rows.length ? `${rows.length} ${rows.length === 1 ? "suggestion" : "suggestions"}` : ""}</p>
-      {noMatches && <div class="bb-sug muted">No matching tabs</div>}
+      {noMatches && <div class="bb-sug bb-none muted">No matching tabs</div>}
       {rows.length > 0 && (
         <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}
           onKeyDown={(e) => { if (e.key === "Escape") onKey(e, true); }}>
           {rows.map((r, i) => (
             <ListRow key={r.kind + r.url + i} id={`bb-sug-${i}`} role="option" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}
-              lead={<span aria-hidden="true"><Icon name={r.top && r.kind !== "search" ? "star" : ROW_ICON[r.kind] ?? "globe"} size={14} /></span>}
+              lead={<span aria-hidden="true" class="bb-row-ic"><Icon name={ROW_ICON[r.kind] ?? "globe"} size={14} /></span>}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
               meta={r.label} trail={r.note && <Chip class="bb-note" size="sm" icon="eye" title={r.note.title}>{r.note.text}</Chip>} />
           ))}
-          {searchingTabs ? <div class="bb-foot"><span>↑ ↓ select</span><span>{formatShortcut("Enter")} switch tab</span></div> : <div class="bb-foot"><span>{formatShortcut("Tab")} complete</span><span>{formatShortcut("Enter")} {enterWord(moved.current ? rows[sel] : rows.find((r) => r.enter))}</span><span>{formatShortcut("Alt+Enter")} open beside</span><span>{formatShortcut("Mod+Enter")} ask the agent</span></div>}
+          <div class="bb-foot">
+            {searchingTabs ? <><KeyHint keys={["Up", "Down"]}>select</KeyHint><KeyHint keys={["Enter"]}>switch tab</KeyHint></> : <>
+              {(rows[sel] ?? rows[0])?.complete && <KeyHint keys={["Tab"]}>complete</KeyHint>}
+              <KeyHint keys={["Enter"]}>{enterWord(moved.current ? rows[sel] : rows.find((r) => r.enter))}</KeyHint>
+              <KeyHint keys={["Alt+Enter"]}>open beside</KeyHint>
+              <KeyHint keys={["Mod+Enter"]}>ask the agent</KeyHint>
+            </>}
+          </div>
         </div>
       )}
     </div>
@@ -737,7 +749,7 @@ function TabChip({ view }: { view: BandView }) {
 
 function Entry({ e, view, anchor, close }: { e: ToolbarMenuEntry; view: BandView; anchor: Element | null; close: () => void }) {
   if (e.kind === "sep") return <MenuSep />;
-  if (e.kind === "title") return <div class="sec-title">{e.label}</div>;
+  if (e.kind === "title") return <div class="sec-title bb-sec">{e.label}</div>;
   if (e.kind === "zoom") {
     return (
       <div class="bb-zoom" role="group" aria-label="Zoom">
@@ -846,7 +858,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
   const head = folded ? tidyMenu(menu.slice(0, cut)) : menu;
   const close = () => setAt(null);
   const itemRow = (it: ToolbarItem) => (
-    <MenuItem key={it.id} icon={it.icon} check={it.active} sub={it.text} shortcut={it.shortcut ? formatShortcut(it.shortcut) : undefined} onClick={() => { close(); press(view, it.id, more.current); }}>{it.title}</MenuItem>
+    <MenuItem key={it.id} icon={it.icon} check={it.active} sub={it.text && !it.title.includes(it.text) ? it.text : undefined} shortcut={it.shortcut ? formatShortcut(it.shortcut) : undefined} onClick={() => { close(); press(view, it.id, more.current); }}>{it.title}</MenuItem>
   );
   const menuNodes = head.map((e) => <Entry key={e.id} e={e} view={view} anchor={more.current} close={close} />);
   if (!fits && !folded) menuNodes.splice(cut, 0, <span key="bb-more-mark" ref={mark} hidden />);
@@ -865,7 +877,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
         <Popover x={at.x} y={at.y} width={260} label="More" onClose={close}>
           {forwardInMenu && <MenuItem icon="right" onClick={() => { close(); press(view, "forward"); }}>Forward</MenuItem>}
           {reloadInMenu && <MenuItem icon={s.loading ? "x" : "refresh"} onClick={() => { close(); press(view, s.loading ? "stop" : "reload"); }}>{s.loading ? "Stop loading" : "Reload"}</MenuItem>}
-          {page.length > 0 && <div class="sec-title">This page</div>}
+          {page.length > 0 && <div class="sec-title bb-sec">This page</div>}
           {page.map(itemRow)}
           {page.length > 0 && items.length > 0 && <MenuSep />}
           {items.map(itemRow)}
@@ -910,14 +922,14 @@ function Customize({ view, fit, onClose }: { view: BandView; fit: Fit | null; on
         {all.map((it, i) => (
           <li key={it.id} class="bb-cust-row">
             <Icon name={it.icon} size={15} />
-            <span class="t">{it.name ?? it.title}{it.live === false && <span class="sub"> · shows when it has something to say</span>}</span>
+            <span class="t">{it.name ?? it.title}{it.live === false && <span class="sub">Shown only when it is in use</span>}</span>
             <Segmented label={`${it.name ?? it.title} placement`} items={PLACE_ITEMS} value={it.placement} onChange={(p) => void placeToolbarItem(appId, it.id, p)} />
             <IconButton icon="up" label={`Move ${it.name ?? it.title} up`} disabled={i === 0} onClick={() => void moveToolbarItem(appId, it.id, i - 1)} />
             <IconButton icon="down" label={`Move ${it.name ?? it.title} down`} disabled={i === all.length - 1} onClick={() => void moveToolbarItem(appId, it.id, i + 1)} />
           </li>
         ))}
       </ul>
-      <div class="bb-cust-opt"><Checkbox checked={addressPalette.value} label="Open addresses in a centered command palette" sub="Turn off to edit addresses in the toolbar." onChange={(on) => void setAddressPalette(on)} /></div>
+      <div class="bb-cust-opt"><Checkbox checked={addressPalette.value} label="Open the address field in the middle of the window" sub="Turn off to type addresses in the top bar." onChange={(on) => void setAddressPalette(on)} /></div>
       <div class="bb-cust-opt"><Checkbox checked={multipane.value} label="Keep the address bar here while several panes are open" sub="It follows the focused Browser. Turn off to give each Browser pane its own bar." onChange={(on) => void setMultipane(on)} /></div>
     </Dialog>
   );

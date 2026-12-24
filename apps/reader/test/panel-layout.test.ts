@@ -16,9 +16,9 @@ const media = (query: string) => present(css.slice(css.indexOf(query)).split(/\n
 describe("panels beside the page", () => {
   it("keeps the stage and the toolbar clear of the side each panel is on", () => {
     const wide = media("@media (min-width: 761px) {\n  .reader { --pad-l");
-    expect(wide).toContain(".reader:has(.side:not(.review):not(.study)) { --pad-l: 280px; }");
-    // Review and Study (Labs) sit on the right.
-    expect(wide).toContain(".reader:has(.side.review), .reader:has(.side.study) { --pad-r: 340px; }");
+    expect(wide).toContain(".reader:has(.side:not(.review):not(.study):not(.labs)) { --pad-l: 280px; }");
+    // Review, Study and the other Labs tools sit on the right.
+    expect(wide).toContain(".reader:has(.side.review), .reader:has(.side.study), .reader:has(.side.labs) { --pad-r: 340px; }");
     expect(wide).toContain("margin-left: var(--pad-l); margin-right: var(--pad-r)");
     expect(wide).toContain("left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2)");
   });

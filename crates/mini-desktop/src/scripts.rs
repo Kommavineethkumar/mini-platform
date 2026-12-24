@@ -475,9 +475,9 @@ pub fn island_shape_script(notch: bool, safe_top: f64, expanded: bool) -> String
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.islandShape && window.__MINI_SHELL__.islandShape({})", js_json(&msg))
 }
 
-/// Notify the menu bar popover of visibility and latest background glance snapshot.
-pub fn menubar_shown_script(shown: bool, snapshot: &Value) -> String {
-    let msg = json!({ "shown": shown, "snapshot": snapshot });
+/// Tell the menu bar window whether it is on screen, whether it stays open by itself (`kept`), and the latest background snapshot.
+pub fn menubar_shown_script(shown: bool, kept: bool, snapshot: &Value) -> String {
+    let msg = json!({ "shown": shown, "kept": kept, "snapshot": snapshot });
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarShown && window.__MINI_SHELL__.menubarShown({})", js_json(&msg))
 }
 
@@ -1192,8 +1192,8 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert!(cb.contains("clipboardHistory([") && !cb.contains('\u{2029}'));
         let apps = system_apps_script(&json!([{"name": "Safari", "path": "/Applications/Safari.app", "category": "Applications"}]));
         assert!(apps.contains("systemApps([") && apps.contains("\"Safari\""));
-        let mb = menubar_shown_script(true, &json!({"locked": false}));
-        assert!(mb.contains("menubarShown({") && mb.contains("\"shown\":true"));
+        let mb = menubar_shown_script(true, true, &json!({"locked": false}));
+        assert!(mb.contains("menubarShown({") && mb.contains("\"shown\":true") && mb.contains("\"kept\":true"));
         let cmd = app_menu_command_script("newTab");
         assert_eq!(cmd, "window.__MINI_SHELL__ && window.__MINI_SHELL__.appMenuCommand && window.__MINI_SHELL__.appMenuCommand(\"newTab\")");
     }

@@ -57,11 +57,16 @@ export const JOB_LIMITS = {
   lateMs: 2 * 60_000,
 } as const;
 
-/** When a job runs: at a time of day (`days` 0 = Sunday, absent: every day), or every so many minutes. */
+/**
+ * When a job runs: at a time of day (`days` 0 = Sunday, absent: every day; or once a month, on `date` 1 to 28 or the last day),
+ * or every so many minutes, which may keep to some hours (`between`: from the first, up to and not after the second) and `days`.
+ */
 export interface JobWhen {
   daily?: string;
   days?: number[];
+  date?: number | "last";
   every?: number;
+  between?: [number, number];
 }
 
 export interface AppJob {
@@ -107,6 +112,13 @@ function readDays(text: string): number[] | null {
     }
   }
   return [...out].sort((a, b) => a - b);
+}
+
+/** `9-18` or `09:00-18:00` as two whole hours; null for anything else. */
+function readBetween(text: string): [number, number] | null {
+  const m = /^(\d{1,2})(?::00)?\s*(?:-|to|\s)\s*(\d{1,2})(?::00)?$/i.exec(text.trim());
+  const [from, to] = [Number(m?.[1]), Number(m?.[2])];
+  return m && from < to && to <= 24 ? [from, to] : null;
 }
 
 /** `30m`, `2h`, `1d` in minutes; null for anything else. */
@@ -155,8 +167,9 @@ export function readJobs(html: string): { jobs: AppJob[]; problems: JobProblem[]
     const daily = attrs.get("data-daily")?.trim();
     const every = attrs.get("data-every")?.trim();
     const daysText = attrs.get("data-days")?.trim();
+    const dateText = attrs.get("data-date")?.trim().toLowerCase();
     const when: JobWhen = {};
-    if ((daily === undefined) === (every === undefined)) bad('needs exactly one of data-daily="08:30" (add data-days="mon tue" for some days only) or data-every="2h".');
+    if ((daily === undefined) === (every === undefined)) bad('needs exactly one of data-daily="08:30" (add data-days="mon tue" for some days only, or data-date="1" for once a month) or data-every="2h" (add data-between="9-18" and data-days="weekdays" to keep to some hours or days).');
     else if (daily !== undefined) {
       const t = /^(\d{1,2}):(\d{2})$/.exec(daily);
       if (!t || Number(t[1]) > 23 || Number(t[2]) > 59) bad('has a data-daily that is not a time like "08:30" (24-hour).');
@@ -164,11 +177,30 @@ export function readJobs(html: string): { jobs: AppJob[]; problems: JobProblem[]
       const days = daysText ? readDays(daysText) : [];
       if (!days) bad('has data-days that are not days, like "mon wed fri", "weekdays" or "weekend".');
       else if (days.length > 0 && days.length < 7) when.days = days;
+      if (dateText) {
+        if (dateText !== "last" && !/^(?:[1-9]|1\d|2[0-8])$/.test(dateText)) bad('has a data-date that is not a day every month has: "1" to "28", or "last" for the last day of the month.');
+        else if (when.days) bad("has both data-days and data-date. Use one: some days of the week, or one day of the month.");
+        else when.date = dateText === "last" ? "last" : Number(dateText);
+      }
     } else {
       const minutes = readEvery(every ?? "");
       const least = /(?<![\w$.])mini\s*\.\s*ask(?![\w$])/.test(body) ? JOB_LIMITS.everyMinAi : JOB_LIMITS.everyMin;
       if (minutes === null || minutes < least || minutes > JOB_LIMITS.everyMax) bad(`has a data-every that is not a time from "${least}m" to "7d".`);
       else when.every = minutes;
+      const hours = attrs.get("data-between")?.trim();
+      if (hours || daysText) {
+        const between = hours ? readBetween(hours) : ([0, 24] as [number, number]);
+        const days = daysText ? readDays(daysText) : [];
+        // The host's timer line can say these steps only (`hoursCron`).
+        const step = minutes === null || (minutes < 60 ? 60 % minutes === 0 : minutes % 60 === 0 && minutes <= 12 * 60);
+        if (!between) bad('has a data-between that is not two whole hours, like data-between="9-18".');
+        else if (!days) bad('has data-days that are not days, like "mon wed fri", "weekdays" or "weekend".');
+        else if (!step) bad('keeps to some hours or days, so its data-every must be "15m", "20m", "30m" or whole hours up to "12h".');
+        else {
+          when.between = between;
+          if (days.length > 0 && days.length < 7) when.days = days;
+        }
+      }
     }
     const code = codeOnly(body);
     if (!code.trim()) bad("has no code.");
@@ -200,17 +232,26 @@ export function pagelessScripts(html: string): { body: string; at: number }[] {
 
 /** "Every day at 08:30", "Monday and Friday at 18:00", "Every 2 hours". Serialised into the page too. */
 export function jobWords(when: JobWhen): string {
+  const names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const days = when.days ?? [];
+  const list = days.map((d) => names[d] ?? "");
+  const which = days.length === 0 || days.length === 7 ? "Every day" : days.join("") === "12345" ? "Every weekday" : days.join("") === "06" ? "Every weekend day" : list.length === 1 ? `Every ${list[0]}` : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
   if (when.every) {
     const n = when.every;
+    if (when.between) {
+      const [from, to] = when.between;
+      const hour = (h: number) => `${String(h % 24).padStart(2, "0")}:00`;
+      return `${which}, every ${n % 60 === 0 ? (n === 60 ? "hour" : `${n / 60} hours`) : `${n} minutes`}${from === 0 && to === 24 ? "" : ` from ${hour(from)} to ${hour(to)}`}`;
+    }
     if (n % 1440 === 0) return n === 1440 ? "Every day" : `Every ${n / 1440} days`;
     if (n % 60 === 0) return n === 60 ? "Every hour" : `Every ${n / 60} hours`;
     return `Every ${n} minutes`;
   }
-  const names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  const days = when.days ?? [];
-  const key = days.join("");
-  const list = days.map((d) => names[d] ?? "");
-  const which = days.length === 0 || days.length === 7 ? "Every day" : key === "12345" ? "Every weekday" : key === "06" ? "Every weekend day" : list.length === 1 ? `Every ${list[0]}` : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+  if (when.date) {
+    const n = when.date;
+    const end = n === 1 || n === 21 ? "st" : n === 2 || n === 22 ? "nd" : n === 3 || n === 23 ? "rd" : "th";
+    return `Every month on the ${n === "last" ? "last day" : `${n}${end}`} at ${when.daily ?? ""}`;
+  }
   return `${which} at ${when.daily ?? ""}`;
 }
 
@@ -237,6 +278,20 @@ export const runsClosed = (body: string): boolean => !uses(body, "use");
 const isSlow = (body: string) => uses(body, "fetch") || uses(body, "ask") || uses(body, "use");
 /** `mini.fetch` with a method of its own may change something on a website. */
 const sends = (body: string) => uses(body, "fetch") && /\bmethod\s*:/.test(body);
+
+/** A cron line cannot say "the last day": such a job is woken on the 28th to the 31st and does nothing on the days that are not it. */
+function monthlyCron(when: JobWhen): string {
+  const [h, m] = (when.daily ?? "0:0").split(":").map(Number);
+  return `${m} ${h} ${when.date === "last" ? "28-31" : when.date} * *`;
+}
+
+/** Every so often within some hours: `*\/15 9-17 * * 1-5` or `0 9-18/2 * * *`. The last hour is itself a time only for whole hours. */
+function hoursCron(when: JobWhen): string {
+  const [from, to] = when.between ?? [0, 24];
+  const n = when.every ?? 60;
+  const last = n < 60 || to === 24 ? to - 1 : to;
+  return `${n < 60 ? `*/${n}` : "0"} ${from}-${last}${n > 60 ? `/${n / 60}` : ""} * * ${when.days?.join(",") ?? "*"}`;
+}
 
 export interface JobManifest {
   actions: Record<string, unknown>[];
@@ -276,7 +331,7 @@ export function jobManifest(ns: string, name: string, html: string, caps: readon
     // One trigger at the job's times, and one when Mini starts, which catches up a run Mini was closed for.
     triggers: closed.flatMap((j) => {
       const action = jobActionId(ns, j.id);
-      const schedule = j.when.every ? { every: j.when.every } : { daily: j.when.daily, ...(j.when.days ? { days: j.when.days } : {}) };
+      const schedule = j.when.between ? { cron: hoursCron(j.when) } : j.when.every ? { every: j.when.every } : j.when.date ? { cron: monthlyCron(j.when) } : { daily: j.when.daily, ...(j.when.days ? { days: j.when.days } : {}) };
       return [
         { id: `job-${j.id}`, on: "schedule", action, schedule, input: { why: "time" } },
         { id: `job-${j.id}-start`, on: "startup", action, input: { why: "start" } },
@@ -344,13 +399,14 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
     return when.daily && m.was === when.daily && typeof m.at === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(m.at) ? { ...when, daily: m.at } : when;
   };
   /** The last time a daily job was due at or before `now`, on this computer's clock; null for an `every` job. */
-  const lastDue = (when: { daily?: string; days?: number[] }, now: number): number | null => {
+  const lastDue = (when: { daily?: string; days?: number[]; date?: number | "last" }, now: number): number | null => {
     if (!when.daily) return null;
     const [h, m] = when.daily.split(":").map(Number);
     const d = new Date(now);
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < (when.date ? 63 : 8); i++) {
       const at = new Date(d.getFullYear(), d.getMonth(), d.getDate() - i, h, m);
-      if (at.getTime() <= now && (!when.days || when.days.includes(at.getDay()))) return at.getTime();
+      const rightDate = !when.date || (when.date === "last" ? new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1).getDate() === 1 : at.getDate() === when.date);
+      if (at.getTime() <= now && rightDate && (!when.days || when.days.includes(at.getDay()))) return at.getTime();
     }
     return null;
   };
@@ -391,10 +447,17 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
     runs: [run, ...state.runs].slice(0, limits.runs),
   });
   /** Whether a time has come since the job last ran (or was first there), and that time. */
-  const dueSince = (when: { daily?: string; days?: number[]; every?: number }, state: JobState, now: number): number | null => {
+  const dueSince = (when: { daily?: string; days?: number[]; date?: number | "last"; every?: number; between?: [number, number] }, state: JobState, now: number): number | null => {
     if (state.since === undefined) return null;
     const last = Math.max(state.runs[0]?.at ?? 0, state.started ?? 0, state.since);
-    const due = when.every ? last + when.every * 60_000 : lastDue(when, now);
+    let due = when.every ? last + when.every * 60_000 : lastDue(when, now);
+    if (when.between && due !== null) {
+      // Outside its hours nothing is late; a day's first run is due when its hours begin.
+      const d = new Date(now);
+      const hour = (h: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h).getTime();
+      if (now < hour(when.between[0]) || now > hour(when.between[1]) || (when.days && !when.days.includes(d.getDay()))) return null;
+      due = Math.max(due, hour(when.between[0]));
+    }
     return due !== null && due > last && due <= now ? due : null;
   };
   /** `mini.notify` of a job: kept until the run has saved its work, so "Your summary is ready" is never said of one that was lost. */
@@ -581,7 +644,7 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       // Mini may start a job up to a second before its time: that run is still the one for its time, so it counts from then.
       const clock = Date.now();
       const get = async (k: string) => ((await ctx.cap("storage.kv", "get", { key: k })) as { value?: unknown } | null)?.value;
-      const when = job.when.daily ? kit.timed(job.when, await get(cfg.atPrefix + job.id)) : job.when;
+      const when = job.when.daily && !job.when.date ? kit.timed(job.when, await get(cfg.atPrefix + job.id)) : job.when;
       const now = why === "time" ? Math.max(clock, kit.lastDue(when, clock + 2_000) ?? 0) : clock;
       let state = kit.readState(await get(key));
       const off = (await get(cfg.offPrefix + job.id)) === true;
@@ -591,6 +654,10 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       if (why === "start" && missed === null) {
         await ctx.cap("storage.kv", "set", { key, value: state });
         return { ok: true, text: "Nothing was missed." };
+      }
+      if (why === "time" && when.date && new Date(kit.lastDue(when, now) ?? 0).toDateString() !== new Date(now).toDateString()) {
+        await ctx.cap("storage.kv", "set", { key, value: state });
+        return { ok: true, text: "Not today." };
       }
       if (why && off) return { ok: true, text: "Switched off in the app." };
 
@@ -844,14 +911,14 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       return ago === 0 ? `today at ${time}` : ago === 1 ? `yesterday at ${time}` : `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} at ${time}`;
     };
     // "at 08:30" the way this computer writes a time.
-    const words = (job: JobBootConfig["jobs"][number]) => job.words.replace(/\d\d:\d\d$/, whenOf(job).daily ?? "$&").replace(/\d\d:\d\d$/, (t) => new Date(2026, 0, 1, Number(t.slice(0, 2)), Number(t.slice(3))).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
-    const status = (job: JobBootConfig["jobs"][number]): { text: string; bad?: boolean } => {
+    const words = (job: JobBootConfig["jobs"][number]) => job.words.replace(/\d\d:\d\d$/, whenOf(job).daily ?? "$&").replace(/\d\d:\d\d/g, (t) => new Date(2026, 0, 1, Number(t.slice(0, 2)), Number(t.slice(3))).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
+    const status = (job: JobBootConfig["jobs"][number]): { text: string; bad?: boolean; short?: string } => {
       const s = states.get(job.id) ?? { runs: [] };
       const last = s.runs[0];
       const now = Date.now();
       if (busy.has(job.id)) return { text: "Running now…" };
       if (s.started && s.started > (last?.at ?? 0) && now - s.started > cfg.stuckMs) return { text: `Started ${clock(s.started)} and did not finish.`, bad: true };
-      if (last && !last.ok) return { text: `Did not work ${clock(last.at)}: ${last.text}`, bad: true };
+      if (last && !last.ok) return { text: `Did not work ${clock(last.at)}: ${last.text}`, bad: true, short: `Did not work ${clock(last.at)}.` };
       return last ? { text: `Ran ${clock(last.at)}${last.text ? `: ${last.text}` : "."}` } : { text: "Has not run yet." };
     };
     /** The person's own time for a daily job: Mini moves its trigger, then the app keeps the same time for what it works out. */
@@ -873,6 +940,8 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       drawn = "";
       draw();
     };
+    /** Jobs whose earlier runs are unfolded. */
+    const unfolded = new Set<string>();
     let panel: HTMLElement | null = null;
     let drawn = "";
     const make = (tag: string, cls: string, text?: string) => {
@@ -898,7 +967,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
       const lead = bad ?? all[0];
       head.append(make("strong", "", "Runs by itself"), " ");
       if (lead) {
-        const line = make("span", "sub", all.length > 1 && !bad ? `${all.length} jobs` : `${lead.job.title}. ${off.has(lead.job.id) ? "Off." : lead.now.text}`);
+        const line = make("span", "sub", all.length > 1 && !bad ? `${all.length} jobs` : `${lead.job.title}. ${off.has(lead.job.id) ? "Off." : (lead.now.short ?? lead.now.text)}`);
         if (lead.now.bad) line.style.color = "var(--danger)";
         head.append(line);
       }
@@ -919,7 +988,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           about.append(line);
         }
         let time: HTMLInputElement | null = null;
-        if (job.when.daily && host?.moveTime) {
+        if (job.when.daily && !job.when.date && host?.moveTime) {
           time = make("input", "field") as HTMLInputElement;
           time.type = "time";
           time.value = whenOf(job).daily ?? "";
@@ -950,6 +1019,24 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           draw();
         });
         label.append(box2, "On");
+        const before = (states.get(job.id)?.runs ?? []).slice(1);
+        if (before.length > 0) {
+          const past = make("details", "sub") as HTMLDetailsElement;
+          past.open = unfolded.has(job.id);
+          past.addEventListener("toggle", () => {
+            if (past.open) unfolded.add(job.id);
+            else unfolded.delete(job.id);
+          });
+          const title = make("summary", "", "Earlier runs");
+          title.style.cursor = "pointer";
+          past.append(title);
+          for (const run of before) {
+            const line = make("div", "", `${clock(run.at)}: ${run.ok ? run.text || "Done." : `did not work. ${run.text}`}`);
+            if (!run.ok) line.style.color = "var(--danger)";
+            past.append(line);
+          }
+          about.append(past);
+        }
         row.append(about, ...(time ? [time] : []), label, go);
         list.append(row);
       }

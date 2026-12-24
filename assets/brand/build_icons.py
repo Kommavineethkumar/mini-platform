@@ -3,6 +3,7 @@
 
     python3 assets/brand/build_icons.py            # PNGs, .ico, Linux hicolor, tray, store image, contact sheet
     python3 assets/brand/build_icons.py --linux    # only what Linux uses: hicolor, the panel icon and its contact sheet
+    python3 assets/brand/build_icons.py --windows  # only the flat PNGs that are missing, then mini.ico
 
 The SVGs beside this script are not drawn here. They come from the Mini mark's layers (assets/brand/mini/), written by
 `node tools/app-icons/build.mjs --brand`, which also makes the Apple files (Mini.icon, Assets.car, mini.icns). Run that
@@ -20,6 +21,13 @@ SOURCES = dict(tiny="mini-icon-16.svg", mac="mini-icon.svg", flat="mini-icon-fla
 TRAY_BLACK, TRAY_WHITE = "mini-tray-template.svg", "mini-tray-white.svg"
 CHROME = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "google-chrome", "chromium", "chromium-browser")
 CHROME_MIN_WINDOW = 512                      # Chrome will not open a window as small as the smallest icons
+
+# The sizes Windows asks an icon for at 100, 125, 150, 200, 250 and 300 % display scaling: title bar and tray 16 20 24 32
+# 40 48, taskbar 24 30 36 48 60 72, desktop and Start 48 60 72 96. A size that is not in the file is drawn from a
+# neighbour, which blurs it. 256 covers the large views.
+ICO_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256)
+ICO_PNG = (60, 72, 80, 96, 256)              # stored as PNG inside the .ico (Windows Vista and later); the rest as BMP
+FLAT_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256, 512, 1024)
 
 # ---------------------------------------------------------------- rendering
 @functools.lru_cache(maxsize=None)
@@ -62,8 +70,18 @@ def variant_for(size, mac=False):
         return "mac"
     return "small" if size <= 32 else "flat"
 
+def windows_only():
+    """Add the flat PNGs that are missing and write mini.ico again. Every PNG that is already there keeps its bytes."""
+    for n in FLAT_SIZES:
+        out = HERE / "png" / "flat" / f"icon_{n}.png"
+        if not out.is_file():
+            render(HERE / SOURCES[variant_for(n)], out, n)
+    write_ico(HERE / "mini.ico", [(n, HERE / "png" / "flat" / f"icon_{n}.png") for n in ICO_SIZES])
+
 def main():
     os.chdir(HERE)
+    if sys.argv[1:] == ["--windows"]:
+        return windows_only()
     svg = {k: HERE / n for k, n in SOURCES.items()}
     missing = [p.name for p in [*svg.values(), HERE / TRAY_BLACK, HERE / TRAY_WHITE] if not p.is_file()]
     if missing:
@@ -78,16 +96,11 @@ def main():
     shutil.rmtree(png, ignore_errors=True)
     for n in (16, 32, 64, 128, 256, 512, 1024):
         render(svg[variant_for(n, mac=True)], png / "mac" / f"icon_{n}.png", n)
-    flat_sizes = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256, 512, 1024)
-    for n in flat_sizes:
+    for n in FLAT_SIZES:
         render(svg[variant_for(n)], png / "flat" / f"icon_{n}.png", n)
 
-    # ---- Windows .ico (BMP for small sizes, PNG for 256, as Windows expects), from the optimised small/flat renders
-    ico_sizes = (16, 20, 24, 32, 40, 48, 64, 256)
-    imgs = [Image.open(png / "flat" / f"icon_{n}.png").convert("RGBA") for n in ico_sizes]
-    imgs[-1].save(HERE / "mini.ico", format="ICO", sizes=[(n, n) for n in ico_sizes], append_images=imgs[:-1])
-    # PIL writes the sizes it is given by resizing the first image; write the directory ourselves so each size keeps its own render.
-    write_ico(HERE / "mini.ico", [(n, png / "flat" / f"icon_{n}.png") for n in ico_sizes])
+    # ---- Windows .ico (BMP for small sizes, PNG for the rest), from the optimised small/flat renders
+    write_ico(HERE / "mini.ico", [(n, png / "flat" / f"icon_{n}.png") for n in ICO_SIZES])
 
     # ---- store image: square, opaque, no alpha (Mac App Store and Microsoft Store both want this)
     st = HERE / "store"
@@ -186,11 +199,11 @@ def dock_ghost(src, out):
     im.save(out, optimize=True)
 
 def write_ico(path, entries):
-    """entries: [(size, png_path)]. 256 is stored as PNG; smaller sizes as 32-bit BMP (DIB) with an AND mask."""
+    """entries: [(size, png_path)]. The sizes in ICO_PNG are stored as PNG; the others as 32-bit BMP (DIB) with an AND mask."""
     blobs = []
     for n, p in entries:
         im = Image.open(p).convert("RGBA")
-        if n >= 256:
+        if n in ICO_PNG:
             b = io.BytesIO(); im.save(b, "PNG", optimize=True); blobs.append((n, b.getvalue())); continue
         px = im.load()
         header = struct.pack("<IiiHHIIiiII", 40, n, n * 2, 1, 32, 0, 0, 0, 0, 0, 0)

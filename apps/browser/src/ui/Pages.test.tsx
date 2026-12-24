@@ -2065,7 +2065,7 @@ it.each([
     await act(async () => { refuse(); });
     await vi.waitFor(() => expect(q('[role="alert"]')?.textContent ?? "", root.textContent).toContain("Couldn’t load saved bookmarks"));
     expect(whileLoading).toContain("Loading saved bookmarks");
-    expect(root.textContent).not.toContain("No bookmarks here");
+    expect(root.textContent).not.toContain("No bookmarks yet");
     if (cached) expect(root.textContent).toContain(earlier.title);
     const button = must(btn("Retry bookmarks"));
     const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'), "Search bookmarks");
@@ -2149,7 +2149,7 @@ it.each([false, true])("does not present unconfirmed Bookmarks totals (cached: %
       expect(q('[data-bookmark-id="old"]')).not.toBeNull();
       expect(q('[data-bookmark-id="another"]')).toBeNull();
       expect(q('[data-bookmark-id="unfiled"]')).toBeNull();
-    } else expect(root.textContent).toContain("No bookmarks here");
+    } else expect(root.textContent).toContain("No bookmarks yet");
     expect(reads).toBe(2);
     expect(onOpen).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
@@ -2722,6 +2722,19 @@ describe("History search keys", () => {
     await act(() => { search().value = text; search().dispatchEvent(new Event("input", { bubbles: true })); });
   };
   afterEach(() => { S.history.value = []; });
+
+  it("says how many pages a search found, and a search with none offers all of history again", async () => {
+    await show("example");
+    expect(q(".hist-found")?.textContent).toBe("2 found");
+    expect(q(".hist-row .ti mark")?.textContent).toBe("Example");
+    await show("zebra");
+    await act(() => { S.hostHistoryStatus.value = undefined; });
+    expect(root.textContent).toContain("No matching pages");
+    expect(q(".hist-found")).toBeNull();
+    await act(() => { must([...root.querySelectorAll("button")].find((el) => el.textContent === "Show all history")).click(); });
+    expect(links()).toHaveLength(3);
+    expect(document.activeElement).toBe(search());
+  });
 
   it.each(["project-north", "project-south"] as const)("does not reuse a different profile's row while history catches up (%s)", async (focusedProfile) => {
     const url = "https://same-visit.fixture.invalid/review";

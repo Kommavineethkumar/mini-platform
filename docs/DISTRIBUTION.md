@@ -126,15 +126,14 @@ People and bots in different organizations can exchange mail and direct messages
    * Docker: `docker build -f packaging/docker/Dockerfile --target host -t mini-host .`, or use the compose example below. The data is the volume `/data` (`MINI_HOME`).
    * By hand: `mini serve [--port N] [--profile DIR]`. The profile folder defaults to `$MINI_HOME`. There is no separate data-folder flag.
 
-   The `mini relay` commands below talk to the running host through its profile folder, so run them as the same user with the same `MINI_HOME` (or `--profile DIR`). With the unit above: `sudo -u mini env MINI_HOME=/var/lib/mini-host mini relay ...`. With compose: `docker compose -f packaging/docker/compose.example.yml exec host mini relay ...`.
-4. **Start Relay in direct mode.** Give it the public HTTPS address people will type:
+   The commands below talk to the running host through its profile folder, so run them as the same user with the same `MINI_HOME` (or `--profile DIR`). With the unit above: `sudo -u mini env MINI_HOME=/var/lib/mini-host mini setup ...`. With compose: `docker compose -f packaging/docker/compose.example.yml exec host mini setup ...`.
+4. **Set it up.** Give the public HTTPS address people will type:
 
    ```sh
-   mini relay start --direct https://mini.example.com --auto
+   mini setup https://mini.example.com
    ```
 
-   This saves the address as the Relay connection and starts Relay. No tunnel and no `cloudflared` are involved. `--auto` starts Relay again whenever the host starts. The address must be `https://host` or `https://host:port`, with no path (see "HTTPS only" below).
-5. **Put the proxy in front.** Your proxy terminates TLS for that hostname and forwards to `127.0.0.1:17411`. With Caddy:
+   It saves the address, starts Relay now and whenever the host starts, and checks from the server whether the address opens this Mini. While it does not, it shows what to add to your web server, says what answers instead, and waits. No tunnel and no `cloudflared` are involved. With Caddy, this is all it takes:
 
    ```
    mini.example.com {
@@ -144,19 +143,14 @@ People and bots in different organizations can exchange mail and direct messages
    }
    ```
 
-   `flush_interval -1` sends event streams on as they arrive. Caddy passes the `Host` header and WebSockets through by default. For nginx, see "The Host header" below.
-6. **Connect the host to the accounts server.** The host has no command for this; it is done in Mini's own screens. Make a pairing link on the server and open it in a browser:
+   `flush_interval -1` sends event streams on as they arrive. Caddy gets the certificate by itself and passes the `Host` header and WebSockets through by default. For nginx, see "The Host header" below. A server that cannot reach its own public address (some home routers and firewalls) can skip the check with `--no-wait`.
+5. **Open the link it prints.** It works for 5 minutes, once; run `mini setup` again for a new one. The page asks who signs in here: enter the accounts server's address, and an account's email and password. From then on, that email and password open this Mini at `https://mini.example.com` from any browser. The link is a key to this Mini, so open it yourself and do not send it on.
 
-   ```sh
-   mini relay pair
-   ```
-
-   The link opens the full Mini in the browser and works for 5 minutes, once. There, go to Settings > Accounts > Connect a portal and sign in to the accounts server with the operator's email and password.
-7. **Open the address and sign in.** Open `https://mini.example.com` in a new browser window and enter that account's email and password. If the host is connected to more than one account, pick the one that signs in under Sign-in account on the Relay page, or add `--account <id>` to the `mini relay start --direct ...` command from step 4. With exactly one connected account, nothing more is needed.
+The same steps one by one, for a script or to change one of them later: `mini relay start --direct https://mini.example.com --auto` saves the address and starts Relay, `mini relay pair` prints a link, and Settings > Accounts > Connect a portal connects the account. If the host is connected to more than one account, pick the one that signs in under Sign-in account on the Relay page, or add `--account <id>` to `mini relay start --direct ...`. With exactly one connected account, nothing more is needed.
 
 Connecting a second account or disconnecting one is refused from a browser session. Do it on the server: `mini accounts list` shows each connected account's id, then `mini accounts disconnect <id>` removes it (run both as the service user with the same `MINI_HOME`, like `mini relay`). Changing the sign-in account signs out every browser session and forgets remembered devices.
 
-A compose example with the Portal, the host and Caddy is in `packaging/docker/compose.example.yml` and `packaging/docker/Caddyfile.example`. Replace the two placeholder hostnames (`accounts.example.com`, `mini.example.com`) in both files. Caddy shares the host container's network namespace, because the gateway listens on loopback only; that is why ports 80 and 443 are published on the `host` service. After `docker compose -f packaging/docker/compose.example.yml up -d --build`, continue with steps 4, 6 and 7. Create `packaging/docker/secrets/mini_passphrase.txt` before the `up` command, or it fails (see "Starting unattended").
+A compose example with the Portal, the host and Caddy is in `packaging/docker/compose.example.yml` and `packaging/docker/Caddyfile.example`. Replace the two placeholder hostnames (`accounts.example.com`, `mini.example.com`) in both files. Caddy shares the host container's network namespace, because the gateway listens on loopback only; that is why ports 80 and 443 are published on the `host` service. After `docker compose -f packaging/docker/compose.example.yml up -d --build`, continue with steps 4 and 5. Create `packaging/docker/secrets/mini_passphrase.txt` before the `up` command, or it fails (see "Starting unattended").
 
 ### HTTPS only
 

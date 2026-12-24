@@ -12,7 +12,7 @@ StartupNotify=true
 StartupWMClass=mini
 SingleMainWindow=true
 Categories=Office;
-MimeType=x-scheme-handler/mini;
+MimeType=x-scheme-handler/mini;x-scheme-handler/ai;
 Keywords=browser;web;agent;ai;assistant;chat;terminal;shell;editor;code;notes;files;tasks;calendar;workspace;
 Actions=browser;settings;
 

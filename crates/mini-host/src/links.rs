@@ -1,8 +1,9 @@
-//! Links clicked outside Mini (`mini://open?app=…&view=…` in mail, a chat, a web page).
+//! Links clicked outside Mini (`mini://open?app=…&view=…` in mail, a chat, a web page), and the two shorter spellings the
+//! shell reads: `ai://chat/<chat id>` (a chat in the Agent, D92) and `mini://settings[/<section>]`.
 //!
 //! The operating system gives the desktop the address: as an Apple event on macOS, as an argument of a new launch on
 //! Linux and Windows (which a second launch passes on with `POST /api/v1/links/open`). The host checks two things and
-//! nothing more. That the text is worth carrying ([`acceptable`]: it is a `mini:` address, it is short, it has no
+//! nothing more. That the text is worth carrying ([`acceptable`]: it is a `mini:` or `ai://` address, it is short, it has no
 //! control characters), and that the view it asks for has said a link from outside may open it ([`admit`]: the view's
 //! manifest carries `outsideLinks: true`). A link that fails either is dropped here: it is not kept, the shell is not
 //! told and no window comes forward. What a carried link means, and every other rule about it, is decided in one
@@ -35,6 +36,10 @@ type S = std::sync::Arc<HostState>;
 
 /// The scheme, with its colon. Compared without regard to case, as the shell does.
 pub const SCHEME: &str = "mini:";
+/// The Agent's own links. With the slashes: `ai:` alone is ordinary text, not an address.
+pub const AGENT_SCHEME: &str = "ai://";
+/// What an `ai://` link opens, whatever else it says.
+const AGENT_VIEW: (&str, &str) = ("dev.mini.agent", "main");
 /// The longest address carried. The same number as `LINK_MAX_LENGTH` in the shell's parser, which refuses anything
 /// longer anyway: this only keeps the host from holding text nobody will read.
 pub const MAX_LENGTH: usize = 2048;
@@ -48,8 +53,7 @@ pub const ARRIVED_EVENT: &str = "link.arrived";
 /// about apps, views and parameters lives in the shell's parser and is applied there to whatever passes here.
 pub fn acceptable(text: &str) -> Option<&str> {
     let text = text.trim();
-    let scheme = text.get(..SCHEME.len())?;
-    if !scheme.eq_ignore_ascii_case(SCHEME) || text.len() > MAX_LENGTH || text.chars().any(char::is_control) {
+    if !is_link_argument(text) || text.len() > MAX_LENGTH || text.chars().any(char::is_control) {
         return None;
     }
     Some(text)
@@ -64,17 +68,62 @@ pub enum Refused {
     NotOptedIn,
 }
 
+fn starts_with(text: &str, scheme: &str) -> bool {
+    text.get(..scheme.len()).is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+}
+
+fn plain_name(n: &str) -> bool {
+    n.len() <= 32 && n.starts_with(|c: char| c.is_ascii_alphabetic()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// `mini://settings` or `mini://settings/<section>`, with nothing after it. It only moves the person to Settings, as the
+/// desktop's own list of routes does on a Mac; which sections there are is the shell's to say.
+fn is_settings_route(text: &str) -> bool {
+    let Some(rest) = text.get(SCHEME.len()..).filter(|_| starts_with(text, SCHEME)).and_then(|r| r.strip_prefix("//")) else {
+        return false;
+    };
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    let (route, section) = rest.split_once('/').map_or((rest, None), |(r, s)| (r, Some(s)));
+    route.eq_ignore_ascii_case("settings") && section.is_none_or(|s| (1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphabetic() || b == b'-'))
+}
+
+/// Whether an `ai://` link is one the shell reads: nothing, `chat` or `chat/<chat id>`, then plain `name=value` pairs that
+/// name no app and no view, so the view it opens is always [`AGENT_VIEW`].
+fn is_agent_link(text: &str) -> bool {
+    let Some(rest) = text.get(AGENT_SCHEME.len()..).filter(|_| starts_with(text, AGENT_SCHEME)) else {
+        return false;
+    };
+    let (path, query) = rest.split_once('?').map_or((rest, None), |(p, q)| (p, Some(q)));
+    let path = path.strip_suffix('/').unwrap_or(path);
+    let (route, id) = path.split_once('/').map_or((path, None), |(r, i)| (r, Some(i)));
+    let plain_id = |v: &str| (1..=64).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+    if !path.is_empty() && !(route.eq_ignore_ascii_case("chat") && id.is_none_or(plain_id)) {
+        return false;
+    }
+    let mut seen = Vec::new();
+    for pair in query.map(|q| q.split('&')).into_iter().flatten() {
+        let Some((name, value)) = pair.split_once('=') else { return false };
+        if !plain_name(name) || matches!(name, "app" | "view") || seen.contains(&name) || value.contains(['#', '?']) {
+            return false;
+        }
+        seen.push(name);
+    }
+    true
+}
+
 /// The app and view a link asks for, read strictly: `mini://open?` (any letter case, a `/` before the `?` allowed), then
 /// `name=value` pairs split on `&`. Nothing is decoded. A name must be plain (`[A-Za-z][A-Za-z0-9_]{0,31}`) and appear
 /// once, and the values of `app` and `view` must be plain ids, so no reader that does decode (the shell's) can find a
 /// different app or view in the same text than the one checked here.
 fn target(text: &str) -> Option<(&str, Option<&str>)> {
+    if starts_with(text, AGENT_SCHEME) {
+        return is_agent_link(text).then_some((AGENT_VIEW.0, Some(AGENT_VIEW.1)));
+    }
     let rest = text.get(SCHEME.len()..)?.strip_prefix("//")?;
     let (route, query) = rest.split_once('?')?;
     if !route.strip_suffix('/').unwrap_or(route).eq_ignore_ascii_case("open") || query.contains('#') {
         return None;
     }
-    let plain_name = |n: &str| n.len() <= 32 && n.starts_with(|c: char| c.is_ascii_alphabetic()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
     let plain_id = |v: &str| (1..=128).contains(&v.len()) && v.starts_with(|c: char| c.is_ascii_alphanumeric()) && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
     let (mut app, mut view, mut seen) = (None, None, Vec::new());
     for pair in query.split('&') {
@@ -99,6 +148,9 @@ fn target(text: &str) -> Option<(&str, Option<&str>)> {
 /// nothing anywhere, so it is carried for the shell to say so in words; the shell applies this same rule again, and
 /// every other one, when it reads the link.
 pub fn admit(apps: &[mini_contract::InstalledApp], text: &str) -> Result<(), Refused> {
+    if is_settings_route(text) {
+        return Ok(()); // Mini's own page: no app starts, and no manifest speaks for it
+    }
     let (app_id, view_id) = target(text).ok_or(Refused::Unreadable)?;
     let Some(app) = apps.iter().find(|a| a.id == app_id).filter(|a| a.enabled) else {
         return Ok(());
@@ -115,7 +167,7 @@ pub fn admit(apps: &[mini_contract::InstalledApp], text: &str) -> Result<(), Ref
 
 /// Whether a process argument is a link the operating system passed (`mini "mini://open?…"`), as opposed to a command.
 pub fn is_link_argument(arg: &str) -> bool {
-    arg.get(..SCHEME.len()).is_some_and(|s| s.eq_ignore_ascii_case(SCHEME))
+    starts_with(arg, SCHEME) || starts_with(arg, AGENT_SCHEME)
 }
 
 /// The one link waiting for the shell. Lives in `HostState`.
@@ -267,7 +319,10 @@ mod tests {
             "mini://open?",
             "mini:open?app=dev.mini.canvas",
             "mini:///open?app=dev.mini.canvas",
-            "mini://settings/about",
+            "mini://settings/about?app=dev.mini.canvas",
+            "mini://settings/a/b",
+            "mini://settings/%61bout",
+            "mini://settings//",
             "mini://open/x?app=dev.mini.canvas",
             "mini://app/dev.mini.files",
             "mini://open?view=main",
@@ -289,6 +344,42 @@ mod tests {
         }
         // Names are case-sensitive for every reader: `VIEW` is one more param (which the shell refuses), not the view.
         assert_eq!(admit(&apps, "mini://open?app=dev.mini.files&VIEW=share"), Err(Refused::NotOptedIn));
+    }
+
+    #[test]
+    fn a_settings_route_is_carried_on_every_system() {
+        for ok in ["mini://settings", "mini://settings/", "MINI://Settings/about", "mini://settings/mcp-servers"] {
+            assert_eq!(admit(&apps(), ok), Ok(()), "{ok}");
+        }
+    }
+
+    #[test]
+    fn an_agent_link_opens_the_agents_own_view_or_nothing() {
+        let agent = |out: bool| vec![app("dev.mini.agent", true, &[("panel", false), ("main", out)])];
+        for ok in ["ai://", "AI://chat", "ai://chat/", "ai://chat/conv_0a1b", "ai://chat/conv_0a1b?ws=local:me", "ai://?ws=local:me"] {
+            assert_eq!(acceptable(ok), Some(ok));
+            assert_eq!(admit(&agent(true), ok), Ok(()), "{ok}");
+            assert_eq!(admit(&agent(false), ok), Err(Refused::NotOptedIn), "{ok}: the view's manifest decides, as for any link");
+        }
+        for bad in [
+            "ai://run/conv_1",
+            "ai://chat/conv_1/x",
+            "ai://chat/..",
+            "ai://chat/a%2Fb",
+            "ai://chat/conv_1?view=panel",
+            "ai://chat/conv_1?app=dev.mini.files",
+            "ai://chat/conv_1?%61pp=dev.mini.files",
+            "ai://chat/conv_1?ws=a&ws=b",
+            "ai://chat/conv_1?ws",
+            "ai://chat/conv_1?",
+            "ai://chat/conv_1#x",
+            "ai://chat?ws=a?b",
+            "ai://summarize this",
+        ] {
+            assert_eq!(admit(&agent(true), bad), Err(Refused::Unreadable), "{bad}");
+        }
+        assert_eq!(acceptable("ai: sum this up"), None, "ordinary text is not an address");
+        assert!(is_link_argument("ai://chat/conv_1") && !is_link_argument("ai"));
     }
 
     #[test]

@@ -114,7 +114,7 @@ function bootShell() {
     // A run key (a workspace jump, Make a stack, F11) pressed in a native page, by name, as an app frame's would arrive.
     shellRun(key: unknown) {
       if (!windowModule.peek() || !isRunKey(key)) return false;
-      void import("./frame/runKeys").then((m) => { m.runRunKey(key); }, () => {});
+      void import("./frame/runKeys").then((m) => { m.runPageRunKey(key); }, () => {});
       return true;
     },
     // Windows (CONTRACT § 5): the desktop's answer to a `window.open` request, and a pop-out asking to move back here.

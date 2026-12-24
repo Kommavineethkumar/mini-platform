@@ -244,8 +244,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
    each one is on, and the floating toolbar and find bar stay centred over what is left. */
 @media (min-width: 761px) {
   .reader { --pad-l: 0px; --pad-r: 0px; }
-  .reader:has(.side:not(.review):not(.study)) { --pad-l: 280px; }
-  .reader:has(.side.review), .reader:has(.side.study) { --pad-r: 340px; }
+  .reader:has(.side:not(.review):not(.study):not(.labs)) { --pad-l: 280px; }
+  .reader:has(.side.review), .reader:has(.side.study), .reader:has(.side.labs) { --pad-r: 340px; }
   .reader:has(.side) .stage { margin-left: var(--pad-l); margin-right: var(--pad-r); }
   /* Beside a panel, pages keep 22 px from each edge of the stage rather than 12 (the 20 px the old 300 px allowance gave). */
   .reader[data-view="page"]:has(.side) .stage { scroll-padding-inline: 10px; }

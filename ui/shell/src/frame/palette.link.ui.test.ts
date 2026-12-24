@@ -116,7 +116,7 @@ describe("a link Mini cannot use", () => {
     ["a view the app does not declare", "mini://open?app=dev.mini.canvas&view=admin", "Canvas has no view called admin"],
     ["a param Canvas does not take from a link", "mini://open?app=dev.mini.canvas&go=s1:2&surfaceShape=s1:2", "Canvas does not take"],
     ["a param said twice", "mini://open?app=dev.mini.canvas&go=s1:2&go=s1:3", 'says "go" twice'],
-    ["another mini:// address", "mini://settings", "Mini links start with mini://open"],
+    ["another mini:// address", "mini://elsewhere", "Mini links start with mini://open"],
   ])("says why and opens nothing: %s", async (_what, text, why) => {
     await show();
     await type(text);

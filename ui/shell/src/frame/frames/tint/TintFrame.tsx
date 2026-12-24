@@ -9,28 +9,21 @@ import { AppIcon, Icon, formatShortcut } from "@mini/kit";
 import { api } from "../../../api/client";
 import { categoryIcon, openLauncher } from "../../../state/launcher";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
-import { focused, layout, openCore } from "../../../state/store";
+import { layout, openCore } from "../../../state/store";
 import { AppSurfaceMenu } from "../../AppSurfaceMenu";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { AccountMenuButton, attention, MoreActionsButton, openPalette, trafficProps, useAppButton, useSplit } from "../actions";
 import { FrameMenuButton } from "../FrameMenu";
 import { FrameField, NAV_COLLAPSE_BELOW } from "../FrameField";
 import { InboxButton } from "../../Inbox";
-import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
+import { frameApps, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
 import { useNarrow } from "../narrow";
-import { useOptimisticCurrent } from "../useCurrent";
+import { appStatusLabel, entryHint, LAYERS, layerOpen, paneKind, SplitButton, TabCloseButton, useFrameLists } from "../shared";
 import { HOVER_DELAY, LEAVE_DELAY, peekStep, reduceSide, type PeekEvent, type SideEvent } from "./side";
 
-const AGENT = "dev.mini.agent";
-const BROWSER = "dev.mini.browser";
 const CARD_ID = "tint-side";
-/** Tabs and chats are shown for every app; the focused app's own lists come after them. */
-const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
-/** A kit menu, list or dialog layered over the page (found by role: they render through the kit's portal). */
-const LAYERS = ["menu", "listbox", "dialog"].map((r) => `[role="${r}"]`).join(",");
-const layerOpen = (): boolean => document.querySelector(LAYERS) !== null;
 const sideButton = (): HTMLElement | null =>
   [...document.querySelectorAll<HTMLElement>("[data-tint-side-btn]")].find((b) => !b.closest("[inert]") && b.getClientRects().length > 0) ?? null;
 /** The first control of the window's chrome that is drawn and not inert: where focus goes when the sidebar button cannot take it. */
@@ -90,7 +83,7 @@ function SideButton({ mode, cls }: { mode: "docked" | "hidden" | "narrow"; cls: 
 
 /** A list's row: the app's icon and the title; a tab also has a close button. */
 function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick: (e: SbEntry) => void }) {
-  const hint = e.subtitle ? `${e.title}, ${e.subtitle}` : e.title;
+  const hint = entryHint(e);
   return (
     <li class="tint-row" data-st={rowState(e)}>
       <button type="button" class="tint-hit" aria-label={hint} title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
@@ -98,11 +91,7 @@ function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick:
         <span class="tint-lb">{e.title}</span>
         {e.kind === "chat" && e.subtitle && <em class="tint-hint">{e.subtitle}</em>}
       </button>
-      {e.kind === "tab" && (
-        <button type="button" class="frame-hit tint-x" aria-label={`Close ${e.title}`} title="Close tab" onClick={() => void closeEntry(e)}>
-          <Icon name="x" size={12} stroke={2} />
-        </button>
-      )}
+      <TabCloseButton entry={e} class="tint-x" size={12} stroke={2} />
     </li>
   );
 }
@@ -133,7 +122,7 @@ function Tile({ entry }: { entry: ChromeApp }) {
   const { app, open, current, working } = entry;
   const { props, menu } = useAppButton(app);
   const needs = attention(app.id);
-  const label = `${app.manifest.name}${open ? ", open" : ""}${working ? ", working" : needs ? ", needs attention" : ""}`;
+  const label = appStatusLabel(entry, needs);
   return (
     <li class="tint-cell">
       <button type="button" class="frame-hit tint-tile" aria-label={label} title={label} aria-current={current ? "true" : undefined}
@@ -155,28 +144,7 @@ function Side() {
   const inside = useRef(false);
   const wasOpen = useRef(false);
 
-  const f = focused.value;
-  const appId = f?.appId ?? null;
-  const lists = frameLists.value;
-  const rows = focusedRows(lists, appId);
-  const { currentKey, activate } = useOptimisticCurrent(rows, appId);
-  const globalLists = lists.filter((l) => GLOBAL_KINDS.has(l.kind));
-  const ownLists = lists.filter((l) => !GLOBAL_KINDS.has(l.kind));
-  // The "+" sits on the first list holding an app's rows (its tabs or its chats), the list that app's "new" action adds to.
-  const newOf = useNewActionOf();
-  const adds = new Map<ChromeList["kind"], { label: string; press: () => void }>();
-  const claimed = new Set<string>();
-  for (const l of [...globalLists, ...ownLists]) {
-    const owner = l.entries[0]?.appId;
-    if (owner === undefined || claimed.has(owner)) continue;
-    claimed.add(owner);
-    const a = newOf(owner);
-    if (a) adds.set(l.kind, a);
-  }
-  const apps = frameApps.value.filter((a) => a.app.enabled);
-  const name = frameUserName.value;
-  const context = frameContextName.value;
-  const palette = formatShortcut("Mod+K");
+  const { globalLists, ownLists, currentKey, activate, adds, apps, name, context, palette } = useFrameLists();
 
   // The root says whether the stage starts at the sidebar's edge or the window's (tint.css reads it); it goes with the frame.
   useLayoutEffect(() => {
@@ -377,7 +345,7 @@ export function TintPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
   const title = viewTitle(item);
   const name = app || title;
   const split = useSplit();
-  const kind = item.appId === BROWSER ? "browser" : item.appId === AGENT ? "agent" : "app";
+  const kind = paneKind(item.appId);
   // The sidebar button starts the first strip while the sidebar is not a column. On a narrow window the panes stack in the order
   // the shell draws them in (by id), so the first strip is the first of those, not the left column's.
   const stacked = layout.value.items.filter((i) => i.slot === "pane").map((i) => i.id).sort();
@@ -391,11 +359,7 @@ export function TintPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
   // address pill, with nothing else in its box, is what the strip centres.
   const tools = (
     <>
-      {split && (
-        <button type="button" class="frame-hit tint-ib" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
-          <Icon name="split" size={18} stroke={1.6} />
-        </button>
-      )}
+      <SplitButton split={split} class="frame-hit tint-ib" size={18} stroke={1.6} />
       {/* The menu is the focused app's. Offered in the other pane it would show that app's actions there, and a press moves the focus
           and takes the button away before the menu opens: only the focused pane's strip carries it. */}
       {!aside && (

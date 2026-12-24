@@ -123,7 +123,7 @@ describe("palette", () => {
     const writeText = vi.fn(async () => {});
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     await type(":smile");
-    const smile = options().find((o) => o.textContent?.includes("😄 Smile"));
+    const smile = options().find((o) => o.textContent?.includes("😄Smile"));
     expect(smile).toBeDefined();
     act(() => smile!.click());
     await flush();
