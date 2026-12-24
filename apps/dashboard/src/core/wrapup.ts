@@ -145,9 +145,11 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
     }
   }
 
-  let scheduleRead = false;
+  let scheduleRead = false, scheduleCut = false;
   if (usable("schedule")) {
     scheduleRead = true;
+    // Schedule says when it holds more events than it read: then one may be missing, and none found is not none there.
+    scheduleCut = isObj(input.schedule.out) && input.schedule.out.incomplete === true;
     const f = firstTomorrow(input.schedule.out, now);
     if (f) {
       const named = f.busy ? input.next?.items?.find((i) => i.time === f.at)?.title : undefined;
@@ -160,8 +162,9 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
     { id: "open", title: "Still open", lines: open, empty: "Nothing due or waiting for you." },
   ];
   // With no Schedule and nothing due there is nothing to say about tomorrow, so the part is left out.
-  if (next.length || scheduleRead) sections.push({ id: "tomorrow", title: "First tomorrow", lines: next, empty: "Nothing on your schedule tomorrow." });
+  if (next.length || scheduleRead) sections.push({ id: "tomorrow", title: "First tomorrow", lines: next, empty: scheduleCut ? "No event found for tomorrow." : "Nothing on your schedule tomorrow." });
   const notes = [...failed].map(([why, apps]) => `Couldn't read ${listWords(apps)}: ${why}`);
+  if (scheduleCut) notes.push("Schedule holds more events than could be read, so one may be missing here.");
   if (hidden.length) notes.push(`Hidden while someone else may be looking: ${listWords(hidden)}.`);
   return { sections, notes };
 }
