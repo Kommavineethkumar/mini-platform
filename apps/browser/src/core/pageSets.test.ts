@@ -113,6 +113,21 @@ describe("9:00 stays 9:00", () => {
   });
 });
 
+describe("a clock that was wrong", () => {
+  it("ahead for a while: the set opens again the next day, not when that day comes", () => {
+    // The clock said January 28 for a moment, and four minutes before nine on the 29th.
+    const ahead = wake(wake(base(), at(1, 28, 9, 0, 2027)), at(1, 29, 8, 56, 2027));
+    expect(set(ahead)).toMatchObject({ day: "2027-01-29", ready: "2027-01-29" });
+    const right = at(12, 28, 10);
+    expect(setsDue(ahead.sets, right)).toBe(true);
+    const s = wake(ahead, right);
+    expect(set(s).day).toBe("2026-12-29");
+    expect(set(s).opened).toBeUndefined();
+    expect(setsDue(s.sets, right + 60_000)).toBe(false);
+    expect(open(wake(s, at(12, 29, 9)))).toEqual(["mine", "a", "b"]);
+  });
+});
+
 describe("pages that are open already", () => {
   const theirs = (o: Partial<Tab> = {}) => [front, tab("a", "https://stats.example/", { group: "g1", ...o }), tab("b", "https://news.example/today", { group: "g1", ...o })];
   it("keeps yesterday's tabs, never a second pile, and counts how often nobody looked", () => {
