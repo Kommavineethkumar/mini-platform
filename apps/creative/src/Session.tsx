@@ -170,7 +170,7 @@ import { useSessionWhere } from "./SessionWhereChip";
 import { OnTasksChip, useOnTasks, type OnBoard } from "./OnTasks";
 import { CardPlanChip, FollowUpChip, PlansProvider, usePlans } from "./PlanChips";
 import { nextLine, SCHEDULE_APP, type Plan as Planned } from "./plans";
-import { answerLines } from "./answers";
+import { answerLines, NO_QUESTIONS, openIn, questionsOf } from "./answers";
 import { AnswersProvider, CardAnswers, CardTop, LaneOpen, startAnswer, useAnswers } from "./CardAnswers";
 import { CardTaskChip, CardTasksProvider, useCardTasks, type CardTasks, type CardTaskStep } from "./CardTask";
 import { doneOnBoard, doneOnBoardText, moveDoneLabel } from "./doneOnBoard";
@@ -440,6 +440,8 @@ interface CardActions {
   /** A card's open edit, kept by the session so it outlives the card's place on screen: a card moved to another lane
    *  while it is being edited opens there with the same draft, and one deleted meanwhile leaves its draft to copy. */
   kept(id: string): CardDraft | null;
+  /** Shows only the cards with this label, or by this person, on this screen (FindCards.tsx). */
+  only(what: { label: Label } | { by: string }): void;
   /** An edit that Escape closed with its words kept, waiting for Edit. */
   aside(id: string): CardDraft | null;
   keep(id: string, draft: CardDraft | null): void;
@@ -451,6 +453,9 @@ type LaneOption = { value: string; label: string };
 export const CARD_KEYS = "Arrow keys move between cards. V votes, E edits, L labels, X selects, 1 to 3 pick the lane";
 const READ_KEYS = "Arrow keys move between cards";
 const cardTitle = (readonly: boolean) => readonly ? READ_KEYS : CARD_KEYS;
+
+/** The menu row, and what a press on a card's label does. */
+export const onlyLabel = (l: Label): string => `Show only ${LABEL_TEXT[l]} cards`;
 
 /** Whether a menu or a dialog has the keyboard, so card keys leave it alone. */
 const overlayOpen = () => document.querySelector('[role="menu"], [role="dialog"]') !== null;
@@ -911,8 +916,15 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
   const picks = (e: MouseEvent) => draft === null && naming === null && grabbable(e.target, e.currentTarget as HTMLElement, "mouse");
   const onPress = (e: MouseEvent) => {
     if (e.defaultPrevented || !picks(e)) return;
-    const asked = e.shiftKey || modPressed(e);
-    if (!asked && (!act.picking() || (getSelection()?.toString() ?? "") !== "")) return;
+    const asked = e.shiftKey || modPressed(e), words = (getSelection()?.toString() ?? "") !== "";
+    // A plain press on the label or the writer's name shows only the cards that share it, unless cards are being selected.
+    if (!asked && !act.picking() && !words) {
+      const only = (e.target as Element).closest<HTMLElement>("[data-only]")?.dataset.only;
+      if (only === "label" && label) act.only({ label });
+      else if (only === "by" && card.by) act.only({ by: card.by.id });
+      return;
+    }
+    if (!asked && words) return;
     e.preventDefault();
     act.pick(view, e.shiftKey);
     el.current?.focus();
@@ -987,6 +999,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
       one && { key: "app", rank: 3, sep: !taskStep && !actionStep && !askToLook, row: <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem> },
       one && { key: "send", rank: 3, row: <MenuItem icon="send" onClick={pick(() => act.send(view))}>Send to…</MenuItem> },
       one && !!stuck && { key: "sticker", rank: 3, row: <MenuItem icon="star" onClick={pick(() => setStickAt(menu))}>Add a sticker</MenuItem> },
+      one && label && { key: "only", rank: 3, row: <MenuItem icon="filter" onClick={pick(() => act.only({ label }))}>{onlyLabel(label)}</MenuItem> },
       one && canDraw && { key: "draw", rank: 3, row: <DrawMenuItem card={view.id} pick={pick} /> },
       one && !!act.connect && !readonly && { key: "connect", rank: 3, row: <MenuItem icon="link" onClick={pick(() => act.connect?.(view))}>{CONNECT_TO}</MenuItem> },
       one && ownAnon && !view.card.by && { key: "sign", rank: 3, row: <MenuItem icon="user" onClick={pick(() => act.sign(view))}>{SIGN}</MenuItem> },
@@ -1017,7 +1030,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
     >
       {lift > 1 && <span class="drag-count" aria-hidden="true">{cardsText(lift)}</span>}
       {/* What the card is, on one line at its top: its label, and Answered beside it once somebody has answered. */}
-      <CardTop id={view.id}>{label && <span class="label-chip" data-label={label}><Icon name={LABEL_ICON[label]} size={12} />{LABEL_TEXT[label]}</span>}</CardTop>
+      <CardTop id={view.id}>{label && <span class="label-chip" data-label={label} data-only="label" title={onlyLabel(label)}><Icon name={LABEL_ICON[label]} size={12} />{LABEL_TEXT[label]}</span>}</CardTop>
       {/* A card about a part (Trail, Labs; AboutChip.tsx): which part of the app's screen it is about. */}
       <AboutChip about={card.about} />
       {mark && <span class="catch-mark">{mark}</span>}
@@ -1109,7 +1122,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
         {card.fromApp
           ? <span class="by from-app"><Icon name={TRAIL_APP_ICON.builder} size={12} /><span class="ell">{appCardSource(card)}</span></span>
           : card.anon ? <CardWriter card={card} mine={ownAnon} />
-          : <span class="by">{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
+          : <span class="by" data-only={card.by ? "by" : undefined} title={card.by ? `Show only cards by ${card.by.name}` : undefined}>{card.by ? card.by.name : `From ${writerOf(card)}`}</span>}
         {/* Carry on from last time (lastTime.ts): the day this action was agreed, beside the name of who wrote it then. */}
         {card.last && <span class="from-last" title="Brought in from an earlier session"><Icon name="history" size={12} /><span class="ell">{cardOrigin(card)}</span></span>}
         {/* Where it came from in another app, and the way back there (SourceChip.tsx). */}
@@ -2880,7 +2893,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Find a card (FindCards.tsx): the lanes show only the cards that match, on this screen alone. The board, the recap and
   // what is copied stay whole.
   const [find, setFind] = useState<CardFind>(NO_FIND);
-  const found = useMemo(() => findCards(board, find), [board, find]);
+  // Which questions still wait for an answer, read only where the filter that asks for them can show.
+  const askedRead = useRef(NO_QUESTIONS);
+  const asked = useMemo(() => (askedRead.current = board.cards > FIND_FROM || find.open ? questionsOf(entries, kind, me.id, askedRead.current) : NO_QUESTIONS), [board.cards > FIND_FROM, find.open, entries, kind, me.id]);
+  const waits = useCallback((id: string) => asked.asks.has(id) && !asked.answered.has(id), [asked]);
+  const found = useMemo(() => findCards(board, find, waits), [board, find, waits]);
+  const openQuestions = useMemo(() => board.lanes.reduce((n, l) => n + openIn(asked, l.cards), 0), [board, asked]);
   const counts = useMemo(() => labelCounts(board), [board]);
   const boardWriters = useMemo(() => writersOnBoard(board), [board]);
   const findable = board.cards > FIND_FROM || finding(find);
@@ -3832,6 +3850,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       edits.current.set(id, again);
       return again;
     },
+    only(what) { setFind((f) => ({ ...f, ...what })); },
     aside(id) {
       const left = keptEdits.get(unsentKey(opening.session, id));
       return left?.aside ? left : null;
@@ -5775,7 +5794,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           ended={ended} me={me} readOnly={rs.readOnly} here={here} stacks={stacks} spot={spot} track={track} failed={failed} said={setSaid} />
       )}
       {room && !loading && findable && (
-        <FindCards find={find} onFind={setFind} counts={counts} writers={boardWriters} me={me.id} found={found?.size ?? board.cards} total={board.cards} onGo={goToFound} />
+        <FindCards find={find} onFind={setFind} counts={counts} open={openQuestions} writers={boardWriters} me={me.id} found={found?.size ?? board.cards} total={board.cards} onGo={goToFound} />
       )}
       {(room || loading) && (
         <div class={`work${showPeople && live ? " with-people" : ""}`}>
