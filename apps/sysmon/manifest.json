@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.sysmon",
   "name": "System Monitor",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "How much memory, processor and disk space Mini itself uses: a sidebar and Dashboard widget and a Diagnostics page in Settings that you can copy for support. It only ever looks at Mini, never at your other programs.",
   "icon": "icon.svg",
