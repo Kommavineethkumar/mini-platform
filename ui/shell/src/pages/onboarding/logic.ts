@@ -159,6 +159,7 @@ const APP_LINES: Record<string, string> = {
   bills: "What is due, and what it costs a year", cookbook: "Dishes, the week and one shopping list", keepintouch: "Birthdays, and who to say hello to", belongings: "Warranties, serial numbers, who has it",
   trips: "Plan, bookings and packing in one place", sharedcosts: "Who paid, and who owes whom",
   workouts: "Sets, runs and how it is going", invoices: "Write an invoice, and see who has paid", watchread: "Films, series and books for later",
+  qrcodes: "QR codes for links, Wi-Fi and more", countdowns: "Days until, and days since", vehicles: "Fuel, service and papers that run out", texttools: "Tidy, sort, count and compare text",
 };
 /** An app's one line on the apps step. One Mini has no words for (an organisation's own) gives the first sentence of its description. */
 export function appLine(e: Pick<CatalogEntry, "packageId" | "name" | "description">): string {

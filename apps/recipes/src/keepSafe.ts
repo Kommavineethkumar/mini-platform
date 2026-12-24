@@ -34,6 +34,8 @@ export function safeWords<T extends RunRecord>(run: T): T {
   return {
     ...run, summary: maskSecrets(run.summary), ...(run.list ? { list: { ...run.list, name: maskSecrets(run.list.name) } } : {}),
     ...(run.text ? { text: maskSecrets(run.text) } : {}), ...(run.error ? { error: maskSecrets(run.error) } : {}), ...(run.prompt ? { prompt: maskSecrets(run.prompt) } : {}),
+    // What it was, only to see that it is another one now: one with a secret in it is not kept.
+    ...(run.fail?.value && maskSecrets(run.fail.value) !== run.fail.value ? { fail: { ...run.fail, value: maskSecrets(run.fail.value) } } : {}),
     steps: run.steps.map((s) => (s.error || s.note ? { ...s, ...(s.error ? { error: maskSecrets(s.error) } : {}), ...(s.note ? { note: maskSecrets(s.note) } : {}) } : s)),
   };
 }

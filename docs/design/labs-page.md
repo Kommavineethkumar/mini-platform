@@ -70,7 +70,7 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
   | Set | What is in it | Apps |
   | --- | --- | --- |
   | Papers and files | see files, photos to a PDF, arrange pages, fill in and sign, look inside a zip, pictures ready to send, clear out copies | Files, Reader |
-  | Pages on the web | translate, compare, save what is on a page, what's playing, dark websites, cookie notices | Browser |
+  | Pages on the web | translate, compare, what's playing, dark websites, cookie notices | Browser |
   | Plan my day | plan today, fit my tasks, start what you planned, sites that wait, wrap up the day | Board, Schedule, Focus, Dashboard |
   | Notes and lists | templates, lists you keep, pictures, ask a table, ask your notes, reword | Notes |
   | Team | write a note together, comments, reading marks, shared files, everyone's day | Notes, Files, Editor, Reader, Schedule |

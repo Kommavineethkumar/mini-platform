@@ -41,7 +41,6 @@ export const LAB_PLAIN_NAMES: Readonly<Record<string, string>> = {
   "Suggest more room for the Agent": "lab-leash",
   "Use other programs, with your OK": "lab-desktop",
   "Try accessibility settings first": "lab-a11ypreview",
-  "A card for finished downloads": "lab-downloads",
   "Hide details when others can see": "lab-glance",
   "Glide between apps": "lab-glide",
   "A note with a new app version": "lab-firstlook",

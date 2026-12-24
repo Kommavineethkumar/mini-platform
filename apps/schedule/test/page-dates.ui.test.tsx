@@ -47,6 +47,22 @@ it("ticks nothing by itself, adds only what the person ticked, and one Undo take
   expect(lab.toast).toHaveBeenCalledWith("Added 2 events", "Undo");
 });
 
+it("closed by Escape or a press beside it, the list of the same page comes back as it was left; after Cancel it does not", async () => {
+  await start();
+  await send(TALKS);
+  await tick(1);
+  const shut = () => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  const ticks = () => rows().map((r) => r.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked);
+  await shut();
+  expect(dialog()).toBeNull();
+  await send(TALKS);
+  expect(ticks()).toEqual([false, true, false, false]);
+  expect(made()).toEqual([]);
+  await press("Cancel");
+  await send(TALKS);
+  expect(ticks()).toEqual([false, false, false, false]);
+});
+
 it("ticks all at once, but not what is on the schedule already", async () => {
   lab.shared.rows = [row("a", { title: "On ice", start: on(11, 18), end: on(11, 19) })];
   await start();

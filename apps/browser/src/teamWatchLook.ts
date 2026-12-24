@@ -39,7 +39,7 @@ export const teamLooker = (ctx: RunCtx, byPerson = false): Looker => ({
   cannot: (r) => cannot(ctx, r.url),
   look: async (r: TeamWatchRow, seen) => {
     const from = Date.now(), w = asWatch(r, from), url = watchUrl(r.url) ?? r.url;
-    const page = await within(ctx, `team:${r.id}`, { dueAt: r.state?.next ?? from, byPerson }, (allowed) => loadPage(ctx, url, { ...(w.via ? { via: w.via } : {}), allowed }));
+    const page = await within(ctx, `team:${r.id}`, { dueAt: r.state?.next ?? from, byPerson }, (allowed) => loadPage(ctx, url, { ...(w.via ? { via: w.via } : {}), allowed, blocked: blocked(ctx) }));
     if (!page || (page.ok ? blocked(ctx)(page.reading.url) : OWN.has(page.problem))) return null;
     const took = { now: Date.now(), ms: Date.now() - from };
     if (!page.ok) return failed(w, page.problem, { ...took, ...(page.retryAfter ? { retryAfter: page.retryAfter } : {}) });
@@ -58,7 +58,7 @@ export interface FirstLook { ok: boolean; problem?: ProblemCode; /** What Mini w
 export async function firstLook(ctx: RunCtx, url: string, ask: string): Promise<FirstLook> {
   const means = askWords(ask), at = watchUrl(url), no = await cannot(ctx, url);
   if (!at || no) return { ok: false, problem: no ?? "not_public", means };
-  const page = await within(ctx, "team:first", { byPerson: true }, (allowed) => loadPage(ctx, at, { allowed }));
+  const page = await within(ctx, "team:first", { byPerson: true }, (allowed) => loadPage(ctx, at, { allowed, blocked: blocked(ctx) }));
   if (!page) return { ok: true, means };
   const problem = !page.ok ? page.problem : blocked(ctx)(page.reading.url) ? "blocked" : readingProblem(page.reading, at);
   if (!page.ok || problem) return { ok: false, ...(problem ? { problem } : {}), means };

@@ -353,8 +353,9 @@ export function handOff(out: RunOutput) {
   mini.ui.openView({ app: out.handoff.app, view: out.handoff.view, slot: "pane", params: out.handoff.params });
 }
 
-export function openLibrary(q: string) {
-  mini.ui.openView({ app: "core", view: "library", params: { q } });
+/** An app's page in Library, at its switch; one that is not installed is shown there to get. */
+export function openLibrary(appId: string) {
+  mini.ui.openView({ app: "core", view: "library", params: { appId, section: "data", show: appId } });
 }
 
 /** Say what went wrong in plain words. */
