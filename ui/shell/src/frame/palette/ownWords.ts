@@ -22,7 +22,8 @@ const HITS: ReadonlySet<string> = new Set(["tab", "bookmark", "teampage", "histo
 /** The found thing a row stands for, a view that is open and shows it included. */
 export const hitOfRow = (it: PaletteItem | undefined): CrossHit | undefined => {
   const f = foundOf(it);
-  return f && HITS.has(f.kind) ? (f.data as CrossHit | undefined) : undefined;
+  const h = f && HITS.has(f.kind) ? (f.data as CrossHit | undefined) : undefined;
+  return h?.phrase ? undefined : h; // a word is for the whole file, not for a line of it
 };
 
 /** Every word there is, and what a row is called. */
