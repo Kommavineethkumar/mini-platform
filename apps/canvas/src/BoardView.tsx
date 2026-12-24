@@ -785,7 +785,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
           {!narrow && <ZoomMenu zoom={vp.zoom} stirring={zoomStirring} selection={selection.length > 0} onFit={fit} onActual={() => zoomBy(1 / vp.zoom)}
             onSelection={() => nav.goTo(selection)} onIn={() => zoomBy(1.25)} onOut={() => zoomBy(1 / 1.25)} />}
           {!unavailable && <ExportMenu room={room} boardKey={room ? JSON.stringify([room.scope.key, room.name]) : ""} doc={() => store.current.doc} selection={selection} say={sayExport} onCopyMermaid={mermaid.copy}
-            palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} />}
+            palette={() => palette.current ?? (stageRef.current ? readPalette(stageRef.current) : null)} team={() => mini.team ?? null} />}
           {room && !narrow && (
             <Button size="sm" kind="ghost" icon="chat" pressed={feedbackOpen} label={openThreads ? `Comments, ${openThreads} open` : "Comments"} onClick={toggleFeedback}>
               Comments{openThreads > 0 && <span ref={countRef} class="fb-count"><Badge kind="progress">{openThreads}</Badge></span>}

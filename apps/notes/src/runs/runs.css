@@ -83,7 +83,9 @@
 .notes .run-h-what { flex: 1; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 .notes .run-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--faint); align-self: center; }
 .notes .run-dot.ok { background: var(--ok); }
-.notes .run-dot.warn { background: var(--warn); }
-.notes .run-dot.danger { background: var(--danger); }
+/* A shape beside each colour: round went well, a diamond needs a look, a square failed. */
+.notes .run-dot.warn { background: var(--warn); border-radius: 0; transform: rotate(45deg) scale(.85); }
+.notes .run-dot.danger { background: var(--danger); border-radius: 0; }
 .notes .run-dot.agent { background: var(--agent); }
+@media (forced-colors: active) { .notes .run-dot, .notes .run-dot:is(.ok, .warn, .danger, .agent) { background: CanvasText; } }
 .notes .run-foot { margin: 0; color: var(--muted); font-size: var(--fs-sm); }

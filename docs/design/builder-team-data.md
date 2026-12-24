@@ -33,6 +33,8 @@ ones Team board uses, always in the scope of the workspace, also when the app is
 - Rooms: `<key>.sharing` holds who shared, when, and whether it is on. `<key>.t-<table>` holds one table, an entry per record.
 - `mini.table` is the same for the app either way. A record in a room is the record of `builder-app-records.md` without its
   `id` (the entry's own) and `updatedAt` (the time of the entry).
+- A shared record also says who added it: the app reads `addedBy` (a name) and `mine`. The name is the one the workspace knows
+  the person by when they add it. It is there to show, not as proof: someone with their own program could write another name.
 - Two people changing different fields of one record both keep their change. When both change the same field, the first one
   stands, and the second person is told.
 - Offline, the shared records are still there, and changes go out when the Portal is back. Sharing, and stopping, need the Portal.
@@ -44,7 +46,13 @@ These run in `worker.js` with no page, and a worker has no way to the Portal. Wh
 (`team/v1/in-use` in the app's storage):
 
 - A look-up answers from the copy on this device and says so: it is as fresh as the last time the app was open.
-- Adding, changing and removing are refused with "Open <app> to change them." The private records are never used instead.
+- The ordinary actions to add, change and remove are refused, and say what to use. The private records are never used instead.
+- Shared records have two actions of their own per table: `<app>.<table>.change-shared.v1` (`external`) and
+  `<app>.<table>.remove-shared.v1` (`destructive`). Other people see the result, so they are not the `local` kind that an
+  agent in Full mode may do without asking: Mini asks the person every time, in every mode, unless the person made a rule.
+- The app's page answers them, or a copy of it that Mini opens out of sight, with the person's own access to the workspace. So
+  an agent working for a viewer or a guest can only look, and what it adds carries that person's name.
+- When the workspace cannot be reached they change nothing and say so.
 - Scheduled work reads the shared copy. If it would change records, nothing is saved and the run says why. Every person's Mini
   runs the same job, so each would add its own copy. **Run now** in the open app works: that is one person's change.
 

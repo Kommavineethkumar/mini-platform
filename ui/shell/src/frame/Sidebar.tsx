@@ -72,10 +72,12 @@ import { AccountMenu } from "./sidebar/AccountMenu";
 import { Grip, type GripProps } from "./sidebar/Grip";
 import { sidebarDetent } from "../state/sidebarDetents";
 import { PinnedLayouts } from "./sidebar/PinnedLayouts";
+import { TeamMark } from "./sidebar/TeamMark";
 import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
 import { WorkspaceMenu } from "./sidebar/WorkspaceMenu";
 import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
 import { fullScreen } from "../state/fullScreen";
+import { teamLook } from "../state/teamLook";
 import { attachStage, enterSkin, enterStrip, exitSkin, openOnStage, shellSkin, shellStageMode, stagedSidebarMode, wireStageMode } from "../state/stageMode";
 import { CairnChip } from "./Cairn";
 import { RehearseChip } from "./Rehearse";
@@ -302,6 +304,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const [menu, setMenu] = useState<Menu>(null);
   const [entryMenu, setEntryMenu] = useState<MenuAt | null>(null);
   const t = contexts.value;
+  // A team's workspace wears its organisation's mark, when it has one; every other keeps its own mosaic.
+  const team = teamLook(t?.active, t);
   const label = activeLabel.value;
   // First-run setup shows its choices here before applying them: the name as it is typed, the picked apps as downloads.
   const draft = locked ? setupDraft.value : null;
@@ -441,7 +445,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         {!rail && (
           <>
             <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${workspaceName}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
-              <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} /><span class="t">{workspaceName}</span><Icon name="down" size={11} color="var(--sb-label3)" />
+              {team?.logoSvg || team?.color ? <TeamMark org={team} /> : <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} />}<span class="t">{workspaceName}</span><Icon name="down" size={11} color="var(--sb-label3)" />
             </button>
             <span class="grow window-drag-space" />
             <SidebarMenuButton open={menu?.kind === "layout"} onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })} />
@@ -511,7 +515,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {!rail && !locked && lay !== "browser" && <OpenAppsAbove />}
 
       <div class="sb-listwrap">
-        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} onKeyDown={!rail && ARROW_LISTS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} onKeyDown={!rail && ARROW_LISTS.has(lay) ? onListKey : undefined} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
           {railOpen.map((a) => <AppButton key={`open/${a.id}`} a={a} rail />)}
           {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
         </nav>
@@ -524,8 +528,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </RovingStrip>
       ) : canFocusTabs && (
         <div class="th-workspace">
+          {/* Not "Workspace": the workspace is the switcher at the top, and this only shows more, or less, of the sidebar.
+              No tip: the words say it, and on Linux a tip closing as the button changes could leave the button blank. */}
           <button type="button" class="sb-allapps" onClick={() => setWorkspaceApp(tabScope)}>
-            <Icon name={tabScope ? "layers" : "list"} size={15} /><span class="t">{tabScope ? "Workspace" : "Back to tabs"}</span>
+            <Icon name={tabScope ? "layers" : "list"} size={15} /><span class="t">{tabScope ? "Show everything" : "Show only tabs"}</span>
           </button>
           {tabScope && <>
             <IconButton icon="search" label={shortcutTitle("Search, open or ask", "Mod+K")} onClick={() => { sidebarSheet.value = false; paletteOpen.value = true; }} />
@@ -591,8 +597,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)}
         scope={detached && detachedAppIds!.length > 0 ? { scoped: !!scoped, toggle: () => setDetachedSidebarScope(scoped ? "workspace" : "app") } : undefined} />}
       {entryMenu && !entryMenu.snooze && <EntryMenu m={entryMenu} snooze={lay === "thread" || lay === "day" || lay === "zero"} onClose={() => setEntryMenu(null)} onSnooze={(m) => setEntryMenu(m)} />}
-      {entryMenu?.snooze && !entryMenu.pick && <SnoozeMenu e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onPick={() => setEntryMenu({ ...entryMenu, pick: true })} />}
-      {entryMenu?.snooze && entryMenu.pick && <SnoozePicker e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onBack={() => setEntryMenu({ ...entryMenu, pick: false })} />}
+      {entryMenu?.snooze && !entryMenu.pick && <SnoozeMenu e={entryMenu.e} many={entryMenu.many} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onPick={() => setEntryMenu({ ...entryMenu, pick: true })} />}
+      {entryMenu?.snooze && entryMenu.pick && <SnoozePicker e={entryMenu.e} many={entryMenu.many} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onBack={() => setEntryMenu({ ...entryMenu, pick: false })} />}
       {modal && <SheetTrap root={root} />}
     </aside>
   );

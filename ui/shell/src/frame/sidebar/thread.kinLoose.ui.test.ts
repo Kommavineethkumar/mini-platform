@@ -83,7 +83,7 @@ describe("Kin beside Tidy, lab on", () => {
     const [o, ...rest] = offers();
     expect(rest).toEqual([]);
     expect(btn(o, ".t").textContent).toBe("3 tabs from the Ring buffers thread");
-    expect(btn(o, ".kin-loose-stack").getAttribute("aria-label")).toBe("Stack 3 tabs from the Ring buffers thread");
+    expect(btn(o, ".kin-loose-stack").getAttribute("aria-label")).toBe("Group 3 tabs from the Ring buffers thread");
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
   });
 
@@ -101,12 +101,12 @@ describe("Kin beside Tidy, lab on", () => {
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_k", ids: ["t1", "t2", "t3"] });
     act(() => btn(must(offers()[0]), ".kin-loose-stack").click());
     await flush();
-    const [e, cmd, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    const [e, cmd, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "group call");
     expect((e as SbEntry).id).toBe("t1");
     expect(cmd).toBe("action");
     expect(extra).toEqual({ action: "kin:stack", with: ["t2", "t3"] });
     const t = must(toasts.value.at(-1), "toast");
-    expect(t.text).toBe("Stacked 3 tabs from this thread.");
+    expect(t.text).toBe("Grouped 3 tabs from this thread.");
     expect(t.action).toBe("Undo");
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true });
     act(() => must(t.onAction, "undo")());
@@ -121,7 +121,7 @@ describe("Kin beside Tidy, lab on", () => {
     vi.mocked(sidebarCommand).mockResolvedValueOnce(null);
     act(() => btn(must(offers()[0]), ".kin-loose-stack").click());
     await flush();
-    expect(politeText.value).toBe("No stack was made.");
+    expect(politeText.value).toBe("No group was made.");
     expect(offers()).toHaveLength(1);
   });
 
@@ -156,7 +156,7 @@ describe("Kin beside Tidy, lab on", () => {
     await flush();
     expect(offers()).toHaveLength(1);
     expect(btn(must(offers()[0]), ".t").textContent).toBe("3 tabs from the Ring buffers thread");
-    expect(politeText.value).toBe("Offered again: Stack 3 tabs from the Ring buffers thread.");
+    expect(politeText.value).toBe("Offered again: Group 3 tabs from the Ring buffers thread.");
     expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
   });
 
@@ -186,7 +186,7 @@ describe("Kin beside Tidy, lab on", () => {
     labKin.value = true;
     act(() => undo());
     await flush();
-    expect(politeText.value).toBe("Offered again: Stack 3 tabs from the Ring buffers thread.");
+    expect(politeText.value).toBe("Offered again: Group 3 tabs from the Ring buffers thread.");
     const shown = looseNotNow.value;
     politeText.value = "";
     act(() => undo());
@@ -239,18 +239,18 @@ describe("the palette", () => {
   it("offers the set the tray lists first, and stacks it with the tray's ids-only message and Undo", async () => {
     labKin.value = true;
     expect(offered()).toBe(true);
-    expect(title()).toBe("Stack 3 tabs from the Ring buffers thread");
+    expect(title()).toBe("Group 3 tabs from the Ring buffers thread");
     expect(kinStackTarget()).toBeNull();
     paletteOpen.value = true;
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_p", ids: ["t1", "t2", "t3"] });
     run();
     expect(paletteOpen.value).toBe(false);
     await flush();
-    const [e, c, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    const [e, c, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "group call");
     expect([(e as SbEntry).id, c, extra]).toEqual(["t1", "action", { action: "kin:stack", with: ["t2", "t3"] }]);
     expect(JSON.stringify(extra)).not.toMatch(/Ring|Durable|Back/);
     const t = must(toasts.value.at(-1), "toast");
-    expect([t.text, t.action]).toEqual(["Stacked 3 tabs from this thread.", "Undo"]);
+    expect([t.text, t.action]).toEqual(["Grouped 3 tabs from this thread.", "Undo"]);
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true });
     act(() => must(t.onAction, "undo")());
     await flush();
@@ -272,7 +272,7 @@ describe("the palette", () => {
     expect(offered()).toBe(false);
     act(() => must(must(toasts.value.at(-1), "toast").onAction, "undo")());
     expect(offered()).toBe(true);
-    expect(title()).toBe("Stack 3 tabs from the Ring buffers thread");
+    expect(title()).toBe("Group 3 tabs from the Ring buffers thread");
   });
 
   it("is not offered for a thread through a private tab", () => {
@@ -293,7 +293,7 @@ describe("the palette", () => {
     // Different tabs: both rows, each with its own words.
     expect(must(kinStackTarget(), "front plan").tabs.map((x) => x.id)).toEqual(["t1", "t2"]);
     expect([cmd("rooms.kinStack").available(), offered()]).toEqual([true, true]);
-    expect(title()).toBe("Stack 3 tabs from the Ring buffers thread");
+    expect(title()).toBe("Group 3 tabs from the Ring buffers thread");
     // The same tabs: only Stack N tabs from this thread.
     sidebarEntries.value = [must(ROWS[0]), must(ROWS[1]), must(ROWS[3])];
     expect(must(kinStackTarget(), "front plan").tabs.map((x) => x.id)).toEqual(["t1", "t2"]);
@@ -305,7 +305,7 @@ describe("the palette", () => {
     labKin.value = true;
     setSidebarLayout("rooms", "window");
     expect(offered()).toBe(true);
-    expect(title()).toBe("Stack 3 tabs from the Ring buffers thread");
+    expect(title()).toBe("Group 3 tabs from the Ring buffers thread");
   });
 
   it("says so when the Browser makes no stack", async () => {
@@ -313,7 +313,7 @@ describe("the palette", () => {
     vi.mocked(sidebarCommand).mockResolvedValueOnce(null);
     run();
     await flush();
-    expect(politeText.value).toBe("No stack was made.");
+    expect(politeText.value).toBe("No group was made.");
   });
 
   it("still runs the old name for the first set, for a menu or shortcut that sends it", async () => {
@@ -321,7 +321,7 @@ describe("the palette", () => {
     vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_o", ids: ["t1", "t2", "t3"] });
     act(() => must(ROOMS_COMMANDS["rooms.kinLoose"], "rooms.kinLoose")());
     await flush();
-    const [e, , extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    const [e, , extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "group call");
     expect([(e as SbEntry).id, extra]).toEqual(["t1", { action: "kin:stack", with: ["t2", "t3"] }]);
   });
 });

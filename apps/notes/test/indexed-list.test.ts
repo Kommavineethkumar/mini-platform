@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import worker from "../src/worker";
 import { KEY_PREFIX, RECENT_WINDOW, isTrashed, liveNotes, pinnedWidget, recentEntries, recentWidget, sidebarEntries, sortNotes, view } from "../src/core";
+import { ALL_NOTES_ROW } from "../src/openRow";
 import type { Note } from "../src/core";
 
 type Order = "pinnedFirst" | "updated" | "pinnedOnly";
@@ -52,6 +53,7 @@ function host(store: Store, opts: { docs?: Docs; afterList?: (store: Store) => v
       const args = input as CapArgs;
       const reply = (v: unknown) => v as T;
       calls.push({ cap: capability, op, args });
+      if (capability === "shell.sidebar" && op === "list") return reply({ entries: [] });
       if (capability === "shell.sidebar") { sidebar.push(structuredClone(args.entries)); return reply({ count: args.entries.length }); }
       if (capability === "storage.docs") {
         if (op !== "list") throw new Error(`Unknown capability op storage.docs/${op}`);
@@ -183,7 +185,7 @@ describe("indexed recency gives the same answers as reading the whole library", 
     await w["notes.update.v1"]({ id: "n_pinme", pinned: true }, h.ctx);
     expect(h.scanned()).toBe(false);
     expect(h.docsCalls().map((c) => [c.args.order, c.args.limit])).toEqual([["pinnedOnly", 50], ["updated", RECENT_WINDOW]]);
-    expect(h.sidebar).toEqual([[...sidebarEntries(keyOrdered(store)), ...recentEntries(keyOrdered(store))]]);
+    expect(h.sidebar).toEqual([[...sidebarEntries(keyOrdered(store)), ...recentEntries(keyOrdered(store)), ALL_NOTES_ROW]]);
     expect((h.sidebar[0] as { id: string }[])[0].id).toBe("n_pinme");
   });
 });
