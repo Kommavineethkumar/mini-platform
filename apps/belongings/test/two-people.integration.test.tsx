@@ -107,13 +107,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await until("back from both", () => { const v = things()[0]?.value as { holder?: object; had?: object[] } | undefined; return v && !v.holder && v.had?.length === 2; });
     const other = await asha.mini.collab.room("equipment", { presenceMs: 0 });
     const seen = await until("the same version for both", () => { const e = things()[0]; return e && !(e.value as { holder?: object }).holder && other.get(e.id)?.seq === e.seq ? e : undefined; });
-    const taken = { ...(seen.value as object), holder: { id: id("Ben"), name: "Ben", since: "2026-12-24" } };
+    const days = (n: number) => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const taken = { ...(seen.value as object), holder: { id: id("Ben"), name: "Ben", since: days(-1) } };
     await room.update(seen.id, taken, { ifSeq: seen.seq });
     await expect(other.update(seen.id, { ...(seen.value as object), place: "Attic" }, { ifSeq: seen.seq })).rejects.toMatchObject({ collabCode: "collab_conflict" });
     for (const p of [asha, vic]) await p.says("Ben has it since");
 
     // Asha and Ben are on two computers and pick the same day: the one who was second keeps the form, and reads who has it.
-    const days = (n: number) => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
     const later = await until("the thing as it is now", () => { const e = things()[0]; return (e?.value as { holder?: object } | undefined)?.holder ? e : undefined; });
     await asha.press("Projector");
     await asha.press("Book days");
@@ -135,7 +135,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
       return v?.kind === "item" && v.next?.length === 2 ? c : undefined;
     });
     expect(copy.me).toBe(id("Ben"));
-    expect(morningOf(copy.entries, copy.me, days(22))).toEqual({ back: 0, mine: 0, wanted: 1, broken: 0 });
+    expect(morningOf(copy.entries, copy.me, days(22))).toEqual({ back: 0, mine: 0, wanted: 1, broken: 0, look: 0 });
     // And for an answer about it: the worker finds the same copy by the workspace it is asked in.
     expect(await t.of("Ben").action("belongings.shared.v1", { query: "projector" })).toMatchObject({ count: 1, things: [{ name: "Projector", hasIt: "You", lookedAfterBy: "Asha", booked: [{ by: "You" }, { by: "Asha" }] }] });
 
@@ -149,6 +149,17 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await until("both forms closed", () => !document.querySelector("[role=dialog]"));
     await asha.press("It works again");
     await until("it works for everyone", () => !words(vic.root).includes("Does not work") && !words(ben.root).includes("Does not work"));
+
+    // Asha asks everyone to look for what they have. Ben has it since yesterday, so he is the one asked; Vic only reads it.
+    await asha.press("Check what is where");
+    await asha.anywhere("Ask everyone");
+    for (const p of [ben, vic]) await p.says("Asha asks everyone to look");
+    await until("the notice for Ben", () => ben.told().includes("Asha asks you to look for Projector"));
+    for (const no of ["I still have", "End the check", "Done"]) expect(vic.find(no)).toBeUndefined();
+    await ben.press("I still have it");
+    await asha.says("It was found.");
+    await asha.press("Done");
+    await until("the check over for everyone", () => [asha, ben, vic].every((p) => !words(p.root).includes("to look for what they have")));
 
     // Asha stops sharing it, and takes that back: it comes back for everyone as it was.
     await asha.press("More for Projector");

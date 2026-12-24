@@ -352,6 +352,60 @@ it("makes a second change while the first is still on its way", async () => {
   expect(team.values()["i:1"]).not.toHaveProperty("holder");
 });
 
+describe("looking for what everyone has", () => {
+  const check = { kind: "check", ...asha, on: "2026-12-24" }, tent = { kind: "item", name: "Tent", owner: me };
+  it("is started by whoever manages, and each thing is answered for by who has it", async () => {
+    team.put("u1", "i:1", { ...drill, holder: { ...me, since: "2026-12-20" } });
+    team.put("me", "i:2", tent);
+    team.put("u1", "i:3", { ...camera, holder: { ...cleo, since: "2026-12-20" } });
+    await mount(team.scope("owner"));
+    await press("Studio");
+    await press("Check what is where");
+    expect(text()).toContain("Everyone in Studio is asked where the 3 shared things are");
+    await press("Ask everyone");
+    expect(team.values()["c:now"]).toEqual({ kind: "check", ...me, on: "2026-12-24" });
+    expect(text()).toContain("0 of 3 looked for.");
+    expect(rows("For you")).toEqual([expect.stringContaining("Do you still have it?"), expect.stringContaining("Is it still there?")]);
+    await press("I still have Drill");
+    expect(team.values()["s:1"]).toEqual({ kind: "seen", ...me, on: "2026-12-24" });
+    await press("TTent");
+    await press("I can't find it");
+    expect(team.values()["s:2"]).toEqual({ kind: "seen", ...me, on: "2026-12-24", not: true });
+    expect(text()).toContain("Not found by you, today");
+    expect(text()).toContain("2 of 3 looked for, 1 not found.");
+    await press("Show the 2 still to find");
+    expect(rows("Everything shared").map((r) => r.slice(0, 4))).toEqual(["CCam", "TTen"]);
+    await press("Show all things");
+    await press("I found it");
+    expect(team.values()["s:2"]).not.toHaveProperty("not");
+    await press("End the check");
+    expect(team.values()).not.toHaveProperty("c:now");
+    await press("Undo");
+    expect(team.values()).toHaveProperty("c:now");
+  });
+  it("is not offered to someone who does not manage, who still answers", async () => {
+    team.put("me", "i:2", tent);
+    team.put("u1", "c:now", check);
+    await mount();
+    await press("Studio");
+    expect(text()).toContain("Asha asks everyone to look for what they have, since today.");
+    for (const no of ["Check what is where", "End the check"]) expect(buttons().map(nameOf)).not.toContain(no);
+    await press("Tent is there");
+    expect(text()).toContain("It was found.");
+  });
+  it("tells the owner what another did not find, until somebody has it in hand", async () => {
+    team.put("me", "i:2", tent);
+    team.put("u3", "s:2", { kind: "seen", ...cleo, on: "2026-12-23", not: true });
+    await mount();
+    await press("Studio");
+    expect(rows("For you")).toEqual([expect.stringContaining("Not found by Cleo, 23 Dec")]);
+    await press("TTent");
+    await press("Take it");
+    expect(rows("For you")).toEqual([]);
+    expect(team.values()).not.toHaveProperty("s:2");
+  });
+});
+
 describe("when nothing can be changed", () => {
   it("lets a viewer look and nothing else", async () => {
     team.put("u1", "i:1", drill);
