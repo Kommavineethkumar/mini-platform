@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN, type Routine } from "../src/core";
 import { type RoutineRow, api } from "../src/ui/api";
 import { App, UNDO } from "../src/ui/App";

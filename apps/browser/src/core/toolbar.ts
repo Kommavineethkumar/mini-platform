@@ -25,9 +25,6 @@ export const FOLLOW_SITE_ITEM = "menu:followSite";
 /** Get a table from this page (pageTables.ts): the same row in the band's menu and the Browser's own. */
 export const TABLES_ITEM = "menu:tables";
 export const TABLES_LABEL = "Get a table from this page…";
-/** Tell me when this page changes (watchOffer.ts): the same row in the band's menu and the Browser's own. */
-export const WATCH_ITEM = "menu:watch";
-export const WATCH_LABEL = "Tell me when this page changes…";
 /** Add this site's search, or change the one it has (siteSearches.ts): the same row in the band's menu and the Browser's own. */
 export const SITE_SEARCH_ITEM = "menu:siteSearch";
 /** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
@@ -92,8 +89,6 @@ export interface ToolbarInput {
   makeGuide?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
-  /** The page can be watched for changes (watchOffer.ts `canWatch`): never a private tab's, nor an agent's. */
-  watch?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
   siteSearch?: string;
   /** Snooze: offered for a tab the person owns. */
@@ -155,7 +150,6 @@ const MENU_TRANSLATE: ToolbarMenuEntry = { id: "menu:translate", label: "Transla
 const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a picture of this page…", icon: "image" };
 const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a how-to guide…", icon: "list" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
-const MENU_WATCH: ToolbarMenuEntry = { id: WATCH_ITEM, label: WATCH_LABEL, icon: "bell" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
 const MENU_FIND_TABS: ToolbarMenuEntry = { id: "menu:findInTabs", label: "Find in all tabs…", icon: "search", shortcut: "Mod+Alt+F" };
 const MENU_PAGE_ENTRIES: readonly ToolbarMenuEntry[] = [
@@ -264,7 +258,6 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(MENU_SEP_7);
   m.push(MENU_FIND_TABS);
-  if (i.web && !i.standalone && i.watch) m.push(MENU_WATCH);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (!i.standalone) {
     if (i.teamPage) m.push(MENU_TEAM_PAGE);

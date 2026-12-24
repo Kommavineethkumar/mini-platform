@@ -2129,7 +2129,7 @@
       "key": "labsPageWatch",
       "type": "boolean",
       "title": "Labs: Check a web page by itself",
-      "description": "“Watch a web page” can be made a routine, so it opens the page at the times you choose and tells you what changed. It opens the page in a tab of its own in Browser, which has to be open. With this off, the recipe still checks a page when you press Run, and a routine you already made keeps running. Off by default; also in Settings › Labs.",
+      "description": "“Watch a web page” can be made a routine, so it looks at the page at the times you choose and tells you what changed, or when a word appears or goes away. It opens the page in a tab of its own in Browser, out of sight, and closes it. With this off, the recipe still checks a page when you press Run, and a routine you already made keeps running. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

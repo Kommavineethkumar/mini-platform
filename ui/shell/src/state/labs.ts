@@ -2491,7 +2491,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "pagewatch",
     name: "Check a web page by itself",
-    sentence: "Make “Watch a web page” a routine: it opens the page at the times you choose and tells you what changed. Browser has to be open. Not yet seen in Mini's own window.",
+    sentence: "Make “Watch a web page” a routine: it looks at the page at the times you choose, also with Browser closed, and tells you what changed or when a word appears or goes away.",
     where: "Recipes, Watch a web page: Make it a routine",
     switch: { kind: "app", app: RECIPES_APP, key: "labsPageWatch" },
   },
