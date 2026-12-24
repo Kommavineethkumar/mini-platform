@@ -11,7 +11,7 @@ This is the other direction from [EXTERNAL_AGENTS.md](EXTERNAL_AGENTS.md): there
 | Built-in loop | `apps/agent/src/core/loop.ts` | yes (its own history) | yes | yes |
 | ACP agent | `crates/mini-host/src/acp_turn.rs` | yes | yes | yes |
 | Claude Code | `crates/mini-host/src/claude_runtime.rs` | yes | yes | yes, before each of its tool calls |
-| Codex | `crates/mini-host/src/codex_runtime.rs` | yes | yes | yes, when it wants to go beyond its read-only sandbox |
+| Codex | `crates/mini-host/src/codex_runtime.rs` | yes | yes | yes, when it wants to go beyond its sandbox (read-only, or in a project folder that folder) |
 | Pi | `crates/mini-host/src/pi_runtime.rs` | yes | nothing to show: it runs without tools | nothing to ask: it runs without tools |
 
 The four external ones share one kept session (`Session` in `acp_turn.rs`, kept by `acp_session.rs`), one turn clock, and one way of putting a request in front of the person. Each protocol module only says how to open the process, send a prompt, and read one frame.
@@ -36,7 +36,7 @@ Register it in Settings → Models, or with `POST /api/v1/models/acp` and a body
 | Method | When | Notes |
 | --- | --- | --- |
 | `initialize` | once per process | `protocolVersion` 1, empty `clientCapabilities`. Any other version in the reply ends the turn. |
-| `session/new` | once per process | `cwd` is an empty temporary directory, `mcpServers` is empty. |
+| `session/new` | once per process | `cwd` is an empty temporary directory, or the chat's project folder. `mcpServers` is empty. |
 | `session/set_config_option` or `session/set_model` | when a model other than `default` is chosen | The config option whose `category` is `model` is used if the session offers one, otherwise `set_model`. |
 | `session/prompt` | every turn | One text block. |
 | `session/cancel` | when the person stops the turn | The agent then has 2 seconds before its process is ended. |
@@ -49,8 +49,8 @@ Register it in Settings → Models, or with `POST /api/v1/models/acp` and a body
 
 ### Limits
 
-- A turn may take 180 seconds, not counting time waiting for the person.
-- A runtime may write 16 MB in one turn.
+- A turn may take 180 seconds, or 30 minutes in a project folder, not counting time waiting for the person. The person can stop it at any time.
+- A runtime may write 16 MB in one turn, or 160 MB in a project folder.
 - These limits and the two below apply to all four kinds of external agent, not only ACP.
 - An agent is kept for 10 minutes after its last turn. At most 4 are kept; past that the one that has waited longest is ended.
 
@@ -58,7 +58,33 @@ Register it in Settings → Models, or with `POST /api/v1/models/acp` and a body
 
 On the next turn of the same conversation, a kept agent is sent only what the person added since its last reply. It is expected to remember the rest.
 
-If the conversation no longer matches what the agent was sent (an earlier message was edited or removed, or the model or the registration changed), Mini ends that process, starts a new one, and sends the whole conversation as text.
+If the conversation no longer matches what the agent was sent (an earlier message was edited or removed, or the model, the registration or the project folder changed), Mini ends that process, starts a new one, and sends the whole conversation as text.
+
+## In a project folder
+
+A chat can be given one project folder, so the agent builds a full app there ([design/advanced-apps.md](design/advanced-apps.md)). Without one, everything on this page is as it was.
+
+**Choosing it.** In the Agent, pick Claude Code or Codex as the model, then Add › Project folder…. The choice belongs to the chat, shows as a chip in the message box, and is taken back there. Make the project first with `mini app new <name> --stack react-python` or `react-node`, or ask Mini's own agent to start one. The code is `apps/agent/src/core/project-folder.ts`.
+
+**What the host checks.** `model/complete` takes `project: { folder, edit }` from the Agent app only, for an agent Mini starts only. `folder` is a name, never a path: a folder directly inside the workspace folder, by the name rule of `mini app new`. A link is refused, wherever it leads (`roots::project_folder`). The Agent sends it only for the person's own run in their own chat: not for a bot, a sub-agent, a dry run, or a run another app started. It leaves out `edit` when the chat is set to look only, plan or review.
+
+**What each runtime may do with `edit`.** Everything else asks as in [When an agent asks](#when-an-agent-asks). No runtime is started in a mode that skips its questions.
+
+| Runtime | What Mini adds | What it means | Source |
+| --- | --- | --- | --- |
+| Claude Code | `--allowedTools "Edit(/**)"` | Its file tools write and edit in the folder without asking. Commands, reading or writing outside it, a link that leads out of it, and its protected files (`.git`, `.claude`, `.mcp.json`) still ask. Its read-only commands (`ls`, `cat`) run there without asking, as they do in any folder it is started in | [Permissions](https://code.claude.com/docs/en/permissions.md): "Where a pattern anchors" and "Symlinks". [Permission modes](https://code.claude.com/docs/en/permission-modes.md): "Protected paths" |
+| Codex | `sandboxPolicy: { type: "workspaceWrite", writableRoots: [], networkAccess: false }` on each `turn/start` | It edits files and runs commands that write only in the folder and in the computer's temporary folder, with no network. `.git` and `.codex` stay read-only. Anything more asks (`approvalPolicy: "on-request"`, as before) | [`SandboxPolicy`](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/protocol.rs), [`TurnStartParams`](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/src/protocol/v2/turn.rs), [core README](https://github.com/openai/codex/blob/main/codex-rs/core/README.md) |
+| ACP agent | the folder as `cwd` | It asks, or not, by its own rules, as in any folder. Mini cannot hold it to the folder | |
+| Pi | nothing: the turn is refused | It runs without tools, so it could not read the folder | |
+
+Two choices worth knowing:
+
+- Claude Code's `--permission-mode acceptEdits` is not used, because it also runs `rm`, `mv`, `cp` and `sed` in the folder without asking. One edit rule does not. A command that only prints into a file there (`echo hi > a.txt`) does count as an edit and runs without asking.
+- Codex's thread still starts read-only and the turn widens it. A thread started with `workspace-write` makes Codex note the folder as trusted in the person's own `config.toml`, for good, and load settings and hooks from it (`thread_processor.rs` in its app server).
+
+**What the agent is told.** `crates/mini-host/src/agent_project.rs` puts a short brief in front of the first prompt: work only here, read `AGENTS.md` and `README.md`, how to test, check, try and pack the app with the running Mini's own program, and that adding it to Mini is the person's decision. Mini writes nothing into the folder. `AGENTS.md`, and a `CLAUDE.md` that only points to it, come with the starter. Claude Code does not load them by itself here, because Mini starts it with `--safe-mode`; the brief tells it to read them.
+
+**What was tried.** The Claude Code row was tried with the real program (2.1.358) against a stand-in for the model service on the same computer, with no account: 17 tool calls each with no rule, with this rule and with `acceptEdits`, in a folder whose path has spaces and brackets. The Codex row comes from its public source and was tried only with a stand-in for Codex. No real model has built an app this way yet.
 
 ## When an agent asks
 

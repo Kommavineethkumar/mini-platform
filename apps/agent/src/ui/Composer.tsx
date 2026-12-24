@@ -1,5 +1,6 @@
 import { shownRunStatus } from "./childRequests";
 import { TextCount } from "./TextCount";
+import { isCodingAgent } from "../core/project-folder";
 import { attachmentDisplayName } from "../core/launch";
 import { takeBack } from "../core/cable";
 import { swapOnce } from "../core/seam-box";
@@ -10,7 +11,7 @@ import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, isStarterSkill, skillByPlainName, slashSuggestions, starterSkillFits, usable, type SlashSuggestion } from "../core/skills";
 import type { BotProposal } from "../core/bot-offer";
 import type { TeamBotOffer } from "../core/team-bot-offer";
 import { withSkill } from "../core/paletteSkills";
@@ -20,7 +21,7 @@ import { dayLabel } from "../core/stream/days";
 import { pastMessages, recallStep, type Recalled } from "./pastMessages";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
-import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
+import { INTERACTION_MODES, type BudgetQuestion, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
 import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
@@ -206,7 +207,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), m === "act" ? ACT_ROW : IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
           <div class="menu-head">How much it asks</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
-          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
+          <div class="s muted" style={{ fontSize: textPx(11.5), padding: "var(--sp-15) var(--sp-2)" }}>Mini's own agent mode setting and your rules come first. Vibe goes on without asking only when that setting is Full.</div>
           </>}
           {!hero && <>
             <div class="menu-head">Options</div>
@@ -436,16 +437,28 @@ export function ContextMeter({ c, s, inPlace }: { c: Controller; s: UiState; inP
   );
 }
 
-/** A run reached its token budget: continue for another budget's worth, or stop. */
+/** What the card says: a run at its token budget, or at the money it may spend. */
+function budgetWords(q: BudgetQuestion, step: number): { label: string; lead: string; more: string } {
+  if (!q.money) return { label: "Token budget reached", lead: `This run has used ${kTokens(q.used)} tokens`, more: `Its budget is ${kTokens(q.limit)}. Continue for another ${kTokens(Math.max(1, step))}, or stop here and keep what it found.` };
+  const spent = q.used < 0.005 ? "almost nothing" : `${q.money.about ? "about " : ""}$${q.used.toFixed(2)}`, limit = `$${q.limit.toFixed(2)}`;
+  return {
+    label: "Spending limit reached",
+    lead: `This run has cost ${spent}`,
+    more: `${q.used < q.limit ? `The next step could go over your ${limit} limit.` : `Your limit is ${limit}.`} Continue up to $${q.money.raised.toFixed(2)}, or stop here and keep what it found.`,
+  };
+}
+
+/** A run reached what it may use: continue for another budget's worth, or stop. */
 export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
   const q = s.budgetAsk;
   if (!q || !s.session.running || s.session.waiting || s.session.runId !== q.runId) return null;
+  const w = budgetWords(q, c.budgetStep());
   return (
-    <div class="req" role="alertdialog" aria-label="Token budget reached">
+    <div class="req" role="alertdialog" aria-label={w.label}>
       <Icon name="warn" size={16} color="var(--agent-ink)" />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div class="q">This run has used {kTokens(q.used)} tokens</div>
-        <div class="sub">Its budget is {kTokens(q.limit)}. Continue for another {kTokens(Math.max(1, c.budgetStep()))}, or stop here and keep what it found.</div>
+        <div class="q">{w.lead}</div>
+        <div class="sub">{w.more}</div>
         <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
           <Button size="sm" kind="primary" onClick={() => c.answerBudget("continue", q)}>Continue</Button>
           <Button size="sm" onClick={() => c.answerBudget("stop", q)}>Stop</Button>
@@ -896,7 +909,50 @@ export function MentionMenu({ s, items, active, onPick, empty }: { s: UiState; i
   );
 }
 
-type AddView = "main" | "files" | "context" | "image";
+type AddView = "main" | "files" | "context" | "image" | "project";
+
+/** The project folder of the chat on screen, when a coding agent is chosen for it: only such an agent works in one. */
+function shownProject(s: UiState): string | undefined {
+  return codingAgentChosen(s) ? (s.conv ? s.conv.projectFolder : s.projectFolder) : undefined;
+}
+const codingAgentChosen = (s: UiState) => !s.conv?.bot && isCodingAgent(s.recoveredDraftModel?.chosen ?? s.recoveredDraftModel?.original ?? s.model);
+
+/** The most folders the list shows before "More folders…" (docs/dev/SIMPLE_FIRST.md, a menu's budget). */
+const FOLDERS_SHOWN = 7;
+
+/** The folders of the workspace, to give one to this chat's coding agent (docs/AGENT_HARNESSES.md, "In a project folder"). */
+function ProjectFolders({ c, current, onDone }: { c: Controller; current?: string; onDone: () => void }) {
+  const [found, setFound] = useState<string[] | "failed">();
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    let here = true;
+    c.projectFolders().then((names) => { if (here) setFound(names); }, () => { if (here) setFound("failed"); });
+    return () => { here = false; };
+  }, [c]);
+  const pick = (name: string | undefined) => { onDone(); if (name !== current) void c.setProjectFolder(name); };
+  const row = (name: string | undefined, label: string, sub?: string) => (
+    <button type="button" role="menuitemradio" aria-checked={name === current} class="mrow" key={label} onClick={() => pick(name)}>
+      <span class="l"><Icon name={name ? "folder" : "x"} size={13} />{label}<span style={{ flex: 1 }} />{name === current && <Icon name="check" size={13} />}</span>
+      {sub && <span class="s">{sub}</span>}
+    </button>
+  );
+  const line = (text: string) => <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) var(--sp-1)", fontSize: "var(--fs-sm)" }}>{text}</p>;
+  if (!found) return line("Reading your folders…");
+  const names = found === "failed" ? [] : found;
+  // The folder in use stays in sight, wherever it is in the list.
+  const shown = all ? names : names.filter((name, i) => i < FOLDERS_SHOWN || name === current);
+  return (
+    <>
+      {names.length > 0 && line("In the folder you choose, the agent can change files without asking each time. For anything else it asks you as before.")}
+      {found === "failed" && line("Mini could not read this workspace's folder. Check in Settings that the workspace has one.")}
+      {found !== "failed" && !names.length && line("There are no project folders here yet. Ask Mini's own agent to start a project, then choose it here.")}
+      {(current || names.length > 0) && row(undefined, "No project folder", "The agent only answers")}
+      {current && !names.includes(current) && row(current, current, "Not in this workspace now")}
+      {shown.map((name) => row(name, name))}
+      {shown.length < names.length && <button type="button" role="menuitem" class="mrow" onClick={() => setAll(true)}><span class="l"><Icon name="more" size={13} />More folders…</span></button>}
+    </>
+  );
+}
 
 /**
  * "+ Add", headed "Add to this message" (AGT-03): three rows, each opening what it holds, and "From your work" (yourwork/): the last
@@ -904,6 +960,7 @@ type AddView = "main" | "files" | "context" | "image";
  * - Attach files…: a file by its path, when an installed app can read files.
  * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
  * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
+ * With a coding agent chosen (Claude Code, Codex) there is one more: the project folder it builds in.
  */
 function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, onCompare, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onPickDocuments: () => void; onInsert?: (text: string) => void; /** Labs (Compare sources): set while the message holds sources that can be compared. */ onCompare?: () => void; hero?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -970,7 +1027,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
       </button>
       {open && (
         <Menu label="Add to this message" opener={opener} onClose={close} width={260} below={hero}>
-          <div class="menu-head">{view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
+          <div class="menu-head">{view === "project" ? "Project folder" : view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
           <div ref={body} style={{ display: "contents" }}>
             {view === "main" && (
               <>
@@ -983,6 +1040,13 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                 })}
                 {onCompare && row("grid", "Compare sources…", "A table of what each one says, with its own words", () => { close(); onCompare(); })}
                 {typeof c.attachRead === "function" && <LazyFromYourWork c={c} onDone={close} />}
+                {codingAgentChosen(s) && row("folder", "Project folder…", shownProject(s) ? `The agent builds in ${shownProject(s)}` : "Let this agent build an app in one of your folders", () => setView("project"))}
+              </>
+            )}
+            {view === "project" && (
+              <>
+                {back}
+                <ProjectFolders c={c} onDone={close} {...(shownProject(s) ? { current: shownProject(s)! } : {})} />
               </>
             )}
             {view === "files" && fileSrc && (
@@ -1026,8 +1090,10 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
 
 /** What is going with the next message: context chips and image thumbnails, each removable. */
 function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
+  const project = shownProject(s);
   return (
     <>
+      {project && <Chip key="project-folder" icon="folder" title={`The agent builds in the folder ${project} of your workspace. A message may work for up to 30 minutes.`} removeLabel={`Stop using the folder ${project}`} onRemove={() => void c.setProjectFolder(undefined)}>{shortName(project, 32)}</Chip>}
       {s.attachments.map((a, i) => {
         const src = imageSrc(a);
         const name = attachmentDisplayName(s.attachments, i, true);
@@ -2134,14 +2200,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const add = (slug: string, text: string, title: string | undefined, skill: boolean, run: () => void) => {
       if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, text, title, skill, run });
     };
-    // A skill Mini ships is named in plain words ("Draft reply"); the person's own keep the `/name` they gave them.
-    const addSkill = (sk: SkillInfo) => add(sk.name, isStarterSkill(sk) ? plainSkillName(sk.name) : `/${sk.name}`, sk.description || undefined, true, () => offer(`/${sk.name} `));
+    // A skill Mini ships is named in plain words ("Draft reply") with no mark, like the starters; the person's own keep the
+    // `/name` they gave them, and the mark.
+    const addSkill = (sk: SkillInfo) => add(sk.name, isStarterSkill(sk) ? plainSkillName(sk.name) : `/${sk.name}`, sk.description || undefined, !isStarterSkill(sk), () => offer(`/${sk.name} `));
     const skills = usable(s.skills ?? []);
     // The skills Mini ships wait behind the plain starters, so a growing set never pushes the starters off the screen.
-    // They stay one "/" away, and fill any chip the starters leave free.
+    // They stay one "/" away, and fill any chip the starters leave free, when this Mini has the apps they read.
     for (const sk of skills) if (!isStarterSkill(sk)) addSkill(sk);
     for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.tab ? sendPage(st.tab, st.read) : st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
-    for (const sk of skills) if (isStarterSkill(sk)) addSkill(sk);
+    for (const sk of skills) if (isStarterSkill(sk) && starterSkillFits(sk, s.actions ?? [])) addSkill(sk);
   }
   return (
     <div ref={wrap} class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
@@ -2173,7 +2240,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             {/* Beside the agent's line, so a typed draft never adds a row to the tools or moves Send. */}
             {canReview && <Button size="sm" kind="ghost" class="composer-review chips-end" title={REVIEW_TITLE} disabled={noModels || !!s.failedSend} onClick={() => void c.reviewContext(text)}>Review context</Button>}
           </div>}
-          {(s.attachments.length > 0 || compact || (shades && (s.research || !!s.ensemble))) && (
+          {(s.attachments.length > 0 || !!shownProject(s) || compact || (shades && (s.research || !!s.ensemble))) && (
             <div class="chips">
               <AttachmentChips c={c} s={s} />
               <CompareChip c={c} s={s} disabled={noModels || !!s.failedSend} onOpen={openCompare} />

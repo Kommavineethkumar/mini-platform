@@ -112,6 +112,8 @@ An app sees one workspace or project at a time. To let a person find what they m
 Never read before the press, check every value as data from outside, and drop the answer when the list closes. Draw `failed` places as "could not be read now" and show nothing at all when the count is 0.
 The shell answers only the apps and rooms listed in `ui/shell/src/state/elsewhere.ts` (Creative's `sessions` today). Adding one is a deliberate step with a review: the app learns which other workspaces, projects and organisations the person has.
 
+To let a person take something to another place, call `mini.places.take({view, params, carries, what})` when they press for it (CONTRACT § 5, "Taking something to another place"). They choose the place in Mini's own dialog and your `view` opens there with `params`: show what came, and add it only on their press. Say `carries: "words"` whenever anything a person wrote goes along; a team's words stay in its organisation. The app never learns which place was chosen. Only for the apps listed in `ui/shell/src/state/takeTo.ts` (Creative today).
+
 ## `kept.items`: an interface consumed by action
 
 Status: v1, 2026-12. The full page for app authors is [developer/kept-items.md](../developer/kept-items.md); the shapes and parsers are `@mini/sdk/kept`.
@@ -161,7 +163,7 @@ Status: v1, 2026-12, part of Labs (Schedule, "Dates from your apps"). The full p
 A trip, a bill, a chore or a birthday has a day, and Schedule is where a person looks at days. Each app keeps its things and
 answers one read-only worker action, `<ns>.dates.list.v1` with `{ from, to }`, consumed by action for the same reasons as
 `kept.items`: no window needs to be open, the provider's own rules apply, and the host logs the call. Trips, Bills, Chores,
-Keep in touch, Cookbook and the Portal (project target dates and milestones) provide it; Schedule consumes it, `optional`.
+Keep in touch, Cookbook, Shared costs (the costs that come every month) and the Portal (project target dates and milestones) provide it; Schedule consumes it, `optional`.
 
 What is different from `kept.items`:
 

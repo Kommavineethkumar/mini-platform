@@ -33,7 +33,7 @@ import { indexedSearchKeys, isMiniError, type BesideView, type InitInfo, type Mi
 import { besideChipId, besideRows, noteChip } from "./besideChips";
 import { findNotes, noteChipId } from "./noteMentions";
 import { clearSelection, readSelection, writeSelection } from "./restore";
-import { estimateTokens, shouldCompact } from "../core/compact";
+import { editKept, estimateTokens, keptLines, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
@@ -102,6 +102,7 @@ import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
 import { SetupActions } from "./controllerSetups";
+import { HookActions } from "./controllerHooks";
 import type { ModelCheckActions } from "./controllerModelCheck";
 import type { DiagnoseActions } from "./controllerDiagnose";
 import type { TeamBotActions } from "./controllerTeamBots";
@@ -155,6 +156,7 @@ import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replay
 import type { ChangeScope } from "./changes";
 import { evaluatePermissionRules } from "../core/permissions";
 import { FolderWatch, libraryTarget, refusedAccess, type FolderWord } from "./accessTaken";
+import { projectFoldersFrom } from "../core/project-folder";
 import { DIRTY_MAIN_REFUSAL, movedAwayNote, threadMovedAwayNote, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
@@ -255,7 +257,7 @@ export type GoalModelReview = {
   chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
   from: string; to: string; fromLabel: string; toLabel: string; limits: string;
 };
-type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup };
+type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview; /** Live board (labs): board choices for this message's run; absent, the composer's are used. */ board?: BoardChoice; /** What the person typed into the skill's card (`SkillAsk`): its `{{inputs}}`. */ skillValues?: Record<string, string>; /** The setup a new chat was on when this was sent. */ setup?: Setup; /** The project folder a new chat was given (core/project-folder.ts). */ projectFolder?: string };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
@@ -528,6 +530,8 @@ export class Controller {
   private readonly skillAdd: SkillAddActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
+  /** Automatic checks (core/ready-hooks.ts): the ready-made hooks, what they did, and a project's own commands. */
+  readonly hooks: HookActions;
   private disposed = false;
   private memoryRead?: symbol;
   private switching = false;
@@ -809,6 +813,11 @@ export class Controller {
       setModel: (model) => this.setModel(model),
       defaults: () => { const { mode, interactionMode } = readSettings(this.mini.settings); return { mode, interactionMode }; },
       newId: () => partId("su"),
+    });
+    this.hooks = new HookActions({
+      kv: platform.store, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+      setting: () => this.mini.settings?.hooks, saveSetting: (hooks) => this.mini.updateSettings({ hooks }),
+      scope: () => ({ workspace: this.state.conv?.projectWorkspace ?? this.mini.context?.workspace, project: this.state.conv?.projectId ?? this.mini.context?.project }),
     });
     const skillHost = {
       platform,
@@ -1794,6 +1803,27 @@ export class Controller {
       return out && Array.isArray(out.results) ? fileMatchesFrom(out, query) : undefined;
     } catch {
       return undefined;
+    }
+  }
+
+  /** The workspace's folders this chat can be given to build in, by name. Throws when the folder cannot be read. */
+  async projectFolders(): Promise<string[]> {
+    return projectFoldersFrom(await this.mini.cap("host.fs", "list", { path: "." }));
+  }
+
+  /** Give the open chat (or the new one) a project folder for a coding agent, or none. */
+  async setProjectFolder(name: string | undefined): Promise<void> {
+    const conv = this.state.conv;
+    if (conv?.bot) return;
+    if (this.state.session.running) { this.set({ info: "Wait for the run to finish, or stop it, before changing the project folder." }); return; }
+    if (!conv) { this.set({ projectFolder: name }); return; }
+    try {
+      await this.editConv((c) => {
+        if (name) c.projectFolder = name;
+        else delete c.projectFolder;
+      });
+    } catch (e) {
+      this.set({ error: `Could not change the project folder: ${errMessage(e)}` });
     }
   }
 
@@ -3318,7 +3348,7 @@ export class Controller {
     // unused new chat, it starts with none as ever.
     const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext());
     this.set({
-      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined,
+      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined, projectFolder: undefined,
       // A new chat starts in the person's defaults, not in the mode of the chat they came from; a new chat asked for again keeps its pick.
       ...(fromChat ? { mode: this.permissionOf(undefined), interactionMode: readSettings(this.mini.settings).interactionMode } : {}),
       ...(started || leftBinding ? { newChatKey: this.state.newChatKey + 1 } : {}),
@@ -4238,6 +4268,7 @@ export class Controller {
     }
     const sendMode = this.state.interactionMode;
     if (!this.openId() && this.state.setup && !opts.setup) opts = { ...opts, setup: this.state.setup };
+    if (!this.openId() && this.state.projectFolder && !opts.projectFolder) opts = { ...opts, projectFolder: this.state.projectFolder };
     const sendPermission = this.state.mode;
     if (this.state.failedSend) { this.set({ error: "Resolve the unsent message before sending another." }); return; }
     // The open chat's run belongs to another view (the side panel, another window, Remote): this view has no session to
@@ -4446,7 +4477,7 @@ export class Controller {
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
     // are the bot's work under its own role and limits, and are never counted.
     this.sentPermission.set(sess, sendPermission);
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(opts.setup ? { setup: opts.setup } : {}), ...(opts.projectFolder ? { projectFolder: opts.projectFolder } : {}), ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && choice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
@@ -8577,6 +8608,21 @@ export class Controller {
       if (list.length >= MAX_PINS) throw new Error(`A chat can pin at most ${MAX_PINS} items; unpin one first.`);
       c.pinnedContext = [...list, { ...item, label: item.label.trim().slice(0, 120) || "Pinned", id: partId("pin"), addedAt: Date.now() }];
     });
+  }
+
+  /**
+   * Changes what a chat keeps of its summarized messages: a line gets `text`, goes without it, or `text` alone is added.
+   * `was` is the line as the person saw it, so that a summary made since is never changed by mistake.
+   */
+  async changeKeptLine(id: string, o: { line?: number; was?: string; text?: string }): Promise<void> {
+    const text = o.text?.replace(/\s+/g, " ").trim().slice(0, 500);
+    if (o.line === undefined && !text) return;
+    await this.editConv((c) => {
+      if (o.line !== undefined && keptLines(c.history)?.[o.line] !== o.was) throw new Error("These notes have changed since. Look at them again.");
+      const own = editKept(c.history, o.line === undefined ? { add: [text!] } : text ? { change: [{ line: o.line, text }] } : { drop: [o.line] }, c.tune?.own);
+      if (!own) return false;
+      c.tune = { ...c.tune, own };
+    }, id);
   }
 
   async unpinContext(id: string): Promise<void> {

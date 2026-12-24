@@ -62,6 +62,7 @@ pub mod own_apps; // Labs "Fledge": a Mini app opened as an app of its own, with
 pub mod os; // the operating system as a value, so product code branches at run time instead of with `#[cfg]`
 mod acp_registration;
 mod agent_failure; // why a local agent failed, read from what it says
+mod agent_project; // what an external agent is told when it works in a project folder
 mod agent_autoreg; // detected agents and env keys become providers by themselves
 pub mod agent_detect; // coding-agent CLIs installed here and whether they look signed in
 mod acp_registry;
@@ -82,6 +83,7 @@ pub mod portal;
 mod people_here;
 pub mod portal_reads; // a short, opt-in memory of `portal.api` GET answers (CHANGE_REQUESTS portal-kept-PK1)
 pub mod portal_gateway; // the org model gateway summary cached per org, lent to `ModelCap` through `org_policy`
+pub mod live_entries; // CONTRACT § 3.11: the live entries that are up, for a shell that starts or comes back
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod launcher; // the core setting `launcher` and the capability `shell.launcher`: aliases, pins, own commands
 pub mod quicklinks; // the core setting `palette.quicklinks`: the palette's own links, checked on write
@@ -429,6 +431,7 @@ impl HostBuilder {
             bgwork: bgwork::Hub::default(),
             watching: schedule::Watching::default(),
             proactive: proactive::Hub::default(),
+            live_entries: live_entries::Hub::default(),
             remote: remote::Hub::default(),
             event_sync_started: std::sync::atomic::AtomicBool::new(false),
             watching_orgs: Mutex::new(Default::default()),
@@ -622,6 +625,7 @@ impl Host {
             .merge(restore::router(state.clone()))
             .merge(widgetrt::router(state.clone()))
             .merge(proactive::router(state.clone()))
+            .merge(live_entries::router(state.clone()))
             .merge(bgwork::router(state.clone()))
             .merge(usage::router(state.clone()))
             .merge(relay::router(state.clone()))
@@ -861,6 +865,11 @@ impl RunningHost {
         self.state.store.kv_set(ns, stain_origins::AGENT_APP, &stored)?;
         stain_origins::settings_changed(&self.state, stain_origins::AGENT_APP);
         Ok(())
+    }
+    /// For tests: what an app's own server may take, smaller than the real limits.
+    #[doc(hidden)]
+    pub fn set_service_room(&self, room: service::Room) {
+        self.state.services.set_room(room);
     }
     /// For tests: everything Labs Stain's origin index keeps, as `(run key, token, site)` (stain_origins.rs).
     #[doc(hidden)]

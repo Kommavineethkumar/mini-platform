@@ -78,6 +78,7 @@ fn validate(files: &[String], m: &Value) -> Result<()> {
     for (what, f) in [
         ("entry.ui", &m["entry"]["ui"]),
         ("entry.worker", &m["entry"]["worker"]),
+        ("entry.widgetWorker", &m["entry"]["widgetWorker"]),
         ("icon", &m["icon"]),
     ] {
         if let Some(f) = f.as_str() {
@@ -814,6 +815,9 @@ fn source_package(dir: &Path, listing: Option<&Path>) -> Result<Vec<u8>> {
     if let Some(wk) = m["entry"]["worker"].as_str() {
         add(wk, exists(&["src/worker.ts", "src/worker.js", wk]), &mut put)?;
     }
+    if let Some(wk) = m["entry"]["widgetWorker"].as_str() {
+        add(wk, exists(&["src/widget-worker.ts", "src/widget-worker.js", wk]), &mut put)?;
+    }
     if let Some(icon) = m["icon"].as_str() {
         add(icon, exists(&[icon]), &mut put)?;
     }
@@ -1077,6 +1081,9 @@ mod tests {
         for k in &STACKS {
             let app = NewApp { name: k.id.into(), stack: Some(k.id.into()), ..Default::default() };
             let (dir, files) = scaffold(&app, tmp.path()).unwrap();
+            // What a coding agent reads: the rules once, and Claude Code's file only points to them.
+            assert!(std::fs::read_to_string(dir.join("AGENTS.md")).unwrap().contains(k.test));
+            assert_eq!(std::fs::read_to_string(dir.join("CLAUDE.md")).unwrap(), "@AGENTS.md\n");
             assert!(files.iter().any(|f| f == "src/mini.js") && !files.iter().any(|f| f.ends_with(".gz")), "{files:?}");
             for f in files.iter().filter(|f| *f != "src/mini.js") {
                 let text = std::fs::read_to_string(dir.join(f)).unwrap();

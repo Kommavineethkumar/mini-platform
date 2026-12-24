@@ -47,6 +47,32 @@ pub fn file_within(folder: &Path, path: &str) -> MiniResult<PathBuf> {
     Ok(file)
 }
 
+/// The project folder called `name`: a folder directly inside the workspace folder `workspace`, named by the rule
+/// `mini app new` and the platform app's projects use. A link is refused wherever it leads, so what works in the project
+/// is never outside the workspace. The path is one a program can be started in ([`crate::util::start_folder`]).
+pub fn project_folder(workspace: &Path, name: &str) -> MiniResult<PathBuf> {
+    let named = (3..=40).contains(&name.len())
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && !name.ends_with('-')
+        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !named {
+        return Err(MiniError::invalid("A project is one folder in the workspace: 3 to 40 lowercase letters, digits and dashes."));
+    }
+    let gone = || MiniError::not_found(format!("The project folder \"{name}\" is not in this workspace. Choose another folder for this chat."));
+    let root = workspace.canonicalize().ok().filter(|root| root.is_dir()).ok_or_else(|| MiniError::invalid("this workspace has no folder"))?;
+    let path = root.join(name);
+    // `symlink_metadata` does not follow a link, so a link to a folder is not a folder here.
+    if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
+        return Err(gone());
+    }
+    // A mount or a Windows junction can still lead elsewhere: where it lands must be the folder itself.
+    let found = path.canonicalize().map_err(|_| gone())?;
+    if found.parent() != Some(root.as_path()) {
+        return Err(outside());
+    }
+    Ok(crate::util::start_folder(found))
+}
+
 /// Expand `${workspace}`, `${home}` and `~` at the start of a path. `None` when the workspace has no folder
 /// (or, for a home path, when no home folder is known).
 pub(crate) fn expand(s: &str, env: &dyn HostEnv, ctx: &Context) -> Option<PathBuf> {
@@ -321,7 +347,7 @@ impl Roots {
 
 #[cfg(test)]
 mod tests {
-    use super::{expand_with, no_base_folder};
+    use super::{expand_with, no_base_folder, project_folder};
     use std::path::PathBuf;
 
     #[cfg(not(windows))]
@@ -342,6 +368,35 @@ mod tests {
         assert_eq!(home_only("${home}/code"), Some(home.join("code")));
         // `~name` is a plain relative name, not someone's home folder.
         assert_eq!(home_only("~ada"), Some(PathBuf::from("~ada")));
+    }
+
+    #[test]
+    fn a_project_folder_is_a_real_folder_directly_in_the_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(work.join("stock").join("src")).unwrap();
+        std::fs::create_dir_all(dir.path().join("private")).unwrap();
+        std::fs::write(work.join("notes"), "a file").unwrap();
+        let found = project_folder(&work, "stock").unwrap();
+        assert_eq!(found.canonicalize().unwrap(), work.join("stock").canonicalize().unwrap());
+        // Never the workspace itself, a folder deeper in it, one beside it or one named in full.
+        let full = work.join("stock").display().to_string();
+        for name in ["", ".", "..", "stock/src", "../private", "Stock", "ab", "stock-", "-stock", "1stock", "stock ", full.as_str()] {
+            assert_eq!(project_folder(&work, name).unwrap_err().code, mini_contract::ErrorCode::InvalidInput, "{name:?}");
+        }
+        for name in ["missing", "notes"] {
+            assert_eq!(project_folder(&work, name).unwrap_err().code, mini_contract::ErrorCode::NotFound, "{name}");
+        }
+        assert!(project_folder(&dir.path().join("gone"), "stock").is_err());
+        #[cfg(unix)]
+        {
+            // A link is refused wherever it leads, also to another folder of the workspace.
+            std::os::unix::fs::symlink(dir.path().join("private"), work.join("outward")).unwrap();
+            std::os::unix::fs::symlink(work.join("stock"), work.join("inward")).unwrap();
+            for name in ["outward", "inward"] {
+                assert_eq!(project_folder(&work, name).unwrap_err().code, mini_contract::ErrorCode::NotFound, "{name}");
+            }
+        }
     }
 
     #[cfg(windows)]
