@@ -201,7 +201,7 @@ function NextSteps({ kind, title, next, canSend, onApp, onBoard, onCopy }: { kin
       {canSend && (
         <div class="wu-acts">
           {!empty && <Button size="sm" icon={said?.ok ? "check" : "copy"} onClick={() => { void copy(); }}>{said?.ok ? "Copied" : "Copy as a checklist"}</Button>}
-          <Button size="sm" icon="note" onClick={onBoard}>Put on a board</Button>
+          <Button size="sm" icon="grid" onClick={onBoard}>Put on a board</Button>
           <Button size="sm" icon="puzzle" onClick={() => onApp(null)}>Make an app from this</Button>
           <span class={`wu-said${said && !said.ok ? " bad" : ""}`} role="status">{said && !said.ok ? said.text : ""}</span>
         </div>

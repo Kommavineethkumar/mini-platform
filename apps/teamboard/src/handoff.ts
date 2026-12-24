@@ -4,6 +4,8 @@ import { PERSONAL_COLUMNS, PERSONAL_FIELDS } from "./personal";
 import { agentGate, approverName, riskLabel } from "./plan";
 import { assigneeKind, assigneeName, isAssignedTo } from "./core";
 import type { Board, Column, Milestone, Task } from "./core";
+import { linkedLines } from "./linkedPrompt";
+import type { PromptLinks } from "./linkedPrompt";
 import { openBlockers } from "./triage";
 
 export const AGENT_APP = "dev.mini.agent";
@@ -11,8 +13,8 @@ const MAX_NOTES = 4_000;
 
 type BoardShape = Partial<Pick<Board, "columns" | "fields" | "personal" | "reviewWorkflow">>;
 
-/** What else the Agent should know about the card: its milestone, and the tasks it waits on. */
-export interface HandoffContext { milestone?: Milestone | null; /** Counted for the milestone line, e.g. "3 of 5 done". */ progress?: { done: number; total: number } | null }
+/** What else the Agent should know about the card: its milestone, the tasks it waits on, and what is linked to it. */
+export interface HandoffContext extends PromptLinks { milestone?: Milestone | null; /** Counted for the milestone line, e.g. "3 of 5 done". */ progress?: { done: number; total: number } | null }
 
 /** The column an agent leaves finished work in so a person can check it: "Review" (or similar) on a team board, else the last one. */
 export function reviewColumn(columns: Column[], personal: boolean | undefined): Column | undefined {
@@ -67,6 +69,7 @@ export function buildTaskPrompt(task: Task, board?: BoardShape, extra: HandoffCo
     ...(shared ? ["<task-notes>"] : []),
     notes ? (notes.length > MAX_NOTES ? `${notes.slice(0, MAX_NOTES)}…` : notes) : "(none yet)",
     ...(shared ? ["</task-notes>"] : []),
+    ...linkedLines(extra, shared),
     "",
     "Start with a short plan, then do the work in this workspace. Ask me before anything destructive.",
     ...(open.length ? ["This task is waiting on the work above. Say so before you start, and do not mark anything it waits on as finished."] : []),
@@ -77,13 +80,16 @@ export function buildTaskPrompt(task: Task, board?: BoardShape, extra: HandoffCo
   return lines.join("\n");
 }
 
-/** What `mini.ui.openView` gets: the Agent's panel in the sidebar, prompt prefilled and not sent. */
+/**
+ * What `mini.ui.openView` gets: the Agent's panel in the sidebar, prompt prefilled and not sent. It is the one way that names the
+ * links only this person sees: the Agent starts a chat of their own for it, and they read it before it goes.
+ */
 export function agentHandoff(task: Task, board?: BoardShape, extra: HandoffContext = {}) {
   return {
     app: AGENT_APP,
     view: "panel",
     slot: "sidebar-panel" as const,
-    params: { prompt: buildTaskPrompt(task, board, extra), send: false, source: "teamboard" },
+    params: { prompt: buildTaskPrompt(task, board, { ...extra, ownChat: true }), send: false, source: "teamboard" },
   };
 }
 

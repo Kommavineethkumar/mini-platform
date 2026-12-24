@@ -56,7 +56,7 @@ export function ColumnMenu({ sheet, column, anchor, sort, onSort, only, onOnly, 
     <Popover key="menu" x={at.x} y={at.y} width={Math.min(width, 268)} label={col.name} onClose={onClose}>
       <MenuItem icon="up" check={way === false} onClick={then(() => onSort({ column, down: false }))}>{sortWords(col, false)}</MenuItem>
       <MenuItem icon="down" check={way === true} onClick={then(() => onSort({ column, down: true }))}>{sortWords(col, true)}</MenuItem>
-      {way !== null && <MenuItem onClick={then(() => onSort(null))}>Back to the order of the file</MenuItem>}
+      {way !== null && <MenuItem icon="refresh" onClick={then(() => onSort(null))}>Back to the order of the file</MenuItem>}
       <MenuSep />
       <MenuItem icon="filter" onClick={() => setPicking(true)}>{mine ? "Change what is kept…" : "Keep only some rows…"}</MenuItem>
       {mine && <MenuItem icon="x" onClick={then(() => set(null))}>Keep every row again</MenuItem>}
