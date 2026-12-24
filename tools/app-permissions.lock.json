@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.82.0",
+    "version": "1.83.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -171,7 +171,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.24.0",
+    "version": "0.24.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
