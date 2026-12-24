@@ -1,18 +1,20 @@
-//! Unfold from the Dock (macOS, lab `labs.unfold`): Mini's opening, started where the person clicked. A warm light stirs
-//! at Mini's own Dock icon and a few grains of pollen rise; the flower crouches in its tile (which is left as a faint
-//! ghost while it is away), leaps over the desktop, stretched like jelly along its way, to the middle of the screen,
-//! squashes as it lands, looks at the pointer and blinks. Its warm centre opens into glass that spreads into the window
-//! in front of it, and as Mini appears the flower peeks over the window's edge, looks at what it opened, and ducks back
-//! behind it, home to the Dock. Nothing but that is drawn: the desktop stays in view behind it.
+//! Unfold from the Dock (macOS, lab `labs.unfold`): Mini's opening, started where the person clicked. The desktop goes
+//! soft and a warm light wells up along the Dock's edge of the screen, full of rising pollen. The little flower in Mini's
+//! tile ducks under that edge, and comes up from behind it large, half the screen tall: the first time it looks round,
+//! finds the pointer and blinks. It winds up its petals and lets go; they turn round its still face as it rises, trailing
+//! light, to the very middle of the screen. Then it comes at you: its warm centre opens into the window, and the desktop
+//! is sharp again. Nothing is drawn over the desktop but light: it is only out of focus.
+//!
+//! There are two tellings of the one story: in full, the first time (the switch was just turned on, or Unfold itself is
+//! new since the last start), and short, every other start, which keeps the size, the light and the turning petals but
+//! has Mini there in just over a second.
 //!
 //! This file is the part that can be tested without a screen: the saved switch, where the Dock tile is, where the
 //! flower lands, every frame of the motion, and the steps the event loop takes (open the warm sheet, show the window,
 //! close the overlay). The overlay itself (an AppKit window with Core Animation layers) is `unfold_dock_mac.rs`.
 //!
-//! The motion after the landing follows the in-window Unfold's keyframes (ui/shell/src/frame/unfold.css) on a quicker
-//! clock, so both openings are one design; the flight from the Dock replaces that page's rise from the window's lower
-//! edge. The page plays its own opening (in the window) wherever this one does not run: other systems,
-//! no Dock tile found, reduced motion, Mini started in full screen or hidden.
+//! The page plays its own opening (ui/shell/src/frame/unfold.css: the short telling, in the window) wherever this one
+//! does not run: other systems, no Dock tile found, reduced motion, Mini started in full screen or hidden.
 //!
 //! Geometry is in logical points with a top-left origin (tao's, and Accessibility's): y grows downwards.
 
@@ -45,6 +47,20 @@ pub struct Pref {
     pub motion: Motion,
     #[serde(default)]
     pub warm: Option<[u8; 3]>,
+}
+
+/// Which telling of the opening this is. It goes up when the motion itself changes, and the next start then plays it in
+/// full once.
+pub const EDITION: u32 = 3;
+
+/// Whether this profile has seen this edition in full: a file of its own beside [`Pref`]'s, which the shell rewrites.
+pub fn seen(profile: &Path) -> bool {
+    std::fs::read_to_string(profile.join("unfold-seen")).ok().and_then(|s| s.trim().parse::<u32>().ok()).is_some_and(|n| n >= EDITION)
+}
+
+/// It is being played in full now. A profile that cannot be written plays it in full again: no harm done.
+pub fn mark_seen(profile: &Path) {
+    let _ = std::fs::write(profile.join("unfold-seen"), EDITION.to_string());
 }
 
 /// The mark's warm centre (assets/brand/mini, `#FC9E3D`): the sheet's colour when the theme names none.
@@ -302,70 +318,10 @@ pub struct Plan {
     pub warm: [u8; 3],
     /// Which icon the Dock shows (the flower leaves it at that size and finish).
     pub look: Look,
-    /// Where the pointer was when it started: the flower looks there once it has landed.
+    /// Where the pointer was when it started: the flower looks there.
     pub pointer: Option<(f64, f64)>,
-    /// The first time (the switch was just turned on): it also waves before it opens.
-    pub hello: bool,
-    /// Where it peeks over the window's edge once Mini is there; none when no edge has room beside it.
-    pub perch: Option<Perch>,
-}
-
-/// The flower's place behind an edge of the window, from which it peeks out.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Perch {
-    /// Its middle while it is hidden behind the window (screen points).
-    pub hidden: (f64, f64),
-    /// The way out from behind the window.
-    pub out: (f64, f64),
-    /// How far its middle moves out, to show both eyes.
-    pub reach: f64,
-    /// Its scale there, against its landed size.
-    pub scale: f64,
-    /// Its turn there, in degrees clockwise (its head points out).
-    pub rot: f64,
-    /// The part of the screen it may be seen in: what is beyond that edge.
-    pub beyond: Rect,
-}
-
-/// How much of the flower shows when it peeks, and how far inside the edge it hides, in its units.
-const PEEK_UNITS: f64 = 36.0;
-const HIDE_UNITS: f64 = 33.0;
-/// It rises a little past its place before it settles.
-const PEEK_OVER: f64 = 1.1;
-/// It peeks at most this large, and not at all when there is only room for less than the smallest.
-const PEEK_SCALE: (f64, f64) = (0.36, 0.8);
-
-/// Over the window's top edge when there is room above it, else past the side with more room.
-fn perch(screen: &Screen, window: &Rect, land: (f64, f64), unit: f64) -> Option<Perch> {
-    let (f, v, w) = (screen.frame, screen.visible, *window);
-    let fit = |room: f64| ((room - 4.0) / ((PEEK_UNITS + (PEEK_OVER - 1.0) * (PEEK_UNITS + HIDE_UNITS)) * unit)).min(PEEK_SCALE.1);
-    // The middle of the flower along an edge from `lo` to `hi`, clear of its corners.
-    let along = |want: f64, lo: f64, hi: f64, r: f64| if hi - lo > 2.0 * r { want.clamp(lo + r, hi - r) } else { (lo + hi) / 2.0 };
-    let top = fit(w.y - v.y);
-    let (left, right) = (fit(w.x - v.x), fit(v.x + v.w - (w.x + w.w)));
-    let (scale, out) = if top >= PEEK_SCALE.0 {
-        (top, (0.0, -1.0))
-    } else if right >= left && right >= PEEK_SCALE.0 {
-        (right, (1.0, 0.0))
-    } else if left >= PEEK_SCALE.0 {
-        (left, (-1.0, 0.0))
-    } else {
-        return None;
-    };
-    let r = HIDE_UNITS * unit * scale;
-    let (hidden, beyond) = if out.1 < 0.0 {
-        ((along(land.0, w.x, w.x + w.w, r), w.y + r), Rect { x: f.x, y: f.y, w: f.w, h: w.y - f.y })
-    } else {
-        let y = along(w.y + w.h * 0.3, w.y, w.y + w.h, r);
-        if out.0 > 0.0 {
-            let edge = w.x + w.w;
-            ((edge - r, y), Rect { x: edge, y: f.y, w: f.x + f.w - edge, h: f.h })
-        } else {
-            ((w.x + r, y), Rect { x: f.x, y: f.y, w: w.x - f.x, h: f.h })
-        }
-    };
-    let reach = r + (PEEK_UNITS - 30.0) * unit * scale;
-    Some(Perch { hidden, out, reach, scale, rot: 90.0 * out.0, beyond })
+    /// The story in full (the first time), or the short one of every other start.
+    pub full: bool,
 }
 
 impl Plan {
@@ -376,23 +332,21 @@ impl Plan {
 
     /// The flower's scale at the Dock, against its landed size.
     pub fn start_scale(&self) -> f64 {
-        (self.from.w.min(self.from.h) * self.look.flower_of_icon() / self.size).clamp(0.05, 1.0)
+        (self.from.w.min(self.from.h) * self.look.flower_of_icon() / self.size).clamp(0.02, 1.0)
     }
 
-    /// How long the wave takes, when there is one.
-    fn wave_ms(&self) -> f64 {
-        if self.hello { WAVE_MS } else { 0.0 }
+    fn times(&self) -> Times {
+        if self.full { FULL } else { SHORT }
     }
 
     /// When the flower is ready to open, in ms of the story; there it waits for the page.
     pub fn ready_ms(&self) -> f64 {
-        READY_MS + self.wave_ms()
+        self.times().ready
     }
 
-    /// The story after the flower is ready, in ms from the moment the glass starts.
     pub fn beats(&self) -> Beats {
-        let (home, end) = if self.perch.is_some() { (SHEET_MS + HOME_MS, SHEET_MS + HOME_MS + GLINT_MS) } else { (SHEET_MS, SHEET_MS + HOLD_FULL_MS + CLEAR_MS) };
-        Beats { ready: self.ready_ms(), home, end }
+        let t = self.times();
+        Beats { ready: t.ready, sheet: t.sheet, end: t.sheet + HOLD_FULL_MS + CLEAR_MS }
     }
 }
 
@@ -400,9 +354,9 @@ fn finite(r: &Rect) -> bool {
     [r.x, r.y, r.w, r.h].iter().all(|v| v.is_finite()) && r.w > 0.0 && r.h > 0.0
 }
 
-/// How large the flower lands, against the window's shorter side: larger than the page's (which has only the window to
-/// be in), so that over a whole desktop it is someone who has come to see you.
-const SIZE_OF_WINDOW: f64 = 0.28;
+/// How large the flower is, against the height of the screen windows may use: half of it, so that it has come to see you
+/// and is not a sticker on the desktop.
+const SIZE_OF_SCREEN: f64 = 0.54;
 
 /// The plan for a window at `window` on `screen`, from the Dock tile at `from`: the flower lands on the very middle of
 /// the screen (the part windows may use, so between the menu bar and the Dock), wherever the window is. None when anything is off the screen.
@@ -422,10 +376,10 @@ pub fn plan(screen: &Screen, window: Rect, from: Rect, edge: Edge, warm: Option<
     if !screen.contains(wx, wy) {
         return None;
     }
-    let size = (window.w.min(window.h) * SIZE_OF_WINDOW).clamp(100.0, 220.0).round();
     let v = screen.visible;
+    let size = (v.h.min(v.w * 0.7) * SIZE_OF_SCREEN).clamp(220.0, 900.0).round();
     let land = (v.x + v.w / 2.0, v.y + v.h / 2.0);
-    Some(Plan { screen: f, window, from, edge, land, size, warm: warm.unwrap_or(MARK_WARM), look: Look::Flat, pointer: None, hello: false, perch: perch(screen, &window, land, size / 64.0) })
+    Some(Plan { screen: f, window, from, edge, land, size, warm: warm.unwrap_or(MARK_WARM), look: Look::Flat, pointer: None, full: false })
 }
 
 /// For the main window's page, before it loads: this start's opening is the Dock's, so the page does not play its own.
@@ -436,49 +390,45 @@ pub fn page_script(at_ms: u128) -> String {
 
 // ---- The motion ----------------------------------------------------------------------------------------------------
 
-/// The stir before the leap, in ms: light at the Dock, the first grains of pollen, and the flower crouching in its tile.
-/// Something is about to happen, and the eye is there when it does.
-pub const STIR_MS: f64 = 170.0;
-/// The leap from the Dock to the middle of the screen: quick, as a thing flung.
-pub const LEAP_MS: f64 = 350.0;
-/// When the flower lands.
-pub const LAND_MS: f64 = STIR_MS + LEAP_MS;
-/// The clock the motion after the landing runs on, keyframes in percent, as unfold.css has them (the page's own clock
-/// is longer; over the desktop the same beats run quicker).
-pub const CLOCK_MS: f64 = 1200.0;
-/// The page's landing, rest (after the blink), breath, window and end, in percent of its clock.
-const LANDED: f64 = 32.0;
-const RESTS: f64 = 54.0;
-const OPENS: f64 = 63.0;
-const FULL: f64 = 84.0;
-/// The first part (leap, landing, look, blink, breath) ends here, without a wave; then the flower waits, breathing, for
-/// the page.
-pub const READY_MS: f64 = LAND_MS + (OPENS - LANDED) / 100.0 * CLOCK_MS;
-/// The first time, it waves one petal between the blink and the breath.
-pub const WAVE_MS: f64 = 1050.0;
-/// From the breath to the warm glass filling the window.
-pub const SHEET_MS: f64 = (FULL - OPENS) / 100.0 * CLOCK_MS;
+/// The story's moments, in ms. Two tellings of one story: in full (the first time) and short (every other start), which
+/// comes up from the Dock and rises to the middle in one breath.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Times {
+    /// The desktop has gone soft by then.
+    soft: f64,
+    /// The little flower in the Dock ducks under the screen's edge, and is gone.
+    duck: f64,
+    gone: f64,
+    /// It comes up from under the edge, large.
+    up: f64,
+    /// It winds up (petals back and in), and lets go: the petals turn as it rises to the middle.
+    wind: f64,
+    go: f64,
+    /// It has come to rest in the middle, and may open.
+    ready: f64,
+    /// How long its centre takes to become the window.
+    sheet: f64,
+    /// How long the ring of light takes to cross the screen.
+    ring: f64,
+    /// How far the petals turn, in degrees (a multiple of 60, so that they end as they began).
+    turn: f64,
+}
+
+const FULL: Times = Times { soft: 700.0, duck: 430.0, gone: 640.0, up: 740.0, wind: 1960.0, go: 2230.0, ready: 3560.0, sheet: 380.0, ring: 1900.0, turn: 360.0 };
+const SHORT: Times = Times { soft: 280.0, duck: 40.0, gone: 170.0, up: 170.0, wind: 170.0, go: 190.0, ready: 930.0, sheet: 260.0, ring: 900.0, turn: 180.0 };
+
 /// The glass stays whole this long after it fills the window, so the window is surely on screen under it.
-pub const HOLD_FULL_MS: f64 = 80.0;
+pub const HOLD_FULL_MS: f64 = 60.0;
 /// The glass clears, and Mini is there.
-pub const CLEAR_MS: f64 = (100.0 - FULL) / 100.0 * CLOCK_MS;
-/// The peek, in ms from the glass filling the window (Mini can be used all the while): out from behind the edge, up,
-/// settled, down again, and gone home.
-const PEEK_AT: f64 = 140.0;
-const PEEK_UP: f64 = 340.0;
-const PEEK_REST: f64 = 480.0;
-const DUCK_AT: f64 = 1180.0;
-const HOME_MS: f64 = 1400.0;
-/// The light at the Dock as the flower gets home.
-const GLINT_MS: f64 = 260.0;
+pub const CLEAR_MS: f64 = 240.0;
 
 /// The moments the event loop needs: see [`Plan::beats`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Beats {
     /// When the flower is ready to open (ms of the story).
     pub ready: f64,
-    /// When the flower is back in the Dock, and when the overlay is done (ms from the start of the glass).
-    pub home: f64,
+    /// When the glass fills the window, and when the overlay is done (ms from the start of the glass).
+    pub sheet: f64,
     pub end: f64,
 }
 
@@ -533,11 +483,25 @@ fn track(t: f64, keys: &[(f64, f64, Ease)]) -> f64 {
     keys[keys.len() - 1].1
 }
 
-/// How a part of the flower moves inside it: offset in the flower's units (y down), scale and opacity.
+/// A weight on a spring, let go at 0 and drawn to 1: `period` ms to swing once if nothing held it back, `damp` how much
+/// does (below 1 it goes past and comes back). This is what gives the flower its weight; no curve is drawn by hand.
+fn spring(t: f64, period: f64, damp: f64) -> f64 {
+    if t <= 0.0 {
+        return 0.0;
+    }
+    let w = std::f64::consts::TAU / period;
+    let d = w * (1.0 - damp * damp).sqrt();
+    let (sn, cs) = (d * t).sin_cos();
+    1.0 - (-damp * w * t).exp() * (cs + damp * w / d * sn)
+}
+
+/// How a part of the flower moves inside it: offset in the flower's units (y down), its own turn (degrees, clockwise),
+/// scale and opacity.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Part {
     pub dx: f64,
     pub dy: f64,
+    pub rot: f64,
     pub sx: f64,
     pub sy: f64,
     pub opacity: f64,
@@ -549,7 +513,7 @@ pub struct Sheet {
     pub rect: Rect,
     pub radius: f64,
     pub opacity: f64,
-    /// The lighter wash over it as it grows (the page's `.uf-sheet::after`).
+    /// The lighter wash over it as it grows.
     pub light: f64,
 }
 
@@ -559,23 +523,25 @@ pub struct Frame {
     /// The flower's middle, from the landing point (screen points, y down).
     pub x: f64,
     pub y: f64,
-    /// The flower's scale against its landed size, how it is stretched (`sy` along `axis`, `sx` across it; the axis in
-    /// degrees clockwise from upright) and its lean (degrees, clockwise).
+    /// The flower's scale against its size in the middle, how it is stretched (`sy` along `axis`, `sx` across it; the
+    /// axis in degrees clockwise from upright) and its lean (degrees, clockwise).
     pub scale: f64,
     pub sx: f64,
     pub sy: f64,
     pub axis: f64,
     pub rot: f64,
+    pub opacity: f64,
     pub petals: [Part; 6],
     pub core: Part,
     pub eyes: Part,
-    pub shadow: Part,
     pub sheet: Sheet,
-    /// The part of the screen the flower may be seen in (all of it until it hides behind the window).
-    pub clip: Rect,
-    /// The light at the Dock, and the ring of light that spreads from it as the flower leaps.
+    /// How soft the desktop is, 0 to 1.
+    pub soft: f64,
+    /// The light that wells up from the Dock's edge, the ring of it that crosses the screen, and the light the flower
+    /// brings with it (centred on the flower).
     pub glow: Light,
     pub ring: Light,
+    pub halo: Light,
     pub motes: [Mote; MOTES],
 }
 
@@ -585,6 +551,7 @@ impl Frame {
     pub fn matrix(&self) -> [f64; 4] {
         let (s, c) = self.axis.to_radians().sin_cos();
         let (a, b, d) = (self.sx * c * c + self.sy * s * s, (self.sx - self.sy) * s * c, self.sx * s * s + self.sy * c * c);
+        // The stretch is along `axis`; an upright axis stretches up and down.
         let (rs, rc) = self.rot.to_radians().sin_cos();
         [rc * a - rs * b, rc * b - rs * d, rs * a + rc * b, rs * b + rc * d].map(|v| v * self.scale)
     }
@@ -606,19 +573,21 @@ pub struct Mote {
     pub opacity: f64,
 }
 
-/// The grains that rise from the Dock, and all of them with the six the landing shakes loose.
-const RISING: usize = 10;
-pub const MOTES: usize = RISING + 6;
+/// The grains that rise in the light along the Dock's edge, and all of them with those the turning petals throw off.
+const RISING: usize = 64;
+pub const MOTES: usize = RISING + 16;
 
-/// Each petal's direction from the centre (the page's `--ox`/`--oy`), in the mark's order.
-pub const PETAL_OUT: [(f64, f64); 6] = [(0.0, -1.0), (0.866, -0.5), (0.866, 0.5), (0.0, 1.0), (-0.866, 0.5), (-0.866, -0.5)];
+/// Each petal's angle round the centre, clockwise from the top, in the mark's order.
+const PETAL_AT: [f64; 6] = [0.0, 60.0, 120.0, 180.0, 240.0, 300.0];
+/// How far the petals' middles are from the centre in the mark, in its units.
+const PETAL_OUT: f64 = 16.0;
 
-/// How far the petals and the centre trail in flight (as unfold.css). The eyes lead instead: it looks where it goes.
-const LAG_PETAL: f64 = 6.0;
-const LAG_CORE: f64 = 3.2;
-const LEAD_EYES: f64 = 2.4;
 /// How far the eyes move inside the centre when the flower looks somewhere (its units, sideways and up or down).
-const GAZE: (f64, f64) = (3.4, 2.6);
+const GAZE: (f64, f64) = (4.6, 3.4);
+/// How far in from the screen's edge the flower's middle is while it looks over it, against its size.
+const OVER: f64 = 0.16;
+/// It is a little nearer to you there than in the middle.
+const NEAR: f64 = 1.24;
 
 fn mix(a: f64, b: f64, t: f64) -> f64 {
     a + (b - a) * t
@@ -629,78 +598,56 @@ fn span(t: f64, a: f64, b: f64) -> f64 {
     ((t - a) / (b - a)).clamp(0.0, 1.0)
 }
 
-fn middle(r: &Rect) -> (f64, f64) {
-    (r.x + r.w / 2.0, r.y + r.h / 2.0)
-}
-
-/// Where the story is on the page's clock (percent) at `m` ms, and how far through the wave (0 to 1) while it waves.
-fn story(plan: &Plan, m: f64) -> (f64, Option<f64>) {
-    let pct = |m: f64| LANDED + (m.max(LAND_MS) - LAND_MS) / CLOCK_MS * 100.0;
-    let from = LAND_MS + (RESTS - LANDED) / 100.0 * CLOCK_MS;
-    let wave = plan.wave_ms();
-    if wave > 0.0 && m > from {
-        if m < from + wave {
-            return (RESTS, Some((m - from) / wave));
-        }
-        return (pct(m - wave), None);
-    }
-    (pct(m), None)
-}
-
-/// The leap's path: from the tile's middle straight out of the Dock, bending onto the landing and coming up to it
-/// from just below, so the landing's overshoot carries on the climb. `x` is the eased progress, 0 to 1.
-fn path(plan: &Plan, x: f64) -> (f64, f64) {
-    let p0 = middle(&plan.from);
-    let u = plan.unit();
-    let p3 = (plan.land.0, plan.land.1 - 3.0 * u);
-    let dist = (p3.0 - p0.0).hypot(p3.1 - p0.1).max(1.0);
-    let out = plan.edge.out();
-    let p1 = (p0.0 + out.0 * dist * 0.55, p0.1 + out.1 * dist * 0.55);
-    let p2 = (p3.0, p3.1 + dist * 0.12);
-    let b = |a: f64, b1: f64, c: f64, d: f64| {
-        let s = 1.0 - x;
-        s * s * s * a + 3.0 * s * s * x * b1 + 3.0 * s * x * x * c + x * x * x * d
-    };
-    (b(p0.0, p1.0, p2.0, p3.0), b(p0.1, p1.1, p2.1, p3.1))
-}
-
-/// It leaves fast: the crouch has done the slow start.
-const LEAP_EASE: Ease = Ease(0.32, 0.0, 0.2, 1.0);
-const GROW_EASE: Ease = Ease(0.3, 0.0, 0.2, 1.0);
-
-/// How flat the flower is as it lands: wider, and shorter (`sx`, `sy`).
-pub const SQUASH: (f64, f64) = (1.26, 0.8);
-/// How far down it crouches in its tile before it leaps: wider, and shorter.
-const CROUCH: (f64, f64) = (0.13, 0.2);
-/// How much the flower stretches along its way at full speed, and narrows across it.
-const STRETCH: (f64, f64) = (0.4, 0.2);
-
-/// The flower's speed on its path at `fl` (0 to 1 of the leap), in points over a 25th of the way.
-fn velocity(plan: &Plan, fl: f64) -> (f64, f64) {
-    let (a, b) = (path(plan, LEAP_EASE.at((fl - 0.02).max(0.0))), path(plan, LEAP_EASE.at((fl + 0.02).min(1.0))));
-    (b.0 - a.0, b.1 - a.1)
-}
-
-/// How fast that is, 0 to 1, against the fastest it goes: the same on a small screen and a large one.
-fn haste(plan: &Plan, (vx, vy): (f64, f64)) -> f64 {
-    let from = middle(&plan.from);
-    let far = (plan.land.0 - from.0).hypot(plan.land.1 - from.1).max(1.0);
-    (vx.hypot(vy) / (far * 0.09)).min(1.0)
-}
-
 /// 0 to 1, easing in and out (for blends).
 fn smooth(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The trailing offsets the page's keyframes give after the landing (in units of the part's lag).
-const SETTLE: [(f64, f64, Ease); 4] = [
-    (33.0, -1.6 / 6.0, Ease(0.4, 0.0, 0.5, 1.0)),
-    (45.0, 0.5 / 6.0, Ease(0.4, 0.0, 0.5, 1.0)),
-    (54.0, 0.0, Ease(0.4, 0.0, 0.2, 1.0)),
-    (100.0, 0.0, Ease::LINEAR),
-];
+fn middle(r: &Rect) -> (f64, f64) {
+    (r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+/// Where the Dock's edge of the screen is, level with Mini's tile: the light wells up there and the flower comes from it.
+pub fn source(plan: &Plan) -> (f64, f64) {
+    let (t, s) = (middle(&plan.from), plan.screen);
+    match plan.edge {
+        Edge::Bottom => (t.0, s.y + s.h),
+        Edge::Left => (s.x, t.1),
+        Edge::Right => (s.x + s.w, t.1),
+    }
+}
+
+/// Where the large flower's middle is and how large it is, without its squash: under the edge, up over it for a look
+/// (in full), and away to the middle.
+fn place(plan: &Plan, t: &Times, m: f64) -> (f64, f64, f64) {
+    let (x, y, scale) = drawn_to(plan, t, m);
+    // The springs are all but still by then; this takes the last of it out, so that it opens from the very middle.
+    let rest = smooth(span(m, t.ready - 380.0, t.ready));
+    (mix(x, plan.land.0, rest), mix(y, plan.land.1, rest), mix(scale, 1.0, rest))
+}
+
+fn drawn_to(plan: &Plan, t: &Times, m: f64) -> (f64, f64, f64) {
+    let (at, out) = (source(plan), plan.edge.out());
+    let depth = |d: f64| (at.0 + out.0 * d * plan.size, at.1 + out.1 * d * plan.size);
+    let under = depth(-0.62);
+    if plan.full {
+        let over = depth(OVER);
+        let come = spring(m - t.up, 760.0, 0.62);
+        // It sinks a little as it winds up.
+        let sink = depth(OVER - 0.075);
+        let low = smooth(span(m, t.wind, t.go));
+        let (hx, hy) = (mix(under.0, over.0, come) + (sink.0 - over.0) * low, mix(under.1, over.1, come) + (sink.1 - over.1) * low);
+        // Sideways it lets itself be carried a little longer, so the way up bends.
+        let (ry, rx) = (spring(m - t.go, 1150.0, 0.76), spring(m - t.go, 1330.0, 0.86));
+        let (ax, ay) = if out.1 != 0.0 { (rx, ry) } else { (ry, rx) };
+        (mix(hx, plan.land.0, ax), mix(hy, plan.land.1, ay), mix(NEAR, 1.0, ry))
+    } else {
+        let (ry, rx) = (spring(m - t.up, 800.0, 0.74), spring(m - t.up, 900.0, 0.84));
+        let (ax, ay) = if out.1 != 0.0 { (rx, ry) } else { (ry, rx) };
+        (mix(under.0, plan.land.0, ax), mix(under.1, plan.land.1, ay), mix(NEAR, 1.0, ry))
+    }
+}
 
 /// How the whole flower is held at one moment (see [`Frame`]).
 struct Pose {
@@ -713,61 +660,107 @@ struct Pose {
     rot: f64,
 }
 
-/// The frame at `m` ms of the story: 0 to [`Plan::ready_ms`] is the stir, the leap, the landing and the breath; from
-/// there the glass and the peek. `m` past it counts from the moment the glass starts (the wait in between draws the
-/// ready frame).
-pub fn frame(plan: &Plan, m: f64) -> Frame {
-    let fl = span(m, STIR_MS, LAND_MS);
-    let landed = m >= LAND_MS;
-    let into = m - plan.ready_ms();
-    let (p, wave) = story(plan, m);
-    // The wave comes in and goes out softly; the raised petal swings two and a half times.
-    let hail = wave.map_or(0.0, |w| smooth(w / 0.16) * smooth((1.0 - w) / 0.16));
-    let swing = wave.map_or(0.0, |w| (w * 2.5 * std::f64::consts::TAU).sin()) * hail;
+/// The little flower in Mini's tile: it perks up, and ducks under the screen's edge.
+fn little(plan: &Plan, t: &Times, m: f64) -> Pose {
+    let (at, out, edge) = (middle(&plan.from), plan.edge.out(), source(plan));
+    let start = plan.start_scale();
+    let s = plan.size * start;
+    let far = (at.0 - edge.0).abs().max((at.1 - edge.1).abs()) + s;
+    // Up a touch first, as anything does before it ducks.
+    let perk = track(m, &[((t.duck - 170.0).max(0.0), 0.0, Ease(0.3, 0.0, 0.3, 1.0)), (t.duck, 1.0, Ease(0.5, 0.0, 0.8, 0.5)), (t.gone, 0.0, Ease::LINEAR)]);
+    let down = Ease(0.6, 0.0, 0.9, 0.5).at(span(m, t.duck, t.gone));
+    let d = 0.2 * s * perk - far * down;
+    Pose { x: at.0 + out.0 * d, y: at.1 + out.1 * d, scale: start, sx: 1.0 - 0.06 * perk, sy: 1.0 + 0.1 * perk, axis: 0.0, rot: 0.0 }
+}
 
-    let pose = if into > 0.0 {
-        behind(plan, into)
-    } else if landed {
-        settling(plan, p, hail, swing)
+/// The large flower, stretched along its way by its own speed and squashed where it is stopped.
+fn large(plan: &Plan, t: &Times, m: f64) -> Pose {
+    let (x, y, scale) = place(plan, t, m);
+    let (a, b) = (place(plan, t, m - 8.0), place(plan, t, m + 8.0));
+    let (vx, vy) = ((b.0 - a.0) / 16.0, (b.1 - a.1) / 16.0);
+    // Points a ms, against its own size: the same on a small screen and a large one.
+    let v = vx.hypot(vy) / plan.size * 400.0;
+    let k = (v / 2.4).min(1.0);
+    let long = 0.13 * k * k * (3.0 - 2.0 * k);
+    // What it takes to stop it goes into its shape: a spring of its own, a little behind.
+    let jelly = |from: f64, by: f64| {
+        let d = m - from;
+        if d <= 0.0 { 0.0 } else { by * (-d / 210.0).exp() * (d / 330.0 * std::f64::consts::TAU).sin() }
+    };
+    let stop = if plan.full { jelly(t.up + 330.0, -0.085) + jelly(t.go + 560.0, -0.06) } else { jelly(t.up + 390.0, -0.07) };
+    let crouch = if plan.full { smooth(span(m, t.wind, t.go)) * (1.0 - smooth(span(m, t.go, t.go + 130.0))) } else { 0.0 };
+    let breath = 0.035 * breath_in(t, m);
+    let tall = 1.0 + long + stop - 0.11 * crouch;
+    let axis = if long > 0.002 { vx.atan2(-vy).to_degrees() } else { 0.0 };
+    // An axis is a line: up and down are the same to it, and it eases to upright as the speed goes.
+    let axis = if axis > 90.0 { axis - 180.0 } else if axis < -90.0 { axis + 180.0 } else { axis } * smooth(k * 3.0);
+    // In full it leans over the edge towards the middle of the screen, as someone looking round a door.
+    let side = if plan.land.0 >= source(plan).0 { 1.0 } else { -1.0 };
+    let lean = if plan.full && plan.edge == Edge::Bottom {
+        let here = spring(m - t.up - 90.0, 820.0, 0.6) * (1.0 - spring(m - t.go, 900.0, 0.8));
+        5.0 * side * here
     } else {
-        leaping(plan, m, fl)
+        0.0
     };
+    Pose { x, y, scale: scale * (1.0 - breath), sx: 1.0 - 0.62 * (tall - 1.0), sy: tall, axis, rot: lean }
+}
 
-    // In flight the layers trail behind the way the flower moves, harder where it moves fastest; by the landing they
-    // have come round to the page's keyframes.
-    let (vx, vy) = if landed { (0.0, 0.0) } else { velocity(plan, fl) };
-    let len = vx.hypot(vy);
-    let k = haste(plan, (vx, vy)) * (1.0 - Ease(0.4, 0.0, 0.6, 1.0).at(span(fl, 0.75, 1.0)));
-    let way = if len > 0.0 { (vx / len * k, vy / len * k) } else { (0.0, 0.0) };
-    let settle = if landed { 1.0 } else { Ease(0.4, 0.0, 0.6, 1.0).at(span(fl, 0.75, 1.0)) };
-    let trail = |lag: f64| (-way.0 * lag, -way.1 * lag + track(p, &SETTLE) * lag * settle);
+/// The breath before it opens, 0 to 1.
+fn breath_in(t: &Times, m: f64) -> f64 {
+    Ease(0.4, 0.0, 0.2, 1.0).at(span(m, t.ready - if t.sheet > 300.0 { 300.0 } else { 150.0 }, t.ready))
+}
 
-    // In the breath the petals draw in a little and swell, before the centre opens; behind the glass they let go again.
-    let gather = Ease(0.4, 0.0, 0.2, 1.0).at(span(p, RESTS, OPENS)) * (1.0 - span(into, 0.0, SHEET_MS));
+/// How far the petals have turned round the centre at `m` ms, in degrees: back a little as it winds up, round as it
+/// lets go, a little past, and home. `late` ms behind for a petal that trails.
+fn turned(plan: &Plan, t: &Times, m: f64, late: f64) -> f64 {
+    let m = m - late;
+    let back = if plan.full { -26.0 } else { -14.0 };
+    let wind = if plan.full { smooth(span(m, t.wind, t.go)) } else { 1.0 };
+    let free = if plan.full { spring(m - t.go, 1500.0, 0.7) } else { spring(m - t.go, 900.0, 0.7) };
+    let free = mix(free, 1.0, smooth(span(m, t.ready - 300.0, t.ready)));
+    back * wind + (t.turn - back * wind) * free - 9.0 * breath_in(t, m + late)
+}
+
+/// The frame at `m` ms of the story: 0 to [`Plan::ready_ms`] is everything up to the breath; from there its centre opens
+/// into the window. `m` past it counts from the moment the glass starts (the wait in between draws the ready frame).
+pub fn frame(plan: &Plan, m: f64) -> Frame {
+    let t = plan.times();
+    let into = m - t.ready;
+    // Past the ready moment the flower itself rests: it opens from where it is.
+    let at = m.min(t.ready);
+    let small = at < t.up;
+    let mut pose = if small { little(plan, &t, at) } else { large(plan, &t, at) };
+    let open = opening(plan, &t, into);
+    pose.x = mix(pose.x, plan.land.0, smooth(open.t * 2.0));
+    pose.y = mix(pose.y, plan.land.1, smooth(open.t * 2.0));
+    pose.scale *= open.grow;
+
+    // The petals: drawn in as it winds up, thrown wide by the turn, and home.
+    let fold = if plan.full {
+        // Half shut as it comes up, opening as it looks round.
+        let shy = 0.55 * (1.0 - spring(at - t.up - 160.0, 900.0, 0.6));
+        let wind = smooth(span(at, t.wind, t.go));
+        shy.max(0.0) + wind * (1.0 - spring(at - t.go - 40.0, 980.0, 0.5))
+    } else {
+        1.0 - spring(at - t.up - 60.0, 760.0, 0.56)
+    };
+    let fold = if small { 0.0 } else { fold };
+    let breath = breath_in(&t, at) * (1.0 - smooth(open.t * 4.0));
     let petals = std::array::from_fn(|i| {
-        let (ox, oy) = PETAL_OUT[i];
-        let (tx, ty) = trail(LAG_PETAL);
-        let s = mix(0.92, 1.0, fl) * mix(1.0, 1.08, gather);
-        let pull = -1.6 * gather;
-        // The upper right petal is the one it waves: lifted out, and swung about the flower's middle.
-        let (wx, wy) = if i == 1 {
-            let (sn, cs) = (-6.0 * hail + 17.0 * swing).to_radians().sin_cos();
-            let r = 16.0 + 9.0 * hail;
-            (r * (ox * cs - oy * sn) - 16.0 * ox, r * (ox * sn + oy * cs) - 16.0 * oy)
-        } else {
-            (0.0, 0.0)
-        };
-        Part { dx: tx + ox * pull + wx, dy: ty + oy * pull + wy, sx: s, sy: s, opacity: 1.0 }
+        // Each a little behind the one before it: they fan out as they go, and close up as they arrive.
+        let turn = if small { 0.0 } else { turned(plan, &t, at, 7.0 * i as f64) };
+        let a = turn + open.turn;
+        let (sn, cs) = (PETAL_AT[i] + a).to_radians().sin_cos();
+        let r = PETAL_OUT * (1.0 - 0.36 * fold - 0.11 * breath);
+        let (s0, c0) = PETAL_AT[i].to_radians().sin_cos();
+        let s = 1.0 - 0.07 * fold.max(0.0) + 0.05 * breath;
+        Part { dx: r * sn - PETAL_OUT * s0, dy: -r * cs + PETAL_OUT * c0, rot: a, sx: s, sy: s, opacity: open.petals }
     });
-
     let core = {
-        let (tx, ty) = trail(LAG_CORE);
-        let breath = track(p, &[(57.0, 1.0, Ease(0.4, 0.0, 0.6, 1.0)), (61.0, 0.92, Ease(0.3, 0.0, 0.3, 1.0)), (63.0, 1.0, Ease::LINEAR)]);
-        let s = mix(0.94, 1.0, fl) * breath;
-        Part { dx: tx, dy: ty, sx: s, sy: s, opacity: 1.0 }
+        let s = 1.0 + 0.03 * fold.max(0.0) - 0.05 * breath;
+        // The glass takes its place.
+        Part { dx: 0.0, dy: 0.0, rot: 0.0, sx: s, sy: s, opacity: 1.0 - span(into, 90.0, 110.0) }
     };
-
-    let shadow = shadow_at(p, fl, landed);
     Frame {
         x: pose.x - plan.land.0,
         y: pose.y - plan.land.1,
@@ -776,232 +769,225 @@ pub fn frame(plan: &Plan, m: f64) -> Frame {
         sy: pose.sy,
         axis: pose.axis,
         rot: pose.rot,
+        // Behind the window from the moment it is there.
+        opacity: if into >= t.sheet { 0.0 } else { 1.0 },
         petals,
         core,
-        eyes: eyes_at(plan, p, into, hail, way),
-        shadow,
-        sheet: sheet_at(plan, into),
-        clip: clip_at(plan, into),
-        glow: glow_at(plan, m, into),
-        ring: ring_at(m),
-        motes: std::array::from_fn(|i| mote_at(plan, i, m)),
+        eyes: eyes_at(plan, &t, at, into),
+        sheet: sheet_at(plan, &t, into),
+        soft: soft_at(plan, &t, m, into),
+        glow: glow_at(plan, &t, m, into),
+        ring: ring_at(&t, m),
+        halo: {
+            // It grows with the flower as that comes at you, to a point.
+            let l = halo_at(&t, at, into);
+            Light { scale: l.scale * pose.scale.min(1.6), ..l }
+        },
+        motes: std::array::from_fn(|i| mote_at(plan, &t, i, m)),
     }
 }
 
-/// In the tile, crouching towards the Dock, and then on its way.
-fn leaping(plan: &Plan, m: f64, fl: f64) -> Pose {
-    let (x, y) = path(plan, LEAP_EASE.at(fl));
-    let out = plan.edge.out();
-    let crouch = if fl <= 0.0 { smooth(m / (STIR_MS * 0.8)) } else { 1.0 - smooth(fl / 0.14) };
-    // Stretched along its way by its speed, narrower across it; flattening as it comes in to land.
-    let (vx, vy) = velocity(plan, fl);
-    let k = haste(plan, (vx, vy));
-    let arrive = smooth((fl - 0.8) / 0.2);
-    let sx = (1.0 - STRETCH.1 * k) * (1.0 + CROUCH.0 * crouch);
-    let sy = (1.0 + STRETCH.0 * k) * (1.0 - CROUCH.1 * crouch);
-    let axis = vx.atan2(-vy).to_degrees() * (1.0 - arrive);
-    // Its foot stays put as it crouches.
-    let start = plan.start_scale();
-    let sink = CROUCH.1 * crouch * plan.size * start / 2.0;
-    // It leans a little into the way it travels, and is upright as it lands.
-    let side = if plan.land.0 >= middle(&plan.from).0 { 1.0 } else { -1.0 };
-    let lean = 4.0 * side * (std::f64::consts::PI * (fl / 0.8).min(1.0)).sin();
-    Pose {
-        x: x - out.0 * sink,
-        y: y - out.1 * sink,
-        scale: mix(start, 1.0, GROW_EASE.at(fl)),
-        sx: mix(sx, SQUASH.0, arrive),
-        sy: mix(sy, SQUASH.1, arrive),
-        axis,
-        rot: lean,
-    }
+/// The opening, `into` ms from its start: the whole flower comes at you, turning, its centre becoming the window and
+/// its petals sweeping past.
+struct Opening {
+    t: f64,
+    grow: f64,
+    turn: f64,
+    petals: f64,
 }
 
-/// Landed: it comes down flat, springs up taller, and settles, as jelly does; the first time it then rocks as it waves.
-fn settling(plan: &Plan, p: f64, hail: f64, swing: f64) -> Pose {
-    let e = Ease(0.3, 0.0, 0.4, 1.0);
-    let bob = Ease(0.4, 0.0, 0.5, 1.0);
-    let dy = track(p, &[(32.0, -3.0, bob), (42.0, 0.8, bob), (50.0, 0.0, Ease::LINEAR)]);
-    Pose {
-        x: plan.land.0,
-        y: plan.land.1 + dy * plan.unit(),
-        scale: 1.0,
-        sx: track(p, &[(32.0, SQUASH.0, e), (38.0, 0.94, e), (44.0, 1.03, e), (50.0, 0.995, e), (54.0, 1.0, Ease::LINEAR)]),
-        sy: track(p, &[(32.0, SQUASH.1, e), (38.0, 1.07, e), (44.0, 0.98, e), (50.0, 1.004, e), (54.0, 1.0, Ease::LINEAR)]),
-        axis: 0.0,
-        rot: -7.0 * hail + 2.5 * swing,
-    }
+fn opening(plan: &Plan, t: &Times, into: f64) -> Opening {
+    let k = span(into, 0.0, t.sheet);
+    let r0 = MARK_CENTRE.2 * plan.unit();
+    // As the glass is the flower's own centre, the flower grows with it.
+    let grow = (reach(plan, t, into) / r0).min(4.5);
+    Opening { t: k, grow, turn: 60.0 * Ease(0.5, 0.0, 0.4, 1.0).at(k), petals: 1.0 - smooth(span(k, 0.3, 0.86)) }
 }
 
-/// How the glass spreads, sideways and up and down: wider first.
-fn spread(into: f64) -> (f64, f64) {
-    let t = span(into, 0.0, SHEET_MS);
-    (Ease(0.45, 0.0, 0.1, 1.0).at(t), Ease(0.6, 0.0, 0.1, 1.0).at(t))
+/// How far the glass has spread from the flower's middle: a circle, until it meets the window's edges.
+fn reach(plan: &Plan, t: &Times, into: f64) -> f64 {
+    let r0 = MARK_CENTRE.2 * plan.unit();
+    let w = plan.window;
+    let (cx, cy) = plan.land;
+    let far = (cx - w.x).max(w.x + w.w - cx).max((cy - w.y).max(w.y + w.h - cy)) * 1.02;
+    mix(r0, far.max(r0), Ease(0.6, 0.0, 0.3, 1.0).at(span(into, 0.0, t.sheet)))
 }
 
-/// Behind the glass, then behind the window: carried along inside the glass, so it is never seen past it,
-/// and once Mini is there, up over the edge for a look and down again.
-fn behind(plan: &Plan, into: f64) -> Pose {
-    let (g, w) = (sheet_at(plan, into).rect, plan.window);
-    let (gm, wm) = (middle(&g), middle(&w));
-    let Some(q) = plan.perch else {
-        // No room to peek: it stays in the middle of the glass, which is whole by the time the flower goes.
-        return Pose { x: gm.0, y: gm.1, scale: mix(1.0, 0.6, spread(into).1), sx: 1.0, sy: 1.0, axis: 0.0, rot: 0.0 };
-    };
-    // In the middle of the glass at first, seen through it like something in amber; then up to its edge.
-    let e = Ease(0.4, 0.0, 0.2, 1.0).at(span(into, 0.3 * SHEET_MS, SHEET_MS));
-    let edge = if q.out.1 < 0.0 {
-        (gm.0 + (q.hidden.0 - wm.0) * e, g.y + (q.hidden.1 - w.y))
-    } else {
-        let inside = if q.out.0 > 0.0 { g.x + g.w - (w.x + w.w - q.hidden.0) } else { g.x + (q.hidden.0 - w.x) };
-        (inside, gm.1 + (q.hidden.1 - wm.1) * e)
-    };
-    let f = into - SHEET_MS;
-    let (up, set) = (Ease(0.2, 0.7, 0.3, 1.0), Ease(0.4, 0.0, 0.4, 1.0));
-    let mid = (PEEK_UP + PEEK_REST) / 2.0;
-    let h = track(f, &[(PEEK_AT, 0.0, up), (PEEK_UP, PEEK_OVER, set), (mid, 0.97, set), (PEEK_REST, 1.0, Ease::LINEAR), (DUCK_AT, 1.0, set), (DUCK_AT + 70.0, 1.05, Ease(0.6, 0.0, 0.9, 0.6)), (HOME_MS, 0.0, Ease::LINEAR)]);
-    let tall = track(f, &[(PEEK_AT, 1.0, set), (PEEK_AT + 80.0, 1.14, set), (PEEK_UP, 0.95, set), (mid, 1.02, set), (PEEK_REST, 1.0, Ease::LINEAR), (DUCK_AT, 1.0, set), (DUCK_AT + 70.0, 0.96, set), (HOME_MS - 60.0, 1.12, set), (HOME_MS, 1.0, Ease::LINEAR)]);
-    let sway = 3.5 * (std::f64::consts::TAU * span(f, PEEK_REST, DUCK_AT)).sin();
-    Pose {
-        x: mix(gm.0, edge.0, e) + q.out.0 * q.reach * h,
-        y: mix(gm.1, edge.1, e) + q.out.1 * q.reach * h,
-        scale: mix(1.0, q.scale, e),
-        sx: 1.0 - 0.6 * (tall - 1.0),
-        sy: tall,
-        axis: 0.0,
-        rot: q.rot * e + sway,
-    }
-}
-
-/// The flower is in front of the desktop until the glass has filled the window; from then on it is behind the window, so
-/// only what is past the edge it peeks over shows (nothing at all when it has no place to peek from).
-fn clip_at(plan: &Plan, into: f64) -> Rect {
-    if into < SHEET_MS {
-        return plan.screen;
-    }
-    plan.perch.map_or(Rect { w: 0.0, h: 0.0, ..plan.screen }, |q| q.beyond)
-}
-
-/// The eyes: they look where the flower goes, then at the pointer, blink, close as the glass opens over them, and look
-/// down at Mini from the window's edge.
-fn eyes_at(plan: &Plan, p: f64, into: f64, hail: f64, way: (f64, f64)) -> Part {
+/// The eyes. In full: up over the edge they look to the side, then find your pointer and blink; they look where it goes;
+/// in the middle they find you again. They shut as the window opens over them.
+fn eyes_at(plan: &Plan, t: &Times, m: f64, into: f64) -> Part {
     let shut = Ease(0.5, 0.0, 0.5, 1.0);
-    let f = into - SHEET_MS;
-    if f >= 0.0 {
-        let down = smooth(span(f, PEEK_REST - 60.0, PEEK_REST + 60.0)) * (1.0 - smooth(span(f, 830.0, 880.0)));
-        let blink = track(f, &[(820.0, 1.0, shut), (865.0, 0.08, shut), (920.0, 1.0, Ease::LINEAR)]);
-        return Part { dx: 0.0, dy: GAZE.1 * down, sx: 1.0, sy: blink, opacity: 1.0 };
-    }
-    let (gx, gy) = plan.pointer.map_or((0.0, 0.0), |(px, py)| {
-        let (dx, dy) = (px - plan.land.0, py - plan.land.1);
+    let e = Ease(0.3, 0.0, 0.2, 1.0);
+    // Where the pointer is from where the flower is now.
+    let (hx, hy, _) = place(plan, t, m);
+    let you = plan.pointer.map_or((0.0, 0.0), |(px, py)| {
+        let (dx, dy) = (px - hx, py - hy);
         let d = dx.hypot(dy).max(1.0);
-        let near = (d / plan.size).min(1.0);
-        (dx / d * near * GAZE.0, dy / d * near * GAZE.1)
+        let near = (d / (plan.size * 0.5)).min(1.0);
+        (dx / d * near, dy / d * near)
     });
-    let look = (smooth(span(p, 36.0, 40.0)) * (1.0 - smooth(span(p, 48.5, 50.5)))).max(hail);
-    let blink = track(p, &[(47.0, 1.0, shut), (49.5, 0.08, shut), (52.0, 1.0, Ease::LINEAR)]);
-    let close = track(into, &[(0.0, 1.0, shut), (45.0, 0.08, Ease::LINEAR)]);
-    Part { dx: way.0 * LEAD_EYES + gx * look, dy: way.1 * LEAD_EYES + gy * look, sx: 1.0, sy: blink * close, opacity: 1.0 }
-}
-
-/// The soft shadow under the flower comes in as it lands, and goes as the window opens.
-fn shadow_at(p: f64, fl: f64, landed: bool) -> Part {
-    if !landed {
-        return Part { dx: 0.0, dy: 1.0, sx: 1.04, sy: 1.04, opacity: 0.6 * span(fl, 0.7, 1.0) };
-    }
-    let e = Ease(0.2, 0.7, 0.3, 1.0);
-    let s = track(p, &[(32.0, 1.04, e), (40.0, 1.0, Ease::LINEAR), (58.0, 1.0, Ease::LINEAR), (64.0, 1.4, Ease::LINEAR)]);
-    Part {
-        dx: 0.0,
-        dy: track(p, &[(32.0, 1.0, e), (40.0, 0.0, Ease::LINEAR)]),
-        sx: s,
-        sy: s,
-        opacity: track(p, &[(32.0, 0.6, e), (40.0, 0.9, Ease::LINEAR), (58.0, 0.9, Ease::LINEAR), (64.0, 0.0, Ease::LINEAR)]),
-    }
-}
-
-/// The light at the Dock: it wells up under Mini's icon before the leap and fades behind it, and glints once more when
-/// the flower is home.
-fn glow_at(plan: &Plan, m: f64, into: f64) -> Light {
-    let e = Ease(0.3, 0.0, 0.3, 1.0);
-    let stir = track(m, &[(0.0, 0.0, e), (STIR_MS * 0.85, 0.8, Ease::LINEAR), (STIR_MS + 60.0, 0.8, e), (STIR_MS + 520.0, 0.0, Ease::LINEAR)]);
-    let glint = if plan.perch.is_some() {
-        let h = SHEET_MS + HOME_MS;
-        track(into, &[(h - 60.0, 0.0, e), (h + 40.0, 0.5, e), (h + GLINT_MS, 0.0, Ease::LINEAR)])
+    let side = if plan.land.0 >= source(plan).0 { 1.0 } else { -1.0 };
+    let blink = |at: f64| track(m, &[(at - 70.0, 1.0, shut), (at, 0.07, shut), (at + 100.0, 1.0, Ease::LINEAR)]);
+    let (gx, gy, lids) = if plan.full {
+        let (u, g) = (t.up, t.go);
+        // Up, then a look to the far side, then you.
+        let up = track(m, &[(u, 1.0, e), (u + 420.0, 0.0, Ease::LINEAR)]);
+        let round = track(m, &[(u + 330.0, 0.0, e), (u + 480.0, 1.0, Ease::LINEAR), (u + 740.0, 1.0, e), (u + 880.0, 0.0, Ease::LINEAR)]);
+        let look = track(m, &[(u + 740.0, 0.0, e), (u + 880.0, 1.0, Ease::LINEAR), (t.wind + 60.0, 1.0, e), (g, 0.0, Ease::LINEAR)]);
+        let away = track(m, &[(t.wind + 60.0, 0.0, e), (g, 1.0, Ease::LINEAR), (g + 420.0, 1.0, e), (g + 700.0, 0.0, Ease::LINEAR)]);
+        let again = track(m, &[(g + 620.0, 0.0, e), (g + 800.0, 1.0, Ease::LINEAR), (t.ready - 260.0, 1.0, e), (t.ready - 80.0, 0.0, Ease::LINEAR)]);
+        let look = look.max(again);
+        (-side * round + you.0 * look, -0.75 * up - 0.12 * round + you.1 * look - 0.8 * away, blink(u + 700.0).min(blink(g + 900.0)))
     } else {
-        0.0
+        let away = track(m, &[(t.up, 1.0, e), (t.up + 330.0, 1.0, e), (t.up + 460.0, 0.0, Ease::LINEAR)]);
+        let look = track(m, &[(t.up + 380.0, 0.0, e), (t.up + 480.0, 1.0, Ease::LINEAR), (t.ready - 90.0, 1.0, e), (t.ready, 0.0, Ease::LINEAR)]);
+        (you.0 * look, you.1 * look - 0.7 * away, blink(t.up + 560.0))
     };
-    let scale = if glint > 0.0 { 0.55 } else { mix(0.5, 1.0, Ease(0.2, 0.7, 0.3, 1.0).at(span(m, 0.0, STIR_MS + 200.0))) };
-    Light { scale, opacity: stir.max(glint) }
+    let close = track(into, &[(0.0, 1.0, shut), (60.0, 0.07, Ease::LINEAR)]);
+    let small = m < t.up;
+    let (gx, gy) = if small { (0.0, 0.0) } else { (gx, gy) };
+    Part { dx: gx * GAZE.0, dy: gy * GAZE.1, rot: 0.0, sx: 1.0, sy: if small { 1.0 } else { lids * close }, opacity: 1.0 - span(into, 60.0, 110.0) }
 }
 
-/// The glow's size along the Dock and out from it, in tiles.
-pub const GLOW_TILES: (f64, f64) = (9.0, 3.4);
-/// How long the ring of light takes to spread and fade.
-const RING_MS: f64 = 640.0;
+/// The desktop goes soft as the light comes, and sharp again as the window opens.
+fn soft_at(plan: &Plan, t: &Times, m: f64, into: f64) -> f64 {
+    let most = if plan.full { 1.0 } else { 0.85 };
+    let come = Ease(0.3, 0.0, 0.3, 1.0).at(span(m, 0.0, t.soft));
+    most * come * (1.0 - Ease(0.4, 0.0, 0.4, 1.0).at(span(into, 0.15 * t.sheet, t.sheet + 60.0)))
+}
 
-/// The ring's radius when it is done: a good part of the screen.
+/// The light along the Dock's edge: it wells up before anything moves, swells as the flower comes, and goes with it.
+fn glow_at(plan: &Plan, t: &Times, m: f64, into: f64) -> Light {
+    let e = Ease(0.3, 0.0, 0.3, 1.0);
+    let opacity = if plan.full {
+        track(m, &[(0.0, 0.0, Ease(0.4, 0.0, 0.5, 1.0)), (t.up - 60.0, 0.86, e), (t.up + 260.0, 1.0, e), (t.wind, 0.86, e), (t.go + 160.0, 1.0, e), (t.go + 1000.0, 0.22, e), (t.ready, 0.16, Ease::LINEAR)])
+    } else {
+        track(m, &[(0.0, 0.0, e), (t.up, 0.95, e), (t.up + 160.0, 1.0, e), (t.ready, 0.12, Ease::LINEAR)])
+    };
+    let scale = if plan.full {
+        track(m, &[(0.0, 0.35, Ease(0.3, 0.0, 0.3, 1.0)), (t.up, 0.86, e), (t.up + 420.0, 1.06, e), (t.wind, 0.97, e), (t.go + 700.0, 1.12, Ease::LINEAR)])
+    } else {
+        track(m, &[(0.0, 0.4, e), (t.up + 200.0, 1.05, Ease::LINEAR)])
+    };
+    // Mini's icon gets the flower back with a last glint of it.
+    let home = track(into, &[(t.sheet - 40.0, 0.0, e), (t.sheet + 70.0, 0.5, e), (t.sheet + HOLD_FULL_MS + CLEAR_MS, 0.0, Ease::LINEAR)]);
+    if home > 0.0 {
+        return Light { scale: 0.16, opacity: home };
+    }
+    Light { scale, opacity: opacity * (1.0 - span(into, 0.0, t.sheet * 0.6)) }
+}
+
+/// A light's colours from its middle out: colour, opacity, and how far out (0 to 1).
+pub type Stops<const N: usize> = [([u8; 3], f64, f64); N];
+/// Gold in the middle, then coral, rose and violet as it thins, as at sunset: a thin yellow laid over a blue desktop turns
+/// green, and a thin white one grey.
+pub const GLOW_STOPS: Stops<6> = [([255, 250, 232], 0.98, 0.0), ([255, 236, 184], 0.92, 0.18), ([255, 203, 134], 0.76, 0.38), ([255, 150, 118], 0.5, 0.6), ([236, 110, 158], 0.24, 0.82), ([170, 100, 230], 0.0, 1.0)];
+/// The ring: clear in the middle, then a soft band from the violet of the eyes through the flower's own colours to white.
+pub const RING_STOPS: Stops<9> = [([170, 130, 255], 0.0, 0.0), ([170, 130, 255], 0.0, 0.5), ([170, 130, 255], 0.26, 0.63), ([250, 110, 160], 0.4, 0.74), ([255, 160, 100], 0.55, 0.82), ([255, 224, 130], 0.7, 0.89), ([255, 250, 232], 0.85, 0.94), ([170, 230, 255], 0.4, 0.972), ([170, 230, 255], 0.0, 1.0)];
+pub const HALO_STOPS: Stops<5> = [([255, 250, 232], 0.95, 0.0), ([255, 234, 178], 0.86, 0.38), ([255, 190, 128], 0.46, 0.58), ([246, 128, 140], 0.18, 0.8), ([190, 100, 220], 0.0, 1.0)];
+/// A grain of pollen and the light round it (its box is [`MOTE_BOX`] times the grain).
+pub const MOTE_STOPS: Stops<4> = [([255, 250, 232], 1.0, 0.0), ([255, 244, 205], 1.0, 0.27), ([255, 228, 137], 0.4, 0.36), ([255, 228, 137], 0.0, 1.0)];
+pub const MOTE_BOX: f64 = 3.4;
+/// What each petal, and the centre, lays on the one under it: large as it is now, the flower needs it to be six petals
+/// and not one shape. Its box is [`SHADE_BOX`] times the part.
+pub const SHADE_STOPS: Stops<4> = [([150, 62, 0], 0.3, 0.0), ([150, 62, 0], 0.3, 0.76), ([150, 62, 0], 0.09, 0.88), ([150, 62, 0], 0.0, 1.0)];
+pub const SHADE_BOX: f64 = 1.26;
+/// The centre is a little lighter towards its rim, as a round thing in light is.
+pub const ROUND_STOPS: Stops<3> = [([255, 206, 120], 0.0, 0.0), ([255, 206, 120], 0.0, 0.55), ([255, 214, 130], 0.34, 1.0)];
+
+/// The light's size, along the Dock's edge and out from it, against the screen's own sides. It is centred on the edge,
+/// so half of it is seen.
+pub const GLOW_OF_SCREEN: (f64, f64) = (1.25, 1.2);
+/// The flower's own light, against the flower.
+pub const HALO_OF_FLOWER: f64 = 2.5;
+
+/// The ring's radius when it is done: past the screen's far corner.
 pub fn ring_radius(plan: &Plan) -> f64 {
-    plan.screen.w.min(plan.screen.h) * 0.5
+    plan.screen.w.hypot(plan.screen.h) * 1.1
 }
 
-/// The ring of light the leap pushes out from the Dock.
-fn ring_at(m: f64) -> Light {
-    let t = span(m, STIR_MS, STIR_MS + RING_MS);
-    Light { scale: mix(0.08, 1.0, Ease(0.15, 0.6, 0.35, 1.0).at(t)), opacity: 0.6 * (t / 0.08).min(1.0) * (1.0 - t).powf(1.4) }
+/// The ring of light that leaves the Dock's edge with the flower and crosses the whole screen.
+fn ring_at(t: &Times, m: f64) -> Light {
+    let k = span(m, t.up + 40.0, t.up + 40.0 + t.ring);
+    Light { scale: mix(0.05, 1.0, Ease(0.25, 0.4, 0.55, 1.0).at(k)), opacity: 0.9 * smooth(k / 0.12) * (1.0 - k).powf(1.1) }
+}
+
+/// The light round the flower: it has it with it from the edge on, and it is brightest as the petals fly open.
+fn halo_at(t: &Times, m: f64, into: f64) -> Light {
+    let come = smooth(span(m, t.up, t.up + 400.0));
+    let fly = spring(m - t.go, 1100.0, 0.55);
+    Light { scale: 0.8 + 0.2 * fly, opacity: come * (0.4 + 0.45 * fly).clamp(0.0, 1.0) * (1.0 - span(into, 0.0, t.sheet * 0.7)) }
 }
 
 /// The size of a grain of pollen at scale 1, in points.
 pub fn mote_radius(plan: &Plan) -> f64 {
-    plan.unit() * 1.1
+    (plan.screen.h / 982.0 * 3.0).clamp(2.0, 6.0)
 }
 
-/// Grain `i` at `m` ms. The first ones drift up out of the Dock from the stir on; the last six are shaken loose from
-/// between the petals by the landing. Each has its own place, size and pace, the same every time.
-fn mote_at(plan: &Plan, i: usize, m: f64) -> Mote {
+/// Grain `i` at `m` ms. Most drift up through the light, all along the Dock's edge; the last ones are thrown off by the
+/// turning petals, and curl away. Each has its own place, size and pace, the same every time.
+fn mote_at(plan: &Plan, t: &Times, i: usize, m: f64) -> Mote {
     let chance = |k: f64| (((i as f64 + 1.0) * 12.9898 + k * 78.233).sin() * 43758.5453).rem_euclid(1.0);
+    let (s, at, out) = (plan.screen, source(plan), plan.edge.out());
+    let (wide, tall) = if out.1 != 0.0 { (s.w, s.h) } else { (s.h, s.w) };
     if i < RISING {
-        let t = span(m, 90.0 * chance(1.0) + 14.0 * i as f64, 760.0 + 420.0 * chance(2.0));
-        let tile = plan.from.w.min(plan.from.h);
-        let (at, out) = (middle(&plan.from), plan.edge.out());
-        let rise = tile * (0.3 + mix(1.4, 4.2, chance(3.0)) * Ease(0.1, 0.5, 0.4, 1.0).at(t));
-        let aside = tile * (3.4 * (chance(4.0) - 0.5) + 0.22 * (t * 5.0 + 6.0 * chance(5.0)).sin());
-        let twinkle = 0.75 + 0.25 * (t * 22.0 + 6.0 * chance(6.0)).sin();
+        let (first, last, life) = if plan.full { (60.0, 1500.0, mix(1500.0, 2600.0, chance(2.0))) } else { (0.0, 260.0, mix(560.0, 900.0, chance(2.0))) };
+        let k = span(m, mix(first, last, chance(1.0)), mix(first, last, chance(1.0)) + life);
+        // Thickest near Mini's icon, thinning along the edge.
+        let c = chance(4.0) * 2.0 - 1.0;
+        let aside = wide * 0.52 * c * c.abs().sqrt() + 14.0 * (k * 6.0 + 6.0 * chance(5.0)).sin();
+        let rise = tall * (0.01 + mix(0.12, 0.56, chance(3.0)) * Ease(0.15, 0.4, 0.5, 1.0).at(k));
+        let twinkle = 0.62 + 0.38 * (m / mix(90.0, 190.0, chance(8.0)) + 6.0 * chance(6.0)).sin();
+        let small = chance(7.0);
         return Mote {
             x: at.0 + out.0 * rise + out.1.abs() * aside,
             y: at.1 + out.1 * rise + out.0.abs() * aside,
-            scale: mix(0.45, 1.0, chance(7.0)),
-            opacity: (std::f64::consts::PI * t).sin().max(0.0) * twinkle,
+            scale: mix(0.34, 1.0, small * small),
+            opacity: (std::f64::consts::PI * k).sin().max(0.0).powf(0.7) * twinkle * (1.0 - span(m, t.ready, t.ready + 120.0)),
         };
     }
-    let t = span(m, LAND_MS - 20.0, LAND_MS + 380.0 + 160.0 * chance(1.0));
-    let a = ((i - RISING) as f64 * 60.0 + 30.0 + 16.0 * (chance(2.0) - 0.5)).to_radians();
-    let r = plan.unit() * mix(26.0, mix(44.0, 56.0, chance(3.0)), Ease(0.1, 0.6, 0.3, 1.0).at(t));
-    let opacity = if t > 0.0 { 1.0 - t } else { 0.0 };
-    Mote { x: plan.land.0 + r * a.sin(), y: plan.land.1 - r * a.cos(), scale: mix(0.7, 1.1, chance(4.0)) * (1.0 - 0.5 * t), opacity }
+    let n = (i - RISING) as f64;
+    let from = t.go + if plan.full { 150.0 + 22.0 * n } else { 90.0 + 10.0 * n };
+    let life = if plan.full { 1000.0 + 300.0 * chance(1.0) } else { 460.0 + 120.0 * chance(1.0) };
+    let k = span(m, from, from + life);
+    // Off the tip of a petal as it passes, and round with it for a while.
+    let (hx, hy, scale) = place(plan, t, from.max(t.up));
+    let (fx, fy, _) = place(plan, t, m.min(t.ready).max(from));
+    let go = Ease(0.05, 0.55, 0.35, 1.0).at(k);
+    let a = (n * 137.5 + 95.0 * go).to_radians();
+    let r = plan.unit() * scale * mix(27.0, mix(46.0, 74.0, chance(3.0)), go);
+    let c = (mix(fx, hx, 0.35 * go), mix(fy, hy, 0.35 * go));
+    Mote {
+        x: c.0 + r * a.sin(),
+        y: c.1 - r * a.cos(),
+        scale: mix(0.7, 1.7, chance(4.0)) * (1.0 - 0.6 * k),
+        opacity: if k > 0.0 { smooth(k / 0.08) * (1.0 - k).powf(0.8) } else { 0.0 },
+    }
 }
 
-/// The warm glass `into` ms from its start: the flower's own centre, which spreads into the window in front of it (wider
-/// first, so it is a capsule on the way, rounder than the window until the end), holds while the window shows under it,
-/// and clears. It is a little see-through as it spreads, and whole once it fills the window.
-fn sheet_at(plan: &Plan, into: f64) -> Sheet {
-    let r0 = MARK_CENTRE.2 * plan.unit();
+/// The warm glass `into` ms from its start: the flower's own centre, a circle that grows until it meets the window's
+/// edges and takes their shape, holds while the window shows under it, and clears.
+fn sheet_at(plan: &Plan, t: &Times, into: f64) -> Sheet {
     let (cx, cy) = plan.land;
     let w = plan.window;
-    let t = span(into, 0.0, SHEET_MS);
-    let (ow, oh) = spread(into);
-    let rect = Rect { x: mix(cx - r0, w.x, ow), y: mix(cy - r0, w.y, oh), w: mix(2.0 * r0, w.w, ow), h: mix(2.0 * r0, w.h, oh) };
+    let r = reach(plan, t, into);
+    let k = span(into, 0.0, t.sheet);
+    // The circle, cut where it passes the window's edges. A window off to one side pulls it over.
+    let (r0, pull) = (MARK_CENTRE.2 * plan.unit(), smooth(k));
+    let cut = |c: f64, lo: f64, hi: f64| ((c - r).max(mix(lo.min(c - r0), lo, pull)), (c + r).min(mix(hi.max(c + r0), hi, pull)));
+    let ((x0, x1), (y0, y1)) = (cut(cx, w.x, w.x + w.w), cut(cy, w.y, w.y + w.h));
+    let rect = if k >= 1.0 { w } else { Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+    // Round until it meets an edge; from there its corners follow the window's.
     let round = rect.w.min(rect.h) / 2.0;
-    let radius = mix(round, WINDOW_CORNER, oh * oh).min(round);
-    let opacity = if into <= SHEET_MS {
-        // Over the eyes once they have closed.
-        0.88 * span(into, 25.0, 80.0) + 0.12 * t * t
+    let touch = (w.w.min(w.h) / 2.0).max(r0);
+    let met = span(r, touch, touch.max(w.w.max(w.h) / 2.0) + 1.0);
+    let radius = if k >= 1.0 { WINDOW_CORNER } else { mix(round, WINDOW_CORNER, met.sqrt() * met.sqrt().sqrt()).min(round) };
+    let opacity = if into <= t.sheet {
+        span(into, 40.0, 90.0)
     } else {
-        1.0 - Ease(0.4, 0.0, 0.6, 1.0).at(span(into, SHEET_MS + HOLD_FULL_MS, SHEET_MS + HOLD_FULL_MS + CLEAR_MS))
+        1.0 - Ease(0.25, 0.0, 0.5, 1.0).at(span(into, t.sheet + HOLD_FULL_MS, t.sheet + HOLD_FULL_MS + CLEAR_MS))
     };
-    // The lighter wash: from 66% of the clock to the fill (84%).
-    let light = 0.82 * span(into, (66.0 - OPENS) / 100.0 * CLOCK_MS, SHEET_MS);
-    Sheet { rect, radius, opacity, light }
+    Sheet { rect, radius, opacity, light: 0.7 * smooth(span(k, 0.25, 1.0)) }
 }
 
 /// Frames for the native keyframes: every `step` ms from `from` to `to`, both ends included.
@@ -1033,10 +1019,8 @@ fn ms(v: f64) -> Duration {
 pub enum Step {
     /// Start the warm sheet this many ms after the flight's start (it may be now or a little later).
     Sheet { at_ms: f64 },
-    /// Show Mini's window: the sheet covers where it will be.
+    /// Show Mini's window: the sheet covers where it will be. Its Dock icon is whole again.
     Reveal,
-    /// The flower is back in the Dock: Mini's icon is whole again.
-    Home,
     /// Take the overlay away.
     Close,
 }
@@ -1050,14 +1034,13 @@ pub struct Flight {
     go: Option<Instant>,
     sheet_sent: bool,
     revealed: bool,
-    home: bool,
     skipped: Option<Instant>,
     closed: bool,
 }
 
 impl Flight {
     pub fn new(start: Instant, beats: Beats) -> Flight {
-        Flight { start, beats, painted: None, go: None, sheet_sent: false, revealed: false, home: false, skipped: None, closed: false }
+        Flight { start, beats, painted: None, go: None, sheet_sent: false, revealed: false, skipped: None, closed: false }
     }
 
     /// The page has drawn its first frame.
@@ -1130,14 +1113,10 @@ impl Flight {
             }
         }
         if let Some(go) = self.go {
-            let full = go + ms(SHEET_MS);
+            let full = go + ms(self.beats.sheet);
             if !self.revealed && now >= full {
                 self.revealed = true;
                 steps.push(Step::Reveal);
-            }
-            if !self.home && now >= go + ms(self.beats.home) {
-                self.home = true;
-                steps.push(Step::Home);
             }
             if now >= go + ms(self.beats.end + 40.0) {
                 self.closed = true;
@@ -1162,9 +1141,7 @@ impl Flight {
             s + SKIP_FADE
         } else if let Some(go) = self.go {
             if !self.revealed {
-                go + ms(SHEET_MS)
-            } else if !self.home {
-                go + ms(self.beats.home)
+                go + ms(self.beats.sheet)
             } else {
                 go + ms(self.beats.end + 40.0)
             }
@@ -1291,7 +1268,7 @@ mod tests {
     #[test]
     fn the_flower_lands_on_the_screens_very_middle() {
         let p = a_plan();
-        assert_eq!(p.size, 196.0, "28% of the window's shorter side");
+        assert_eq!(p.size, 479.0, "over half of the height windows may use");
         assert_eq!(p.land, (756.0, 468.5), "the middle of the usable screen");
         // A window off to one side: the flower still lands on the screen's middle, and the glass spreads to the window.
         let s = laptop();
@@ -1319,193 +1296,192 @@ mod tests {
         (p.land.0 + f.x, p.land.1 + f.y)
     }
 
-    /// How large the flower is drawn, sideways and up and down.
-    fn drawn(f: &Frame) -> (f64, f64) {
-        let [xx, xy, yx, yy] = f.matrix();
-        (xx.hypot(xy), yx.hypot(yy))
+    fn in_full() -> Plan {
+        Plan { full: true, pointer: Some((1080.0, 610.0)), ..a_plan() }
     }
 
     #[test]
-    fn it_stirs_and_crouches_in_the_dock_before_it_leaps() {
-        let p = a_plan();
-        let tile = middle(&p.from);
-        let first = frame(&p, 0.0);
-        assert!((at(&p, &first).0 - tile.0).abs() < 1e-6 && (at(&p, &first).1 - tile.1).abs() < 1e-6, "on the Dock tile");
-        assert!((first.scale - p.start_scale()).abs() < 1e-9, "the size of the Dock's icon");
-        assert!((first.sx - 1.0).abs() < 0.02 && (first.sy - 1.0).abs() < 0.03, "and its shape");
-        assert_eq!((first.glow.opacity, first.ring.opacity), (0.0, 0.0), "nothing is lit yet");
-        let low = frame(&p, STIR_MS);
-        assert!(low.sx > 1.1 && low.sy < 0.85, "crouched: {} x {}", low.sx, low.sy);
-        let foot = |f: &Frame| at(&p, f).1 + 30.0 * p.unit() * f.scale * f.sy;
-        assert!((foot(&low) - foot(&first)).abs() < 1.5, "its foot stays on the tile");
-        assert!(low.glow.opacity > 0.7 && low.ring.opacity == 0.0);
-        assert!(low.motes[..RISING].iter().any(|g| g.opacity > 0.1), "pollen is rising already");
+    fn it_starts_as_the_icon_and_ducks_under_the_edge() {
+        for p in [a_plan(), in_full()] {
+            let (t, tile) = (p.times(), middle(&p.from));
+            let first = frame(&p, 0.0);
+            assert!((at(&p, &first).0 - tile.0).abs() < 1e-6 && (at(&p, &first).1 - tile.1).abs() < 3.0, "on the Dock tile");
+            assert!((first.scale - p.start_scale()).abs() < 1e-9, "the size of the Dock's icon");
+            assert_eq!((first.glow.opacity, first.soft), (0.0, 0.0), "nothing is lit yet, and the desktop is sharp");
+            // It is out of sight when it changes size.
+            let (gone, up) = (frame(&p, t.up - 0.01), frame(&p, t.up));
+            assert!(at(&p, &gone).1 - 30.0 * p.unit() * gone.scale > 982.0, "the little one is under the edge");
+            assert!(at(&p, &up).1 - 30.0 * p.unit() * up.scale * up.sy > 982.0, "and so is the large one");
+            assert!(up.scale > 10.0 * gone.scale);
+            assert!(up.glow.opacity > 0.8 && up.soft > 0.3, "the light and the soft desktop come first");
+        }
     }
 
     #[test]
-    fn it_leaps_to_the_middle_stretched_along_its_way() {
-        let p = a_plan();
-        let rising = frame(&p, STIR_MS + 110.0);
-        assert!(at(&p, &rising).1 < middle(&p.from).1 - 5.0);
-        assert!(rising.sy > 1.15 && rising.sx < 0.95, "stretched along its way: {} x {}", rising.sx, rising.sy);
-        // The stretch follows the path: where it moves up and to the right, so does the long side.
-        let (a, b) = (frame(&p, STIR_MS + 105.0), frame(&p, STIR_MS + 115.0));
-        let way = (b.x - a.x).atan2(-(b.y - a.y)).to_degrees();
-        assert!(way.abs() > 1.0 && (rising.axis - way).abs() < 2.0, "axis {} for a way of {way}", rising.axis);
-        assert!(rising.ring.opacity > 0.2 && rising.eyes.dy < -1.0, "a ring of light, and its eyes on where it goes");
-        let landed = frame(&p, LAND_MS);
-        assert!(landed.x.abs() < 1e-6 && (landed.y + 3.0 * p.unit()).abs() < 1e-6, "lands a touch high, as the page");
-        assert_eq!((landed.sx, landed.sy), SQUASH, "and lands squashed flat");
-        let rest = frame(&p, p.ready_ms());
-        assert_eq!((rest.x, rest.y, rest.sx, rest.sy, rest.rot), (0.0, 0.0, 1.0, 1.0, 0.0));
-        assert_eq!(rest.sheet.opacity, 0.0, "the glass waits for the page");
+    fn in_full_it_looks_over_the_edge_large_and_finds_the_pointer() {
+        let p = in_full();
+        let t = p.times();
+        let there = frame(&p, t.wind);
+        let (_, y) = at(&p, &there);
+        assert!(p.size * there.scale > 0.5 * 887.0, "half the screen tall");
+        assert!(y < 982.0 - 0.1 * p.size && y + 30.0 * p.unit() > 982.0 + 0.2 * p.size, "cut off by the screen's edge: {y}");
+        assert!((there.soft - 1.0).abs() < 1e-9);
+        let look = frame(&p, t.up + 1000.0).eyes;
+        assert!(look.dx > 1.5 && look.dy < -0.8, "up and to the right, where the pointer is: {look:?}");
+        assert!((look.dx / GAZE.0).hypot(look.dy / GAZE.1) <= 1.0 + 1e-9, "the eyes stay on the centre");
+        assert!(frame(&p, t.up + 700.0).eyes.sy < 0.1, "it blinks");
     }
 
     #[test]
-    fn a_dock_on_the_side_crouches_and_stretches_sideways() {
+    fn the_petals_wind_up_turn_past_and_come_home_round_a_still_face() {
+        for p in [a_plan(), in_full()] {
+            let t = p.times();
+            let turn = |m: f64, i: usize| frame(&p, m).petals[i].rot;
+            let from = if p.full { t.wind } else { t.up };
+            let all: Vec<f64> = (0..=400).map(|k| turn(mix(from, t.ready - 100.0, k as f64 / 400.0), 0)).collect();
+            assert!(all.iter().cloned().fold(f64::MAX, f64::min) < -10.0, "back first");
+            assert!(all.iter().cloned().fold(f64::MIN, f64::max) > t.turn, "then a little past");
+            assert_eq!(t.turn % 60.0, 0.0, "home is a whole number of petals");
+            assert!((turn(t.ready, 0) - t.turn + 9.0).abs() < 1.5, "and back, drawn in for the breath: {}", turn(t.ready, 0));
+            // The last one trails the first on the way round, and never overlaps the next round.
+            let mid = t.go + if p.full { 330.0 } else { 210.0 };
+            let behind = turn(mid, 0) - turn(mid, 5);
+            assert!(behind > 4.0 && behind < 40.0, "{behind}");
+            for (_, f) in frames(&p, 0.0, t.ready, 8.0) {
+                assert_eq!((f.eyes.rot, f.core.rot), (0.0, 0.0), "the face stays upright");
+            }
+        }
+    }
+
+    #[test]
+    fn it_comes_to_rest_in_the_very_middle() {
+        for p in [a_plan(), in_full()] {
+            let rest = frame(&p, p.ready_ms());
+            assert!(rest.x.hypot(rest.y) < 2.5, "{} {}", rest.x, rest.y);
+            assert!((rest.sx - 1.0).abs() < 0.01 && (rest.sy - 1.0).abs() < 0.01 && rest.rot.abs() < 0.5);
+            assert_eq!(rest.sheet.opacity, 0.0, "the glass waits for the page");
+            for q in &rest.petals {
+                assert_eq!(q.opacity, 1.0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_dock_on_the_side_sends_it_in_from_the_side() {
         let s = Screen { frame: r(0.0, 0.0, 1512.0, 982.0), visible: r(70.0, 25.0, 1442.0, 957.0) };
         let tile = tile_rect(&s, Edge::Left, 48.0, &Slot { before: 5.0, dividers_before: 0.0, items: 12.0, dividers: 1.0 });
-        let p = plan(&s, r(256.0, 120.0, 1000.0, 700.0), tile, Edge::Left, None).unwrap();
-        let (w, h) = drawn(&frame(&p, STIR_MS));
-        assert!(w < h, "flat against the left edge: {w} x {h}");
-        let (w, h) = drawn(&frame(&p, STIR_MS + 90.0));
-        assert!(w > h, "long the way it goes: {w} x {h}");
+        let p = Plan { full: true, ..plan(&s, r(256.0, 120.0, 1000.0, 700.0), tile, Edge::Left, None).unwrap() };
+        let up = frame(&p, p.times().up);
+        assert!(at(&p, &up).0 + 30.0 * p.unit() * up.scale < 0.0, "from behind the left edge");
+        let there = frame(&p, p.times().wind);
+        assert!(at(&p, &there).0 > 0.05 * p.size && at(&p, &there).0 < 0.4 * p.size);
+        assert!(there.rot.abs() < 1e-9, "upright");
     }
 
     #[test]
     fn nothing_jumps_from_one_frame_to_the_next() {
         let s = laptop();
         let tile = a_plan().from;
-        let mut hello = a_plan();
-        hello.hello = true;
-        hello.pointer = Some((300.0, 900.0));
         let side = plan(&s, r(40.0, 40.0, 1200.0, 860.0), tile, Edge::Bottom, None).unwrap();
-        let none = plan(&s, r(0.0, 25.0, 1512.0, 887.0), tile, Edge::Bottom, None).unwrap();
-        assert!(side.perch.is_some_and(|q| q.out == (1.0, 0.0)) && none.perch.is_none());
-        for p in [a_plan(), hello, side, none] {
+        for p in [a_plan(), in_full(), side, Plan { full: true, ..side }] {
+            let t = p.times();
             let all = frames(&p, 0.0, p.ready_ms() + p.beats().end, 4.0);
             for w in all.windows(2) {
-                let ((m, a), (_, b)) = (w[0], w[1]);
+                let ((m, a), (n, b)) = (w[0], w[1]);
+                // The little flower and the large one change places under the screen's edge.
+                if m < t.up && n >= t.up {
+                    continue;
+                }
                 let (pa, pb) = (at(&p, &a), at(&p, &b));
-                assert!((pa.0 - pb.0).hypot(pa.1 - pb.1) < if a.sheet.opacity > 0.8 { 36.0 } else { 24.0 }, "the flower at {m}: {pa:?} to {pb:?}");
+                assert!((pa.0 - pb.0).hypot(pa.1 - pb.1) < 24.0, "the flower at {m}: {pa:?} to {pb:?}");
                 let (ma, mb) = (a.matrix(), b.matrix());
-                assert!((0..4).all(|i| (ma[i] - mb[i]).abs() < 0.09), "its shape at {m}: {ma:?} to {mb:?}");
+                assert!((0..4).all(|i| (ma[i] - mb[i]).abs() < 0.26), "its shape at {m}: {ma:?} to {mb:?}");
                 for i in 0..6 {
-                    assert!((a.petals[i].dx - b.petals[i].dx).hypot(a.petals[i].dy - b.petals[i].dy) < 1.6, "petal {i} at {m}");
+                    let (q, z) = (a.petals[i], b.petals[i]);
+                    assert!((q.dx - z.dx).hypot(q.dy - z.dy) < 1.6 && (q.rot - z.rot).abs() < 5.0, "petal {i} at {m}");
                 }
                 assert!((a.eyes.dx - b.eyes.dx).hypot(a.eyes.dy - b.eyes.dy) < 1.0, "the eyes at {m}");
-                assert!((a.ring.opacity - b.ring.opacity).abs() < 0.12 && (a.glow.opacity - b.glow.opacity).abs() < 0.12, "the light at {m}");
-                assert!((0..MOTES).all(|i| (a.motes[i].opacity - b.motes[i].opacity).abs() < 1.01 && a.motes[i].x.is_finite()));
+                for (q, z) in [(a.ring, b.ring), (a.halo, b.halo)] {
+                    assert!((q.opacity - z.opacity).abs() < 0.12, "the light at {m}");
+                }
+                assert!((a.soft - b.soft).abs() < 0.05, "the desktop at {m}");
+                assert!(a.motes.iter().all(|g| g.x.is_finite() && g.y.is_finite() && (0.0..=1.0).contains(&g.opacity)));
             }
         }
     }
 
     #[test]
-    fn the_eyes_find_the_pointer_then_blink() {
-        let mut p = a_plan();
-        let pc = |p: &Plan, pc: f64| frame(p, LAND_MS + (pc - LANDED) / 100.0 * CLOCK_MS).eyes;
-        assert_eq!((pc(&p, 44.0).dx, pc(&p, 44.0).dy), (0.0, 0.0), "no pointer, nowhere to look");
-        p.pointer = Some((p.land.0 - 500.0, p.land.1 + 400.0));
-        let look = pc(&p, 44.0);
-        assert!(look.dx < -2.0 && look.dy > 1.0, "down and to the left: {look:?}");
-        assert!((look.dx / GAZE.0).hypot(look.dy / GAZE.1) <= 1.0 + 1e-9, "the eyes stay on the centre");
-        assert!(pc(&p, 49.5).sy < 0.1);
-        assert!((pc(&p, 45.0).sy - 1.0).abs() < 1e-9 && (pc(&p, 53.0).sy - 1.0).abs() < 1e-9);
-        assert!(pc(&p, 53.0).dx.abs() < 1e-9, "and look ahead again");
-    }
-
-    #[test]
-    fn the_first_time_it_waves_one_petal() {
-        let mut p = a_plan();
-        let quick = p.ready_ms();
-        p.hello = true;
-        assert_eq!(p.ready_ms(), quick + WAVE_MS);
-        let from = LAND_MS + (RESTS - LANDED) / 100.0 * CLOCK_MS;
-        let wave: Vec<Frame> = (0..=100).map(|i| frame(&p, from + WAVE_MS * i as f64 / 100.0)).collect();
-        let lean = |f: &Frame| f.petals[1].dx + f.petals[1].dy;
-        let turns = wave.windows(3).filter(|w| (lean(&w[1]) - lean(&w[0])) * (lean(&w[2]) - lean(&w[1])) < 0.0).count();
-        assert!(turns >= 4, "back and forth: {turns}");
-        assert!(wave.iter().all(|f| f.petals[4].dx == 0.0 && f.petals[4].dy == 0.0), "only that petal");
-        assert!(wave.iter().any(|f| f.rot < -5.0), "it leans into it");
-        // Then the same breath, as if nothing had come between.
-        let mut plain = p;
-        plain.hello = false;
-        assert_eq!(frame(&p, p.ready_ms() - 40.0).core, frame(&plain, plain.ready_ms() - 40.0).core);
-    }
-
-    #[test]
-    fn the_glass_opens_from_the_centre_to_the_window_holds_and_clears() {
-        let p = a_plan();
-        let ready = p.ready_ms();
-        let s0 = frame(&p, ready).sheet;
-        assert!((s0.rect.w - 36.0 * p.unit()).abs() < 1e-9, "the flower's own centre");
-        assert_eq!(middle(&s0.rect), p.land);
-        // On its way it is wider than tall against the window, and rounder than the window.
-        let mid = frame(&p, ready + SHEET_MS * 0.4).sheet;
-        assert!(mid.rect.w / p.window.w > mid.rect.h / p.window.h && mid.radius > WINDOW_CORNER);
-        assert!(mid.opacity > 0.85 && mid.opacity < 1.0, "a little see-through while it spreads");
-        let full = frame(&p, ready + SHEET_MS).sheet;
-        assert_eq!((full.rect, full.radius, full.opacity), (p.window, WINDOW_CORNER, 1.0));
-        assert!((full.light - 0.82).abs() < 1e-9);
-        assert_eq!(frame(&p, ready + SHEET_MS + HOLD_FULL_MS).sheet.opacity, 1.0, "held while the window shows");
-        assert!(frame(&p, ready + SHEET_MS + HOLD_FULL_MS + CLEAR_MS).sheet.opacity < 1e-9);
-        // The eyes are shut before the glass is over them.
-        assert!(frame(&p, ready + 46.0).eyes.sy < 0.1 && frame(&p, ready + 25.0).sheet.opacity < 0.01);
-    }
-
-    #[test]
-    fn the_flower_stays_behind_the_glass_and_then_behind_the_window() {
-        let p = a_plan();
-        let (ready, w) = (p.ready_ms(), p.window);
-        // From a little past half way, the glass covers all of it.
-        for i in 60..=100 {
-            let f = frame(&p, ready + SHEET_MS * i as f64 / 100.0);
-            let (c, r, g) = (at(&p, &f), 30.0 * p.unit() * f.scale, f.sheet.rect);
-            assert!(c.0 - r >= g.x && c.0 + r <= g.x + g.w && c.1 - r >= g.y - 1e-6 && c.1 + r <= g.y + g.h, "at {i}%");
-            assert_eq!(f.clip == p.screen, i < 100, "in front of the desktop until the window is there");
-        }
-        // Then only what is above the window shows.
-        let q = p.perch.unwrap();
-        assert_eq!(q.beyond, r(0.0, 0.0, 1512.0, w.y));
-        let up = frame(&p, ready + SHEET_MS + 700.0);
-        let eyes_foot = at(&p, &up).1 + (31.0 - 32.0 + MARK_EYE_R + up.eyes.dy) * p.unit() * up.scale;
-        assert!(eyes_foot < w.y, "both eyes over the edge");
-        assert!(at(&p, &up).1 + 14.0 * p.unit() * up.scale > w.y, "and the rest of it behind");
-        assert!(up.eyes.dy > 2.0, "looking down at Mini");
-        let gone = frame(&p, ready + p.beats().home);
-        assert!(at(&p, &gone).1 - 30.0 * p.unit() * gone.scale > w.y, "down again, out of sight");
-        // It never reaches the menu bar.
-        for (_, f) in frames(&p, ready + SHEET_MS, ready + p.beats().end, 8.0) {
-            assert!(at(&p, &f).1 - 30.0 * p.unit() * drawn(&f).1 >= 25.0 - 1e-6);
+    fn its_centre_becomes_the_window_as_the_petals_sweep_past() {
+        for p in [a_plan(), in_full()] {
+            let (t, ready) = (p.times(), p.ready_ms());
+            let s0 = frame(&p, ready).sheet;
+            assert!((s0.rect.w - 36.0 * p.unit()).abs() < 1e-6, "the flower's own centre");
+            assert!((s0.rect.w - s0.rect.h).abs() < 1e-6 && (s0.radius - s0.rect.w / 2.0).abs() < 1e-6, "round");
+            let mut last = 0.0;
+            for i in 0..=100 {
+                let f = frame(&p, ready + t.sheet * i as f64 / 100.0);
+                let (g, w) = (f.sheet.rect, p.window);
+                assert!(g.w >= last - 1e-6, "it only grows");
+                last = g.w;
+                assert!(g.x >= w.x - 1e-6 && g.y >= w.y - 1e-6 && g.x + g.w <= w.x + w.w + 1e-6 && g.y + g.h <= w.y + w.h + 1e-6, "never past the window at {i}%");
+            }
+            let mid = frame(&p, ready + t.sheet * 0.45);
+            assert!(mid.scale > 1.2 && mid.petals[0].opacity > 0.3, "the flower comes at you with it");
+            let full = frame(&p, ready + t.sheet);
+            assert_eq!((full.sheet.rect, full.sheet.radius, full.sheet.opacity, full.opacity), (p.window, WINDOW_CORNER, 1.0, 0.0));
+            assert_eq!(frame(&p, ready + t.sheet + HOLD_FULL_MS).sheet.opacity, 1.0, "held while the window shows");
+            let end = frame(&p, ready + p.beats().end);
+            assert!(end.sheet.opacity < 1e-9 && end.soft < 1e-9 && end.glow.opacity < 1e-9 && end.ring.opacity < 1e-9, "all clear");
+            // The eyes are shut before the glass is over them.
+            assert!(frame(&p, ready + 61.0).eyes.sy < 0.1 && frame(&p, ready + 40.0).sheet.opacity < 0.01);
         }
     }
 
     #[test]
-    fn it_peeks_where_there_is_room_and_nowhere_when_there_is_none() {
-        let (s, from) = (laptop(), a_plan().from);
-        let q = |w: Rect| plan(&s, w, from, Edge::Bottom, None).unwrap();
-        let low = q(r(256.0, 95.0, 1000.0, 700.0)).perch.unwrap();
-        assert!(low.out == (0.0, -1.0) && low.scale < a_plan().perch.unwrap().scale, "smaller in a narrow gap");
-        let left = q(r(300.0, 25.0, 1212.0, 887.0));
-        let l = left.perch.unwrap();
-        assert_eq!((l.out, l.rot, l.beyond), ((-1.0, 0.0), -90.0, r(0.0, 0.0, 300.0, 982.0)));
-        let filling = q(r(0.0, 25.0, 1512.0, 887.0));
-        assert!(filling.perch.is_none());
-        let b = filling.beats();
-        assert_eq!((b.home, b.end), (SHEET_MS, SHEET_MS + HOLD_FULL_MS + CLEAR_MS), "home at once, and no longer than the glass");
-        assert_eq!(frame(&filling, b.ready + SHEET_MS).clip.w, 0.0, "nothing of it over the window");
-    }
-
-    #[test]
-    fn frames_cover_both_ends() {
+    fn frames_cover_both_ends_and_a_start_is_quick() {
         let p = a_plan();
         let ready = p.ready_ms();
         let f = frames(&p, 0.0, ready, 1000.0 / 60.0);
-        assert_eq!(f.first().unwrap().0, 0.0);
-        assert_eq!(f.last().unwrap().0, ready);
-        assert!(f.len() >= 45);
+        assert_eq!((f.first().unwrap().0, f.last().unwrap().0), (0.0, ready));
         assert!(f.iter().all(|(_, fr)| [fr.x, fr.y, fr.scale, fr.rot, fr.axis, fr.sheet.rect.w].iter().all(|v| v.is_finite())));
-        assert!(READY_MS + SHEET_MS < 1160.0, "Mini is there in just over a second");
+        let b = p.beats();
+        assert!(b.ready + b.sheet < 1200.0, "Mini is there in just over a second");
+        let q = in_full().beats();
+        assert!(q.ready + q.sheet < 4000.0 && ms(q.ready + q.end + 100.0) < CLOSE_MAX, "and in four the first time");
+    }
+
+    /// The page's opening (ui/shell/src/frame/unfold.css) is the short telling: its light and its spring are these.
+    #[test]
+    fn the_pages_opening_has_the_same_light_and_the_same_spring() {
+        let css = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/shell/src/frame/unfold.css")).unwrap();
+        let rule = |name: &str| {
+            let from = css.find(&format!("\n.{name} {{")).unwrap();
+            &css[from..from + css[from..].find("\n}").unwrap()]
+        };
+        for (name, stops) in [("uf-glow", &GLOW_STOPS[..]), ("uf-ring", &RING_STOPS[..]), ("uf-halo", &HALO_STOPS[..])] {
+            for ([r, g, b], _, _) in stops {
+                assert!(rule(name).contains(&format!("rgba({r},{g},{b},")), "{name}: {r},{g},{b}");
+            }
+        }
+        let from = css.find("@keyframes uf-y").unwrap();
+        let curve = &css[from + css[from..].find("linear(").unwrap() + 7..];
+        let at: Vec<f64> = curve[..curve.find(')').unwrap()].split(',').map(|v| v.trim().parse().unwrap()).collect();
+        // Sampled evenly over its 760 ms; the last part of both is eased to rest.
+        for (i, v) in at.iter().enumerate().take(9) {
+            assert!((v - spring(760.0 * i as f64 / (at.len() - 1) as f64, 800.0, 0.74)).abs() < 0.002, "point {i}: {v}");
+        }
+    }
+
+    #[test]
+    fn it_is_told_in_full_once_for_each_edition() {
+        let dir = std::env::temp_dir().join(format!("mini-unfold-seen-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!seen(&dir));
+        std::fs::write(dir.join("unfold-seen"), (EDITION - 1).to_string()).unwrap();
+        assert!(!seen(&dir), "an older one does not count");
+        mark_seen(&dir);
+        assert!(seen(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1520,12 +1496,10 @@ mod tests {
         f.painted(at(300.0));
         assert_eq!(f.due(at(310.0)), vec![Step::Sheet { at_ms: beats.ready }]);
         assert!(f.due(at(320.0)).is_empty(), "once");
-        let full = beats.ready + SHEET_MS;
+        let full = beats.ready + beats.sheet;
         assert!(f.due(at(full - 5.0)).is_empty());
         assert_eq!(f.due(at(full + 1.0)), vec![Step::Reveal]);
-        assert!(!f.holds_reveal(), "Mini is there while the flower peeks");
-        assert_eq!(f.deadline(), Some(at(beats.ready) + ms(beats.home)));
-        assert_eq!(f.due(at(beats.ready + beats.home + 1.0)), vec![Step::Home]);
+        assert!(!f.holds_reveal(), "Mini is there while the glass clears");
         assert_eq!(f.due(at(beats.ready + beats.end + 41.0)), vec![Step::Close]);
         assert!(f.is_closed() && f.deadline().is_none());
     }
@@ -1622,36 +1596,35 @@ mod tests {
     fn export_the_frames() {
         let out = PathBuf::from(std::env::var("MINI_UNFOLD_OUT").expect("MINI_UNFOLD_OUT"));
         let num = |v: f64| serde_json::json!((v * 1000.0).round() / 1000.0);
-        for hello in [false, true] {
-            let mut p = a_plan();
-            (p.hello, p.look, p.pointer) = (hello, Look::Glass, Some((middle(&p.from).0 + 6.0, middle(&p.from).1 + 4.0)));
-            if hello {
-                p.pointer = Some((1080.0, 610.0));
-            }
+        for full in [false, true] {
+            let mut p = Plan { full, look: Look::Glass, ..a_plan() };
+            p.pointer = Some(if full { (1080.0, 610.0) } else { (middle(&p.from).0 + 6.0, middle(&p.from).1 + 4.0) });
             let b = p.beats();
             let frames: Vec<Value> = frames(&p, 0.0, b.ready + b.end, 1000.0 / 60.0)
                 .iter()
                 .map(|(m, f)| {
-                    let part = |q: &Part| [q.dx, q.dy, q.sx, q.sy, q.opacity];
                     let rc = |q: &Rect| [q.x, q.y, q.w, q.h];
                     let mut v = vec![*m, p.land.0 + f.x, p.land.1 + f.y];
                     v.extend(f.matrix());
-                    f.petals.iter().chain([&f.core, &f.eyes, &f.shadow]).for_each(|q| v.extend(part(q)));
+                    v.push(f.opacity);
+                    f.petals.iter().chain([&f.core, &f.eyes]).for_each(|q| v.extend([q.dx, q.dy, q.rot, q.sx, q.sy, q.opacity]));
                     v.extend(rc(&f.sheet.rect));
-                    v.extend([f.sheet.radius, f.sheet.opacity, f.sheet.light]);
-                    v.extend(rc(&f.clip));
-                    v.extend([f.glow.scale, f.glow.opacity, f.ring.scale, f.ring.opacity]);
+                    v.extend([f.sheet.radius, f.sheet.opacity, f.sheet.light, f.soft]);
+                    [f.glow, f.ring, f.halo].iter().for_each(|l| v.extend([l.scale, l.opacity]));
                     f.motes.iter().for_each(|g| v.extend([g.x, g.y, g.scale, g.opacity]));
                     Value::Array(v.into_iter().map(num).collect())
                 })
                 .collect();
+            let t = p.times();
             let plan = serde_json::json!({
                 "screen": [p.screen.w, p.screen.h], "window": [p.window.x, p.window.y, p.window.w, p.window.h],
                 "tile": [p.from.x, p.from.y, p.from.w, p.from.h], "land": p.land, "size": p.size, "pointer": p.pointer,
-                "ring": ring_radius(&p), "mote": mote_radius(&p), "glow": GLOW_TILES,
-                "stir": STIR_MS, "landed": LAND_MS, "ready": b.ready, "shown": b.ready + SHEET_MS, "home": b.ready + b.home, "end": b.ready + b.end,
+                "source": source(&p), "ring": ring_radius(&p), "mote": mote_radius(&p), "glow": GLOW_OF_SCREEN, "halo": HALO_OF_FLOWER,
+                "stops": { "glow": GLOW_STOPS, "ring": RING_STOPS, "halo": HALO_STOPS, "mote": MOTE_STOPS, "shade": SHADE_STOPS, "round": ROUND_STOPS },
+                "moteBox": MOTE_BOX, "shadeBox": SHADE_BOX,
+                "up": t.up, "wind": t.wind, "go": t.go, "ready": b.ready, "shown": b.ready + b.sheet, "end": b.ready + b.end,
             });
-            let name = if hello { "hello.json" } else { "start.json" };
+            let name = if full { "full.json" } else { "start.json" };
             std::fs::write(out.join(name), serde_json::json!({ "plan": plan, "frames": frames }).to_string()).unwrap();
         }
     }
