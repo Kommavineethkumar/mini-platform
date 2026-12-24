@@ -5,9 +5,9 @@ import { AskAgent } from "./AskAgent";
 import { capital, counted, grouped } from "./days";
 import type { DeckRow } from "./decks";
 import { useChanged } from "./motion";
-import { More, Words } from "./parts";
+import { Dots, More, Words } from "./parts";
 
-const about = (d: DeckRow) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : ""].filter(Boolean).join(" · ");
+const about = (d: DeckRow) => [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : ""].filter(Boolean);
 
 /** The first screen: what is ready, and every deck. */
 export function DecksView({ library, focusDeck, limit, tell, onReview, onOpen, onAdd, onNewDeck, onSample, onLimit }: {
@@ -60,10 +60,11 @@ export function DecksView({ library, focusDeck, limit, tell, onReview, onOpen, o
         </div>
         {!nothing && <Button kind="primary" size="lg" onClick={() => onReview()}>{`Review ${counted(library.ready, "card")}`}</Button>}
       </section>
-      <ul class="rows decks" ref={list} aria-label="Decks">
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul role="list" class="rows decks" ref={list} aria-label="Decks">
         {library.decks.map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={about(d)} data-deck={d.id} onClick={() => onOpen(d.id)}
+            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots facts={about(d)} />} data-deck={d.id} onClick={() => onOpen(d.id)}
               meta={d.ready ? undefined : d.next ? capital(d.next) : undefined}
               actions={d.ready ? <Button size="sm" label={`Review ${counted(d.ready, "card")} in ${d.name}`} onClick={() => onReview(d.id)}>{`Review ${grouped(d.ready)}`}</Button> : undefined} />
           </li>
