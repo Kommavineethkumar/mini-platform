@@ -133,27 +133,68 @@ A plugin names the app it extends and the point it attaches to, and says what it
 ```json
 {
   "schema": "mini.app/v1",
-  "id": "dev.acme.editor-vim",
-  "name": "Vim keys",
+  "id": "dev.acme.sort-lines",
+  "name": "Sort lines",
   "version": "0.1.0",
   "publisher": { "id": "acme", "name": "Acme" },
   "kind": "plugin",
   "entry": { "worker": "worker.js" },
   "extends": [
-    { "app": "dev.mini.editor", "point": "editor.keymap", "range": "^1.0.0" }
+    { "app": "dev.mini.editor", "point": "editor.command", "range": "^1.0.0" }
   ],
   "contributes": {
-    "editor.keymap": [ { "id": "vim", "title": "Vim", "handlers": { "key": "vim.key.v1" } } ]
+    "editor.command": [ { "id": "sort", "title": "Sort lines", "needs": "selection", "handlers": { "run": "lines.sort.v1" } } ]
   },
   "actions": [
-    { "id": "vim.key.v1", "title": "Handle a key", "sideEffect": "none", "handler": "worker" }
+    { "id": "lines.sort.v1", "title": "Sort lines", "sideEffect": "none", "handler": "worker" }
   ]
 }
 ```
 
 `extends[].range` uses the same version-range grammar as `consumes[].range` (full versions: `^1.0.0`, `>=1.2.0 <2.0.0`). For the shell's `palette.commands` point (version `1.0.0`) the range has to include that version: install refuses a package whose range leaves it out (`^2.0.0`), and the shell, for a package already installed, ignores such a range's commands. A plugin's permissions are its own: the host's never pass to it.
 
-What exists today: Mini checks the shape of `extends`, derives the kind, shows the package as an Add-on and runs the plugin's worker through its own actions. The shell declares one extension point of its own, `palette.commands`, and no host app declares any yet; the shell does not check `contributes` against any other point, and there are no plugin UI slots. A point id a plugin names for another host is correct for when that host defines it.
+There are two sorts of point today: a menu in an app that opened one (below), and the shell's own `palette.commands`. There are no plugin UI slots yet, so an add-on has no screen inside its host. A point id that a host does not declare is accepted at install and does nothing until the host declares it.
+
+#### Rows in an app's menu
+
+The Editor opens its More menu to add-ons with the point `editor.command`. Scaffold one with `mini app new "Sort lines" --kind plugin --for dev.mini.editor`. When the person picks your row, the action in `handlers.run` gets what they are working on, and what it sends back goes in its place:
+
+| | Fields |
+| --- | --- |
+| Handed to your action | `text` (the selection, or the whole file with nothing selected), `scope` (`selection` or `file`), `name` (the file's name, without its folder), `language` (for example `ts`; empty for plain text) |
+| Sent back | `text` to put in its place, `message` (one short line to show), or both. Leave `text` out to change nothing |
+
+```ts
+import { defineWorker } from "@mini/sdk/worker";
+
+export default defineWorker({
+  async "lines.sort.v1"(input: { text: string }) {
+    return { text: input.text.split("\n").sort((a, b) => a.localeCompare(b)).join("\n") };
+  },
+});
+```
+
+The change is one undo step and nothing is written to disk: the person saves. If they typed or changed file while your action ran, the answer is left out and they are told.
+
+- **The action:** one of your own, with `handler: "worker"` and `sideEffect: "none"`. A row whose action could change something is not shown.
+- **The row:** `id` (lowercase letters, digits, `.`, `_` or `-`, at most 64), a one-line `title` of at most 60 characters, an optional `description` of at most 160, and `needs: "selection"` to appear only with something selected. At most 12 rows per add-on. The host shows your add-on's name beside each.
+- **Size:** at most 3 MiB of JSON each way.
+
+**Opening a menu of your own app.** Declare the point in your manifest and ask for its rows when the menu opens. This is only for a top-level app, and the check at install refuses a malformed list:
+
+```json
+"extensionPoints": [
+  { "id": "pad.command", "version": "1.0.0", "title": "Commands in the More menu", "ui": { "slot": "context-menu" } }
+]
+```
+
+```ts
+const rows = await mini.addOns.menu("pad.command");            // [{ id, title, description?, needs?, from }]
+const r = await mini.addOns.run("pad.command", rows[0].id, { text });
+if (r.ok) use(r.output); else mini.ui.toastError(r.error.message); // the message already names the add-on
+```
+
+`version` is the version of what you hand over and take back: raise the major when an add-on written for the old shape would break, and Mini stops offering those add-ons. Write the shape down for add-on authors, as the table above does, check every answer before you use it, and keep the menu short: past three rows, put them behind one row of their own. The Library shows the point's `title` to people. `slot` can only be `context-menu` for now. An app that needs this at all sets `minHost` to the Mini version that has it, because an older Mini refuses a package with a field it does not know.
 
 #### Commands in the palette
 
