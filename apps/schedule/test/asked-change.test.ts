@@ -2,8 +2,8 @@
 // named, what stays when only a part is asked for, what the answer gives away, and the way back. Plain functions with a fake room.
 import { CollabConflictError } from "@mini/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Before, type BeforeStore, type ChangeRoom, bindChanger, changeAsked, putBackAsked, readBefore, removeAsked, runChange, runRemove } from "../src/askedChange";
-import { UNDO_ACTION, bindUndoer, eventFromAsk, fromRefused, runUndo } from "../src/askedEvent";
+import { type Before, type BeforeStore, type ChangeRoom, addedWayBack, bindChanger, changeAsked, putBackAsked, readBefore, removeAsked, runChange, runRemove } from "../src/askedChange";
+import { UNDO_ACTION, bindUndoer, createAsked, eventFromAsk, fromRefused, runUndo } from "../src/askedEvent";
 import type { Person, ScheduleEvent } from "../src/model";
 import type { Origin } from "../src/origin";
 
@@ -150,5 +150,36 @@ describe("asked before the screen is ready", () => {
     await runChange({ id: "c" }, { kind: "app", appId: TRIPS }, undefined, 500, 5);
     expect(change.mock.calls).toEqual([[{ id: "a" }, null, true], [{ id: "b" }, null, false], [{ id: "c" }, TRIPS, false]]);
     expect(await runRemove({ id: "a" }, { kind: "user" }, undefined, 100, 5)).toEqual({ removed: false, message: "Could not take that event off your schedule. Try again." });
+  });
+});
+
+describe("taking back what an assistant added", () => {
+  const add = async (r: ReturnType<typeof room>, s: BeforeStore) => addedWayBack(await createAsked({ title: "Dentist", date: "2024-02-12", time: "09:00" }, {
+    me, now: NOW, remindersOn: true, newId: () => "new1", inScope: () => true, roomFor: () => r, plan: { hasPrivate: true, privateReadOnly: false, scopeKind: "personal", roomReadOnly: false },
+  }), s);
+  it("takes the event off again, once, and only that one", async () => {
+    const r = room({}), s = store(), made = await add(r, s);
+    expect(made).toMatchObject({ created: true, undo: { action: "schedule.event.undo.v1", input: { id: "new1" }, title: "Take it off your schedule" } });
+    expect(await putBackAsked({ ...made.undo!.input, id: "e1" }, null, r, s)).toBeNull();
+    expect(await putBackAsked(made.undo!.input, null, r, s)).toEqual({ removed: true });
+    expect(r.value("new1")).toBeUndefined();
+    expect(await putBackAsked(made.undo!.input, null, r, s)).toBeNull();
+  });
+  it("takes it off for the person's Undo in a chat, which the Agent's app asks for, and for no other app", async () => {
+    const r = room({}), s = store(), made = await add(r, s);
+    expect(await putBackAsked(made.undo!.input, "dev.mini.notes", r, s)).toBeNull();
+    expect(await putBackAsked(made.undo!.input, "dev.mini.agent", r, s)).toEqual({ removed: true });
+    expect(r.value("new1")).toBeUndefined();
+  });
+  it("leaves it once the person has changed it", async () => {
+    const r = room({}), s = store(), made = await add(r, s);
+    await r.update("new1", { ...r.value("new1")!, title: "Dentist, bring the card" });
+    expect(await putBackAsked(made.undo!.input, null, r, s)).toMatchObject({ removed: false });
+    expect(r.value("new1")?.title).toBe("Dentist, bring the card");
+  });
+  it("names no way back for an event that was there already", async () => {
+    const r = room({}), s = store();
+    await add(r, s);
+    expect(await add(r, s)).not.toHaveProperty("undo");
   });
 });
