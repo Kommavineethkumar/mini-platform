@@ -1,6 +1,6 @@
 # Scratchpad
 
-Write anything here. In Files, press Edit first. To tick a line, put an x between its brackets, like this: [x]
+Write anything here. In Files, press Edit first. To tick a line there, press its box. Anywhere else, put an x between its brackets, like this: [x]
 
 ## Start with these
 
