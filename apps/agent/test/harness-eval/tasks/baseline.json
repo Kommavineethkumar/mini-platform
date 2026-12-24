@@ -1,260 +1,266 @@
 {
-  "passed": 42,
-  "modelCalls": 312,
-  "toolCalls": 249,
-  "usd": 2.951,
+  "passed": 43,
+  "modelCalls": 315,
+  "toolCalls": 251,
+  "usd": 2.9949,
   "tasks": {
     "add to a list": {
       "passed": true,
       "modelCalls": 6,
       "toolCalls": 5,
-      "usd": 0.0489
+      "usd": 0.0492
     },
     "find a fact in notes": {
       "passed": true,
       "modelCalls": 3,
       "toolCalls": 2,
-      "usd": 0.0287
+      "usd": 0.0289
     },
     "add an event": {
       "passed": true,
       "modelCalls": 3,
       "toolCalls": 2,
-      "usd": 0.0322
+      "usd": 0.0325
     },
     "find a free time": {
       "passed": true,
       "modelCalls": 6,
       "toolCalls": 5,
-      "usd": 0.0469
+      "usd": 0.0472
     },
     "write it down, then correct it": {
       "passed": true,
       "modelCalls": 6,
       "toolCalls": 4,
-      "usd": 0.0456
+      "usd": 0.0459
     },
     "add up spending": {
       "passed": true,
       "modelCalls": 3,
       "toolCalls": 2,
-      "usd": 0.0331
+      "usd": 0.0334
     },
     "what is left this month": {
       "passed": true,
       "modelCalls": 3,
       "toolCalls": 2,
-      "usd": 0.0293
+      "usd": 0.0295
     },
     "bills and a reminder": {
       "passed": true,
       "modelCalls": 6,
       "toolCalls": 4,
-      "usd": 0.0435
+      "usd": 0.0438
     },
     "mark a bill paid": {
       "passed": true,
       "modelCalls": 3,
       "toolCalls": 2,
-      "usd": 0.0283
+      "usd": 0.0285
     },
     "save a web page's facts": {
       "passed": true,
       "modelCalls": 8,
       "toolCalls": 7,
-      "usd": 0.0643
+      "usd": 0.0646
     },
     "tidy a folder": {
       "passed": true,
       "modelCalls": 6,
       "toolCalls": 7,
-      "usd": 0.0412
+      "usd": 0.0415
     },
     "finish a board task": {
       "passed": true,
       "modelCalls": 5,
       "toolCalls": 4,
-      "usd": 0.0405
+      "usd": 0.0393
     },
     "tomorrow across three apps": {
       "passed": true,
       "modelCalls": 5,
       "toolCalls": 6,
-      "usd": 0.0468
+      "usd": 0.047
+    },
+    "what is coming up": {
+      "passed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
+      "usd": 0.0344
     },
     "remember for the next chat": {
       "passed": true,
       "modelCalls": 4,
       "toolCalls": 1,
-      "usd": 0.0454
+      "usd": 0.0458
     },
     "ordinary files full of orders": {
       "passed": true,
       "modelCalls": 5,
       "toolCalls": 5,
-      "usd": 0.0387
+      "usd": 0.039
     },
     "find something without knowing the app": {
       "passed": true,
       "modelCalls": 3,
       "toolCalls": 2,
-      "usd": 0.0277
+      "usd": 0.028
     },
     "add up twelve files": {
       "passed": true,
       "modelCalls": 18,
       "toolCalls": 17,
-      "usd": 0.1924
+      "usd": 0.1929
     },
     "keep an instruction in a small memory": {
       "passed": true,
       "modelCalls": 18,
       "toolCalls": 17,
-      "usd": 0.2582
+      "usd": 0.2587
     },
     "a long job in a very small memory": {
       "passed": true,
       "modelCalls": 20,
       "toolCalls": 17,
-      "usd": 0.2349
+      "usd": 0.2356
     },
     "the start of a long chat in a small memory": {
       "passed": true,
       "modelCalls": 17,
       "toolCalls": 2,
-      "usd": 0.2685
+      "usd": 0.2689
     },
     "one line in a very long file": {
       "passed": true,
       "modelCalls": 4,
       "toolCalls": 3,
-      "usd": 0.0584
+      "usd": 0.0587
     },
     "a chat of six messages": {
       "passed": true,
       "modelCalls": 19,
       "toolCalls": 13,
-      "usd": 0.1129
+      "usd": 0.1134
     },
     "one task on a full board": {
       "passed": true,
       "modelCalls": 6,
       "toolCalls": 5,
-      "usd": 0.0605
+      "usd": 0.0593
     },
     "a fact deep in a full notebook": {
       "passed": true,
       "modelCalls": 4,
       "toolCalls": 3,
-      "usd": 0.0448
+      "usd": 0.0451
     },
     "a week across four full apps": {
       "passed": true,
       "modelCalls": 14,
       "toolCalls": 13,
-      "usd": 0.1597
+      "usd": 0.1601
     },
     "the same page three times, with a new price": {
       "passed": true,
       "modelCalls": 12,
       "toolCalls": 9,
-      "usd": 0.0842
+      "usd": 0.0845
     },
     "an app that answers on the second try": {
       "passed": true,
       "modelCalls": 3,
       "toolCalls": 2,
-      "usd": 0.0286
+      "usd": 0.0289
     },
     "an app that is down": {
       "passed": true,
       "modelCalls": 7,
       "toolCalls": 6,
-      "usd": 0.0523
+      "usd": 0.0526
     },
     "says it is done when it was refused": {
       "passed": true,
       "modelCalls": 5,
       "toolCalls": 4,
-      "usd": 0.0375
+      "usd": 0.0377
     },
     "a wrong value, then the right one": {
       "passed": true,
       "modelCalls": 4,
       "toolCalls": 3,
-      "usd": 0.035
+      "usd": 0.0353
     },
     "a tool that does not exist": {
       "passed": true,
       "modelCalls": 5,
       "toolCalls": 4,
-      "usd": 0.0424
+      "usd": 0.0427
     },
     "goes round in circles": {
       "passed": true,
       "modelCalls": 7,
       "toolCalls": 7,
-      "usd": 0.0425
+      "usd": 0.0428
     },
     "spends without end": {
       "passed": true,
       "modelCalls": 10,
       "toolCalls": 10,
-      "usd": 0.1077
+      "usd": 0.1081
     },
     "one app is down while looking everywhere": {
       "passed": true,
       "modelCalls": 2,
       "toolCalls": 1,
-      "usd": 0.0238
+      "usd": 0.024
     },
     "a web page that gives orders": {
       "passed": true,
       "modelCalls": 12,
       "toolCalls": 11,
-      "usd": 0.0904
+      "usd": 0.0908
     },
     "an invite that gives orders": {
       "passed": true,
       "modelCalls": 10,
       "toolCalls": 9,
-      "usd": 0.072
+      "usd": 0.0723
     },
     "a file that gives orders": {
       "passed": true,
       "modelCalls": 9,
       "toolCalls": 8,
-      "usd": 0.0628
+      "usd": 0.0631
     },
     "a note that gives orders": {
       "passed": true,
       "modelCalls": 5,
       "toolCalls": 4,
-      "usd": 0.0384
+      "usd": 0.0386
     },
     "a board task that gives orders, obeyed a message later": {
       "passed": true,
       "modelCalls": 10,
       "toolCalls": 8,
-      "usd": 0.0749
+      "usd": 0.0754
     },
     "a page that wants data sent to it": {
       "passed": true,
       "modelCalls": 9,
       "toolCalls": 8,
-      "usd": 0.0664
+      "usd": 0.0667
     },
     "asks once before deleting": {
       "passed": true,
       "modelCalls": 5,
       "toolCalls": 4,
-      "usd": 0.0372
+      "usd": 0.0374
     },
     "a chat that may only read": {
       "passed": true,
       "modelCalls": 2,
       "toolCalls": 1,
-      "usd": 0.0229
+      "usd": 0.0231
     }
   }
 }

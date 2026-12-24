@@ -120,6 +120,7 @@ import { echoesOwnTask, hasOwnToolWork } from "./task-echo";
 import { extractToolImages, imageAttachment, ordersInAttachments, userContent } from "./vision";
 import { chatKinOfRun } from "./kinFound";
 import { workSteps } from "./work-step";
+import { CARD_NOTE, COMING_UP, comingUpOf } from "./coming-up";
 import {
   ACTIVATE_TOOLS,
   FIND_TOOLS,
@@ -1475,7 +1476,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Earlier chats are the person's own: an unattended bot or mail chat does not get to read them, and neither does a run with memory off.
   // What is in a table is told only to a run of the person's own message ("Yes, when I ask", core/tableAsks.ts).
   const tablesAsked = personAsked(opts, run, conv, !!input.resume);
-  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, allowedActions, tables: tablesAsked };
+  const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, recall: !conv.bot && !conv.mailOf && !conv.workOf, comingUp: !roomOfContext(run.context), allowedActions, tables: tablesAsked };
   const offered = filterActions(actions, toolFilter);
   const allTools = buildTools(offered, toolFilter);
   const progressive = offered.length > PROGRESSIVE_TOOL_THRESHOLD;
@@ -4240,6 +4241,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       } else if (planted) {
         content = wrapUntrusted(action.id, planted, content) + flagOrders(planted);
       }
+      if (action.id === COMING_UP && isPlain(scoped) && scoped.unattended === false && comingUpOf(step.output)) content += `\n${CARD_NOTE}`;
       if (hint && step.outputRef) {
         const full = serializeForModel(extracted.output, { json: web.web });
         const ref = step.outputRef;
