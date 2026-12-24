@@ -43,7 +43,7 @@ export interface Removed { key: string; on: string; plan: PlanItem[]; bookings: 
 export interface Contents { v: 1; plan: PlanItem[]; bookings: Booking[]; packing: PackItem[]; removed: Removed[] }
 
 /** A sentence for the person; the worker's errors are all of these. */
-export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" = "invalid_input"): Error => Object.assign(new Error(message), { code });
+export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" | "forbidden" = "invalid_input"): Error => Object.assign(new Error(message), { code });
 export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
 

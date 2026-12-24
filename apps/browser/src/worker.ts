@@ -20,9 +20,12 @@ import { readBookmarks, type BookmarksAsk } from "./bookmarksRead";
 import { recentPagesWidget, tabsWidget } from "./widgets";
 import { pagesScreen, tabsScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
+import { listPageChecks } from "./pagecheck/workerList";
+import { tellRoutines } from "@mini/sdk/routineEvents";
 
 interface Ctx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>;
+  invoke?(action: string, input?: unknown): Promise<unknown>;
   log?(...a: unknown[]): void;
   /** Who is calling, as the host verified it (CONTRACT "Run context in handlers"). */
   actor?: { kind?: string; appId?: string };
@@ -179,6 +182,7 @@ function historyWindowOf(input: { since?: unknown; until?: unknown } | undefined
 }
 
 export default {
+  "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
    * Each open tab the person may share (never a private one). A tab in a project profile also carries `profile`: the project's
    * plain name. Personal and agent tabs have none, and nobody gets one when the profile list cannot be read.
@@ -444,6 +448,8 @@ export default {
       b = addBookmark(b, { id: bid, url, title: String(input.title ?? "").slice(0, 300), folder: fname ? folder : undefined, at: Date.now() });
       if (!await write(KV.bookmarks, stored, b)) continue;
       const final = b.items.find((x) => x.id === bid) ?? b.items.find((x) => x.url === url)!;
+      // a page newly bookmarked can start a routine (docs/design/cross-app-flow.md); one already here is not news
+      if (!existing) await tellRoutines(ctx, "dev.mini.browser", "browser.bookmarked", { url: final.url, title: final.title });
       return { id: final.id, created: b.items.length > before };
     }
     throw new Error("Bookmarks kept changing while saving.");

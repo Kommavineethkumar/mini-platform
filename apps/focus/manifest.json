@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.11.0",
+  "version": "0.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -40,7 +40,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Return to Capital"
+      "reason": "Return to Capital, and open a page that waited for you in the Browser"
     },
     {
       "id": "actions.invoke",
@@ -77,7 +77,8 @@
             "type": "string"
           },
           "linkedTaskId": {
-            "type": "string"
+            "type": "string",
+            "description": "The Team board task the block is for, so Focus can offer to finish it afterwards. An id the board does not know is harmless."
           },
           "linkedNoteId": {
             "type": "string"
@@ -356,6 +357,10 @@
             "minimum": 1,
             "maximum": 90
           },
+          "asIs": {
+            "type": "boolean",
+            "description": "Only read: a block whose time is up is not ended and counted first."
+          },
           "expectedWorkspace": {
             "type": "string"
           }
@@ -399,8 +404,8 @@
           "limit": {
             "type": "number",
             "minimum": 1,
-            "maximum": 100,
-            "description": "Most records to return (default 20)."
+            "maximum": 200,
+            "description": "Most records to return (default 20). Focus keeps the latest 200."
           },
           "expectedWorkspace": {
             "type": "string"
@@ -515,6 +520,69 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "focus.sites.now.v1",
+      "title": "Which sites wait now",
+      "description": "Tells Mini's Browser which of the sites you chose wait while your focus block runs, until when, and what the block is about. It answers only the Browser and you, never an agent or another app.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "waits": {
+            "type": "object"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "focus.sites.keep.v1",
+      "title": "Keep a page for later",
+      "description": "Mini's Browser hands over the address and title of a page that waited during your focus block, or takes it back once you opened it. Focus keeps them on this device for a day at most. It takes them only from the Browser, never from an agent or another app.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "One time you reached for a page."
+          },
+          "url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "opened": {
+            "type": "boolean",
+            "description": "You opened it after all, so it is no longer kept."
+          },
+          "expectedWorkspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kept": {
+            "type": "boolean"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     }
   ],
   "launcher": {
@@ -589,6 +657,7 @@
         "title": "$.title",
         "minutes": "$.minutes",
         "linkedHourId": "$.linkedHourId",
+        "linkedTaskId": "$.linkedTaskId",
         "category": "$.category",
         "expectedWorkspace": "$.expectedWorkspace"
       }
@@ -682,6 +751,13 @@
       "type": "boolean",
       "title": "Labs: Plan a few blocks",
       "description": "Plan a few blocks, under the Start button, lines up two to five focus blocks: give each an intention and a length (or pick one of your tasks when that lab is on), move or remove them, and see when each would start and end with 5 minute breaks between. You start the first; when a block ends, a break and then Start next are offered, and nothing starts by itself. While a block runs, the times of the rest follow it. The plan is for today only: it is kept on this device for each workspace and clears at midnight or when its last block is done. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPlannedNext",
+      "type": "boolean",
+      "title": "Labs: Start what you planned",
+      "description": "Before a focus block starts, one card shows what your plan for today says is now or next: a time block from Schedule, else the first open task you picked for today on the Team board. Start begins a block with its title and length, and one for a time block that is on now ends with it, between 10 and 180 minutes and sooner when something else on your schedule starts before that. The next event stands in the same card. Up to three more wait under Later today, Not now puts it aside for the day with an undo, and nothing starts by itself. Without Schedule and Team board nothing is shown. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

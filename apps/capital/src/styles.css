@@ -101,7 +101,7 @@ section {
   padding: 18px var(--sp-5);
   margin: var(--sp-3) 0;
 }
-section > h2 {
+section > h2, .card-head > h2 {
   font-size: calc(14.5px * var(--text-scale));
   font-weight: var(--fw-semibold);
   letter-spacing: -.01em;
@@ -409,6 +409,8 @@ form.close-form { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 /* A form's buttons side by side: the main one, then the way out. */
 .form-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.other-days-all { margin-top: var(--sp-2); }
 
 .timeline-count { margin-left: var(--sp-15); padding: .5px var(--sp-15); border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: 500; vertical-align: 1px; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--fill2); }
+
+/* The kit's toast stack (the Undo) is a section too, and draws its own cards. */
+.capital > .mini-toasts { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }

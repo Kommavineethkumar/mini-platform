@@ -146,7 +146,7 @@ describe("a one-time routine", () => {
     expect(r.kept().pausedReason).toBeUndefined();
     expect(r.sched.get(r.id).enabled).toBe(false);
     expect(r.toasts()).toEqual(["Remind: 1/1 steps done. It was to run once, so it is off now."]);
-    expect(onceLine(r.kept(), 0, NOW + 60_000)).toBe("Ran Today 09:00. It is off now.");
+    expect(onceLine(r.kept())).toBe("It ran, so it is off now");
     // delivered again: it does not run a second time
     await r.fire();
     expect(r.runs()).toBe(1);

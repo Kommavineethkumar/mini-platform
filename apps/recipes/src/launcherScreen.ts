@@ -2,7 +2,7 @@
 // screens"): each with what can be done with it. Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem } from "@mini/types";
 import { onceOver } from "./once";
-import { CATEGORIES, describeSchedule, formatWhen, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
+import { CATEGORIES, describeSchedule, describeWhen, formatWhen, nextRuns, runsFrom, type Recipe, type Routine, type RunRecord } from "./core";
 
 /** Rows on a screen. With the text limits below, a screen of them stays under Mini's limit whatever they are written in. */
 export const LAUNCHER_ROWS = 150;
@@ -41,7 +41,7 @@ function routineItem(r: Routine & { history?: RunRecord[] }, titleOf: (recipeId:
   const next = r.enabled ? nextRuns(r.schedule, r.tzOffsetMinutes, runsFrom(r, now), 1)[0] : undefined;
   const last = r.history?.[0], failed = last?.status === "error" || last?.status === "partial";
   return {
-    id: r.id, title: oneLine(r.label || titleOf(r.recipeId), 200) || "Routine", subtitle: oneLine(r.schedule.kind === "cron" ? "Custom schedule" : describeSchedule(r.schedule), 300), icon: r.note ? "note" : "clock",
+    id: r.id, title: oneLine(r.label || titleOf(r.recipeId), 200) || "Routine", subtitle: oneLine(r.schedule.kind === "cron" ? "Custom schedule" : r.schedule.kind === "event" ? describeWhen(r) : describeSchedule(r.schedule), 300), icon: r.note ? "note" : "clock",
     tags: [
       ...(failed ? [{ text: "Last run failed", tone: "danger" as const }] : []),
       ...(!r.enabled ? [{ text: r.ranOnce !== undefined ? "Ran once" : "Paused" }] : next !== undefined ? [{ text: formatWhen(next, r.tzOffsetMinutes, now, r.schedule.timeZone) }] : []),

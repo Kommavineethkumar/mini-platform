@@ -15,8 +15,8 @@ export interface Undoable<R extends UndoRoom = UndoRoom> {
   room: R;
   private: boolean;
   id: string;
-  /** The event as it was. */
-  value: ScheduleEvent;
+  /** The event as it was; null when the change added it. */
+  value: ScheduleEvent | null;
   /** The version that was, and the one the change made; no `after` when the event was deleted. */
   before: number;
   after?: number;
@@ -26,6 +26,10 @@ export interface Undoable<R extends UndoRoom = UndoRoom> {
   day: number;
   /** A move or a resize: steps that follow each other closely are one change to take back. */
   step?: boolean;
+  /** What the message calls it: a "block" of time, unless it was added as an event. */
+  noun?: "event";
+  /** Other events the same press changed: they are taken back with it. */
+  also?: Undoable<R>[];
 }
 
 export type TakenBack = "done" | "queued" | "changed";
@@ -67,7 +71,7 @@ export class UndoStack<R extends UndoRoom> {
 
   /** `it` was put back as version `seq`: an older change to the same event now follows from that one. */
   putBack(it: Undoable<R>, seq: number): void {
-    for (const { it: older } of this.kept) {
+    for (const older of this.kept.flatMap((k) => [k.it, ...(k.it.also ?? [])])) {
       if (older.room === it.room && older.id === it.id && older.after === it.before) older.after = seq;
       if (older.room === it.room && older.made?.id === it.id && older.made.seq === it.before) older.made = { id: it.id, seq };
     }
@@ -78,6 +82,7 @@ export class UndoStack<R extends UndoRoom> {
 export async function takeBack(it: Undoable): Promise<{ result: TakenBack; seq: number }> {
   const now = it.room.get(it.id);
   if (it.after === undefined ? now : !now || now.pending || now.seq !== it.after) return { result: "changed", seq: 0 };
+  if (it.value === null) { await it.room.remove(it.id, { ifSeq: it.after ?? 0 }); return { result: "done", seq: 0 }; }
   if (it.made) {
     // Gone first, so the date is never there twice; already gone is fine, and what makes trying again work.
     const made = it.room.get(it.made.id);
@@ -88,12 +93,32 @@ export async function takeBack(it: Undoable): Promise<{ result: TakenBack; seq: 
   return { result: saved?.pending ? "queued" : "done", seq: saved?.seq ?? 0 };
 }
 
+/** Takes back everything one press changed, one event after the other. What the room refuses stops it: `rest` is what is still to do. */
+export async function takeBackAll<R extends UndoRoom>(it: Undoable<R>): Promise<{ done: { it: Undoable<R>; seq: number }[]; queued: number; changed: number; error?: unknown; rest?: Undoable<R> }> {
+  const { also = [], ...one } = it;
+  const all: Undoable<R>[] = [one, ...also];
+  const out = { done: [] as { it: Undoable<R>; seq: number }[], queued: 0, changed: 0 };
+  for (const [i, x] of all.entries()) {
+    try {
+      const { result, seq } = await takeBack(x);
+      if (result === "done") out.done.push({ it: x, seq }); else out[result]++;
+    } catch (error) { return { ...out, error, rest: it.also ? { ...x, also: all.slice(i + 1) } : it }; }
+  }
+  return out;
+}
+
 const dayWords = (ts: number, now: number): string => new Date(ts).toLocaleDateString(undefined, {
   weekday: "short", month: "short", day: "numeric", ...(new Date(ts).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }),
 });
 
 /** The message after an undo. */
 export const backSaid = (day: number, now: number): string => `Put back on ${dayWords(day, now)}`;
+
+/** The message after an undo of blocks of time (or events) that one press added, moved or took away. */
+export const blocksBackSaid = (n: number, noun = "block"): string => (n === 1 ? `Undone for 1 ${noun}` : `Undone for ${n} ${noun}s`);
+/** What an undo left alone. */
+export const leftSaid = (n: number, of: number, noun = "block"): string =>
+  of === 1 ? "That event has changed since, so it was left as it is." : `${n} of ${of} ${noun}s changed since, so ${n === 1 ? "it was left as it is" : "they were left as they are"}.`;
 
 /** The message after a drag or its keys: where the event is now. A series says that every time of it changed. No title: it is on screen. */
 export function movedSaid(from: Span, to: Span, series: boolean, now: number, hour12: boolean): string {

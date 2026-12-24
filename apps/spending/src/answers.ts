@@ -1,15 +1,15 @@
 // What the actions answer with: entries and months as plain numbers in the app's currency, the widget, and the launcher's
 // screen. Pure.
 import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
-import { type Book, categoryName, type Entry, signed, sum } from "./book";
+import { appName, type Book, categoryName, type Entry, signed, sum } from "./book";
 import { currencyOf } from "./currencies";
 import { addMonths, dayInWords, dayTitle, monthName, monthOf, monthTitle } from "./days";
 import { entriesWord } from "./importPlan";
-import { plainMoney, toDecimal } from "./money";
+import { example, plainMoney, toDecimal } from "./money";
 import { byCategory, compareWords, limitShort, limitWords, type Say, soFar } from "./month";
 
 export interface CurrencyOut { code: string; name: string; symbol: string; decimals: number }
-export interface EntryOut { id: string; date: string; amount: number; currency: string; what: string; category: string; moneyBack: boolean; note?: string }
+export interface EntryOut { id: string; date: string; amount: number; currency: string; what: string; category: string; moneyBack: boolean; note?: string; /** The app that wrote it, by name. */ addedBy?: string }
 export interface CategoryOut { name: string; total: number; count: number; limit: number | null }
 
 export interface MonthOut {
@@ -38,7 +38,7 @@ export function currencyOut(book: Book): CurrencyOut {
 
 export const entryOut = (e: Entry, book: Book): EntryOut => ({
   id: e.id, date: e.date, amount: toDecimal(e.amount, book.cash), currency: book.cash.code, what: e.what, category: categoryName(book, e.cat), moneyBack: !!e.back,
-  ...(e.note ? { note: e.note } : {}),
+  ...(e.note ? { note: e.note } : {}), ...(e.by ? { addedBy: appName(e.by.app) } : {}),
 });
 
 /** What to call an entry: its words, or its category when it has none. */
@@ -73,11 +73,13 @@ export function monthWidget(entries: readonly Entry[], book: Book, today: string
   const written = entries.filter((e) => e.date === today).length;
   const glance = { text: written ? `${entriesWord(written)} today` : "Nothing today", icon: "chart" };
   const title = "Spending";
-  if (!entries.length) return { kind: "empty", title, glance, empty: { text: `Nothing written down in ${monthName(month, today)} yet.` } };
+  // The line the app itself reads: an amount, what it was for, and perhaps a day.
+  const add = { id: "spending.add.v1", label: "Add spending", field: "text", placeholder: `${example(book.cash)} lunch`, done: "Written down" };
+  if (!entries.length) return { kind: "empty", title, glance, add, empty: { text: `Nothing written down in ${monthName(month, today)} yet.` } };
   const total = sum(entries);
   const top = byCategory(entries, book).filter((c) => c.total > 0).slice(0, 3).map((c) => `${c.name} ${say(c.total)}`);
   return {
-    kind: "metric", title, glance, value: say(total),
+    kind: "metric", title, glance, add, value: say(total),
     caption: book.limit === null ? `in ${monthName(month, today)}` : limitWords(total, book.limit, month, today, book.cash, say),
     ...(top.length ? { footer: { text: top.join(" · ") } } : {}),
   };

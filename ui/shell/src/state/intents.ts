@@ -3,6 +3,7 @@
 // `{ [intent]: handlerId }`), plain-words labels and the one-line summary of what is being sent.
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import type { IntentHandler } from "@mini/types";
+import { clockTime } from "./offlineModel";
 
 export const DEFAULTS_KEY = "intents.defaults";
 
@@ -102,7 +103,7 @@ export const choiceNoun = (intent: string, data: Record<string, unknown>): strin
 
 /** What is said when no app here takes it. */
 export function noAppWords(intent: string, data: Record<string, unknown>): string {
-  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : `takes ${choiceNoun(intent, data)}`;
+  const what = intent === "open.file" ? `opens ${choiceNoun(intent, data)}` : intent === "show.file" ? "shows files in their folder" : intent === "open.terminal" ? "opens a terminal" : intent === "show.changes" ? "shows what changed in your files" : `takes ${choiceNoun(intent, data)}`;
   return `No app here ${what} yet. Get one in the Library.`;
 }
 
@@ -113,10 +114,10 @@ export function rememberedChoice(defaults: unknown, intent: string, data: Record
 }
 
 /** What only brings something on screen: with one app for it there is nothing to choose, and nothing is done without the person. */
-const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal"]);
+const OPENS_VIEW: ReadonlySet<string> = new Set(["open.file", "show.file", "open.terminal", "show.changes"]);
 /**
  * A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. So does a file,
- * a file to show in its folder and a folder for a terminal, when that one app opens a view for it.
+ * a file to show in its folder, a folder for a terminal and the files that changed, when that one app opens a view for it.
  */
 export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) =>
   handlers.length === 1 && (intent === "open.url" || (OPENS_VIEW.has(intent) && handlers[0]?.kind === "view"));
@@ -149,15 +150,18 @@ const LABELS: Record<string, { verb: string; noun: string }> = {
   "open.file": { verb: "Open with", noun: "opening files" },
   "show.file": { verb: "Show in", noun: "showing files" },
   "open.terminal": { verb: "Open a terminal in", noun: "opening terminals" },
+  "show.changes": { verb: "Show changes in", noun: "showing what changed" },
   "create.note": { verb: "New note", noun: "new notes" },
   "create.task": { verb: "New task", noun: "new tasks" },
+  "create.event": { verb: "New event", noun: "new events" },
+  "focus.start": { verb: "Start a focus block", noun: "focus blocks" },
   "ask.agent": { verb: "Ask", noun: "questions" },
   // Files' "Run a recipe on this…" (its own intent; docs/design/cross-app-flow.md)
   "recipe.run": { verb: "Run a recipe on this", noun: "recipes" },
 };
 export const intentVerb = (intent: string) => LABELS[intent]?.verb ?? "Send to";
 /** The words on the chooser's button. */
-export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" ? "Open" : intent === "show.file" ? "Show" : "Send");
+export const intentPress = (intent: string) => (intent === "open.url" || intent === "open.file" || intent === "open.terminal" ? "Open" : intent === "show.file" || intent === "show.changes" ? "Show" : "Send");
 export const intentNoun = (intent: string) => LABELS[intent]?.noun ?? intent;
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -167,6 +171,12 @@ const str = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim
 const pathWords = (v: unknown, n = 90): string => {
   const p = str(v), rest = p.startsWith(WORKSPACE) ? p.slice(WORKSPACE.length).replace(/^[\\/]+/, "") || "Workspace folder" : p;
   return rest.length > n ? `…${rest.slice(1 - n)}` : rest;
+};
+
+/** Which changes are asked for: one file by its name, several by how many, none for everything since the last commit. */
+const changesWords = (data: Record<string, unknown>): string => {
+  const paths = (Array.isArray(data.paths) ? data.paths : []).filter((p) => str(p));
+  return paths.length === 1 ? pathWords(paths[0]) : paths.length ? `${paths.length} files` : "Everything changed since your last commit";
 };
 
 /** One line saying what is being sent. */
@@ -182,6 +192,7 @@ export function summarize(intent: string, data: Record<string, unknown>): string
     }
     case "open.file": case "show.file": return pathWords(data.path);
     case "open.terminal": { const command = clip(str(data.command), 60), folder = pathWords(data.cwd, 87 - command.length); return [command, folder].filter(Boolean).join(" · "); }
+    case "show.changes": return changesWords(data);
     case "share.file": return clip(str(data.name) || str(data.path), 90);
     case "create.task": return clip(title, 90);
     case "ask.agent": return clip(str(data.prompt), 90);
@@ -210,6 +221,24 @@ function firstLines(text: string, head = ""): string {
 const long = (text: string) => text.length > MAX_SHOWN_CHARS || text.trim().split("\n").length > MAX_SHOWN_LINES;
 const chars = (text: string) => `${text.length.toLocaleString("en-US")} characters`;
 
+/** A moment as an event shows it. A date with no time ("2026-12-28") is a whole day here, not midnight somewhere else. */
+function moment(v: unknown): { at: Date; allDay: boolean } | null {
+  const day = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim()) : null;
+  const at = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : typeof v === "number" || (typeof v === "string" && v.trim()) ? new Date(v as string | number) : null;
+  return at && !Number.isNaN(at.getTime()) ? { at, allDay: !!day } : null;
+}
+const dayWords = (d: Date) => d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+/** "Mon 28 Dec, 10:00 to 11:00", or "" when there is no start to say. */
+export function eventWhen(start: unknown, end: unknown): string {
+  const a = moment(start), b = moment(end);
+  if (!a) return "";
+  const sameDay = b && dayWords(a.at) === dayWords(b.at) && a.at.getFullYear() === b.at.getFullYear();
+  const first = `${dayWords(a.at)}${a.allDay ? "" : `, ${clockTime(a.at.getTime())}`}`;
+  if (!b || b.at <= a.at) return first;
+  if (sameDay) return b.allDay ? first : `${first} to ${clockTime(b.at.getTime())}`;
+  return `${first} to ${dayWords(b.at)}${b.allDay ? "" : `, ${clockTime(b.at.getTime())}`}`;
+}
+
 /** What the chooser shows of a send: its title, its address or its first lines, and what else goes with it. */
 export interface SentPreview { title?: string; address?: string; lines?: string; also?: string }
 export function sentPreview(intent: string, data: Record<string, unknown>): SentPreview {
@@ -228,8 +257,10 @@ export function sentPreview(intent: string, data: Record<string, unknown>): Sent
       // A file or mail link is named in full beside the sender already (`summarize`).
       return { ...(title && title !== address ? { title } : {}), ...(address && (web || intent === "share.url") ? { address } : {}), ...(excerpt ? { also: `With ${chars(excerpt)} from the page` } : {}) };
     }
-    case "share.file": case "open.file": case "show.file": case "open.terminal": return { title: summarize(intent, data) };
+    case "share.file": case "open.file": case "show.file": case "open.terminal": case "show.changes": return { title: summarize(intent, data) };
     case "create.task": return words(raw(data.notes), title);
+    case "create.event": { const when = eventWhen(data.start, data.end); return { ...words(raw(data.notes), title), ...(when ? { also: when } : {}) }; }
+    case "focus.start": return { title, ...(typeof data.minutes === "number" && data.minutes > 0 ? { also: `${Math.round(data.minutes)} minutes` } : {}) };
     case "ask.agent": {
       const names = (Array.isArray(data.attachments) ? data.attachments : []).map((a) => clip(str((a as { title?: unknown } | null)?.title) || "an attachment", 60));
       const also = names.length ? `With ${names[0]}${names.length > 1 ? ` and ${names.length - 1} more` : ""}` : "";
@@ -263,3 +294,16 @@ export function pickIndex(e: { key: string; metaKey?: boolean; ctrlKey?: boolean
   if (!(e.metaKey || e.ctrlKey) || e.altKey || !/^[1-9]$/.test(e.key)) return null;
   return Number(e.key) - 1;
 }
+
+// ---------------------------------------------------------------- handlers that cannot take it yet
+/** What the shell knows about this computer that a handler can depend on. */
+export interface ReadyFacts { /** A phone is paired in Remote. */ phonePaired: boolean }
+/** Handlers that would only say "not yet": offered once what they need is there. One line each. */
+const NEEDS: readonly { appId: string; intents: readonly string[]; fact: keyof ReadyFacts }[] = [
+  { appId: "dev.mini.remote", intents: ["share.url", "share.text"], fact: "phonePaired" },
+];
+const needOf = (h: IntentHandler) => NEEDS.find((n) => n.appId === h.appId && n.intents.includes(h.intent))?.fact;
+/** Whether any of `handlers` depends on a fact, so the shell only asks when it matters. */
+export const needsFacts = (handlers: readonly IntentHandler[]) => handlers.some((h) => needOf(h) !== undefined);
+/** `handlers` without those that cannot do anything with it now. */
+export const usable = (handlers: readonly IntentHandler[], facts: ReadyFacts) => handlers.filter((h) => { const f = needOf(h); return f === undefined || facts[f]; });

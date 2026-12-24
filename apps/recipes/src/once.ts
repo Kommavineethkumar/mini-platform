@@ -1,7 +1,7 @@
 // A one-time routine (schedule kind `once`, calendar.ts): it runs on its day and is off from then on, because it is done, not
 // because someone paused it. It is switched off before its run starts, so a run that is cut short never comes a second time.
 // One whose day went by without a run says so instead of waiting for nothing. Pure: worker.ts and the views do the rest.
-import { type Routine, type ScheduleForm, effectiveZone, formatWhen, localParts, nextRuns, prevRun, validateSchedule, zonedParts } from "./core";
+import { type Routine, type ScheduleForm, effectiveZone, localParts, nextRuns, prevRun, validateSchedule, zonedParts } from "./core";
 import { dayWords, missedOnce } from "./calendar";
 
 type OnceRoutine = Pick<Routine, "schedule" | "tzOffsetMinutes">;
@@ -26,11 +26,9 @@ export function onceMissedWords(r: OnceRoutine, now: number): string {
   return missedOnce(`${dayWords(zone ? zonedParts(at, zone) : localParts(at, r.tzOffsetMinutes))} at ${r.schedule.at}`);
 }
 
-/** What the row says of a one-time routine that is done; undefined for any other. */
-export function onceLine(r: Pick<Routine, "schedule" | "enabled" | "ranOnce">, tz: number, now: number): string | undefined {
-  if (!isOnce(r) || r.enabled || r.ranOnce === undefined) return undefined;
-  return `Ran ${formatWhen(r.ranOnce, tz, now, r.schedule.timeZone)}. It is off now.`;
-}
+/** What the row says of a one-time routine that is done, beside its last run; undefined for any other. */
+export const onceLine = (r: Pick<Routine, "schedule" | "enabled" | "ranOnce">): string | undefined =>
+  isOnce(r) && !r.enabled && r.ranOnce !== undefined ? "It ran, so it is off now" : undefined;
 
 /** Why a routine cannot be put on this schedule now; null when it can. Only a date can be over. */
 export function overProblem(f: ScheduleForm, tz: number, now: number): string | null {

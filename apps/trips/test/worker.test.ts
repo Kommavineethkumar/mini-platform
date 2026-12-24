@@ -263,7 +263,7 @@ describe("the widget", () => {
   });
   it("shows the days to go, what is next and the packing", async () => {
     await add();
-    expect(await widget()).toMatchObject({ title: "Tuscany", subtitle: "In 9 days · 14 to 21 May", glance: { text: "In 9 days" }, items: [{ title: "Nothing planned yet" }] });
+    expect(await widget()).toMatchObject({ title: "Tuscany", value: 9, unit: "days", subtitle: "days until Tuscany", add: { id: "trips.packing.add.v1" }, glance: { text: "In 9 days" }, items: [{ title: "Nothing planned yet" }] });
     await run("trips.booking.add.v1", hotel);
     await run("trips.plan.add.v1", { text: "20:00 dinner", day: "2027-05-14" });
     await run("trips.packing.add.v1", { items: ["Hat", "Map"] });
@@ -271,6 +271,24 @@ describe("the widget", () => {
     expect((await widget()).items?.map((i) => [i.title, i.subtitle])).toEqual([["Hotel Giotto", "Fri 14 May, 15:00 · Check in"], ["Packing", "1 of 2 packed"], ["Dinner", "Fri 14 May, 20:00"], ["Hotel Giotto", "Mon 17 May, 11:00 · Check out"]]);
     host.clock.set(new Date(2027, 4, 14, 16));
     expect(await widget()).toMatchObject({ glance: { text: "Day 1 of 8" }, items: [{ title: "Dinner", subtitle: "Today, 20:00" }, { title: "Packing" }, { title: "Hotel Giotto" }] });
+  });
+  it("becomes the packing list in the last days: a tick packs, Undo takes it out again", async () => {
+    await add();
+    await run("trips.booking.add.v1", hotel);
+    const first = await widget(), typed = first.add;
+    for (const words of ["Hat", "3 socks"]) await host.run(worker, typed?.id ?? "", { ...typed?.input, [typed?.field ?? ""]: words });
+    host.clock.set(new Date(2027, 4, 12, 9));
+    const w = await widget();
+    expect(w).toMatchObject({ kind: "progress", progress: { value: 0, max: 2, label: "packed · in 2 days" }, glance: { text: "In 2 days" } });
+    expect(w.items?.map((i) => [i.title, i.action?.label])).toEqual([["Hotel Giotto", undefined], ["Hat", "Packed"], ["3 Socks", "Packed"]]);
+    const tick = w.items?.[1]?.action;
+    await host.run(worker, tick?.id ?? "", tick?.input);
+    expect(await widget()).toMatchObject({ progress: { value: 1, max: 2 }, items: [{ title: "Hotel Giotto" }, { title: "3 Socks" }] });
+    await host.run(worker, tick?.undo?.id ?? "", tick?.undo?.input);
+    expect(await widget()).toEqual(w);
+    await run("trips.packing.tick.v1", { all: true });
+    expect((await widget()).kind).toBe("list");
+    expect(JSON.stringify(w)).not.toMatch(/HX7K2P|Via Roma/);
   });
   it("keeps the glance short", async () => {
     await add("Grandma", { from: undefined, to: undefined, when: "Some time in May, or early in June if it rains" });

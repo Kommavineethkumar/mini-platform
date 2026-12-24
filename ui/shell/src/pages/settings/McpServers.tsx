@@ -56,7 +56,7 @@ export function McpServers(props: PageProps) {
         <Setting id="add-server" title="Add server" sub="Each server needs your OK once." help="Mini starts a server only when it is needed. If you later change what it runs, Mini asks again."
           control={<Button icon="plus" onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />
         <div ref={table} class="set-list mcp-list">
-        {labPremended.value && serverFix && <ErrorState title="An MCP server cannot start" error={serverFix.message} fix={serverFix} />}
+        {labPremended.value && serverFix && <ErrorState title="A server cannot start" error={serverFix.message} fix={serverFix} />}
         {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot load the servers" safe="Your servers and their settings were not changed." />
           : list.loading && !list.data ? <Loading rows={2} />
           : (
@@ -132,7 +132,7 @@ function ServerDialog({ editing, draft, others, onClose, onOpenVault, onSaved }:
     if (ok !== undefined) onSaved(d.name);
   };
   return (
-    <Dialog title={editing ? `Edit ${d.name}` : "Add MCP server"} width={520} onClose={onClose}
+    <Dialog title={editing ? `Edit ${d.name}` : "Add server"} width={520} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</Button></>}>
       {!editing && (
         <>

@@ -11,14 +11,16 @@ import { Top, useEscape, Words } from "./parts";
 interface Place { day: string; ticked: ReadonlySet<number>; step: number; all: boolean }
 const places = new Map<string, Place>();
 
-export function CookView({ id, name, servings, today, onBack }: { id: string; name: string; servings?: number; today: string; onBack: () => void }) {
-  const [dish, setDish] = useState<DishOut | null>(null), [error, setError] = useState("");
+/** `given`: a dish that is not in the person's cookbook, as it was when they began. It stays, also when a teammate takes it off meanwhile. */
+export function CookView({ id, name, servings, given, today, onBack }: { id: string; name: string; servings?: number; given?: DishOut; today: string; onBack: () => void }) {
+  const [dish, setDish] = useState<DishOut | null>(given ?? null), [error, setError] = useState("");
   const kept = places.get(id);
   const [place, setPlace] = useState<Place>(kept?.day === today ? kept : { day: today, ticked: new Set(), step: 0, all: false });
   const set = (patch: Partial<Place>): void => setPlace((was) => { const next = { ...was, ...patch }; places.set(id, next); return next; });
   const text = useRef<HTMLElement>(null);
   useEscape(onBack);
   useEffect(() => {
+    if (given) return;
     let live = true;
     call("cookbook.dish.get.v1", { id, servings }).then((r) => { if (live) setDish(r.dish); }, (e: unknown) => { if (live) setError(words(e)); });
     return () => { live = false; };

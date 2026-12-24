@@ -228,12 +228,12 @@ describe("Settings › Tabs", () => {
     const props = page();
     await act(() => { render(h(TabsSettings, props), root); });
     await settle();
-    expect(root.textContent).toContain("Tabs belong to the Browser");
+    expect(root.textContent).toContain("The Browser is not installed");
     expect(root.querySelector("[data-setting='tab-sleep']")).toBeNull();
     const open = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open Library");
     if (!open) throw new Error("no Open Library button");
     await act(() => { open.click(); });
-    expect(props.navigate).toHaveBeenCalledWith("library");
+    expect(props.navigate).toHaveBeenCalledWith("library", { tab: "apps", sub: "" });
     expect(read).not.toHaveBeenCalled();
   });
 
