@@ -634,7 +634,6 @@ h1, h2, h3, p { margin: 0; }
 .transfer-rows summary:hover { color: var(--ink); }
 .transfer-rows summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .transfer-rows ul { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); max-height: 180px; overflow: auto; overflow-wrap: anywhere; }
-.transfer-card .field > input[type="file"] { padding: var(--sp-15) var(--sp-2); font-size: var(--fs-sm); }
 .reuse-note {
   display: flex;
   gap: var(--sp-15);

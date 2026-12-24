@@ -9,7 +9,7 @@ import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting } from "@mini/kit";
 import type { NotesArrangement, NotesRoom } from "../collab";
-import type { Note, NoteKind, NoteView, SearchHit } from "../core";
+import { LISTED, type Note, type NoteKind, type NoteView, type SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { QUICK_LABEL, type QuickFilter } from "../quickFilters";
@@ -38,7 +38,7 @@ export interface NoteListProps {
   load: () => Promise<void>; loadTrash: () => Promise<void>;
   room: NotesRoom | null; scope: CollabScope | null; team: boolean; personalCopy: boolean; readOnly: boolean; compact: boolean;
   workspace: Ref<string | undefined>;
-  sortBy: () => "recent" | "title"; toggleSort: () => Promise<void>; startNew: () => Promise<boolean>;
+  sortBy: () => "recent" | "title"; toggleSort: () => Promise<void>; startNew: () => Promise<boolean>; /** Open the import window; absent where importing does not apply. */ importNotes?: () => void;
   closeTrash: () => void; openTrash: () => Promise<void>; purging: boolean; setConfirmPurge: (choice: PurgeChoice | null) => void;
   /** The shared notes a teammate changed since this person last read them (since/). */
   changedSince: ReadonlySet<string>;
@@ -204,6 +204,8 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
           </div>
         ))
       )}
+      {/* After an import there are often more: the rest are not gone. */}
+      {!inTrash && !room && !query.trim() && !!shown?.length && (notes?.length ?? 0) >= LISTED && <p class="list-most muted">{`These are your latest ${LISTED} notes. Search finds the others.`}</p>}
     </>
   );
 }
