@@ -167,6 +167,23 @@ the note, last time's note and the record are one conditional write, and last ti
 | `apps/schedule/src/meetingNotes.ts` `startNotes` (`meetingFacts`) | the button "Take notes" or "Open notes" in an event | `notes.meeting.start.v1` `{ key, series?, start, title, end, people[], agenda?, dayText, timeText, carry, expectedWorkspace }` - the event as it is saved, not what is typed in the form; `people` the names of the others, `agenda` the event's notes | Notes (writes a note on this device; nothing is shared or sent) | the join link, people's ids, the person's own name, whether it is live, other occurrences | `apps/schedule/test/meeting-notes.test.ts`, `meeting-notes.ui.test.tsx`; `apps/notes/test/meeting.test.ts` |
 | `apps/schedule/src/TakeNotes.tsx` | after "Take notes" or "Open notes"; "Open" beside last time | `openView` `{ app: "dev.mini.notes", view: "main", params: { noteId } }`; in a team space Notes shows the person's own notes for it, with a way back to the team's (`apps/notes/src/ui/useOwnNotes.tsx`) | Notes | anything but the note's id | `meeting-notes.ui.test.tsx`; `apps/notes/test/collab.ui.test.tsx` |
 
+## Notes and Board
+
+"Add to-dos to Board…" in a note's More menu, offered while Board is installed and the note has open to-dos (`apps/notes/src/board/`).
+Nothing is sent before the press on "Add N tasks", and the sheet lists every word that will be.
+
+| Exit (file) | Entry point | What is sent (exact) | To | What stays in Notes | Tests |
+|---|---|---|---|---|---|
+| `apps/notes/src/board/model.ts` `taskInput`, `send.ts` `addOne` | "Add N tasks", once per ticked line | `teamboard.task.create.v1` `{ title, assignee?, due?, notes?, fields? }`: the line's words as the person left them (at most 200 characters, no Markdown marks or link addresses), `user:<id>` of a person that board listed, the day, `notes` as `From <the note's title>` and nothing more, and the values chosen in the sheet for fields the board requires | Board, in the place the note is in: the board on this device for a personal workspace, the project's or the workspace's board (everyone there) for a team | every other word of the note, lines that were unticked in the sheet or done already, the note's id | `apps/notes/test/boardSend.test.ts` ("what leaves the note"), `boardSend.ui.test.tsx` |
+| `send.ts` `readBoard`, `look` | opening the sheet, coming back to it, and after an answer that never came | `teamboard.tasks.list.v1` `{ limit }`, `teamboard.project.people.v1` `{}`, `teamboard.fields.list.v1` `{}`; on a board of more than 500 tasks, also `query`: one title that was already sent there | Board, reads only | everything | `boardSend.test.ts` ("adding") |
+| `useBoardSend.tsx` `openBoard` | "Open", "Open it", "Open Board" | view params `{ task }`: a task id Board gave, or none | Board's `main` view | everything | `boardSend.ui.test.tsx` |
+
+**What Notes keeps.** `board:<note id>` in Notes' own storage on this device: for each line sent, its words, the title, the board's
+place, the task's id and when. It is written before the task is asked for, so a lost answer or a second window never makes a second
+task, and it goes when the note is deleted for good. In a team, a line a teammate added is known by its title on the board instead.
+**The way back.** A line whose task is in the board's column for finished work is ticked in the note only on "Tick N finished in this
+note", by the same save the To-dos page uses (`useTodos` `tick`), with Undo.
+
 ## What the script drives, and what stood in
 
 Real: the Mini shell in Chrome, the Browser, the intent chooser, the Agent, Requests, the host's permission check, the file on disk, the Editor. Stood in: the model. A local OpenAI-compatible server (the same one `change-set.e2e.mjs` uses) answers with a `editor.write.v1` call and then a text; nothing else is faked.
