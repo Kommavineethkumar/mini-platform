@@ -103,8 +103,13 @@ class RepoHere {
       // No file says which: the first one with something to look at.
       return (await this.look()).find((r) => r.changed)?.dir ?? this.all[0] ?? null;
     })().finally(() => { if (turn === this.turn) this.finding = null; });
-    return this.finding.then((dir) => { if (dir && turn === this.turn) this.move(dir); return dir; });
+    return this.finding.then((dir) => {
+      if (dir && turn === this.turn) { this.move(dir); this.follow(this.front); } // another file may have come to the front meanwhile
+      return dir;
+    });
   }
+  /** The project is gone, or no longer in git: the next question looks again. */
+  lost(): void { this.dir = ""; this.all = []; }
 
   /** Every project with its branch and how many files changed in it; one that can't be asked is left out. */
   async look(again = false): Promise<RepoSeen[]> {
@@ -136,7 +141,7 @@ function to<T extends Named>(o: T): { dir: string; o: T } {
   return dir ? { dir, o: { ...o, repo: o.repo ?? toHostPath(dir), ...(o.paths ? { paths: o.paths.map((p) => from(dir, p)) } : {}) } } : { dir, o };
 }
 
-async function status(): Promise<GitStatus> {
+async function status(again = true): Promise<GitStatus> {
   if (!repoHere.dir) {
     try { return await mini.git.status(); } catch (e) {
       if (!noRepo(e) || !(await repoHere.find())) throw e;
@@ -144,14 +149,19 @@ async function status(): Promise<GitStatus> {
   }
   const dir = repoHere.dir;
   if (!dir) return mini.git.status();
-  const s = await mini.git.status({ repo: toHostPath(dir) });
+  let s: GitStatus;
+  try { s = await mini.git.status({ repo: toHostPath(dir) }); } catch (e) {
+    if (!again || !(noRepo(e) || (e as { code?: unknown } | null)?.code === "not_found")) throw e;
+    repoHere.lost();
+    return status(false);
+  }
   repoHere.tops.set(s.repo, dir);
   return statusUnder(dir, s);
 }
 
 /** `mini.git` with every path from the workspace folder, for the repository here. */
 export const gitHere: Pick<Git, "status" | "diff" | "log" | "stage" | "unstage" | "discard" | "commit" | "push"> = {
-  status,
+  status: () => status(),
   async diff(o: GitDiffOptions = {}) { const t = to(o), d = await mini.git.diff(t.o); return t.dir ? diffUnder(t.dir, d) : d; },
   async log(o: GitLogOptions = {}): Promise<GitFileCommit[]> { return mini.git.log(to(o).o); },
   stage: (o) => mini.git.stage(to(o).o),

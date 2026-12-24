@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { gitHost, refusal } from "./gitHost";
 import { patchUnder } from "../src/repos/patchUnder";
@@ -72,6 +72,14 @@ it("with no file in front, the first project with something to look at", async (
   add("api"); add("web").put("src/cart.ts", "web now\n");
   expect(await paths()).toEqual(["web/src/cart.ts"]);
   expect((await repoHere.look(true)).map((r) => [r.dir, r.branch, r.changed])).toEqual([["api", "main", 0], ["web", "main", 1]]);
+});
+
+it("a project that is gone makes way for the next one", async () => {
+  add("api"); add("web").put("src/cart.ts", "web now\n");
+  repoHere.follow("api/src/cart.ts");
+  expect(await paths()).toEqual([]);
+  rmSync(join(top.dir, "api"), { recursive: true }); delete repos.api;
+  expect(await paths()).toEqual(["web/src/cart.ts"]);
 });
 
 it("a diff names files from the workspace folder, and asks git by its own names", async () => {
