@@ -2,6 +2,7 @@
 // does not offer it twice; it offers Copy as plain text and, when it read something, Copy with sources instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
 // version of the turn), Save as slides (an answer in sections or with a table), Put on a board (boardFromAnswer.ts), Make this a routine (routineFromChat.ts), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
+// Send to… (a finished answer) hands it, or the part selected in it, to an app the person picks (sendTo.ts).
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
 import { Button, Icon, IconButton } from "@mini/kit";
 import { createPortal } from "preact/compat";
@@ -20,6 +21,8 @@ import { answerTitle, saveAsSlides } from "./slides";
 import { lazyModule } from "./lazy";
 import { MAKE_ROUTINE_LABEL } from "./routineFromChat";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn, withSources } from "./notesFromChat";
+import { SEND_TO } from "@mini/sdk/sendTo";
+import { replySelection, sendAnswer } from "./sendTo";
 import type { WhereAsk } from "./WhereFrom";
 import { READABLE, WHERE_EVENT, pickedIn, type Picked } from "./whereFromAsk";
 import { hasReads } from "./whereFromReads";
@@ -126,7 +129,7 @@ export interface MessageMenuProps {
 }
 
 /** `at` is where a right-click opened it; from the button it hangs under the button. */
-type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; at?: { x: number; y: number } };
+type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string; /** The same words with their place, for "Where does this come from?". */ words?: Picked; /** The part of the answer's own text that was selected (Send to…). */ part?: string; at?: { x: number; y: number } };
 
 const pickedFor = (row: Element | null): Pick<MessageOverlay, "picked" | "words"> => { const words = pickedIn(row); return words ? { picked: words.text, words } : {}; };
 
@@ -246,6 +249,11 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
     const problem = openSaveToNotes(c, notes, text, picked, sources);
     if (problem) toastError(c, problem);
   };
+  const toApp = () => {
+    const back = open?.anchor, part = open?.part;
+    close();
+    if (notes) void sendAnswer(c, notes, itemId, text, { picked: part, sources }, () => { if (back?.isConnected) back.focus({ preventScroll: true }); });
+  };
   const door = useContext(TeamDoor);
   // A message of yours, kept to send again: "/" in the message box lists it.
   const kept = open?.kind === "menu" && what === "message" ? savedPromptOf(text, c.state.templates) : undefined;
@@ -292,7 +300,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const label = `More actions for this ${what}`;
   return (
     <>
-      <span ref={button} class="ag-msg-more" {...(readable ? { [READABLE]: "" } : {})}><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...pickedFor(a.closest("[data-item]")) }); }} /></span>
+      <span ref={button} class="ag-msg-more" {...(readable ? { [READABLE]: "" } : {})}><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...pickedFor(a.closest("[data-item]")), ...(notes ? { part: replySelection(a.closest("[data-item]")) } : {}) }); }} /></span>
       {where && run && notes && <LazyWhereFrom c={c} run={run} reply={text} chat={notes} ask={where} item={answerRow} onClose={() => { setWhere(undefined); button.current?.querySelector("button")?.focus({ preventScroll: true }); }} />}
       {open && createPortal(
         <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
@@ -339,6 +347,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={toNotes}>
                   <span class="l"><Icon name="note" size={13} />{SAVE_TO_NOTES_LABEL}</span>
                   {open.picked ? <span class="s">The part you selected, or all of it</span> : null}
+                </button>
+              )}
+              {notes && text.trim() && (
+                <button type="button" role="menuitem" class="mrow" onClick={toApp}>
+                  <span class="l"><Icon name="send" size={13} />{SEND_TO}</span>
+                  {open.part || sources.length ? <span class="s">{open.part ? `Only the part you selected${sources.length ? ", with its sources" : ""}` : `With the ${plural(sources.length, "source")} it read`}</span> : null}
                 </button>
               )}
               {readable && open.words && (

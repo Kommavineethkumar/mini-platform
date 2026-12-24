@@ -25,6 +25,7 @@ import { slashPrompts, type TeamPrompt } from "../core/team/prompts";
 import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
 import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./noteMentions";
+import { HeldMessage, connectModel, useHeldMessage } from "./NoModel";
 import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
@@ -392,6 +393,9 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
           {!s.conv?.bot && !!s.conv?.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function" && <button type="button" class="mrow" onClick={() => { setOpen(false); void c.openModelCheck(); }}>
             <span class="l"><Icon name="columns" size={13} />Move to another model…</span>
             <span class="s">Try your last messages on it before you switch.</span>
+          </button>}
+          {!s.models.length && !s.modelsError && <button type="button" class="mrow" onClick={() => { setOpen(false); connectModel(c); }}>
+            <span class="l"><Icon name="cpu" size={13} />Connect a model…</span>
           </button>}
           <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
             <span class="l"><Icon name="gear" size={13} />Model settings…</span>
@@ -1314,6 +1318,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   /** Counts every change to the text (typing, a fill, a prefill, a restored draft): a send clears the box only if none
    *  came after it, so the same words typed again while it was going are a new draft, not the message that left. */
   const edits = useRef(0);
+  /** Holds a message handed over to be sent, while there is no model to send it to. */
+  const holdPrefill = useRef<(at: number) => void>();
   const picker = useRef<HTMLInputElement>(null);
   const docPicker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
@@ -1438,6 +1444,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         edits.current++;
         setText(next);
         c.saveDraft(convId, next);
+        if (pre.send && next === pre.text) holdPrefill.current?.(edits.current);
         if (!retry || focusDraft) el?.focus();
         if (pre.skill) { setCaret(next.length); if (el) requestAnimationFrame(() => { if (el.ownerDocument.activeElement === el) el.setSelectionRange(next.length, next.length); }); }
         c.consumePrefill(pre.n);
@@ -1585,7 +1592,17 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       c.saveDraft(convId, "");
     });
   };
-  const submit = (flip = false) => sendText(text, { flip, fromBox: true });
+  const submitNow = (flip = false) => sendText(text, { flip, fromBox: true });
+  // Sent with no model: the words wait in the box, and go by themselves once there is one (NoModel.tsx).
+  const holdFor = noModels && !modelCheckFailed;
+  const { held, hold, drop } = useHeldMessage({ edit: edits.current, ready: s.models.length > 0 && !draftLocked && !s.failedSend, send: () => submitNow() });
+  holdPrefill.current = holdFor ? hold : undefined;
+  const submit = (flip = false) => {
+    if (!holdFor) { submitNow(flip); return; }
+    if (!text.trim() || !draftWritable()) return;
+    hold(edits.current);
+    connectModel(c);
+  };
   // The card for a skill's values goes with the message that runs it: words that no longer do take it away.
   const skillAsk = s.skillAsk && s.skillAsk.convId === convId && (text.trim() === `/${s.skillAsk.name}` || text.trim().startsWith(`/${s.skillAsk.name} `) || text.trim().startsWith(`/${s.skillAsk.name}\n`)) ? s.skillAsk : undefined;
   /** A starter for an open tab: the page is read and sent with the message; the box and its chips are not touched. */
@@ -2165,6 +2182,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             <span>{checkingDraftRetry ? "Checking the saved draft…" : "Could not read this chat’s saved draft. Retry before editing it."}</span>
             <Button size="sm" kind="ghost" busy={checkingDraftRetry} onClick={retryDraft}>Retry saved draft</Button>
           </div> : <DraftWait key={convId} />)}
+          {held && holdFor && <HeldMessage c={c} onDrop={() => { drop(); ta.current?.focus(); }} />}
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
@@ -2172,10 +2190,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             ref={ta}
             rows={1}
             value={text}
-            disabled={noModels && !modelCheckFailed}
             readOnly={draftLocked}
             title={shades && running ? words.title : undefined}
-            placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : mode.placeholder)}
+            placeholder={modelCheckFailed ? "Write a draft" : noModels ? "Write your message. It waits for a model." : mic && dict.listening ? "Listening…" : foreign ? FOREIGN_PLACEHOLDER : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : mode.placeholder)}
             aria-autocomplete="list"
             aria-controls={menuLen > 0 ? SUGGESTIONS_ID : undefined}
             aria-activedescendant={menuLen > 0 ? suggestionId(active) : undefined}
@@ -2290,7 +2307,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
                 <Icon name="stop" size={13} />
               </button>
             )}
-            <button type="button" class={`send${text.trim() && !foreign ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : foreign ? foreignRunWords(foreign.ownerView).sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={draftLocked || !text.trim() || noModels || !!s.failedSend || !!foreign} onMouseDown={(e) => e.preventDefault()} onClick={() => submit()}>
+            <button type="button" class={`send${text.trim() && !foreign ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : foreign ? foreignRunWords(foreign.ownerView).sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={draftLocked || !text.trim() || modelCheckFailed || held || !!s.failedSend || !!foreign} onMouseDown={(e) => e.preventDefault()} onClick={() => submit()}>
               <Icon name="send" size={14} />
             </button>
           </div>
