@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
 const css = readFileSync(new URL("./portal.css", import.meta.url), "utf8");
@@ -114,4 +114,10 @@ it("lines up what sits side by side on Home and Overview", () => {
   // Four counts in a narrow pane are two and two, not three and one.
   const admin = readFileSync(new URL("./sections/admin.css", import.meta.url), "utf8");
   expect(admin).toMatch(/@container \(max-width: 560px\) \{ \.adm-stats \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+});
+
+it("sizes text on every page from the four steps: only a figure has a size of its own", () => {
+  const dir = new URL("./sections/", import.meta.url);
+  const own = readdirSync(dir).filter((f) => f.endsWith(".tsx")).flatMap((f) => [...readFileSync(new URL(f, dir), "utf8").matchAll(/textPx\(([\d.]+)\)/g)].map((m) => `${f} ${m[1]}`));
+  expect(own).toEqual(["Gateway.tsx 26", "Gateway.tsx 18"]);
 });

@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Bars, Button, Card, Chip, ChipGroup, Icon, IconButton, KV, Pill, Select, Sheet, Table, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, useWidth, Who, PageHead } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, useWidth, Who, PageHead, Steady } from "../kitx";
 import { AUDIT_EXPORT_MAX, AUDIT_LIMIT, AUDIT_MAX } from "../portal";
 import { auditCsv, auditMatchesTarget, csvFileName, csvRecords } from "../csv";
 import { useSession } from "../session";
@@ -180,7 +180,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       {cutOff && <Note icon="info">{searching
         ? <>Looked through the latest <span class="num">{limit.toLocaleString()}</span> events. There may be older ones: pick a person or a shorter time range to reach them.</>
         : <>Showing the latest <span class="num">{limit}</span> events. Older ones match too: narrow the time range or the filters to reach them.</>}</Note>}
-      <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="history" title="No events match" sub={filtered ? "Widen the time range or clear the filters." : "Widen the time range to see older ones."} action={clearButton} />}>
+      <Steady busy={res.data === undefined}><Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="history" title="No events match" sub={filtered ? "Widen the time range or clear the filters." : "Widen the time range to see older ones."} action={clearButton} />}>
         {() => rows.length === 0 && matched.length > 0 ? <EmptyState icon="filter" title="No events of this kind" sub="The time range and filters above still match events of other kinds." action={<Button onClick={() => pickGroup("all")}>Show all kinds</Button>} />
           : rows.length === 0 ? <EmptyState icon="filter" title="No events match" sub={`None of the ${loaded.length.toLocaleString()} events loaded mention “${[dAction, dTarget].map((t) => t.trim()).filter(Boolean).join("” and “")}”.`} action={clearButton} /> : (
           <div ref={log} class={`portal-table portal-audit${narrow ? " narrow" : ""}`}>
@@ -193,7 +193,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
           </section>)}
           </div>
         )}
-      </Async>
+      </Async></Steady>
       {open && (
         <Sheet title={auditWords(open.action)} sub="Activity" onClose={() => setOpen(null)}
           footer={<CopyButton text={JSON.stringify(open, null, 2)} label="Copy details" />}>

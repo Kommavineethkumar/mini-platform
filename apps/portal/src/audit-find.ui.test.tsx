@@ -161,3 +161,19 @@ it("puts what an event was about under what was done in a pane too narrow for bo
     expect(cells[2]?.querySelector(".adm-about")?.textContent).toBe("Sara Okafor");
   } finally { box.mockRestore(); }
 });
+
+it("keeps the page's height while a changed filter loads", async () => {
+  const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(420);
+  try {
+    await open();
+    let finish!: (rows: typeof log) => void;
+    world.list.mockReturnValue(new Promise<typeof log>((done) => { finish = done; }));
+    const range = root.querySelector<HTMLSelectElement>('select[aria-label="Time range"]');
+    await act(async () => { if (range) { range.value = "7d"; range.dispatchEvent(new Event("change", { bubbles: true })); } });
+    const held = () => root.querySelector<HTMLElement>('[aria-label="Loading"]')?.parentElement?.style.minHeight;
+    await vi.waitFor(() => expect(held()).toBe("420px"));
+    await act(async () => { finish(log); });
+    await vi.waitFor(() => expect(rows()).toHaveLength(3));
+    expect(root.querySelector('[style*="min-height: 420px"]')).toBeNull();
+  } finally { height.mockRestore(); }
+});

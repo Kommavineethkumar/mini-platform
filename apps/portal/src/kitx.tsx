@@ -1,7 +1,7 @@
 // Shared UI plumbing on top of @mini/kit: async data, toasts, confirm dialogs, small widgets.
 import { Fragment, type ComponentChildren } from "preact";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, MenuSep, PageHead as KitPageHead, Pill, Popover, Skeleton, Toast, inShell, textPx, Waiting } from "@mini/kit";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Badge, Button, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, MenuSep, PageHead as KitPageHead, Pill, Popover, Skeleton, Toast, inShell, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { PortalError, plainText, toPortalError } from "./host";
 import type { LiveScope } from "./live";
@@ -160,6 +160,14 @@ export function Async<T>({ res, children, isEmpty, empty, rows = 4 }: { res: Res
   );
 }
 
+/** Keeps the height of what it held while the next thing loads, so a changed filter does not pull the page up and push it down again. */
+export function Steady({ busy, children }: { busy: boolean; children?: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  const held = useRef(0);
+  useLayoutEffect(() => { if (!busy) held.current = box.current?.offsetHeight ?? 0; });
+  return <div ref={box} style={{ minWidth: 0, minHeight: busy && held.current > 0 ? held.current : undefined }}>{children}</div>;
+}
+
 export function LoadingRows({ rows = 4 }: { rows?: number }) {
   return (
     <Waiting role="status" aria-label="Loading" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)", padding: "var(--sp-15) var(--sp-05)" }}>
@@ -254,7 +262,7 @@ export function Avatar({ name, size = 24 }: { name: string; size?: number }) {
 }
 
 export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
-  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: "var(--pt-fs-sm)", display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
 const STATUS_PILL_MAP: Record<string, ["ok" | "warn" | "danger" | "progress" | "neutral", string]> = {
@@ -278,7 +286,7 @@ const NOTE_TONE = { neutral: ["transparent", "var(--muted)"], info: ["var(--info
  *  icon, so only notes that need attention stand out. */
 export function Note({ children, icon = "info", tone = "neutral" }: { children?: ComponentChildren; icon?: string; tone?: keyof typeof NOTE_TONE }) {
   const [bg, fg] = NOTE_TONE[tone];
-  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: textPx(12.5) }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
+  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: "var(--pt-fs-sm)" }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
 }
 
 /** One extra action behind a "More" menu. `danger` marks a destructive row, `check` a row that is on, and `sep` draws a

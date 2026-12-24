@@ -1,6 +1,6 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Disclosure, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile, useSettle, textPx } from "@mini/kit";
+import { Button, Disclosure, Empty, Icon, MenuItem, Popover, SubNav, Tabs, Tile, useSettle } from "@mini/kit";
 import type { Context } from "@mini/sdk";
 import "./portal.css";
 import "./stage.css";
@@ -59,15 +59,15 @@ function NoOrganisation() {
         <Tile icon="org" size={44} radius={12} />
         <div>
           <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650 }}>You are not in an organisation yet</h1>
-          <p class="muted" style={{ fontSize: textPx(13.5), margin: "var(--sp-2) 0 0" }}>
+          <p class="muted" style={{ fontSize: "var(--pt-fs-body)", margin: "var(--sp-2) 0 0" }}>
             An organisation is a team on a Mini portal. It gives you shared workspaces and projects, the apps your team needs, and policies set by your admins. Your personal workspaces stay on this computer and are never shared.
           </p>
         </div>
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           <Button kind="primary" size="lg" onClick={open}>Join an organisation</Button>
         </div>
-        <p class="muted" style={{ fontSize: textPx(12.5), margin: 0 }}>Have your invitation link or your organisation's address ready. You enter it in Settings, under Connect a portal.</p>
-        {tried && <p role="status" style={{ fontSize: textPx(12.5), margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</p>}
+        <p class="muted" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>Have your invitation link or your organisation's address ready. You enter it in Settings, under Connect a portal.</p>
+        {tried && <p role="status" style={{ fontSize: "var(--pt-fs-sm)", margin: 0 }}>If Settings did not open, choose the account menu in the sidebar, then Settings, then Accounts.</p>}
         <Disclosure class="pt-flush-disc" title="Set up a portal for your team">
           <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", paddingTop: "var(--sp-2)" }}>
             <div>Run this on the computer that will host the portal. Then connect to its address in Settings, and give your team the same address.</div>
@@ -350,8 +350,8 @@ function OrgHeader({ s, compact = false }: { s: Session; compact?: boolean }) {
         style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", margin: "var(--sp-25) var(--sp-2) var(--sp-05)", padding: "var(--sp-15) var(--sp-15)", border: 0, borderRadius: "var(--r-lg)", background: "transparent", textAlign: "left", cursor: many ? "pointer" : "default" }}>
         <OrgMark s={s} />
         <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
-          <span style={{ display: "block", fontWeight: 650, fontSize: textPx(13.5), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.org.name}</span>
-          <span class="muted" style={{ display: "block", fontSize: textPx(11.5), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role}{s.portalHost ? ` · ${s.portalHost}` : ""}</span>
+          <span style={{ display: "block", fontWeight: 650, fontSize: "var(--pt-fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.org.name}</span>
+          <span class="muted" style={{ display: "block", fontSize: "var(--pt-fs-sm)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role}{s.portalHost ? ` · ${s.portalHost}` : ""}</span>
         </span>
         {many && <Icon name="down" size={13} color="var(--muted)" />}
       </button>

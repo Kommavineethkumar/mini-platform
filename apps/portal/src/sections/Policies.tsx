@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Checkbox, Dialog, IconButton, NumberField, Select, TextArea, Toggle, textPx } from "@mini/kit";
+import { Button, Checkbox, Dialog, IconButton, NumberField, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, ErrorState, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import type { PageHeadMoreItem } from "../kitx";
@@ -225,7 +225,7 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
       </div>
       <div>
         <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>{changes.length ? plural(changes.length, "change") : "Changes"}</div>
-        {changes.length ? <ChangeList changes={changes} /> : <div class="muted" style={{ fontSize: textPx(12.5) }}>No differences from the defaults.</div>}
+        {changes.length ? <ChangeList changes={changes} /> : <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No differences from the defaults.</div>}
       </div>
       <TextArea label="Note for the activity log (optional)" rows={2} value={note} disabled={busy} onInput={(v) => { if (!publishing.current && !closed.current) { currentNote.current = v; paintNote(v); } }} placeholder="Why this changes" />
     </Dialog>
@@ -240,7 +240,7 @@ function ChangeList({ changes }: { changes: PolicyDelta[] }) {
 }
 
 function enforceNote(area: PolicyArea, key: string) {
-  return <div class="muted" style={{ fontSize: textPx(11.5), marginTop: "var(--sp-05)" }} data-enforcement={enforcerOf(area, key)}>{enforcementNote(area, key)}</div>;
+  return <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: "var(--sp-05)" }} data-enforcement={enforcerOf(area, key)}>{enforcementNote(area, key)}</div>;
 }
 
 /** One setting. The "who enforces this" line shows under it unless `hideNote` moves it to the editor's "How this is enforced" fold. */
@@ -327,7 +327,7 @@ function RulesEditor({ note, f, rules, onChange, error, disabled }: { note?: any
         <div style={{ flex: 1 }}><div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{f.title}</div><div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{f.sub}</div>{note}</div>
         {!disabled && <Button size="sm" icon="plus" onClick={() => onChange([...rules, { ...DEFAULT_RULE }])}>Add rule</Button>}
       </div>
-      {rules.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-2)" }}>No rules. Agents follow each person's own settings.</div> : (
+      {rules.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: "var(--sp-2)" }}>No rules. Agents follow each person's own settings.</div> : (
         <div style={{ overflow: "auto", marginTop: "var(--sp-2)" }}>
           <table class="tbl" aria-label="High-risk action rules">
             <thead><tr><th scope="col">Action</th><th scope="col">Applies to</th><th scope="col">Decision</th><th scope="col">Goes to</th><th scope="col">SLA (min)</th><th scope="col"><span class="sr-only">Remove</span></th></tr></thead>

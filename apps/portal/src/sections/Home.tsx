@@ -1,5 +1,5 @@
 import { useEffect, useRef, useMemo, useState } from "preact/hooks";
-import { Button, Card, LinkButton, Pill, Section, Tile, textPx } from "@mini/kit";
+import { Button, Card, LinkButton, Pill, Section, Tile } from "@mini/kit";
 import * as api from "../portal";
 import { isForbidden, toPortalError } from "../host";
 import { Async, EmptyState, Page, Who, useResource } from "../kitx";
@@ -212,8 +212,8 @@ function HomeContent({ needs }: InboxLayoutProps) {
   return (
     <Page>
       <div>
-        <h1 style={{ margin: 0, fontSize: textPx(22), fontWeight: 650, letterSpacing: "-.01em" }}>{greeting()}, {greetName(s.me.user.name, s.me.user.email, s.org.name)}</h1>
-        <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 3 }}>{facts}</div>
+        <h1 class="t-head" style={{ margin: 0 }}>{greeting()}, {greetName(s.me.user.name, s.me.user.email, s.org.name)}</h1>
+        <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: "var(--sp-05)" }}>{facts}</div>
       </div>
 
       {needs({
@@ -225,8 +225,8 @@ function HomeContent({ needs }: InboxLayoutProps) {
         <Async res={visibleWork} rows={3}>
           {() => (
             <div aria-live="polite">
-              {work.open === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Nothing is assigned to you. Tasks people give you on a board show up here.</div>
-                : later.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Everything assigned to you is due this week or overdue. It is listed under Needs you.</div> : (
+              {work.open === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nothing is assigned to you. Tasks people give you on a board show up here.</div>
+                : later.length === 0 ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Everything assigned to you is due this week or overdue. It is listed under Needs you.</div> : (
                 <ul class="portal-list" aria-label="Your next tasks">
                   {later.map((t) => (
                     <li key={t.id} class="portal-row">
@@ -234,9 +234,9 @@ function HomeContent({ needs }: InboxLayoutProps) {
                         <Tile icon="kanban" size={26} />
                         <span style={{ flex: 1, minWidth: 0 }}>
                           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
-                          <span class="muted ell" style={{ display: "block", fontSize: textPx(11.5) }}>{t.scope ? `${t.scope.workspace.name}${t.scope.project ? ` › ${t.scope.project.name}` : ""}` : ""}{t.columnName ? ` · ${t.columnName}` : ""}</span>
+                          <span class="muted ell" style={{ display: "block", fontSize: "var(--pt-fs-sm)" }}>{t.scope ? `${t.scope.workspace.name}${t.scope.project ? ` › ${t.scope.project.name}` : ""}` : ""}{t.columnName ? ` · ${t.columnName}` : ""}</span>
                         </span>
-                        {t.due && <span class="num" style={{ fontSize: textPx(11.5), flex: "none", color: isOverdue(t, today) ? "var(--danger-ink)" : "var(--muted)" }}>{dueText(t.due, today)}</span>}
+                        {t.due && <span class="num" style={{ fontSize: "var(--pt-fs-sm)", flex: "none", color: isOverdue(t, today) ? "var(--danger-ink)" : "var(--muted)" }}>{dueText(t.due, today)}</span>}
                       </button>
                     </li>
                   ))}
@@ -257,7 +257,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
                 <button type="button" class="portal-rowbtn" aria-pressed={bare(w.id) === wsId} onClick={() => setWsId(bare(w.id))} aria-label={`${w.name}: show its apps`}>
                   <Tile icon="layers" size={30} />
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: textPx(13.5) }}>{w.name}</span>
+                    <span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--pt-fs-body)" }}>{w.name}</span>
                     <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{projectsWords(w, archived)}</span>
                   </span>
                   {w.role === "admin" && <Pill kind="progress">Workspace admin</Pill>}
@@ -288,7 +288,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
                             <Tile icon={snapshotIcon(m.kind)} size={26} />
                             <span style={{ flex: 1, minWidth: 0 }}>
                               <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{m.title}</span>
-                              <span class="muted ell" style={{ display: "block", fontSize: textPx(11.5) }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.createdAt)}</span>
+                              <span class="muted ell" style={{ display: "block", fontSize: "var(--pt-fs-sm)" }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.createdAt)}</span>
                             </span>
                           </button>
                         </li>
@@ -326,7 +326,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
         </Section>}
         {!!currentSkills?.length && (
           <Section title="Team skills" sub={`${currentSkills.length}`} right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "skills" })}>See all</Button>}>
-            <div class="muted" style={{ fontSize: textPx(12.5) }}>Your agents follow these instructions from your organisation: {currentSkills.slice(0, 4).map((k) => k.name).join(", ")}{currentSkills.length > 4 ? ` and ${currentSkills.length - 4} more` : ""}.</div>
+            <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Your agents follow these instructions from your organisation: {currentSkills.slice(0, 4).map((k) => k.name).join(", ")}{currentSkills.length > 4 ? ` and ${currentSkills.length - 4} more` : ""}.</div>
           </Section>
         )}
 
@@ -338,7 +338,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
                   {[...items].sort((a, b) => (b.approvedAt ?? 0) - (a.approvedAt ?? 0)).slice(0, 6).map((c) => (
                     <Card key={c.packageId} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-3)", minWidth: 0 }}>
                       <PackageIcon id={c.packageId} name={c.name} svg={c.iconSvg} size={28} />
-                      <div title={`${c.name}, version ${c.version}`} style={{ lineHeight: 1.25, minWidth: 0 }}><div class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name}</div><div class="muted ell" style={{ fontSize: textPx(11.5) }}>{catalogLine(c.category, c.approvedAt ? ago(c.approvedAt) : "")}</div></div>
+                      <div title={`${c.name}, version ${c.version}`} style={{ lineHeight: 1.25, minWidth: 0 }}><div class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name}</div><div class="muted ell" style={{ fontSize: "var(--pt-fs-sm)" }}>{catalogLine(c.category, c.approvedAt ? ago(c.approvedAt) : "")}</div></div>
                     </Card>
                   ))}
                 </div>
@@ -353,9 +353,9 @@ function HomeContent({ needs }: InboxLayoutProps) {
                 <Card style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start" }}>
                   <Who name={n.who ?? "Your organisation"} size={30} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}><b style={{ fontSize: textPx(13.5) }}>{n.title}</b><Pill kind="progress">{n.kind}</Pill></div>
+                    <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}><b style={{ fontSize: "var(--pt-fs-body)" }}>{n.title}</b><Pill kind="progress">{n.kind}</Pill></div>
                     {n.body && <div style={{ fontSize: "var(--fs-body)", marginTop: 3 }}>{n.body}</div>}
-                    <div class="muted" style={{ fontSize: textPx(11.5), marginTop: "var(--sp-1)" }}>{n.who ? `${n.who} · ` : ""}{ago(n.at)}</div>
+                    <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: "var(--sp-1)" }}>{n.who ? `${n.who} · ` : ""}{ago(n.at)}</div>
                   </div>
                   {n.go && <Button size="sm" onClick={n.go} label={`Read: ${n.title}`}>Read</Button>}
                 </Card>
