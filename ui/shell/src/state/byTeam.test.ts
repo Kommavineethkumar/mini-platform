@@ -18,7 +18,7 @@ const known: TeamKnown = { people: new Map([priya, sam, me].map((p) => [p.id, p.
 const who = (w: TeamWho) => (w.who === "people" ? w.names.join("+") : w.who);
 const day = (t: number) => new Date(t).getDate();
 /** "Priya Nair shared [budget] in Canvas 14-21 to me +quiet" */
-const said = (b: ByTeam | null) => b && [who(b.by), b.what, b.words && `[${b.words}]`, b.app && `in ${b.app.name}`, b.span && `${day(b.span.from)}-${day(b.span.to)}`, b.to && `to ${who(b.to)}`, b.quiet && "+quiet"].filter(Boolean).join(" ");
+const said = (b: ByTeam | null) => b && [who(b.by), b.what, b.words && `[${b.words}]`, b.app && `in ${b.app.name}`, b.span && `${day(b.span.from)}-${day(b.span.to)}`, b.to && `to ${who(b.to)}`, b.quiet && "+quiet", b.each && "+each"].filter(Boolean).join(" ");
 const read = (typed: string) => said(readByTeam(typed, r, known));
 
 describe("a phrase about what the team did", () => {
@@ -60,6 +60,10 @@ describe("a phrase about what the team did", () => {
     ["has anyone mentioned the budget?", "all said [the budget]"],
     ["did anyone say anything about pricing", "all said [pricing]"],
     ["comments about pricing", "all said [pricing]"],
+    ["who changed the launch plan?", "all changed [launch plan] +each"],
+    ["who has been working on launch plan this week", "all any [launch plan] 21-28 +each"],
+    ["who shared the logo with me", "all shared [logo] +each"],
+    ["who changed canvases today", "all changed in Canvas 24-25 +each"],
     ["decisions about pricing", "all decided [pricing]"],
     ["team discussions this week", "all said 21-28"],
     ["priya's comments", "Priya Nair said"],
@@ -141,6 +145,10 @@ describe("what it finds", () => {
     const words = (typed: string) => { const b = readByTeam(typed, r, known); return b && inWhatWasSaid(b); };
     expect(["what did priya say about the launch", "who said ship it", "what did we decide about pricing", "what did priya say", "team decisions", "what priya shared about pricing", "budget from priya"].map(words))
       .toEqual(["launch", "ship it", "pricing", "", null, null, null]);
+  });
+
+  it("leaves a who alone that names nothing of the team's", () => {
+    expect(["who changed this", "who changed it", "who changed", "who is priya", "who shared anything", "who to call"].map(read)).toEqual([null, null, null, null, null, null]);
   });
 
   it("offers more in words it reads itself", () => {

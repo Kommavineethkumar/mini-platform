@@ -29,8 +29,13 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 /** " about “budget” in Canvas last week". */
 const narrowed = (b: ByTeam, now: number): string => `${b.words ? ` about “${b.words}”` : ""}${b.app ? ` in ${b.app.name}` : ""}${b.span ? ` ${atSaid(b.span.said, now)}` : ""}`;
 
+const WHO_DID: Record<ByTeam["what"], string> = { any: "worked on", shared: "shared", handed: "handed over", changed: "changed", said: "talked about", decided: "decided" };
+/** " “budget” in Canvas last week", or " anything in Canvas". */
+const itsName = (b: ByTeam, now: number): string => ` ${b.words ? `“${b.words}”` : "anything"}${narrowed({ ...b, words: "" }, now)}`;
+
 /** What was understood, as the group's heading. */
 export function byTeamTitle(b: ByTeam, now: number): string {
+  if (b.each) return `Who ${WHO_DID[b.what]}${itsName(b, now)}`;
   const who = whoSaid(b.by), rest = narrowed(b, now);
   if (b.to) return `Handed to ${whoSaid(b.to)}${b.by.who === "others" || b.by.who === "all" ? "" : ` by ${who}`}${rest}`;
   if (b.what === "any") return `From ${who}${rest}`;
@@ -39,21 +44,31 @@ export function byTeamTitle(b: ByTeam, now: number): string {
 /** "Nothing shared by Priya last week". */
 function noneSaid(b: ByTeam, now: number): string {
   const who = whoSaid(b.by), by = b.by.who === "all" ? "" : ` by ${who}`, rest = narrowed(b, now);
+  if (b.each) return `Nobody here ${WHO_DID[b.what]}${itsName(b, now)}`;
   if (b.what === "said") return `No discussion${b.by.who === "all" ? "" : ` last commented on by ${who}`}${rest}`;
   if (b.to) return `Nothing handed to ${whoSaid(b.to)}${b.by.who === "others" ? "" : by}${rest}`;
   return b.what === "any" ? `Nothing from ${who}${rest}` : `Nothing ${DID[b.what]}${by}${rest}`;
 }
 
 /** "Priya handed it to you 2 h ago". */
-function didSaid(e: TeamEvent, me: string | undefined, now: number): string {
-  const name = (p: { id: string; name: string }, own: string): string => (p.id === me ? own : namesOf([p])), when = agoWords(ago(e.at, now)), who = name(e.by, "You");
+function didSaid(e: TeamEvent, me: string | undefined, now: number, dated = true): string {
+  const name = (p: { id: string; name: string }, own: string): string => (p.id === me ? own : namesOf([p])), when = dated ? ` ${agoWords(ago(e.at, now))}` : "", who = name(e.by, "You");
   switch (e.did) {
-    case "kept": return `${who} put it on the team shelf ${when}`;
-    case "handed": return `${who} ${e.to?.id === e.by.id ? "took it" : `handed it to ${e.to ? name(e.to, "you") : "someone"}`} ${when}`;
-    case "said": return `${who} wrote about it ${when}`;
-    case "decided": return `decided in ${e.item.title}, marked by ${name(e.by, "you")} ${when}`;
-    case "changed": return `${who} ${e.words?.join(" and ") || "changed it"} ${when}`;
+    case "kept": return `${who} put it on the team shelf${when}`;
+    case "handed": return `${who} ${e.to?.id === e.by.id ? "took it" : `handed it to ${e.to ? name(e.to, "you") : "someone"}`}${when}`;
+    case "said": return `${who} wrote about it${when}`;
+    case "decided": return `decided in ${e.item.title}, marked by ${name(e.by, "you")}${when}`;
+    case "changed": return `${who} ${e.words?.join(" and ") || "changed it"}${when}`;
   }
+}
+/** One person's part of an item: the person leads, since they are what was asked for. */
+function personRow(e: TeamEvent, me: string | undefined, now: number): PaletteItem {
+  const { item: i } = e;
+  return {
+    id: `${TEAM_ROW}${i.id} ${e.by.id}`, kind: "shared", title: e.did === "decided" ? `${e.by.id === me ? "You" : namesOf([e.by])} marked a decision` : didSaid(e, me, now, false), icon: "user",
+    sub: [i.title, agoWords(ago(e.at, now)), i.blocked?.replace(/\.$/, "") ?? i.app].filter(Boolean).join(" · "),
+    data: { appId: i.appId, ref: i.key, title: i.title, team: i } satisfies TeamRowData,
+  };
 }
 function itemRow(e: TeamEvent, listed: boolean, me: string | undefined, now: number): PaletteItem {
   const { item: i } = e, d = listed ? e.decision : undefined, said = didSaid(e, me, now);
@@ -90,7 +105,7 @@ export function byTeamItems(b: ByTeam, index: TeamIndex, read: TeamRead, me: str
     return [row("none", noneSaid(b, now), wide ? "search" : "users", { byTeam: "none", typed: wide?.typed ?? null }, sub), ...inWords];
   }
   const shown = found.slice(0, all ? BYTEAM_MOST : BYTEAM_ROWS), left = Math.min(found.length, BYTEAM_MOST) - shown.length;
-  const rows = shown.map((e) => itemRow(e, b.what === "decided", me, now));
+  const rows = shown.map((e) => (b.each ? personRow(e, me, now) : itemRow(e, b.what === "decided", me, now)));
   return [...rows, ...(left > 0 ? [row("more", `Show ${left} more`, "more", { byTeam: "more" })] : []), ...inWords];
 }
 

@@ -360,6 +360,22 @@ describe("what the team did, asked for in words", () => {
     expect(titles()[0]).toBe("Look for “ship it” in everything the team said");
   });
 
+  it("says who did it, each person once, and Return opens the item", async () => {
+    changed("a", "Launch plan");
+    put("activity", activityId(CANVAS, "a", "u_sam"), { app: CANVAS, view: "main", key: "a", title: "Launch plan", by: "u_sam", byName: "Sam", did: ["moved a shape"] }, Date.now() - 3 * HOUR);
+    await show(); await search("who changed the launch plan");
+    expect(list()).toContain("Who changed “launch plan”");
+    expect(titles().slice(0, 2)).toEqual(["Priya added a card", "Sam moved a shape"]);
+    expect(words(only("Sam moved a shape")).all).toContain("Launch plan · 3 h ago · Canvas");
+    await pick("Sam moved a shape"); await key("Enter");
+    expect(opened()).toEqual([[CANVAS, "a"]]);
+  });
+
+  it("says when nobody did", async () => {
+    changed("a", "Launch plan"); await show(); await search("who shared launch plan");
+    expect(titles()[0]).toBe("Nobody here shared “launch plan”");
+  });
+
   it("is no search in a personal workspace, and says when the team cannot be reached", async () => {
     week(); await show({ active: mine }); await search("from priya");
     expect(list()).not.toContain("From Priya");

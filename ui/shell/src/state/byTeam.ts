@@ -24,6 +24,8 @@ export interface ByTeam {
   span: TimeSpan | null;
   /** The words may as well be a title: shown only when something is found. */
   quiet?: true;
+  /** Who it was is what is asked ("who changed the launch plan"): each person's own part of an item is listed. */
+  each?: true;
 }
 /** Who and what a phrase may name here. */
 export interface TeamKnown {
@@ -170,6 +172,17 @@ function readCore(line: string, timed: boolean, known: TeamKnown): Read | null {
 /** "Who said pricing", "where did we discuss the launch", "did anyone mention the budget": the words are what was said. */
 const SPOKEN = /^(?:who (?:said|mentioned|talked about|asked about|commented on)|(?:where|when) (?:did|have) (?:we|the team|anyone|anybody|someone|somebody) (?:decide(?:d)? (?:on|about)|discuss(?:ed)?|talk(?:ed)? about|mention(?:ed)?|sa(?:y|id))|(?:did|has|have) (?:anyone|anybody|someone|somebody|we) (?:say|said|mention(?:ed)?|discuss(?:ed)?|talk(?:ed)? about|ask(?:ed)? about)) (?:anything about |something about |about )?(.+)$/;
 
+/** "Who changed the launch plan", "who has worked on budget", "who shared the logo with me". */
+const WHOSE = new RegExp(`^who(?:'s|s)? ${HELPS}(${VERB.filter(([w]) => w !== "said" && w !== "decided").map(([, v]) => v).join("|").replace("do|did|done|doing|up to|", "")}) (.+)$`);
+function readWho(what: TeamWhat, rest: string, r: ByTimeReading, known: TeamKnown): ByTeam | null {
+  for (const { rest: thing, span } of times(rest, r)) {
+    const t = thing ? thingOf(thing.replace(/ (?:with|to) (?:me|us|the team)$/, ""), known) : null;
+    // "Who shared this" and "who changed anything" name no item.
+    if (t && (t.words || t.app) && !/^(?:this|that|it|these|those)$/.test(t.words)) return { by: { who: "all" }, what, ...(t.app ? { app: t.app } : {}), words: t.words.replace(/^(?:the|our|my) /, ""), span, each: true };
+  }
+  return null;
+}
+
 /** What a typed line asks of the team's items, or null when it is a search like any other. */
 export function readByTeam(typed: string, r: ByTimeReading, known: TeamKnown): ByTeam | null {
   const line = fold(typed).trim().replace(/\s+/g, " ").replace(/[?.!]+$/, "").trim();
@@ -179,6 +192,8 @@ export function readByTeam(typed: string, r: ByTimeReading, known: TeamKnown): B
     for (const { rest, span } of times(spoken, r)) if (rest && rest.split(" ").length <= WORDS_MOST) return { by: { who: "all" }, what: "said", words: rest, span };
     return null;
   }
+  const whose = WHOSE.exec(line);
+  if (whose?.[1] && whose[2]) return readWho(verbOf(whose[1], 1), whose[2], r, known);
   const about = /^(.+?) (?:about|called|named|titled) (.+)$/.exec(line);
   const plain = readTimed(line, r, known);
   if (plain || !about?.[1] || !about[2] || about[2].split(" ").length > WORDS_MOST + TIME_WORDS) return plain;
@@ -234,7 +249,7 @@ function fits(b: ByTeam, e: TeamEvent, me: string | undefined, words: readonly s
 export function findByTeam(b: ByTeam, index: TeamIndex, me: string | undefined): TeamEvent[] {
   const out: TeamEvent[] = [], seen = new Set<string>(), words = wordsIn(b.words);
   for (const e of index.events) {
-    const id = b.what === "decided" ? `${e.item.id} ${e.decision?.id ?? ""}` : e.item.id;
+    const id = b.each ? `${e.item.id} ${e.by.id}` : b.what === "decided" ? `${e.item.id} ${e.decision?.id ?? ""}` : e.item.id;
     if (seen.has(id) || !fits(b, e, me, words)) continue;
     seen.add(id);
     out.push(e);
@@ -247,6 +262,7 @@ export const mayMiss = (b: ByTeam, index: TeamIndex): boolean => index.changesFr
 /** The phrase to offer when this one found nothing, without its time, app and words; null when it has none of them. */
 export function widerTeam(b: ByTeam): { typed: string; says: string } | null {
   if (!b.span && !b.app && !b.words) return null;
+  if (b.each && b.span) return { typed: `who ${b.what === "any" ? "worked on" : b.what === "handed" ? "handed over" : b.what} ${b.words || b.app?.name}`, says: "any time" };
   const name = b.by.who === "people" ? b.by.names[0] : undefined, to = b.to?.who === "me" ? "me" : b.to?.who === "people" ? b.to.names[0] : "";
   if (to) return { typed: `handed to ${to}`, says: `everything handed to ${to === "me" ? "you" : to}` };
   if (name) return { typed: `from ${name}`, says: `everything from ${name}` };
