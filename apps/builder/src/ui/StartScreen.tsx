@@ -124,6 +124,8 @@ export interface StartScreenProps {
   onTemplate?: () => void;
   /** A problem with the list (opening, renaming or deleting an app), in plain words. */
   notice?: string;
+  /** What the person can do about it. */
+  noticeAct?: { label: string; run: () => void };
   /** Said at the top while Builder's storage fails (ui/StorageNote.tsx). The list may then lack apps that are still kept, so it does not say that there are none. */
   trouble?: ComponentChildren;
   /**
@@ -416,7 +418,7 @@ function AppsSearch({ value, onInput, onPick, count }: { value: string; onInput:
 }
 
 /** "Your apps": each kept app with its name and when it was last changed. Open it by pressing it; Name and icon and Delete are in its menu. */
-function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, onClearNeverMade, notice, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
+function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onNameApp, onDuplicateApp, onDeleteApp, onClearNeverMade, notice, noticeAct, trouble, marks, inMini, onOpenInMini, pictures, ways, prefs, onPrefs }: StartScreenProps & { onMakeFrom?: (words: string) => void }) {
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Other ways kept together (Labs): which app's copies are shown under it. One family at a time keeps the grid calm.
   // Until the person picks, the family that holds the open app is the one shown, so its card is in sight.
@@ -482,7 +484,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
   if (all?.length === 0) {
     return (
       <div class="bd-apps-none">
-        {notice && !trouble && <Banner tone="warn" role="status" title={notice} />}
+        {notice && !trouble && <Banner tone="warn" role="status" title={notice} action={noticeAct && <Button size="sm" onClick={noticeAct.run}>{noticeAct.label}</Button>} />}
         {recent === undefined && !trouble && <p class="muted small">Apps you make are kept here, so you can come back and change them any time.</p>}
       </div>
     );
@@ -509,7 +511,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           </>
         )}
       </div>
-      {notice && !trouble && <Banner tone="warn" role="status" title={notice} />}
+      {notice && !trouble && <Banner tone="warn" role="status" title={notice} action={noticeAct && <Button size="sm" onClick={noticeAct.run}>{noticeAct.label}</Button>} />}
       {groups === null ? (
         <div class="bd-apps-grid" role="status" aria-label="Loading your apps">
           <Skeleton height={56} />

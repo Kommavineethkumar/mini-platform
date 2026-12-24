@@ -826,6 +826,19 @@ button.bot-working-open:hover { background: var(--wash); }
 .look-more { display: grid; gap: var(--sp-4); padding-top: var(--sp-2); }
 .look-say { display: flex; gap: var(--sp-2); }
 .look-say .inp { flex: 1; min-width: 0; }
+.look-job { padding: var(--sp-3) var(--sp-35); display: grid; gap: var(--sp-2); }
+.look-job-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+.look-job-head .muted { font-size: var(--fs-sm); }
+.look-steps { list-style: none; margin: 0; padding: var(--sp-1) 0 0; display: grid; }
+.look-steps li { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: var(--sp-25); padding-bottom: var(--sp-3); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.look-steps li:last-child { padding-bottom: 0; }
+.look-steps li:not(:last-child)::before { content: ""; position: absolute; inset-inline-start: 10px; top: 24px; bottom: 2px; width: 1.5px; background: var(--hair3); }
+.look-step-dot { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--hair3); color: var(--muted); }
+.look-steps [data-state="done"] .look-step-dot { border-color: transparent; background: var(--ok-wash); color: var(--ok-ink); }
+.look-steps [data-state="you"] .look-step-dot { border-color: transparent; background: var(--warn-wash); color: var(--warn-ink); }
+.look-steps [data-state="you"] .look-step-t, .look-steps [data-state="me"] .look-step-t, .look-steps [data-state="wait"] .look-step-t { font-weight: var(--fw-semibold); }
+.look-steps [data-state="ahead"] .look-step-t, .look-step-n { color: var(--muted); }
+.look-step-n { display: block; font-size: var(--fs-sm); }
 .look-btn-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .look-foryou-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
 .look-foryou-t { margin: 0; font-size: var(--fs-title); font-weight: 650; }
