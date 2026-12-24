@@ -8,9 +8,10 @@ import { mini } from "./host";
 import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { pageParam } from "./orgPages";
 import { spotParams } from "./widgets";
+import { projectOfKey } from "./sharedProject";
 import { SessionEnded } from "./SessionEnded";
 import { LiveUpdated } from "./LiveUpdated";
-import { ConfirmHost, CopyButton, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
+import { ConfirmHost, CopyButton, ErrorState, LoadingRows, ToastHost, toast, useWidth } from "./kitx";
 import { usePremended } from "./premended";
 import { PremendedSectionFailed } from "./premendedCard";
 import { AdminFold, FindPage, NarrowSectionBar, NarrowSectionList, useDrillFocus } from "./NarrowNav";
@@ -113,6 +114,14 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     if (!entry) return;
     setPendingParams({ entry });
     setPending("knowledge");
+  }), []);
+
+  // A project a teammate has open, wrote about or handed over. `at` opens it again after the person closed it.
+  useEffect(() => mini.shared?.onOpen((key) => {
+    const project = projectOfKey(key);
+    if (!project) { toast("Portal cannot find that item. It may have been removed.", "error"); return; }
+    setPendingParams({ project, at: String(Date.now()) });
+    setPending("projects");
   }), []);
 
   if (boot.state === "loading") return <div style={{ padding: 26 }}><LoadingRows rows={5} /></div>;

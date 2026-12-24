@@ -316,6 +316,10 @@ body {
   background: var(--raised);
   box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
 }
+/* A field that stopped the preset from being saved has the kit's red edge, as well as the words under it. */
+.custom-row input[aria-invalid="true"] { box-shadow: 0 0 0 var(--bw-strong) var(--danger); }
+/* What the fold says while the saved presets are read: one quiet line. */
+.custom > [role="status"] { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 .done-row {
   display: flex;
   flex-wrap: wrap;

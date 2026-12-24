@@ -17,7 +17,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .own-words { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 .notes .own-words svg { flex: none; }
 .notes .view-only { flex: none; }
-.notes .peer-editing { flex: none; margin-right: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair)); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; }
+.notes .peer-editing { flex: 0 1 auto; min-width: 0; max-width: calc(var(--sp-12) * 5); overflow: hidden; text-overflow: ellipsis; /* a long name gives way, not the bar's buttons */ margin-right: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair)); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; }
 .notes textarea.body[aria-readonly="true"] { color: var(--ink2); }
 
 /* ---------------------------------------------------------------- Left sidebar (240px, --side, 1px --hair) */
@@ -46,7 +46,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .item:hover { background: var(--c-row-hov-c, var(--hover)); }
 .notes .item[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
 /* On the selection fill --faint drops to 4.27:1 and --muted to 4.2:1 in Dial, Pearl and Shapes light (measured); --ink2 clears AA. */
-.notes .item[aria-current="true"] .when { color: var(--ink2); }
+.notes .item[aria-current="true"] :is(.when, .sub, .tasks) { color: var(--ink2); }
 .notes .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .notes .item .top { display: flex; align-items: center; gap: var(--sp-15); }
 .notes .item .title { flex: 1; min-width: 0; font-weight: 550; font-size: var(--fs-body); letter-spacing: -0.008em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -126,6 +126,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .surface-warn { color: var(--warn-ink); }
 /* A dialog spaces its own parts: a paragraph's built-in margins only pushed them further apart. */
 .notes .mini-dialog .db > :is(p, dl) { margin: 0; }
+.notes .mini-dialog .db > p[role="alert"]:not(.brief-note) { color: var(--danger-ink); }
 /* The comparison of a shared note opens from a muted strip; its words are there to be read. */
 .notes .collaboration .mini-dialog { color: var(--ink); }
 .notes .publish-wait { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); }
@@ -238,7 +239,7 @@ body { overflow: hidden; background: var(--ground); }
 /* Round eighty: a mark outside a link is a button that opens what Stain kept, focused on its value. It reads as the text. */
 .notes .md button.md-stain { display: inline; margin: 0; padding: 0; border: 0; font: inherit; line-height: inherit; letter-spacing: inherit; white-space: inherit; text-align: inherit; vertical-align: baseline; user-select: text; cursor: pointer; }
 .notes .md button.md-stain:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
-.notes .stain-here { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-3); font-size: var(--fs-meta); color: var(--muted); }
+.notes .stain-here { flex: none; margin: 0; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-3); font-size: var(--fs-meta); color: var(--muted); }
 
 .notes .backlinks { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-35); border-top: 1px solid var(--hair); max-height: 72px; overflow: auto; }
 /* In a narrow pane the note's text starts 16px in: the rows round it start there too. */
@@ -345,6 +346,7 @@ body { overflow: hidden; background: var(--ground); }
 /* The bar knows the pane: a dry run drawn along the bottom of Notes' pane while the command bar is open over it (the bar
    covers the top). Only drawn: nothing in it takes a press, so the pointer goes through to what is under it. */
 .notes .bar-dry { position: fixed; left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); z-index: 5; /* style-ok: above the list and editor, below kit dialogs */ max-height: 45%; overflow: hidden; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-15); border: 2px dashed var(--accent); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none; }
+:root[data-material="liquid"] .notes .bar-dry { background: var(--pop); } /* --raised is clear there, and what is under the strip read through its words */
 .notes .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-1); font-size: var(--fs-sm); color: var(--ink2); min-width: 0; }
 .notes .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .notes .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

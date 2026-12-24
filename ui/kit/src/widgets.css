@@ -84,6 +84,9 @@
 .wg-solid .wv { --wv-ink: var(--wg-solid-ink); --wv-ink-2: var(--wg-solid-ink-2); --wv-hair: var(--wg-solid-hair); }
 /* Scrolls down only: a row's 6px hover bleed past the text must not add a sideways scrollbar under the list. */
 .wv-main { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; }
+/* A row's hover wash and focus ring reach 6px past its words (.wv-row). The parts that scroll are that much wider on both sides, so they do
+   not cut the wash square or take the sides off the ring; the words stay where they were. Every host pads its card by 6px or more. */
+.wg-body, .wv-main { margin-inline: calc(-1 * var(--sp-15)); padding-inline: var(--sp-15); }
 .wv .num, .wv-value, .wv-when, .wv-time, .wv-badge { font-variant-numeric: tabular-nums; }
 .wv-accent { color: var(--wg-accent-ink, var(--accent-text)); }
 
@@ -137,6 +140,8 @@ button.wv-tick[data-busy], button.wv-tick:active { color: var(--raised); backgro
 .wv-add input { flex: 1; min-width: 0; min-height: 26px; padding: 0; border: 0; outline: 0; background: none; color: var(--wv-ink); font: inherit; font-size: var(--fs-sm); }
 .wv-add input::placeholder { color: var(--wv-ink-2); opacity: 1; }
 .wv-act-t { flex: none; font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wv-ink-2); }
+/* An app names its own action: a long name keeps to half the row, so the title beside it is still read. */
+.wv-li > :is(.wv-act, .wv-act-t) { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wv-agenda .wv-row { align-items: flex-start; min-height: 38px; padding-top: var(--sp-15); padding-bottom: var(--sp-15); }
 .wv-agenda .wv-ic { margin-top: 1px; }
 
@@ -181,6 +186,8 @@ button.wv-tick[data-busy], button.wv-tick:active { color: var(--raised); backgro
 .wv.wv-empty { flex-wrap: nowrap; align-items: stretch; }
 .wv-empty-ic { width: 22px; height: 22px; border-radius: var(--r-round); display: grid; place-items: center; background: var(--fill2); color: var(--wv-ink-2); flex: none; }
 .wv-empty-t { flex: 1; min-width: 0; }
+/* In a small card the button goes under the words, instead of leaving them a word's width beside it. */
+.wv-empty > .wv-empty-t { flex-basis: calc(var(--sp-10) * 2.5); }
 .wv-foot { flex: none; margin-top: var(--sp-15); padding: var(--sp-15) 0 0; border: 0; border-top: .5px solid var(--wv-hair); background: none; width: 100%; display: flex; align-items: center; gap: var(--sp-1); font: inherit; font-size: calc(11.5px * var(--text-scale, 1)); color: var(--wv-ink-2); text-align: left; }
 button.wv-foot:hover { color: var(--wv-ink); }
 

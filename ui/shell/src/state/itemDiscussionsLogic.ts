@@ -35,14 +35,15 @@ export interface DiscussedItem extends SharedItem { appId: string; viewId?: stri
 
 const NAME_MAX = 80;
 const COUNT_MAX = 1_000_000_000;
-const ID = /^[A-Za-z0-9_.-]{1,128}$/;
+/** An app's, a view's, a person's or a conversation's id, as it may stand in an entry. */
+export const ID = /^[A-Za-z0-9_.-]{1,128}$/;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const count = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= COUNT_MAX ? v : null);
-const time = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 8.64e15 ? v : null);
+export const time = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 8.64e15 ? v : null);
 /** A name a teammate's Mini wrote: one line, no hidden characters, not endless. */
 const cleanName = (v: unknown): string => parseSharedItem({ key: "n", title: v })?.title.slice(0, NAME_MAX) ?? "A teammate";
-const actor = (id: unknown, name: unknown): Actor | null => (typeof id === "string" && ID.test(id) ? { id, name: cleanName(name) } : null);
+export const actor = (id: unknown, name: unknown): Actor | null => (typeof id === "string" && ID.test(id) ? { id, name: cleanName(name) } : null);
 
 /** An index entry as a teammate wrote it, or null when any part that matters is not usable. */
 export function parseEntry(e: Pick<CoreEntry, "id" | "value" | "seq">): DiscussionEntry | null {
@@ -118,19 +119,20 @@ export const keepInfos = (was: ReadonlyMap<string, SharedInfo>, next: ReadonlyMa
   was.size === next.size && [...next].every(([k, v]) => sameInfo(was.get(k), v)) ? was : next;
 
 /**
- * The index after a read of the room or an event from it. What arrived while a whole read was under way is newer than its
- * head and stays; an entry never goes back to an older one.
+ * A core room's entries after a read of it or an event from it, each checked by `parse`. What arrived while a whole read was
+ * under way is newer than its head and stays; an entry never goes back to an older one.
  */
-export function patchIndex(cur: ReadonlyMap<string, DiscussionEntry>, doc: CoreDoc): ReadonlyMap<string, DiscussionEntry> {
+export function patchEntries<T extends { id: string; seq: number }>(cur: ReadonlyMap<string, T>, doc: CoreDoc, parse: (e: CoreEntry) => T | null): ReadonlyMap<string, T> {
   const next = new Map(doc.whole ? [...cur].filter(([, e]) => e.seq > doc.head) : cur);
   for (const id of doc.gone) next.delete(id);
   for (const raw of doc.entries) {
     if ((next.get(raw.id)?.seq ?? -1) > raw.seq) continue;
-    const e = parseEntry(raw);
+    const e = parse(raw);
     if (e) next.set(e.id, e); else next.delete(raw.id);
   }
   return next;
 }
+export const patchIndex = (cur: ReadonlyMap<string, DiscussionEntry>, doc: CoreDoc): ReadonlyMap<string, DiscussionEntry> => patchEntries(cur, doc, parseEntry);
 
 /** An event's changes start past the next one we wait for, so something was missed and has to be read. */
 export const missedOps = (head: number, doc: CoreDoc, count: number): boolean => doc.head > head && doc.head - count > head;
