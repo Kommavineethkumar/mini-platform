@@ -15,7 +15,7 @@ const apiMocks = vi.hoisted(() => ({
 }));
 const sdk = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>, params: {} as Record<string, unknown>, context: { workspace: "local:ws_1" }, on: new Map<string, Set<(v: unknown) => void>>(),
-  store: new Map<string, unknown>(), fail: "" as string, toast: vi.fn(),
+  store: new Map<string, unknown>(), fail: "" as string, toast: vi.fn(), from: null as null | ((s: { editable: boolean }) => unknown),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => {
@@ -32,7 +32,7 @@ vi.mock("@mini/sdk", () => {
     get context() { return sdk.context; }, get settings() { return sdk.settings; }, view: { get params() { return sdk.params; }, slot: "pane" }, kv,
     on: (name: string, fn: (v: unknown) => void) => { const s = sdk.on.get(name) ?? new Set(); s.add(fn); sdk.on.set(name, s); return () => s.delete(fn); },
     handle: () => () => {}, sidebar: { on: () => () => {} },
-    ui: { setTitle: vi.fn(), toast: sdk.toast, toastError: vi.fn(), openView: vi.fn() }, actions: { did: vi.fn(() => true) },
+    ui: { setTitle: vi.fn(), toast: sdk.toast, toastError: vi.fn(), openView: vi.fn(), selectionFrom: (fn: typeof sdk.from) => { sdk.from = fn; return () => { sdk.from = null; }; } }, actions: { did: vi.fn(() => true) },
   } };
 });
 import { mini } from "@mini/sdk";
@@ -168,6 +168,14 @@ describe("your own templates", () => {
     expect(chosen()).toBe("{One}");
   });
 
+  it("a chosen blank is not offered as selected text; other words are", async () => {
+    keep("Trip", "# {Where}\n\nBring a hat");
+    await mount(true); await newNote(); await press(named("Trip"));
+    expect(chosen()).toBe("{Where}"); expect(sdk.from?.({ editable: true })).toEqual({ private: true });
+    const at = box().value.indexOf("hat");
+    await act(async () => { box().setSelectionRange(at, at + 3); document.dispatchEvent(new Event("selectionchange")); });
+    expect(sdk.from?.({ editable: true })).toBeNull();
+  });
   it("a word in braces nobody made a blank of is left alone", async () => {
     apiMocks.list.mockResolvedValue([note("n_19", "Type {thing} here", 19)]); await mount(true); await later(150);
     expect(host.querySelector(".fill-strip")).toBeNull(); box().setSelectionRange(0, 0); expect(await key("Tab")).toBe(false);
@@ -176,7 +184,7 @@ describe("your own templates", () => {
   it("looks after them: edit asks before changes are lost, rename, delete and Undo", async () => {
     keep("Call", "# {Client}"); keep("Week", "Mood: {Mood}"); await mount(true, {});
     await press(named("Start from a template…")); await press(all('[role="menuitem"]').find((b) => b.textContent === "Manage your templates…"));
-    expect(all(".tpl-name").map((e) => e.textContent)).toEqual(["CallClient", "WeekMood"]);
+    expect(all(".tpl-name").map((e) => e.textContent)).toEqual(["CallTo fill in: Client", "WeekTo fill in: Mood"]);
     await press(named("Edit Call"));
     const text = must(document.querySelector<HTMLTextAreaElement>("#tpl-text"));
     expect(all(".tpl-text mark").map((m) => m.textContent)).toEqual(["{Client}"]);

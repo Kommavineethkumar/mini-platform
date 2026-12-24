@@ -21,6 +21,7 @@ import type { Tab } from "./core/types";
 import { APP_ID } from "./widgets";
 import { goToMoment } from "./videoNotesGate";
 import { mayShowPage, passageQuote, tabShowing } from "./core/openQuote";
+import { isUpdateId } from "./core/pageUpdates";
 
 /**
  * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again
@@ -132,6 +133,15 @@ async function applyFresh(url: string, opts: HandoffMeta) {
   if (!pages.value[mine.id]?.wvId) await takePageCommitted(mine.id);
 }
 
+/** `open.url` with `again`: the person's own tab that shows this page already, brought to the front at `quote`. False when none does. */
+export async function tabAgain(url: string, quote?: string): Promise<boolean> {
+  await refreshTabs();
+  const tab = tabShowing(url, tabs.value.tabs, null);
+  if (!tab) return false;
+  await handleViewParams({ tabId: tab.id, ...(quote ? { quote } : {}) });
+  return true;
+}
+
 /** Open a page at a passage: once the tab is up, its page is brought to the words. Not waited on: a page can take a while. */
 async function goToQuote(tabId: string | undefined, quote: string) {
   if (!tabId || !quote) return;
@@ -212,6 +222,13 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     const has = tabs.value.tabs.find((t) => t.url === READ_LATER && !t.private && !t.snoozedUntil);
     if (has) await activate(has.id); else await openToolTab(READ_LATER);
     return;
+  }
+  // A page update, from the Dashboard's widget or the sidebar's row: the page it is about, at what changed.
+  if (isUpdateId(params.update) && params.tabId === undefined && params.url === undefined) {
+    if (opts.resume) return;
+    const target = await (await import("./updatesView")).updateTarget(params.update);
+    if (!target) { opts.say?.("That page is no longer being watched."); return; }
+    return applyViewParams(target, opts);
   }
   // Open beside requests an independent start page even when another pane owns the active tab.
   if (params.fresh === true && params.tabId === undefined && params.url === undefined) {
