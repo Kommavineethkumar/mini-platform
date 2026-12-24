@@ -9,8 +9,9 @@ import type { CollabScope, MiniEvent } from "@mini/types";
 import { parseSharedItem } from "@mini/types/sharedItem";
 import { HostError } from "../api/client";
 import { parseCoreDoc, readCoreRoom, writeCoreRoom } from "./coreRooms";
-import { activeTeamScope, closeDiscussions, discussionSheet, eventIn } from "./itemDiscussions";
+import { activeTeamScope, closeDiscussions, discussionSheet, eventIn, indexOf } from "./itemDiscussions";
 import { missedOps, patchEntries } from "./itemDiscussionsLogic";
+import { yours } from "./itemYours";
 import { CORE } from "./layout";
 import { showOpen } from "./peopleHere";
 import { selfWindowId } from "./runtimeBus";
@@ -95,7 +96,8 @@ const readAgain = (scope: CollabScope): Promise<void> => reads.get(scope.key)?.t
 
 /** Up to where the person has seen the room, as of now. The sheet holds on to the one it was opened with. */
 export const seenIn = (scope: CollabScope): number => markIn(marks.value[placeOf(scope)], activityOf(scope)?.head ?? 0);
-export const changesIn = (scope: CollabScope, mark: number): ChangedItem[] => changedItems(entriesOf(activityOf(scope)), scope.self?.id, mark);
+const isYours = (scope: CollabScope) => (id: string): boolean => yours(scope, id, indexOf(scope)?.entries.get(id));
+export const changesIn = (scope: CollabScope, mark: number): ChangedItem[] => changedItems(entriesOf(activityOf(scope)), scope.self?.id, mark, isYours(scope));
 
 /** The list was looked at while it held the room up to `head`. One read before a lost connection never moves a mark back. */
 export function lookedAt(scope: CollabScope, head: number, live: boolean): void {
@@ -106,7 +108,7 @@ export function lookedAt(scope: CollabScope, head: number, live: boolean): void 
 /** The home page's line for the workspace or project on screen, when teammates changed something. `shown`: what the page has already. */
 export function activityNews(shown: (appId: string, key: string) => boolean): string | null {
   const scope = activeTeamScope.value, room = scope && activityOf(scope);
-  return scope?.self && room ? newsLine(entriesOf(room), scope.self.id, seenIn(scope), (e) => shown(e.app, e.key)) : null;
+  return scope?.self && room ? newsLine(entriesOf(room), scope.self.id, seenIn(scope), (e) => shown(e.app, e.key), isYours(scope)) : null;
 }
 
 // ---------------------------------------------------------------- telling the team

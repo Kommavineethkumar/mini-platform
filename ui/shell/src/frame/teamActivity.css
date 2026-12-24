@@ -10,4 +10,5 @@
 .activity-who { color: var(--ink2); font-weight: var(--fw-medium); }
 .activity-at { white-space: nowrap; }
 .activity-off { display: block; }
+.activity-yours { flex: none; display: inline-flex; color: var(--muted); }
 .activity-more { padding-inline: var(--sp-2); }

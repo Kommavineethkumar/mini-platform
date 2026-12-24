@@ -9,7 +9,7 @@ import { MESSAGE_LIMITS, parseConversation, parseMessage, userAddress, utf8Bytes
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { DID_ITS_DISCUSSION, didHandOver } from "@mini/types/teamActivity";
 import { HostError, api, explain } from "../api/client";
-import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, orgPath } from "./itemDiscussions";
+import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, orgPath, wroteIn } from "./itemDiscussions";
 import type { Actor, Decision, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
 import { HANDOVER_SUBJECT, NO_WORDS, handoverBody, lineOf, wireBody, type Looked } from "./itemThreadLogic";
 import { itemDid, sharedRef } from "./sharedItems";
@@ -116,6 +116,8 @@ export async function openThread(item: DiscussedItem): Promise<void> {
         looked: Object.fromEntries(Object.entries(t.looked).filter(([, m]) => m !== "unread")) };
     });
     readThread();
+    // Written on another computer: this one learns it here.
+    if (page.some((m) => m.from === `user:${item.scope.self?.id}`)) wroteIn(item);
     // The index can lag when whoever wrote last lost their connection right after, and it can be plain wrong.
     const last = page.at(-1);
     if (last && canWrite && entry?.lastSeq !== last.seq) {
@@ -247,6 +249,7 @@ async function say(t: Thread, body: string, clientId: string, then: (m: Message,
   const message = parseMessage(r?.message);
   if (!message) throw new Error("The Portal did not answer properly.");
   patch(ref, (now) => ({ messages: withMessages(now, [message]) }));
+  wroteIn(item);
   // Somebody had already started one, and nobody here knew.
   if (made && message.seq > 1) void openThread(item);
   readThread();

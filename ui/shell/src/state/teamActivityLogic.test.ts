@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { discussionEntryId } from "@mini/types/itemDiscussion";
 import type { CoreEntry } from "./coreRooms";
 import {
   ACTIVITY_KEEP, ACTIVITY_MAX, MARKS_MAX, MERGE_MS, activityId, activityValue, addDid, changedItems, markIn, newsLine, nextEntry, parseActivity,
@@ -69,6 +70,15 @@ describe("the list and the home page's line", () => {
     expect(items.map((i) => [i.key, i.fresh])).toEqual([["plan", true], ["mine", false], ["budget", false], ["old", false]]);
     expect(items[0]?.who).toEqual([{ name: "PRIYA", did: "added 3 tasks and renamed it" }, { name: "LEO", did: "changed it" }]);
     expect(items[2]?.who.map((w) => w.name)).toEqual(["You", "LEO"]);
+  });
+  it("puts one's own items first among what is new, and names one of them on the home page", () => {
+    const own = (id: string) => id === discussionEntryId(APP, "old") || id === discussionEntryId(APP, "mine"), none = () => false;
+    expect(changedItems(all, "me", 0, own).map((i) => [i.key, i.yours])).toEqual([["old", true], ["budget", false], ["plan", false], ["mine", false]]);
+    // Seen before, it is where its time puts it.
+    expect(changedItems(all, "me", 3, own).map((i) => i.key)).toEqual(["plan", "mine", "budget", "old"]);
+    expect(newsLine(all, "me", 0, none, own)).toBe("PRIYA and LEO changed The old and 2 other things since you were here");
+    expect(newsLine(all, "me", 0, (e) => e.key === "plan", own)).toBe("LEO changed The old and 1 other thing since you were here");
+    expect(newsLine(all, "me", 3, none, own)).toBe("PRIYA and LEO changed The plan since you were here");
   });
   it("says who and how much, without what the page has already", () => {
     const none = () => false;
