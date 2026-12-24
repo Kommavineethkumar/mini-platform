@@ -10,7 +10,7 @@ import { api } from "../api/client";
 import { apps, contexts, firstRunChoice, layout, paletteOpen, skipOnboarding, toasts } from "../state/store";
 import { must } from "../testSupport";
 import { FirstRunChoice } from "./FirstRunChoice";
-import { GOALS_GROUP_KEY, startGoalFor, withGoals } from "./goalCommands";
+import { goalsAfter, GOALS_GROUP_KEY, startGoalFor, withGoals } from "./goalCommands";
 import { Palette } from "./Palette";
 
 const { install, list, catalog } = vi.hoisted(() => ({ install: vi.fn(), list: { ids: [] as string[] }, catalog: vi.fn() }));
@@ -80,6 +80,14 @@ it("keeps a row the words name above the goals", () => {
   const goal = { id: "goal.focus", kind: "view" as const, title: "Get an hour of quiet work" };
   expect(withGoals([g("Apps", ["Focus"]), g("Other", ["Something"])], [goal], "focus").map((x) => x.title)).toEqual(["Apps", "Get something done", "Other"]);
   expect(withGoals([g("Apps", ["Canvas"])], [goal], "quiet hour").map((x) => x.title)).toEqual(["Get something done", "Apps"]);
+});
+
+it("follows the app that is meant by the word, and nothing else", () => {
+  const g = (key: string | undefined, ...ids: string[]) => ({ kind: "app" as const, key, title: "", items: ids.map((id) => ({ id, kind: "app" as const, title: id })) });
+  const seen = (gs: { items: { id: string }[] }[]) => gs.map((x) => x.items[0]?.id);
+  const groups = [g("goals", "goal.spend"), g(undefined, "app:spending"), g("more", "x")];
+  expect(seen(goalsAfter(groups, "app:spending"))).toEqual(["app:spending", "goal.spend", "x"]);
+  for (const id of [undefined, "x", "app:notes"]) expect(goalsAfter(groups, id)).toBe(groups);
 });
 
 it("keeps six in sight after Skip for now, and the rest one press away in two groups", async () => {

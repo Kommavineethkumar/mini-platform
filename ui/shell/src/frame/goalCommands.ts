@@ -70,3 +70,10 @@ export function withGoals(groups: PaletteGroup[], goals: readonly PaletteItem[],
   while (to < Math.min(groups.length, at + 2) && own(groups[to]?.items[0])) to++;
   return [...groups.slice(0, to), mine, ...groups.slice(to)];
 }
+
+/** The groups with the goals right after the one that has the row `id`, where they stood just above it. */
+export function goalsAfter(groups: PaletteGroup[], id: string | undefined): PaletteGroup[] {
+  const at = groups.findIndex((g) => g.key === GOALS_GROUP_KEY), goals = groups[at], next = groups[at + 1];
+  if (!id || !goals || !next?.items.some((i) => i.id === id)) return groups;
+  return [...groups.slice(0, at), next, goals, ...groups.slice(at + 2)];
+}

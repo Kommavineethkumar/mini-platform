@@ -5,7 +5,7 @@ import { actionPath } from "./openPath";
 import { relPath, toHostPath } from "./paths";
 import { isNoWorkspaceError, projectWidget, recentWidget, scanChanged, type FsListEntry } from "./widgets";
 import { changesWidget, noChanges } from "./changesWidget";
-import { recentKey } from "./recent";
+import { readRecent, recentKey } from "./recent";
 import { readWork, workKey } from "./lastWork";
 import { recentScreen } from "./launcherScreen";
 import type { GitStatus, LauncherAnswer, WidgetData } from "@mini/types";
@@ -44,6 +44,11 @@ export function makerOf(kinFrom: unknown, actor: unknown): { appId: string; id: 
   if (a?.kind !== "agent" || typeof a.appId !== "string" || a.appId.trim() === APP_ID || typeof kinFrom !== "string") return undefined;
   const link = kinSourceOf({ [KIN_SOURCE_FIELD]: { id: kinFrom, appId: a.appId } });
   return link?.appId ? { appId: link.appId, id: link.id } : undefined;
+}
+
+/** Is the file still in the folder? Yes too when that can't be told: only a file known to be gone is left out. */
+async function stillThere(ctx: WorkerCtx, path: string): Promise<boolean> {
+  try { return (await ctx.cap<{ exists?: boolean } | undefined>("host.fs", "stat", { path: toHostPath(relPath(path)) }))?.exists !== false; } catch (e) { return (e as { code?: unknown })?.code !== "not_found"; }
 }
 
 /** The line the person edited last here (lastWork.ts), if that file is still there. The widget does without when it can't be told. */
@@ -264,11 +269,13 @@ export default defineWorker<EditorActions>({
 
   /**
    * The "Recent files" widget: the files the person opened lately in this workspace, from the list the view keeps in
-   * storage.kv (recent.ts), which the host scopes to the calling workspace. Paths only; it reads no file.
+   * storage.kv (recent.ts), which the host scopes to the calling workspace. Paths only; it reads no file. One that is gone from
+   * the folder is left out: Home offers the first of these as the way back.
    */
   async "editor.widget.recent.v1"(_input, ctx) {
     const stored = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: recentKey(ctx.context?.workspace ?? "") });
-    return recentWidget({ stored: stored?.value });
+    const files = readRecent(stored?.value), here = await Promise.all(files.map((f) => stillThere(ctx, f.path)));
+    return recentWidget({ stored: files.filter((_, i) => here[i]) });
   },
 
   /** The "Changes to commit" widget: `status` alone, which reads the folder and changes nothing. */
