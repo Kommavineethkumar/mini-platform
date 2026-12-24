@@ -176,8 +176,12 @@ export async function dropPoll(scope: CollabScope, key: string): Promise<{ undo:
 
 /** What a task made of a closed poll is called to start with: the question with its answer, when one is in front. */
 export function taskWords(c: Counted): string { const won = winnerOf(c.tally); return won === null ? c.poll.question.text : `${c.poll.question.text} ${c.poll.question.answers[won]}`; }
-/** Make a task of what came out, and keep that it came from here. Null when it is made, else why not. */
+/** Make a task of what came out, and keep that it came from here. Null when it is made, else why not. One poll gets one, whoever presses. */
 export async function makeOfPoll(scope: CollabScope, c: Counted, title: string, to: Actor | null): Promise<string | null> {
+  const entries = await entriesNow(scope), is = entries && isOf(entries.values(), c.poll.key, Date.now()), first = is?.made?.[0];
+  if (entries && !is) return GONE;
+  if (is?.tally.open) return "This poll is open again, so nothing has come out of it yet.";
+  if (first) return `${first.by === scope.self?.id ? "You have" : "A teammate has"} made a task of this poll already: “${first.title}”.`;
   const made = await makeTask(scope, { title, to, notes: `From the poll “${c.poll.question.text}”. ${outcomeWords(c.poll.question, c.tally)}` });
   if ("why" in made) return made.why;
   try { if (scope.self && (await writeAsked(scope, [{ op: "set", id: madeKey(c.poll.id, scope.self.id, randomWord(10)), value: madeValue({ task: made.id, title }) }])).size) return null; } catch { /* said below */ }

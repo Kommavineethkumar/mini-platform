@@ -210,8 +210,11 @@ export async function dropLook(scope: CollabScope, id: string): Promise<{ undo: 
 
 // ------------------------------------------------------------------ next steps, on the Board
 
-/** Make a task of a note, or of nothing but its title, and keep that it came from here. Null when it is made, else why not. */
-export async function makeNext(scope: CollabScope, l: Looked, note: Note | null, title: string, to: Actor | null): Promise<string | null> {
+/** Make a task of a note, or of nothing but its title, and keep that it came from here. Null when it is made, else why not. `l`: what the person
+ *  was looking at. A task that somebody made of the same note since is said once, and kept in `told`: two who press get one task, not two. */
+export async function makeNext(scope: CollabScope, l: Looked, note: Note | null, title: string, to: Actor | null, told = new Set<string>()): Promise<string | null> {
+  const entries = note && await entriesNow(scope), theirs = entries && oneOf(entries, l.look.id)?.next.find((n) => n.ref === note?.ref && !told.has(n.key) && !l.next.some((x) => x.key === n.key));
+  if (theirs) { told.add(theirs.key); return `${theirs.by === scope.self?.id ? "You have" : "A teammate has"} just made a task of this: “${theirs.title}”. Press again to make another one.`; }
   const said = note && note.text !== title ? `\n\n“${note.text}”` : "";
   const made = await makeTask(scope, { title, to, notes: `From the look back at “${l.look.about}”.${said}` });
   if ("why" in made) return made.why;

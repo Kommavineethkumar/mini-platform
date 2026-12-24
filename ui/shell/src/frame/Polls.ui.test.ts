@@ -295,6 +295,17 @@ describe("the dialog", () => {
     expect(button("Make a task: Which day for the review?")).toBeUndefined();
     expect(document.activeElement?.id).toBe("poll-a");
   });
+  it("keeps the title of a task that is being written when a teammate opens the poll again", async () => {
+    asks("a", "u_asha", { closed: { people: 1 } }); picks("a", "u_leo", [0]);
+    portal.room["poll:a:u_asha"].seq = ++portal.seq;
+    await enter(); await open();
+    await click(button("Make a task: Which day for the review?"));
+    await type(dialog()?.querySelector("input"), "Book the room for Tuesday");
+    await heard(asks("a"));
+    expect(dialog()?.querySelector("input")?.value).toBe("Book the room for Tuesday");
+    await click(button("Make task")); await flush(40);
+    expect([portal.tasks, dialog()?.querySelector("[role=alert]")?.textContent]).toEqual([[], "Not made. This poll is open again, so nothing has come out of it yet."]);
+  });
   it("offers no task where nobody answered, or to somebody who may only look", async () => {
     asks("a", "u_asha", { closed: { people: 0 } });
     await enter(); await open();

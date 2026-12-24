@@ -38,7 +38,7 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
   const [form, setForm] = useState(asking && may), [draft, setDraft] = useState<PollDraft>(() => draftIn(scope) ?? blank());
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>(), [all, setAll] = useState(false);
   /** The closed poll a task is being made of. */
-  const [task, setTask] = useState<string | null>(null);
+  const [task, setTask] = useState<string | null>(null), asOf = useRef<Counted>();
   const live = useRef(true), box = useRef<HTMLDivElement>(null), go = useRef(form ? ".poll-words input" : at ? `[data-poll="${at}"] .poll-q` : "");
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => { if (go.current && box.current) { const el = go.current === LIST ? box.current : box.current.querySelector<HTMLElement>(go.current); if (el) { go.current = ""; el.focus(); } } });
@@ -79,7 +79,9 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
     toast("The poll is taken out.", { action: "Undo", undo: true, onAction: undo(back, "The poll is back.") });
   }, LIST);
 
-  const from = may ? polls?.over.find((c) => c.poll.key === task) : undefined;
+  // What somebody is typing stays up when a teammate opens the poll again or takes it out: making the task says what happened.
+  const from = may && task ? (polls?.over.find((c) => c.poll.key === task) ?? (asOf.current?.poll.key === task ? asOf.current : undefined)) : undefined;
+  asOf.current = from;
   if (from) {
     const back = () => { setError(undefined); go.current = `[data-poll="${from.poll.key}"] .poll-q`; setTask(null); };
     return <PlaceTask scope={scope} place={place} words={taskWords(from)} hint="Book the room for Tuesday" busy={busy} error={error} box={box} shut={busy ? undefined : closePolls} onBack={back}
