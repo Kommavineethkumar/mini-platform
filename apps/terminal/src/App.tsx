@@ -20,6 +20,7 @@ import {
 } from "./layout";
 import { type Laid, movePanes, useTabMotion } from "./motion";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
+import { commandAndOutput } from "./copyBlock";
 import { lineCount, pastePreview } from "./paste";
 import { dropPlan, shellKind, type Dropped } from "./drop";
 import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
@@ -989,6 +990,15 @@ export function App() {
     if (text === null) { mini.ui.toast("The last command printed nothing that is still on screen"); return; }
     const n = lineCount(text);
     if (await copyToClipboard(text)) mini.ui.toast(`Copied ${n} ${n === 1 ? "line" : "lines"}`);
+    else mini.ui.toastError("Could not copy");
+    activeLive()?.focus();
+  };
+  /** The same with the command that printed it, as one Markdown code block (copyBlock.ts). */
+  const copyLastBoth = async () => {
+    const s = activeLive(), e = s?.last.entry, out = s && e ? s.last.output(e) : null;
+    if (!e || e.running || e.command === null || !out) { mini.ui.toast("The last command printed nothing that is still on screen"); s?.focus(); return; }
+    const { text, said } = commandAndOutput(e.command, out);
+    if (await copyToClipboard(text)) mini.ui.toast(said);
     else mini.ui.toastError("Could not copy");
     activeLive()?.focus();
   };
@@ -2056,6 +2066,8 @@ export function App() {
   // Send to… is there only while a menu is open over something to send.
   const hasSelection = !!(moreMenu || menu) && !!activeLive()?.term.getSelection().trim();
   const hasLastOutput = !!activeId && cmdRuns[activeId]?.took !== undefined;
+  // Only for a command whose text is known: one with a secret in it is not kept.
+  const hasLastCommand = !!(moreMenu || menu) && hasLastOutput && !!activeLive()?.last.entry?.command;
   return (
     <div ref={rootRef} class={`term mini-root${work.on ? " atwork" : ""}`} style={{ gap: 0 }}>
       <main class="main">
@@ -2233,6 +2245,7 @@ export function App() {
             <Rare n={4}>{say.on && <MenuItem icon="agent" onClick={() => { setMoreMenu(null); say.toggle(); }} shortcut={sk("sayIt")}>Say what you want done…</MenuItem>}</Rare>
             <Rare n={6}>{lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}</Rare>
             <Rare n={10}>{cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}</Rare>
+            <Rare n={11}>{hasLastCommand && <MenuItem icon="code" onClick={() => { setMoreMenu(null); void copyLastBoth(); }}>Copy last command and output</MenuItem>}</Rare>
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="refresh" onClick={() => { setMoreMenu(null); void runAgain(); }} shortcut={sk("runAgain")}>Run the last command again</MenuItem>}
             {about.row(() => setMoreMenu(null))}
             {timing.rows(() => setMoreMenu(null))}
@@ -2301,6 +2314,7 @@ export function App() {
             : activeLive()?.last.entry ? () => { setMenu(null); team.shareLast(); } : undefined}
           runbook={team.canShare && activeLive()?.last.entry ? () => { setMenu(null); team.bookOfCommands(); } : undefined}
           copyOutput={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void copyLastOutput(); } : undefined}
+          copyBoth={hasLastCommand ? () => { setMenu(null); void copyLastBoth(); } : undefined}
           runAgain={activeId && cmdRuns[activeId]?.took !== undefined ? () => { setMenu(null); void runAgain(); } : undefined}
           repeat={repeats.row(() => setMenu(null))}
           clear={() => { setMenu(null); activeLive()?.clear(); activeLive()?.focus(); }}
@@ -2385,6 +2399,8 @@ function TerminalMenu(p: {
   findFiles?: () => void;
   /** Copy what the last finished command printed; offered in Copy's place when nothing is selected. */
   copyOutput?: () => void;
+  /** The same with the command itself; the plain one is the everyday row, so this waits behind More… */
+  copyBoth?: () => void;
   /** Run that command again; beside it, "Ask the Agent" is about it. */
   runAgain?: () => void;
   /** A chat waits for that command: the row above goes there, and this one starts another. */
@@ -2436,6 +2452,7 @@ function TerminalMenu(p: {
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
       {!more ? <MenuItem icon="more" onClick={() => setMore(true)}>More…</MenuItem> : <>
         <span ref={mark} hidden />
+        {!p.selected && p.copyBoth && <MenuItem icon="code" onClick={p.copyBoth}>Copy last command and output</MenuItem>}
         {p.selected && snippetLater && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         <MenuItem icon="x" onClick={p.clear} shortcut={`${MOD}K`}>Clear output</MenuItem>
         <MenuItem icon="history" onClick={p.history} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
