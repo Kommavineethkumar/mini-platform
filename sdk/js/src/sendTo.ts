@@ -6,6 +6,9 @@
 //   if (req) void sendTo(mini, req, () => button.focus());
 import type { IntentRequest } from "./intents";
 import type { IntentResult } from "@mini/types";
+import { SELECTION_WORDS } from "./selection";
+
+export { selectedMarkdown } from "./selectedMarkdown";
 
 /** The words on the row, with the kit's `send` icon. */
 export const SEND_TO = "Send to…";
@@ -89,4 +92,12 @@ export async function sendTo(mini: SendHost, req: IntentRequest, stay?: () => vo
   if (problem) mini.ui.toastError(problem);
   stay?.();
   return false;
+}
+
+/**
+ * Answer "Send to…" on the shell's card beside words selected in this view with what the app's own row would send: `words` gives that
+ * request, or null to let the plain words go (CONTRACT § 5, `selection.words`). Asked only on the person's press. Returns what stops it.
+ */
+export function answerSelection(mini: { handle?(name: string, fn: () => unknown): () => void }, words: () => { data: SendTextData } | null | Promise<{ data: SendTextData } | null>): () => void {
+  return mini.handle?.(SELECTION_WORDS, async () => (await words())?.data ?? null) ?? (() => {});
 }

@@ -9,7 +9,9 @@ import { Chat } from "../src/ui/Chat";
 import { seamItemOf } from "../src/ui/chatPlace";
 import { Controller } from "../src/ui/controller";
 import { withSources } from "../src/ui/notesFromChat";
-import { answerRequest, selectedMarkdown } from "../src/ui/sendTo";
+import { offerSelectionWords } from "../src/ui/selectionWords";
+import { answerRequest } from "../src/ui/sendTo";
+import { selectedMarkdown } from "@mini/sdk/sendTo";
 
 const ANSWER = "# Before the offsite\n\nThree things are left:\n\n- [ ] Book the **room**\n- [x] Ask the caterer\n  - no nuts\n- [ ] Send the [agenda](https://example.com/a)\n\n1. First\n2. Second";
 
@@ -135,6 +137,24 @@ describe("Send to… in the Agent", () => {
     expect(row()?.querySelector(".s")).toBeNull();
     await press(row());
     expect(mini.intents.send.mock.calls[1]?.[0]).toMatchObject({ data: { text: ANSWER } });
+  });
+
+  it("gives the shell's card the part selected as the answer keeps it, with the way back, and nothing for words that are not an answer's", async () => {
+    await open();
+    let words: (() => unknown) | undefined;
+    const stop = offerSelectionWords({ handle: (name: string, fn: () => unknown) => { if (name === "selection.words") words = fn; return () => { words = undefined; }; } } as never);
+    const sel = document.getSelection() as Selection;
+    const pick = (el: Element | null) => { sel.removeAllRanges(); if (!el) return; const r = document.createRange(); r.selectNodeContents(el); sel.addRange(r); };
+    expect(await words?.()).toBeNull();
+    // The words read aloud before a box are not selectable on screen, which this DOM does not know.
+    const li = root.querySelector(".msg-agent li") as Element;
+    li.querySelector(".visually-hidden")?.remove();
+    pick(li);
+    expect(await words?.()).toEqual({ text: "- [ ] Book the **room**", title: "Before the offsite", back: { view: "main", params: { conversationId: "conv_1", seamItem: "i1", seam: true } } });
+    pick(root.querySelector('[data-item="m1"]'));
+    expect(await words?.()).toBeNull();
+    stop();
+    expect(words).toBeUndefined();
   });
 
   it("says nothing when the person cancels and puts the focus back; says so when it fails", async () => {

@@ -53,7 +53,8 @@ export function ChorePage({ row, version, onDone, onDoneOn, onResume, onMenu, on
         <h3 class="ch-group">History</h3>
         {error ? <ErrorNote error={error} /> : !history ? slow && <Skeleton height={34} />
           : history.length === 0 ? <p class="muted ch-none">No dates yet. Press Done once it is done, or give the day it was last done.</p>
-          : <ul class="ch-history">{shown?.map((e) => (
+          // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+          : <ul class="ch-history" role="list">{shown?.map((e) => (
               <li key={e.date} data-flip-key={e.date}><ListRow wrap title={fullDate(e.date)} sub={e.note} meta="Change" aria-label={`Change ${fullDate(e.date)}${e.note ? `, ${e.note}` : ""}`} onClick={() => onEntry(row, e)} /></li>
             ))}</ul>}
         {history && history.length > SHOWN && !all && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${history.length}`}</Button>}

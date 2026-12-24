@@ -38,7 +38,7 @@ interface Board { board: { columns: { id: string }[] }; tasks: { id: string; tit
 const box = (p: Page, label: string) => until(label, () => [...p.root.querySelectorAll("label")].find(l => l.textContent?.trim().startsWith(label))?.parentElement?.querySelector("textarea"));
 const update = (blockers: string) => ({ health: "at_risk", body: `## Completed\nNone\n\n## Up next\n- Ship\n\n## Blockers\n${blockers}`, syncProjectHealth: false });
 
-it.skipIf(!process.env.MINI_E2E_BINARY)("a blocker that names Ben waits for him until he answers, its task says where it stands, and Asha’s next draft knows what she handed over", async () => {
+it.skipIf(!process.env.MINI_E2E_BINARY)("everyone sees that Ben helps with a blocker, its task says where it stands, and Asha’s next draft knows what she handed over", async () => {
   const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: [APP, BOARD], project: "Launch" });
   try {
     const asha = t.of("Asha"), ben = t.of("Ben"), vic = t.of("Vic");
@@ -47,11 +47,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a blocker that names Ben waits for him 
     await by.a("POST", `projects/${t.project}/updates`, update("- Waiting for Ben: the logo"));
     const [pa, pb, pv] = [await pageOf(a), await pageOf(b), await pageOf(v)];
 
-    await pb.says("Waiting for you");
-    await pb.press("I am on it");
-    for (const p of [pa, pb, pv]) await until("the reply", () => p.button(/^1 reply/));
-    await until("no card", () => !pb.root.querySelector(".waiting-card"));
-    for (const p of [pa, pv]) expect(p.root.querySelector(".waiting-card")).toBeNull();
+    await pb.says("Waiting for Ben: the logo");
+    await pb.press(/^I can help/);
+    await pb.says("You are helping");
+    for (const p of [pa, pv]) await p.says("Ben is helping");
 
     // The blocker becomes a task; Ben has it and finishes it, and Asha is told to take it off her list.
     await pa.press(/^Make a task from/);
@@ -75,6 +74,6 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a blocker that names Ben waits for him 
     await again.press("Draft from my tasks");
     await again.press("Add 3 lines");
     expect((await box(again, "Completed")).value.split("\n").sort()).toEqual(["- Handed Pick images to Ben", "- Write the copy: It is in the shared folder"]);
-    expect((await box(again, "Blockers")).value).toContain("- Waiting for Ben: Pick images");
+    expect((await box(again, "Blockers")).value).toContain("- Launch page (waiting on “Pick images”, with Ben)");
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);
