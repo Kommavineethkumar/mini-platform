@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.85.0",
+  "version": "1.86.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3561,6 +3561,29 @@
       "preview": {
         "kind": "text",
         "template": "Opens Compare pages"
+      },
+      "sideEffect": "local",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.tabs.pageSet.v1",
+      "title": "Open pages at a set time",
+      "description": "Opens the dialog that asks when the pages of the tab group in front, or tabs of your choice, should open by themselves, such as every weekday at 9:00. It changes nothing before you press Set time, and hands back nothing about any page. Only a person can run this, from the command bar.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Asks when these pages should open by themselves"
       },
       "sideEffect": "local",
       "handler": "ui"

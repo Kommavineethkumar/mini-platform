@@ -24,7 +24,7 @@ describe("undo from the bar", () => {
   it("a new note's undo moves it to Trash, and its own undo takes it out again", async () => {
     const { ctx, store } = fakeCtx();
     const made = await run("notes.create.v1", { text: "Standup\nnotes" }, ctx);
-    expect(made.undo).toEqual({ action: "notes.delete.v1", input: { id: made.id, expectedUpdatedAt: 1_000_000 }, title: "Move “Standup” to Trash" });
+    expect(made.undo).toEqual({ action: "notes.delete.v1", input: { id: made.id, expectedUpdatedAt: 1_000_000, expectedMark: expect.any(String) }, title: "Move “Standup” to Trash" });
 
     const gone = await runUndo(made, ctx);
     expect(gone).toMatchObject({ deleted: true, undo: { action: "notes.restore.v1", input: { id: made.id } } });
@@ -39,6 +39,18 @@ describe("undo from the bar", () => {
     vi.setSystemTime(1_000_900);
     expect(await runUndo(back, ctx)).toMatchObject({ deleted: true });
     expect((store.get(`note:${made.id}`) as Note).trashedAt).toBe(1_000_900);
+  });
+
+  it("a note that was made, added to and put back as it was made can still go; one that says something else stays", async () => {
+    const { ctx, store } = fakeCtx();
+    const made = await run("notes.create.v1", { text: "Trip" }, ctx);
+    vi.setSystemTime(1_000_100);
+    const added = await run("notes.append.v1", { id: made.id, text: "- a" }, ctx);
+    await expect(runUndo(made, ctx)).rejects.toThrow(/changed since/);
+    vi.setSystemTime(1_000_200);
+    await runUndo(added, ctx);
+    expect(await runUndo(made, ctx)).toMatchObject({ deleted: true });
+    expect((store.get(`note:${made.id}`) as Note).trashedAt).toBe(1_000_200);
   });
 
   it("does not let an earlier Undo restore a note that was put in Trash again later", async () => {

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.90.0",
+  "version": "1.92.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -4920,7 +4920,7 @@
     },
     { "key": "commands", "type": "string", "title": "Command files", "description": "Profile command files as a JSON list of {filename, content}.", "default": "" },
     { "key": "agents", "type": "string", "title": "Agent files", "description": "Profile agent files as a JSON list of {filename, content}. Each content is Markdown with frontmatter.", "default": "" },
-    { "key": "hooks", "type": "string", "title": "Hooks", "description": "For developers. The easy way is in the Agent: More, then Automatic checks, where ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
+    { "key": "hooks", "type": "string", "title": "Hooks", "description": "For developers. The easy way is in the Agent: More, then Your rules, where you write rules in plain words and the ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
     {
       "key": "defaultMode",
       "type": "enum",

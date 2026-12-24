@@ -330,6 +330,12 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, translate: true, web: false })).not.toContain("menu:translate");
     expect(groupOf({ ...base, translate: true }, "menu:translate")).toBe(MENU_GROUPS.read.label);
   });
+  it("lists the sets of pages that open by themselves with their next time, and the way to add one", () => {
+    const m = toolbarMenu({ ...base, sets: [{ id: "g1", name: "Morning", next: "Tomorrow 9:00 AM" }] });
+    const at = m.findIndex((e) => e.id === "pageSet:g1");
+    expect(m.slice(at - 1, at + 2)).toMatchObject([{ kind: "title", label: "Opens by itself (1)" }, { label: "Morning", sub: "Tomorrow 9:00 AM" }, { id: "pageSet:new", label: "Open pages at a set time…" }]);
+    expect(toolbarMenu({ ...base, canSnooze: false }).some((e) => e.id === "pageSet:new")).toBe(false);
+  });
   it("Reopen is disabled with nothing closed; snoozed tabs list with their wake time; private tabs offer a close-all", () => {
     expect(toolbarMenu({ ...base, closedCount: 0 }).find((m) => m.id === "menu:reopen")?.disabled).toBe(true);
     const m = toolbarMenu({ ...base, snoozed: [{ id: "t9", title: "Later page", until: "tomorrow 9:00" }], hasPrivateTabs: true });
