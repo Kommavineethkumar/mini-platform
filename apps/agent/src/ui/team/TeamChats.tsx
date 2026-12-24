@@ -161,11 +161,11 @@ function Page({ c, host, door, pick, onPick, onOpenChat, onUpdate, onTold }: { c
             {!some && !gone && !asked ? <EmptyPanel fill icon="users" title="Nothing shared yet" body={host.readOnly ? `Chats that people in ${host.team} share show up here.` : `Open one of your chats, then pick “Share with ${host.team}” in its More menu. You choose which messages go.`} action={host.readOnly ? undefined : { label: "Back to your chats", onClick: () => onOpenChat() }} />
               : <div class="tc-split">
                 {(!narrow || !detail) && <div class="tc-side">
-                  {(rows.length + asks.length >= SEARCH_FROM || query) && <div onKeyDown={(e) => {
+                  {(rows.length + asks.length >= SEARCH_FROM || query) && <search class="tc-find" onKeyDown={(e) => {
                     if (e.key === "ArrowDown") { const to = first(); if (to) { e.preventDefault(); to.focus(BY_KEY); } }
                     else if (e.key === "Escape" && query) { e.preventDefault(); setQuery(""); }
                   }}><Field ariaLabel={asks.length ? "Search questions and shared chats" : "Search shared chats"} icon="search" value={query} onInput={setQuery} onEnter={() => first()?.click()} placeholder="Search names, people and messages"
-                    trailing={query ? <>{inside.reading && <Spinner size={12} />}<IconButton icon="x" size={12} label="Clear" onClick={() => setQuery("")} /></> : undefined} /></div>}
+                    trailing={query ? <>{inside.reading && <Spinner size={12} />}<IconButton icon="x" size={12} label="Clear" onClick={() => setQuery("")} /></> : undefined} /></search>}
                   <p class={inside.reading ? "visually-hidden" : "tc-quiet tc-looked"} role="status">{looked}</p>
                   <ul ref={list} tabIndex={-1} class="tc-rows" aria-label="Shared chats" onKeyDown={step}>
                     {questions.length > 0 && <li class="tc-rows-head"><h2>Questions</h2></li>}
