@@ -25180,8 +25180,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.17.0",
-    "sha256": "8d55c8f15ec6ca7f175ba95126476772fc8f5a6fb72c1e6064cb9354547973d2",
-    "size": 1375801,
+    "sha256": "fb3faa5b4d8c3fe20fae5944520bbb3e516c1328f84964d9b8a01f1af798e713",
+    "size": 1375794,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -38216,8 +38216,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.33.0",
-    "sha256": "7b2f2f7206641becbd0f8590413ea548bbbe83ce897d5801779c2b209701222b",
-    "size": 660768,
+    "sha256": "503f967823f943b13983d0ef09620c35c14bc2bb16869a21f559f53aba7e43b6",
+    "size": 660775,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -92462,8 +92462,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.43.0",
-    "sha256": "0b15595277b9205f107b990f701d23aee38935954cac2c76440a75aedcc406c9",
-    "size": 884715,
+    "sha256": "606747c1a5b307437496c43e8d8450554817e8b592c322b61d688643c7efd441",
+    "size": 884703,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
