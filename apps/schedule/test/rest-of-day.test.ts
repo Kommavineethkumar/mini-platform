@@ -97,6 +97,13 @@ describe("the rest of the day, later", () => {
     expect(lay({ now: at(15, 40), later: 60, blocks: [block("a", at(15), at(16)), block("b", at(16), at(17, 30)), block("c", at(17, 30), at(18))] }))
       .toEqual(["a 15:00-17:00", "b none", "c 17:30-18:00"]);
   });
+  it("keeps the order while everything fits, and puts one that would fall off the day into a gap between the others", () => {
+    const blocks = [block("a", at(10, 20), at(11)), block("b", at(11), at(12)), block("c", at(13), at(14, 30)), block("d", at(16), at(16, 45))];
+    const stay = [fixed("Design review", at(11, 45), at(13)), fixed("Dentist", at(14, 15), at(15)), fixed("Call", at(16, 45), at(18))];
+    expect(lay({ now: at(10, 40), blocks: blocks.slice(0, 3), fixed: stay })).toEqual(["a 10:20-11:30", "b 13:00-14:00", "c 15:00-16:30"]);
+    expect(lay({ now: at(10, 40), later: 15, blocks: [...blocks.slice(0, 3), block("d", at(16), at(16, 30))], fixed: stay })).toEqual(["a 10:20-11:15", "b 13:00-14:00", "c 15:00-16:30", "d 11:15-11:45"]);
+    expect(lay({ now: at(10, 40), blocks, fixed: stay })).toEqual(["a 10:20-11:30", "b 13:00-14:00", "c 15:00-16:30", "d none"]);
+  });
   it("keeps to the person's own hours and leaves lunch free, but does not touch a block they planned over it", () => {
     const hours: WorkHours = { days: COMMON.days.map((d) => d && { from: 9 * 60, to: 16 * 60 }), lunch: { from: 12 * 60, to: 13 * 60 } };
     expect(lay({ hours, now: at(10, 40), blocks: [block("a", at(10), at(11)), block("b", at(11), at(12)), block("c", at(14, 30), at(15, 30)), block("d", at(15, 30), at(16))] }))

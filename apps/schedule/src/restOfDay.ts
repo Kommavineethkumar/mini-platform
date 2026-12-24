@@ -8,7 +8,7 @@
 // Where it goes:
 //  - never before now, never over anything that takes this person's time, and never cut in two;
 //  - in the order it was planned in, and only as far as it has to: a break is used up before the next block is touched, and one that
-//    has to move keeps at most ten minutes of it;
+//    has to move keeps at most ten minutes of it. One that would not fit any more goes into a gap between the others when there is one;
 //  - in the person's working hours and not over lunch, or before midnight for a block that was planned past them.
 // What has no place left today is named, and goes to the next open time from tomorrow, or stays.
 import { thingsOf } from "./about";
@@ -124,6 +124,13 @@ export function layOut({ blocks, fixed, now, later, on: named, hours }: LayAsk):
     const to = from === b.start && !overWhat(b, fixed) ? { start: b.start, end: b.end } : firstFree(from, b, fixed, now, hours);
     out.push({ block: b, to });
     if (to) { at = to.end; before = b; }
+  }
+  // One that no longer fits at the end takes a time that stayed open between the others, once the first of them is done.
+  const from = out[0]?.to?.end;
+  for (const p of out) {
+    if (p.to || from === undefined) continue;
+    const taken = [...fixed, ...out.flatMap((x): Fixed[] => (x.to ? [{ title: x.block.title, ...x.to }] : []))];
+    p.to = firstFree(from, p.block, taken, now, hours);
   }
   return out;
 }

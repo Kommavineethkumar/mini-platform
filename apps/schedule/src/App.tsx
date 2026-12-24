@@ -2240,7 +2240,7 @@ export function App() {
   const someoneAsks = which.open.some((t) => t.asksMe);
   const landedSays = (view === "week" || view === "day") && landed.moves.length > 0 && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && (fit.open || fit.proposals.length > 0)) && !restOpen;
   // "Move the rest of the day" (Labs): only where today is on screen, and after a meeting that landed on planned time.
-  const restLine = restShown && !landedSays && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && (fit.open || fit.proposals.length > 0)) ? rest.line : null;
+  const restLine = restShown && !landedSays && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && (fit.open || fit.proposals.length > 0)) ? rest.line : null;
   const fitSays = fitShown && !landedSays && !restLine && !restOpen && !fit.open && eventsRead && elsewhereFound.length === 0 && (!someoneAsks || fit.proposals.length > 0) ? fitLineSays(fit, now, fitWeek) : null;
   const lineTaken = someoneAsks || elsewhereFound.length > 0 || (fitShown && fit.open) || landedSays || restLine !== null || restOpen || fitSays !== null;
   const aboveGrid = landedSays ? <LandedLine landed={landed} moves={landed.moves} now={now} hour12={hour12} inSight={(day) => days.includes(day)} />
