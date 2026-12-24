@@ -561,7 +561,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.25.0",
+    "version": "1.26.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
