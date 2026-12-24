@@ -59,6 +59,9 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   which puts the second one in the message box of the chat it all began in. Nothing is sent until they write.
 - **Where it stands**: a chat with something left on its checklist can send that along, with its own tick in the dialog. A reader sees what
   is done, in progress, to do and blocked, and why, above the messages.
+  A chat with nothing left on a checklist sends the steps of its agent's plan in the same way, also before the plan starts. When a teammate
+  takes a step on, the sharer sees it on the plan's card. **Tell my agent** puts words in their message box; for a plan that hasn't started
+  they ask the agent to take that step out and to wait. Only the sharer starts the plan.
 - **Suggest a message…** lets a teammate write what the agent could be asked next. The sharer sees it over the message box of the chat it is
   for, and on the shared chat's page, and picks **Use** or **Dismiss**. Use puts the words in their message box after what is there;
   nothing is sent until they send it. The teammate can take it back while it waits, and sees when it was used.
@@ -89,7 +92,7 @@ A personal workspace has no teammates, so none of it is there. People who can on
 
 ## What goes, and what never does
 
-The person's own words and the agent's answers go, and the checklist's lines when ticked, without their notes and owners. Steps, tool results, thinking, files, pictures, attachments, side questions, memory,
+The person's own words and the agent's answers go, and the checklist's lines or the plan's steps when ticked, without a line's own notes and owners or a step's files. Steps, tool results, thinking, files, pictures, attachments, side questions, memory,
 the model and the cost stay. Anything that looks like a key or a password is replaced with `[redacted]` before the dialog shows it, so what
 is on screen is what goes; the dialog says when that happened and asks the person to read the rest. The words a person writes for the team (a name, a note, a suggestion, a prompt, a guideline, a question or an
 answer) are not sent when they seem to hold one, and the person is told.
