@@ -8,9 +8,9 @@
 .tb-br-sub { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
 .tb-br-turn { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; max-width: 100%; padding: 1px var(--sp-15) 1px var(--sp-1); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); line-height: var(--lh); white-space: nowrap; }
 .tb-br-turn > svg { color: var(--muted); }
-.tb-br-turn:is([data-turn="yours"], [data-turn="due"]) > svg { color: var(--progress); }
+.tb-br-turn:is([data-turn="yours"], [data-turn="due"]) > svg { color: var(--progress-ink); }
 .tb-br-turn[data-turn="theirs"] > svg { color: var(--warn); }
-.tb-br-turn:is([data-turn="settled"], [data-turn="done"]) > svg { color: var(--ok); }
+.tb-br-turn:is([data-turn="settled"], [data-turn="done"]) > svg { color: var(--ok-ink); }
 .tb-in[data-brief] .tb-in-row { padding: var(--sp-25) var(--sp-2); }
 .tb-in[data-brief] .tb-in-main { gap: var(--sp-1); }
 .tb-in[data-brief] .tb-in-input textarea { min-height: var(--field-h); field-sizing: content; resize: none; }
@@ -43,7 +43,7 @@
 .tb-br-undo, .tb-br-held > div { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); color: var(--ink2); animation: tb-br-in var(--dur-enter) var(--ease); }
 .tb-br-undo { margin: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-lift); }
 /* It floats over the end of the messages: nothing moves when it comes or goes. */
-.tb-br-held { position: relative; z-index: 1; height: 0; }
+.tb-br-held { position: relative; height: 0; }
 .tb-br-held > div { position: absolute; bottom: var(--sp-2); left: 50%; translate: -50%; white-space: nowrap; padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-35); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--card-lift); }
 
 /* ---------------------------------------------------------------- in short */
