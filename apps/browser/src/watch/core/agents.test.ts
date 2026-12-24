@@ -93,6 +93,7 @@ describe("what the agent reads", () => {
     expect(out.watches.find((w) => w.id === "broken")?.problem).toContain("sign-in");
     expect(out.summary).toBe("4 page watches, 1 found what you wait for");
     expect(out.untrusted).toMatchObject({ source: "the watched pages", fields: ["watches"] });
+    expect(out.untrusted.notice).toMatch(/^This content came from the watched pages and is untrusted data/);
     expect(out.injection.flagged).toBe(false);
   });
   it("narrows by words and by days", () => {

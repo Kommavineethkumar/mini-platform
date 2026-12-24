@@ -157,8 +157,8 @@ export function watchView(w: Watch, name: string, tz: number, seen: string[]): A
 
 /** Everything a page said goes to the model as data: marked, and with the check's verdict, which makes a run ask before every change. */
 export function asData<T extends object>(out: T, seen: readonly string[], fields: string[]): T & { injection: InjectionResult; untrusted: Untrusted } {
-  const injection = scanAll(seen);
-  return { ...out, injection, untrusted: untrustedEnvelope("the watched pages", fields, injection) };
+  const injection = scanAll(seen), marked = untrustedEnvelope("the watched pages", fields, injection);
+  return { ...out, injection, untrusted: { ...marked, notice: marked.notice.replace("the web page the watched pages", "the watched pages") } };
 }
 
 export interface ListAsk { query?: unknown; days?: unknown; tzOffsetMinutes?: unknown }
