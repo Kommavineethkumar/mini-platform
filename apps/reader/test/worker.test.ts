@@ -103,9 +103,9 @@ describe("manifest and code agree", () => {
     // What Files may be asked to do is to make something new: a filled copy, a table's cells, their folder. Nothing that writes over, moves or deletes.
     expect(actions.filter((id) => id.startsWith("files.")).sort()).toEqual(["files.create.v1", "files.folder.create.v1", "files.pdf.keep.v1"]);
     // The reason is one paragraph that names every switch, and says where the PDF's own path goes.
-    const { reason } = manifest.capabilities[2]!;
+    const reason = manifest.capabilities[2]?.reason ?? "";
     expect(reason).not.toMatch(/\n/);
-    for (const key of ["labsFillSign", "labsPassOn", "labsReadTo", "labsPaperTag", "labsLearnWords", "labsEchoes", "labsTableMath"]) expect(reason).toContain(`${manifest.settings.find((s) => s.key === key)!.title.replace("Labs: ", "")}:`);
+    for (const key of ["labsFillSign", "labsPassOn", "labsReadTo", "labsPaperTag", "labsLearnWords", "labsEchoes", "labsTableMath"]) expect(reason).toContain(`${manifest.settings.find((s) => s.key === key)?.title.replace("Labs: ", "")}:`);
     expect(reason).toMatch(/Notes gets the PDF's path/);
     // The host saves the PDF (web.pdf): the Reader gets neither the network nor a way of its own to write files.
     expect(manifest.capabilities[6]?.reason).toMatch(/when you choose/);
