@@ -5,7 +5,7 @@
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
 import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers, labChromeOnDemand, labRemoteHand, labCircleIt, labBaton, labDeskTab, labCommons, labPointerTail, labCueSheet, labDrift, labAttention, labIslandControls, labRunCard, labStreet, labPhoneShell, labLibBlocked, labAddonPerf, labEngineSites, labClosedTabs, labLibRollBack, labTypedFields, labMolt, labUnfold, labTilt, labFledge, labTabCards } from "./labSignals";
-import { formatShortcut, isApplePlatform, keyWord, platformKind, dockName } from "@mini/kit";
+import { formatShortcut, isApplePlatform, keyClick, keyWord, platformKind, dockName } from "@mini/kit";
 import { api } from "../api/client";
 import { hyperKeys, osOf } from "./shortcutsModel";
 import type { LabGuestApp, LabPart } from "./labPlaces";
@@ -1349,7 +1349,7 @@ export const LABS: readonly Lab[] = [
     id: "pickseveral",
     name: "Pick several files",
     sentence: "Pick several files and folders at once, then move, copy, rename or move them all to Trash. It shows how far it is, can be stopped, and one Undo takes the whole job back.",
-    where: "Files list: the tick box on a row, or ⌘ click (Ctrl click)",
+    get where() { return `Files list: the tick box on a row, or ${keyClick("Mod")}`; },
     switch: { kind: "app", app: FILES_APP, key: "labsPick" },
   },
   {
@@ -1369,8 +1369,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "parts",
     name: "Go to a part of the file",
-    sentence: "Adds a list of the open file's headings, functions, selectors, keys or columns. Press ⌘⇧O (Ctrl+Shift+O), type to filter, and see each place as you move through the list.",
-    where: "Editor: ⌘⇧O, or More: \"Go to a part\"",
+    get sentence() { return `Adds a list of the open file's headings, functions, selectors, keys or columns. Press ${formatShortcut("Mod+Shift+O")}, type to filter, and see each place as you move through the list.`; },
+    get where() { return `Editor: ${formatShortcut("Mod+Shift+O")}, or More: "Go to a part"`; },
     switch: { kind: "app", app: EDITOR_APP, key: "labsParts" },
   },
   {
@@ -1896,7 +1896,7 @@ export const LABS: readonly Lab[] = [
     id: "cmdlist",
     name: "Commands in this session",
     sentence: "See every command you ran in a terminal, how it ended and how long it took. Go back to any of them, copy what it printed, put it at the prompt again, or save several as a snippet. Kept in memory only, and lines that look like secrets are left out.",
-    where: "Terminal, More › Commands in this session, or ⌘⇧O (Ctrl+Shift+O)",
+    get where() { return `Terminal, More › Commands in this session, or ${formatShortcut("Mod+Shift+O")}`; },
     switch: { kind: "app", app: TERMINAL_APP, key: "labsCommandList" },
   },
   {
