@@ -1008,6 +1008,14 @@ Creating and deleting an inbox are audited (`webhook_inbox.create`, `webhook_inb
 
 `GET /orgs/{org}/conversations/{id}/messages/receipts/{clientId}` returns `{receipt: {messageId, conversationId, clientId, from, seq, at}}` for the signed-in person's own matching committed message, only while it remains visible in that conversation. The host forwards the same read as `GET /api/v1/messages/conversations/{id}/messages/receipts/{clientId}?account=&org=` under the usual messaging grant. Use an opaque ASCII ID (letters, digits, hyphen and underscore, up to 128 bytes). The receipt has no message content, does not move the read marker and cannot send a message. A missing receipt is not proof that an earlier request will never arrive.
 
+## Mark a message
+
+`POST /orgs/{org}/conversations/{id}/messages/{message}/reactions {emoji, on}` puts the caller's own mark on a message or takes it off and returns `{message, seq, marks: [{emoji, by: [userId]}]}`. `emoji` is one of 👍 ❤️ 🎉 👀 ✅, as on a task's comments. `on` says which way, so the same request twice changes nothing. A mark tells nobody, moves no read mark and does not bring the conversation up.
+
+`GET /orgs/{org}/conversations/{id}/reactions?since=&limit=` → `{conversation, canReact, reactions: [{message, seq, marks}]}`: the marked messages among up to `limit` (500 at most, and by default) after `since`, or among the newest, never from before the caller joined. `canReact` is false for someone who may only read, and in a conversation with anyone on another portal or in another org, who would not see a mark: there the `POST` is refused too, as it is on a notice from the portal.
+
+The event `message.reacted` has `{conversation, message, seq}` for whoever may read that message: it says that marks changed, and the marks are read with the `GET`.
+
 ## Federation (mail and direct messages between orgs and portals)
 
 People and bots in different orgs, on this portal or another one, exchange mail and direct messages (docs/design/company-and-federation.md § 3). Every message for someone outside the conversation's org goes through an outbox and the receiving side's inbox; another org on the same portal is the loopback transport, so it takes the same path in process. Each org keeps its own copy of a cross-org conversation: no org's rows, `message.created` events or notifications reach another org.

@@ -119,7 +119,7 @@ export async function openTeamTry(collab: Collab, key: string, wait: (room: Room
     count: () => room.entries().length,
     others: () => others(peers()),
     point(part, version) {
-      const next = part ? { at: { ...part, version } } : null;
+      const next = part ? { at: { label: part.label, path: part.path, version } } : null;
       if (JSON.stringify(next) === saidPoint) return;
       saidPoint = JSON.stringify(next);
       room.setPresence?.({ live: next });

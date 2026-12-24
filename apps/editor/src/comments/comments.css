@@ -46,8 +46,9 @@
 .ed :is(.ed-cm-list, .ed-cm-files, .ed-cm-notes) { list-style-type: ""; margin: 0; padding: 0; }
 .ed .ed-cm-list { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ed .ed-cm-note + .ed-cm-list { margin-top: var(--sp-2); }
-.ed .ed-cm-thread { border: 1px solid var(--hair); border-radius: var(--r-md); min-width: 0; }
-.ed .ed-cm-thread[data-on="true"] { border-color: var(--hair2); }
+.ed .ed-cm-thread { padding: 1px; border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); min-width: 0; }
+@media (forced-colors: active) { .ed .ed-cm-thread { border: 1px solid CanvasText; } }
+.ed .ed-cm-thread[data-on="true"] { box-shadow: 0 0 0 1px var(--hair3), var(--card-lift); }
 .ed .ed-cm-thread > .ed-cm-lines { margin: 0 var(--sp-2) var(--sp-2); }
 .ed .ed-cm-unsent { padding: var(--sp-2); }
 .ed .ed-cm-head { display: flex; flex-direction: column; gap: var(--sp-05); width: 100%; min-width: 0; box-sizing: border-box; padding: var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }

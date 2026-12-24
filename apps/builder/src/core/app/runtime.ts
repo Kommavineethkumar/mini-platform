@@ -457,9 +457,13 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
   const start = async (fn: (localStorage: unknown, sessionStorage: unknown, mini: unknown) => unknown, map?: LineMap) => {
     if (map && Number.isFinite(map.at) && Number.isFinite(map.from)) lineMap = { at: map.at, from: map.from };
     const shim = local ?? kv(memory());
+    // Thousands of records take a few seconds after Mini has started: until the script runs, no button here does anything.
+    const opening = setTimeout(() => notice?.opening(true), config.save.openingMs);
     await ready;
     // A plug that reads something first (records.ts) does it here; what it could not read, it has said itself.
     for (const first of before) await first(host).catch(() => undefined);
+    clearTimeout(opening);
+    notice?.opening(false);
     patch();
     const h = host;
     type ReachApi = {

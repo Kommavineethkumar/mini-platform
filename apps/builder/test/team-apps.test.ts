@@ -8,7 +8,7 @@ import { answerLines, beforePublish, olderAnswers, people } from "../src/core/te
 import { APPS_ROOM, openTeamApps, pagePieces, readPage, type Showing, type TeamAnswer, type TeamApps } from "../src/core/teamApps";
 import { teamCopy } from "../src/core/teamCopy";
 import { threads } from "../src/ui/TeamComments";
-import { asksMore, baseOf, keptPage, newSince, suggestTo, whatChanged, withNewer, withSuggested } from "../src/core/teamSuggest";
+import { aheadOf, asksMore, baseOf, keptPage, newSince, suggestTo, takenOut, whatChanged, withNewer, withSuggested } from "../src/core/teamSuggest";
 import type { AppDraft, Draft } from "../src/core/types";
 import { fakeTeam } from "./fakeTeam";
 
@@ -64,9 +64,14 @@ describe("apps shown to the team", () => {
   it("starts what is new with what was asked for since the version that the team has", async () => {
     let made: AppDraft | undefined;
     for (const [i, ask] of ["A habit tracker", "Make it blue.", "Sort the list", "Add a due date"].entries()) made = await commit(made, { ...page(String(i)), ask, status: "done", at: i });
-    expect(newSince(made, 2)).toBe("Sort the list; Add a due date");
-    expect(newSince(made, 4)).toBe(""); expect(newSince(undefined, 1)).toBe("");
-    expect(newSince(made && undo(made), 2)).toBe("Sort the list");
+    const at = (number: number) => ({ number, version: made?.turns[number - 1]?.sha ?? "" });
+    expect(newSince(made, at(2))).toBe("Sort the list; Add a due date");
+    expect(newSince(made, at(4))).toBe(""); expect(newSince(undefined, at(1))).toBe("");
+    expect(newSince(made && undo(made), at(2))).toBe("Sort the list");
+    expect(newSince(made && undo(made), at(4))).toBe("");
+    // The team has version 4, which was undone and made again another way: the number is the same, and the ask after it is what is new.
+    const other = made && await commit(undo(made), { ...page("another"), ask: "Add a start date", status: "done", at: 9 });
+    expect(newSince(other, at(4))).toBe("Add a start date");
   });
   it("never shows a page that is not whole or not the maker's", async () => {
     const { asha, ben, team } = await two();
@@ -184,6 +189,8 @@ describe("what the team thinks of an app", () => {
     expect(people(["Ben", "Chen", "Dia"])).toBe("Ben, Chen and Dia");
     expect(people(["Ben", "Chen", "Dia", "Eve"])).toBe("Ben, Chen and 2 more");
     expect(olderAnswers([a("Ben", false, "old", 2, 5), a("Chen", true, "old", 1, 2), a("Dia", true)], "new")).toEqual(["Ben wanted changes in version 2.", "Chen said version 1 looks good."]);
+    // Undo gives a number out again.
+    expect(olderAnswers([a("Ben", false, "old", 2, 5), a("Chen", true, "old", 1, 2)], "new", 2)).toEqual(["Ben wanted changes in an earlier version 2.", "Chen said version 1 looks good."]);
     expect(beforePublish([a("Ben", false), a("Chen", true)], "new")).toBe("Ben wants changes in this version.");
     expect(beforePublish([a("Ben", true)], "new")).toBe("Ben says it looks good.");
     expect(beforePublish([a("Ben", true, "old")], "new")).toBeUndefined();
@@ -220,6 +227,19 @@ describe("a version suggested for a teammate's app", () => {
     await asha.setUsed(idea, 4);
     const own = ben.list().find((a) => a.key === idea.key);
     expect(own?.used).toMatchObject({ number: 4, version: idea.version });
+    // Asha has not shown it yet: the copy is ahead of what the team has, and there is nothing to bring into it.
+    const [hers] = ben.list().filter((a) => a.key === from.key);
+    expect(aheadOf(changed, hers, own)).toBe(true); expect(aheadOf(changed, hers)).toBe(false);
+    expect(aheadOf(changed, { version: "7".repeat(64), at: (own?.used?.at ?? 0) + 1 }, own)).toBe(false);
+    // She goes back to before it, and it is there to use again.
+    let mine = await commit(undefined, { ...page("<h1>Habits</h1>"), ask: "Habits", status: "done" });
+    mine = await commit(mine, { html: HTML("<h1>Better</h1>"), ask: "Use the version that Ben suggested.", status: "done" });
+    const used = own?.used as NonNullable<typeof own>["used"] & object;
+    expect(takenOut(mine, used)).toBe(false); expect(takenOut(undo(mine), used)).toBe(true); expect(takenOut(undefined, used)).toBe(false);
+    expect(takenOut(mine, { ...used, both: true })).toBe(true);
+    await ben.dropUsed(asha.suggested(from.key)[0]); expect(asha.suggested(from.key)[0].used).toBeDefined();
+    await asha.dropUsed(asha.suggested(from.key)[0]); expect(ben.list().find((a) => a.key === idea.key)?.used).toBeUndefined();
+    await asha.setUsed(idea, 4);
     // The next one starts from the version that the maker took.
     expect(baseOf(changed, own)).toEqual({ app: from.key, number: 4, version: idea.version });
     await ben.show({ projectId: "ben-1", name: "Habits", about: "", number: 3, page: page("<h1>Third</h1>"), of: baseOf(changed, own) });

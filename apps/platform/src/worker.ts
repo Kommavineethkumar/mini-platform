@@ -5,11 +5,13 @@ import { REMINDER_ACTION, REMINDER_PREFIX, STORE_PREFIX, bareKey, bounded, clip,
 import { logAnswer, logPlan, type LogAsk } from "./commits";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems } from "./team";
 import { remindersWidget } from "./remindersWidget";
+import { teamItem, type TeamItemAnswer } from "./teamItem";
 import { teamPeople, type TeamPeople } from "./teamPeople";
 import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
 import type { LauncherAnswer } from "@mini/types/launcher";
 import { searchTeam, type TeamFound } from "./teamSearch";
+import { clearStatus, setStatus, type StatusSet } from "./teamStatus";
 import { decide, finish, handOver, keepOnShelf, reply, takeOffShelf, undecide, type ItemInput } from "./teamWrite";
 
 type Empty = Record<string, never>;
@@ -43,6 +45,7 @@ export type Actions = {
   "platform.reminder.remove.v1": { input: { id: string }; output: { removed: boolean } };
   "platform.reminder.fire.v1": { input: { id: string; due?: boolean }; output: { shown: boolean } };
   "platform.team.items.v1": { input: { show?: string; person?: string; limit?: number }; output: TeamItems };
+  "platform.team.item.v1": { input: { link?: string; app?: string; key?: string; messages?: number }; output: TeamItemAnswer };
   "platform.team.people.v1": { input: { limit?: number }; output: TeamPeople };
   "platform.team.recap.v1": { input: { since?: string; hours?: number; person?: string }; output: TeamRecap };
   "platform.team.search.v1": { input: { query: string; person?: string; limit?: number }; output: TeamFound };
@@ -57,6 +60,8 @@ export type Actions = {
   "platform.team.discussion.resolve.v1": { input: ItemInput & { note?: string }; output: { changed: boolean; note?: string } };
   "platform.team.shelf.keep.v1": { input: ItemInput & { note?: string }; output: { kept: boolean; note?: string } };
   "platform.team.shelf.remove.v1": { input: ItemInput; output: { removed: boolean } };
+  "platform.team.status.set.v1": { input: { text: string; until: string }; output: StatusSet };
+  "platform.team.status.clear.v1": { input: Record<string, never>; output: { cleared: true; workspaces: string[]; notReached?: string[] } };
 };
 
 type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
@@ -246,6 +251,7 @@ export default defineWorker<Actions>({
   },
 
   "platform.team.items.v1": (input, ctx) => listItems(ctx, input),
+  "platform.team.item.v1": (input, ctx) => teamItem(ctx, input),
   "platform.team.people.v1": (input, ctx) => teamPeople(ctx, input),
   "platform.team.recap.v1": (input, ctx) => recap(ctx, input),
   "platform.team.search.v1": (input, ctx) => searchTeam(ctx, input),
@@ -260,4 +266,6 @@ export default defineWorker<Actions>({
   "platform.team.discussion.resolve.v1": (input, ctx) => finish(ctx, "resolve", input),
   "platform.team.shelf.keep.v1": (input, ctx) => keepOnShelf(ctx, input),
   "platform.team.shelf.remove.v1": (input, ctx) => takeOffShelf(ctx, input),
+  "platform.team.status.set.v1": (input, ctx) => setStatus(ctx, input),
+  "platform.team.status.clear.v1": (_input, ctx) => clearStatus(ctx),
 });
