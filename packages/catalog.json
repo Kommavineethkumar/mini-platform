@@ -5752,17 +5752,6 @@
     }
   },
   {
-<<<<<<< HEAD
-    "packageId": "dev.mini.belongings",
-    "version": "0.3.2",
-    "sha256": "9fe02dbeb0edf05c001bceeeeebe4a4fee27d4efc19d818ffb74d8db52597755",
-    "size": 239441,
-    "manifest": {
-      "schema": "mini.app/v1",
-      "id": "dev.mini.belongings",
-      "name": "Belongings",
-      "version": "0.3.2",
-=======
     "packageId": "dev.mini.articles",
     "version": "0.2.0",
     "sha256": "09942ca820839f7ad85bf11f132a02fde5ee30005524eb4d5f8e8ff71c0839bc",
@@ -5772,14 +5761,10 @@
       "id": "dev.mini.articles",
       "name": "Articles",
       "version": "0.2.0",
->>>>>>> origin/main
       "publisher": {
         "id": "mini",
         "name": "Mini"
       },
-<<<<<<< HEAD
-      "description": "Remembers what you own: where it is, its serial number and warranty, and who borrowed it. In a team, also what you share and who has it.",
-=======
       "description": "One calm place to read: new posts from the sites you follow, and pages you save to read later, with their pictures, also without a connection.",
       "icon": "icon.svg",
       "category": "productivity",
@@ -7609,7 +7594,6 @@
         "name": "Mini"
       },
       "description": "Remembers what you own: where it is, its serial number and warranty, and who borrowed it. In a team, also what you share, who has it and who booked it.",
->>>>>>> origin/main
       "audience": "person",
       "icon": "icon.svg",
       "category": "productivity",
@@ -10305,24 +10289,14 @@
   },
   {
     "packageId": "dev.mini.bills",
-<<<<<<< HEAD
-    "version": "0.3.2",
-    "sha256": "7288ae55a6fd701a01617ff4572f719e9680adcb458966160ddf999e57918e8f",
-    "size": 246351,
-=======
     "version": "0.3.1",
     "sha256": "e6a65be7d6dd97c9e828cf31555b87d0da066eb1d472d6184ed15813ca7e1721",
     "size": 245738,
->>>>>>> origin/main
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
       "name": "Bills",
-<<<<<<< HEAD
-      "version": "0.3.2",
-=======
       "version": "0.3.1",
->>>>>>> origin/main
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11246,7 +11220,7 @@
         {
           "id": "bills.add.v1",
           "title": "Add a bill",
-          "description": "Adds a subscription, a regular bill, or one that comes once, which the person has to pay. It pays nothing and signs up for nothing. Use this when they mention something they pay again and again, or have to pay by a day. Ask for the next date when it is not said: without it, the first payment is one time around from today.",
+          "description": "Adds a subscription or a regular bill the person already has. It pays nothing and signs up for nothing. Use this when they mention something they pay again and again. Ask for the next date when it is not said: without it, the first payment is one time around from today.",
           "input": {
             "type": "object",
             "properties": {
@@ -11264,7 +11238,7 @@
               },
               "howOften": {
                 "type": "string",
-                "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”, or “once” for a bill that does not come again"
+                "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”"
               },
               "next": {
                 "type": "string",
@@ -11581,7 +11555,7 @@
               },
               "howOften": {
                 "type": "string",
-                "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”, or “once” for a bill that does not come again"
+                "description": "Like “1 month”, “2 weeks”, “3 months” or “1 year”"
               },
               "next": {
                 "type": "string",
@@ -12886,10 +12860,6 @@
               },
               "message": {
                 "type": "string"
-              },
-              "spending": {
-                "type": "string",
-                "description": "What became of the entries written into Spending, when there were any."
               },
               "undo": {
                 "type": "object",
@@ -22022,20 +21992,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-<<<<<<< HEAD
-    "version": "0.2.1",
-    "sha256": "74bca7700ebe326079ead2b96224f23fa4eb6377b610108e700af139e55dc71d",
-    "size": 219289,
-=======
     "version": "0.2.0",
     "sha256": "9c99467b5964578184821dd32a7d0821b8ee7b460946a5a5fd1dabac5f64b5b0",
     "size": 218631,
->>>>>>> origin/main
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.2.1",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -24061,24 +24025,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-<<<<<<< HEAD
-    "version": "0.4.1",
-    "sha256": "481365616f698463a8735452a4de98779326b431da38092b2dea2fc6f40a4f44",
-    "size": 263390,
-=======
     "version": "0.4.0",
     "sha256": "19953f298058f0db7f6c6659f3630a0d412ed16d4c2b2c0680943c8f9cb64006",
     "size": 262318,
->>>>>>> origin/main
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-<<<<<<< HEAD
-      "version": "0.4.1",
-=======
       "version": "0.4.0",
->>>>>>> origin/main
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -30277,24 +30231,14 @@
   },
   {
     "packageId": "dev.mini.flashcards",
-<<<<<<< HEAD
-    "version": "0.4.1",
-    "sha256": "043919fce6b2f38733e512b0f2123d42bebd70ef379b0d1bbdd4f09bf92c8882",
-    "size": 226585,
-=======
     "version": "0.4.0",
     "sha256": "7db2af1a87de060a06597e779a1a68cc31e26aa50e8ef0cf0448ab0ea9fbc566",
     "size": 225725,
->>>>>>> origin/main
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
       "name": "Flashcards",
-<<<<<<< HEAD
-      "version": "0.4.1",
-=======
       "version": "0.4.0",
->>>>>>> origin/main
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33372,24 +33316,14 @@
   },
   {
     "packageId": "dev.mini.habits",
-<<<<<<< HEAD
-    "version": "0.3.1",
-    "sha256": "eb7f507d8121689daa6f885bb4193082fa76410d3b7515c462363574b7b98df6",
-    "size": 218405,
-=======
     "version": "0.3.0",
     "sha256": "9feded41de74f2210bfcdb25424447caf6f680262b676188419494a3007d1550",
     "size": 217053,
->>>>>>> origin/main
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
       "name": "Habits",
-<<<<<<< HEAD
-      "version": "0.3.1",
-=======
       "version": "0.3.0",
->>>>>>> origin/main
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -34091,10 +34025,6 @@
                   ]
                 }
               },
-              "deleted": {
-                "type": "integer",
-                "description": "How many deleted habits can still be brought back"
-              },
               "stopped": {
                 "type": "array",
                 "items": {
@@ -34300,8 +34230,7 @@
             "required": [
               "date",
               "habits",
-              "stopped",
-              "deleted"
+              "stopped"
             ]
           },
           "sideEffect": "none",
@@ -35744,51 +35673,9 @@
           "handler": "worker"
         },
         {
-          "id": "habits.deleted.v1",
-          "title": "List deleted habits",
-          "description": "Lists the habits deleted in the last 30 days, which habits.restore.v1 can still bring back.",
-          "input": {
-            "type": "object",
-            "properties": {}
-          },
-          "output": {
-            "type": "object",
-            "properties": {
-              "habits": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "when": {
-                      "type": "string",
-                      "description": "Like “Deleted on Monday 2 November”"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name",
-                    "when"
-                  ]
-                }
-              }
-            },
-            "required": [
-              "habits"
-            ]
-          },
-          "sideEffect": "none",
-          "handler": "worker"
-        },
-        {
           "id": "habits.restore.v1",
           "title": "Bring back a deleted habit",
-          "description": "Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 or habits.deleted.v1 answered.",
+          "description": "Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 answered.",
           "input": {
             "type": "object",
             "properties": {
@@ -36332,20 +36219,14 @@
   },
   {
     "packageId": "dev.mini.keepintouch",
-<<<<<<< HEAD
-    "version": "0.2.1",
-    "sha256": "1d688dd1356bd1e0bb3c61469b81a72fd8b65306a55b6195d4bb1de2403938a6",
-    "size": 226081,
-=======
     "version": "0.2.0",
     "sha256": "4cadc40df308b1a35e5b28bbf4b0a8dff1ca8dd78c60d733702d02979e27a197",
     "size": 225537,
->>>>>>> origin/main
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
       "name": "Keep in touch",
-      "version": "0.2.1",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -38940,7 +38821,7 @@
         {
           "id": "keepintouch.home.v1",
           "title": "Read the Keep in touch home screen",
-          "description": "What the app's own screen shows: the dates of the next 30 days, the birthdays that just passed, and everyone by name. To answer a question use keepintouch.coming.v1 or keepintouch.people.search.v1. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
+          "description": "What the app's own screen shows: the dates of the next 30 days and everyone by name. To answer a question use keepintouch.coming.v1 or keepintouch.people.search.v1. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
           "input": {
             "type": "object",
             "properties": {}
@@ -39006,45 +38887,6 @@
                     "date",
                     "days",
                     "text"
-                  ]
-                }
-              },
-              "passed": {
-                "type": "array",
-                "description": "Birthdays of the last 7 days with no talk noted since, the newest first",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string",
-                      "description": "The person's id"
-                    },
-                    "name": {
-                      "type": "string"
-                    },
-                    "title": {
-                      "type": "string",
-                      "description": "“Ravi's birthday”"
-                    },
-                    "date": {
-                      "type": "string",
-                      "description": "The day it was, YYYY-MM-DD"
-                    },
-                    "when": {
-                      "type": "string",
-                      "description": "“3 days ago”"
-                    },
-                    "years": {
-                      "type": "string",
-                      "description": "“turned 40”, when the year is known"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "name",
-                    "title",
-                    "date",
-                    "when"
                   ]
                 }
               },
@@ -39142,7 +38984,6 @@
               "today",
               "summary",
               "coming",
-              "passed",
               "people",
               "circles",
               "deleted"
@@ -49505,24 +49346,14 @@
   },
   {
     "packageId": "dev.mini.sharedcosts",
-<<<<<<< HEAD
-    "version": "0.3.1",
-    "sha256": "90467704c79f95ca97c834700ad6ecf11a6b1fac8f741ec83b37a83e116e198c",
-    "size": 258520,
-=======
     "version": "0.3.0",
     "sha256": "187f29e9b18c931f34e0e4a730459879d81b491059e1cd1cf39c8ef98d881421",
     "size": 258170,
->>>>>>> origin/main
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
       "name": "Shared costs",
-<<<<<<< HEAD
-      "version": "0.3.1",
-=======
       "version": "0.3.0",
->>>>>>> origin/main
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -53404,20 +53235,14 @@
   },
   {
     "packageId": "dev.mini.spending",
-<<<<<<< HEAD
-    "version": "0.2.1",
-    "sha256": "89cb39e41ca1b33112f58d5b93302d63ba193e25773cfbef0a0fcd483f83cb83",
-    "size": 234733,
-=======
     "version": "0.2.0",
     "sha256": "888be4d7c68809ef581756f81a7e784e720e007f6f69f925f25a6350c4359889",
     "size": 233914,
->>>>>>> origin/main
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
       "name": "Spending",
-      "version": "0.2.1",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -53463,7 +53288,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 400,
-                "description": "An amount, what it was for, and perhaps a day at the end: 12.50 lunch yesterday. With the word refund it is money back."
+                "description": "An amount, what it was for, and perhaps a day at the end: 12.50 lunch yesterday."
               },
               "amount": {
                 "type": "number",
@@ -58896,20 +58721,14 @@
   },
   {
     "packageId": "dev.mini.trips",
-<<<<<<< HEAD
-    "version": "0.2.1",
-    "sha256": "4b463aafee7bbcb0fd3a775f818385d104d6e2efdf48f312e21e5b3e786789c8",
-    "size": 230057,
-=======
     "version": "0.2.0",
     "sha256": "296ccaf632d41c29e1480b75f00833fe1008bf3f5e1a0b9c5dff395e2588e13e",
     "size": 229009,
->>>>>>> origin/main
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",
       "name": "Trips",
-      "version": "0.2.1",
+      "version": "0.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -59804,7 +59623,7 @@
         {
           "id": "trips.update.v1",
           "title": "Change a trip",
-          "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true.",
+          "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan: what no longer fits is kept under “outside”.",
           "input": {
             "type": "object",
             "properties": {
@@ -59838,10 +59657,6 @@
               "note": {
                 "type": "string",
                 "maxLength": 2000
-              },
-              "movePlan": {
-                "type": "boolean",
-                "description": "True to move everything on the plan by as many days as the first day moves. Bookings keep their dates"
               }
             },
             "required": [

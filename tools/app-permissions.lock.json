@@ -60,11 +60,7 @@
     }
   },
   "dev.mini.belongings": {
-<<<<<<< HEAD
-    "version": "0.3.2",
-=======
     "version": "0.4.0",
->>>>>>> origin/main
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -72,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.3.2",
+    "version": "0.3.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -160,7 +156,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.2.1",
+    "version": "0.2.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -168,7 +164,7 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.4.1",
+    "version": "0.4.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -254,7 +250,7 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.4.1",
+    "version": "0.4.0",
     "permissions": {
       "storage.kv": {}
     }
@@ -270,7 +266,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.3.1",
+    "version": "0.3.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -282,7 +278,7 @@
     "permissions": {}
   },
   "dev.mini.keepintouch": {
-    "version": "0.2.1",
+    "version": "0.2.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -479,7 +475,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.3.1",
+    "version": "0.3.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -492,7 +488,7 @@
     }
   },
   "dev.mini.spending": {
-    "version": "0.2.1",
+    "version": "0.2.0",
     "permissions": {
       "storage.kv": {}
     }
@@ -560,11 +556,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-<<<<<<< HEAD
-    "version": "0.2.1",
-=======
     "version": "0.3.0",
->>>>>>> origin/main
     "permissions": {
       "actions.invoke": {
         "actions": [
