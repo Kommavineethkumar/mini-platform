@@ -356,6 +356,9 @@ export const SESSION_ENDED_SAID = "The session has ended.";
 export const ARRIVED_MS = 3000;
 /** How long the quiet "Saved" tick stays on a card after its new text is saved (its CSS fade is --dur-loop-fast). */
 export const SAVED_MS = 1200;
+/** What the line under a lane's field says once Escape has left words in it, and for how long. */
+export const DRAFT_KEPT = "Kept as a draft";
+export const DRAFT_KEPT_MS = 2500;
 const NONE: ReadonlySet<string> = new Set();
 const NO_ORDER: readonly string[] = [];
 /** Writing round (Labs): no card face down. */
@@ -1436,6 +1439,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
   const onType = (v: string) => {
     if (pasting.current) pasting.current = false;
     else if (offer) setOffer(null);
+    setLeft(false);
     setText(v.slice(0, LIMITS.text));
   };
   const addAll = () => {
@@ -1469,14 +1473,20 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
     // The + button goes away with the text it sent: the field keeps focus so the next card can follow straight away.
     field()?.focus();
   };
-  // Escape clears what is typed; pressed again on an empty field, it lets go of the field.
+  // Escape lets go of the field. The words typed in it stay there as a draft (`unsent`), and the line under it says so for a moment.
+  const [leftWords, setLeft] = useState(false);
+  useEffect(() => {
+    if (!leftWords) return;
+    const t = setTimeout(() => setLeft(false), DRAFT_KEPT_MS);
+    return () => clearTimeout(t);
+  }, [leftWords]);
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.target !== field()) return;
     e.preventDefault();
     setOffer(null);
-    if (text !== "") setText("");
-    else if (about) onAboutClear?.();
-    else field()?.blur();
+    if (text === "" && about) { onAboutClear?.(); return; }
+    setLeft(text.trim() !== "");
+    field()?.blur();
   };
   const offered = !readonly && cards.length === 0 && starters !== undefined && starters.length > 0;
   // A card written here is brought into sight in its lane (smoothly, or at once under reduced motion); the field
@@ -1610,7 +1620,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
           <CardField
             ariaLabel={about ? aboutFieldLabel(lane.add, about.about) : namesOff ? anonPlaceholder(lane.add) : lane.add}
             placeholder={namesOff ? anonPlaceholder(lane.add) : lane.add} rests value={text} onInput={onType} onEnter={add} onPaste={onPaste}
-            offer={offer && <Button size="sm" onClick={addAll}>{pasteOffer(offer.lines.length, !!offer.more)}</Button>}
+            offer={offer ? <Button size="sm" onClick={addAll}>{pasteOffer(offer.lines.length, !!offer.more)}</Button> : leftWords && text !== "" ? <span class="draft-kept" role="status">{DRAFT_KEPT}</span> : undefined}
             trailing={shortcut && text === "" ? <span class="kbd key-hint" aria-hidden="true" title="Press / to add a card here">/</span> : undefined}
           />
           {text.trim() !== "" ? <IconButton icon="plus" label={lane.add} onClick={add} /> : <SketchButton lane={lane.id} title={lane.title} />}
