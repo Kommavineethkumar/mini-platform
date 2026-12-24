@@ -1192,7 +1192,7 @@ function RunFooter({ run, c, menu, actions }: { run: Run; c: Controller; menu?: 
       {/* The steps, price, tokens and model are the facts' tooltip and are read aloud; the steps themselves wait behind See steps. */}
       <span class="run-facts" title={meta.join(" · ") || undefined}><span class="num run-summary">{summary}</span>{aloud.length > 0 && <span class="visually-hidden">{` · ${aloud.join(" · ")}`}</span>}</span>
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
-      <AppsUsed c={c} run={run} dot={!!summary} />
+      <AppsUsed c={c} run={run} dot={!!summary} read={false} />
       {(summary || apps.length > 0) && <Dot />}
       <LinkButton tone="muted" class="run-trace" onClick={() => openRun(c, run.id)}>See steps</LinkButton>
     </div>
@@ -1502,16 +1502,17 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       {run.status === "error" && (
         <div class="run-failed">
           <RunError text={failure ? `${by ? `${by.name} could not answer. ` : ""}${failure.text}` : `${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} exact={failure && run.error} />
-          {failure?.help === "settings" && acts.latest && <Button size="sm" kind="primary" icon="gear" onClick={() => openModelSettings(c)}>Open AI settings</Button>}
-          {offerPlain && <Button size="sm" kind="primary" icon="refresh" onClick={retryPlain}>Retry without attachments</Button>}
-          {acts.can && (retryNeedsReview ? <>
-            <p class="muted" role="status">{ATTACHMENT_RETRY_REVIEW}</p>
-            <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Review saved run</Button>
-          </> : <>
-            {goesOn && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueRun(run.id)}>Continue</Button>}
-            <Button size="sm" kind={offerPlain || goesOn ? "ghost" : undefined} icon="refresh" onClick={retry}>Retry</Button>
-          </>)}
-          {acts.latest && <OtherModel run={run} c={c} />}
+          {acts.can && retryNeedsReview && <p class="muted" role="status">{ATTACHMENT_RETRY_REVIEW}</p>}
+          {/* What can be done about it is one row under the reason, the thing that helps first. */}
+          {(acts.can || acts.latest) && <div class="run-failed-acts">
+            {failure?.help === "settings" && acts.latest && <Button size="sm" kind="primary" icon="gear" onClick={() => openModelSettings(c)}>Open AI settings</Button>}
+            {offerPlain && <Button size="sm" kind="primary" icon="refresh" onClick={retryPlain}>Retry without attachments</Button>}
+            {acts.can && (retryNeedsReview ? <Button size="sm" kind="ghost" onClick={() => openRun(c, run.id)}>Review saved run</Button> : <>
+              {goesOn && <Button size="sm" kind="primary" icon="play" onClick={() => void c.continueRun(run.id)}>Continue</Button>}
+              <Button size="sm" kind={offerPlain || goesOn ? "ghost" : undefined} icon="refresh" onClick={retry}>Retry</Button>
+            </>)}
+            {acts.latest && <OtherModel run={run} c={c} />}
+          </div>}
         </div>
       )}
       {run.status === "stopped" && <StoppedCard run={run} c={c} acts={acts} canContinue={canContinue} retry={retry} />}

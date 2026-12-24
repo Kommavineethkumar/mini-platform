@@ -996,18 +996,18 @@ button.bot-working-open:hover { background: var(--wash); }
 .made-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .run-limit { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: calc(12.5px * var(--text-scale)); flex-wrap: wrap; }
 .run-limit > svg { color: var(--muted); flex: none; }
-.run-failed { display: flex; align-items: center; justify-content: flex-end; gap: 0 var(--sp-2); flex-wrap: wrap; }
-/* The reason keeps a readable width: in a narrow pane Retry moves under it instead of squeezing it to a few letters a line. */
-.run-failed > :first-child { flex: 1 1 260px; min-width: 0; }
+.run-failed { display: flex; flex-direction: column; gap: var(--sp-2); }
+.run-failed-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .run-error-words { min-width: 0; }
 .run-error-exact > summary { width: max-content; max-width: 100%; margin-top: var(--sp-05); color: inherit; font-size: var(--fs-meta); cursor: pointer; }
 .run-error-exact > div { margin-top: var(--sp-05); font-size: var(--fs-meta); overflow-wrap: anywhere; }
-.run-failed > .btn { margin-block: var(--sp-1); }
-.run-failed > p { flex: 1 1 100%; margin: 0; padding-inline: var(--sp-3); font-size: var(--fs-sm); }
+.run-failed > p { margin: 0; font-size: var(--fs-sm); }
 /* Another model that could go on (run/ModelDown.tsx): the button, then where the chat goes with it. */
 .run-other-model { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); min-width: 0; }
 .run-other-model > .muted { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
-.run-failed > .run-other-model { flex: 1 1 100%; padding: 0 var(--sp-3) var(--sp-2); }
+/* After a failure its button stands in the one row of buttons, and where the chat goes is a line under them. */
+.run-failed-acts > .run-other-model { display: contents; }
+.run-failed-acts > .run-other-model > .muted { flex-basis: 100%; }
 .run-stopped { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); font-size: calc(12.5px * var(--text-scale)); }
 /* How a run of saved tests went (ui/TestRuns.tsx): one line, with its way to Tests. */
 .ag-tests { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -2095,7 +2095,8 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .think-body { background: var(--cushion-msg); border-radius: 0 var(--r-lg) var(--r-lg) 0; padding-right: var(--sp-3); }
 .ag-art-thread :is(.run-stopped, .ag-unread) { background: var(--cushion-msg); border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); }
 /* A failed run is one danger box over the artwork: the cushion carries the danger tint, the note inside draws no second box. */
-.ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion-msg); border-radius: var(--r-lg); padding: 0 var(--sp-15) 0 0; }
+.ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion-msg); border-radius: var(--r-lg); }
+.ag-art-thread .run-failed > :not(:first-child) { padding: 0 var(--sp-3) var(--sp-2); }
 /* The kit's ErrorNote paints its own wash inline, so this one rule needs !important: without it the note's wash stacked on the box's and the row showed a seam at the Retry button. */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .ag-art-thread .run-failed > :first-child { background: transparent !important; }

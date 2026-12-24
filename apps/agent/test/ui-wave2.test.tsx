@@ -1434,7 +1434,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     const { c, data } = await setup();
     await seed(c, chat([user("m1", "Plan the trip"), runItem("i1", "r1"), user("m2", "Thanks"), runItem("i2", "r2")], [{ role: "user", content: "Plan the trip" }, assistant("…"), { role: "user", content: "Thanks" }, assistant("You're welcome.")], { lastRunId: "r2", lastStatus: "done" }), [run("r1", { status: "stopped", prompt: "Plan the trip", segments: [] }), run("r2", { prompt: "Thanks", segments: [{ type: "text", text: "You're welcome." }] })]);
     await show(c);
-    expect(root.querySelectorAll('button[aria-label="Retry: send this message again"]').length).toBe(1); // on the last reply only
+    expect(root.querySelectorAll('button[aria-label^="Ask again for a new answer"]').length).toBe(1); // on the last reply only
     await act(async () => { (root.querySelector(".halted-card button") as HTMLElement).click(); });
     await idle(c);
     const saved = data.get("conv:conv_1") as Conversation;

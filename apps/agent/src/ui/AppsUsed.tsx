@@ -46,13 +46,13 @@ export function AppsUsedList({ c, run, heading }: { c: Controller; run: Run; hea
 export const Dot = () => <span class="run-dot" aria-hidden="true">·</span>;
 
 /** The line and, once pressed, its list: two items of the run's footer row, or of a row of its own in the side panel. */
-export function AppsUsed({ c, run, dot }: { c: Controller; run: Run; /** Something stands before it on the line. */ dot?: boolean }) {
+export function AppsUsed({ c, run, dot, read = true }: { c: Controller; run: Run; /** Something stands before it on the line. */ dot?: boolean; /** Read a helper's run that is not here yet; off where the chips above it do (`useMade`). */ read?: boolean }) {
   const [open, setOpen] = useState(false);
   // A helper's run is read once when it is not here yet, as after a restart: what it did belongs on this line too.
   const runs = (c.state as Controller["state"] | undefined)?.runs;
   const missing = run.steps.flatMap((s) => [s.subRunId, ...(s.children ?? []).map((k) => k.subRunId)]).filter((id): id is string => !!id && !runs?.[id]).join(",");
   useEffect(() => {
-    if (missing && typeof c.loadRun === "function") for (const id of missing.split(",")) void c.loadRun(id).catch(() => undefined);
+    if (read && missing && typeof c.loadRun === "function") for (const id of missing.split(",")) void c.loadRun(id).catch(() => undefined);
   }, [missing]);
   const line = appsLine(useAppsUsed(c, run));
   if (!line) return null;

@@ -109,8 +109,9 @@ describe("the row", () => {
     await reopen();
     expect(names()).toContain("More…");
     await act(async () => { makeAppSwitch.set(false); });
-    expect(names()).not.toContain("More…");
+    await press("More…");
     expect(names()).toContain("Save as slides");
+    expect(names()).not.toContain(LABEL);
   });
   it("says so when it could not be sent", async () => {
     send.mockRejectedValue(new Error("no"));
