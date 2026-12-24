@@ -44,6 +44,9 @@ export const orderWords = (names: readonly string[], side: OrderSide): string =>
 /** A step with nothing left to pass. */
 export const orderedOut = (names: readonly string[], side: "forward" | "backward"): string => `${whichWords(names)} ${names.length === 1 ? "is" : "are"} already at the ${side === "forward" ? "front" : "back"}.`;
 
+/** "3 shapes tidied up in even rows. Undo puts them back." */
+export const tidiedWords = (names: readonly string[]): string => `${whichWords(names)} tidied up in even rows. Undo puts them back.`;
+
 /** Where a move in Layers left the rows: into or out of a frame, or their place among the shapes beside them. */
 export function landedWords(names: readonly string[], at: { frame?: string; out?: boolean; behind?: string }): string {
   if (at.frame !== undefined) return `${whichWords(names)} put in ${at.frame}.`;

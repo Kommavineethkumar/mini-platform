@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanvasRoom } from "../src/collab";
 import { commands, type CommandContext } from "../src/commands";
 import { TOOL_ENTRIES } from "../src/kinds";
-import { useBoardKeys, useSnapKeys, useTidyKeys, type KeyActs, type KeyHost } from "../src/keymap";
+import { useBoardKeys, useSnapKeys, useLineUpKey, useTidyKeys, type KeyActs, type KeyHost } from "../src/keymap";
 import { ALT, ARROWS, HELP_KEY, KeyboardHelpSheet, SHIFT, shortcutGroups, useKeyboardHelp } from "../src/KeyboardHelp";
 import type { Doc, Shape, ShapeId } from "../src/model";
 import { MENU_SHORTCUT } from "../src/navigation";
@@ -56,6 +56,7 @@ describe("the rows", () => {
   function Probe() {
     useBoardKeys(host);
     useTidyKeys((a) => { tidied.push(a); }, (t) => !t || t === document.body || t === host.canvasRef.current);
+    useLineUpKey(() => { tidied.push("tidy up"); }, (t) => !t || t === document.body || t === host.canvasRef.current);
     snap = useSnapKeys();
     return null;
   }

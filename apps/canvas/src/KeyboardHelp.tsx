@@ -10,7 +10,7 @@ import { hintText } from "./CommandMenu";
 import { commands } from "./commands";
 import type { ToolEntry } from "./kinds";
 import { MENU_SHORTCUT, isTyping } from "./navigation";
-import { TIDY_ITEMS } from "./Tidy";
+import { TIDY_ITEMS, TIDY_UP_KEY } from "./Tidy";
 
 /** The key that opens the sheet. */
 export const HELP_KEY = "?";
@@ -62,6 +62,7 @@ export function shortcutGroups({ tools, readOnly, comment }: { tools: readonly T
       { label: "Send to back", keys: ["["] },
       { label: "Bring forward", keys: ["Shift+]"] },
       { label: "Send backward", keys: ["Shift+["] },
+      { label: "Tidy up in even rows", keys: [TIDY_UP_KEY] },
       ...TIDY_ITEMS.map((it) => ({ label: it.label, keys: [it.keys] })),
     );
     if (comment) selection.push({ label: "Comment for the Agent", keys: ["C"] });
