@@ -42,7 +42,7 @@ import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedg
 import { writeBotImport } from "./core/bot-import";
 import { LOOK_SOURCE, LOOK_TOKENS, runLook } from "./core/bot-look-run";
 import { lookTeller } from "./core/bot-look-tell";
-import { desiredLookSchedules, LOOK_APP_IDS, LOOK_TRIGGER_ID, looksOf, type LookApp, type LookLevel } from "./core/bot-looks";
+import { desiredLookSchedules, LOOK_RUN_ACTIONS, LOOK_TRIGGER_ID, looksOf, type LookApp, type LookLevel } from "./core/bot-looks";
 import { crewPlatform } from "./core/nightcrew";
 import { exportBotPack, importBotPack } from "./core/bot-pack";
 import { botMemoryKey, clearBotMemoryFor, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, replaceBotMemoryFor, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
@@ -52,6 +52,7 @@ import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, 
 import { boardForgetter } from "./core/liveboard/forget";
 import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
 import { nowOf, nowAfter } from "./core/liveboard/now";
+import { dropPictures, leavePicture, MAX_PICTURE_B64, parsePicture } from "./core/liveboard/pictures";
 import { helperRun, leaveTune, parseTune, tuneChat } from "./core/liveboard/tune";
 import { forkAtMoment, listMoments, type MomentRow } from "./core/liveboard/moments";
 import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
@@ -64,7 +65,7 @@ import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
 import { companionEntryRoom } from "./core/customs-companions";
 import { memoryEnabled } from "./core/memory/switch";
 import { MemoryEngine, files as memoryFiles, forget, heardInChat, heardRunIds, sitesOf, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
-import { OWN_TOOLS } from "./core/tools";
+import { matchesAllowedAction, OWN_TOOLS } from "./core/tools";
 import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
 import { localDay } from "./core/prompt";
 import { resolveRole, roleFromBot } from "./core/roles";
@@ -120,8 +121,8 @@ import { createWorkerPlatform } from "./platform/worker";
 import { MAX_PLACES_ASKED, forgetAllCarriedIn, forgetCarriedIn, forgetInputOf, newUndoId, placesInputOf, readCarriedFor, readPlacesIn, restoreCarriedIn, restoreInputOf, stainAppOf, type NoteStain, type ValuePlaces } from "./core/stain-notes";
 import { stainOn } from "./core/stain-wash";
 import { copiesAskOf, copiesSaid, requestCopies } from "./core/stain-copies";
-import { avatarOfLook, botsWidget, LIVE_READS, needsYouWidget, runsWidget, type AvatarLookup, type LiveRun } from "./core/widgets";
-import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
+import widgetActions, { runsNow } from "./widget-worker";
+import { botAddress, botPictureSrc, type Address, type BotAddress } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { PRECHECK_RESERVE_MS, readPrechecks, recordPrecheck, runPrecheck } from "./core/bot-precheck";
 import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiring, queueScheduledRun, recordDeclinedRun, requestQueuedStart, scheduledAdmission, scheduledRunId, scheduledRuns, scheduleMarkKey, type ScheduledRun } from "./core/schedule-queue";
@@ -755,7 +756,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       thinking: bot?.botThinking ?? cfg.thinking,
       contextWindow,
       tokenBudget: look ? look.tokens : typeof bot?.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
-      costBudgetUsd: look ? look.usd : cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...easyOptions(cfg),
+      costBudgetUsd: look ? look.usd : cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...(look ? {} : easyOptions(cfg)),
       memory: cfg.memory,
       rememberTasks: cfg.rememberTasks && !look,
       autoCompact: cfg.autoCompact,
@@ -1043,7 +1044,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
 }
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
-async function writeSteer(kv: KvStore, runId: string, steer: { id: string; text: string; at: number; file?: { name: string; text: string } }): Promise<void> {
+async function writeSteer(kv: KvStore, runId: string, steer: { id: string; text: string; at: number; file?: { name: string; text: string }; picture?: string }): Promise<void> {
   await updateKv<RemoteCommand>(kv, K.ctl(runId), (cur) => {
     const next = withRemoteSteer(cur, steer);
     return next === cur ? undefined : next;
@@ -1627,10 +1628,10 @@ async function healthSweep(ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fi
   return { fired: false, conversationId: "", stamped: out.stamped, ...(out.more ? { more: true as const } : {}) };
 }
 
-/** What a looking bot may reach: the read-only actions of the apps its person chose, and nothing that asks, runs, mails or hands on. */
+/** What a looking bot may reach: a few read-only actions of the apps its person chose, and nothing that asks, runs, mails or hands on. */
 async function lookPlatform(base: AgentPlatform, apps: readonly LookApp[]): Promise<AgentPlatform> {
-  const ids = new Set(apps.map((a) => LOOK_APP_IDS[a]));
-  const allowed = (await base.listTools()).filter((a) => ids.has(a.appId) && a.sideEffect === "none").map((a) => a.id);
+  const may = new Set(apps.flatMap((a) => LOOK_RUN_ACTIONS[a]));
+  const allowed = (await base.listTools()).filter((a) => may.has(a.id) && a.sideEffect === "none").map((a) => a.id);
   return crewPlatform(base, allowed, undefined, "this look");
 }
 
@@ -1678,6 +1679,11 @@ async function botLook(input: BotTriggerInput, ctx: WorkerCtx): ReturnType<typeo
       });
       const run = last.turn.run;
       return { runId: run.id, ok: run.status === "done", ...(run.cost && !run.cost.unpriced ? { usd: run.cost.usd } : {}) };
+    },
+    laterYouCan: async () => {
+      const own = bot.botAllowedActions;
+      const acts = (await platform.listTools()).filter((a) => a.sideEffect !== "none" && a.appId !== AGENT_APP_ID && (!own?.length || matchesAllowedAction(a, own)));
+      return [...new Set(acts.map((a) => `${a.appName}: ${a.title}`))].slice(0, 60);
     },
     ...lookTeller((cap, op, args) => ctx.cap(cap, op, args), bot),
     newId,
@@ -2917,7 +2923,7 @@ export default {
    * Steer a running task with a new message (the CLI, another app). A headless run takes it at its next step, as if the
    * person had typed it in the composer; a pause or steer still waiting is kept. `id` makes a retried call deliver once.
    */
-  async "agent.run.steer.v1"(input: { task?: string; text?: string; id?: string; file?: unknown }, ctx: WorkerCtx) {
+  async "agent.run.steer.v1"(input: { task?: string; text?: string; id?: string; file?: unknown; picture?: unknown }, ctx: WorkerCtx) {
     const task = trimmed(input?.task, 200);
     if (!task) throw invalid("task is required (the run to steer)");
     const text = typeof input.text === "string" ? input.text.trim() : "";
@@ -2926,14 +2932,21 @@ export default {
     if (input.id !== undefined && (typeof input.id !== "string" || !/^[A-Za-z0-9._:-]{1,100}$/.test(input.id))) throw invalid("id must be letters, digits and . _ : - (at most 100)");
     const file = input.file as { name?: unknown; text?: unknown } | undefined;
     if (file !== undefined && !(file && typeof file === "object" && typeof file.name === "string" && file.name.trim() && file.name.length <= 200 && typeof file.text === "string" && file.text.length <= MAX_STEER_FILE)) throw invalid(`file must be {name, text} (${MAX_STEER_FILE.toLocaleString("en-US")} characters at most)`);
+    const picture = input.picture === undefined ? undefined : parsePicture(input.picture);
+    if (picture === null) throw invalid(`picture must be {name, type, data}: a PNG, JPEG, WebP or GIF in base64 (${MAX_PICTURE_B64.toLocaleString("en-US")} characters at most)`);
     const found = await findRun(ctx, task);
     if ("result" in found) {
       const { cancelled: _c, ...rest } = found.result;
       return { steered: false, ...rest };
     }
     const run = found.run;
-    const id = input.id ?? newId("steer");
-    await writeSteer(createWorkerPlatform(ctx).store, run.id, { id, text, at: Date.now(), ...(file ? { file: { name: String(file.name).trim(), text: String(file.text) } } : {}) });
+    if (picture && (!readSettings(ctx.settings).labsLiveBoard || !run.liveBoard)) return { steered: false, runId: run.id, reason: "off" };
+    if (picture && run.tune?.noPictures) return { steered: false, runId: run.id, reason: "no_pictures" };
+    const id = input.id ?? newId("steer"), kv = createWorkerPlatform(ctx).store;
+    if (picture) await leavePicture(kv, run.id, id, picture);
+    await writeSteer(kv, run.id, { id, text, at: Date.now(), ...(file ? { file: { name: String(file.name).trim(), text: String(file.text) } } : {}), ...(picture ? { picture: picture.name } : {}) });
+    // It ended meanwhile: nothing looks at the picture, so nothing keeps it.
+    if (picture && "result" in await findRun(ctx, run.id)) { await dropPictures(kv, run.id); return { steered: false, runId: run.id, reason: "already_finished" }; }
     return {
       steered: true,
       runId: run.id,
@@ -3072,21 +3085,7 @@ export default {
     return buildPrintout(new AgentStore(p.store), p.store, { limit: clampInt(input?.limit, 1, 200, 200), off: !readSettings(ctx.settings).runHealth });
   },
 
-  async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
-    return runsNow(input, ctx);
-  },
-
-  async "agent.widget.needs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
-    const store = new AgentStore(createWorkerPlatform(ctx).store);
-    const waiting = (await store.listRuns()).filter((r) => r.status === "waiting").slice(0, 20);
-    const runs = (await Promise.all(waiting.map((r) => store.getRun(r.id)))).filter((r): r is NonNullable<typeof r> => !!r);
-    return needsYouWidget(runs, input, Date.now(), await botAvatars(createWorkerPlatform(ctx).store));
-  },
-
-  /** The Bots widget: every bot, archived ones last, those that need a look first. */
-  async "agent.widget.bots.v1"(input: { limit?: number }, ctx: WorkerCtx) {
-    return botsWidget(await readBotRuntime(createWorkerPlatform(ctx).store, { includeDisabled: true }), input);
-  },
+  ...widgetActions,
 
   /**
    * Stain (labs, round seventy-eight; the Editor, round seventy-nine): the values the Agent wrote into Notes (or, with
@@ -3273,27 +3272,6 @@ async function runTree(store: AgentStore, run: Run): Promise<Run[]> {
   }
   if (!seen.has(run.id)) seen.set(run.id, run);
   return [...seen.values()];
-}
-
-/** The "Agent runs" widget from the store: the list, and for the few runs that are going what each is on and whether it was asked to pause. */
-async function runsNow(input: { limit?: number } | undefined, ctx: WorkerCtx) {
-  const kv = createWorkerPlatform(ctx).store, store = new AgentStore(kv);
-  const [runs, faces] = await Promise.all([store.listRuns(), botAvatars(kv)]);
-  const live = await Promise.all(runs.filter((r) => r.status === "running").slice(0, LIVE_READS).map(async (r): Promise<[string, LiveRun]> => {
-    const [run, ctl] = await Promise.all([store.getRun(r.id, { readOnly: true }), kv.get<RemoteCommand>(K.ctl(r.id))]);
-    return [r.id, { run, asked: ctl?.cmd }];
-  }));
-  return runsWidget(runs, input, Date.now(), faces, new Map(live));
-}
-
-/** Chat id to the bot's avatar, from one read of the bots (archived ones too: their runs keep their face). */
-async function botAvatars(kv: KvStore): Promise<AvatarLookup> {
-  const faces = new Map<string, WidgetAvatar>();
-  for (const b of await readBotRuntime(kv, { includeDisabled: true })) {
-    const face = avatarOfLook(b.look, b.id);
-    if (face) faces.set(b.id, face);
-  }
-  return (id) => faces.get(id);
 }
 
 /** Minutes east of UTC where the person is: the zone their views last reported, else this runtime's. */

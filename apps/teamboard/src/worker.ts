@@ -3,6 +3,7 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
+import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf } from "./tellRoutines";
 import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
@@ -11,20 +12,23 @@ import { WORK_ROOM } from "./linkedWork";
 import { APP_ID, NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
 import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioScheduleView } from "./portfolio-schedule";
-import { PLAN_LAB, boardLab } from "./labs";
+import { boardWithDigest } from "./digest";
+import { EVERYWHERE_LAB, PLAN_LAB, boardLab } from "./labs";
 import { blockedFacts } from "./triage";
-import { carry, listToday, mayPick, picksOn, parseKept, readCarry, todayKey, writeKept } from "./todayPicks";
-import type { ListedToday } from "./todayPicks";
-import { dueSoonWidget, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
-import type { TaskWidget } from "./widgets";
+import { carry, listToday, markTodo, mayPick, picksOn, parseKept, readCarry, todayKey, todayTasks, writeKept } from "./todayPicks";
+import { TICK, askNotes, tickInput } from "./noteTodos";
+import type { ListedToday, Planned } from "./todayPicks";
+import { dueSoonWidget, labelChoices, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
+import type { Chosen, TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
+import { boardPageLinks } from "./pageLinks";
 import { boardReport, type BoardReport } from "./report";
 import { keepWork, madeAsked, privateLinks, roomEntries, sharedLinks, tasksOfWork, workAsked, workGiven, type LinkStore, type WorkTasks } from "./workTasks";
 import { changePrivate, privateKey, readPrivate } from "./privateWork";
-import type { LauncherAnswer } from "@mini/types";
+import type { LauncherAnswer, WidgetChoice } from "@mini/types";
 import { isMiniAppId } from "@mini/types/appNames";
 import type { BoardApi, PortalClient } from "./portal";
-import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalBoardMeta, personalKey, savedBoard } from "./personal";
+import { PERSONAL_ME, drivePersonalWork, isUntouchedStarter, noSwap, personalApi, personalBoard, personalBoardMeta, personalKey, savedBoard } from "./personal";
 
 /** `teamboard.personal.work.v1`'s time limit (its manifest `timeoutMs`): one run must end, and be reported, inside it. */
 export const PERSONAL_ACTION_TIMEOUT_MS = 600_000;
@@ -42,6 +46,7 @@ export type Actions = {
   "teamboard.task.get.v1": { input: { id: string }; output: OneTask };
   "teamboard.report.v1": { input: { days?: number; project?: string; assignee?: string } | undefined; output: BoardReport };
   "teamboard.work.tasks.v1": { input: { from?: string; back: Record<string, unknown>; tasks?: string[] }; output: WorkTasks };
+  "teamboard.page.links.v1": { input: Record<string, never> | undefined; output: PageLinks };
   "teamboard.portfolio.schedule.v1": { input: PortfolioScheduleInput; output: PortfolioScheduleView };
   "teamboard.fields.list.v1": {
     input: Record<string, never>;
@@ -49,20 +54,23 @@ export type Actions = {
   };
   "teamboard.task.create.v1": {
     input: { title: string; notes?: string; column?: string; assignee?: string; due?: string; labels?: string[]; fields?: Record<string, unknown>; project?: string; work?: { from: string; title: string; back: Record<string, unknown> } };
-    output: { task: SlimTask; /** Only with `work`: whether the task keeps its link to the item. */ linked?: boolean };
+    output: { task: SlimTask; /** Only with `work`: whether the task keeps its link to the item. */ linked?: boolean; /** On a personal board: how to take the task away again (CONTRACT "Undo from the bar"). */ undo?: { action: string; input: { id: string; expectedUpdatedAt: number }; title: string } };
   };
   "teamboard.projects.list.v1": { input: Record<string, never>; output: { projects: { id: string; name: string }[] } };
   "teamboard.project.people.v1": { input: { project?: string }; output: { people: { id: string; name: string; email?: string }[] } };
   "teamboard.task.update.v1": {
-    input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown> };
+    input: { id: string; title?: string; notes?: string; column?: string; assignee?: string | null; due?: string | null; labels?: string[]; fields?: Record<string, unknown>; project?: string };
     output: { task: SlimTask };
   };
   "teamboard.task.comment.v1": { input: { id: string; body: string }; output: { comment: Comment } };
-  "teamboard.task.delete.v1": { input: { id: string }; output: { deleted: boolean } };
+  "teamboard.task.delete.v1": { input: { id: string; expectedUpdatedAt?: number }; output: { deleted: boolean } };
   "teamboard.personal.work.v1": { input: Record<string, never>; output: { ran: number; open: number } };
-  "teamboard.widget.due.v1": { input: { days?: number; limit?: number } | undefined; output: TaskWidget };
-  "teamboard.widget.mine.v1": { input: { limit?: number } | undefined; output: TaskWidget };
+  "teamboard.widget.due.v1": { input: ({ days?: number; limit?: number } & Chosen) | undefined; output: TaskWidget };
+  "teamboard.widget.mine.v1": { input: ({ limit?: number } & Chosen) | undefined; output: TaskWidget };
+  "teamboard.widget.boards.v1": { input: Chosen | undefined; output: { choices: WidgetChoice[] } };
+  "teamboard.widget.labels.v1": { input: Chosen | undefined; output: { choices: WidgetChoice[] } };
   "teamboard.widget.today.v1": { input: Record<string, never> | undefined; output: TaskWidget };
+  "teamboard.today.todo.tick.v1": { input: { id: string; done?: boolean }; output: { done: boolean } };
   "teamboard.today.list.v1": { input: Record<string, never> | undefined; output: { day: string; tasks: ListedToday[] } };
   "teamboard.today.pick.v1": { input: { day: string; add?: string[]; remove?: string[] }; output: { day: string; added: string[]; removed: string[] } };
   "teamboard.import.preview.v1": { input: FileIn; output: PreviewOut };
@@ -194,7 +202,11 @@ const tell = async (ctx: WorkerCtx, events: ReturnType<typeof eventsOf>): Promis
   for (const [event, payload] of events) await tellRoutines(ctx, "dev.mini.teamboard", event, payload);
 };
 
-const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(workerStore(ctx), ctx.context as Ctx, Date.now, writerOf(ctx.actor)) : boardApi(capClient(ctx), ctx.context as Ctx));
+/** The personal board's store. With My tasks everywhere (Labs) on, a saved board's digest is right before the action answers. */
+const boardStore = (ctx: WorkerCtx): KvStore => (boardLab(ctx.settings, EVERYWHERE_LAB)
+  ? boardWithDigest(workerStore(ctx), (op, args) => ctx.cap("storage.person", op, args), ctx.context.workspace) : workerStore(ctx));
+
+const need = (ctx: WorkerCtx): BoardApi => (isPersonal(ctx) ? personalApi(boardStore(ctx), ctx.context as Ctx, Date.now, writerOf(ctx.actor)) : boardApi(capClient(ctx), ctx.context as Ctx));
 
 /** The board of a project the caller names (an id from `teamboard.projects.list.v1`); the current board when none is named. Only organisations have projects. */
 function needIn(ctx: WorkerCtx, project: unknown): BoardApi {
@@ -235,7 +247,7 @@ function workRoomPath(ctx: Ctx): string {
 /** An import by action changes this device's board only: on a shared one, a person adds them in Board and watches it go. */
 function importBoard(ctx: WorkerCtx) {
   if (!isPersonal(ctx)) throw Object.assign(new Error("On a team’s board, import tasks in Board itself: open More, then Import tasks."), { code: "forbidden" });
-  return { store: workerStore(ctx), ws: ctx.context.workspace ?? "" };
+  return { store: boardStore(ctx), ws: ctx.context.workspace ?? "" };
 }
 
 /**
@@ -302,11 +314,42 @@ function dueOf(v: unknown): string | null | undefined {
   return dayString(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
 }
 
-/** Run a widget on the context's board; outside an organisation it says so instead of failing. */
-async function widget(ctx: WorkerCtx, title: string, assignee: string | undefined, draw: (d: BoardData) => TaskWidget | Promise<TaskWidget>): Promise<TaskWidget> {
+type WidgetInput = Chosen | undefined;
+/** What was chosen, as text the board can be asked with: anything else counts as nothing chosen. */
+function chosenIn(input: WidgetInput): Chosen {
+  const read = (v: unknown, max: number) => (typeof v === "string" && v.trim() && v.length <= max ? v.trim() : undefined);
+  const project = read(input?.project, 80), label = read(input?.label, 100);
+  return { ...(project ? { project } : {}), ...(label ? { label } : {}) };
+}
+
+/**
+ * Run a widget on the context's board, or on the board of the project that was chosen for it; outside an organisation it says so instead
+ * of failing. A chosen project that is not one of this workspace's (deleted, or the person is in another workspace) is not an error: the
+ * widget shows the board it shows by itself and says which choice is gone.
+ */
+async function widget(ctx: WorkerCtx, title: string, assignee: string | undefined, input: WidgetInput, draw: (d: BoardData, c: Chosen) => TaskWidget | Promise<TaskWidget>): Promise<TaskWidget> {
+  const c = chosenIn(input), query = assignee ? { assignee } : {};
+  let gone = false;
+  if (c.project !== undefined) {
+    if (isPersonal(ctx)) gone = true;
+    else {
+      const id = c.project;
+      try {
+        const d = await needIn(ctx, id).board(query);
+        if (!d.board.workspace || bare(d.board.workspace.id) === bare(ctx.context.workspace)) return await draw(d, c);
+        gone = true;
+      } catch (e) {
+        // Only when the workspace's own list says so; a portal that does not answer is a failure like any other.
+        const known = await workspaceProjects(capClient(ctx), ctx.context as Ctx).catch(() => null);
+        if (!known || known.some((p) => p.id === id)) throw e;
+        gone = true;
+      }
+    }
+  }
+  const { project: _gone, ...here } = c;
   let api;
   try { api = need(ctx); } catch (e) { if (e instanceof NoBoardError) return notInOrganisation(title); throw e; }
-  try { return await draw(await api.board(assignee ? { assignee } : {})); }
+  try { const w = await draw(await api.board(query), here); return gone ? { ...w, chosen: { ...w.chosen, gone: "project" } } : w; }
   catch (e) {
     if (e instanceof NoBoardError) return notInOrganisation(title);
     // a personal board that cannot be read (storage not granted) is not worth a broken widget
@@ -316,36 +359,63 @@ async function widget(ctx: WorkerCtx, title: string, assignee: string | undefine
 }
 
 /**
- * What the person picked for today (Labs: Plan today), read from this device and joined with the board. Off, or with nothing
+ * What the person picked for today (Labs: Plan today), read from this device, and the board to join it with. Off, or with nothing
  * picked, the board is not asked at all.
  */
-async function todays(ctx: WorkerCtx): Promise<{ day: string; tasks: ListedToday[] }> {
-  const day = dayString(new Date());
-  if (!boardLab(ctx.settings, PLAN_LAB)) return { day, tasks: [] };
-  const raw = await workerStore(ctx).get(todayKey(ctx.context as Ctx));
-  if (!picksOn(parseKept(raw, day), day).length) return { day, tasks: [] };
-  return { day, tasks: listToday(raw, day, await need(ctx).board()) };
+async function todays(ctx: WorkerCtx): Promise<{ day: string; raw: unknown; picks: Planned[]; data: BoardData | null }> {
+  const day = dayString(new Date()), raw = boardLab(ctx.settings, PLAN_LAB) ? await workerStore(ctx).get(todayKey(ctx.context as Ctx)) : null;
+  const picks = picksOn(parseKept(raw, day), day);
+  return { day, raw, picks, data: picks.length ? await need(ctx).board() : null };
+}
+
+/** A widget's whole read may take five seconds; without Notes' answer by then the tasks are shown alone. */
+const NOTES_WAIT_MS = 3_000;
+/** How the picked to-dos stand in their notes, asked only when one is picked on a personal board. Null: no answer, or no Notes. */
+async function pickedNotes(ctx: WorkerCtx, day: string, picks: readonly Planned[]) {
+  if (!isPersonal(ctx) || !picks.some((p) => p.todo)) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), NOTES_WAIT_MS); });
+  const got = await Promise.race([askNotes({ list: () => ctx.cap("actions.invoke", "list", {}), call: (action, input) => ctx.invoke(action, input), day, picks: () => picks }), late]);
+  clearTimeout(timer);
+  return got === "none" ? null : got;
 }
 
 export default defineWorker<Actions>({
   "teamboard.widget.due.v1"(input, ctx) {
-    return widget(ctx, "Due soon", undefined, async (d) => {
-      const now = Date.now();
+    return widget(ctx, "Due soon", undefined, input, async (d, c) => {
+      const now = Date.now(), ask = { days: input?.days, limit: input?.limit, ...c };
       // Whose tasks may be ticked: asked for only when somebody is on one. Without an answer theirs have no tick box, no more.
-      const named = !isPersonal(ctx) && d.can.write && dueSoonWidget(d, input, now).items?.some((i) => !i.action);
+      const named = !isPersonal(ctx) && d.can.write && dueSoonWidget(d, ask, now).items?.some((i) => !i.action);
       const meId = named ? await makeMe(ctx)("me").catch(() => "") : PERSONAL_ME.id;
-      return dueSoonWidget(d, input, now, meId);
+      return dueSoonWidget(d, ask, now, meId);
     });
   },
 
   "teamboard.widget.mine.v1"(input, ctx) {
     // a personal board is read whole: a task added there names nobody, and is this person's all the same (`mineOf`)
-    return widget(ctx, "My open tasks", isPersonal(ctx) ? undefined : "me", (d) => myOpenWidget(d, input));
+    return widget(ctx, "My open tasks", isPersonal(ctx) ? undefined : "me", input, (d, c) => myOpenWidget(d, { limit: input?.limit, ...c }));
+  },
+
+  /** What "Choose what it shows…" offers for the two widgets above: the projects of this workspace. A personal board has none. */
+  async "teamboard.widget.boards.v1"(_input, ctx) {
+    if (isPersonal(ctx)) return { choices: [] };
+    const here = bare((ctx.context as Ctx).project);
+    return { choices: (await workspaceProjects(capClient(ctx), ctx.context as Ctx)).filter((p) => p.id !== here).slice(0, 100).map((p) => ({ value: p.id, label: p.name })) };
+  },
+
+  /** And the labels on the open tasks of the board that is chosen, or of this one. */
+  async "teamboard.widget.labels.v1"(input, ctx) {
+    const c = chosenIn(input);
+    const api = await readOnly(ctx, isPersonal(ctx) ? undefined : c.project);
+    return { choices: api ? labelChoices(await api.board(), c.label) : [] };
   },
 
   async "teamboard.widget.today.v1"(_input, ctx) {
     const on = boardLab(ctx.settings, PLAN_LAB);
-    try { return todayWidget(await todays(ctx), on); }
+    try {
+      const { day, picks, data } = await todays(ctx), notes = await pickedNotes(ctx, day, picks);
+      return todayWidget({ list: data ? todayTasks(picks, data.tasks, boardDoneColumn(data.board), notes?.said) : [], data, canTick: !!notes?.canTick }, on);
+    }
     catch (e) {
       if (e instanceof NoBoardError) return notInOrganisation("Today's tasks");
       if (isPersonal(ctx)) { ctx.log("today's tasks not readable", String((e as Error)?.message ?? e)); return personalUnreadable("Today's tasks"); }
@@ -353,8 +423,23 @@ export default defineWorker<Actions>({
     }
   },
 
-  "teamboard.today.list.v1"(_input, ctx) {
-    return todays(ctx);
+  async "teamboard.today.list.v1"(_input, ctx) {
+    const { day, raw, data } = await todays(ctx);
+    return { day, tasks: data ? listToday(raw, day, data) : [] };
+  },
+
+  /** The tick box of a picked to-do in the Today's tasks widget: its line in its note, as Plan today ticks it, and what is kept of the pick. */
+  async "teamboard.today.todo.tick.v1"(input, ctx) {
+    mayPick(ctx.actor, ctx.task);
+    const today = dayString(new Date()), store = workerStore(ctx), key = todayKey(ctx.context as Ctx), done = input?.done !== false;
+    if (!boardLab(ctx.settings, PLAN_LAB)) throw Object.assign(new Error("Plan today is off. Turn it on in Settings › Labs."), { code: "conflict" });
+    const { todo } = picksOn(parseKept(await store.get(key), today), today).find((p) => p.id === input?.id) ?? {};
+    const line = todo && tickInput(todo, done, ctx.context.workspace);
+    if (!line) throw Object.assign(new Error("That to-do is not in your plan for today any more."), { code: "not_found" });
+    await ctx.invoke(TICK, line);
+    // The note has it by now; a mark that could not be kept is found out from Notes the next time.
+    await writeKept(store, key, today, (k) => markTodo(k, today, input.id, done)).catch(() => ctx.log("the tick of a picked to-do was not kept"));
+    return { done };
   },
 
   /** What the person carries over from the Dashboard's evening card. Who asks is settled before anything is read; the board itself is not touched. */
@@ -396,7 +481,7 @@ export default defineWorker<Actions>({
       .filter((t: Task) => !col || t.column === col)
       .filter((t: Task) => !want || matchesFieldFilter(visibleFields(defs), t.fields, want, data.people))
       .slice(0, limit)
-      .map((t: Task) => ({ ...slimTask(t, data.board.columns, 600, defs, data.people), ...blockedFacts(t, done) }));
+      .map((t: Task) => ({ ...slimTask(t, data.board.columns, 600, defs, data.people), ...(isUntouchedStarter(t) ? {} : { createdAt: t.createdAt }), ...blockedFacts(t, done) }));
     const doneColumn = data.board.reviewWorkflow?.doneColumn;
     // The Portal lets only a person finish a task (`via_cannot_finish`): an app or agent that asks is told, so it offers no "done".
     const finishOnBoard = data.can.write && !!data.board.workspace && !!viaOf(ctx.actor);
@@ -434,6 +519,12 @@ export default defineWorker<Actions>({
     // On a personal board also the tasks made of it through "Send to…", which this device remembers beside them (origins.ts).
     const sent = isPersonal(ctx) ? sentBy(await workerStore(ctx).get(ORIGINS).catch(() => null), work) : [];
     return tasksOfWork(work, links, async () => (await (await readOnly(ctx, undefined))?.board()) ?? null, [...sent, ...madeAsked(input)]);
+  },
+
+  /** `page.links` v1 (pageLinks.ts): the tasks that name a web page, for the Browser acting for the person and nobody else. One read of the board, and it never makes the first personal one. */
+  async "teamboard.page.links.v1"(_input, ctx) {
+    if (!isPageLinksActor(ctx.actor, ctx.task)) return { items: [] };
+    return boardPageLinks((await (await readOnly(ctx, undefined))?.board()) ?? null);
   },
 
   async "teamboard.portfolio.schedule.v1"(input, ctx) {
@@ -484,11 +575,12 @@ export default defineWorker<Actions>({
     const linked = work && await keepWork(linkStore(ctx, input.project?.trim()), task.id, work, Date.now());
     await tell(ctx, eventsOf(null, task, undefined));
     const after = data ?? (await api.board());
-    return { task: slimTask(task, after.board.columns, 600, after.board.fields ?? [], after.people), ...(linked === undefined ? {} : { linked }) };
+    return { task: slimTask(task, after.board.columns, 600, after.board.fields ?? [], after.people), ...(linked === undefined ? {} : { linked }),
+      ...(isPersonal(ctx) ? { undo: { action: "teamboard.task.delete.v1", input: { id: task.id, expectedUpdatedAt: task.updatedAt }, title: "Delete the task" } } : {}) };
   },
 
   async "teamboard.task.update.v1"(input, ctx) {
-    const api = need(ctx);
+    const api = needIn(ctx, input?.project);
     const id = requireId(input?.id);
     const data = await api.board();
     const me = makeMe(ctx);
@@ -531,7 +623,7 @@ export default defineWorker<Actions>({
    */
   async "teamboard.personal.work.v1"(_input, ctx) {
     if (!isPersonal(ctx)) return { ran: 0, open: 0 };
-    const store = workerStore(ctx);
+    const store = boardStore(ctx);
     // a workspace whose board was never opened has no work (and is not given a board by looking)
     if (!(await store.get(personalKey(ctx.context.workspace)))) return { ran: 0, open: 0 };
     const board = personalBoard(store, ctx.context as Ctx);
@@ -547,6 +639,8 @@ export default defineWorker<Actions>({
     const id = requireId(input?.id);
     // shared boards keep their deletes in the Team board view, where the portal records them in the audit log
     if (!isPersonal(ctx)) throw Object.assign(new Error("Only tasks on your personal board can be deleted this way. Delete team board tasks from the Board view."), { code: "forbidden" });
+    // An undo's guard: a task that was worked on since stays.
+    if (input.expectedUpdatedAt !== undefined && (await need(ctx).board()).tasks.find((t) => t.id === id)?.updatedAt !== input.expectedUpdatedAt) throw Object.assign(new Error("That task changed since, so it was left as it is."), { code: "conflict" });
     await need(ctx).deleteTask(id);
     // What only this person had linked to it goes too. Left behind it is never shown, and tidied up later.
     await changePrivate(workerStore(ctx), privateKey(ctx.context as Ctx), (links) => (links.some((l) => l.task === id) ? links.filter((l) => l.task !== id) : links)).catch(() => {});

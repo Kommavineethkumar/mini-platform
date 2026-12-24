@@ -1,6 +1,6 @@
 // What the reader gave teammates and still waits for, as pure functions (no signals, no fetch): reading the Portal's answer
 // (`GET /orgs/{o}/tasks/given`), what a row says, when somebody can be asked again, and the order. `inboxGiven.ts` does the reading.
-import { finishedNote, handoverState, isHandoverNote, readyNote, type HandoverComment } from "@mini/briefs/handover";
+import { handoverState, lastWord, type HandoverComment } from "@mini/briefs/handover";
 import type { ContextsTree, OrgNotification } from "@mini/types";
 import { commentIn } from "./inboxAnswerLogic";
 import { dueWords } from "./crossSources";
@@ -42,21 +42,9 @@ export interface GivenView { key: string; title: string; who: string; status: st
 
 const ago = (at: number, now: number): string => whenText(at, now).replace(/^Yesterday$/, "yesterday");
 
-/** The newest thing one of the two said to the other since the task was given; the hand-over's own words and "I have this" are not a word about how it goes. */
-interface Word { mine: boolean; at: number; /** They say it is done, or ready for a look: there is nothing to ask. */ says?: "finished" | "ready" }
-function lastWord(t: GivenTask, me: string): Word | null {
-  let last: Word | null = null;
-  for (const c of t.said) {
-    if (c.from || c.createdAt < (last?.at ?? 0)) continue;
-    if (c.author.id === t.who.id && handoverState([c], t.who.id).answer !== "taken") last = { mine: false, at: c.createdAt, ...(finishedNote(c) !== undefined ? { says: "finished" } : readyNote(c) !== undefined ? { says: "ready" } : {}) };
-    else if (c.author.id === me && !isHandoverNote(c.body) && (c.body.includes(`{${t.who.id}}`) || c.body.includes(`{user:${t.who.id}}`))) last = { mine: true, at: c.createdAt };
-  }
-  return last;
-}
-
 /** What a row says: whose turn it is, since when, and its date. */
 export function givenView(tree: ContextsTree | null, t: GivenTask, me: string, now: number): GivenView {
-  const { note } = t.item, who = t.who.name, at = note.createdAt, last = lastWord(t, me);
+  const { note } = t.item, who = t.who.name, at = note.createdAt, last = lastWord(t.said, t.who.id, me);
   const has = handoverState(t.said, t.who.id), taken = has.answer === "taken" ? (has.answeredAt ?? 0) : 0;
   const status = last && last.at > taken ? `${last.mine ? `You wrote to ${who}` : last.says === "finished" ? `${who} finished this` : last.says === "ready" ? `${who} asked for a look` : `${who} wrote`} ${ago(last.at, now)}`
     : taken ? `${who} said they have this ${ago(taken, now)}`
@@ -71,5 +59,8 @@ export function givenOrder(list: readonly GivenTask[], now: number): GivenTask[]
   const today = dayOf(now), late = (t: GivenTask) => (t.due && t.due < today ? t.due : "9");
   return [...list].sort((a, b) => (late(a) < late(b) ? -1 : late(a) > late(b) ? 1 : a.item.note.createdAt - b.item.note.createdAt));
 }
-/** "Waiting on others · 3", "Waiting on others · 3, 1 past its date". */
-export const givenTitle = (rows: readonly GivenView[]): string => { const late = rows.filter((r) => r.late).length; return `Waiting on others · ${rows.length}${late ? `, ${late} past ${late === 1 ? "its" : "their"} date` : ""}`; };
+/** "Waiting on others · 3", "Waiting on others · 3, 1 past its date". `asked`: open questions, which are counted with the tasks. */
+export const givenTitle = (rows: readonly GivenView[], asked = 0): string => { const late = rows.filter((r) => r.late).length; return `Waiting on others · ${rows.length + asked}${late ? `, ${late} past ${late === 1 ? "its" : "their"} date` : ""}`; };
+/** What the list holds, and when a row leaves it. */
+export const givenNote = (tasks: number, asked: number): string =>
+  tasks && asked ? "Tasks you gave a teammate and questions you asked. They leave when they are done or closed." : asked ? "Questions you asked. They leave when you close them." : "Tasks you gave a teammate. They leave when they are done.";

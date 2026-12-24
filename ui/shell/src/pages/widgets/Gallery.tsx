@@ -10,6 +10,7 @@ import { api, explain } from "../../api/client";
 import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { placeWidget, removeFromSidebar, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
+import { canChoose, choiceAsk } from "../../state/widgetOptions";
 import { hasMenubarWidget, menubarChoices, menubarWidgetsFull } from "../../state/menubarPrefs";
 import { SCHEDULE_APP, labById, readLab } from "../../state/labs";
 import { galleryWidgets, prerequisite, targetsFor, withLabPreviews, type GalleryWidget, type Target, type TargetChoice } from "../../state/widgetsModel";
@@ -63,7 +64,7 @@ export function PreviewCard({ w, size, width = 244, look = "glass" }: { w: Galle
   return (
     <div class="wg-pv" data-look={look} style={{ width: `${W * k}px`, height: `${H * k}px` }}>
       <div class="wg-pv-in" style={{ width: `${W}px`, height: `${H}px`, transform: `scale(${k})` }}>
-        <WidgetCard size={size} title={w.previewTitle ?? w.title} icon={<AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} name={w.appName} size={16} />}
+        <WidgetCard size={size} title={w.previewTitle ?? w.title} icon={<AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} packId={w.appId} name={w.appName} size={16} />}
           preset={widgetPreset("glass")} data={w.preview ? sampleNow(w.preview as WgData) : null} body={w.preview ? undefined : <span class="none">No preview.</span>} />
       </div>
     </div>
@@ -104,7 +105,7 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
       onDragStart={(e) => { draggingWidget.current = w; e.dataTransfer?.setData(WIDGET_DRAG_TYPE, w.key); e.dataTransfer?.setData("text/plain", w.title); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; }}
       onDragEnd={() => { draggingWidget.current = null; }}>
       <div class="wg-head">
-        <AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} name={w.appName} size={30} />
+        <AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} packId={w.appId} name={w.appName} size={30} />
         <div style={{ minWidth: 0, flex: 1 }}><Heading class="tt">{w.title}</Heading><div class="st">{w.appName}</div></div>
         {inSidebar && <Pill icon="check">In your sidebar</Pill>}
         {w.availability !== "installed" && <Pill kind={w.availability === "disabled" ? "warn" : "neutral"}>{w.availability === "disabled" ? "Off" : "Not installed"}</Pill>}
@@ -131,6 +132,8 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
         {pre.kind !== "none" && <div class="wg-note"><Icon name="info" size={12} /> {pre.label}</div>}
         <div class="wg-actions">
           <AddTo title={w.title} places={offered} busy={busy} quiet={quiet} onPick={(t) => onAdd(w, t, size)} />
+          {inSidebar && !sidebarFull.value && canChoose({ app: w.appId, widget: w.widget }) && (
+            <Button size="sm" kind="ghost" onClick={() => { choiceAsk.value = { kind: "another", app: w.appId, widget: w.widget, size: size === "s" ? "s" : "m" }; }}>Add another…</Button>)}
           {inSidebar && <Button size="sm" kind="ghost" onClick={() => removeFromSidebar(inSidebar.id)}>Remove from sidebar</Button>}
           {inTopbar && <Button size="sm" kind="ghost" onClick={() => removeFromTopbar(inTopbar.id)}>Remove from top bar</Button>}
         </div>

@@ -14,6 +14,7 @@ import { boardTitleOf, copiesOn, copyOf, keepCopy, type BoardCopy } from "./copi
 import { changeCopies, copiesIn } from "./copiesStore";
 import { appAway } from "./copyWay";
 import { exportPng, previewPng, slidesFile } from "./exportImage";
+import type { ThingsNow } from "./thingDraw";
 import type { ExportScope } from "./exportScope";
 import { slidesIn } from "./exportSlides";
 import { handoffId } from "./handoff";
@@ -38,6 +39,8 @@ export interface SaveToFilesHost {
   frameName: (id: ShapeId) => string;
   palette: () => Palette | null;
   team: () => TeamLook | null;
+  /** How the things of other apps are now, so the picture is the board as it is seen (thingDraw.ts). */
+  things?: () => ThingsNow | null;
   /** Whether the board that is open now is still this one, and still readable; null when there is none. */
   target: () => (() => boolean) | null | undefined;
   say: (text: string, ok: boolean) => void;
@@ -106,7 +109,7 @@ export function useSaveToFiles(host: SaveToFilesHost): SaveToFiles {
     const sheets = (kind: FileKind): string[] => {
       const pal = live.current.palette(), d = live.current.layout().doc;
       if (!pal) return [];
-      return (kind === "slides" ? slides.slice(0, 3).map((id): ExportScope => ({ kind: "frame", id })) : [scope]).flatMap((s) => previewPng(d, s, pal, kind === "slides") ?? []);
+      return (kind === "slides" ? slides.slice(0, 3).map((id): ExportScope => ({ kind: "frame", id })) : [scope]).flatMap((s) => previewPng(d, s, pal, kind === "slides", live.current.things?.() ?? null) ?? []);
     };
     const make = async (kind: FileKind, called: string, over: BoardCopy | null): Promise<Saved> => {
       await breath();
@@ -114,7 +117,7 @@ export function useSaveToFiles(host: SaveToFilesHost): SaveToFiles {
       if (!still()) return { is: "refused", why: BOARD_GONE };
       if (!pal) return { is: "refused", why: "Could not draw the board here. Try again." };
       if (mark === null) return { is: "refused", why: NOTHING_HERE };
-      const blob = await (kind === "slides" ? slidesFile(now.layout().doc, scope, pal, called, now.team()) : exportPng(now.layout().doc, scope, { palette: pal, background: !seeThrough(over ?? undefined) }));
+      const blob = await (kind === "slides" ? slidesFile(now.layout().doc, scope, pal, called, now.team()) : exportPng(now.layout().doc, scope, { palette: pal, background: !seeThrough(over ?? undefined), things: now.things?.() ?? null }));
       if (!blob) return { is: "refused", why: NOTHING_HERE };
       if (blob.size > MOST_BYTES) return { is: "refused", why: tooLargeWords(kind) };
       const data = await base64Of(blob);

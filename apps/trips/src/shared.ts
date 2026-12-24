@@ -51,6 +51,8 @@ export const bring = {
 };
 /** Says whether the person wants to do an idea of a shared trip. */
 export const want = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).want(trip, item, yes);
+/** Says whether the person sits out something on the plan of a shared trip. */
+export const sitOut = async (trip: string, item: string, yes: boolean): Promise<void> => (await roomOf(trip)).sitOut(trip, item, yes);
 /** The dates that people suggest for a shared trip. */
 export const dates = {
   /** Whoever suggests dates can make them. Where that cannot be said just now, the suggestion still stands and they press it themselves. */
@@ -83,6 +85,8 @@ export interface Desk {
   /** Says what was done, with a way back. */
   tell: (text: string, undo?: Undo, sub?: string) => void;
   fail: (e: unknown) => void;
+  /** Takes something back that the trip on screen may go away with: that is then no news. Shows the list instead of a trip that went. */
+  takingBack: <T extends { deletedTrip?: string } | null>(work: () => Promise<T>) => Promise<T>;
   /** Reads everything again. Null when a later read is on its way. */
   reload: () => Promise<TripOut | null>;
   /** The trip on screen is shared, and the person can look at it but not change it. Their packing list is still theirs. */

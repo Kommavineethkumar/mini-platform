@@ -141,7 +141,14 @@ const settle = async (ms = 20) => { await act(async () => { await new Promise((r
 /** Settles until `ready` holds (a fixed wait flakes when the full suite loads the machine). */
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const rewindButtons = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.getAttribute("aria-label")?.startsWith("Rewind to here"));
+const dialog = () => document.querySelector<HTMLElement>(".ag-back");
+const inDialog = (text: string) => [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === text);
+const changes = () => [...(dialog()?.querySelectorAll<HTMLElement>('[aria-label="What changes"] > li') ?? [])];
+/** Open the Go back window for a message, and wait for its check. */
+const ask = async (c: Controller, itemId: string) => { await act(() => c.askGoBack(itemId)); await settleUntil(() => !!dialog() && !dialog()?.textContent?.includes("Checking what would change")); };
+/** Undo on the note after going back. */
+const undoNow = () => [...document.querySelectorAll<HTMLButtonElement>(".mini-toasts button")].find((b) => b.textContent?.trim() === "Undo");
+const noteText = () => document.querySelector(".mini-toasts")?.textContent ?? "";
 const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const userIds = (c: Controller) => c.state.conv!.items.map((i) => i.id);
 
@@ -152,13 +159,15 @@ describe("Replay: the switch", () => {
     expect(readSettings({ labsReplay: true }).labsReplay).toBe(true);
   });
 
-  it("off: no Rewind to here, no toast, and the controller refuses", async () => {
+  it("off: no scrubber, but going back works for everyone, with its note and Undo", async () => {
     const { c, files } = await setup({});
     await show(c);
-    expect(rewindButtons()).toHaveLength(0);
-    expect(root.querySelector(".mini-toasts")).toBeNull();
-    expect(await c.rewindToMessage("m2")).toEqual({ ok: false, error: "Replay is off." });
-    expect(files.get("src/a.ts")).toBe("v2");
+    expect(await moreOn("Replay")).toBeUndefined();
+    expect((await c.goBack("m2")).ok).toBe(true);
+    await settleUntil(() => !!undoNow());
+    expect(files.get("src/a.ts")).toBe("v1");
+    await click(undoNow());
+    await settleUntil(() => files.get("src/a.ts") === "v2" && noteText().includes("The chat is back"));
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
   });
 });
@@ -173,41 +182,34 @@ describe("Replay: rewind to here", () => {
     expect(replayScope(chat(), "i1", all)).toEqual({ ok: false, reason: "That message is no longer in this chat." });
   });
 
-  it("shows what it takes back, then reverts the files and sets the later turns aside; Undo brings both back", async () => {
+  it("shows what changes, then puts the files back and takes the later messages out; Undo brings both back", async () => {
     const { c, files } = await setup();
     await show(c);
-    const buttons = rewindButtons();
-    expect(buttons).toHaveLength(2);
-    expect(buttons.every((b) => !b.disabled)).toBe(true);
-    await click(buttons[1]);
-    await settleUntil(() => !!document.querySelector('.ag-replay [aria-label="Files this takes back"] li'));
-    const panel = document.querySelector<HTMLElement>(".ag-replay")!;
-    expect([...panel.querySelectorAll('[aria-label="Files this takes back"] li')].map((li) => li.textContent)).toEqual(["Restoresrc/a.ts"]);
-    expect(panel.textContent).toContain("This message and its reply are set aside");
-    expect(panel.querySelector('[role="note"]')!.textContent).toBe("Can't be taken back: Send mail to Dana.");
+    await ask(c, "m2");
+    expect(changes().map((li) => li.textContent)).toEqual(["src/a.tsGoes back to how it was"]);
+    expect(dialog()?.textContent).toContain("This message and its reply leave the chat.");
+    expect(dialog()?.querySelector('[role="note"]')?.textContent).toBe("This can't be undoneAlready sent or posted: Send mail to Dana");
     // The check changed nothing.
     expect(files.get("src/a.ts")).toBe("v2");
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
 
-    await click(btn("Rewind and restore 1 file"));
-    await settleUntil(() => files.get("src/a.ts") === "v1" && !!document.querySelector(".mini-toasts .mini-toast"));
+    await click(inDialog("Go back"));
+    await settleUntil(() => files.get("src/a.ts") === "v1" && !!undoNow() && !dialog());
     expect(files.get("src/a.ts")).toBe("v1");
     expect(userIds(c)).toEqual(["m1", "i1"]);
     // Set aside, not destroyed: the thread it left is a kept branch.
     const stored = await c.store.getConversation("conv_1");
     expect(stored!.branches!.find((b) => b.id !== stored!.activeBranchId)!.items.map((i) => i.id)).toEqual(["m1", "i1", "m2", "i2"]);
-    expect(document.querySelector(".ag-replay")).toBeNull();
-    const toast = document.querySelector<HTMLElement>(".mini-toasts .mini-toast")!;
-    expect(toast.textContent).toContain("Rewound to before “Rewrite it”");
+    expect(noteText()).toContain("Went back to before “Rewrite it”");
 
-    await click(btn("Undo rewind"));
-    await settleUntil(() => files.get("src/a.ts") === "v2" && !!document.querySelector(".mini-toasts")?.textContent?.includes("Rewind undone"));
+    await click(undoNow());
+    await settleUntil(() => files.get("src/a.ts") === "v2" && noteText().includes("The chat is back"));
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
     expect(files.get("src/a.ts")).toBe("v2");
     const back = await c.store.getConversation("conv_1");
     expect(back!.branches).toBeUndefined();
     expect(back!.replayUndo).toBeUndefined();
-    expect(document.querySelector(".mini-toasts")!.textContent).toContain("Rewind undone; 1 file written again.");
+    expect(noteText()).toContain("The chat is back, with 1 file as before.");
     // The agent hears of both, with its next message.
     expect(back?.fileNotes).toHaveLength(2);
     expect(back?.fileNotes?.[0]).toContain("src/a.ts");
@@ -269,13 +271,13 @@ describe("Replay: rewind to here", () => {
     const conv = c.state.conv!;
     await act(() => { c.set({ conv: { ...conv, items: [...conv.items, user("m3", "Something else")] } }); });
     expect(undoable(c.state)).toBeUndefined();
-    expect(undoState(c.state)).toMatchObject({ kind: "gone", reason: expect.stringContaining("A message was sent after the rewind") });
-    expect(await c.undoRewind()).toEqual({ ok: false, error: "There is no rewind to undo." });
+    expect(undoState(c.state)).toMatchObject({ kind: "gone", reason: expect.stringContaining("You sent a message since") });
+    expect(await c.undoRewind()).toEqual({ ok: false, error: "There is nothing to undo." });
     await show(c);
     const toast = document.querySelector<HTMLElement>(".mini-toasts .mini-toast")!;
-    expect(toast.textContent).toContain("Undo rewind is no longer possible for “Rewrite it”");
-    expect(toast.textContent).toContain("so it can no longer be undone");
-    expect(btn("Undo rewind")).toBeUndefined();
+    expect(toast.textContent).toContain("Going back can't be undone any more");
+    expect(toast.textContent).toContain("The messages that left are still kept");
+    expect(undoNow()).toBeUndefined();
     // Closing the note forgets the record kept with the chat.
     await click(toast.querySelector('button[aria-label="Dismiss"]'));
     await settleUntil(() => !c.state.conv!.replayUndo);
@@ -297,17 +299,17 @@ describe("Replay: rewind to here", () => {
     await act(async () => { await c.open("conv_1"); });
     expect(userIds(c)).toEqual(["m1", "i1"]);
     await show(c);
-    await settleUntil(() => !!btn("Undo rewind"));
+    await settleUntil(() => !!undoNow());
     const toast = document.querySelector<HTMLElement>(".mini-toasts .mini-toast")!;
-    expect(toast.textContent).toContain("Rewound to before “Rewrite it”");
-    expect(toast.textContent).toContain("Undo stays here until you send a message, also after a reload.");
-    await click(btn("Undo rewind"));
-    await settleUntil(() => s.files.get("src/a.ts") === "v2" && !!document.querySelector(".mini-toasts")?.textContent?.includes("Rewind undone"));
+    expect(toast.textContent).toContain("Went back to before “Rewrite it”");
+    expect(toast.textContent).toContain("You can undo this until you send a message.");
+    await click(undoNow());
+    await settleUntil(() => s.files.get("src/a.ts") === "v2" && noteText().includes("The chat is back"));
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
     const back = (await c.store.getConversation("conv_1"))!;
     expect(back.replayUndo).toBeUndefined();
     expect(back.branches).toBeUndefined();
-    expect(document.querySelector(".mini-toasts")!.textContent).toContain("Rewind undone; 1 file written again.");
+    expect(noteText()).toContain("The chat is back, with 1 file as before.");
   });
 
   it("says Undo is gone when the turns it set aside were dropped or shortened, and clears it when a branch is pruned", async () => {
@@ -336,10 +338,10 @@ describe("Replay: rewind to here", () => {
     const { c, files } = await setup();
     c.set({ sessions: { ...c.state.sessions, conv_1: { conversationId: "conv_1", running: true, queue: [] } } });
     await show(c);
-    const buttons = rewindButtons();
-    expect(buttons).toHaveLength(2);
-    expect(buttons.every((b) => b.disabled)).toBe(true);
-    expect(await c.rewindToMessage("m2")).toEqual({ ok: false, error: "Wait for the run to finish first." });
+    await ask(c, "m2");
+    expect(inDialog("Go back")?.disabled).toBe(true);
+    expect(dialog()?.textContent).toContain("Wait for the agent to finish first.");
+    expect(await c.rewindToMessage("m2")).toEqual({ ok: false, error: "Wait for the agent to finish first." });
     expect(files.get("src/a.ts")).toBe("v2");
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
   });
@@ -413,7 +415,7 @@ describe("Replay: the scrubber", () => {
     await key(required(slider(), "fresh slider"), "ArrowLeft");
     const current = required(btn("Rewind to here"), "fresh rewind");
     await act(() => { current.click(); current.click(); });
-    await settleUntil(() => !!btn("Undo rewind"));
+    await settleUntil(() => !!undoNow());
     expect(calls).toEqual(["m2"]);
   });
 
@@ -468,7 +470,7 @@ describe("Replay: the scrubber", () => {
     expect(files.get("src/a.ts")).toBe("v1");
     expect(userIds(c)).toEqual(["m1", "i1"]);
     expect(slider()).toBeNull();
-    expect(document.querySelector(".mini-toasts .mini-toast")!.textContent).toContain("Rewound to before “Rewrite it”");
+    expect(document.querySelector(".mini-toasts .mini-toast")?.textContent).toContain("Went back to before “Rewrite it”");
   });
 
   it("is disabled while a run is in progress, and closes when one starts", async () => {
@@ -635,7 +637,7 @@ describe("Replay: from a step of the run view", () => {
     expect(calls).toEqual([]);
     expect(files.get("src/a.ts")).toBe("v2");
     await click(focused);
-    await settleUntil(() => files.get("src/a.ts") === "v1" && !!btn("Undo rewind"));
+    await settleUntil(() => files.get("src/a.ts") === "v1" && !!undoNow());
     expect(calls).toEqual(["m2"]);
     expect(userIds(c)).toEqual(["m1", "i1"]);
   });
@@ -895,22 +897,19 @@ describe("Replay: keep some files as they are", () => {
   it("an unticked file in the check stays as it is: the turns and the other files go back, and Undo leaves it alone", async () => {
     const { c, files, writes } = await setupTwo();
     await show(c);
-    await click(rewindButtons()[1]);
-    await settleUntil(() => document.querySelectorAll('.ag-replay [aria-label="Files this takes back"] li').length === 2);
-    const panel = must(document.querySelector<HTMLElement>(".ag-replay"), "replay panel");
-    expect(btn("Rewind and restore 2 files")).toBeTruthy();
-    await untick(box(panel, "src/b.ts"));
-    expect([...panel.querySelectorAll('[aria-label="Files this takes back"] li')].map((li) => li.textContent)).toEqual(["Keepsrc/b.ts", "Restoresrc/a.ts"]);
-    expect(panel.textContent).toContain("1 file stays as it is now. The turns still go back, and Undo leaves it alone.");
+    await ask(c, "m2");
+    expect(changes()).toHaveLength(2);
+    await untick(box(must(dialog(), "window"), "src/b.ts"));
+    expect(changes().map((li) => li.textContent)).toEqual(["src/b.tsStays as it is now", "src/a.tsGoes back to how it was"]);
     expect(files.get("src/b.ts")).toBe("b2");
-    await click(btn("Rewind and restore 1 file"));
+    await click(inDialog("Go back"));
     await settleUntil(() => files.get("src/a.ts") === "v1" && !!document.querySelector(".mini-toasts .mini-toast"));
     expect(files.get("src/a.ts")).toBe("v1");
     expect(files.get("src/b.ts")).toBe("b2");
     expect(writes.map(([, i]) => (i as { path: string }).path)).toEqual(["src/a.ts"]);
     expect(userIds(c)).toEqual(["m1", "i1"]);
     expect(must(must(await c.store.getConversation("conv_1"), "conversation").replayUndo, "replayUndo").changed).toEqual(["src/a.ts"]);
-    await click(btn("Undo rewind"));
+    await click(undoNow());
     await settleUntil(() => files.get("src/a.ts") === "v2");
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
     expect(writes.map(([, i]) => (i as { path: string }).path)).toEqual(["src/a.ts", "src/a.ts"]);
@@ -977,7 +976,7 @@ describe("Replay: keep some files as they are", () => {
         writeFileSync(b, "newer bytes from another worker", "utf8");
         confirm.click();
       });
-      await settleUntil(() => !!btn("Undo rewind"));
+      await settleUntil(() => !!undoNow());
       expect(readFileSync(a, "utf8")).toBe("v1");
       expect(readFileSync(b, "utf8")).toBe("newer bytes from another worker");
       expect(writes).toHaveLength(1);
@@ -996,15 +995,15 @@ describe("Replay: keep some files as they are", () => {
       await settleUntil(() => !!slider());
       await key(must(slider(), "slider"), "ArrowLeft");
       await click(btn("Rewind to here"));
-      await settleUntil(() => !!btn("Undo rewind"));
+      await settleUntil(() => !!undoNow());
       expect(readFileSync(a, "utf8")).toBe("v1");
       expect(readFileSync(b, "utf8")).toBe("b1");
       expect(userIds(c)).toEqual(["m1", "i1"]);
 
       writeFileSync(a, "new work after rewind", "utf8");
       writes.length = 0;
-      await click(btn("Undo rewind"));
-      await settleUntil(() => !!document.querySelector(".mini-toasts")?.textContent?.includes("Rewind undone"));
+      await click(undoNow());
+      await settleUntil(() => noteText().includes("The chat is back"));
       expect(readFileSync(a, "utf8")).toBe("new work after rewind");
       expect(readFileSync(b, "utf8")).toBe("b2");
       expect(writes).toHaveLength(1);
@@ -1045,41 +1044,33 @@ describe("Replay: the switch followed live, and a rewind that goes wrong", () =>
   const snapB = { ...snapshot, path: "src/b.ts", beforeContent: "b1", afterContent: "b2", at: 11 };
   const twoFiles = () => chat({ checkpoints: [{ id: "cp_2", runId: "r2", label: "Before “Rewrite it”", itemCount: 3, historyLength: 2, createdAt: 2, files: [snapshot, snapB] }] });
 
-  it("turning the lab off with an Undo open hides the buttons and the toast, and turning it on again brings Undo back", async () => {
+  it("turning the lab off takes the scrubber away and leaves the note with its Undo, which still works", async () => {
     const { c, files, emit } = await setup();
     await show(c);
-    expect(rewindButtons()).toHaveLength(2);
     expect((await c.rewindToMessage("m2")).ok).toBe(true);
-    await settleUntil(() => !!document.querySelector(".mini-toasts .mini-toast"));
-    expect(document.querySelector(".mini-toasts")?.textContent).toContain("Undo rewind");
+    await settleUntil(() => !!undoNow());
     expect(files.get("src/a.ts")).toBe("v1");
 
     await act(async () => { emit({ labsReplay: false }); });
     await settle();
     expect(c.replayEnabled()).toBe(false);
-    expect(rewindButtons()).toHaveLength(0);
-    expect(document.querySelector(".mini-toasts")).toBeNull();
     expect(await moreOn("Replay")).toBeUndefined();
-    // Nothing was undone or dropped by switching it off: the record stays with the chat.
+    // Nothing was undone or dropped by switching it off.
     expect(c.state.conv?.replayUndo).toBeDefined();
     expect(files.get("src/a.ts")).toBe("v1");
-    expect(await c.rewindToMessage("m1")).toEqual({ ok: false, error: "Replay is off." });
-
-    await act(async () => { emit({ labsReplay: true }); });
-    await settleUntil(() => !!btn("Undo rewind"));
-    await click(btn("Undo rewind"));
+    await click(undoNow());
     await settleUntil(() => files.get("src/a.ts") === "v2");
     expect(files.get("src/a.ts")).toBe("v2");
     expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
   });
 
-  it("turning the lab on shows Rewind to here without a reload", async () => {
+  it("turning the lab on brings the scrubber without a reload", async () => {
     const { c, emit } = await setup({});
     await show(c);
-    expect(rewindButtons()).toHaveLength(0);
+    expect(await moreOn("Replay")).toBeUndefined();
     await act(async () => { emit({ labsReplay: true }); });
-    await settleUntil(() => rewindButtons().length === 2);
-    expect(rewindButtons()).toHaveLength(2);
+    await settle();
+    expect(await moreOn("Replay")).toBeDefined();
   });
 
   it("when one file cannot be put back it says so, still rewinds the rest, and Undo writes back only what was restored", async () => {
@@ -1109,7 +1100,7 @@ describe("Replay: the switch followed live, and a rewind that goes wrong", () =>
     expect((await c.rewindToMessage("m2")).ok).toBe(true);
     c.set({ sessions: { ...c.state.sessions, conv_1: { running: true } as never } });
     expect(await c.rewindToMessage("m1")).toMatchObject({ ok: false });
-    expect(await c.undoRewind()).toEqual({ ok: false, error: "There is no rewind to undo." });
+    expect(await c.undoRewind()).toEqual({ ok: false, error: "There is nothing to undo." });
     expect(files.get("src/a.ts")).toBe("v1");
     expect(userIds(c)).toEqual(["m1", "i1"]);
   });

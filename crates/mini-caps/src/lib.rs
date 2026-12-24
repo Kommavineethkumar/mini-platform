@@ -4,6 +4,7 @@
 pub use mini_contract;
 
 mod roots;
+mod sandbox;
 mod util;
 
 pub use process::{kill_owned_by as kill_owned_processes, running_owned_by as running_owned_processes};
@@ -22,6 +23,7 @@ pub mod kv;
 pub mod model;
 pub mod net;
 pub mod notify;
+pub mod notify_live;
 pub mod process;
 pub mod pty;
 #[cfg(unix)]

@@ -4,11 +4,11 @@
 // With the Labs switch "Boards as notes, tables and files" it is a shorter menu: what to keep the board as, the downloads
 // people use most, and "More…" for the rest in place.
 // It reads the board when an item is chosen and never changes it, so it is there for someone who can only look, too.
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { TeamLook } from "@mini/types";
 import type { CanvasRoom } from "./collab";
-import { copyPng, downloadPng, downloadSlides, downloadSvg, type ExportResult } from "./exportImage";
+import { copyPng, downloadPng, downloadSlides, downloadSvg, pngSizeWords, type ExportResult } from "./exportImage";
 import { slidesIn } from "./exportSlides";
 import { boardText } from "./copyText";
 import { useRestInPlace } from "./boardMenus";
@@ -16,6 +16,7 @@ import { exportName, scopeIds, type ExportScope } from "./exportScope";
 import { buildTree, textOf, type Doc, type ShapeId } from "./model";
 import type { Palette } from "./render";
 import { FRAME_LABEL } from "./textLayout";
+import type { ThingsNow } from "./thingDraw";
 
 export interface ExportMenuProps {
   /** Distinguishes boards even when their copied shape IDs are identical. */
@@ -27,6 +28,8 @@ export interface ExportMenuProps {
   selection: readonly ShapeId[];
   /** The theme's colours as the canvas has them now; null when they cannot be read yet. */
   palette: () => Palette | null;
+  /** How the things of other apps are now, so a picture is the board as it is seen (thingDraw.ts). */
+  things?: () => ThingsNow | null;
   /** The team whose workspace this is, for the slides' colour and logo; none in a personal workspace. */
   team?: () => TeamLook | null;
   /** Tells the person how it went: `ok` is false when nothing was exported. */
@@ -80,7 +83,7 @@ export function ExportMenu(props: ExportMenuProps) {
   return <BoardExportMenu key={props.boardKey ?? ""} {...props} />;
 }
 
-function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMermaid, onSaveNotes, keepAs, onSaveFiles }: ExportMenuProps) {
+function BoardExportMenu({ room, doc, selection, palette, things, team, say, onCopyMermaid, onSaveNotes, keepAs, onSaveFiles }: ExportMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number; id: symbol; /** See-through when the menu opened. */ clear: boolean } | null>(null);
   const openReview = useRef<symbol>();
   const present = useRef(true);
@@ -126,6 +129,11 @@ function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMerma
   // Frames are what slides are made of, so the row is there only when what is being exported holds one.
   const slides = now && canExport ? slidesIn(now, buildTree(now), kind === "frame" && frame ? { kind, id: frame } : kind === "selection" ? { kind, ids: selected } : { kind: "board" }).length : 0;
 
+  // How large the picture will be, said before it is saved: worked out again only when the board or the choice changes.
+  const pngWords = useMemo(() => {
+    const font = now && canExport ? palette()?.font : undefined;
+    return now && font ? pngSizeWords(now, kind === "frame" && frame ? { kind, id: frame } : kind === "selection" ? { kind, ids: selected } : { kind: "board" }, font) : null;
+  }, [now, canExport, kind, frame, selected.join(" ")]);
   // One frame selected and nothing else is that frame, whichever of the two scopes is picked.
   const about = kind === "board" ? null : kind === "frame" ? frame : selected.length === 1 && now?.get(selected[0] as ShapeId)?.kind === "frame" ? selected[0] ?? undefined : undefined;
   const kept = now && canExport && about !== undefined ? keepAs?.(about) : undefined;
@@ -169,7 +177,7 @@ function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMerma
     if (!scope) { close(id); say(exportSaid(what, "empty"), false); return; }
     const named = scope.kind === "frame" ? textOf(d.get(scope.id)) || FRAME_LABEL.fallback : scope.kind;
     const name = what === "copy" ? "" : exportName(named, what);
-    const opts = { palette: pal, background: !latestBackground.current };
+    const opts = { palette: pal, background: !latestBackground.current, things: things?.() ?? null };
     const reviewed = generation.current;
     const current = () => present.current && reviewed === generation.current;
     const finish = (result: ExportResult) => {
@@ -232,7 +240,7 @@ function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMerma
   const row = (what: keyof typeof ACTIONS) => {
     const [icon, label] = ACTIONS[what];
     return (
-      <MenuItem key={what} icon={working === what ? undefined : icon} disabled={!canExport || working !== null} onClick={() => run(what)}>
+      <MenuItem key={what} icon={working === what ? undefined : icon} disabled={!canExport || working !== null} onClick={() => run(what)} sub={what === "png" && working !== what && pngWords ? pngWords : undefined}>
         {working === what ? <span class="export-busy" style={BUSY_STYLE}><span aria-hidden="true" style={SPIN_STYLE}><Spinner size={12} color="var(--muted)" /></span>Exporting…</span> : label}
       </MenuItem>
     );
@@ -242,7 +250,7 @@ function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMerma
   const toNotes = onSaveNotes && <MenuItem icon="note" disabled={!canExport || working !== null} onClick={saveNotes}>Save to Notes</MenuItem>;
   const words = <>
     <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyText}>Copy as text<span class="canvas-new" aria-hidden="true">New</span></MenuItem>
-    {onCopyMermaid && <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
+    {onCopyMermaid && <MenuItem icon="code" disabled={!canExport || working !== null} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
   </>;
 
   return (

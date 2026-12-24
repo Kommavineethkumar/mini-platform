@@ -22,6 +22,7 @@ pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
 pub mod surfaces; // AK7, AK7b: the `surfaces` block, per-surface needs, `system.read` fields
 pub use surfaces::SurfaceDef;
 pub mod widgets;
+pub mod widget_options; // what a person may choose about a placed widget
 pub use widgets::{normalize_widget_style, RunStats, WidgetClaim, WidgetDetail, WidgetExt, WidgetSource, WidgetStyle};
 pub mod redaction; // AK9: presentation levels, the one redaction function for widget output
 pub mod topbar; // AK17: the `topbar` block, fixed top-bar actions
@@ -651,6 +652,10 @@ pub struct Entry {
     pub ui: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker: Option<String>,
+    /// A second, small worker that answers the actions the app's own widgets read, and nothing else. A call loads its whole worker
+    /// file first, which for a large app costs more than the widget's read. `worker` has those actions too (an older Mini uses it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widget_worker: Option<String>,
 }
 
 pub const SLOTS: &[&str] = &["full-page", "pane", "dock", "sidebar-panel", "topbar-island", "window"];
@@ -891,6 +896,48 @@ pub const CAPABILITIES: &[&str] = &[
     "web.pdf",
 ];
 
+/// What an app does with a capability, in the words a person reads when it is refused: "Habits is not allowed to use reminders
+/// and schedules." The names are the ones the Library's permission lines show (sdk/types/capabilities.ts `title`); the test
+/// below reads that table, so the two cannot drift. `None` for an id this version does not know.
+pub fn capability_use(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "storage.kv" => "use its own storage",
+        "storage.docs" => "use its own search index",
+        "storage.person" => "use your own data across workspaces",
+        "host.fs" => "use your files",
+        "host.git" => "use Git",
+        "host.pty" => "use the terminal",
+        "host.process" => "run programs on this computer",
+        "net.fetch" => "use the network",
+        "host.webview" => "show web pages",
+        "vault" => "use the vault",
+        "model" => "use AI models",
+        "condense" => "shorten or translate text",
+        "actions.invoke" => "use other apps' actions",
+        "notify" => "show notifications",
+        "portal.api" => "use your organisation's portal",
+        "shell.views" => "open other apps",
+        "activity.read" => "read the activity log",
+        "browser.data" => "use browser data",
+        "schedule" => "use reminders and schedules",
+        "speech" => "use speech on this device",
+        "device.microphone" => "use the microphone",
+        "shell.sidebar" => "use the sidebar",
+        "host.service" => "run a helper program",
+        "host.metrics" => "see Mini's own resource use",
+        "system.read" => "see this computer's resource use",
+        "collab.messages" => "use team messages",
+        "channels.read" => "see your connected chats",
+        "channels.send" => "send messages to your chats",
+        "host.desktop" => "use other programs",
+        "skills.write" => "save skills",
+        "shell.launcher" => "change the launcher",
+        "web.pdf" => "save PDFs from the web",
+        topbar_activities::CONSENT_ID => "show top bar alerts",
+        _ => return None,
+    })
+}
+
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
 /// its own views, but declaring it asks the person to let the app open other apps and hand them work.)
 pub const AUTO_GRANTED: &[&str] = &["storage.kv", "storage.docs", "notify", "shell.sidebar"];
@@ -977,6 +1024,9 @@ impl Manifest {
             if a.handler == Handler::Worker && self.entry.worker.is_none() {
                 return Err(MiniError::invalid(format!("action {} uses a worker but entry.worker is missing", a.id)));
             }
+        }
+        if self.entry.widget_worker.is_some() && self.entry.worker.is_none() {
+            return Err(MiniError::invalid("entry.widgetWorker needs entry.worker, which answers the same actions on an older Mini"));
         }
         for (i, id) in self.requires.iter().enumerate() {
             if self.declares(id).is_none() {
@@ -1288,6 +1338,18 @@ impl Manifest {
 
     pub fn action(&self, id: &str) -> Option<&ActionDef> {
         self.actions.iter().find(|a| a.id == id)
+    }
+
+    /// The worker file that answers `action`: `entry.widgetWorker` for one a widget of this app reads, else `entry.worker`.
+    pub fn worker_for(&self, action: &str) -> Option<&str> {
+        let reads = |w: &WidgetDef| match &w.ext.source {
+            Some(s) => s.app.is_none() && s.action.as_deref() == Some(action),
+            None => w.action == action,
+        };
+        match &self.entry.widget_worker {
+            Some(small) if self.widgets.iter().any(reads) => Some(small.as_str()),
+            _ => self.entry.worker.as_deref(),
+        }
     }
 }
 
@@ -2082,6 +2144,33 @@ mod tests {
         .unwrap()
     }
 
+    /// `entry.widgetWorker` answers what the app's own widgets read; everything else, and every app without it, stays with `entry.worker`.
+    #[test]
+    fn a_widget_worker_answers_only_what_a_widget_of_the_app_reads() {
+        let action = |id: &str| serde_json::json!({"id": id, "title": id, "sideEffect": "none", "handler": "worker"});
+        let mut raw = serde_json::to_value(sample()).unwrap();
+        raw["actions"] = serde_json::json!([action("notes.list.v1"), action("notes.widget.recent.v1"), action("notes.widget.pinned.v1")]);
+        raw["widgets"] = serde_json::json!([
+            {"id": "recent", "title": "Recent", "action": "notes.widget.recent.v1", "sizes": ["s"]},
+            {"id": "pinned", "title": "Pinned", "source": {"action": "notes.widget.pinned.v1"}, "sizes": ["s"]}
+        ]);
+        let read = |raw: &Value| serde_json::from_value::<Manifest>(raw.clone()).unwrap();
+        assert_eq!(read(&raw).worker_for("notes.widget.recent.v1"), Some("worker.js"));
+
+        raw["entry"]["widgetWorker"] = "widget-worker.js".into();
+        let m = read(&raw);
+        m.validate().unwrap();
+        assert_eq!(m.worker_for("notes.widget.recent.v1"), Some("widget-worker.js"));
+        assert_eq!(m.worker_for("notes.widget.pinned.v1"), Some("widget-worker.js"));
+        assert_eq!(m.worker_for("notes.list.v1"), Some("worker.js"));
+        assert_eq!(serde_json::to_value(&m).unwrap()["entry"]["widgetWorker"], "widget-worker.js");
+
+        raw["entry"].as_object_mut().unwrap().remove("worker");
+        raw["actions"] = serde_json::json!([]);
+        raw["widgets"] = serde_json::json!([]);
+        assert!(read(&raw).validate().unwrap_err().message.contains("entry.widgetWorker needs entry.worker"));
+    }
+
     fn with_settings(settings: Value) -> Result<Manifest, String> {
         let mut raw = serde_json::to_value(sample()).unwrap();
         raw["settings"] = settings;
@@ -2239,6 +2328,24 @@ mod tests {
             m.capabilities.push(serde_json::from_value(json!({ "id": "host.desktop", "apps": apps })).unwrap());
         }
         assert!(m.validate().unwrap_err().message.contains("only once"));
+    }
+
+    /// Every capability has words for a refusal, never its id, and they name it as the Library does.
+    #[test]
+    fn every_capability_has_the_librarys_name_in_a_refusal() {
+        let table = include_str!("../../../sdk/types/capabilities.ts");
+        let words = |s: &str| -> Vec<String> {
+            s.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(|w| w.trim_end_matches('s').to_string()).filter(|w| w.len() > 2 && !["and", "the", "own", "it", "your", "read", "change"].contains(&w.as_str())).collect()
+        };
+        for id in CAPABILITIES {
+            let said = capability_use(id).unwrap_or_else(|| panic!("no words for {id}"));
+            assert!(!said.contains('.'), "{id} reads as an id: {said}");
+            let case = table.split(&format!("case \"{id}\":")).nth(1).unwrap_or_else(|| panic!("{id} is not in the Library's table"));
+            let title = case.split("title:").nth(1).and_then(|t| t.split("sentence").next()).unwrap();
+            let named = words(title);
+            assert!(words(said).iter().any(|w| named.contains(w)), "{id}: \"{said}\" does not name what the Library calls {title}");
+        }
+        assert_eq!(capability_use("made.up"), None);
     }
 
     #[test]

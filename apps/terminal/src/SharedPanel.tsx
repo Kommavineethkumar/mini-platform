@@ -9,6 +9,8 @@ import { ending } from "./cmdLog";
 import { linesLeftOut, runLine, runWord, shareTitle } from "./commandShare";
 import { doneWord, stepsWord } from "./runbook";
 import type { TeamRunbook } from "./runbookRoom";
+import { Names } from "./RunThroughs";
+import { dayWord } from "./runThrough";
 import { latest, newsAt, type TeamShare } from "./shareRoom";
 import { SidePanel, since } from "./SidePanel";
 import { Suggestions, type SuggestActs } from "./Suggestions";
@@ -50,6 +52,7 @@ export interface SharedPanelProps {
   onRead(s: TeamShare): void;
   onOpenBook(b: TeamRunbook): void;
   onNewBook(): void;
+  onBookOfCommands(): void;
   onShareLast(): void;
   onRetry(): void;
   onClose(): void;
@@ -81,9 +84,11 @@ export function SharedPanel(p: SharedPanelProps) {
     );
   };
 
+  const last = (x: { at: number; people: string[] }) => <>{dayWord(x.at, now)} by <Names of={x.people} /></>;
   const bookRow = (b: TeamRunbook) => (
     <ListRow data-prow="" tabIndex={b.key === tabRow ? 0 : -1} onFocus={() => setAt(b.key)} onClick={() => p.onOpenBook(b)}
-      lead={<Icon name="list" size={14} />} title={b.title} sub={<><bdi>{b.by}</bdi> · {b.waiting ? "not sent yet" : b.done ? doneWord(b.done, b.steps.length) : stepsWord(b.steps.length)}</>}
+      lead={<Icon name="list" size={14} />} title={b.title} sub={<><bdi>{b.by}</bdi> · {b.waiting ? "not sent yet" : b.done ? doneWord(b.done, b.steps.length) : stepsWord(b.steps.length)}
+        {b.lastDone && (b.done === b.steps.length ? <>, {last(b.lastDone)}</> : <span class="booklastdone"><span class="sr-only">. </span>Last done {last(b.lastDone)}</span>)}</>}
       trail={!b.mine && b.got > p.lookedAt && <span class="sharenew"><span class="sr-only">, </span>{b.at > p.lookedAt ? "New" : "Changed"}</span>} />
   );
 
@@ -91,8 +96,9 @@ export function SharedPanel(p: SharedPanelProps) {
     <SidePanel title="Shared by your team" over={p.over} focus={p.focus} onClose={p.onClose} note={all.length ? String(all.length) : undefined}
       bar={p.state === "offline" && <div class="spanel-bar sharebar" role="status"><Icon name="cloudoff" size={14} />You are offline, so the latest may be missing.</div>}
       footer={p.canShare && all.length > 0 && !shut && <>
+        <Button size="sm" icon="list" onClick={p.onBookOfCommands}>Make a runbook from commands…</Button>
         <Button size="sm" icon="plus" onClick={p.onNewBook}>New runbook…</Button>
-        <Button size="sm" icon="share" onClick={p.onShareLast}>Share the last command…</Button>
+        <Button size="sm" icon="users" onClick={p.onShareLast}>Share the last command…</Button>
       </>}>
       <div ref={body}>{all.length > 0 && !shut && p.state !== "failed" ? <>
           {books.length > 0 && <h3 class="spanel-group">Runbooks</h3>}
@@ -103,7 +109,7 @@ export function SharedPanel(p: SharedPanelProps) {
         </>
         : notHere(p.state, p.onRetry) ?? <EmptyPanel icon="users" size="compact" title="Nothing shared yet"
             body={p.canShare ? "Share a command and what it printed, or write down the steps of a task, and your team finds it here. They see only what you send." : "When someone shares a command or a runbook, you find it here."}
-            {...(p.canShare ? { action: { label: "Share the last command…", onClick: p.onShareLast }, secondary: { label: "New runbook…", onClick: p.onNewBook } } : {})} />}</div>
+            {...(p.canShare ? { action: { label: "Share the last command…", onClick: p.onShareLast }, secondary: { label: "New runbook…", onClick: p.onNewBook }, actions: <Button size="sm" onClick={p.onBookOfCommands}>Make a runbook from commands…</Button> } : {})} />}</div>
     </SidePanel>
   );
 }

@@ -190,12 +190,30 @@ pub fn safe_text(text: &str) -> String {
     }
 }
 
+/// The answers that go with a question: the ones teammates get to pick from, or the one that is picked. "" for any other words.
+fn answers_of(input: &Value) -> String {
+    let list = |k: &str| input[k].as_array().map(|l| l.iter().filter_map(text_of).collect::<Vec<_>>());
+    if let Some(all) = list("answers") {
+        let rows: String = all.iter().enumerate().map(|(i, a)| format!("\n{}. {a}", i + 1)).collect();
+        return if input["several"] == true { format!("{rows}\nEach person can pick several.") } else { rows };
+    }
+    match list("pick") {
+        Some(p) if p.is_empty() => "\nTakes your answer back".into(),
+        Some(p) => format!("\nYour answer: {}", p.join(", ")),
+        None => String::new(),
+    }
+}
+
 /// The words an action would send, on its card: the start of them, and how many characters are not shown. A character that turns
 /// the direction of the text around it would make the card read as something else than what is sent, so it shows as a mark.
 fn words_preview(text: &str) -> CardPreview {
+    words_up_to(text, 280)
+}
+
+fn words_up_to(text: &str, max: usize) -> CardPreview {
     let turns = |c: char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    let head: String = text.chars().take(280).map(|c| if turns(c) { '\u{fffd}' } else { c }).collect();
-    let more = text.chars().count().saturating_sub(280) as u64;
+    let head: String = text.chars().take(max).map(|c| if turns(c) { '\u{fffd}' } else { c }).collect();
+    let more = text.chars().count().saturating_sub(max) as u64;
     CardPreview { kind: "text".into(), text: safe_text(&head), more: (more > 0).then_some(more) }
 }
 
@@ -465,11 +483,16 @@ fn risk_class_of(kind: ActionKind, action: &str) -> Option<String> {
     Some(c.into())
 }
 
-fn who_of(r: &ApprovalRequest, app: Option<&str>) -> CardWho {
+/// Who asks. `app` is the app the request is about, which another app may ask something of, so an app that asks goes by
+/// `asker`, its own name.
+fn who_of(r: &ApprovalRequest, app: Option<&str>, asker: Option<&str>) -> CardWho {
     let (kind, name) = match &r.actor {
         Actor::External { name, .. } => ("external", if name.is_empty() { "An external agent".into() } else { name.clone() }),
         Actor::Agent { .. } => (if r.via.as_deref() == Some("mcp") { "external" } else { "agent" }, "Agent".into()),
-        Actor::App { app_id } => ("app", app.map(String::from).unwrap_or_else(|| app_id.clone())),
+        Actor::App { app_id } => {
+            let own = app.filter(|_| r.app_id.as_ref() == Some(app_id));
+            ("app", asker.or(own).map_or_else(|| crate::app_words::name_from_id(app_id), String::from))
+        }
         Actor::User => ("app", "You".into()),
         Actor::System => ("app", app.unwrap_or("Mini").to_string()),
     };
@@ -509,6 +532,8 @@ pub struct CardInputs<'a> {
     /// The installed app and the action, for a request raised from an action call.
     pub app: Option<&'a InstalledApp>,
     pub def: Option<&'a ActionDef>,
+    /// Who asks, by name (`app_words::asker`). `None`: worked out from the request alone.
+    pub asker: Option<&'a str>,
     pub stain: Option<&'a Stain>,
     pub own: Option<&'a Own>,
     /// Agent IDs (Labs): who an MCP tool call signs in to its server as (`McpHub::agent_id_for`). Shown on the card as
@@ -791,7 +816,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         }
         ActionKind::Connect => {
             // TRUST-SPEC.md 7: what the tool list exposes after approval is unchanged; each pane still asks.
-            what = known(&format!("Connect {} as a guest", who_of(r, None).name));
+            what = known(&format!("Connect {} as a guest", who_of(r, None, inp.asker).name));
             where_ = cell("Mini · lists apps only until you allow each pane", None, false, 60);
             kind_undo = undo(UndoState::Undoable, "Revoke any time", None);
         }
@@ -805,11 +830,13 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     where_ = cell(&format!("{app} · {}", middle_ellipsis(to, 40)), None, false, 60);
                 }
                 // How long it stands goes with the words: "Out today" until tomorrow is not the same as until March.
-                let words = s.text.as_deref().map(|t| match text_of(&r.detail["input"]["until"]) {
-                    Some(until) => format!("{t}\nUntil {until}"),
-                    None => t.to_string(),
+                let input = &r.detail["input"];
+                preview = s.text.as_deref().map(|t| match (text_of(&input["until"]), answers_of(input).as_str()) {
+                    (Some(until), _) => words_preview(&format!("{t}\nUntil {until}")),
+                    (None, "") => words_preview(t),
+                    // The answers are what is said yes to: a question and five of them fit whole.
+                    (None, answers) => words_up_to(&format!("{t}{answers}"), 800),
                 });
-                preview = words.as_deref().map(words_preview);
             }
         }
     }
@@ -925,7 +952,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
         risk_class: risk_class_of(kind, &action),
         title,
         because,
-        who: who_of(r, app_name.as_deref()),
+        who: who_of(r, app_name.as_deref(), inp.asker),
         what,
         r#where: where_,
         cost,
@@ -1223,7 +1250,7 @@ mod tests {
         }
         let actor = Actor::Agent { app_id: "dev.test.agent".into(), run_id: "run_1".into() };
         let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&d.id), None, "x".into(), detail, dispatch::risk_for(d.side_effect), task);
-        build(&r, &CardInputs { app: Some(a), def: Some(d), stain, own: Some(own), agent_id: None }).unwrap()
+        build(&r, &CardInputs { app: Some(a), def: Some(d), asker: None, stain, own: Some(own), agent_id: None }).unwrap()
     }
 
     fn ids(c: &ApprovalCard) -> Vec<OfferId> {
@@ -1380,6 +1407,11 @@ mod tests {
         assert_eq!((c.cost.text.as_str(), c.undo.text.as_str(), c.undo.sub.as_deref()), ("Free", "Partly undoable", Some("They have been told")));
         let c = card_for(&team, &hand, json!({ "text": "Out today", "until": "2026-12-28" }), Some("run_1"), None, &Own::default());
         assert_eq!(c.preview.as_ref().map(|p| p.text.as_str()), Some("Out today\nUntil 2026-12-28"));
+        let words = |input: Value| card_for(&team, &hand, input, Some("run_1"), None, &Own::default()).preview.map(|p| p.text);
+        assert_eq!(words(json!({ "text": "Blue or green?", "answers": ["Blue", "Green"] })).as_deref(), Some("Blue or green?\n1. Blue\n2. Green"));
+        assert_eq!(words(json!({ "text": "Which?", "answers": ["A", "B"], "several": true })).as_deref(), Some("Which?\n1. A\n2. B\nEach person can pick several."));
+        assert_eq!(words(json!({ "text": "Blue or green?", "pick": ["Green"] })).as_deref(), Some("Blue or green?\nYour answer: Green"));
+        assert_eq!(words(json!({ "text": "Blue or green?", "pick": [] })).as_deref(), Some("Blue or green?\nTakes your answer back"));
         assert_eq!(ids(&c), OD);
 
         // One that stays on this computer keeps its card as it was.
@@ -1655,7 +1687,7 @@ mod tests {
         let detail = json!({ "input": input, "appName": a.manifest.name, "actionTitle": send.title, "where": site });
         let actor = agent();
         let r = dispatch::new_request(RequestKind::Action, &actor, Some(&a.id), Some(&send.id), None, "x".into(), detail, dispatch::risk_for(send.side_effect), Some("t1"));
-        let with = build(&r, &CardInputs { app: Some(&a), def: Some(&send), stain: None, own: Some(&Own::default()), agent_id: id.clone() }).unwrap();
+        let with = build(&r, &CardInputs { app: Some(&a), def: Some(&send), asker: None, stain: None, own: Some(&Own::default()), agent_id: id.clone() }).unwrap();
         assert_eq!(with.agent_id, id);
         assert_eq!((with.offers.clone(), with.flags.clone(), with.risk, with.blocked.clone()), (plain.offers.clone(), plain.flags.clone(), plain.risk, plain.blocked.clone()));
         let v = serde_json::to_value(&with).unwrap();

@@ -3,8 +3,8 @@
 import { isDay } from "./days";
 import { GROUP_NAME_MAX, isTripId, NAME_MAX, oneLine, PEOPLE_MAX, WHAT_MAX } from "./group";
 
-/** A cost to start from. `paidBy` and those in `splitBetween` are names, or "me". */
-export interface CostStart { what: string; date?: string; paidBy?: string; splitBetween?: string[] }
+/** A cost to start from. `paidBy` and those in `splitBetween` are names, or "me". `amount` is as it was written (fromText.ts). */
+export interface CostStart { what: string; amount?: string; currency?: string; date?: string; paidBy?: string; splitBetween?: string[] }
 export interface ForTrip { id: string; name: string; /** The others who go. */ people: string[]; cost?: CostStart }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

@@ -197,7 +197,7 @@ export function App() {
   const go = useCallback((params: unknown) => {
     const place = placeOf(params);
     if (!place) return;
-    if (place.tab) { search.close(); setTab(place.tab); setSiteId(null); setMarksOn(!!place.marks); }
+    if (place.tab) { search.close(); setTab(place.tab); setSiteId(place.site ?? null); setMarksOn(!!place.marks); }
     if (place.reading) { from.current = null; setReading(place.reading); if (place.reading.kind === "post") void store.mark([place.reading], true); }
     if (place.mark) { const mark = place.mark; void store.renewMarked().then(() => setAsked(mark)); }
     if (place.add) setAdd(place.add);
@@ -238,7 +238,7 @@ export function App() {
         if (at >= 0) to?.click();
         return;
       }
-      const at = all.indexOf(document.activeElement as HTMLElement), stop = all.findIndex((r) => r.tabIndex === 0);
+      const here = document.activeElement as HTMLElement | null, at = all.indexOf((here?.closest(".row-end")?.closest(".row")?.querySelector("[data-row]") ?? here) as HTMLElement), stop = all.findIndex((r) => r.tabIndex === 0);
       const to = at >= 0 ? all[Math.max(0, Math.min(all.length - 1, at + by))] : all[Math.max(0, stop)];
       to?.focus({ preventScroll: true });
       to?.closest(".row")?.scrollIntoView?.({ block: "nearest" });

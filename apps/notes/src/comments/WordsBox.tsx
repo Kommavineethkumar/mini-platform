@@ -5,8 +5,8 @@ import { Button, formatShortcut, useFieldId } from "@mini/kit";
 import { mentionQuery, suggest, type Person } from "@mini/sdk/conversations";
 import { MAX_TEXT, count, roomLeft, type Draft } from "./model";
 
-export function WordsBox({ label, placeholder, verb, draft, people, busy, blocked, rows, onDraft, onSend, onCancel }: {
-  label: string; placeholder: string; verb: string; draft: Draft; people: readonly Person[]; busy: boolean; blocked: boolean; rows: number;
+export function WordsBox({ label, placeholder, verb, draft, people, busy, blocked, rows, quiet, onDraft, onSend, onCancel }: {
+  label: string; placeholder: string; verb: string; draft: Draft; people: readonly Person[]; busy: boolean; blocked: boolean; rows: number; /** Another button here is the main one. */ quiet?: boolean;
   onDraft: (d: Draft) => void; onSend: () => void; onCancel?: () => void;
 }) {
   const id = useFieldId("nc"), box = useRef<HTMLTextAreaElement>(null), composing = useRef(false), put = useRef<number | null>(null);
@@ -63,7 +63,7 @@ export function WordsBox({ label, placeholder, verb, draft, people, busy, blocke
       {left < 200 && <p class="nc-note" role="status">{left < 0 ? `${count(-left, "letter")} too many` : `${count(left, "letter")} left`}</p>}
       <div class="nc-acts">
         {onCancel && <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>}
-        <Button size="sm" kind="primary" disabled={!ready} title={formatShortcut("Mod+Enter")} onClick={onSend}>{busy ? "Sending…" : verb}</Button>
+        <Button size="sm" {...(quiet ? {} : { kind: "primary" as const })} disabled={!ready} title={formatShortcut("Mod+Enter")} onClick={onSend}>{busy ? "Sending…" : verb}</Button>
       </div>
     </div>
   );

@@ -66,6 +66,15 @@
       "handler": "worker"
     },
     {
+      "id": "tables.launcher.find.v1",
+      "title": "Find a table in the launcher",
+      "description": "The table files opened lately, by name, for Mini's launcher and for the person only.",
+      "input": { "type": "object", "properties": { "query": { "type": "string" } } },
+      "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "tables.forget.v1",
       "title": "Remove a table from the recent list",
       "description": "Takes a file off the list of tables opened lately. The file itself is never touched.",
@@ -74,9 +83,54 @@
       "sideEffect": "local",
       "preview": { "kind": "text", "template": "Takes {path} off the list of tables opened lately; the file itself is never touched" },
       "handler": "worker"
+    },
+    {
+      "id": "tables.remember.v1",
+      "title": "Put a table back on the recent list",
+      "description": "Takes back tables.forget.v1, for the person only. The file itself is never touched.",
+      "input": { "type": "object", "properties": { "file": { "type": "object" } }, "required": ["file"] },
+      "output": { "type": "object" },
+      "sideEffect": "local",
+      "preview": { "kind": "text", "template": "Puts the file back on the list of tables opened lately; the file itself is never touched" },
+      "handler": "worker"
+    },
+    {
+      "id": "tables.widget.recent.v1",
+      "title": "Recent tables widget",
+      "description": "The names of the table files opened lately and how many changes wait to be saved, for the person only. Nothing that is in a file is answered.",
+      "input": { "type": "object", "properties": {} },
+      "output": { "type": "object" },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "recent",
+      "title": "Recent tables",
+      "description": "The CSV and Excel files you opened last, the ones with changes to save first. What is in them is not shown.",
+      "action": "tables.widget.recent.v1",
+      "sizes": ["s", "m"],
+      "defaultSize": "s",
+      "refreshSec": 60,
+      "privacy": "private",
+      "needs": ["storage.kv"],
+      "placements": ["sidebar", "dashboard"],
+      "preview": {
+        "kind": "list", "title": "Recent tables", "private": true, "value": 1, "unit": "to save", "glance": { "text": "1 to save", "icon": "grid" },
+        "items": [
+          { "id": "t0", "title": "Household budget.xlsx", "subtitle": "3 changes not saved", "icon": "grid", "tint": "warn", "private": true, "open": { "app": "dev.mini.tables", "view": "main", "params": { "path": "Household budget.xlsx" } } },
+          { "id": "t1", "title": "Guest list.csv", "subtitle": "Wedding", "icon": "grid", "time": 1798080000000, "private": true, "open": { "app": "dev.mini.tables", "view": "main", "params": { "path": "Wedding/Guest list.csv" } },
+            "more": [{ "id": "tables.forget.v1", "label": "Take off the list", "icon": "x", "input": { "path": "Wedding/Guest list.csv" }, "done": "Taken off the list" }] },
+          { "id": "t2", "title": "Orders 2026.csv", "subtitle": "Shop", "icon": "grid", "time": 1797900000000, "private": true, "open": { "app": "dev.mini.tables", "view": "main", "params": { "path": "Shop/Orders 2026.csv" } },
+            "more": [{ "id": "tables.forget.v1", "label": "Take off the list", "icon": "x", "input": { "path": "Shop/Orders 2026.csv" }, "done": "Taken off the list" }] }
+        ],
+        "actions": [{ "id": "tables.choose.v1", "label": "Open a table", "icon": "folder" }]
+      }
     }
   ],
   "launcher": {
+    "search": { "action": "tables.launcher.find.v1" },
     "commands": [
       {
         "id": "open",

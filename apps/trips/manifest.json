@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.11.0",
+  "version": "0.14.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -310,7 +310,7 @@
                     },
                     "open": {
                       "type": "boolean",
-                      "description": "On a shared trip, a booking that nobody made yet"
+                      "description": "A booking that nobody made yet"
                     },
                     "forYou": {
                       "type": "boolean",
@@ -345,6 +345,10 @@
                   "packed",
                   "total"
                 ]
+              },
+              "toBook": {
+                "type": "integer",
+                "description": "How many things the person still has to book"
               }
             },
             "required": [
@@ -389,7 +393,7 @@
     {
       "id": "trips.get.v1",
       "title": "Open a trip",
-      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings and its packing list; for a trip the person's team shares also who booked what and for whom, who brings what for everyone, who wants which ideas and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
+      "description": "Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), and its packing list; for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who wants which ideas, who sits out what, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. Booking codes, phone numbers, addresses and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail.",
       "input": {
         "type": "object",
         "properties": {
@@ -581,7 +585,7 @@
                       },
                       "open": {
                         "type": "boolean",
-                        "description": "On a shared trip, a booking that nobody made yet"
+                        "description": "A booking that nobody made yet"
                       },
                       "forYou": {
                         "type": "boolean",
@@ -593,6 +597,17 @@
                           "type": "string"
                         },
                         "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
+                      },
+                      "iSitOut": {
+                        "type": "boolean",
+                        "description": "On a shared trip, the user sits it out: it is on the plan for the others"
+                      },
+                      "sitOut": {
+                        "type": "array",
+                        "description": "On a shared trip, the teammates who sit it out",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
@@ -671,7 +686,7 @@
                 },
                 "open": {
                   "type": "boolean",
-                  "description": "On a shared trip, a booking that nobody made yet"
+                  "description": "A booking that nobody made yet"
                 },
                 "forYou": {
                   "type": "boolean",
@@ -683,6 +698,17 @@
                     "type": "string"
                   },
                   "description": "On a shared trip, for a booking that is only for some: the names of the others it is for"
+                },
+                "iSitOut": {
+                  "type": "boolean",
+                  "description": "On a shared trip, the user sits it out: it is on the plan for the others"
+                },
+                "sitOut": {
+                  "type": "array",
+                  "description": "On a shared trip, the teammates who sit it out",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -750,7 +776,7 @@
                 },
                 "open": {
                   "type": "boolean",
-                  "description": "On a shared trip, a booking that nobody made yet"
+                  "description": "A booking that nobody made yet"
                 },
                 "iWant": {
                   "type": "boolean",
@@ -871,7 +897,11 @@
                 },
                 "open": {
                   "type": "boolean",
-                  "description": "On a shared trip, whether nobody booked it yet"
+                  "description": "Whether it is still to book: nobody booked it yet"
+                },
+                "taker": {
+                  "type": "string",
+                  "description": "On a shared trip, who will book it while nobody did: an id from “people”"
                 },
                 "for": {
                   "type": "array",
@@ -1056,6 +1086,81 @@
                 "can"
               ]
             }
+          },
+          "coming": {
+            "type": "object",
+            "description": "On a shared trip with dates, read from its bookings: how those who go get there and, once everyone is there, how they get home. Left out while they all go together or nothing is booked for it",
+            "properties": {
+              "way": {
+                "type": "string",
+                "enum": [
+                  "there",
+                  "home"
+                ]
+              },
+              "ways": {
+                "type": "array",
+                "description": "The first to arrive, or to leave, first",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "booking": {
+                      "type": "string",
+                      "description": "The id of the booking that says it"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "flight",
+                        "train",
+                        "bus",
+                        "car",
+                        "stay",
+                        "ticket",
+                        "other"
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "Like “Arrives Fri 14 May, 12:40”, local to the place"
+                    },
+                    "who": {
+                      "type": "array",
+                      "description": "Ids from “people”",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "booking",
+                    "title",
+                    "type",
+                    "text",
+                    "who"
+                  ]
+                }
+              },
+              "none": {
+                "type": "array",
+                "description": "Who has nothing booked for it yet: ids from “people”",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "all": {
+                "type": "string",
+                "description": "When the last of them arrives, once everyone’s time is known"
+              }
+            },
+            "required": [
+              "way",
+              "ways",
+              "none"
+            ]
           }
         },
         "required": [
@@ -1074,7 +1179,7 @@
     {
       "id": "trips.next.v1",
       "title": "Read the next trip",
-      "description": "Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
+      "description": "Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1565,7 +1670,7 @@
     {
       "id": "trips.duplicate.v1",
       "title": "Duplicate a trip",
-      "description": "Makes another trip with the same plan and packing list, nothing ticked and without the bookings. Use this for a trip the person makes again.",
+      "description": "Makes another trip with the same plan and packing list, nothing ticked. Of the bookings only what was still to book comes along. Use this for a trip the person makes again.",
       "input": {
         "type": "object",
         "properties": {
@@ -2108,7 +2213,7 @@
     {
       "id": "trips.booking.add.v1",
       "title": "Add a booking to a trip",
-      "description": "Keeps the details of a booking the person already has: flight, train, bus, car, stay or ticket, with times, code and address. It does not book anything. Give only what they gave you; leave out what you do not know.",
+      "description": "Keeps the details of a booking the person already has: flight, train, bus, car, stay or ticket, with times, code and address. Also notes something that is still to book, like “Hotel in Pisa”, with an empty “bookedBy”. It does not book anything. Give only what they gave you; leave out what you do not know.",
       "input": {
         "type": "object",
         "properties": {
@@ -2173,8 +2278,13 @@
           },
           "bookedBy": {
             "type": "string",
-            "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
+            "description": "Empty when it is still to book. On a shared trip also who booked it, by their name, or “me”",
             "maxLength": 120
+          },
+          "willBook": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "On a shared trip, for something still to book: who will do it, by their name, or “me”. Empty for nobody"
           },
           "for": {
             "type": "array",
@@ -2264,7 +2374,11 @@
               },
               "open": {
                 "type": "boolean",
-                "description": "On a shared trip, whether nobody booked it yet"
+                "description": "Whether it is still to book: nobody booked it yet"
+              },
+              "taker": {
+                "type": "string",
+                "description": "On a shared trip, who will book it while nobody did: an id from “people”"
               },
               "for": {
                 "type": "array",
@@ -2319,7 +2433,7 @@
     {
       "id": "trips.booking.update.v1",
       "title": "Change a booking",
-      "description": "Changes the details kept of a booking. What you leave out stays as it is; an empty text takes it away. Nothing changes at the airline, hotel or shop.",
+      "description": "Changes the details kept of a booking. What you leave out stays as it is; an empty text takes it away. Also marks something still to book as booked, with “bookedBy” “me”. Nothing changes at the airline, hotel or shop.",
       "input": {
         "type": "object",
         "properties": {
@@ -2388,8 +2502,17 @@
           },
           "bookedBy": {
             "type": "string",
-            "description": "On a shared trip: who booked it, by their name, or “me”. Empty when nobody booked it yet",
+            "description": "Who booked it: “me”, or on a shared trip a name. Empty when it is still to book",
             "maxLength": 120
+          },
+          "willBook": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "On a shared trip, for something still to book: who will do it, by their name, or “me”. Empty for nobody"
+          },
+          "instead": {
+            "type": "boolean",
+            "description": "With willBook: also when somebody else said that they will book it. Only when the person asks for that"
           },
           "for": {
             "type": "array",
@@ -2483,7 +2606,11 @@
               },
               "open": {
                 "type": "boolean",
-                "description": "On a shared trip, whether nobody booked it yet"
+                "description": "Whether it is still to book: nobody booked it yet"
+              },
+              "taker": {
+                "type": "string",
+                "description": "On a shared trip, who will book it while nobody did: an id from “people”"
               },
               "for": {
                 "type": "array",
@@ -3449,6 +3576,349 @@
         "kind": "text",
         "template": "Tells you that a trip is near and what is left to do"
       }
+    },
+    {
+      "id": "trips.export.v1",
+      "title": "Export a trip",
+      "description": "Returns one trip as a file: ics for a calendar, with everything that has a day, which trips.import.v1 reads back; or md, a text with the plan, ideas, bookings and packing list. Booking codes, phone numbers and the notes of bookings are left out unless “bookings” is true: ask for them only when the person asks for such a detail. Saves nothing by itself.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "ics",
+              "md"
+            ],
+            "description": "ics without it"
+          },
+          "bookings": {
+            "type": "boolean",
+            "description": "True to include booking codes, phone numbers and booking notes"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The trip's name"
+          },
+          "text": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "description": "Plan items and bookings in the file"
+          },
+          "ideas": {
+            "type": "integer",
+            "description": "Things without a day, which a calendar file cannot hold"
+          }
+        },
+        "required": [
+          "name",
+          "text",
+          "count",
+          "ideas"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.import.preview.v1",
+      "title": "Check a calendar file before importing",
+      "description": "Says what importing a calendar file (.ics) from an airline, a hotel, a travel planner or a calendar would add to a trip, what is already there and what is left out and why. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The content of the .ics file. Several files can stand one after the other.",
+            "maxLength": 1000000
+          },
+          "target": {
+            "type": "string",
+            "description": "Where it goes: a trip's id, “new”, or “new:0” for the first trip the file names. Left out: the trip whose days hold most of it, else a new one.",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "adds": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "sample": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "The first of what would be added"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What is already here and what does not come along"
+          },
+          "leftOut": {
+            "type": "integer"
+          },
+          "leftReasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leftRows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "reason"
+              ]
+            }
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ]
+            },
+            "description": "The trips it can go to"
+          },
+          "target": {
+            "type": "string",
+            "description": "The one it was checked for"
+          }
+        },
+        "required": [
+          "adds",
+          "message",
+          "sample",
+          "notes",
+          "leftOut",
+          "leftReasons",
+          "leftRows",
+          "targets",
+          "target"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.import.v1",
+      "title": "Import a calendar file",
+      "description": "Adds the events of a calendar file (.ics) to a trip as bookings and plan items, or makes a new trip from them. Events that are already there are not added again. Check it first with trips.import.preview.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The content of the .ics file. Several files can stand one after the other.",
+            "maxLength": 1000000
+          },
+          "target": {
+            "type": "string",
+            "description": "Where it goes: a trip's id, “new”, or “new:0” for the first trip the file names. Left out: the trip whose days hold most of it, else a new one.",
+            "maxLength": 80
+          },
+          "name": {
+            "type": "string",
+            "description": "The file's name, to show the person.",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "added": {
+            "type": "integer"
+          },
+          "trip": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Trips's own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "id",
+          "added",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds the events in {name} that are not there yet; Undo takes them back"
+      }
+    },
+    {
+      "id": "trips.import.undo.v1",
+      "title": "Take back an import",
+      "description": "Removes what one import added, and the trip it made. What the person changed since then stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The import's id, from trips.import.v1 or trips.import.last.v1."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "removed": {
+            "type": "integer"
+          },
+          "deletedTrip": {
+            "type": "string",
+            "description": "The id of a trip that went away with it"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "removed",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Removes what that import added, except what was changed since"
+      }
+    },
+    {
+      "id": "trips.import.last.v1",
+      "title": "See the last import",
+      "description": "The last file that was imported and can still be taken back, or null.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "last": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "trip": {
+                "type": "string"
+              },
+              "what": {
+                "type": "string"
+              },
+              "at": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "required": [
+          "last"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     },
     {
       "id": "trips.widget.next.v1",

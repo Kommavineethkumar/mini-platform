@@ -14,6 +14,7 @@ import { dueText } from "../projects";
 import { addTaskComment, maybeSent, taskComments } from "../taskComments";
 import { bare } from "../util";
 import { openBoard } from "./Projects";
+import { List } from "../moves";
 
 // Comments already read, by person and task, so that coming back to Home reads nothing again until a task changed.
 interface Kept { mark: string; comments: HandoverComment[] }
@@ -119,7 +120,7 @@ function GaveOutList({ today }: { today: string }) {
             {inGroups(shown).map(({ group, rows: inGroup }) => (
               <div key={group}>
                 <h4 class="muted">{GAVE_LABEL[group]}</h4>
-                <ul class="portal-list" aria-label={GAVE_LABEL[group]}>
+                <List class="portal-list" aria-label={GAVE_LABEL[group]}>
                   {inGroup.map((r) => {
                     const said = saidOf(r, comments.of(r.task.id), me, now), open = ask?.task === r.task.id;
                     return (
@@ -130,7 +131,7 @@ function GaveOutList({ today }: { today: string }) {
                       </Row>
                     );
                   })}
-                </ul>
+                </List>
               </div>
             ))}
             {rows.length > GAVE_LIMIT && <div class="portal-showmore"><LinkButton tone="muted" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all (${rows.length})`}</LinkButton></div>}
