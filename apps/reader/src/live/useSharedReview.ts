@@ -16,7 +16,7 @@ const collab = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).c
 const REVIEW_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 /** Whether the project in front is the review's own, as both the workspace and the rooms' scope name it. */
-function inFront(view: ReviewView): boolean {
+export function inFront(view: ReviewView): boolean {
   const { account, org, workspace, project } = mini.context ?? {};
   const r = view.review;
   if (!account || !org || !workspace || !project || r.orgId !== org || r.projectId !== project || `${account}/${r.workspaceId}` !== workspace) return false;

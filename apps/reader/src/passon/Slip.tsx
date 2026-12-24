@@ -6,16 +6,14 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hook
 import { Button, Icon, IconButton, TextArea } from "@mini/kit";
 import { read } from "../neighbours/client";
 import { BAR, chipPlace, type SelectionEnd } from "../study/ExcerptChip";
-import { ACTIONS, addWords, APP_NAME, cardInput, eventInput, KIND_ICON, readOpenTimes, SIDE_MAX, taskInput, timesInput, whenWords, whoSees, type From, type OpenTime } from "./apps";
+import { ACTIONS, addWords, cardInput, eventInput, KIND_ICON, readOpenTimes, SIDE_MAX, taskInput, timesInput, whenWords, whoSees, type From, type OpenTime } from "./apps";
 import type { Kind } from "./model";
+import { useSending, type Hooks } from "./sending";
 import { clipWords, oneClean } from "./text";
 import { dayIn, startIn, termIn, TITLE_MAX, titleOf } from "./words";
 
-/** After this long with no answer the person is told, and may close the slip. What was sent may still be done. */
-export const LATE_MS = 15_000;
-
+export { LATE_MS } from "./sending";
 export interface Ask { kind: Kind; title: string; input: Record<string, unknown> }
-export interface Hooks { signal: AbortSignal; /** Mini asks the person first. */ waiting(): void }
 
 const TITLE_WORD: Record<Kind, string> = { task: "New task", event: "New event", card: "New card" };
 
@@ -36,9 +34,8 @@ export function Slip({ kind, id, from, team, end, canAskTimes, root, stage, onSe
   const [due, setDue] = useState(() => dayIn(from.passage, now.current));
   const [start, setStart] = useState(() => startIn(from.passage, now.current));
   const [times, setTimes] = useState<OpenTime[]>([]);
-  const [busy, setBusy] = useState<"" | "sending" | "waiting">("");
-  const [problem, setProblem] = useState("");
-  const form = useRef<HTMLFormElement>(null), sent = useRef<{ stop: AbortController; waiting: boolean } | null>(null), live = useRef(true);
+  const { busy, problem, setProblem, send: sending } = useSending(kind);
+  const form = useRef<HTMLFormElement>(null), live = useRef(true);
   const note = useId();
 
   useEffect(() => {
@@ -46,8 +43,7 @@ export function Slip({ kind, id, from, team, end, canAskTimes, root, stage, onSe
     field?.focus({ preventScroll: true });
     field?.select();
     live.current = true;
-    // Closed while Mini still asks the person: the question goes with it, and nothing is added. Once sent, it is sent.
-    return () => { live.current = false; if (sent.current?.waiting) sent.current.stop.abort(); };
+    return () => { live.current = false; };
   }, []);
   useEffect(() => {
     if (kind !== "event" || start.date || !canAskTimes) return;
@@ -102,23 +98,7 @@ export function Slip({ kind, id, from, team, end, canAskTimes, root, stage, onSe
     if (busy) return;
     const made = ask();
     if ("missing" in made) { setProblem(made.say); form.current?.querySelector<HTMLElement>(`[name="${made.missing}"]`)?.focus(); return; }
-    const mine = { stop: new AbortController(), waiting: false };
-    sent.current = mine;
-    setProblem("");
-    setBusy("sending");
-    const timer = setTimeout(() => {
-      if (!live.current || sent.current !== mine || mine.waiting) return;
-      sent.current = null;
-      setBusy("");
-      setProblem(`${APP_NAME[kind]} has not answered yet. Look there before you add it again.`);
-    }, LATE_MS);
-    const why = await onSend(made, { signal: mine.stop.signal, waiting: () => { mine.waiting = true; if (live.current) setBusy("waiting"); } });
-    clearTimeout(timer);
-    mine.waiting = false;
-    if (!live.current || sent.current !== mine) return;
-    sent.current = null;
-    setBusy("");
-    setProblem(why);
+    await sending((hooks) => onSend(made, hooks));
   };
 
   const keys = (e: JSX.TargetedKeyboardEvent<HTMLFormElement>) => {

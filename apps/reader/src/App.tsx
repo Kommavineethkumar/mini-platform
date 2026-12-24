@@ -77,6 +77,7 @@ import { ExcerptChip, selectionEnd } from "./study/ExcerptChip";
 import { recallMarks, useRecall } from "./study/useRecall";
 import { RecallBar } from "./study/RecallBar";
 import { useSharedReview } from "./live/useSharedReview";
+import { useReviewWork } from "./reviewwork/seam";
 import { useTeamReading, type TeamSpot } from "./team/ReadingMarks";
 import { LAB_OFF, openTask, usePassOnLab, type PassApi } from "./passon/switch";
 import { useTeamScope, withTeam, type TeamApi } from "./team/seam";
@@ -1043,6 +1044,8 @@ export function App() {
     announce: (words) => setArrived((was) => (was === words ? `${words}\u00a0` : words)) });
   // Not while presenting: what is shown to a room of people is not told to the team as well.
   const discussion = useSharedReview({ view: commentRefresh && !live.denied && !presenting ? activeReview?.view : undefined, open: (id) => void openSharedReview(id) });
+  // See a review through (Labs: the Reader's `labsReviewWork`; reviewwork/): its comments as tasks on the project's own board.
+  const work = useReviewWork(commentRefresh && !live.denied && !presenting ? activeReview?.view : undefined);
   const follow = useFollowPerson({
     people: live.people, connection: activeReview && !live.denied ? live.connection : "off", visit: `${activeReview?.view.review.id}/${activeReview?.revision}/${s.generation}`,
     revision: activeReview?.revision ?? 0, page: s.page, pages: s.pages, jumps: () => session.gotoSeq, now: () => session.state.page,
@@ -1054,6 +1057,7 @@ export function App() {
     on: labs.on.reviewMarks && !presenting && !live.denied && review?.account === mini.context?.account && review?.workspace === mini.context?.workspace,
     active: activeReview, pages: s.pages, model: view === "reflow" ? model : null, scroller: pagesHandle, view: () => ui.current.view(),
     openPanel: () => { const visit = commentsContextVisit.current; openReviewTools("document", () => session.state.generation === s.generation && commentsContextVisit.current === visit); },
+    settled: work.api?.settled,
   });
   const overDrawn = marks ? (d: DrawnPage) => {
     const here = marks.index.page(d.page);
@@ -1911,7 +1915,7 @@ export function App() {
           active={activeReview} page={s.page} commentRefresh={commentRefresh}
           linkedNote={linkedReviewNote && currentLinkedReviewNote() ? { ref: linkedReviewNote, current: currentLinkedReviewNote } : undefined} earlierRevisions={earlierRevisions} matchingPage={{ forNote: matchingPage, go: gotoMatchingPage }}
           live={{ review: live, follow, pages: s.pages, go: (n) => { blockTarget.current = null; session.goto(n); } }}
-          marks={marks} discussion={discussion} looks={labs.on.reviewMarks && !presenting && !live.denied && !!commentRefresh}
+          marks={marks} work={work.api} discussion={discussion} looks={labs.on.reviewMarks && !presenting && !live.denied && !!commentRefresh}
           unsent={unsentComment} draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview && earlierPdfGeneration.current !== s.generation ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
@@ -1958,6 +1962,7 @@ export function App() {
       {ready && teamScope && <TeamMarks key={teamScope.key} scope={teamScope} session={session} s={s} study={study} quiet={presenting || !!follow.on || !!recall.round}
         openStudy={() => { if (visibleReviewTools) closeReviewTools(visibleReviewTools); allExcerpts.setScope("this"); study.setOpen(true); }} refocus={() => scroller.current?.focus({ preventScroll: true })}
         tell={(t) => mini.ui.toast(t)} say={(t) => say(t)} onApi={setTeam} onLoadFailed={() => setNotice("Couldn’t load team highlights. Your PDF is still open.")} />}
+      {work.element}
       {home.hunt && <FindPdf home={finder} excerpts={allExcerpts.countOf(home.hunt.path)} />}
       {passLab ? <PassOn session={session} s={s} view={view} root={rootRef} stage={scroller} quiet={presenting || fill.on} chip={excerptChip} loading={excerptChip} onExcerpt={excerptChip ? study.excerpt : undefined} asked={passAsked}
         light={labs.go} seek={(quote, page, path, opening) => void arrivalRef.current?.seek(quote, page, path, opening)}

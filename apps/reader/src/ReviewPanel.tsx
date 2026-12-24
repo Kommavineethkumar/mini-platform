@@ -14,6 +14,7 @@ import type { LiveReview } from "./live/useLiveReview";
 import { type Discussion, discussWords } from "./live/useSharedReview";
 import { lazyPanel } from "./lazyPanel";
 import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
+import type { SayInComment, WorkApi } from "./reviewwork/seam";
 import { matchesReply, matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
 
 const Looks = lazyPanel(() => import("./looks/Looks").then((m) => m.Looks));
@@ -71,6 +72,8 @@ export interface ReviewPanelProps {
   live?: { review: LiveReview; follow: FollowPerson; pages: number; go(page: number): void };
   /** Review notes on the page (Labs): each comment's mark, and the comment whose mark was chosen. */
   marks?: ReviewMarks | null;
+  /** Comments as tasks on the project's board, and how much is settled (Labs; reviewwork/). */
+  work?: WorkApi | null;
   /** Who has looked at this review (Labs; looks/). Only while the review's project is in front. */
   looks?: boolean;
   /** Mini's discussion of this review. A comment here is always about a page or a passage; what is about the whole document goes there. */
@@ -95,6 +98,8 @@ type ReplyDrafts = {
   keepReply: ((note: Note, body: string) => void) | undefined;
   restoreReply: (note: Note) => void;
   removeReply: (note: Note) => void;
+  /** For a reply the person did not type in the reply field, but was shown and agreed to. */
+  say: SayInComment;
 };
 const NOTHING_NEW: ReadonlySet<string> = new Set();
 /** A number that is another one for another view object, for a dependency written as text. */
@@ -517,6 +522,18 @@ function ReviewPane(p: ReviewPanelProps) {
     editReply(note.id, "");
     await refreshAfterSend(client, reviewId, "Reply");
   });
+  // Asked for after an answer from another app, so it goes by what is here then and not when it was drawn.
+  const sayNow = useRef<SayInComment>({ can: () => false, send: () => false });
+  sayNow.current = {
+    can: (id) => !getReply(id) && mayEditReply(id),
+    send: (id, text) => {
+      const note = active?.view.comments.find(n => n.id === id);
+      if (!note || closed.current || submitting.current || commentsDenied() || !sayNow.current.can(id)) return false;
+      void sendReply(note, text);
+      return true;
+    },
+  };
+  const [say] = useState<SayInComment>(() => ({ can: id => sayNow.current.can(id), send: (id, text) => sayNow.current.send(id, text) }));
   const checkReply = (pending: PendingReply) => run(async () => {
     const client = p.client;
     if (!client || !replyStorage || !scopeCurrent() || pending.reviewId !== reviewId || visibleKey.current !== key || confirmedReplyChecks.current.has(pending.requestId)) return;
@@ -754,8 +771,10 @@ function ReviewPane(p: ReviewPanelProps) {
         <h2 class="review-title">{p.active && !commentsDenied() ? p.active.view.review.title : "Review"}</h2>
         {busy && keepingLocalDraft.current && <span class="note-status" role="status">Keeping draft on this device…</span>}
         <PresenceStack peers={people} max={3} onOverflow={() => body.current?.scrollTo?.({ top: 0 })} />
+        {active && !commentsDenied() && p.work?.more}
         <button type="button" class="tool plain" aria-label="Close review" disabled={busy && keepingLocalDraft.current} onClick={requestClose}><Icon name="x" size={14} /></button>
       </div>
+      {active && !commentsDenied() && p.work?.head}
       <div class="side-body" ref={body}>
         {p.live && live && active && !commentsDenied() && <PeopleHere people={people} connection={live.connection} revision={active.revision} pages={p.live.pages}
           follow={p.live.follow} go={p.live.go} />}
@@ -793,7 +812,7 @@ function ReviewPane(p: ReviewPanelProps) {
             retryReplyCleanup={pending => void run(async () => {
               if (visibleKey.current === key && pending.reviewId === reviewId) await clearConfirmedReply(pending);
             })} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
-            savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
+            savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply} say={say}
             busy={busy} />
           // Before the wait for its text and before the form: nobody fills anything in for a PDF that cannot be sent.
           : p.local && (!p.local.bytes || p.local.bytes.length > MAX_SHARE_BYTES) ? <TooLarge bytes={p.local.bytes?.length} />
@@ -998,13 +1017,14 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; openNote?
             aria-current={n === p.linked ? "true" : undefined}>
             {n === p.linked && <strong class="note-status">Linked review note</strong>}
             <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}${mark ? `, mark ${mark.n}` : ""}`}>
-              {mark && <span class="note-marker" aria-hidden="true">{mark.n}</span>}{n.cites.text}</button>
+              {mark && <span class="note-marker" data-done={mark.done ? "" : undefined} aria-hidden="true">{mark.done && <Icon name="check" size={10} />}{mark.n}</span>}{n.cites.text}</button>
             <p class="note-status">{noteStatus(n, p.active?.view.revisions.find((r) => r.revision === n.onLatest.revision)?.pages)}</p>
             {matchingPage !== undefined && <LinkButton size="inline" disabled={p.busy} onClick={() => p.matchingPage?.go(n, matchingPage)}>
               View matching page {matchingPage} in this revision
             </LinkButton>}
             <p class="note-body" data-news={noteKey(n.id)}>{fresh?.has(noteKey(n.id)) && <NewMark />}<b>{n.author.name}:</b> {n.body}</p>
             {n.replies.map((r) => <p key={r.id} class="note-reply" data-news={replyKeyOf(r.id)}>{fresh?.has(replyKeyOf(r.id)) && <NewMark />}<b>{r.author.name}:</b> {r.body} <span class="cites">{r.cites.text}</span></p>)}
+            {p.work?.note(n, p.say)}
             <form onSubmit={(e) => {
               e.preventDefault();
               if (p.busy || !p.mayEditReply(n.id) || p.compositionIn(e.currentTarget)) return;
