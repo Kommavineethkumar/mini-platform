@@ -2,7 +2,7 @@
 // them as tabs under the page title. Every section keeps its id, so old links and aliases still land where the setting now lives.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, EmptyPanel, SubNav, Tabs, formatShortcut } from "@mini/kit";
+import { Banner, EmptyPanel, Kbd, SubNav, Tabs, formatShortcut } from "@mini/kit";
 import { api } from "../../api/client";
 import { useLoad, useSettleSm } from "../common/hooks";
 import { AppIcon, Body, Page } from "../common/ui";
@@ -40,6 +40,8 @@ import { Workspaces } from "./Workspaces";
 import { RelayPanel } from "../relay";
 import { ChannelsPanel } from "../channels";
 import { markRange, nearSettings, searchSettings, stepIndex, type SettingsHit } from "./search";
+import { isTyping } from "./slashFind";
+import { recordingChord } from "../../state/shortcuts";
 import { currentPartRow, partFilterFrom, type PartFilter } from "./partFilter";
 import { PartFilterList, PartMarks } from "./PartFilterList";
 
@@ -57,8 +59,11 @@ function marked(text: string, q: string): ComponentChildren {
   return at ? <>{text.slice(0, at[0])}<mark>{text.slice(at[0], at[1])}</mark>{text.slice(at[1])}</> : text;
 }
 
+/** Sections with a search of their own: "/" goes to that one, so the hint in Search settings would not be true there. */
+const OWN_FIND: ReadonlySet<string> = new Set(["about", "shortcuts", "vault"]);
+
 /** The filter above the section list: type to narrow, ↑↓ to pick, Return to open, Escape to clear. */
-function SettingsSearch({ q, setQ, hits, near, onPick, inputRef }: { q: string; setQ: (v: string) => void; hits: SettingsHit[]; /** Nothing matched: `hits` are the settings closest to what was typed. */ near: boolean; onPick: (hit: SettingsHit) => void; inputRef: { current: HTMLInputElement | null } }) {
+function SettingsSearch({ q, setQ, hits, near, slash, onPick, inputRef }: { /** Show the "/" that jumps here. */ slash: boolean; q: string; setQ: (v: string) => void; hits: SettingsHit[]; /** Nothing matched: `hits` are the settings closest to what was typed. */ near: boolean; onPick: (hit: SettingsHit) => void; inputRef: { current: HTMLInputElement | null } }) {
   const [sel, setSel] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => setSel(0), [q]);
@@ -90,6 +95,7 @@ function SettingsSearch({ q, setQ, hits, near, onPick, inputRef }: { q: string; 
         <input ref={inputRef} type="search" class="inp" value={q} placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck={false}
           role="combobox" aria-expanded={!!q.trim() && hits.length > 0} aria-controls={q.trim() && hits.length > 0 ? "set-hits" : undefined} aria-autocomplete="list" aria-activedescendant={q.trim() && cur ? optId(cur) : undefined}
           onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} />
+        {slash && !q && <span class="set-search-k" title="Press / to search settings" aria-hidden="true"><Kbd>/</Kbd></span>}
       </div>
       {/* Only options live in the listbox. With no match, a plain panel takes its place (same box, so the side list stays
           hidden while searching) and says what to try next. */}
@@ -138,7 +144,7 @@ export function SettingsPage(props: PageProps) {
   /** The drill-down is in use only where its back bar is drawn (a narrow Settings; it is still drawn, inside the hidden section,
    *  while the list shows): only then does focus follow it. */
   const drilling = () => { const bar = back.current?.parentElement; return !!bar && typeof getComputedStyle === "function" && getComputedStyle(bar).display !== "none"; };
-  const moveFocus = useRef<"list" | "page" | null>(null);
+  const moveFocus = useRef<"list" | "page" | "search" | null>(null);
   // A search result can name a row: the page opens on its section, scrolls to the row and lights it up (once, however it was reached).
   // `focus`: the jump came from a search pick, so the keyboard follows the eye to the row's control (a link only shows it).
   const [jump, setJump] = useState<{ section: string; row: string; n: number; focus?: boolean } | null>(() => (props.params?.row ? { section: fromRoute, row: String(props.params.row), n: 0 } : null));
@@ -181,6 +187,7 @@ export function SettingsPage(props: PageProps) {
     const scope = body.current?.parentElement;
     if (to === "page") back.current?.focus({ preventScroll: true });
     else if (to === "list") scope?.querySelector<HTMLElement>(":scope > nav button.row[aria-current]")?.focus({ preventScroll: true });
+    else if (to === "search") { search.current?.focus(); search.current?.select(); }
   }, [drill, section]);
   // Escape on a drilled-into section (not in a field or a dialog, which keep their own Escape) goes back to the list.
   const toListRef = useRef(toList);
@@ -211,10 +218,20 @@ export function SettingsPage(props: PageProps) {
     showAll.current = false;
     body.current?.parentElement?.querySelector<HTMLElement>(":scope > nav button.row[aria-current]")?.focus({ preventScroll: true });
   }, [partF]);
-  // ⌘F / Ctrl+F finds a setting (G4).
+  // ⌘F / Ctrl+F finds a setting (G4), and so does "/" where nothing takes text and the section has no search of its own (that one hears
+  // the key first, slashFind.ts). A narrow Settings showing a section goes back to the list, where the search is.
+  const toSearch = useRef(() => {});
+  toSearch.current = () => {
+    if (drill === "page" && drilling()) { moveFocus.current = "search"; setDrill("list"); return; }
+    search.current?.focus(); search.current?.select();
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "f" || e.key === "F")) { e.preventDefault(); search.current?.focus(); search.current?.select(); }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "f" || e.key === "F")) { e.preventDefault(); toSearch.current(); return; }
+      if (e.key !== "/" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target) || recordingChord.peek() || document.querySelector('[aria-modal="true"]')) return;
+      const at = document.activeElement;
+      if (at && at !== document.body && !body.current?.parentElement?.contains(at)) return; // the keyboard is in another part of the window
+      e.preventDefault(); toSearch.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -257,7 +274,7 @@ export function SettingsPage(props: PageProps) {
       <div class="set-responsive" data-drill={drill}>
         <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
           <SubNav<string> items={nav} value={item?.id ?? section} onChange={pick} roving
-            header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} near={near} inputRef={search} onPick={(h) => { go(h.value, h.row, { focus: true }); setQ(""); }} />
+            header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} near={near} slash={!OWN_FIND.has(section)} inputRef={search} onPick={(h) => { go(h.value, h.row, { focus: true }); setQ(""); }} />
               {partF && !q.trim() && <PartFilterList f={partF} current={{ section, row: partRow }} labelOf={labelOf} onPick={(r) => go(r.section, r.row)} onClear={clearPart} />}</>} />
           <div ref={body} class="set-pane">
             <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}>‹ Settings</button></div>

@@ -92,6 +92,39 @@ it("offers the closest settings for a typing slip, picked like any result", asyn
   expect(root.querySelector(".set-near")).toBeNull();
 });
 
+const slash = (target: EventTarget = document.body) => {
+  const e = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+  act(() => { target.dispatchEvent(e); });
+  return e;
+};
+
+it("jumps to the search on /, but not from a field, a dialog or another part of the window", () => {
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  expect(root.querySelector(".set-search-k")?.textContent).toBe("/");
+  expect(slash().defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(field());
+  expect(slash(field()).defaultPrevented).toBe(false); // typed in the search it is a character
+  field().blur();
+  const other = document.createElement("button"); document.body.appendChild(other); other.focus();
+  slash(other);
+  expect(document.activeElement).toBe(other);
+  other.remove();
+  const dialog = document.createElement("div"); dialog.setAttribute("aria-modal", "true"); document.body.appendChild(dialog);
+  slash();
+  expect(document.activeElement).not.toBe(field());
+  dialog.remove();
+});
+
+it("shows no / hint in a section with a search of its own, or once something is typed", async () => {
+  await type("theme");
+  expect(root.querySelector(".set-search-k")).toBeNull();
+  await type("");
+  open("vault");
+  expect(root.querySelector(".set-search-k")).toBeNull();
+  open("voice");
+  expect(root.querySelector(".set-search-k")).not.toBeNull();
+});
+
 it("moves through results with the arrow keys", async () => {
   await type("key");
   const opts = () => [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')];
