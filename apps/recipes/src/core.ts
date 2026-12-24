@@ -257,6 +257,12 @@ export const APP_INFO: Record<string, { name: string; icon: string }> = {
   "dev.mini.agent": { name: "Agent", icon: "agent" },
   "dev.mini.teamboard": { name: "Board", icon: "kanban" },
   "dev.mini.recipes": { name: "Recipes", icon: "wand" },
+  "dev.mini.files": { name: "Files", icon: "folder" },
+  "dev.mini.schedule": { name: "Schedule", icon: "cal" },
+  "dev.mini.focus": { name: "Focus", icon: "clock" },
+  "dev.mini.reader": { name: "Reader", icon: "reader" },
+  "dev.mini.checkin": { name: "Check-ins", icon: "check" },
+  "dev.mini.sysmon": { name: "System Monitor", icon: "chart" },
 };
 export const appInfo = (id: string) => APP_INFO[id] ?? { name: id.split(".").pop() ?? id, icon: "box" };
 
@@ -272,12 +278,12 @@ export const BUILTIN: Recipe[] = [
   {
     id: "watch-page",
     title: "Watch a web page",
-    description: "Compare a page's visible text on a schedule. Requires an open Browser view; the first check saves a baseline.",
+    description: "See when the words on a page change. The Browser has to be open. The first check remembers how the page looks now.",
     icon: "globe",
     category: "browser",
     inputs: [
       { name: "url", label: "Page address", type: "url", required: true },
-      { name: "watchId", label: "Unique watch ID", type: "text", required: true, placeholder: "Letters, numbers, underscores or hyphens" },
+      { name: "watchId", label: "A short name for this page", type: "text", required: true, placeholder: "Letters, numbers, - and _, like news-page" },
     ],
     prompt: "",
     steps: [
@@ -1077,6 +1083,9 @@ export function formatWhen(ms: number, tz: number, now: number, zone?: string): 
   if (days >= 7) return `${DAY_SHORT[p.wd]} ${p.d} ${MONTH_SHORT[p.m - 1]} ${hm}`;
   return `${DAY_SHORT[p.wd]} ${hm}`;
 }
+
+/** `formatWhen` after other words: "Next tomorrow 17:00", not "Next Tomorrow 17:00". A day's or month's name keeps its capital. */
+export const midLine = (when: string): string => when.replace(/^(Today|Tomorrow)\b/, (w) => w.toLowerCase());
 
 export type TzSource = "given" | "device" | "assumed-utc";
 

@@ -19,6 +19,8 @@ import { PracticeButton, PracticePanel, usePractice } from "./Practice";
 import { FolderField, NoteField } from "./ThingField";
 
 const MENU_WIDTH = 220;
+/** "Notes", "Notes and Agent", "Browser, Notes and Agent". */
+const inWords = (names: readonly string[]): string => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 /** What a run may do, for somebody deciding whether to press Run. The mode's own name is in the line's title. */
 const MODE_WORDS: Record<Mode, string> = {
   read: "Only reads. It changes nothing.",
@@ -255,7 +257,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
   const does = <>
     <StepsPreview recipe={recipe} />
     <div class="rc-sub rc-mode"><span title={`${MODE_INFO[recipe.mode].label} mode`}>{recipe.mode === "full" && <Icon name="shield" size={11} />}{MODE_WORDS[recipe.mode]}</span>{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
-      installed.size === 0 ? " No actions are listed here." : agentMissing ? " No Agent actions are listed here." : ""}</div>
+      installed.size === 0 ? " No actions are listed here." : ""}</div>
   </>;
   const tiles = <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={20} />;
   const close = () => { if (visible.current) { visible.current = false; closeReview(); onClose(); } };
@@ -269,6 +271,7 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
       footer={list.on ? <RunListFooter list={list} disabled={inputComposing || missing.length > 0} /> : footer}>
       {getApps.length > 0 && (
         <div class="rc-apps" aria-label="Apps this recipe uses">
+          {catalogue === "checked" && <div class="rc-sub">It needs {inWords(getApps.map((a) => appInfo(a).name))}, which {getApps.length === 1 ? "is" : "are"} not ready here.</div>}
           {getApps.map((a) => {
             const info = appInfo(a);
             return (
@@ -279,7 +282,6 @@ export function Detail({ recipe, presetInputs, names, routines = NO_ROUTINES, ac
               </div>
             );
           })}
-          {catalogue === "checked" && missing.length > 0 && <div class="rc-sub">No actions from {missing.map((m) => appInfo(m).name).join(" or ")} are listed here.</div>}
         </div>
       )}
 

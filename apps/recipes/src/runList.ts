@@ -35,7 +35,7 @@ export function listOffer(recipe: Recipe): { offered: boolean; why?: string } {
   const asks = recipe.steps.find((s) => s.ask);
   if (asks) return { offered: false, why: `It can’t run for a list: “${stepName(asks)}” asks you first, at every run.` };
   // The Browser keeps one page per watch ID and refuses a second one, so every run after the first would fail.
-  if (recipe.steps.some((s) => s.action === "browser.page.compare.v1")) return { offered: false, why: "It can’t run for a list: each page needs a watch ID of its own." };
+  if (recipe.steps.some((s) => s.action === "browser.page.compare.v1")) return { offered: false, why: "It can’t run for a list: each page needs a short name of its own." };
   return { offered: true };
 }
 

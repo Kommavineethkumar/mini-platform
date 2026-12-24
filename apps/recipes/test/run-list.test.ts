@@ -28,7 +28,7 @@ describe("which recipes a list is offered for", () => {
     expect(o.why).toContain("“Save a note” asks you first, at every run");
   });
   it("refuses the page watch, whose watch ID belongs to one page", () => {
-    expect(listOffer(BUILTIN.find((r) => r.id === "watch-page") ?? recipe())).toMatchObject({ offered: false, why: expect.stringContaining("watch ID") });
+    expect(listOffer(BUILTIN.find((r) => r.id === "watch-page") ?? recipe())).toMatchObject({ offered: false, why: expect.stringContaining("short name of its own") });
   });
   it("starts with the address or path that must be filled in", () => {
     expect(likelyInput(recipe({ inputs: [WHO, FOLDER, PAGE] }))).toBe(PAGE);
