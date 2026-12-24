@@ -578,6 +578,16 @@ export function App() {
       selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null); void load(); void loadTrash();
     });
     const offVis = mini.on("visibility", (v) => { if (v) refreshOnReturn(); else { returning.current = null; void flush(); } });
+    // A note made or changed elsewhere (by the Agent, or in another Notes view) joins the list while it is on screen too. The one
+    // open here is left out: its saves are this view's own.
+    let follow = 0;
+    const offStored = mini.on("storage.changed", (e) => {
+      const { workspace: ws, key } = (e ?? {}) as { workspace?: string; key?: string }, s = selRef.current;
+      if (roomRef.current || typeof key !== "string" || !key.startsWith(KEY_PREFIX) || (ws && ws !== workspace.current)) return;
+      if ("id" in s && key === KEY_PREFIX + s.id) return;
+      window.clearTimeout(follow);
+      follow = window.setTimeout(() => { void load(); }, 300);
+    });
     const onFocus = refreshOnReturn;
     const onBlur = () => { returning.current = null; };
     const onHide = () => { void flush(); };
@@ -649,7 +659,7 @@ export function App() {
       setWidth(w < 360 ? 300 : w < 560 ? 480 : w < 760 ? 700 : 9999);
     });
     if (rootRef.current) ro.observe(rootRef.current);
-    return () => { offCtx(); offVis(); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
+    return () => { offCtx(); offVis(); offStored(); window.clearTimeout(follow); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
 
   /** View params (CONTRACT § 5): `{ noteId }` opens a note (with `rename: true`, ready for a new title), `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ filter: "pinned" | "tasks" }` turns on a quick filter (anything else turns it off), `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */

@@ -143,3 +143,18 @@ it("a view let go to save memory leaves its row unmarked; back in front it marks
   await tick();
   expect(marked()).toEqual([["n_old", "v1"]]);
 });
+
+it("a note made elsewhere joins the list on screen, and the open note's own saves do not read it again", async () => {
+  await mount();
+  await command("activate", { id: "n_1" });
+  apiMocks.list.mockClear();
+  const say = (key: string, workspace = "local:ws_1") => act(async () => { sdk.events.get("storage.changed")?.({ workspace, key }); await new Promise((r) => setTimeout(r, 350)); });
+  await say("note:n_1");
+  await say("prefs");
+  await say("note:n_new", "local:ws_2");
+  expect(apiMocks.list).not.toHaveBeenCalled();
+  apiMocks.list.mockResolvedValue([...NOTES, { id: "n_new", text: "From the Agent", title: "From the Agent", pinned: false, createdAt: 9, updatedAt: 9_000 }]);
+  await say("note:n_new");
+  expect(apiMocks.list).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toContain("From the Agent");
+});
