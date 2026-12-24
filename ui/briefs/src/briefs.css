@@ -45,7 +45,7 @@
 .brief-with .brief-first-sub { margin-inline-start: auto; flex: none; }
 .brief-with .brief-first-sub[data-standing="needs"], .brief-with .brief-first-sub[data-standing="failed"] { color: var(--ink); font-weight: var(--fw-medium); }
 li.brief-could { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-25); }
-.brief-first li.brief-could > button { flex: 1; min-width: 0; width: auto; padding-inline-end: var(--sp-2); }
+.brief-first .brief-could > button { flex: 1; min-width: 0; width: auto; padding-inline-end: var(--sp-2); }
 .brief-first li > button.brief-could-words { flex: 1; min-width: 0; width: auto; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-2) var(--sp-25) var(--sp-4); }
 .brief-could-ask { font-weight: var(--fw-medium); line-height: 1.35; overflow-wrap: anywhere; }
 .brief-could .brief-could-words > .brief-first-sub { margin: 0; max-width: 100%; }

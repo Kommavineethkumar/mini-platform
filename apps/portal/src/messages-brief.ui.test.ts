@@ -337,7 +337,7 @@ it("forgets a task that is gone or was given to someone else, and keeps the word
 
 /** Bea asks for a fact, and for something to be put together without a question mark. */
 const askWork = () => {
-  const list = w.hist.c2!, base = list[0];
+  const list = w.hist.c2 ?? [], base = list[0];
   list.push({ ...base, id: "c2-m2", seq: 2, from: BEA, at: Date.now(), body: "What time do the doors close? Please send me a list of what is left." });
   Object.assign(w.convs[1], { head: 2, lastAt: Date.now() });
 };
