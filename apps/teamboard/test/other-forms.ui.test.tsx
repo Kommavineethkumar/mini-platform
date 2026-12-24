@@ -3,17 +3,10 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-<<<<<<< HEAD
 import type { BoardData, Ctx, Task } from "../src/core";
-import type { FormEntry } from "../src/forms";
-import { placeKey } from "../src/everywhere";
-import { entriesOf, fitsStill, nearestFirst } from "../src/otherForms";
-=======
-import type { Ctx, Task } from "../src/core";
 import { entriesOf, type FormEntry } from "../src/forms";
 import { placeKey } from "../src/everywhere";
-import { nearestFirst } from "../src/otherForms";
->>>>>>> origin/main
+import { fitsStill, nearestFirst } from "../src/otherForms";
 import type { Target } from "../src/copyTo";
 import { followNet } from "./followNet";
 import { device, teamNet, teamScope } from "./team";
