@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { entryValue, type DiscussionEntry } from "@mini/types/discussionIndex";
+import { parseItemLink } from "@mini/types/itemLink";
 import { shelfValue, type ShelfEntry } from "@mini/types/teamShelf";
 import worker from "../src/worker";
 import { fakePortal, type FakePortal } from "./fakePortal";
@@ -42,6 +43,17 @@ describe("platform.team.items", () => {
     expect([one.items.length, one.total]).toEqual([1, 4]);
     expect(p.sent, "looking changes nothing").toEqual([]);
   });
+  it("gives each item a link that opens it in this very place, with the view the team knows and never its name", async () => {
+    const key = "Plan (v2) & more/ü.md", p = fakePortal({ items: [talk(key, { view: "main", conversation: "c_1" })], shelf: [onShelf("a")] });
+    const at = (r: Out, k: string) => parseItemLink(r.items.find((i: Out) => i.key === k).link);
+    const inProject = await run("platform.team.items.v1", {}, p);
+    expect(at(inProject, key)).toEqual({ app: APP, view: "main", key, workspace: "w1", project: "p1" });
+    expect(at(inProject, "a")).toEqual({ app: APP, key: "a", workspace: "w1", project: "p1" });
+    expect(JSON.stringify(inProject.items.map((i: Out) => i.link))).not.toMatch(/Board|acc|o1/);
+    const inWorkspace = await run("platform.team.items.v1", {}, p, { context: { account: "acc", org: "o1", workspace: "acc/w1" } });
+    expect(at(inWorkspace, "a")).toEqual({ app: APP, key: "a", workspace: "w1" });
+  });
+
   it("leaves out an entry that stands under another item's id or is not one", async () => {
     const [, value] = talk("a");
     const p = fakePortal({ items: [[discussionEntryId(APP, "other"), value], ["x", { v: 9 }], ["y", null]] });
@@ -78,7 +90,7 @@ describe("platform.team.discussion.read", () => {
       { seq: 2, from: "You", at: new Date(T + 1).toISOString(), text: "Yes", via: "Mini agent", mine: true },
       { seq: 3, from: "Ben", at: new Date(T + 2).toISOString(), text: "@Asha over to you: finish it", handover: true },
     ]);
-    expect(r).toMatchObject({ title: "Board a", resolved: false });
+    expect(r).toMatchObject({ title: "Board a", link: `mini://open?app=${APP}&item=a&ws=w1&prj=p1`, resolved: false });
     expect(r.before).toBeUndefined();
     expect(r.untrusted.source).toBe("your team");
     expect(p.sent, "nothing is joined, and nothing is marked as read").toEqual([]);
