@@ -3,7 +3,6 @@
 // drawn only where they show, so a note of thousands of parts opens as fast as one of ten.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini } from "@mini/sdk";
 import { Banner, Button, Icon, IconButton, MenuItem, Popover, Sheet, formatShortcut, isApplePlatform, useListMotion } from "@mini/kit";
 import { titleOf } from "../core";
 import { plainTitle } from "../outline/headings";
@@ -27,13 +26,14 @@ export interface ArrangeSheetProps {
   stale: boolean; fixed: boolean;
   /** How many new notes are made so far, while the note is being updated. */
   busy: { done: number; of: number } | null;
-  /** Why the last try changed nothing. */
-  failed: string | null;
+  /** Why the last try changed nothing; `newer` when there is a newer version to show. */
+  failed: { why: string; newer?: boolean } | null;
+  onNewer: () => void;
   onApply: (written: Written, doc: Doc, pick: number | null) => void;
   onAgain: () => void; onClose: () => void;
 }
 
-export function ArrangeSheet({ title, work: first, keep, titles, stale, fixed, busy, failed, onApply, onAgain, onClose }: ArrangeSheetProps) {
+export function ArrangeSheet({ title, work: first, keep, titles, stale, fixed, busy, failed, onNewer, onApply, onAgain, onClose }: ArrangeSheetProps) {
   const [work, setWork] = useState(first);
   const [splitting, setSplitting] = useState(false);
   const step = work.steps[work.steps.length - 1] as Step, { doc } = step;
@@ -51,7 +51,7 @@ export function ArrangeSheet({ title, work: first, keep, titles, stale, fixed, b
   const notices = (
     <>
       {stale && <Banner tone="warn" title="This note changed while you were arranging it" action={<Button size="sm" onClick={onAgain}>Start again</Button>}>Your arrangement is of the text as it was, so it can't be used on the new one. Start again to arrange the note as it is now.</Banner>}
-      {failed && !stale && <Banner tone="warn">{failed}</Banner>}
+      {failed && !stale && <Banner tone="warn" action={failed.newer && <Button size="sm" onClick={onNewer}>Show the newer version</Button>}>{failed.why}</Banner>}
     </>
   );
   const making = busy && <span class="arr-said" role="status">{busy.of ? `Making note ${Math.min(busy.done + 1, busy.of)} of ${busy.of}…` : "Updating the note…"}</span>;
@@ -236,7 +236,7 @@ function PartList({ step, canUndo, fixed, names, onStep, onPick, onUndo }: {
   const leadWords = lead.body.trim();
   const inPick = (i: number) => !!here && i > here.i && i < here.row.end;
   return (
-    // Keys reach here from the list and the buttons over it; each of those is a control of its own.
+    // biome-ignore lint/a11y/noStaticElementInteractions: keys of the list and of the buttons over it, which are the controls
     <div class="arr-list" onKeyDown={onKey}>
       <div class="arr-tools" role="toolbar" aria-label={name ? `Change ${name}` : "Change the part"}>
         <Button size="sm" icon="up" title={`Move up (${formatShortcut("Alt+ArrowUp")})`} disabled={!can.up} onClick={() => move(-1)}>Up</Button>
@@ -285,6 +285,7 @@ function PartList({ step, canUndo, fixed, names, onStep, onPick, onUndo }: {
 function PartRow({ seen: { part, row, i, folded }, picked, under, moving, name, onFold }: { seen: Seen; picked: boolean; under: boolean; moving: boolean; name: string | undefined; onFold: () => void }) {
   const holds = row.end > i + 1;
   return (
+    // biome-ignore lint/a11y/useFocusableInteractive: the tree has the keyboard and names the row it is at (aria-activedescendant)
     <div id={`part-${part.id}`} class="arr-row" role="treeitem" data-part={part.id} data-flip-key={part.id} aria-level={row.depth + 1} aria-posinset={row.pos} aria-setsize={row.size} aria-selected={picked} aria-expanded={holds ? !folded : undefined}
       data-under={under ? "" : undefined} data-moving={moving ? "" : undefined} style={{ "--depth": row.depth }}>
       <span class="arr-grip" aria-hidden="true" title="Drag to move" />

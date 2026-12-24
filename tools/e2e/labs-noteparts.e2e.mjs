@@ -188,10 +188,16 @@ try {
     await page.keyboard.press("Alt+ArrowDown");
     await act("notes.update.v1", { id, text: `${NOTE}\nTheo added this line.\n` });
     await page.waitForTimeout(500);
-    const again = btn(frame, "Start again");
-    if (!(await again.count())) { await btn(frame, "Update note").click(); await frame.locator(".arr", { hasText: "nothing was updated" }).waitFor(); }
+    await btn(frame, "Update note").click();
+    await btn(frame, "Show the newer version").waitFor();
     await snap(page, "wide-light-newer");
     assert.ok((await stored(id)).includes("Theo added this line."));
+    await btn(frame, "Show the newer version").click();
+    await btn(frame, "Start again").click();
+    await page.waitForTimeout(300);
+    await page.keyboard.press("Alt+ArrowDown"); await btn(frame, "Update note").click();
+    await frame.locator(".parts-done", { hasText: "Arranged" }).waitFor();
+    assert.ok((await value(frame)).endsWith("Theo added this line.\n"));
   });
   await page.close();
 

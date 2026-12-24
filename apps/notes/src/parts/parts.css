@@ -11,19 +11,20 @@
 /* The list scrolls by itself: the buttons over it stay. */
 .arr-scroll { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-inline: calc(-1 * var(--sp-2)); padding-bottom: var(--sp-1); border-top: 1px solid var(--hair); }
 .arr-tree { position: relative; outline: none; }
-.arr-row, .arr-lead { position: relative; display: flex; align-items: center; gap: var(--sp-1); height: calc(46px * var(--text-scale)); box-sizing: border-box; padding: 0 var(--sp-3) 0 calc(var(--sp-05) + var(--depth, 0) * var(--sp-5)); border-radius: var(--r-md); } /* style-ok: two lines of text, the same for every row, so a long list knows where each is */
+.arr-row, .arr-lead { position: relative; display: flex; align-items: center; gap: var(--sp-1); height: calc(46px * var(--text-scale)); box-sizing: border-box; padding: 0 var(--sp-3) 0 calc(var(--sp-05) + 14px + var(--sp-1) + var(--depth, 0) * var(--sp-5)); border-radius: var(--r-md); } /* style-ok: two lines of text, the same for every row, so a long list knows where each is */
 .arr-row { cursor: default; user-select: none; -webkit-user-select: none; }
 .arr-lead { padding-left: calc(var(--sp-05) + 14px + 18px + 2 * var(--sp-1)); color: var(--muted); } /* style-ok: as wide as the handle and the fold mark before a part's title */
 .arr-row:hover { background: var(--hover); }
 .arr-row[data-under] { background: var(--fill); border-radius: 0; }
 .arr-row[aria-selected="true"] { background: var(--sel); }
-.arr-tree:focus-visible .arr-row[aria-selected="true"] { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.arr-tree:focus-visible .arr-row[aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .arr-tree[data-dragging] { cursor: grabbing; }
 .arr-tree[data-dragging] .arr-row:hover { background: none; }
 .arr-row[data-moving] { opacity: var(--op-dim); }
 /* A line up from each part to the one it is under. */
 .arr-row:not([aria-level="1"])::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--sp-05) + 14px + 9px + var(--sp-1) + (var(--depth) - 1) * var(--sp-5)); width: 1px; background: var(--hair); } /* style-ok: under the middle of the fold mark of the part above */
-.arr-grip { flex: none; width: 14px; height: var(--hit-sm); cursor: grab; touch-action: none; opacity: 0; color: var(--muted); background: radial-gradient(circle, currentColor 1px, transparent 1.5px) center / 5px 5px space content-box; padding: 5px 2px; box-sizing: border-box; }
+/* The handles stand in one column, whatever the level. */
+.arr-grip { position: absolute; left: var(--sp-05); width: 14px; height: var(--hit-sm); cursor: grab; touch-action: none; opacity: 0; color: var(--muted); background: radial-gradient(circle, currentColor 1px, transparent 1.5px) center / 5px 5px space content-box; padding: 5px 2px; box-sizing: border-box; } /* style-ok: two columns of dots, five pixels apart */
 .arr-row:is(:hover, [aria-selected="true"]) .arr-grip { opacity: .7; }
 @media (hover: none) { .arr-grip { opacity: .7; } }
 .arr-fold { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: var(--hit-sm); color: var(--muted); }
@@ -40,7 +41,7 @@
 .arr-none { padding: var(--sp-4) var(--sp-3); }
 .arr-note b { font-weight: var(--fw-semibold); color: var(--ink); }
 .df > .arr-left { margin-right: auto; }
-.df > .arr-left > .btn { margin-left: calc(-1 * var(--sp-2)); }
+.df > .arr-left > .btn { margin-left: calc(-1 * var(--sp-35)); }
 .arr-said { font-size: var(--fs-sm); color: var(--muted); }
 
 .split-say { margin: 0; font-size: var(--fs-body); line-height: 1.5; }

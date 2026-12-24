@@ -37,15 +37,15 @@ export interface PartsProps {
   /** The text is not the person's to change now (view only, being deleted, or two versions to choose from). */
   fixed: boolean;
   refs: NotesRefs; composition: Ref<HTMLTextAreaElement | null>;
-  onInput: (text: string) => void; flush: () => Promise<boolean>; refresh: () => void; announce: Announce;
+  onInput: (text: string) => void; flush: () => Promise<boolean>; openNote: (id: string) => Promise<boolean>; refresh: () => void; announce: Announce;
 }
 
-export function useParts({ on, sel, draft, text, mode, notes, fixed, refs: { selRef, draftRef, taRef, previewRef, workspace, store }, composition, onInput, flush, refresh, announce }: PartsProps): { start?: () => void; sheet: ComponentChildren; strip: ComponentChildren } {
+export function useParts({ on, sel, draft, text, mode, notes, fixed, refs: { selRef, draftRef, taRef, previewRef, workspace, store }, composition, onInput, flush, openNote, refresh, announce }: PartsProps): { start?: () => void; sheet: ComponentChildren; strip: ComponentChildren } {
   const noteId = sel.kind === "note" ? sel.id : null;
   const [open, setOpen] = useState<{ noteId: string; ws: string | undefined; turn: number } | null>(null);
   const [Sheet, setSheet] = useState<((p: ArrangeSheetProps) => ComponentChildren) | null>(null);
   const [busy, setBusy] = useState<ArrangeSheetProps["busy"]>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<ArrangeSheetProps["failed"]>(null);
   const [done, setDone] = useState<Done | null>(null);
   const kept = useRef<{ noteId: string; ws: string | undefined; work: Work } | null>(null);
   const run = useRef<{ stop: boolean } | null>(null);
@@ -101,11 +101,12 @@ export function useParts({ on, sel, draft, text, mode, notes, fixed, refs: { sel
     const still = () => here() && !live.current.fixed && !composition.current && same(draftRef.current, base);
     const made: Made[] = [];
     /** Take the new notes back, then say what happened. */
-    const no = async (why: string) => {
+    const no = async (why: string, newer = false) => {
       let left = 0;
       for (const n of made) if (ws !== mini.context?.workspace || !await source.remove(n.id, ws).catch(() => false)) left++;
       if (made.length) refresh();
-      setFailed(left ? `${why} ${left === 1 ? "One new note was" : `${left} new notes were`} already made and could not be removed: ${made.slice(0, 3).map((n) => `“${n.name}”`).join(", ")}${made.length > 3 ? " and others" : ""}.` : why);
+const words = left ? `${why} ${left === 1 ? "One new note was" : `${left} new notes were`} already made and could not be removed: ${made.slice(0, 3).map((n) => `“${n.name}”`).join(", ")}${made.length > 3 ? " and others" : ""}.` : why;
+      setFailed({ why: words, newer });
     };
     run.current = me;
     setFailed(null); setBusy({ done: 0, of: planned.notes.length });
@@ -114,7 +115,7 @@ export function useParts({ on, sel, draft, text, mode, notes, fixed, refs: { sel
       if (!await flush()) return await no("This note could not be saved first, so nothing was updated.");
       const stored = source === api ? await api.get(id, ws) : (await source.list()).find((n) => n.id === id);
       if (!still()) return await no(STALE);
-      if (!stored || !same(stored.text, base)) return await no("A newer version of this note was saved somewhere else, so nothing was updated. Open the note again to see it.");
+      if (!stored || !same(stored.text, base)) return await no("A newer version of this note was saved somewhere else, so nothing was updated.", true);
       let plan = planned;
       if (planned.notes.length) {
         // The list may not be the whole library: each name is looked up, so that a link finds the note made for it.
@@ -207,6 +208,7 @@ export function useParts({ on, sel, draft, text, mode, notes, fixed, refs: { sel
       <Portal>
         <Sheet key={`${shown.noteId}:${shown.turn}`} title={titleOf(draft)} work={kept.current.work} keep={(w) => { if (kept.current) kept.current.work = w; }}
           titles={titlesOf(notes)} stale={!same(draft, kept.current.work.base)} fixed={fixed} busy={busy} failed={failed}
+          onNewer={() => void openNote(shown.noteId).then((ok) => { if (ok) setFailed(null); })}
           onApply={(w, doc, pick) => void apply(w, doc, pick)} onAgain={() => { work(true); setFailed(null); setOpen({ ...shown, turn: shown.turn + 1 }); }} onClose={close} />
       </Portal>
     ),
