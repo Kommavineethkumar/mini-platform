@@ -4936,6 +4936,13 @@
       "default": "08:00"
     },
     {
+      "key": "updatesOnPhone",
+      "type": "boolean",
+      "title": "Page updates on your paired phone",
+      "description": "Show what changed on the pages you watch in Mini on a phone you paired, while it is open there. Nothing goes to the phone's lock screen.",
+      "default": true
+    },
+    {
       "key": "sleepAfterMinutes",
       "type": "number",
       "title": "Sleep tabs after (minutes)",
