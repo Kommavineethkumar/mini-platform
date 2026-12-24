@@ -34,6 +34,7 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   const headEl = useRef<HTMLHeadingElement>(null);
   const askForm = useRef<HTMLFormElement>(null);
   const changeFocus = useRef<{ from: HTMLButtonElement; tabId: string; article: Article }>();
+  const goalFocus = useRef<{ from: HTMLButtonElement; tabId: string; article: Article }>();
   const dropsList = useRef<HTMLUListElement>(null);
   const previousView = useRef({ tabId, article, run: st?.run, status: st?.status, isPrivate });
   const composingGoal = useSignal(false);
@@ -70,14 +71,24 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
   }, [tabId, article, runId, status, isPrivate]);
   const askMode = st?.ask.mode;
   useLayoutEffect(() => {
-    const focus = changeFocus.current;
-    changeFocus.current = undefined;
+    const focus = changeFocus.current, goal = goalFocus.current;
+    changeFocus.current = undefined; goalFocus.current = undefined;
     const active = document.activeElement;
-    if (!focus || focus.tabId !== tabId || focus.article !== article || status !== "asking" || askMode === "goal" ||
+    if (isPrivate || status !== "asking") return;
+    const field = askForm.current?.querySelector<HTMLInputElement>('input[type="text"]');
+    // The embedded Browser cannot use HTML autofocus. Only the user's freshly selected goal control may move focus to
+    // its field. Arrow-key roving starts at the previously selected tab and keeps the tab strip's own focus behavior.
+    if (goal && goal.tabId === tabId && goal.article === article && askMode === "goal" &&
+        goal.from.isConnected && active === goal.from) {
+      field?.focus({ preventScroll: true });
+      return;
+    }
+    if (!focus || focus.tabId !== tabId || focus.article !== article ||
         focus.from.isConnected || (active !== document.body && active !== focus.from)) return;
-    // Goal already focuses its text field. In the other modes, resume at the selected mode.
-    askForm.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
-  }, [tabId, article, status, askMode]);
+    // A focused Change button disappeared. Restore focus to its own goal field or selected mode, not a newer control.
+    const next = askMode === "goal" ? field : askForm.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]');
+    next?.focus({ preventScroll: true });
+  }, [tabId, article, status, askMode, isPrivate]);
   useLayoutEffect(() => {
     const focus = dropFocus.current;
     dropFocus.current = undefined;
@@ -151,10 +162,17 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
           {st.preparationFailed && <p class="rw-note" role="alert">Couldn’t finish this rewrite. Your settings are still here. Try again.</p>}
           <Segmented label="Rewrite it" value={st.ask.mode} items={MODES} onChange={(mode) => {
             if (mode !== "goal") composingGoal.value = false;
+            else if (st.ask.mode !== "goal") {
+              const from = document.activeElement;
+              if (from instanceof HTMLButtonElement && from.matches('[role="tab"][aria-selected="false"]') &&
+                  askForm.current?.contains(from) && from.textContent?.trim() === MODES.find(m => m.value === mode)?.label) {
+                goalFocus.current = { from, tabId, article };
+              }
+            }
             setAsk(tabId, { ...st.ask, mode });
           }} />
           {st.ask.mode === "goal" && (
-            <Field key={tabId} label="Your goal" value={st.ask.goal ?? ""} placeholder="What do you want from this page?" autoFocus
+            <Field key={tabId} label="Your goal" value={st.ask.goal ?? ""} placeholder="What do you want from this page?"
               onInput={(goal) => { if (!composingGoal.peek()) updateGoal(goal); }} onCompositionStart={() => { composingGoal.value = true; }}
               onCompositionEnd={(goal) => { updateGoal(goal); composingGoal.value = false; }} />
           )}

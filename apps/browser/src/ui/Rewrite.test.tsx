@@ -1,7 +1,7 @@
 // The web, rewritten for you (Labs): the rewrite view. Each sentence carries a mark naming its source, hovering or focusing it
 // lights that passage in the original, "What I dropped" restores passages in place, sentences that can't be grounded are set
 // apart, and Show original is one press away.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { CondenseRequest, CondenseResult } from "@mini/types";
@@ -543,4 +543,66 @@ it("says plainly that a page with no text has nothing to rewrite, and offers not
   expect(status).not.toContain("could be found");
   expect(byText("button", "Change")).toBeUndefined();
   expect(root.querySelector(".rw-drops")).toBeNull();
+});
+
+describe("Rewrite goal focus in the hosted view", () => {
+  it("uses the explicitly selected goal tab to focus the input without an HTML autofocus attribute", async () => {
+    await show(null);
+    const target=must(byText("button","For a goal"));
+    target.focus();
+    await press(target);
+    const goal=must(root.querySelector<HTMLInputElement>('.rw-ask input[type="text"]'));
+    expect(goal.hasAttribute("autofocus")).toBe(false);
+    expect(document.activeElement).toBe(goal);
+  });
+
+  it("does not use auto focus to steal a user's newer focus after goal selection", async () => {
+    const outside=document.body.appendChild(document.createElement("input"));
+    try {
+      await show(null);
+      const target=must(byText("button","For a goal")); target.focus();
+      await act(()=> { target.click(); outside.focus(); });
+      expect(root.querySelector<HTMLInputElement>('.rw-ask input[type="text"]')?.hasAttribute("autofocus")).toBe(false);
+      expect(document.activeElement).toBe(outside);
+    } finally { outside.remove(); }
+  });
+
+  it("preserves roving keyboard focus on the newly selected goal tab", async () => {
+    await show(null);
+    const first=must(byText("button","Shorter")), goalTab=must(byText("button","For a goal"));
+    first.focus();
+    await act(()=> { first.dispatchEvent(new KeyboardEvent("keydown",{key:"End",bubbles:true})); });
+    await vi.waitFor(()=> expect(goalTab.getAttribute("aria-selected")).toBe("true"));
+    await vi.waitFor(()=> expect(document.activeElement).toBe(goalTab));
+    expect(root.querySelector<HTMLInputElement>('.rw-ask input[type="text"]')?.hasAttribute("autofocus")).toBe(false);
+  });
+
+  it("a retained goal opening or a restored tab must not acquire focus without a current user gesture", async () => {
+    const outside=document.body.appendChild(document.createElement("input"));
+    try {
+      outside.focus();
+      setAsk("t1",{mode:"goal",goal:"oven",local:true});
+      await show(null);
+      const goal=must(root.querySelector<HTMLInputElement>('.rw-ask input[type="text"]'));
+      expect(goal.value).toBe("oven");
+      expect(goal.hasAttribute("autofocus")).toBe(false);
+      expect(document.activeElement).toBe(outside);
+    } finally { outside.remove(); }
+  });
+
+  it.each([false,true])("returns focused Change to its goal only if no newer focus is owned (%s)", async newerFocus => {
+    const outside=document.body.appendChild(document.createElement("input"));
+    try {
+      setAsk("t1",{mode:"goal",goal:"oven",local:true});
+      await show(null);await rewriteNow();
+      const change=must(byText("button","Change"));
+      change.focus();
+      await act(()=> { change.click(); if(newerFocus) outside.focus(); });
+      const goal=must(root.querySelector<HTMLInputElement>('.rw-ask input[type="text"]'));
+      expect(goal.value).toBe("oven");
+      expect(change.isConnected).toBe(false);
+      expect(goal.hasAttribute("autofocus")).toBe(false);
+      expect(document.activeElement).toBe(newerFocus?outside:goal);
+    } finally { outside.remove(); }
+  });
 });
