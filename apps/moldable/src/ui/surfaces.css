@@ -39,7 +39,6 @@
 .sf-pages { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); overflow: auto; }
 /* The list stays in reach while a long page or script scrolls beside it; the rule between them belongs to the page, so it runs to the bottom. */
 :is(.sf-nb > .sf-pages, .sf-tools > .sf-tool-list) { position: sticky; top: 0; align-self: start; max-height: calc(100vh - var(--sp-10)); }
-.sf-main { min-width: 0; overflow: auto; }
 :is(.sf-nb, .sf-tools) > .sf-main { border-left: 1px solid var(--hair); }
 /* Two groups where a team shares pages: the person's own, and the team's. */
 .sf-group { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
@@ -47,6 +46,7 @@
 .sf-group > .sf-muted, .sf-group-say { padding: 0 var(--sp-2); }
 .sf-group-head { display: flex; align-items: center; gap: var(--sp-1); min-height: 28px; padding-left: var(--sp-2); }
 .sf-group-head h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sf-main { min-width: 0; overflow: auto; }
 .sf-page { display: flex; flex-direction: column; }
 /* On a page a team shares */
 :is(.sf-page, .sf-tool-edit) > .sf-toolbar > .sf-grow { min-width: min(100%, 16ch); }
@@ -109,6 +109,7 @@
 /* Text has no kind or Run to show, so its More sits in the corner and the words start at the top. */
 .sf-snip.text { position: relative; padding-top: var(--sp-2); }
 .sf-snip.text > .sf-snip-head { position: absolute; top: var(--sp-1); right: var(--sp-2); }
+.sf-snip.text > .sf-prose { padding-right: calc(var(--hit-sm) + var(--sp-2)); }
 .sf-kind { margin-right: auto; font-size: var(--fs-meta); color: var(--muted); }
 /* The More of a text waits for a pointer or focus on it; always there beside Run (its empty place left Run adrift), on touch and in forced colours. Opacity, not
    display/visibility, so it stays in the tab order. */
@@ -116,7 +117,6 @@
 .sf-snip:not(.text) .sf-snip-more, .sf-snip:hover .sf-snip-more, .sf-snip:focus-within .sf-snip-more, .sf-snip-more:has([aria-expanded="true"]) { opacity: 1; }
 @media (hover: none), (forced-colors: active) { .sf-snip-more { opacity: 1; } }
 .sf-prose { min-height: 28px; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); font-size: var(--fs-body); line-height: var(--lh); }
-.sf-snip.text > .sf-prose { padding-right: calc(var(--hit-sm) + var(--sp-2)); }
 .sf-snip.text > .sf-prose { padding-right: calc(var(--hit-sm) + var(--sp-2)); }
 .sf-prose:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-still-prose:hover { background: none; }
@@ -262,7 +262,7 @@ button.sf-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-still-indent { padding-left: calc(var(--level, 0) * 14px); } /* style-ok: the tree view's own indent step */
 
 /* Search for the Examples table, in the shape of the app's other fields: press / to focus, Escape to clear. Its edge is --faint, which is 3:1 on the page in both themes. */
-.sf-search { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: max(28px, var(--hit-sm)); padding: 0 var(--sp-25); border-radius: var(--c-field-r, var(--r-md)); border: 1px solid var(--faint); background: var(--field); color: var(--muted); }
+.sf-search { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: max(28px, var(--hit-sm)); padding: 0 var(--sp-25); border-radius: min(var(--c-field-r, var(--r-md)), 16px); border: 1px solid var(--faint); background: var(--field); color: var(--muted); } /* style-ok: a look's field radius, kept under 16px on a box that can grow */
 .sf-search:focus-within { outline: 2px solid var(--focus-ring); }
 .sf-search input { all: unset; flex: 1; min-width: 0; width: 11.5em; font: inherit; font-size: var(--fs-sm); color: var(--ink); }
 .sf-search input::placeholder { color: var(--muted); opacity: 1; }
