@@ -31,11 +31,13 @@ export interface Job {
   total: number;
   run: (watch: JobWatch) => Promise<JobResult>;
   back: (job: JobResult, watch: JobWatch) => Promise<JobResult>;
+  /** Go to what the job made, offered beside its Undo. */
+  show?: (job: JobResult) => void;
 }
 
 export interface Jobs {
   running: Running | undefined;
-  ended: { owner: string; result: JobResult } | undefined;
+  ended: { owner: string; result: JobResult; show?: () => void } | undefined;
   /** The caller has asked about unsaved edits and that nothing else is running. */
   start: (job: Job) => void;
   undo: () => void;
@@ -55,7 +57,7 @@ export function useJobs(host: JobHost): Jobs {
   useEffect(() => () => { live.current = false; }, []);
   const [running, paintRunning] = useState<Running>();
   const stop = useRef(false);
-  const [ended, setEnded] = useState<{ job: Job; owner: string; result: JobResult }>();
+  const [ended, setEnded] = useState<{ job: Job; owner: string; result: JobResult; show?: () => void }>();
   // A job's line belongs to its workspace.
   useEffect(() => { setEnded(undefined); }, [host.workspace]);
   useEffect(() => {
@@ -85,7 +87,7 @@ export function useJobs(host: JobHost): Jobs {
         words: explain,
       });
       if (!live.current) return;
-      if (current() && ownerOn(owner)) setEnded({ job, owner, result: out });
+      if (current() && ownerOn(owner)) setEnded({ job, owner, result: out, ...(job.show && !undo && out.done.length ? { show: () => { job.show?.(out); setEnded((e) => e && { ...e, show: undefined }); } } : {}) });
       else mini.ui.toast(resultWords(out));
       if (current()) now.current.finished();
     } finally { if (live.current) paintRunning(undefined); }
