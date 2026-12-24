@@ -608,14 +608,17 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
   .tb-find .inp { width: 150px; }
   .tl { padding: var(--sp-15) var(--sp-3) var(--sp-4); }
 }
-/* Two full rows instead of two ragged ones: search takes the width Filters leaves, and More sits at the right edge under it. */
-@media (max-width: 520px) {
-  .tb-bar > .tb-find { flex: 1 1 120px; }
+/* Two full rows instead of two ragged ones: search takes the width Filters leaves, and More sits at the right edge under it.
+   Search asks for enough that the views never fit beside it, which would leave More on a row of its own. */
+@media (max-width: 560px) {
+  .tb-bar > .tb-find { flex: 1 1 45%; }
   .tb-bar > .tb-find .inp { width: 100%; max-width: none; }
   .tb-bar > .grow:not([role]) { display: none; }
   .tb-bar > .mini-seg + .ib { order: 2; margin-left: auto; }
   .tb-bar > .tb-count { order: 1; margin-left: auto; }
   .tb-bar > .tb-count ~ .ib { margin-left: 0; }
+}
+@media (max-width: 520px) {
   /* Delete keeps its icon and its name for a screen reader, so Save stays on the same line as Close. */
   .ts-delete { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
