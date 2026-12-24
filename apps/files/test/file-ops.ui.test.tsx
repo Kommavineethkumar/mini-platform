@@ -594,3 +594,65 @@ it("says where a file is only when it is not in the folder on screen, and lists 
   expect(where()?.hasAttribute("hidden")).toBe(false);
   expect(where()?.firstChild?.textContent).toBe("Trip");
 });
+
+const dragRow = async (name: string, over: Element | null | undefined, drop = true) => {
+  const data = new Map<string, string>();
+  const dataTransfer = { setData: (type: string, value: string) => { data.set(type, value); }, get types() { return [...data.keys()]; }, files: [], items: [], effectAllowed: "all", dropEffect: "none" };
+  const send = async (type: string, target: Element | null | undefined) => {
+    const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer });
+    await act(() => { target?.dispatchEvent(event); });
+    return event;
+  };
+  // happy-dom has no `ondragstart`, so Preact listens there for the name as it is written in the view.
+  await send("ondragstart" in root ? "dragstart" : "DragStart", optionRow(name));
+  const taken = (await send("dragover", over)).defaultPrevented;
+  const words = root.querySelector(".drag-move")?.textContent;
+  if (drop) await send("drop", over);
+  await send("dragend", optionRow(name));
+  await settle();
+  return { taken, words, data };
+};
+
+it("moves a file by dragging its row onto a folder, and Undo brings it back", async () => {
+  await mount({ "README.md": "# Hello", "notes.md": "n", "Plans/a.md": "a" });
+  const { taken, words, data } = await dragRow("notes.md", optionRow("Plans")?.querySelector(".file-name"));
+  expect(taken).toBe(true);
+  expect(words).toBe("Move to Plans");
+  expect(JSON.stringify([...data])).not.toContain("notes");
+  expect(disk.fake.files.has("notes.md")).toBe(false);
+  expect(disk.fake.files.get("Plans/notes.md")?.content).toBe("n");
+  expect(sdk.toast).toHaveBeenLastCalledWith("Moved to Plans/notes.md", "Undo");
+  expect(root.querySelector(".drag-move")).toBeNull();
+  await pressUndo();
+  expect(disk.fake.files.get("notes.md")?.content).toBe("n");
+});
+
+it("moves a file up by dragging it onto a folder's name in the path", async () => {
+  await mount({ "Plans/a.md": "a", "Plans/b.md": "b" });
+  await enter("Plans");
+  const { words } = await dragRow("a.md", buttonIn(root.querySelector("nav"), "Workspace"));
+  expect(words).toBe("Move to the workspace folder");
+  expect(disk.fake.files.get("a.md")?.content).toBe("a");
+  expect(rows()).toEqual(["b.md"]);
+});
+
+it("takes no drop on a file, on the folder itself or where the item is already", async () => {
+  await mount({ "README.md": "# Hello", "notes.md": "n", "Plans/a.md": "a" });
+  expect((await dragRow("notes.md", optionRow("README.md"))).taken).toBe(false);
+  expect((await dragRow("Plans", optionRow("Plans"))).taken).toBe(false);
+  expect((await dragRow("notes.md", buttonIn(root.querySelector("nav"), "Workspace"))).taken).toBe(false);
+  expect([...disk.fake.files.keys()].sort()).toEqual(["Plans/a.md", "README.md", "notes.md"]);
+  expect(sdk.toast).not.toHaveBeenCalled();
+});
+
+it("asks about unsaved edits before a dragged file is moved", async () => {
+  await mount({ "README.md": "# Hello", "Plans/a.md": "a" });
+  await opened("README.md");
+  await press(buttonIn(root, "Edit"));
+  await write(root.querySelector<HTMLTextAreaElement>("textarea"), "# Changed");
+  await dragRow("README.md", optionRow("Plans"));
+  expect(document.body.textContent).toContain("Discard unsaved changes?");
+  expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
+  await press(buttonIn(document.body, "Keep editing"));
+  expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Changed");
+});
