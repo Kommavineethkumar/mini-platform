@@ -176,7 +176,7 @@
 .pal-detail-sub { font-size: var(--fs-sm); line-height: 1.4; overflow-wrap: anywhere; }
 
 /* A symbol's own glyph in the place of a row's picture. */
-.pal-symbol { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; font-size: calc(20px * var(--text-scale)); line-height: 1; } /* style-ok: the row picture's 28px box, the glyph sized to it */
+.pal-symbol { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; font-size: calc(18px * var(--text-scale)); line-height: 1; } /* style-ok: the row picture's 24px box, the glyph sized to it */
 .pal-symbol.big { width: 34px; height: 34px; font-size: calc(28px * var(--text-scale)); } /* style-ok: the detail picture's 34px box */
 
 /* An action's optional fields, folded (palette/MoreFields.tsx). */

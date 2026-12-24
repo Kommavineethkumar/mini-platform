@@ -370,14 +370,14 @@ function filtered(l: LauncherListScreen, q: string): LauncherListScreen["section
 function Mark({ it, size }: { it: LauncherItem; size: number }) {
   if (it.color) return <span class="lp-mark" style={{ width: size, height: size, background: it.color }} aria-hidden="true" />;
   if (it.mark) return <span class="lp-mark" style={{ width: size, height: size, fontSize: textPx(Math.round(size * 0.62)) }} aria-hidden="true">{it.mark}</span>;
-  return <Tile icon={it.icon ?? "doc"} size={size} radius={8} />;
+  return <Tile icon={it.icon ?? "doc"} size={size} radius={size > 24 ? 10 : 7} />;
 }
 
 function Row({ id, it, grid, selected, onHover, onPress, onMenu }: { id: string; it: LauncherItem; grid: boolean; selected: boolean; onHover: () => void; onPress: () => void; onMenu: () => void }) {
   return (
     <button type="button" id={id} class={`pal-item${grid ? " lp-tile" : ""}`} role="option" aria-selected={selected} tabIndex={-1} title={grid ? it.subtitle : undefined}
       onMouseMove={onHover} onClick={onPress} onContextMenu={(e) => { e.preventDefault(); onMenu(); }}>
-      <Mark it={it} size={grid ? 44 : 28} />
+      <Mark it={it} size={grid ? 44 : 24} />
       <span class="tl"><span class="a">{it.title}</span>{it.subtitle && !grid && <span class="b">{it.subtitle}</span>}</span>
       {!grid && it.tags?.map((t, i) => <Pill key={i} kind={TONE[t.tone ?? "neutral"]}>{t.icon && <Icon name={t.icon} size={11} />}{t.text}</Pill>)}
     </button>
