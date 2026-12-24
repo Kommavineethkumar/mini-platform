@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.70.0",
+    "version": "1.71.0",
     "sha256": "80fb8c3645ea5068200071bdade1d1963e48853fcaa4cc90eccee1d72812203e",
     "size": 2167352,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.70.0",
+      "version": "1.71.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -8377,8 +8377,8 @@
   {
     "packageId": "dev.mini.belongings",
     "version": "0.18.0",
-    "sha256": "298c12a79a769130e599bb4c8fb42e1ef165f1a278a7d4701784854474e07372",
-    "size": 341855,
+    "sha256": "3f945f4530a5e8c87b1709c1ca7ddf4a85b9384d1402980d9bb48adb351ac2bc",
+    "size": 349270,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.belongings",
@@ -11687,8 +11687,8 @@
   {
     "packageId": "dev.mini.bills",
     "version": "0.23.0",
-    "sha256": "9b2d3a409dc772a204d0244aab471c4e9c3cdc5365444ac4854788f30871ef8d",
-    "size": 359571,
+    "sha256": "7e9dc6ff3ee6897d03a9638ea7f996ff195ac4c20b39237e91e14401fa024b1f",
+    "size": 367023,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.bills",
@@ -18785,14 +18785,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.66.0",
+    "version": "1.67.0",
     "sha256": "ba36835d6be89380b87302286bfeb435f67f57cc2a30cf45076d75b603531139",
     "size": 1628154,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.66.0",
+      "version": "1.67.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29608,14 +29608,14 @@
   },
   {
     "packageId": "dev.mini.chores",
-    "version": "0.22.0",
-    "sha256": "60e3fd6605745d7730b502a2f0c9fe718983db0e43773ed3216e052cf03ae286",
-    "size": 317643,
+    "version": "0.21.0",
+    "sha256": "b22b1b55ec6c962cc01525f177b487674df41a6a26a1a297127c9cd08eb58035",
+    "size": 325101,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.chores",
       "name": "Chores",
-      "version": "0.22.0",
+      "version": "0.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -29839,13 +29839,8 @@
                       "enum": [
                         "due",
                         "soon",
-                        "later",
-                        "paused"
+                        "later"
                       ]
-                    },
-                    "pausedBy": {
-                      "type": "string",
-                      "description": "Who paused it, “You” for the person. It is due for nobody until someone turns it on again"
                     },
                     "when": {
                       "type": "string",
@@ -32439,14 +32434,14 @@
   },
   {
     "packageId": "dev.mini.cookbook",
-    "version": "0.22.0",
-    "sha256": "b2b9f04f6f313beddfdbb8683130023b87ce489fbde9305833327eb7cc7bab48",
-    "size": 373740,
+    "version": "0.23.0",
+    "sha256": "3e53b110bebe79bb2f25463900bc0a119cf848bb2d960265c95e27698bb3bc20",
+    "size": 381294,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.cookbook",
       "name": "Cookbook",
-      "version": "0.22.0",
+      "version": "0.23.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33988,6 +33983,10 @@
                               "null"
                             ],
                             "description": "For how many its things were put on the shopping list. Null when they were not."
+                          },
+                          "notFor": {
+                            "type": "string",
+                            "description": "Set when it names a food to leave out, like Has peanuts."
                           }
                         },
                         "required": [
@@ -34009,6 +34008,13 @@
                     "meals"
                   ]
                 }
+              },
+              "avoid": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Foods the person said to leave out. Not there when there are none."
               }
             },
             "required": [
@@ -34141,6 +34147,316 @@
           "preview": {
             "kind": "text",
             "template": "Plans a dish, or a line like Leftovers, for the day you give or today"
+          }
+        },
+        {
+          "id": "cookbook.week.fill.v1",
+          "title": "Plan the week's dinners",
+          "description": "Plans meals for a week or some days in one step: a dish for each day that has nothing yet, chosen from the person's own dishes, and with shopping also what is missing on the shopping list, added up. What is planned already stays. For busy evenings, first read those days with schedule.events.list.v1 and give the ones with something on around dinner in “busy”; they get a quick dish or stay empty. Give in “avoid” only what the person said they or someone who eats along cannot or do not eat, all of it and in their words: never guess one and never leave one out. Foods kept with cookbook.avoid.change.v1 count by themselves. Tell the person what “message” says to look at. To plan one dish they name, use cookbook.week.plan.v1.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "The first day, like 2026-12-24. Without it, today."
+              },
+              "days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 31,
+                "description": "How many days (7 without it)."
+              },
+              "busy": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "date": {
+                      "type": "string",
+                      "description": "The day, like 2026-12-24."
+                    },
+                    "minutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "How long dinner may take that evening (30 without it)."
+                    }
+                  },
+                  "required": [
+                    "date"
+                  ]
+                },
+                "description": "Evenings with little time to cook."
+              },
+              "skip": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Days to leave empty, like when they eat out."
+              },
+              "avoid": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Foods to leave out this time, like peanuts. Only what the person said."
+              },
+              "dishes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Only pick from these, by id or name, the first ones first. Without it, what was not cooked for the longest time comes first."
+              },
+              "servings": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100,
+                "description": "For how many people. Without it, as each dish says."
+              },
+              "shopping": {
+                "type": "boolean",
+                "description": "true: also put what these days need on the shopping list."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "planned": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string"
+                    },
+                    "when": {
+                      "type": "string",
+                      "description": "The day in words."
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "dish": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "servings": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "minutes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "date",
+                    "when",
+                    "name",
+                    "dish",
+                    "servings",
+                    "minutes"
+                  ]
+                }
+              },
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "date": {
+                      "type": "string"
+                    },
+                    "when": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "minutes": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "names": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Foods to leave out that it names. The person has to look at it."
+                    },
+                    "tooLong": {
+                      "type": "boolean",
+                      "description": "It takes longer than there is time for that evening."
+                    }
+                  },
+                  "required": [
+                    "date",
+                    "when",
+                    "name",
+                    "minutes",
+                    "names",
+                    "tooLong"
+                  ]
+                },
+                "description": "What was planned already and was left as it is."
+              },
+              "empty": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "date": {
+                      "type": "string"
+                    },
+                    "when": {
+                      "type": "string"
+                    },
+                    "why": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "date",
+                    "when",
+                    "why"
+                  ]
+                },
+                "description": "Days that still have nothing."
+              },
+              "avoid": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The foods that were looked for."
+              },
+              "leftOut": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "names": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "names"
+                  ]
+                },
+                "description": "Dishes that were not picked, with the food they name."
+              },
+              "unchecked": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Dishes that were not picked because no ingredients are written down."
+              },
+              "shopping": {
+                "type": "object",
+                "properties": {
+                  "added": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "New things, and things there is more of now, with the amount in all."
+                  },
+                  "already": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Dinners whose things were on the list already."
+                  },
+                  "leftOut": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Basics the person always has, which were not added."
+                  },
+                  "notAdded": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Kept dinners that name a food to leave out: nothing was added for them."
+                  },
+                  "left": {
+                    "type": "integer",
+                    "description": "Things still to buy."
+                  }
+                },
+                "required": [
+                  "added",
+                  "already",
+                  "leftOut",
+                  "notAdded",
+                  "left"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "description": "What was done, as a sentence."
+              },
+              "undo": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ],
+                "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+              }
+            },
+            "required": [
+              "planned",
+              "kept",
+              "empty",
+              "avoid",
+              "leftOut",
+              "unchecked",
+              "message"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Plans dinners for the days that have none; Undo takes them all back"
           }
         },
         {
@@ -35099,6 +35415,109 @@
           "preview": {
             "kind": "text",
             "template": "Takes things off the shopping list; Undo puts them back"
+          }
+        },
+        {
+          "id": "cookbook.avoid.get.v1",
+          "title": "See the foods to leave out",
+          "description": "Returns the foods the person said to leave out, like peanuts. Dishes that name one are not picked when a week is planned. An empty list says only that nothing was written down, not that they eat everything.",
+          "input": {
+            "type": "object",
+            "properties": {}
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "cookbook.avoid.change.v1",
+          "title": "Change the foods to leave out",
+          "description": "Keeps foods to leave out of planned dinners from now on, or takes some off that list. Use this only when the person says themselves that they, or someone who eats along, cannot or do not eat something, and take one off only when they say so. Write the food, like peanuts, without a name or a reason.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "add": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Foods to leave out from now on, like peanuts or shellfish."
+              },
+              "remove": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Foods that need not be left out any more."
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "All foods that are left out now."
+              },
+              "planned": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Dinners of the next days that name an added food."
+              },
+              "message": {
+                "type": "string",
+                "description": "What was done, as a sentence."
+              },
+              "undo": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ],
+                "description": "How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press."
+              }
+            },
+            "required": [
+              "items",
+              "planned",
+              "message"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Changes the foods to leave out; Undo puts them back"
           }
         },
         {
@@ -42383,8 +42802,8 @@
   {
     "packageId": "dev.mini.flashcards",
     "version": "0.21.0",
-    "sha256": "7674b6f27a77b9ede63116adb77187761bd1184bd65feeaa9effa6f3ba0010dd",
-    "size": 323039,
+    "sha256": "22a66dafa3bb35e1d133ef38338e927ab05c2d830a0aca594ec6526972dfac78",
+    "size": 330583,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.flashcards",
@@ -46457,8 +46876,8 @@
   {
     "packageId": "dev.mini.habits",
     "version": "0.14.0",
-    "sha256": "16e69a130173c2f72417b4449cedb9188814e3ff9ac9fe4887952756226bdc17",
-    "size": 304339,
+    "sha256": "31de8d66050c39acfcaf8899bcf5dc3057f759f712d1da7fb565c459b0f525e9",
+    "size": 310224,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.habits",
@@ -48767,8 +49186,10 @@
                 ]
               },
               "undo": {
-                "type": "object",
-                "description": "How to take this change back: one of Habits' own actions and its input, with what it does in a line. Left out when nothing changed.",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "properties": {
                   "action": {
                     "type": "string"
@@ -48782,8 +49203,14 @@
                       "date": {
                         "type": "string"
                       },
+                      "amount": {
+                        "type": "integer"
+                      },
                       "add": {
                         "type": "integer"
+                      },
+                      "skip": {
+                        "type": "boolean"
                       }
                     }
                   },
@@ -48795,7 +49222,8 @@
                   "action",
                   "input",
                   "title"
-                ]
+                ],
+                "description": "How to take this change back: one of Habits' own actions and its input. Null when it was so already."
               }
             },
             "required": [
@@ -49062,6 +49490,46 @@
                   "recent",
                   "note"
                 ]
+              },
+              "undo": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "date": {
+                        "type": "string"
+                      },
+                      "amount": {
+                        "type": "integer"
+                      },
+                      "add": {
+                        "type": "integer"
+                      },
+                      "skip": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "input",
+                  "title"
+                ],
+                "description": "How to take this change back: one of Habits' own actions and its input. Null when it was so already."
               }
             },
             "required": [
@@ -50022,10 +50490,36 @@
               "text": "2 of 4",
               "icon": "check"
             },
+            "days": {
+              "text": "All habits done on 4 days of the last 7, today still open",
+              "from": "2026-12-18",
+              "marks": [
+                "done",
+                "partly",
+                "done",
+                "partly",
+                "done",
+                "done",
+                "today"
+              ]
+            },
             "items": [
               {
                 "title": "Practise the piano",
-                "subtitle": "12 times in a row",
+                "days": {
+                  "text": "4 of 5 days it was due in the last 7, today still open",
+                  "from": "2026-12-18",
+                  "marks": [
+                    "done",
+                    "off",
+                    "done",
+                    "done",
+                    "off",
+                    "done",
+                    "today"
+                  ]
+                },
+                "subtitle": "12 in a row",
                 "action": {
                   "id": "habits.tick.v1",
                   "label": "Mark done",
@@ -50065,7 +50559,20 @@
               },
               {
                 "title": "Drink water",
-                "subtitle": "5 of 8 glasses",
+                "days": {
+                  "text": "4 of the last 7 days, today still open",
+                  "from": "2026-12-18",
+                  "marks": [
+                    "done",
+                    "partly",
+                    "done",
+                    "partly",
+                    "done",
+                    "done",
+                    "partly"
+                  ]
+                },
+                "subtitle": "5 of 8",
                 "action": {
                   "id": "habits.tick.v1",
                   "label": "Add 1",
@@ -50104,12 +50611,39 @@
               },
               {
                 "title": "Walk",
-                "subtitle": "5 days in a row",
+                "days": {
+                  "text": "6 of the last 7 days",
+                  "from": "2026-12-18",
+                  "marks": [
+                    "done",
+                    "missed",
+                    "done",
+                    "done",
+                    "done",
+                    "done",
+                    "done"
+                  ]
+                },
+                "subtitle": "5 in a row",
                 "badge": "Done",
                 "tint": "ok"
               },
               {
                 "title": "Read",
+                "days": {
+                  "text": "6 of the last 7 days",
+                  "from": "2026-12-18",
+                  "marks": [
+                    "done",
+                    "done",
+                    "done",
+                    "missed",
+                    "done",
+                    "done",
+                    "done"
+                  ]
+                },
+                "subtitle": "3 in a row",
                 "badge": "Done",
                 "tint": "ok"
               }
@@ -50235,8 +50769,8 @@
   {
     "packageId": "dev.mini.keepintouch",
     "version": "0.8.0",
-    "sha256": "1827a62dd222e231ee795ca5bef20e0228d55b4fc3a7494d8098d8ea7f5a9459",
-    "size": 291883,
+    "sha256": "d3b15ec702b51d61aba4784a927d6d5085d5678ee2a140a6c310e6e277d2a88a",
+    "size": 298163,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.keepintouch",
@@ -50880,7 +51414,10 @@
                 "description": "It was noted before, so nothing was added"
               },
               "undo": {
-                "type": "object",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
                 "properties": {
                   "action": {
@@ -75215,8 +75752,8 @@
   {
     "packageId": "dev.mini.sharedcosts",
     "version": "0.19.0",
-    "sha256": "4f416ced8859eac05e404a2d468eb2f8585855558acc6ea70f55f61fbea48381",
-    "size": 375167,
+    "sha256": "c6f40ddbc8551fdc82f20a5d63b8ad80d6b9f588c12d026d26dd39cd8cb96a56",
+    "size": 386690,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sharedcosts",
@@ -82427,8 +82964,8 @@
   {
     "packageId": "dev.mini.spending",
     "version": "0.5.0",
-    "sha256": "dcc49e11a4e810f2903661afa074e15142d2c9878de9d04d561e574da131a881",
-    "size": 298708,
+    "sha256": "9ce00dd74473f06be81169bc9c87eb58f0235399607e5c51d6afd79924e151ea",
+    "size": 304329,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.spending",
@@ -84623,6 +85160,44 @@
             },
             "value": "$1,240",
             "caption": "$760 left of $2,000, about $63 a day",
+            "days": {
+              "text": "$120 less than by this day in November",
+              "from": "2026-12-01",
+              "bars": [
+                380,
+                12,
+                0,
+                64,
+                28,
+                0,
+                9,
+                41,
+                0,
+                72,
+                35,
+                18,
+                0,
+                22,
+                96,
+                0,
+                54,
+                31,
+                8,
+                0,
+                120,
+                45,
+                62,
+                143,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "today": 23
+            },
             "footer": {
               "text": "Food $420 · Home $380 · Transport $160"
             },
@@ -90712,8 +91287,8 @@
   {
     "packageId": "dev.mini.trips",
     "version": "0.19.1",
-    "sha256": "d4a49aed781baef90ac7e33d74f8c0d5dfa2513ec387a588c9c272ee71e3ca03",
-    "size": 384186,
+    "sha256": "a2ef7566336641db2029e301a49f5b2c203e80d3c951531d99f85bea7ebec55e",
+    "size": 392204,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.trips",

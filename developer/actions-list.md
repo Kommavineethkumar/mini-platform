@@ -64,7 +64,7 @@ try {
 | [Capital](app-actions/capital.md) | Plan and review your hours privately. | 22 |
 | [Check-ins](app-actions/checkin.md) | Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, turn a blocker into a task, go round them together, and sign off a release. | 10 |
 | [Chores](app-actions/chores.md) | Remembers when you last did the things that come round again, and says what is due. | 18 |
-| [Cookbook](app-actions/cookbook.md) | Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it. | 25 |
+| [Cookbook](app-actions/cookbook.md) | Keep the dishes you cook, plan a few dinners for the week, and get one shopping list out of it. | 28 |
 | [Dashboard](app-actions/dashboard.md) | Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. | 4 |
 | [Editor](app-actions/editor.md) | A small code editor for your workspace folder: file tree, tabs, quick open, find in files, Markdown preview, diff, and Explain, Review or Fix a selection with the agent. | 5 |
 | [Files](app-actions/files.md) | Browse, search, preview, copy and move workspace files. | 44 |
