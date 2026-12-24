@@ -1542,6 +1542,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   if (data && boardReadError) notices.push({ key: "read", node: (
     <div class="tb-pad" key="read">
       <ErrorNote error={`Could not refresh the board. Showing the last confirmed board. ${boardReadError}`} />
+      <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => void load()}>Try again</Button></div>
     </div>
   ) });
   if (error && !data) notices.push({ key: "load", node: (
