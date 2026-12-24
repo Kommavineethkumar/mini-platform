@@ -4,6 +4,7 @@ import { buyable } from "../../shop/core/stock";
 import { cut } from "./page";
 import { isShopRule, priceWords, shopRuleName } from "./shop";
 import { troubleOf } from "./trouble";
+import { fileName } from "../table/link";
 import { DAY, type Check, type Watch } from "./types";
 import type { ShownWatch } from "../worker";
 
@@ -21,9 +22,9 @@ export function inOrder<T extends Watch>(watches: readonly T[]): T[] {
 }
 
 /** The part of the page that is watched, by its name or its first words. "" for the whole page. */
-export const partName = (w: Pick<Watch, "part">): string => (w.part ? cut(w.part.name || w.part.says, 60) || "One part" : "");
+export const partName = (w: Pick<Watch, "part" | "table">): string => (w.table ? cut(w.table.name, 60) || "A table" : w.part ? cut(w.part.name || w.part.says, 60) || "One part" : "");
 /** What it waits for, as a name for the row: "Prices: Any change" when it is one part of the page. */
-export const wants = (w: Pick<Watch, "rule" | "ask" | "part">): string => (w.part ? `${partName(w)}: ${asked(w)}` : asked(w));
+export const wants = (w: Pick<Watch, "rule" | "ask" | "part" | "table">): string => (w.part || w.table ? `${partName(w)}: ${asked(w)}` : asked(w));
 function asked(w: Pick<Watch, "rule" | "ask">): string {
   if (w.rule.kind === "change") return "Any change";
   if (isShopRule(w.rule)) return shopRuleName(w.rule);
@@ -70,6 +71,7 @@ export function lineOf(w: ShownWatch, now: number): Line {
     const t = troubleOf(w.problem, w.url);
     return w.problem.told ? { tone: "warn", text: `${t.says} ${t.todo}` } : { tone: "calm", text: `The last check didn’t work.${again}` };
   }
+  if (w.file?.held && !w.file.held.wait) return { tone: "warn", text: `${fileName(w.file.path)} is paused. ${w.file.held.words}` };
   // Checks that were missed are said before news the person has had time to see.
   if (w.note && !(news && now - news.at < DAY)) return { tone: "note", text: `${w.checkedSays}. ${w.note}` };
   if (endsSoon(w, now)) return { tone: "calm", text: `Stops ${dayWords(w.until, now)}` };

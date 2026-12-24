@@ -16,6 +16,7 @@ import { everyWords } from "./watch/core/cadence";
 import { hostName, cut, watchUrl } from "./watch/core/page";
 import type { Check, PricePoint, ProblemCode, ShopState } from "./watch/core/types";
 import { forgetLog, logOf, putLogBack, type LogCtx, type LogView } from "./watch/log/log";
+import { fileName, goOn, putTableBack } from "./watch/table/link";
 import type { ShownWatch } from "./watch/worker";
 import { WATCH_KV } from "./watch/store";
 
@@ -34,11 +35,15 @@ export interface WatchAsk {
   /** The watch being changed. Without it a new one is made. With no `url`, its address can be changed too. */
   watch?: ShownWatch;
 }
+/** The table that is kept up to date whose panel is open, by its watch, or null. ui/WatchTable.tsx draws it. */
+export const tableAsk = signal<string | null>(null);
 /** What the form is open for, or null. ui/WatchDialog.tsx draws it. */
 export const watchAsk = signal<WatchAsk | null>(null);
 export const askWatch = (ask: WatchAsk): void => {
   // "Get one thing from a page" has a form and a list of its own (pageAnswer/): this one is for things to wait for.
   if (ask.watch?.rule.kind === "answer") void openToolTab("mini://answers").catch(() => sorry("Couldn’t open Answers. Try again."));
+  // A table that is kept up to date has nothing to look for: only its file, how often, and why it may be paused.
+  else if (ask.watch?.table) tableAsk.value = ask.watch.id;
   else watchAsk.value = ask;
 };
 
@@ -71,9 +76,9 @@ export async function loadNoticesOutside(): Promise<void> {
 export function startWatched(): () => void {
   const load = () => { void loadWatched(); };
   const stops = [
-    mini.on?.("context", () => { watched.value = []; watchedStatus.value = "loading"; watchAsk.value = null; load(); }),
+    mini.on?.("context", () => { watched.value = []; watchedStatus.value = "loading"; watchAsk.value = null; tableAsk.value = null; load(); }),
     mini.on?.("storage.changed", (e: { appId?: string; workspace?: string; key?: string }) => {
-      if (e.appId === mini.app?.id && e.workspace === workspaceNow() && e.key === WATCH_KV.list) load();
+      if (e.appId === mini.app?.id && e.workspace === workspaceNow() && (e.key === WATCH_KV.list || e.key?.startsWith("browser.watch.table."))) load();
     }),
   ];
   load();
@@ -157,7 +162,7 @@ export const openNoticeSettings = (): void => { mini.ui.openView({ app: "core", 
 
 // ---------------------------------------------------------------- the list's presses
 
-const store: LogCtx = { cap: (capability, op, args) => mini.cap(capability, op, args) };
+const store: LogCtx = { cap: (capability, op, args) => mini.cap(capability, op, args), invoke: (action, input) => mini.call(action, input) };
 /** Whether what this page says is kept in Tables or Notes (ui/WatchLog.tsx): the words of the row's menu. */
 export const hasLog = async (id: string): Promise<boolean> => !!(await logOf(store, id).catch(() => null));
 
@@ -183,7 +188,7 @@ export async function checkNow(w: ShownWatch): Promise<void> {
   try {
     const { check } = await call<{ check: Check }>("check", { id: w.id }, 125_000);
     await loadWatched();
-    if (check.result !== "match") quietToast(check.result === "failed" ? `Mini couldn’t check “${nameOf(w)}”.` : `Nothing new on “${nameOf(w)}”.`);
+    if (check.result !== "match" && !(w.table && check.result === "first")) quietToast(check.result === "failed" ? `Mini couldn’t check “${nameOf(w)}”.` : `Nothing new on “${nameOf(w)}”.`);
   } catch (e) { sorry((e as { code?: string }).code === "conflict" ? (e as Error).message : "Couldn’t check that page. Try again."); }
 }
 
@@ -204,15 +209,28 @@ export async function removeWatches(list: readonly ShownWatch[], quiet = false):
   await loadWatched();
   if (gone.length < list.length) sorry(list.length === 1 ? "Couldn’t remove that page. Try again." : `${list.length - gone.length} pages couldn’t be removed. Try again.`);
   const [first] = gone;
-  if (first && !quiet) quietToast(gone.length === 1 ? `Stopped watching “${nameOf(first.watch)}”.` : `Removed ${gone.length} pages.`, { label: "Undo", run: () => { void putBack(gone); } }, 8000);
+  if (first && !quiet) quietToast(gone.length === 1 ? (first.watch.file ? `${fileName(first.watch.file.path)} stays as it is now.` : `Stopped watching “${nameOf(first.watch)}”.`) : `Removed ${gone.length} pages.`, { label: "Undo", run: () => { void putBack(gone); } }, 8000);
   else if (first) quietToast(`Stopped watching “${nameOf(first.watch)}”.`);
   return gone.length === list.length;
 }
 export const removeWatch = (w: ShownWatch, quiet = false): Promise<boolean> => removeWatches([w], quiet);
+/** Open the file that a page's table is kept in. */
+export const openTableFile = (path: string): void => { mini.ui.openView({ app: "dev.mini.tables", view: "main", params: { path } }); };
+/** The person saw why the table is paused and says that the page is right as it is now, or that the way is free. */
+export async function goOnTable(w: ShownWatch, anyway: boolean): Promise<void> {
+  try {
+    const link = await goOn(store, w.id, anyway);
+    await loadWatched();
+    if (link && !link.held) quietToast(`“${nameOf(w)}” goes on.`);
+  } catch { sorry("That didn’t work. Try again."); }
+}
+export async function setPace(w: ShownWatch, every: number): Promise<void> {
+  try { await call("edit", { id: w.id, every: `${every}m` }); await loadWatched(); } catch { sorry("Couldn’t save that. Try again."); }
+}
 async function putBack(gone: readonly ({ watch: ShownWatch; log: LogView | null } & Results)[]): Promise<void> {
   let failed = 0;
   for (const { log, ...g } of gone) {
-    try { if (log) await putLogBack(store, g.watch.id, log); await call("restore", g); }
+    try { if (g.watch.file) await putTableBack(store, g.watch.id, g.watch.file); if (log) await putLogBack(store, g.watch.id, log); await call("restore", g); }
     catch { failed++; if (log) await forgetLog(store, g.watch.id); }
   }
   await loadWatched();
