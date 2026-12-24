@@ -21,7 +21,10 @@
       "title": "Schedule",
       "slots": [
         "full-page",
-        "pane",
+        "pane"
+      ],
+      "default": "full-page"
+    },
     {
       "id": "meeting",
       "title": "Meeting",
@@ -31,9 +34,6 @@
       ],
       "default": "sidebar-panel",
       "unlisted": true
-    }
-  ],
-      "default": "full-page"
     }
   ],
   "capabilities": [
