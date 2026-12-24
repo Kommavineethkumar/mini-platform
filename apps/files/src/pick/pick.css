@@ -41,7 +41,13 @@
 .pick-result > svg { margin-top: var(--sp-15); }
 .pick-result > .pick-grow { padding: var(--sp-1) 0; line-height: 1.4; overflow-wrap: anywhere; }
 .pick-failed { margin: 0 0 var(--sp-05) var(--sp-5); max-height: 9rem; overflow: auto; color: var(--ink2); }
-.pick-failed > summary { cursor: pointer; }
+/* Mini's own fold (.set-disc), not the browser's triangle. */
+.pick-failed > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); cursor: default; border-radius: var(--r-xs); }
+.pick-failed > summary::-webkit-details-marker { display: none; }
+.pick-failed > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.pick-failed[open] > summary::before { transform: rotate(45deg); }
+.pick-failed > summary:focus-visible { outline-offset: -2px; } /* inside: the list clips what stands outside it */
+.pick-failed > summary:hover { color: var(--ink); }
 .pick-failed ul { margin: var(--sp-05) 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
 .pick-failed li { overflow-wrap: anywhere; line-height: 1.4; }
 .pick-failed li strong { font-weight: var(--fw-medium); color: var(--ink); }

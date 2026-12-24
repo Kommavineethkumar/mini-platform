@@ -2,12 +2,12 @@
    features can land side by side. */
 
 /* Above the stage's layers and the toolbar, below the kit's dialogs and toasts. */
-.canvas-app .canvas-history { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; min-width: 0; background: var(--ground); color: var(--ink); outline: none; } /* style-ok: above the presenting view (5) and the timer, vote and focus notes (7), below the toast (10) */
+.canvas-app .canvas-history { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; min-width: 0; background: var(--ground-solid); color: var(--ink); outline: none; } /* style-ok: above the presenting view (5) and the timer, vote and focus notes (7), below the toast (10) */
 /* It opens on the board as the person left it, so it fades in over the same picture and only its bars are seen to arrive. As it
    closes, the bars fade off the board, which is there at once: a copy of a canvas is blank, so the copy shows no stage. */
 .canvas-app .canvas-history { animation: mini-fade var(--dur-enter) var(--ease); --exit: on; }
 .canvas-app .canvas-history[data-exit] { background: none; }
-.canvas-app .canvas-history[data-exit] > * { background: var(--ground); }
+.canvas-app .canvas-history[data-exit] > * { background: var(--ground-solid); }
 .canvas-app .canvas-history-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); min-width: 0; }
 .canvas-app .canvas-history-head .grow { flex: 1; }
 .canvas-app .canvas-history-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); }
@@ -30,3 +30,5 @@
 .canvas-app .canvas-history-count { min-width: 7ch; text-align: right; color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .canvas-history-paused { margin: 0; padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-meta); }
 .canvas-history-note { margin: 0; color: var(--muted); }
+/* Under the bar it is a line of its own, as the one about newer moments is; in the dialog it is a plain paragraph. */
+.canvas-app .canvas-history > .canvas-history-note { padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); }
