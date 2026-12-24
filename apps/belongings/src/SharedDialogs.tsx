@@ -11,7 +11,7 @@ import { PictureAdder } from "./Pictures";
 import { NAME_MAX, PLACE_MAX } from "./thing";
 
 /** A small form that stays open, with what was typed, until its change is made. */
-function Form({ title, sub, yes, typed, check, onSave, onClose, children }: { title: string; sub?: string; yes: string; /** All that it holds, for the dialog to ask before it is lost. */ typed: unknown[]; check?: () => string; onSave: () => Promise<void>; onClose: () => void; children: (save: () => void) => ComponentChildren }) {
+function Form({ title, sub, yes, typed, check, onSave, onClose, children }: { title: string; sub?: string; yes: string; /** All that it holds, for the dialog to ask before it is lost. */ typed?: unknown[]; check?: () => string; onSave: () => Promise<void>; onClose: () => void; children: (save: () => void) => ComponentChildren }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   async function save() {
     if (busy) return;
@@ -111,7 +111,7 @@ export function StepBackDialog({ team, all, me, onSave, onClose }: { team: strin
   const [of, setOf] = useState(all[0]?.id ?? ""), [left, setLeft] = useState<readonly string[]>([]);
   const keeper = all.find((k) => k.id === of), rows = keeper?.rows ?? [], picked = rows.filter((r) => !left.includes(r.key)), mine = of === me.id;
   return (
-    <Form title="Find someone to look after them" sub={`Everyone in ${team} sees which things need someone, and takes over the ones they want. Until then ${mine ? "you look" : `${keeper?.name} looks`} after them.`} yes="Ask everyone" onSave={() => onSave(picked)} onClose={onClose}
+    <Form title="Find someone to look after them" sub={`Everyone in ${team} sees which things need someone, and takes over the ones they want. Until then ${mine ? "you look" : `${keeper?.name} looks`} after them.`} yes="Ask everyone" typed={[of, [...left].sort()]} onSave={() => onSave(picked)} onClose={onClose}
       check={() => (picked.length ? "" : "Pick at least one thing.")}>
       {() => <>
         {all.length > 1 && <Select label="Looked after by" value={of} onChange={(id) => { setOf(id); setLeft([]); }} options={all.map((k) => ({ value: k.id, label: k.id === me.id ? "You" : k.name }))} />}
