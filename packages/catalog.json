@@ -42838,14 +42838,14 @@
   },
   {
     "packageId": "dev.mini.island",
-    "version": "1.3.0",
+    "version": "1.3.1",
     "sha256": "3e7c15bef8e213a85e6370c9b162461fdcb3bcb699039fbfed26f3c364aaa1be",
     "size": 193859,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
       "name": "Island",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
