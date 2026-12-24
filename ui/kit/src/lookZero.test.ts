@@ -18,6 +18,8 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A small widget card with a button leaves its first row out while a state line stands under it (widgets.css).
+  ".wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) :is(.wv-first, .wv-when){display: none;}",
   // A list with a box to type in, for a widget with many choices (choicePick.css).
   ".mini-find-in{flex: none;display: flex;align-items: center;gap: var(--sp-2);min-height: var(--hit-lg);margin-bottom: var(--sp-1);padding: 0 var(--sp-2);border-bottom: var(--bw) solid var(--hair2);color: var(--muted);}",
   ".mini-find-in input{flex: 1;min-width: 0;border: 0;outline: none;background: none;color: var(--ink);font: inherit;}",

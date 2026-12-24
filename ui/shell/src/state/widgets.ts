@@ -14,12 +14,13 @@ import { activeWorkspaceId, apps, appById, boot, contexts, eventTaps, openView, 
 import {
   addSidebarWidget, addTopbarWidget, instanceKey, moveShownWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle, setWidgetInput,
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
-  MINIS_OWN, TRAY,
+  MINIS_OWN, TRAY, widgetsFull,
 } from "./widgetsModel";
 import { SIDEBAR_STACK_KEY } from "./widgetNow";
 import { MY_SETS_KEY, NO_SETS, parseMySets, type MySets } from "./mySets";
 import { KEPT_WIDGETS_KEY, parseKept, serializeKept, type KeptWidget } from "./keptModel";
 import { unfold, WIDGETS_FOLD } from "./sidebar";
+import { rememberNames } from "./widgetNames";
 import { visibleInterval } from "./visibleInterval";
 import { widgetNews } from "./widgetNews";
 import { windowSlot } from "./windowSlot";
@@ -42,8 +43,21 @@ export const topbarWidgets = signal<SidebarWidget[]>([]);
 export const widgetStates = signal<Record<string, WidgetState>>({});
 /** Clock for "Updated 14 min ago". */
 export const widgetNow = signal(Date.now());
-export const sidebarFull = computed(() => sidebarWidgets.value.length >= SIDEBAR_WIDGETS_MAX);
-export const topbarFull = computed(() => topbarWidgets.value.length >= TOPBAR_WIDGETS_MAX);
+/**
+ * Its app is in this workspace. One whose app was removed, or belongs to another workspace, keeps its place in the stored list and comes
+ * back with the app: until then it is not drawn and takes no place. While the apps are not read yet every one counts.
+ */
+export const widgetHere = (w: { app: string }): boolean => !apps.value.length || appById.value.has(w.app);
+/** The top bar draws nothing for a widget its app no longer has, so that one is not there either. */
+const chipHere = (w: { app: string; widget: string }): boolean => !apps.value.length || !!appById.value.get(w.app)?.manifest.widgets?.some((x) => x.id === w.widget);
+export const sidebarHere = computed(() => sidebarWidgets.value.filter(widgetHere));
+export const sidebarFull = computed(() => widgetsFull(sidebarWidgets.value, SIDEBAR_WIDGETS_MAX, widgetHere));
+export const topbarFull = computed(() => widgetsFull(topbarWidgets.value, TOPBAR_WIDGETS_MAX, chipHere));
+/** The ones that wait for their app, to be taken off in the Widget Gallery (pages/widgets/Away.tsx). */
+export const widgetsAway = computed(() => [
+  ...sidebarWidgets.value.filter((w) => !widgetHere(w)).map((w) => ({ w, place: "sidebar" as const })),
+  ...topbarWidgets.value.filter((w) => !chipHere(w)).map((w) => ({ w, place: "topbar" as const })),
+]);
 
 type WidgetRef = { app: string; widget: string; input?: Record<string, unknown> };
 /** Recently hidden instances can paint immediately on return, without retaining every old input variant. */
@@ -276,10 +290,14 @@ export async function loadSidebarWidgets(): Promise<void> {
 
 /** A change made before the settings were read knew of nothing that is stored: what it holds joins that, after it. */
 function joined(had: Placed, next: Partial<Placed>): Partial<Placed> {
-  const add = (list: SidebarWidget[], more: SidebarWidget[], max: number) => { const there = new Set(list.map(keyOf)); return parseSidebarWidgets([...list, ...more.filter((w) => !there.has(keyOf(w)))]).slice(0, max); };
+  const add = (list: SidebarWidget[], more: SidebarWidget[], max: number, here: (w: SidebarWidget) => boolean) => {
+    const there = new Set(list.map(keyOf)), all = list.slice();
+    for (const w of more) if (!there.has(keyOf(w)) && !widgetsFull(all, max, here)) all.push(w);
+    return parseSidebarWidgets(all);
+  };
   return {
     ...next,
-    ...(next.side ? { side: add(had.side, next.side, SIDEBAR_WIDGETS_MAX) } : {}), ...(next.top ? { top: add(had.top, next.top, TOPBAR_WIDGETS_MAX) } : {}),
+    ...(next.side ? { side: add(had.side, next.side, SIDEBAR_WIDGETS_MAX, widgetHere) } : {}), ...(next.top ? { top: add(had.top, next.top, TOPBAR_WIDGETS_MAX, chipHere) } : {}),
     ...(next.sets ? { sets: parseMySets({ ...had.sets, ...next.sets, sets: [...had.sets.sets, ...next.sets.sets] }) } : {}),
     ...(next.kept ? { kept: parseKept(serializeKept([...had.kept, ...next.kept])) } : {}),
   };
@@ -339,16 +357,25 @@ export const saveKept = (kept: KeptWidget[]): void => keep({ kept });
 const saveTopbar = (top: SidebarWidget[]): void => keep({ top });
 /** Show the sidebar's widgets one at a time, or all of them. */
 export const setSidebarStack = (one: boolean): void => keep({ one });
-export const addToTopbar = (w: { app: string; widget: string; input?: Record<string, unknown> }) => saveTopbar(addTopbarWidget(topbarWidgets.value, w));
+export const addToTopbar = (w: { app: string; widget: string; input?: Record<string, unknown> }) => saveTopbar(addTopbarWidget(topbarWidgets.value, w, chipHere));
 export const removeFromTopbar = (id: string) => saveTopbar(topbarWidgets.value.filter((x) => x.id !== id));
-export const addToSidebar = (w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }) => { unfold(WIDGETS_FOLD); return save(addSidebarWidget(sidebarWidgets.value, w)); };
+/**
+ * What was just added at the end goes above the widget Mini put there itself, which nobody asked for. Not once the person has put
+ * something of theirs under it: then its place is their choice.
+ */
+function belowTheirs(before: SidebarWidget[], next: SidebarWidget[]): SidebarWidget[] {
+  const at = before.findIndex((w) => w.id === MINIS_OWN), own = before[at], added = next.filter((w) => !before.includes(w));
+  if (!own || !added.length || before.slice(at + 1).some(widgetHere)) return next;
+  return [...before.slice(0, at), ...added, ...before.slice(at)];
+}
+export const addToSidebar = (w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }) => { unfold(WIDGETS_FOLD); const was = sidebarWidgets.value; return save(belowTheirs(was, addSidebarWidget(was, w, SIDEBAR_WIDGETS_MAX, widgetHere))); };
 /** Add several at once, as one change (a ready-made set): the ones there already and the ones without room are left out. Returns the ids added. */
 export function addAllToSidebar(ws: { app: string; widget: string; size?: "s" | "m" }[]): string[] {
   const before = sidebarWidgets.value;
-  const next = ws.reduce((list, w) => addSidebarWidget(list, w), before);
+  const next = ws.reduce((list, w) => addSidebarWidget(list, w, SIDEBAR_WIDGETS_MAX, widgetHere), before);
   if (next === before) return [];
   unfold(WIDGETS_FOLD);
-  save(next);
+  save(belowTheirs(before, next));
   return next.filter((w) => !before.includes(w)).map((w) => w.id);
 }
 /** Take out exactly these (the Undo of `addAllToSidebar`); what the person changed since stays. */
@@ -358,7 +385,7 @@ export function removeAllFromSidebar(ids: string[]): void {
 }
 export const removeFromSidebar = (id: string) => save(removeSidebarWidget(sidebarWidgets.value, id));
 export function moveInSidebar(id: string, delta: number) {
-  const next = moveShownWidget(sidebarWidgets.value, id, delta, (w) => appById.value.has(w.app));
+  const next = moveShownWidget(sidebarWidgets.value, id, delta, widgetHere);
   if (next !== sidebarWidgets.value) save(next);
 }
 /** The per-widget theme control: `patch` is `{mode?, tint?, split?, preset?}` (`tint: null` removes the tint), `null` resets to the default look. */
@@ -534,6 +561,7 @@ export function wireWidgets(): void {
     // The lists are read untracked: this effect runs when the shell, the workspace or the app list changes, never because a list did.
     untracked(() => { void loadSidebarWidgets(); });
   });
+  effect(() => rememberNames([...sidebarWidgets.value, ...topbarWidgets.value], appById.value));
   // A hidden window costs the host nothing: it is told that nothing is on screen, and again what is once the window is shown.
   document.addEventListener("visibilitychange", () => {
     rewatchAll((holder) => !OTHER_WINDOW.has(holder));

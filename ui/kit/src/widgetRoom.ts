@@ -25,6 +25,8 @@ export interface RowAsk {
   buttons: readonly { label: string; icon?: string }[]; box: boolean; footer: boolean;
   /** The text size (1 is the usual one), and the pane as it was measured: a card larger than the smallest has more room. */
   scale?: number; width?: number; height?: number;
+  /** What a place put under the rows in the same pane takes of it: the Dashboard's line that a widget could not be refreshed. */
+  below?: number;
   /** How wide a text is at a size in px, where that can be measured; it is reckoned from its letters otherwise. */
   measure?: Measure;
 }
@@ -82,7 +84,7 @@ export function planRows(a: RowAsk): RowPlan {
   const lines = buttonLines(a.buttons, width, scale);
   // On a medium card the parts stand a little closer (widgets.css).
   const acts = (a.box ? BOX : 0) + (lines ? BUTTONS + (lines - 1) * 32 : 0) - (size === "m" && (a.box || lines) ? 4 : 0);
-  const room = Math.max(ROOM[size], a.height ?? 0) - acts - (footer ? (size === "m" && !acts ? h.footerM : h.footer) : 0);
+  const room = Math.max(ROOM[size] - (a.below ?? 0), a.height ?? 0) - acts - (footer ? (size === "m" && !acts ? h.footerM : h.footer) : 0);
   // "+2 more" stands at the end of the footer line when there is one, and otherwise takes a line of its own.
   const moreRow = footer ? 0 : size === "m" ? h.moreM : h.more;
   const rowsAt = (row: number): number => {

@@ -39,7 +39,7 @@ export function inPlace(d: WidgetData | null | undefined): string[] {
 /** The card's line: "Tick off, add a task". Empty when the widget only shows. */
 export const inPlaceLine = (d: WidgetData | null | undefined): string => inPlace(d).map((s, i) => (i ? lower(s) : s)).join(", ");
 
-/** Whether the widget has a button or a box: the gallery's "With buttons" filter. */
+/** Whether the widget has a button or a box: the gallery's "Do things in the widget" filter. */
 export const actsInPlace = (w: Pick<GalleryWidget, "preview">): boolean => inPlace(w.preview).length > 0;
 
 /** Words people use for a widget that its title, app and description do not say. By widget key. */

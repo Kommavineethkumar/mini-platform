@@ -29,6 +29,7 @@ import { ChoiceName } from "../ChoiceName";
 import { RedactedView, WidgetView } from "../WidgetView";
 import { SectionHead, useOpen } from "./rows";
 import { WidgetStack, type OneCard } from "./WidgetStack";
+import { ageLine, failedTogether, WidgetsFailed } from "./WidgetsFailed";
 import { WidgetSetRows } from "./WidgetSetRows";
 import { WidgetLookRows } from "./WidgetLookRows";
 import { WidgetOffer } from "./WidgetOffer";
@@ -49,7 +50,7 @@ export function Detail({ w, title, onClose }: { w: SidebarWidget; title: string;
   );
 }
 
-function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count: number; /** Shown one at a time: always open, and it says why it is in front. */ one?: OneCard }) {
+function Card({ w, index, count, one, together }: { w: SidebarWidget; index: number; count: number; /** The block says for several at once that they could not be refreshed (WidgetsFailed.tsx). */ together: boolean; /** Shown one at a time: always open, and it says why it is in front. */ one?: OneCard }) {
   const app = appById.value.get(w.app);
   const def = app?.manifest.widgets?.find((x) => x.id === w.widget);
   const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
@@ -69,7 +70,7 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
   // The filter needs an object to decide policy; this placeholder is never rendered.
   const interactive = f?.interactive ?? audienceFilter({}, def?.privacy, "sidebar").interactive;
   const state = widgetLine(w, st);
-  const { line, taken } = state;
+  const { taken } = state, line = together ? ageLine(st) : state.line;
   const drawn = f?.level === "glance" ? f.glance : null;
   const data = f?.level === "full" && st?.status !== "off" ? f.data as unknown as WidgetData | undefined : undefined;
   const paused = pausedByAppOff(st);
@@ -195,6 +196,7 @@ export function SidebarWidgets() {
   const list = stored.filter((w) => appById.value.has(w.app));
   const open = useOpen(WIDGETS_FOLD);
   const shown = open ? list : [];
+  const failing = failedTogether(shown);
   // More cards than fit scroll; the one at a cut edge fades, as in the list above.
   const listRef = useRef<HTMLDivElement>(null);
   const stack = sidebarStack.value;
@@ -219,7 +221,7 @@ export function SidebarWidgets() {
     if (judge() !== "ok") { toast(full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets.` : `${g.title} is not available in the sidebar.`); return; }
     placeWidget({ widget: g, target: "sidebar", size: g.sizes.includes("s") ? "s" : "m" }).then(toast, (err) => failToast(err));
   };
-  const addName = full ? `Widgets (${stored.length} of ${SIDEBAR_WIDGETS_MAX})` : "Add widget";
+  const addName = full ? `Widgets (${list.length} of ${SIDEBAR_WIDGETS_MAX})` : "Add widget";
   const addTitle = full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : undefined;
   return (
     <div class="sb-widgets" role="region" aria-label="Widgets" data-rest-scope="" data-drop={drop || undefined} {...({ ondragover: over, ondragleave: () => setDrop(""), ondrop: dropped } as Record<string, unknown>) /* lower case: the DOM event names, whatever the engine exposes */}>
@@ -229,8 +231,9 @@ export function SidebarWidgets() {
           <button type="button" class="sw-plus" aria-label={addName} title={addTitle ?? addName} onClick={() => openCore("widgets")}><Icon name="plus" size={13} /></button>
         </div>
       )}
-      {shown.length > 0 && stack && <WidgetStack list={shown} card={(w, i, one) => <Card key={w.id} w={w} index={i} count={list.length} one={one} />} />}
-      {shown.length > 0 && !stack && <div ref={listRef} class="sw-list mini-scroll-fade">{shown.map((w, i) => <Card key={w.id} w={w} index={i} count={list.length} />)}</div>}
+      {shown.length > 0 && <WidgetsFailed list={shown} />}
+      {shown.length > 0 && stack && <WidgetStack list={shown} card={(w, i, one) => <Card key={w.id} w={w} index={i} count={list.length} one={one} together={failing.includes(w)} />} />}
+      {shown.length > 0 && !stack && <div ref={listRef} class="sw-list mini-scroll-fade">{shown.map((w, i) => <Card key={w.id} w={w} index={i} count={list.length} together={failing.includes(w)} />)}</div>}
       {!drop && (open || !list.length) && <WidgetOffer />}
       {drop && <div class="sw-drop" role="status">{drop === "ok" ? "Drop to add it to the sidebar" : drop === "full" ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : "Not available in the sidebar"}</div>}
       {/* With no widget here to head a section, a row of its own. With none stored at all it waits for hover or focus
