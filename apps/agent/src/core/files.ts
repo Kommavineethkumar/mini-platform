@@ -40,7 +40,7 @@ export function fileRecord(action: Pick<ActionInfo, "id" | "appId" | "title">, i
   if (!id) return undefined;
   const del = `${m[1]}.delete.v1`;
   const delAction = actions.find((a) => a.id === del);
-  const props = isRecord(delAction?.input) && isRecord((delAction!.input as Record<string, unknown>).properties) ? (delAction!.input as { properties: Record<string, unknown> }).properties : {};
+  const props = isRecord(delAction?.input) && isRecord((delAction.input as Record<string, unknown>).properties) ? (delAction.input as { properties: Record<string, unknown> }).properties : {};
   const title = isRecord(input) ? str(input.text)?.split("\n")[0].slice(0, 60) ?? str(input.title) : undefined;
   return { action: action.id, app: action.appId, id, ...(title ? { title } : {}), existed: false, ...(delAction && "id" in props ? { deleteAction: del } : {}), at };
 }

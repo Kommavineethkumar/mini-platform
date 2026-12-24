@@ -62,6 +62,9 @@ export const nextValue = (n: { task: string; title: string; ref?: string }): Rec
 /** What was typed, a line for each thing: `- ` and `* ` in front of a line are how some people write a list. */
 export const linesOf = (text: string): string[] => text.split(/\r?\n/).map((l) => goalLine(l.replace(/^\s*[-*•]\s+/, ""), NOTE_MAX)).filter(Boolean);
 
+/** Is a line longer than one note can be? It is said before it is shared: nothing is cut without a word. */
+export const lineTooLong = (text: string): boolean => text.split(/\r?\n/).some((l) => [...goalLine(l.replace(/^\s*[-*•]\s+/, ""), l.length)].length > NOTE_MAX);
+
 /** The parts of an entry's id, when whoever wrote it is the person it names. */
 function named(e: CoreEntry, kind: string, parts: number): string[] | null {
   const all = e.id.split(":");

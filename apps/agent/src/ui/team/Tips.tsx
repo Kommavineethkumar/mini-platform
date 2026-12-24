@@ -2,6 +2,7 @@
 // uses or dismisses them. docs/design/agent-shared-chats.md
 import { ago, Avatar, Banner, Button, Dialog, LinkButton, TextArea, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import type { Checks } from "../../core/team/checks";
 import { shareWords } from "../../core/team/jobs";
 import type { SharedChat } from "../../core/team/shared";
 import { type Tip, TIP_CHARS } from "../../core/team/tips";
@@ -35,12 +36,14 @@ export function SuggestDialog({ host, chat, onDone, onClose }: { host: TeamHost;
   </Dialog>;
 }
 
-export function TipList({ host, chat, now, mine, canUse, onUse, onError }: { host: TeamHost; chat: SharedChat; now: number; mine: boolean; /** The owner's own chat is on this device. */ canUse: boolean; onUse: (tip: Tip) => Promise<void>; onError: (message: string) => void }) {
+export function TipList({ host, chat, now, mine, checks, canUse, onUse, onError }: { host: TeamHost; chat: SharedChat; now: number; mine: boolean; checks: Checks; /** The owner's own chat is on this device. */ canUse: boolean; onUse: (tip: Tip) => Promise<void>; onError: (message: string) => void }) {
   const [busy, setBusy] = useState<string>();
   const { waiting, used } = host.tips(chat);
+  // What isn't right about an answer stands under it already, for everyone but the one who can use the suggestion.
+  const shown = mine || !checks.size ? waiting : waiting.filter((t) => ![...checks.values()].some((said) => said.some((k) => k.tip === t.id)));
   // A teammate sees what became of their own. The rest of the used ones are the owner's past, not news.
   const told = used.filter((t) => t.by.id === host.me?.id).slice(0, 3);
-  const rows = [...waiting, ...told];
+  const rows = [...shown, ...told];
   // One that is used, dismissed or taken back goes and the rest close up; the last one takes the part with it.
   const list = useRef<HTMLUListElement>(null);
   useListMotion(list, rows.map((t) => t.id));
@@ -66,7 +69,7 @@ export function TipList({ host, chat, now, mine, canUse, onUse, onError }: { hos
   };
   return <div ref={room} class="ag-room">{rows.length > 0 && <section class="tc-stood" aria-label="Suggested messages">
     <h3>{rows.length === 1 ? "Suggested message" : "Suggested messages"}</h3>
-    <ul ref={list} class="tc-tips">{waiting.map((t) => row(t))}{told.map((t) => row(t, `${chat.by.name} used this ${ago(t.usedAt, now).replace(/^Just/, "just")}`))}</ul>
+    <ul ref={list} class="tc-tips">{shown.map((t) => row(t))}{told.map((t) => row(t, `${chat.by.name} used this ${ago(t.usedAt, now).replace(/^Just/, "just")}`))}</ul>
   </section>}</div>;
 }
 

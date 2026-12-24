@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.98.0",
+    "version": "1.99.0",
     "sha256": "25d1da7fb6c353e851dde8106eecae7be6357982ed72d16365f08b821d3405d8",
     "size": 3051302,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.98.0",
+      "version": "1.99.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -19736,14 +19736,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.103.0",
-    "sha256": "706189e839b226dcd5ce747624e017ae4b8765c3f32273f49688e9308eb9bc1d",
-    "size": 1976177,
+    "version": "1.106.0",
+    "sha256": "674500a021b18b33ac364f1f33643d390ed22cb60ba5478ef3998019c5d054a4",
+    "size": 2016710,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.103.0",
+      "version": "1.106.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -22435,7 +22435,7 @@
         {
           "id": "browser.team.pages.v1",
           "title": "See the team's pages",
-          "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, the pages teammates look for, and the notes the team keeps on whole sites. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
+          "description": "Lists the web pages the team in front collected in the Browser, each once: who shared it and why, whether it is new to the person and the day they are to have read it by, the shared tab groups it is in and its short links (“go/plan” in the address bar), what people wrote that they took from it, the pages teammates look for, the notes the team keeps on whole sites, and in “outOfDate” which pages somebody said nobody should go by any more, with the one to use instead. Use this when the person asks what the team shared or is reading, or where the team's page for something is. It is read from the copy on this computer, as of “readAt”. It changes nothing, opens nothing, and says nothing of what teammates browse. The person's own list is in “browser.kept.list.v1”.",
           "input": {
             "type": "object",
             "properties": {}
@@ -22948,7 +22948,7 @@
         },
         {
           "id": "browser.watch.plan.v1",
-          "title": "Say what a page watch would look for",
+          "title": "Say what Mini would look for on a page",
           "description": "Reads what a person wants to hear about on a page and answers what Mini would do for it, in a sentence, and whether it needs a model. Sets nothing up. An agent asks this first, with the same ask, every, at, once, days and tell as it will send, and with the id of the watch for a change to one: note is the sentence browser.watch.create.v1 and browser.watch.edit.v1 want.",
           "input": {
             "type": "object",
@@ -23014,7 +23014,7 @@
         },
         {
           "id": "browser.watch.try.v1",
-          "title": "Try a page watch",
+          "title": "Try watching a page",
           "description": "Looks at a public page once and answers whether what was asked for is so now, with the page's own line, or why the page can't be read. Sets nothing up and keeps nothing. For the person's own form: an agent is refused and reads the page with browser.read.v1.",
           "input": {
             "type": "object",
@@ -23324,7 +23324,7 @@
         },
         {
           "id": "browser.watch.edit.v1",
-          "title": "Change a page watch",
+          "title": "Change how a page is watched",
           "description": "Changes what a watch looks for, how often, or its page. Other words or another page start from a first look again; one that was done goes on. An agent does this only when the person asks: list the watches, and if more than one fits what they said, ask which, naming each. It cannot change the page or the title. The person is asked each time.",
           "input": {
             "type": "object",
@@ -23434,7 +23434,7 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Changes a page watch"
+            "template": "Changes how a page is watched"
           },
           "card": {
             "kind": "other",
@@ -23448,7 +23448,7 @@
         },
         {
           "id": "browser.watch.pause.v1",
-          "title": "Pause a page watch",
+          "title": "Pause a watched page",
           "description": "Stops checking a page until it is asked to go on (paused: false). An agent does this only when the person asks, and asks which when more than one fits. The person is asked each time.",
           "input": {
             "type": "object",
@@ -23491,7 +23491,7 @@
           },
           "preview": {
             "kind": "text",
-            "template": "Pauses or goes on with a page watch"
+            "template": "Pauses a watched page, or goes on with it"
           },
           "card": {
             "kind": "other",
@@ -23559,7 +23559,7 @@
         {
           "id": "browser.watch.restore.v1",
           "title": "Put back a removed watched page",
-          "description": "Undoes the removal of a page watch, with what was known of it. Only a person can run this, from the list of watched pages.",
+          "description": "Undoes the removal of a watched page, with what was known of it. Only a person can run this, from the list of watched pages.",
           "input": {
             "type": "object",
             "properties": {
@@ -26177,7 +26177,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, put your notes on a video in Notes, and their pictures in Files, when you press Put in Notes (Labs), add words you select to the note you take beside a page when you press Add, say on a task in Board that a page check passes again when you press Say so on the task, add a task to the Board when a page your team watches changes, if someone turned that on, add what a page you watch says to a table in Tables or a note in Notes when you start a log for it, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), hand the Agent a job you type in the address bar and follow or stop it, and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+          "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, fill in a request in Tests when you press Open in Tests, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, put your notes on a video in Notes, and their pictures in Files, when you press Put in Notes (Labs), add words you select to the note you take beside a page when you press Add, say on a task in Board that a page check passes again when you press Say so on the task, add a task to the Board when a page your team watches changes, if someone turned that on, add what a page you watch says to a table in Tables or a note in Notes when you start a log for it, keep a table of a page up to date in Tables when you press Make the table, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), hand the Agent a job you type in the address bar and follow or stop it, and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
         },
         {
           "id": "host.webview",

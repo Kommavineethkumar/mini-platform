@@ -2963,9 +2963,9 @@ export const LABS: readonly Lab[] = [
   },
   {
     id: "filepreviews",
-    name: "See files, not just names",
-    sentence: "Pictures show as pictures in the preview, Markdown is laid out as a page with its raw text one press away, and a folder that holds pictures can show them as a grid. Nothing in your files changes.",
-    where: "Files: pick a picture or a Markdown file, or \"Pictures\" above the list",
+    name: "See a folder's pictures as a grid",
+    sentence: "A folder that holds pictures can show them as a grid, so you find one by how it looks. Press a picture to see it larger. Nothing in your files changes.",
+    where: "Files: \"Pictures\" above the list, in a folder with pictures",
     switch: { kind: "app", app: FILES_APP, key: "labsPreviews" },
   },
   {

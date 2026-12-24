@@ -111,7 +111,7 @@ export async function printPages(doc: PdfDocument, pages: number[], rotation: Ro
     o.onProgress(0, pages.length);
     for (let i = 0; i < pages.length; i++) {
       check();
-      const page = await wait(doc.getPage(pages[i]!));
+      const page = await wait(doc.getPage(pages[i]));
       let canvas: HTMLCanvasElement | null = null;
       try {
         check();
@@ -153,7 +153,7 @@ export async function printPages(doc: PdfDocument, pages: number[], rotation: Ro
       o.onProgress(i + 1, pages.length);
     }
 
-    const [w0, h0] = sizes[0]!;
+    const [w0, h0] = sizes[0];
     const alike = sizes.every(([w, h]) => Math.abs(w - w0) <= 0.5 && Math.abs(h - h0) <= 0.5);
     const style = document.createElement("style");
     style.textContent = `@page { ${alike ? `size: ${Math.round(w0 * 100) / 100}pt ${Math.round(h0 * 100) / 100}pt; ` : ""}margin: 0 }`;
