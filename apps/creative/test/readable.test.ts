@@ -15,7 +15,7 @@ it("draws no text too faint to read", () => {
 });
 
 it("quietens a resolved comment and a ticket you are not going to without fading their words", () => {
-  expect(css("pins.css")).toMatch(/\.creative-app \.pin\.done \{ border: 2px dashed var\(--peer, var\(--accent\)\); background: var\(--raised\); color: var\(--ink\); \}/);
+  expect(css("pins.css")).toMatch(/\.creative-app \.pin\.done \{ border: 2px dashed var\(--peer, var\(--accent\)\); background: var\(--pop\); color: var\(--ink\); \}/);
   expect(css("pins.css")).toMatch(/\.pin-row\.done \.pin-row-first \{ color: var\(--muted\); \}/);
   expect(css("pins.css")).not.toMatch(/\.pin-row\.done \{[^}]*opacity/);
   expect(css("liveAhead.css")).not.toMatch(/\.ticket\[data-mine="out"\] \{[^}]*opacity/);

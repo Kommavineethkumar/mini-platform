@@ -81,7 +81,7 @@ describe("hover, short windows, notices and placeholders", () => {
   });
 
   it("keeps the Undo at the top of a long page, on an opaque ground", () => {
-    expect(css).toMatch(/\.creative-app > \.creative-undo-slot \{ position: sticky; top: 0; z-index: \d; \/\* style-ok:[^*]*\*\/ background: var\(--ground\); \}/);
+    expect(css).toMatch(/\.creative-app > \.creative-undo-slot \{ position: sticky; top: 0; z-index: \d; \/\* style-ok:[^*]*\*\/ background: var\(--cover\); \}/);
   });
 
   it("keeps a lane's hint on the field's one line", () => {
