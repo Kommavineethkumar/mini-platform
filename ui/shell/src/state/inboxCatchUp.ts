@@ -5,7 +5,7 @@ import { announce } from "./announce";
 import { focusDimActive } from "./focusDimSignals";
 import { inboxBack, inboxHeard, inboxItems, inboxOpen, inboxSnoozed, inboxTeam, openInbox, openInboxItem, refreshInbox } from "./inbox";
 import { CATCH_UP_AFTER_MS, catchUp, since } from "./inboxCatchUpLogic";
-import { arrivalSentence, flatten, group, noteTitle, workKey } from "./inboxLogic";
+import { arrivalSentence, flatten, group, noteTitle, quiet, workKey } from "./inboxLogic";
 import { backWords, snoozeKey } from "./inboxSnoozeLogic";
 import { noteWords } from "./itemDiscussions";
 import { contexts, toast, windowAttended } from "./store";
@@ -39,7 +39,7 @@ async function say(was: NonNullable<typeof left>): Promise<void> {
   const long = Date.now() - Math.max(was.at, lastHere()) >= CATCH_UP_AFTER_MS;
   if (long) await refreshInbox(); // the connection may have slept too
   if (was.team !== teamKey() || inboxOpen.peek() || focusDimActive.peek()) return;
-  const fresh = since(was.keys, inboxHeard.peek());
+  const fresh = since(was.keys, inboxHeard.peek()).filter((i) => !quiet(i.note, noteWords.me?.(i.account)));
   if (!fresh.length) return;
   const now = Date.now();
   if (!long) {
