@@ -229,7 +229,7 @@ describe("mini.ready and the shell messages", () => {
     const f = makeFetch(() => Promise.reject(new Error("write failed")));
     const mini = createMini({ bridge: s.bridge, fetch: f.fetch, root: fakeRoot() });
     await mini.ready();
-    await expect(mini.updateSettings({ sort: "name" })).rejects.toThrow("write failed");
+    await expect(mini.updateSettings({ sort: "name" })).rejects.toMatchObject({ code: "network_error", detail: { cause: "write failed" } });
     expect(mini.settings).toEqual({ sort: "recent" });
   });
 
@@ -259,6 +259,21 @@ describe("mini.ready and the shell messages", () => {
     const opens = s.fromApp.filter((m) => m.type === "openView");
     expect(opens[0]).toMatchObject({ app: "dev.mini.teamboard", view: "main", context });
     expect(opens[1]).not.toHaveProperty("context");
+  });
+
+  it("ui.openView says beside only with a place to open in", async () => {
+    const { mini, s } = await ready();
+    await mini.ready();
+    const context = { account: "acct_1", org: "org_b", workspace: "acct_1/ws_b" };
+    mini.ui.openView({ view: "main", params: { task: "t" }, context, beside: true });
+    mini.ui.openView({ view: "main", context, beside: false });
+    mini.ui.openView({ view: "main", beside: true });
+    await tick();
+    const opens = s.fromApp.filter((m) => m.type === "openView");
+    expect(opens[0]).toMatchObject({ view: "main", params: { task: "t" }, context, beside: true });
+    expect(opens[1]).toMatchObject({ context });
+    expect(opens[1]).not.toHaveProperty("beside");
+    expect(opens[2]).not.toHaveProperty("beside");
   });
 
   it("ui.openView says ifOpen only when asked, and ui.close() asks the shell to close this view", async () => {

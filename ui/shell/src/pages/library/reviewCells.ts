@@ -134,8 +134,8 @@ const minutes = (ms: number): string => `${Math.round(ms / 60_000)} minutes`;
 /**
  * The same four cells on an installed app's Library page, under its map: what a press on a lit tile does there. What says
  * a press revokes an area and how much it reaches now; Where and Cost read as on the review; Undo is worked out per tile
- * from who gave each grant, because only a yes given on a request is kept by the Trust ledger and comes back exactly. A
- * grant from the install review or a linked dev folder is deleted for good, so the cell names those tiles. Reads only.
+ * from who gave each grant: a yes given on a request is kept by the Trust ledger and comes back exactly; a grant from the
+ * install review or a linked dev folder can be given again with Allow on the same page. Reads only.
  */
 export function installedCells(i: InstalledCellsInput): ReviewCells {
   const lit = litTiles(i.lines);
@@ -154,7 +154,7 @@ function installedUndo(i: InstalledCellsInput, revocable: readonly TouchTile[]):
   const waiting = pending.map(tileNameOf);
   // What only "Don't allow any of it"'s one Undo puts back: areas with no put-back on their tile, and its agent yeses.
   const agents = i.heldAgents ?? 0;
-  const back = [...(i.held ?? []).filter((c) => !pending.includes(c)).map(tileNameOf), ...(agents ? [agents === 1 ? "1 agent yes" : `${agents} agent yeses`] : [])];
+  const back = [...(i.held ?? []).filter((c) => !pending.includes(c)).map(tileNameOf), ...(agents ? [agents === 1 ? "1 agent permission" : `${agents} agent permissions`] : [])];
   const fromUndo = back.length ? `${andList(back)} can still come back, from Undo under the map` : "";
   if (waiting.length) {
     const tiles = `${andList(waiting)} can still come back: press ${waiting.length === 1 ? "its tile" : "their tiles"} again`;
@@ -166,15 +166,11 @@ function installedUndo(i: InstalledCellsInput, revocable: readonly TouchTile[]):
   const kept = revocable.filter((t) => held(t).every(restorable));
   const gone = revocable.filter((t) => !held(t).every(restorable));
   if (!gone.length) return { state: "undoable", text: window, sub: "Each revoke comes back exactly as it was: press its tile again" };
-  const names = andList(gone.map((t) => t.name));
-  const them = gone.length === 1 ? "it" : "them";
-  // Only a yes given on a request is restorable; the rest came from the install or update review, or a linked dev folder.
-  const installed = gone.every((t) => held(t).every((g) => restorable(g) || g.grantedBy === "user"));
-  const why = installed
-    ? `${names} ${gone.length === 1 ? "was" : "were"} allowed when it was installed, so revoking ${them} can't be put back. It asks again when it needs ${them}.`
-    : `Revoking ${names} can't be put back here. It asks again when it needs ${them}.`;
-  if (!kept.length) return { state: "no", text: "No undo here", sub: why };
-  return { state: "partly", text: `${window}, not for all`, sub: `${andList(kept.map((t) => t.name))} can come back. ${why}` };
+  // Only a yes given on a request comes back by itself, with its own limits and end; the rest (a review's, a linked dev
+  // folder's) stay on the page as Not allowed, and Allow gives them again.
+  const again = `${andList(gone.map((t) => t.name))} ${gone.length === 1 ? "stays" : "stay"} here as Not allowed, with Allow beside ${gone.length === 1 ? "it" : "them"}`;
+  if (!kept.length) return { state: "undoable", text: "Allow it again any time", sub: again };
+  return { state: "undoable", text: window, sub: `${andList(kept.map((t) => t.name))} comes back from its tile. ${again}` };
 }
 
 /** A capability's tile name, lit or not (a revoked one is no longer lit). */

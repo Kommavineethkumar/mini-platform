@@ -13,9 +13,9 @@ import type { AnyLinksByTask, PrivateLink, PrivateWork } from "./privateWork";
 import { thingIn } from "./taskLinks";
 import { isDone } from "./widgets";
 
-/** The most tasks one answer lists; `total` says how many there are. */
+/** The most tasks one answer lists, unless the app names more it made itself; `total` says how many there are. */
 export const WORK_TASKS_MAX = 20;
-export interface WorkTask { id: string; title: string; /** The column's name. */ column: string; done: boolean; /** Who has it, by name. */ assignee?: string }
+export interface WorkTask { id: string; title: string; /** The column's name. */ column: string; done: boolean; /** Who has it, by name. */ assignee?: string; /** The day it is due, YYYY-MM-DD. */ due?: string }
 export interface WorkTasks { tasks: WorkTask[]; total: number; /** How many of all of them are finished. */ done: number }
 /** The most tasks an app may name as ones it made itself. */
 const MADE_MAX = 100;
@@ -98,9 +98,9 @@ export async function tasksOfWork(asked: Asked, links: AnyLinksByTask, board: ()
   if (!data) return { tasks: [], total: 0, done: 0 };
   const on = data.tasks.filter((t) => at.has(t.id)).map((t) => ({ t, done: isDone(t, data) }))
     .sort((a, b) => Number(a.done) - Number(b.done) || (at.get(a.t.id) ?? 0) - (at.get(b.t.id) ?? 0));
-  const tasks = on.slice(0, WORK_TASKS_MAX).map(({ t, done }) => {
+  const tasks = on.slice(0, Math.max(WORK_TASKS_MAX, also.length)).map(({ t, done }) => {
     const who = assigneeKind(t) ? t.assigneeLabel : null;
-    return { id: t.id, title: t.title, column: data.board.columns.find((c) => c.id === t.column)?.name ?? t.column, done, ...(who ? { assignee: who } : {}) };
+    return { id: t.id, title: t.title, column: data.board.columns.find((c) => c.id === t.column)?.name ?? t.column, done, ...(who ? { assignee: who } : {}), ...(t.due ? { due: t.due } : {}) };
   });
   return { tasks, total: on.length, done: on.filter((x) => x.done).length };
 }

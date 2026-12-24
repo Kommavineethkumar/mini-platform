@@ -22,6 +22,9 @@ export function useCostSplit(c: Controller): boolean {
   return on;
 }
 
+/** A part's share of its column. Shares and not dollars: grow factors that add up to less than 1 fill only that much of the column, so a call
+ * of a few cents was drawn as a hairline. */
+const share = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : 1);
 const pct = (n: number) => `${Math.max(0, Math.min(100, n * 100))}%`;
 
 export function CostWaterfall({ run }: { run: Run }) {
@@ -36,7 +39,7 @@ export function CostWaterfall({ run }: { run: Run }) {
         {cols.map((c) => (
           <span key={c.from} class="cs-col" title={`${c.from === c.to ? `Call ${c.from}` : `Calls ${c.from} to ${c.to}`}, ${dollars(c.usd)}`}>
             <span class="cs-bar" style={{ bottom: pct(c.before / t.total), height: pct(c.usd / t.total) }}>
-              {COST_ORDER.filter((k) => c.parts[k] > 0).map((k) => <span key={k} class={`cs-part cs-${k}`} style={{ flexGrow: c.parts[k] }} />)}
+              {COST_ORDER.filter((k) => c.parts[k] > 0).map((k) => <span key={k} class={`cs-part cs-${k}`} style={{ flexGrow: share(c.parts[k], c.usd) }} />)}
             </span>
           </span>
         ))}

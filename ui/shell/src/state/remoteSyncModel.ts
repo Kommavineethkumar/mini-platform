@@ -4,9 +4,11 @@ import { REMOTE_APP_ID, type RemoteLiveActivity, type ShellRemoteCommand, type S
 import { digestItem, type SayDigest } from "../../../../apps/remote/src/sayland";
 import { handItem, type HandDigest } from "../../../../apps/remote/src/remotehand";
 import { runCardItem, type RunCardDigest } from "../../../../apps/remote/src/runcard";
+import { todayItem, type Today } from "../../../../apps/remote/src/today";
 import { toPhoneItem, type ToPhone } from "../../../../apps/remote/src/tophone";
 import { padItem, type PadDigest } from "../../../../apps/remote/src/phonepad";
 import { statusItem, type StatusDigest } from "../../../../apps/remote/src/mystatus";
+import { matesItem, type MatesDigest } from "../../../../apps/remote/src/mates";
 import { teamItem, type TeamDigest } from "../../../../apps/remote/src/teamcard";
 import { CORE, type ViewItem } from "./layout";
 import type { SharedView } from "./sharedItems";
@@ -34,12 +36,16 @@ export interface RemoteSyncInput {
   runcard?: RunCardDigest | null;
   /** Send to my phone: what the person sent to their paired phone, one more status item (also while locked: it was sent to be read elsewhere). */
   tophone?: ToPhone | null;
+  /** Today on your phone (labs.phonetoday): the next events and what is due, one more status item. While locked it says only that. */
+  today?: Today | null;
   /** The pad an app puts on the paired phone (`mini.phone`), one more status item; none while locked. */
   phonepad?: PadDigest | null;
   /** What teammates handed to the person and ask of them, one more status item; only how many while locked. */
   team?: TeamDigest | null;
   /** What the person says of how things are with them, for the paired phone (state/phoneStatus.ts). */
   mystatus?: StatusDigest | null;
+  /** Who is here, and whom the person can write to from the paired phone (state/phoneMates.ts). */
+  mates?: MatesDigest | null;
 }
 
 const realApp = (id: string) => id !== CORE && id !== REMOTE_APP_ID;
@@ -85,8 +91,8 @@ export function buildRemoteState(input: RemoteSyncInput, lastActiveAppId: string
       tooltip: s.tooltip, progress: s.progress, tint: s.tint,
       menu: s.menu?.map(({ id, label }) => ({ id, label })),
     }))), ...(input.sayland ? [digestItem(input.sayland)] : []), ...(input.remotehand ? [handItem(input.remotehand)] : []),
-      ...(input.runcard ? [runCardItem(input.runcard)] : []), ...(input.phonepad ? [padItem(input.phonepad)] : []), ...(input.team ? [teamItem(input.team)] : []), ...(input.mystatus ? [statusItem(input.mystatus)] : []),
-      ...(input.tophone ? [toPhoneItem(input.tophone)] : [])],
+      ...(input.runcard ? [runCardItem(input.runcard)] : []), ...(input.phonepad ? [padItem(input.phonepad)] : []), ...(input.team ? [teamItem(input.team)] : []), ...(input.mystatus ? [statusItem(input.mystatus)] : []), ...(input.mates ? [matesItem(input.mates)] : []),
+      ...(input.tophone ? [toPhoneItem(input.tophone)] : []), ...(input.today ? [todayItem(input.today)] : [])],
     presenting: input.presenting,
     ...(input.shared?.length && !input.locked ? { shared: input.shared } : {}),
     ...(typeof input.followHostApps === "boolean" ? { followHostApps: input.followHostApps } : {}),

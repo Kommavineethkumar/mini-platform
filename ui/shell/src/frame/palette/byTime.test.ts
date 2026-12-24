@@ -9,7 +9,7 @@ import { whyHere } from "./barWhy";
 import { quickAddItems } from "./quickAdd";
 
 const at = (d: number, h = 0, min = 0) => new Date(2026, 11, d, h, min).getTime();
-const r: ByTimeReading = { now: at(24, 11, 20), order: "dmy", weekStart: 1 };
+const r: ByTimeReading = { now: at(24, 11, 20), order: "dmy", weekStart: 1, sessions: true };
 const read = (typed: string): ByTime => { const b = readByTime(typed, r); if (!b) throw new Error(typed); return b; };
 const hit = (kind: CrossKind, n: number, o: Partial<TimedHit> = {}, sub = "Here"): TimedHit => ({ hit: { id: `${kind}:${n}`, kind, title: `${kind} ${n}`, sub, appId: "a", ref: `${n}` }, at: at(23, 16, 20) - n * 60_000, what: "changed", ...o });
 const make = (hits: readonly CrossHit[]) => hits.map((h) => ({ id: h.id, kind: h.kind, title: h.title, sub: h.sub, data: h }));
@@ -32,6 +32,8 @@ it("says in the heading what was understood", () => {
   expect(said("files changed on monday")).toMatch(/^Files changed on Monday /);
   expect(said("notes since monday")).toMatch(/^Notes since Monday /);
   expect(said("what did I do yesterday")).toBe("What you did yesterday");
+  expect(said("sessions tomorrow")).toBe("Sessions tomorrow");
+  expect(said("brainstorms last week")).toBe("Sessions with “brainstorm” last week");
   expect(said("notes from the past week")).toBe("Notes from the last 7 days");
 });
 
@@ -45,6 +47,13 @@ describe("the rows", () => {
     expect(sub("tasks due this week", hit("task", 0, { at: at(21), day: true, what: "due" }, "To do · due 2026-12-21"))).toMatch(/^Was due Monday .* · To do$/);
     expect(sub("notes from yesterday", hit("note", 0, {}, "note 0 tiles and paint"))).toMatch(/ · tiles and paint$/);
     expect(sub("notes from 2025", hit("note", 0, { at: new Date(2025, 4, 2, 9).getTime() }))).toMatch(/2025 at /);
+  });
+  it("say of a session when it was, or what the search says of one that is on or to come", () => {
+    const live = (time: number, line: string, on = false) => { const t = hit("live", 0, { at: time, what: "" }, line); return on ? { ...t, hit: { ...t.hit, facts: { on: { from: time, until: time + 1 } } } } : t; };
+    expect(sub("sessions from yesterday", live(at(23, 16, 20), "Brainstorm · Yesterday"))).toMatch(/^Yesterday at (?:4:20 PM|16:20) · Brainstorm$/);
+    expect(sub("what did I do yesterday", live(at(23, 16, 20), "Yesterday"))).toMatch(/^Yesterday at (?:4:20 PM|16:20)$/);
+    expect(sub("sessions tomorrow", live(at(25, 9), "Tomorrow at 09:00 · Review"))).toBe("Tomorrow at 09:00 · Review");
+    expect(sub("sessions this week", live(at(24, 11), "On now · 12 min left · Meeting", true))).toBe("On now · 12 min left · Meeting");
   });
   it("keep the found thing as the search has it, so nothing that depends on today is remembered with it", () => {
     expect(items("notes from yesterday", [hit("note", 0)])[0]?.data).toMatchObject({ sub: "Here" });
@@ -63,6 +72,7 @@ describe("the rows", () => {
     expect(row?.title).toBe("Nothing from yesterday. Show the last 7 days");
     expect(byTimeOf(row)).toEqual({ byTime: "none", typed: "notes last 7 days" });
     expect(items("tasks due this week", [])[0]?.title).toBe("Nothing due this week. Show all open tasks");
+    expect(items("sessions tomorrow", [])[0]?.title).toBe("Nothing tomorrow. Show the next 7 days");
     expect(items("my tasks", [])[0]?.title).toBe("No open tasks for you.");
   });
   it("say nothing of the kind when an app did not answer, or no kind was named", () => {

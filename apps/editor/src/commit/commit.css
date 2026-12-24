@@ -60,12 +60,19 @@
 
 /* The message, the one button, and what came of it */
 .ed .gc-foot { flex: none; max-height: 70%; overflow: auto; border-top: 1px solid var(--hair); padding: var(--sp-2) var(--sp-3) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
-.ed .gc-foot:not(:has(.gc-make, .gc-send, .gc-answer)) { display: none; }
+.ed .gc-foot:not(:has(.gc-make, .gc-send, .gc-answer, .gc-agent)) { display: none; }
 .ed .gc-said { display: contents; }
 .ed .gc-make { display: flex; flex-direction: column; gap: var(--sp-15); }
 .ed .gc-msg { width: 100%; box-sizing: border-box; height: auto; min-height: 58px; max-height: 40vh; resize: vertical; padding: var(--sp-15) var(--sp-2); font-family: inherit; line-height: 1.45; }
 .ed .gc-hint { margin: 0; color: var(--ink2); line-height: 1.45; }
 .ed .gc-hint.need { color: var(--danger-ink); }
+.ed .gc-agent { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); color: var(--muted); line-height: 1.45; }
+.ed .gc-agent:empty { display: none; }
+.ed .gc-agent.mid { justify-content: center; }
+.ed .gc-agent.ask { flex-direction: column; align-items: stretch; flex-wrap: nowrap; padding: var(--sp-2); border-radius: var(--r-md); background: var(--fill2); color: var(--ink); }
+.ed .gc-agent p, .ed .gc-agent pre { margin: 0; }
+.ed .gc-agent pre { max-height: 120px; overflow: auto; font: inherit; color: var(--ink2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ed .gc-agent-acts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 .ed .gc-go { display: flex; }
 .ed .gc-go .btn { flex: 1; justify-content: center; gap: var(--sp-2); }
 .ed .gc-go .kbd { color: inherit; border-color: currentColor; background: none; opacity: 0.75; }

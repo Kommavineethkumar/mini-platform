@@ -161,6 +161,10 @@
 }
 :root[data-frame="tint"] .tint-run { flex: 1 1 0; min-height: 0; overflow: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: var(--sp-05); }
 :root[data-frame="tint"] .tint-run::-webkit-scrollbar { display: none; }
+/* A cut edge fades (data-fade, TintFrame.tsx): the list has no scrollbar, and a row cut through the middle reads as a fault. */
+:root[data-frame="tint"] .tint-run[data-fade="end"] { mask-image: linear-gradient(to bottom, var(--ink) calc(100% - 28px), transparent); }
+:root[data-frame="tint"] .tint-run[data-fade="start"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px); }
+:root[data-frame="tint"] .tint-run[data-fade="both"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px, var(--ink) calc(100% - 28px), transparent); }
 :root[data-frame="tint"] .tint-sec { display: flex; flex-direction: column; gap: var(--sp-05); }
 /* the mock's tab list (.br-tabs) is inset 6px from the search row: rows 16-242 in the 256px side, its heading text at x=24 */
 :root[data-frame="tint"] .tint-sec ul { margin: 0; padding: 0 var(--sp-15); list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }

@@ -26,6 +26,7 @@ pub const MAX_ITEMS: usize = 100;
 /// Row avatar limits. The seed length and the hue count are `BOT_IDENTITY_LIMITS.lookSeed` and `BOT_HUES` in `sdk/types/bot.ts`.
 pub const AVATAR_SEED_MAX: usize = 64;
 pub const AVATAR_GLYPH_MAX: usize = 16;
+pub const AVATAR_ICON_MAX: usize = 24;
 pub const AVATAR_HUES: u64 = 360;
 
 /// Budgets of the lightweight widget runtime (docs/design/app-kinds.md § 7.6). The host enforces them; the numbers are here so
@@ -163,6 +164,9 @@ pub struct WidgetExt {
     /// The capabilities this widget's runs may use: fewer than the app has, never more. Absent: the app's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs: Option<Vec<String>>,
+    /// What a person may choose about it where they put it (`widget_options.rs`): the answers are the `input` of its runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Value>,
 }
 
 impl WidgetDef {
@@ -305,6 +309,9 @@ pub fn validate_widget(m: &Manifest, w: &WidgetDef) -> MiniResult<()> {
             }
         }
     }
+    if let Some(options) = &e.options {
+        crate::widget_options::check_options(options, &|a| m.action(a).map(|d| d.side_effect == SideEffect::None)).map_err(|x| bad(w, x))?;
+    }
     Ok(())
 }
 
@@ -332,7 +339,8 @@ pub fn catalog_widgets(manifest: &Value) -> Vec<Value> {
 
 // ---------------------------------------------------------------- WidgetData
 
-/// A row's `avatar`: `seed` 1..=64 characters, optional whole `hue` 0..=359, optional `glyph` of at most 16 characters.
+/// A row's `avatar`: `seed` 1..=64 characters, optional whole `hue` 0..=359, optional `glyph` of at most 16 characters,
+/// optional `icon` (a name) of at most 24.
 /// Unknown keys are ignored.
 fn check_avatar(v: &Value, at: &str) -> Result<(), MiniError> {
     let a = v.as_object().ok_or_else(|| inv(format!("{at}.avatar must be an object")))?;
@@ -349,6 +357,11 @@ fn check_avatar(v: &Value, at: &str) -> Result<(), MiniError> {
     if let Some(g) = a.get("glyph").filter(|g| !g.is_null()) {
         if !g.as_str().is_some_and(|s| s.chars().count() <= AVATAR_GLYPH_MAX) {
             return Err(inv(format!("{at}.avatar.glyph must be at most {AVATAR_GLYPH_MAX} characters")));
+        }
+    }
+    if let Some(i) = a.get("icon").filter(|i| !i.is_null()) {
+        if !i.as_str().is_some_and(|s| s.len() <= AVATAR_ICON_MAX) {
+            return Err(inv(format!("{at}.avatar.icon must be a name of at most {AVATAR_ICON_MAX} characters")));
         }
     }
     Ok(())
@@ -405,6 +418,18 @@ pub const ENDS_AT_MAX: f64 = 4_102_444_800_000.0;
 pub const ACTIONS_MAX: usize = 3;
 /// Most entries a row's "More" menu may have (`items[].more`).
 pub const ROW_MORE_MAX: usize = 4;
+/// Longest `hint` of such an entry, in characters: a few quiet words after its label ("Mon 28 Dec").
+pub const HINT_MAX: usize = 24;
+
+fn good_hint(v: Option<&Value>) -> bool {
+    v.is_none_or(|h| h.is_null() || h.as_str().is_some_and(|s| s.chars().count() <= HINT_MAX))
+}
+
+/// What an IANA time zone looks like ("Asia/Tokyo", "Etc/GMT+3"). Whether it exists is asked where the time is drawn.
+fn zone_shaped(s: &str) -> bool {
+    let part = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'-'));
+    s.len() <= 64 && s.starts_with(|c: char| c.is_ascii_alphabetic()) && s.split('/').count() <= 3 && s.split('/').all(part)
+}
 
 /// A row's `more`: other things to do with it, each an action like the row's own.
 fn check_more(v: Option<&Value>, at: &str) -> MiniResult<()> {
@@ -412,7 +437,10 @@ fn check_more(v: Option<&Value>, at: &str) -> MiniResult<()> {
         None | Some(Value::Null) => Ok(()),
         Some(Value::Array(a)) if a.len() <= ROW_MORE_MAX => match a.iter().position(|a| !a.as_object().is_some_and(good_action)) {
             Some(i) => Err(inv(format!("{at}.more[{i}] needs id and label"))),
-            None => Ok(()),
+            None => match a.iter().position(|a| !good_hint(a.get("hint"))) {
+                Some(i) => Err(inv(format!("{at}.more[{i}].hint must be at most {HINT_MAX} characters"))),
+                None => Ok(()),
+            },
         },
         Some(_) => Err(inv(format!("{at}.more must be a list of at most {ROW_MORE_MAX}"))),
     }
@@ -488,6 +516,11 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
                     return Err(inv(format!("{at}.time must be a time in milliseconds")));
                 }
             }
+            if let Some(c) = io.get("clock").filter(|c| !c.is_null()) {
+                if !c.as_str().is_some_and(zone_shaped) {
+                    return Err(inv(format!("{at}.clock must be a time zone such as Asia/Tokyo")));
+                }
+            }
             check_open(io.get("open"), &at)?;
             check_action(io.get("action"), &at)?;
             check_more(io.get("more"), &at)?;
@@ -554,6 +587,11 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
             return Err(inv("footer needs text"));
         }
         check_open(f.get("open"), "footer")?;
+    }
+    if let Some(c) = o.get("chosen").filter(|c| !c.is_null()) {
+        if !c.as_object().is_some_and(|c| text_or_none(c, "text") && text_or_none(c, "gone")) {
+            return Err(inv("chosen needs text or gone"));
+        }
     }
     Ok(())
 }
@@ -632,6 +670,26 @@ mod tests {
         both["detail"] = json!({"view": "detail"});
         both["detailAction"] = json!("thing.detail.v1");
         assert!(check(both).unwrap_err().contains("not both"));
+    }
+
+    #[test]
+    fn options_are_checked_and_handed_on_as_written() {
+        let options = json!([{"id": "note", "label": "Note", "kind": "choice", "choices": [{"value": "", "label": "Every note"}], "from": "thing.detail.v1"}, {"id": "days", "label": "Days ahead", "kind": "number", "default": 7, "min": 1, "max": 60}]);
+        let with = |o: Value| json!({"id": "a", "title": "A", "action": "thing.widget.v1", "options": o});
+        assert!(check(with(options.clone())).is_ok());
+        let w: WidgetDef = serde_json::from_value(with(options.clone())).unwrap();
+        assert_eq!(serde_json::to_value(&w).unwrap()["options"], options);
+        let mut write = options;
+        write[0]["from"] = json!("thing.write.v1");
+        assert!(check(with(write)).unwrap_err().contains("widget a: option note: from thing.write.v1 must have side effect none"));
+        assert!(check(with(json!([1, 2, 3, 4, 5]))).unwrap_err().contains("at most 4"));
+    }
+
+    #[test]
+    fn what_was_chosen_is_checked() {
+        let with = |c: Value| validate_data(&json!({"kind": "metric", "value": 1, "chosen": c}));
+        assert!(with(json!({"text": "Website"})).is_ok() && with(json!({"gone": "note"})).is_ok() && with(Value::Null).is_ok());
+        assert!(with(json!({"text": 3})).is_err() && with(json!("Website")).is_err());
     }
 
     #[test]
@@ -783,6 +841,17 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_of_a_rows_menu_may_have_a_short_hint() {
+        let row = |hint: Value| json!({"kind": "list", "items": [{"title": "A", "more": [{"id": "a.b.v1", "label": "Go"}, {"id": "a.b.v1", "label": "Move to next week", "hint": hint}]}]});
+        for ok in [Value::Null, json!(""), json!("Mon 28 Dec"), json!("é".repeat(24))] {
+            assert!(validate_data(&row(ok.clone())).is_ok(), "{ok}");
+        }
+        for hint in [json!("é".repeat(25)), json!(28), json!({})] {
+            assert_eq!(validate_data(&row(hint.clone())).expect_err("refused").message, "items[0].more[1].hint must be at most 24 characters", "{hint}");
+        }
+    }
+
+    #[test]
     fn row_avatar_seed_counts_characters_not_bytes() {
         assert!(validate_data(&row_with_avatar(json!({"seed": "a".repeat(64)}))).is_ok());
         assert!(validate_data(&row_with_avatar(json!({"seed": "é".repeat(64)}))).is_ok());
@@ -802,6 +871,17 @@ mod tests {
             json!({"kind": "metric", "value": 1, "add": {"id": "a.b.v1", "label": "Add", "field": "text", "input": [1]}}),
         ] {
             assert!(validate_data(&bad).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
+    fn a_row_that_is_a_clock_names_a_time_zone() {
+        let with = |z: Value| json!({"kind": "list", "items": [{"title": "Tokyo", "clock": z}]});
+        for good in [json!("Asia/Tokyo"), json!("UTC"), json!("Etc/GMT+3"), json!("America/Argentina/Buenos_Aires"), Value::Null] {
+            validate_data(&with(good.clone())).unwrap_or_else(|e| panic!("{good}: {}", e.message));
+        }
+        for bad in [json!(""), json!(9), json!("Asia/"), json!("a b"), json!("a/b/c/d"), json!("x".repeat(65))] {
+            assert_eq!(validate_data(&with(bad.clone())).expect_err(&bad.to_string()).message, "items[0].clock must be a time zone such as Asia/Tokyo");
         }
     }
 

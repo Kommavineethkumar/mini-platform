@@ -21,6 +21,18 @@ export function pickRange(p: Picks, id: string, lanes: readonly LaneView[]): Pic
   return { ids: new Set([...p.ids, ...lane.slice(Math.min(a, b), Math.max(a, b) + 1)]), from: p.from };
 }
 
+/** Shift with Up or Down, from one card of a lane to the next: the run of cards from where it began (`p.from`) grows, or shrinks on
+ *  the way back. A first press begins at the card it is made on. */
+export function pickNext(p: Picks, at: string, to: string, lanes: readonly LaneView[]): Picks {
+  const lane = lanes.find((l) => l.cards.some((c) => c.id === at))?.cards.map((c) => c.id) ?? [];
+  const from = p.from !== null && p.ids.has(at) && p.ids.has(p.from) && lane.includes(p.from) ? p.from : at;
+  const run = (end: string) => { const a = lane.indexOf(from), b = lane.indexOf(end); return a < 0 || b < 0 ? [end] : lane.slice(Math.min(a, b), Math.max(a, b) + 1); };
+  const ids = new Set(p.ids);
+  for (const id of run(at)) ids.delete(id);
+  for (const id of run(to)) ids.add(id);
+  return { ids, from };
+}
+
 /** Every card of this one's lane, as it is shown, beside what was picked in other lanes. */
 export function pickLane(p: Picks, id: string, lanes: readonly LaneView[]): Picks {
   const lane = lanes.find((l) => l.cards.some((c) => c.id === id));
@@ -38,5 +50,7 @@ export const pickedText = (cards: readonly CardView[]): string => cards.map((c) 
 /** "1 card", "3 cards". */
 export const cardsText = (n: number): string => (n === 1 ? "1 card" : `${n} cards`);
 export const pickedSaid = (n: number): string => `${cardsText(n)} selected`;
+/** Vote with more cards selected than this person has votes left for: none is given, and this says why. */
+export const tooFewVotes = (left: number, cards: number): string => `${left === 0 ? "You have no votes left" : left === 1 ? "You have 1 vote left" : `You have ${left} votes left`}, and ${cardsText(cards)} without your vote ${cards === 1 ? "is" : "are"} selected.`;
 /** Undo of a step on several cards, when someone has changed some of them, or deleted them, since. */
 export const pickedStay = (n: number): string => (n === 1 ? "1 card was changed since, so it stays as it is." : `${n} cards were changed since, so they stay as they are.`);

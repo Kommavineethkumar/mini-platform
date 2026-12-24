@@ -92,7 +92,7 @@ export function useFolderNote(host: NoteHost): { /** Instead of "Choose a file t
   };
   const offered = on && host.ready && !note && !nameTaken(host.entries);
   const offer = offered && <Button size="sm" kind="ghost" icon="plus" onClick={add}>Add a note about this folder</Button>;
-  const rows: MoreRow[] = offered && (host.narrow || selection) ? [{ key: "folder-note", label: "Add a note about this folder", icon: "file", onSelect: add }] : [];
+  const rows: MoreRow[] = offered && (host.narrow || selection) ? [{ key: "folder-note", label: "Add a note about this folder", icon: "note", onSelect: add }] : [];
 
   if (!wanted || !note) return { page: null, offer, rows };
   const shown = read?.path === note.path && read.workspace === workspace ? read : undefined;

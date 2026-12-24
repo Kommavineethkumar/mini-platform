@@ -2,14 +2,19 @@
 // kept.ts), and publishing one of the person's notes as an organisation page (orgPages.ts). Runs in the host's QuickJS runtime.
 // It asks the portal with the app's own `portal.api` capability, and only with GET except for the two page actions, which
 // answer the Notes app acting for the person and nobody else. Mini's launcher searches the organisation through it for the
-// person alone (launcher.ts).
+// person alone (launcher.ts), and Schedule reads the days of the organisation's projects for them (`dates.items` v1,
+// forSchedule.ts).
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { approvalsWidget, notConnected, organisationWidget } from "./widgets";
 import type { PortalWidget } from "./widgets";
+import { projectsWidget, PROJECTS_TITLE } from "./projectsWidget";
+import { datesOfProjects } from "./forSchedule";
+import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { EMPTY_LIST, keptAbout, keptList, readsDocuments, type KeptReads, type KeptWhere } from "./kept";
 import { PAGES_SOURCE, pageIdInput, pageRows, publishInput, publishPage, takeDownPage, type PortalRequest, type Published, type PublishInput } from "./orgPages";
+import { CORE_APP } from "@mini/types/coreRoom";
 import { asksAsPerson, findScreen, nothingScreen, type LauncherReads } from "./launcher";
 import type { LauncherAnswer } from "@mini/types";
 import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
@@ -17,9 +22,11 @@ import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, t
 export type PortalActions = {
   "portal.widget.approvals.v1": { input: Record<string, never> | undefined; output: PortalWidget };
   "portal.widget.organisation.v1": { input: Record<string, never> | undefined; output: PortalWidget };
+  "portal.widget.projects.v1": { input: Record<string, never> | undefined; output: PortalWidget };
   "portal.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
   "portal.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
   "portal.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
+  "portal.dates.list.v1": { input: DatesInput; output: DatesList };
   "portal.page.publish.v1": { input: PublishInput | undefined; output: Published };
   "portal.page.takeDown.v1": { input: { pageId: string } | undefined; output: { ok: true } };
 };
@@ -94,6 +101,7 @@ function launcherReads(ctx: WorkerCtx, org: string): LauncherReads {
     people: (q) => optional(read(`orgs/${enc(org)}/people?q=${enc(q)}&limit=50`)),
     snapshots: () => optional(read(`orgs/${enc(org)}/snapshots?limit=100`)),
     projects: (workspace) => optional(read(`workspaces/${enc(workspace)}/projects`)),
+    room: (place, room) => optional(read(`orgs/${enc(org)}/collab/${place.kind}/${enc(place.id)}/${CORE_APP}/${room}`)),
   };
 }
 
@@ -127,6 +135,21 @@ export default defineWorker<PortalActions>({
     return takeDownPage(pageIdInput(input), org, requester(ctx));
   },
 
+  /** `dates.items` v1: target dates and open milestones of the projects this person can see, for them and their Schedule alone (forSchedule.ts). */
+  async "portal.dates.list.v1"(input, ctx) {
+    if (!mayReadDates(ctx.actor, ctx.task)) throw datesRefused();
+    const range = parseDatesInput(input), w = where(ctx);
+    if (typeof w === "string") return { icon: "flag", dates: [] };
+    const read = (path: string) => optional(get(ctx, path, KNOWLEDGE_MAX_AGE_MS));
+    return { icon: "flag", dates: datesInRange(await datesOfProjects(w.org, {
+      me: () => get(ctx, "me", KNOWLEDGE_MAX_AGE_MS),
+      summaries: (ws) => read(`workspaces/${enc(ws)}/projects/summary`),
+      projects: (ws) => read(`workspaces/${enc(ws)}/projects`),
+      summary: (p) => read(`projects/${enc(p)}/summary`),
+      milestones: (p) => read(`projects/${enc(p)}/milestones`),
+    }), range) };
+  },
+
   /** `kept.items` v1 "about": a web page's link entries in those folders; any other subject has none. */
   async "portal.kept.about.v1"(input, ctx) {
     const at = keptWhere(ctx);
@@ -156,5 +179,20 @@ export default defineWorker<PortalActions>({
     // The overview is for administrators; a member's widget simply has no such rows.
     const [overview, teams] = await Promise.all([admin ? optional(get(ctx, `${base}/overview`)) : Promise.resolve(null), optional(get(ctx, `${base}/workspaces`))]);
     return organisationWidget({ name: org?.name, role: org?.role, overview, teams: teams === null ? null : list(teams, "workspaces") });
+  },
+
+  /** The projects this person can see in the organisation in front (projectsWidget.ts), for the person and the app that draws the card. */
+  async "portal.widget.projects.v1"(_input, ctx) {
+    if (ctx.task || !["user", "app", "system"].includes(ctx.actor.kind)) throw Object.assign(new Error("This card is only for you, on your Dashboard or in the sidebar."), { code: "forbidden" });
+    const w = where(ctx);
+    if (typeof w === "string") return notConnected(PROJECTS_TITLE, w);
+    const read = (path: string) => optional(get(ctx, path));
+    return projectsWidget(w.org, {
+      me: () => get(ctx, "me"),
+      summaries: (ws) => read(`workspaces/${enc(ws)}/projects/summary`),
+      projects: (ws) => read(`workspaces/${enc(ws)}/projects`),
+      summary: (p) => read(`projects/${enc(p)}/summary`),
+      tasks: () => read(`orgs/${enc(w.org)}/tasks`),
+    });
   },
 });

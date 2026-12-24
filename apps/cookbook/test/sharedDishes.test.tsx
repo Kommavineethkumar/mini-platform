@@ -196,6 +196,11 @@ describe("one of the team's dishes", () => {
   it("is cooked from, planned for the shared week only, and kept among one's own", async () => {
     await dish("a1");
     await open(); await press("Dal");
+    expect(document.querySelector("ol")?.getAttribute("role")).toBe("list");
+    const said = (): string[] => [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent ?? "").filter(Boolean);
+    expect(said()).toEqual([]);
+    await act(async () => { const n = document.querySelector<HTMLInputElement>("input[type=number]"); if (n) { n.value = "9"; n.dispatchEvent(new Event("input", { bubbles: true })); } }); await settle();
+    expect(said()).toEqual(["Ingredients are for 9 now"]);
     await press("Plan");
     expect(has("Your week")).toBe(false);
     await press("Add to plan");
@@ -250,4 +255,24 @@ describe("when the dishes cannot be changed or reached", () => {
     expect(text()).toContain("The team can keep up to 200 dishes together. Take some off first.");
     expect(team.all("dishes")).toHaveLength(200);
   });
+});
+
+it("the shared dishes are one stop for Tab, with the arrows, Home and End between them, wish and menu as well", async () => {
+  const boxes = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+  for (const name of ["Aloo", "Baingan", "Chole", "Dal"]) await dish(name.toLowerCase(), { name });
+  await open("Shared");
+  const stops = () => [...document.querySelectorAll<HTMLElement>(".rows button")].filter((b) => b.tabIndex === 0);
+  const key = async (k: string) => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await settle(); };
+  const at = () => nameOf(document.activeElement ?? document.body);
+  expect(new Set(stops().map((b) => b.closest("li"))).size).toBe(1);
+  find("I’d like Aloo").focus();
+  await key("ArrowDown");
+  expect(at()).toBe("I’d like Baingan");
+  await key("End");
+  expect(at()).toBe("I’d like Dal");
+  expect(new Set(stops().map((b) => b.closest("li"))).size).toBe(1);
+  expect(stops()).toContain(document.activeElement);
+  await key("Home");
+  expect(at()).toBe("I’d like Aloo");
+  boxes.mockRestore();
 });

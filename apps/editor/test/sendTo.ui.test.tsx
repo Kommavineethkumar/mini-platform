@@ -10,9 +10,10 @@ import { fileRequest } from "../src/sendTo";
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const send = vi.hoisted(() => vi.fn());
 const toastError = vi.hoisted(() => vi.fn());
+const handled = vi.hoisted(() => new Map<string, () => unknown>());
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  settings: {}, fs: mocks, kv: { get: async () => undefined, set: async () => {}, delete: async () => {} }, cap: async () => { throw new Error("no"); }, context: { workspace: "ws-a" }, view: { params: {} }, handle: () => () => {},
+  settings: {}, fs: mocks, kv: { get: async () => undefined, set: async () => {}, delete: async () => {} }, cap: async () => { throw new Error("no"); }, context: { workspace: "ws-a" }, view: { params: {} }, handle: (name: string, fn: () => unknown) => { handled.set(name, fn); return () => {}; },
   intents: { send }, ui: { setTitle: () => {}, toast: () => {}, toastError }, sidebar: { set: async () => 0, on: () => () => {} }, on: () => () => {},
 } }));
 const dispatchEvent = document.dispatchEvent.bind(document);
@@ -40,7 +41,7 @@ const more = () => click(root.querySelector<HTMLElement>('.phead button[aria-lab
 beforeEach(async () => {
   localStorage.clear(); vi.clearAllMocks();
   send.mockResolvedValue({ ok: true, handler: "x" });
-  const disk: Record<string, string> = { "util.ts": "export const one = 1;\nexport const two = 2;\n", "logo.png": "\u0000\u0001" };
+  const disk: Record<string, string> = { "util.ts": "export const one = 1;\nexport const two = 2;\n", "logo.png": "\u0000\u0001", "plan.md": "# Plan\n\n- [ ] Ask **Priya**\n- [ ] Pay\n" };
   const of = (p: string) => disk[p.split("/").pop() ?? ""] ?? "";
   mocks.list.mockImplementation(async () => Object.keys(disk).map((name) => ({ name, kind: "file" })));
   mocks.stat.mockImplementation(async (p: string) => ({ kind: "file", size: of(p).length, mtime: 1 }));
@@ -89,4 +90,42 @@ it("gives the keyboard back to the text when the person cancels, and says so whe
   await more();
   await click(row());
   expect(toastError).toHaveBeenCalledWith("Could not send this. Try again.");
+});
+
+it("gives the shell's card the lines selected in the code, and words picked in Preview as the file has them", async () => {
+  const words = async () => handled.get("selection.words")?.();
+  const v = await openUtil();
+  expect(await words()).toBeNull();
+  await act(async () => { const l = v.state.doc.line(2); v.dispatch({ selection: { anchor: l.from, head: l.to } }); });
+  const select = (el: Node) => { const r = document.createRange(); r.selectNodeContents(el); document.getSelection()?.removeAllRanges(); document.getSelection()?.addRange(r); };
+  select(v.contentDOM.querySelectorAll(".cm-line")[1] as Node);
+  expect(await words()).toEqual({ text: "```ts\nexport const two = 2;\n```", title: "util.ts, line 2", back: { view: "main", params: { path: "util.ts", line: 2 } } });
+  select(root.querySelector(".phead") as Node); // not the file's words
+  expect(await words()).toBeNull();
+  await click(root.querySelector<HTMLElement>('.trow[title="plan.md"]'));
+  await click([...root.querySelectorAll<HTMLElement>(".phead button")].find((b) => b.textContent === "Preview"));
+  await vi.waitFor(() => expect(root.querySelector("[data-preview] li")).toBeTruthy());
+  select(root.querySelector("[data-preview] li") as Node);
+  expect(await words()).toMatchObject({ text: "- [ ] Ask **Priya**", title: "plan.md" });
+  document.getSelection()?.removeAllRanges();
+});
+
+const taskRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.querySelector(".t")?.textContent === "Add to a task…");
+const foldRow = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => /^More/.test(b.querySelector(".t")?.textContent ?? ""));
+
+it("adds the file to a task by its place and name, never what is in it, from behind More", async () => {
+  await more();
+  expect(taskRow()).toBeUndefined();
+  await more();
+  await openUtil();
+  await more();
+  expect(taskRow()).toBeUndefined();
+  await click(foldRow());
+  await click(taskRow());
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "task.link", data: { title: "util.ts", back: { view: "main", params: { path: "util.ts" } } } });
+  send.mockRejectedValueOnce(new Error("bridge"));
+  await more();
+  await click(foldRow());
+  await click(taskRow());
+  expect(toastError).toHaveBeenLastCalledWith("The Editor could not hand this file over. Try again.");
 });

@@ -3607,6 +3607,9 @@ pub fn add_comment(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn) -> 
         from,
     };
     tx.insert_task_comment(&c)?;
+    if c.from.is_none() {
+        tx.notifications_answered(&t.id, &user.id)?;
+    }
     if c.from.is_none() && c.body.starts_with(TAKEN) {
         tx.notifications_taken(&t.id, &user.id)?;
     }

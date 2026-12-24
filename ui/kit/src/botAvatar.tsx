@@ -1,8 +1,11 @@
-// A bot's face: a small orb drawn from a seed, with a ring and a badge that say what the bot is doing.
-// The same seed draws the same orb in every app. No image files; a glyph or a picture can stand in for the orb.
+// A bot's face: one of Mini's bot icons (botIcons.ts) with a badge that says what the bot is doing. For someone who chose the Classic
+// icons (<html data-icon-pack="classic">) it is a small orb drawn from the bot's seed, with a ring and a badge; the stylesheet picks
+// between the two, so a change of icons redraws every bot at once. The same seed draws the same face in every app. A glyph, a picture or
+// an icon drawn for this bot can stand in for it.
 // CSS in tokens.css (.mini-bot…): every colour is a theme token turned by the bot's hue, every animation is opacity or
 // transform, and every loop stops under Reduce Motion and while the frame is hidden.
 import type { JSX } from "preact";
+import { BOT_ICON_ANY, botIconHue, type BotIconName, botIconUrl, isBotIcon } from "./botIcons";
 
 // ------------------------------------------------------------------------------------------------ the look
 
@@ -50,6 +53,18 @@ export function botLook(seed: string, hue?: number): BotOrb {
   return { hue: hue !== undefined && Number.isFinite(hue) ? wrapHue(hue) : seeded, shapes: [deep, lite, accent] };
 }
 
+/** A seed that had to move on from another bot's ("tpl:morning~2") keeps the hue it moved to, so two alike are told apart. */
+const MOVED_ON = /~\d+$/;
+/**
+ * The icon a bot wears and its hue. `icon` names one of Mini's bot icons; without one (or with a name this Mini does not know) the seed
+ * picks one of the few that stand for no job. The hue is the chosen one, else the icon's own, else the seed's.
+ */
+export function botMark(seed: string, hue?: number, icon?: string): { icon: BotIconName; hue: number } {
+  const own = isBotIcon(icon), name = own ? icon : (BOT_ICON_ANY[hash32(`${seed}/icon`) % BOT_ICON_ANY.length] as BotIconName);
+  const chosen = hue !== undefined && Number.isFinite(hue);
+  return { icon: name, hue: chosen ? wrapHue(hue) : own && !MOVED_ON.test(seed) ? botIconHue(name) : botLook(seed).hue };
+}
+
 // ------------------------------------------------------------------------------------------------ the states
 
 export const BOT_AVATAR_STATES = ["idle", "thinking", "working", "needs-you", "trouble", "paused"] as const;
@@ -95,8 +110,14 @@ export interface BotAvatarProps {
   hue?: number | undefined;
   /** One character or emoji in place of the artwork. */
   glyph?: string | undefined;
+  /** Which of Mini's bot icons it wears (botIcons.ts). Left out: one picked by the seed. */
+  icon?: string | undefined;
   /** A picture in place of the artwork and the glyph. */
   src?: string | undefined;
+  /** `src` is an icon drawn for this bot: it keeps its own outline, where a photo is cut round. */
+  drawn?: boolean | undefined;
+  /** Always the orb: for something that is not a bot (a helper of a run) and only borrows its colour. */
+  orb?: boolean | undefined;
   state?: BotAvatarState | undefined;
   size?: BotAvatarSize | number | undefined;
   /** The bot's name, where the avatar stands alone. Beside a visible name leave it out: the avatar is then hidden from assistive tech. */
@@ -137,7 +158,7 @@ function firstMark(glyph: string | undefined): string {
  * A bot's avatar. Beside a visible name it is decoration; give it a `label` where it stands alone.
  * State changes are not announced from here (a screen can show one bot many times): the bot's header says them once.
  */
-export function BotAvatar({ seed, hue, glyph, src, state = "idle", size = "md", label, class: cls, style }: BotAvatarProps): JSX.Element {
+export function BotAvatar({ seed, hue, glyph, icon, src, drawn, orb, state = "idle", size = "md", label, class: cls, style }: BotAvatarProps): JSX.Element {
   const px = Math.max(MIN_SIZE, Math.round(typeof size === "number" ? (Number.isFinite(size) ? size : BOT_AVATAR_SIZES.md) : BOT_AVATAR_SIZES[size]));
   const flat = px <= BOT_AVATAR_FLAT_MAX;
   const mark = src ? "" : firstMark(glyph);
@@ -146,8 +167,11 @@ export function BotAvatar({ seed, hue, glyph, src, state = "idle", size = "md", 
   // With neither shapes nor a glyph nor a picture, the bot's colour is all the disc has to say whose it is.
   const solid = flat && !mark && !src;
   const look = botLook(seed, hue);
-  const ring = flat ? undefined : RING[state];
-  const badge = (flat ? FLAT_BADGE : BADGE)[state];
+  const ring = flat || (src && drawn) ? undefined : RING[state];
+  const own = !!src && !!drawn;
+  const mine = src || mark || orb ? undefined : botMark(seed, hue, icon);
+  // An icon has its own outline, so no ring goes round it: at every size its badge says the state.
+  const badge = (flat || mine || own ? FLAT_BADGE : BADGE)[state];
   const vars: Record<string, string> = { "--bot-size": `${px}px`, "--bot-h": String(look.hue) };
   if (!plain) {
     look.shapes.forEach((s, i) => {
@@ -170,12 +194,14 @@ export function BotAvatar({ seed, hue, glyph, src, state = "idle", size = "md", 
       data-flat={flat ? "" : undefined}
       data-plain={plain ? "" : undefined}
       data-solid={solid ? "" : undefined}
+      data-icon={mine?.icon}
+      data-drawn={own ? "" : undefined}
       data-hero={px >= HERO_MIN ? "" : undefined}
       {...spoken}
       style={{ ...style, ...vars } as JSX.CSSProperties}
     >
       <span class="mini-bot-art" aria-hidden="true">
-        {src ? <img class="mini-bot-pic" src={src} alt="" draggable={false} /> : mark ? <span class="mini-bot-glyph">{mark}</span> : null}
+        {src ? <img class="mini-bot-pic" src={src} alt="" draggable={false} /> : mark ? <span class="mini-bot-glyph">{mark}</span> : mine ? <img class="mini-bot-icon" src={botIconUrl(mine.icon, mine.hue)} alt="" draggable={false} /> : null}
       </span>
       {ring && (
         <svg class="mini-bot-ring" viewBox="0 0 100 100" aria-hidden="true" focusable="false">

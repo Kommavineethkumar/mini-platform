@@ -25,7 +25,7 @@ export interface Opened { ws: string; id: string; kind: CrossKind; title: string
 /** Things a person runs, not things they were reading or writing. */
 const NOT_KEPT: ReadonlySet<CrossKind> = new Set<CrossKind>(["recipe", "bot"]);
 /** Web pages: what a browsing-data clear covers. */
-const WEB: ReadonlySet<CrossKind> = new Set<CrossKind>(["tab", "bookmark", "history"]);
+const WEB: ReadonlySet<CrossKind> = new Set<CrossKind>(["tab", "bookmark", "teampage", "history"]);
 
 const text = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
 

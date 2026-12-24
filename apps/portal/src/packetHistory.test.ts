@@ -4,7 +4,7 @@ import { packetHistoryOf, packetLineageOf } from "./packetHistory";
 const packetId = "stable-packet-fixture";
 const item = (revision: number) => ({ revision, snapshotId: `snap_${revision}`, readable: true, publishedAt: 1 });
 
-it("requires stable metadata and never accepts a malformed revision", () => {
+it("requires stable metadata and never accepts a malformed version", () => {
   expect(packetLineageOf({ packetId, revision: 3 })).toEqual({ packetId, revision: 3 });
   expect(packetLineageOf({ packetId: "a title", revision: 3 })).toBeUndefined();
   expect(packetLineageOf({ packetId, revision: "3" })).toBeUndefined();

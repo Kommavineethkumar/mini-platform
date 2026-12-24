@@ -1,4 +1,4 @@
-import { LinkButton } from "@mini/kit";
+import { Icon, LinkButton } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { THRESHOLDS } from "../core/run-health";
 import { REPORT_KIND_WORDS, reportsOf } from "../core/run-health-reports";
@@ -58,6 +58,8 @@ export function Noticed({ run, c }: { run: Run; c: Controller | undefined }) {
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [run.id]);
   const asks = typeof c?.openDiagnose === "function";
+  // The card above already says the run stopped at a limit the person set, so it is not said again as something that went wrong.
+  if (notice?.bad.every((b) => b.id === "stopped_by_limit") && (notice.limit === "cost_budget" || notice.limit === "budget")) return null;
   if (!notice) {
     const failed = asks && run.status === "error" && c.healthOn?.() && !run.parentRunId && !run.dryRun && !run.ephemeral;
     return failed ? <div class="noticed" role="note"><AskWhy c={c} runId={run.id} /></div> : null;
@@ -67,9 +69,9 @@ export function Noticed({ run, c }: { run: Run; c: Controller | undefined }) {
   return (
     <div class="noticed" role="note">
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span class="muted">
-          <span aria-hidden="true">◦ </span>
-          {text.line}
+        <span class="muted noticed-line">
+          <Icon name="info" size={12} />
+          <span>{text.line}</span>
         </span>
         <LinkButton tone="muted" label="Details: what happened" expanded={open} onClick={() => setOpen(!open)}>
           Details
@@ -114,9 +116,9 @@ export function AgentSaid({ run, c }: { run: Run; c: Pick<Controller, "healthOn"
   return (
     <div class="agent-said" role="note">
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span class="muted">
-          <span aria-hidden="true">◦ </span>
-          The agent flagged {reports.length} {reports.length === 1 ? "thing" : "things"} about this run.
+        <span class="muted noticed-line">
+          <Icon name="info" size={12} />
+          <span>The agent flagged {reports.length} {reports.length === 1 ? "thing" : "things"} about this run.</span>
         </span>
         <LinkButton tone="muted" label="Details: what the agent flagged" expanded={open} onClick={() => setOpen(!open)}>
           Details

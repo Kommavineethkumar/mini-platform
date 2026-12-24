@@ -1,15 +1,15 @@
 // The small questions: edit a card, move it, rename a deck, take a deck's text, how many new cards a day.
-import { Button, Dialog, ErrorNote, Field, NumberField, Select, TextArea } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, NumberField, Select, TextArea, useFieldId } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { copyText, words } from "./api";
-import { type Card, type DeckRow, NAME_MAX, nameProblem, NEW_PER_DAY_MAX, type Pair, pairProblem, tidy, tidyName } from "./decks";
+import { type Card, type DeckRow, NAME_MAX, nameProblem, NEW_PER_DAY_MAX, type Pair, pairProblem, TEXT_MAX, tidy, tidyName } from "./decks";
 import { focusField, SideField } from "./parts";
 import { deckText } from "./paste";
 
 /** A dialog with one thing to do. `act` says a sentence when it cannot, or throws; the dialog then stays open with it. */
-export function Ask({ title, sub, verb, act, onClose, children }: { title: string; sub?: string; verb: string; act: () => Promise<void> | string; onClose: () => void; children: (submit: () => void) => ComponentChildren }) {
-  const [error, setError] = useState("");
+export function Ask({ title, sub, verb, typed, act, onClose, children }: { title: string; sub?: string; verb: string; /** What its form holds, if losing it would be a pity: the dialog then asks first. */ typed?: unknown[]; act: () => Promise<void> | string; onClose: () => void; children: (submit: () => void, /** For the field that the problem is about. */ wrong: { invalid: boolean; describedBy: string }) => ComponentChildren }) {
+  const [error, setError] = useState(""), errorId = useFieldId("ask");
   const busy = useRef(false);
   const submit = async () => {
     if (busy.current) return;
@@ -17,21 +17,22 @@ export function Ask({ title, sub, verb, act, onClose, children }: { title: strin
     try { const r = act(); if (typeof r === "string") setError(r); else await r; } catch (e) { setError(words(e)); } finally { busy.current = false; }
   };
   return (
-    <Dialog title={title} sub={sub} width={420} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={submit}>{verb}</Button></>}>
-      <div class="form">{children(submit)}<ErrorNote error={error} /></div>
+    <Dialog title={title} sub={sub} width={420} typed={typed} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={submit}>{verb}</Button></>}>
+      <div class="form">{children(submit, { invalid: !!error, describedBy: errorId })}<ErrorNote id={errorId} error={error} /></div>
     </Dialog>
   );
 }
 
-export function EditCard({ card, sub, onSave, onClose }: { card: Card; sub?: string; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
+export function EditCard({ card, sub, below, onSave, onClose }: { card: Card; sub?: string; /** Under the two sides, with a way to fill them in. */ below?: (use: (p: Pair) => void) => ComponentChildren; onSave: (p: Pair) => Promise<void>; onClose: () => void }) {
   const [front, setFront] = useState(card.front), [back, setBack] = useState(card.back);
-  const form = useRef<HTMLDivElement>(null);
+  const form = useRef<HTMLDivElement>(null), unfit = (side: string) => !tidy(side) || tidy(side).length > TEXT_MAX;
   return (
-    <Ask title="Edit card" sub={sub} verb="Save card" onClose={onClose} act={() => { const pair = { front: tidy(front), back: tidy(back) }; return pairProblem(pair) ?? onSave(pair); }}>
-      {(submit) => (
+    <Ask title="Edit card" sub={sub} verb="Save card" typed={[front, back]} onClose={onClose} act={() => { const pair = { front: tidy(front), back: tidy(back) }; return pairProblem(pair) ?? onSave(pair); }}>
+      {(submit, wrong) => (
         <div class="form" ref={form}>
-          <SideField label="Front" value={front} onInput={setFront} rows={3} onEnter={() => focusField(form.current, 1)} />
-          <SideField label="Back" value={back} onInput={setBack} rows={3} onEnter={submit} />
+          <SideField label="Front" {...wrong} invalid={wrong.invalid && unfit(front)} value={front} onInput={setFront} rows={3} onEnter={() => focusField(form.current, 1)} />
+          <SideField label="Back" {...wrong} invalid={wrong.invalid && unfit(back)} value={back} onInput={setBack} rows={3} onEnter={submit} />
+          {below?.((p) => { setFront(p.front); setBack(p.back); focusField(form.current, 0); })}
         </div>
       )}
     </Ask>
@@ -50,8 +51,8 @@ export function MoveCard({ card, decks, onMove, onClose }: { card: Card; decks: 
 export function RenameDeck({ name, onSave, onClose }: { name: string; onSave: (name: string) => Promise<void>; onClose: () => void }) {
   const [value, setValue] = useState(name);
   return (
-    <Ask title="Rename deck" verb="Rename deck" onClose={onClose} act={() => nameProblem(tidyName(value)) ?? onSave(tidyName(value))}>
-      {(submit) => <Field label="Name" value={value} onInput={(v) => setValue(v.slice(0, NAME_MAX))} onEnter={submit} />}
+    <Ask title="Rename deck" verb="Rename deck" typed={[value]} onClose={onClose} act={() => nameProblem(tidyName(value)) ?? onSave(tidyName(value))}>
+      {(submit, wrong) => <Field label="Name" {...wrong} value={value} onInput={(v) => setValue(v.slice(0, NAME_MAX))} onEnter={submit} />}
     </Ask>
   );
 }
@@ -61,10 +62,10 @@ export function NewPerDay({ value, onSave, onClose }: { value: number; onSave: (
   return (
     <Ask title="New cards a day" sub="Each new card comes back a few times in the days after, so a small number keeps your reviews short." verb="Save" onClose={onClose}
       act={() => (n === null || !Number.isInteger(n) || n < 0 || n > NEW_PER_DAY_MAX ? `Choose a whole number from 0 to ${NEW_PER_DAY_MAX}.` : onSave(n))}>
-      {(submit) => (
+      {(submit, wrong) => (
         // biome-ignore lint/a11y/noStaticElementInteractions: it hears the Enter key of the box inside it, which the kit's NumberField does not report
         <div onKeyDown={(e) => { if (e.key === "Enter" && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); submit(); } }}>
-          <NumberField label="New cards a day, in each deck" value={n} onInput={setN} min={0} max={NEW_PER_DAY_MAX} steppers />
+          <NumberField {...wrong} label="New cards a day, in each deck" value={n} onInput={setN} min={0} max={NEW_PER_DAY_MAX} steppers />
         </div>
       )}
     </Ask>

@@ -5,6 +5,7 @@ import { type RunRecord, type SideEffect, type StepResult, BOT_TRIGGER, appInfo,
 import { stayWords } from "./chain";
 import type { ListedAction } from "./practice";
 import { listedOf, practiceRight } from "./practice";
+import { isQuestion } from "./question";
 import { maskSecrets } from "./readable";
 import { type LeftStep, type StepUndo, knownRead, madeOf, rootOf, tooOldToUndo, undoDeletes, undoProblem, waysBack, withoutWays } from "./runHints";
 import { WATCH_PAGE, WATCH_STEPS } from "./watchPage";
@@ -54,7 +55,7 @@ const sideOf = (action: string, side: SideEffect | "unknown" | undefined): "read
 };
 
 /** They run a command on this computer: what it did there is not Mini's to take back. */
-const COMMANDS: ReadonlySet<string> = new Set(["platform.command.run.v1", "terminal.run.v1", "terminal.start.v1", "terminal.input.v1", "terminal.task.run.v1"]);
+const COMMANDS: ReadonlySet<string> = new Set(["platform.command.run.v1", "platform.command.online.v1", "platform.command.outside.v1", "terminal.run.v1", "terminal.start.v1", "terminal.input.v1", "terminal.task.run.v1"]);
 /** Ways back that check the thing is still as the run left it, and refuse when it is not. */
 const CHECKS: ReadonlySet<string> = new Set(["files.checkpoint.restore.v1", "files.trash.v1", "files.write.many.undo.v1"]);
 const guardOf = (ways: readonly StepUndo[]): "note" | "file" | undefined => (ways.some((u) => rootOf(u.action) === "notes") ? "note" : ways.some((u) => CHECKS.has(u.action)) ? "file" : undefined);
@@ -73,11 +74,11 @@ function staysWhy(s: StepResult, side: SideEffect | "unknown" | undefined, app: 
 export function didOf(run: RunRecord, actions: readonly Listing[], now: number): RunDid | null {
   if (!actions.length) return null;
   const list = listedOf(actions);
-  const old = tooOldToUndo(run, now);
+  const old = tooOldToUndo(run, now) || run.status === "waiting"; // one that still waits is answered or stopped first
   const did: RunDid = { changed: [], read: [], screen: 0, agent: !!run.text?.trim() || run.status === "handoff", after: stayWords(run) };
   run.steps.forEach((s, step) => {
     // A step that went through a list and stopped partway did change the things before.
-    if (s.status !== "ok" && !s.times?.done) return;
+    if ((s.status !== "ok" && !s.times?.done) || isQuestion(s)) return; // what the person answered has a line of its own
     const on = list.get(s.action);
     // Checking a page opens it, remembers it and tells the person: “Page unchanged” beside “Changed 2 things” would be two answers.
     const kind = run.recipeId === WATCH_PAGE && WATCH_STEPS.has(s.action) ? "screen" : sideOf(s.action, on?.side);

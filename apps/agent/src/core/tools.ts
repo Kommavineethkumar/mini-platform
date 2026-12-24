@@ -98,6 +98,9 @@ export function actionNamespace(a: ActionInfo): string {
   return a.id.split(".", 1)[0] || a.appId;
 }
 
+/** The tools a run has from its first step whatever else is loaded: they are left out of the catalog's counts. */
+export const residentActions = (offered: readonly ActionInfo[]): Set<string> => new Set(offered.filter(alwaysActive).map((a) => a.id));
+
 /** `canvas`: how this run draws on Canvas (`drawHint`), said beside an app whose own tools only read. */
 export function progressiveCatalog(actions: ActionInfo[], activeActions: Set<string>, activeNamespaces: Set<string>, canvas = ""): string {
   const counts = new Map<string, number>();
@@ -111,7 +114,7 @@ export function progressiveCatalog(actions: ActionInfo[], activeActions: Set<str
   if (!groups.length) return "";
   const shown = groups.map(([name, count]) => `${name} (${count})`);
   const hint = counts.has("platform") ? ` ${PLATFORM_NAMESPACE_HINT}` : "";
-  return `Additional tool namespaces: ${shown.join(", ")}. Call activate_tools with namespace names to load their schemas.${hint}${canvas && counts.has("canvas") ? ` ${canvas}` : ""}`;
+  return `Additional tool namespaces: ${shown.join(", ")}. Call find_tools with a few words about what you want to do to load the tools for it, or activate_tools with namespace names to load every tool of an app.${hint}${canvas && counts.has("canvas") ? ` ${canvas}` : ""}`;
 }
 
 /** Build the initially active subset of `allTools` when progressive tool discovery is enabled. */
@@ -125,6 +128,11 @@ export function initialActiveTools(offered: ActionInfo[], allTools: ToolMap, his
         const used = allTools.byName.get(block.name);
         if (used) usedIds.add(used.id);
       }
+      // One that was loaded and not used stays loaded, or the list would change with the next message.
+      if (block.type === "tool_result") for (const name of block.tools ?? []) {
+        const loaded = allTools.byName.get(name);
+        if (loaded) usedIds.add(loaded.id);
+      }
     }
   }
   const activeActionIds = new Set(offered.filter((a) => usedIds.has(a.id) || alwaysActive(a)).map((a) => a.id));
@@ -136,6 +144,11 @@ export function initialActiveTools(offered: ActionInfo[], allTools: ToolMap, his
       nameOf: new Map([...allTools.nameOf].filter(([id]) => activeActionIds.has(id))),
     },
   };
+}
+
+/** What a run may load on the way: every tool that is not there from the start. The same list whatever was loaded so far. */
+export function laterTools(allTools: ToolMap): ToolSpec[] {
+  return allTools.specs.filter((s) => { const a = allTools.byName.get(s.name); return !!a && !alwaysActive(a); });
 }
 
 /** Activate all tools in `requested` namespaces into `tools`, returning the newly loaded tool names. */

@@ -35,13 +35,16 @@
 .msg-row[data-unread] .msg-row-line { color: var(--ink2); }
 /* Discussions of items, under the conversations people started. The line stays in sight at the foot of a long list, so what is unread there is never out of view. */
 .msg-group { position: sticky; bottom: 0; background: var(--ground); }
-.msg-group-head { width: 100%; display: flex; align-items: center; gap: var(--sp-15); min-height: max(36px, var(--row)); padding: var(--sp-15) var(--sp-2); border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; }
+.msg-group-head { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: var(--sp-15); min-height: max(36px, var(--row)); padding: var(--sp-15) var(--sp-2); border: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: left; }
 button.msg-group-head { cursor: pointer; border-radius: var(--c-row-r, var(--r-md)); }
 button.msg-group-head:hover { background: var(--c-row-hov-c, var(--hover)); }
 button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .msg-group-head > .mini-badge { margin-inline-start: auto; }
 /* A row the keyboard reaches never stops behind that line. */
 .msg-rows[data-grouped] { scroll-padding-bottom: calc(max(36px, var(--row)) + var(--sp-2)); }
+/* What was written, found by its words: under the conversations, in rows of the same shape with two lines of the message. */
+.msg-found-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
+.msg-found-words mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: var(--r-2xs); }
 .msg-note { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-3) var(--sp-35); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .msg-list > .msg-note { padding-inline-start: var(--pt-page-x); }
 
@@ -53,10 +56,33 @@ button.msg-group-head:focus-visible { outline: 2px solid var(--focus-ring); outl
 .msg-thread-title .muted { font-size: var(--fs-meta); }
 /* Keep the exact confirmed place readable when two conversations have the same title. */
 .msg-thread-title > .muted.ell[title] { white-space: normal; overflow-wrap: anywhere; }
+/* What the conversation keeps at its top (PinnedMessages.tsx): one line, and the rest under a press. */
+.msg-pins { border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--ink2); }
+.msg-pins-line, .msg-pins li { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-05) var(--sp-25) var(--sp-05) var(--sp-15); }
+.msg-pins-head { flex: 1; min-width: 0; padding-inline-start: var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }
+.msg-pins ul { list-style: none; margin: 0; padding: 0 0 var(--sp-1); min-height: 0; overflow-y: auto; }
+.msg-pins[data-open] { display: flex; flex-direction: column; min-height: 0; max-height: 45%; }
+.msg-pin { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.msg-pin > .ell, .msg-pin-words { flex: 1; min-width: 0; }
+.msg-pin > .mi, .msg-pin > svg { flex: none; color: var(--muted); }
+.msg-pin b { color: var(--ink); font-weight: var(--fw-semibold); }
+.msg-pin-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.msg-pin:hover { background: var(--hover); }
+.msg-pin:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .msg-log { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-2) 0 var(--sp-3); }
 .msg-log:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.msg-more { display: flex; justify-content: center; padding: var(--sp-15) 0 var(--sp-05); }
+.msg-more { display: flex; flex-direction: column; align-items: center; padding: var(--sp-15) 0 var(--sp-05); }
 .msg-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* The day over its first message, and the line where new messages start. */
+.msg-over { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4) var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.msg-over::before, .msg-over::after { content: ""; flex: 1; height: 1px; background: var(--hair-0); }
+.msg-over[data-fresh]::before, .msg-over[data-fresh]::after { background: var(--progress); opacity: .4; }
+.msg-over-new { color: var(--progress-ink); font-weight: var(--fw-semibold); }
+/* The way to either end lies over the log, and takes no room from it. */
+.msg-jump { position: relative; height: 0; display: flex; justify-content: center; }
+.msg-jump > * { position: absolute; box-shadow: var(--hover-shadow); }
+.msg-jump[data-at="top"] > * { top: var(--sp-2); }
+.msg-jump[data-at="end"] > * { bottom: var(--sp-2); }
 .msg-item { padding: var(--sp-15) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-05); border-left: 2px solid transparent; }
 /* What a message sent to a teammate points at: Open, and who has it. */
 .msg-sent { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
@@ -106,8 +132,8 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-input textarea { width: 100%; padding-block: var(--sp-2); resize: vertical; min-height: calc(var(--field-h) * 1.6); max-height: calc(40 * var(--dvh)); font-size: var(--field-fs); }
 .msg-subject-input { width: 100%; }
 .msg-people {
-  position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 5; list-style: none; margin: 0; padding: var(--sp-1); min-width: 200px; max-width: 100%;
-  background: var(--c-pop-c, var(--pop)); border-radius: var(--c-pop-r, var(--r-md)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); border: 1px solid var(--hair2);
+  position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 5; list-style: none; margin: 0; padding: calc(var(--sp-1) + 1px); min-width: 200px; max-width: 100%;
+  background: var(--c-pop-c, var(--pop)); border-radius: var(--c-pop-r, var(--r-md)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); border: 0;
 }
 .msg-people-below { position: relative; bottom: auto; margin-top: var(--sp-1); }
 .msg-people li { padding: var(--sp-15) var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); cursor: pointer; font-size: var(--fs-body); min-height: var(--menu-row); }
@@ -150,8 +176,9 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 @media (prefers-reduced-motion: reduce) { .msg-row { transition: none; } }
 :root[data-motion="reduced"] .msg-row { transition: none; }
 @media (forced-colors: active) {
+  .msg-found-words mark { background: Highlight; color: HighlightText; }
   .msg-row[aria-current="true"] { outline: 1px solid CanvasText; }
-  .msg-notice, .msg-mention { border: 1px solid CanvasText; }
+  .msg-notice, .msg-mention, .msg-people { border: 1px solid CanvasText; }
   .msg-people li[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   /* A transparent left edge is painted here too, so the linked message takes a thicker one in the highlight colour. */
   .msg-item { border-left-color: Canvas; }
@@ -227,6 +254,25 @@ button.msg-card:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 :root[data-pointer="coarse"] .msg-add { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .msg-add { transition: none; } }
 :root[data-motion="reduced"] .msg-add, :root[data-motion-off] .msg-add { transition: none; }
+
+/* One's own message as a box to write in (ChangeMessage.tsx), and what stands for one taken back. */
+.msg-edit { display: flex; flex-direction: column; gap: var(--sp-15); width: min(560px, 100%); }
+.msg-item[data-mine] .msg-edit { margin-left: auto; }
+.msg-edit textarea { width: 100%; height: auto; min-height: calc(var(--field-h) * 1.6); padding-block: var(--sp-2); resize: vertical; max-height: calc(40 * var(--dvh)); font-size: var(--field-fs); }
+.msg-edit-actions { display: flex; align-items: center; gap: var(--sp-15); }
+.msg-edit-gap { flex: 1; }
+.msg-item[data-gone] .msg-who { color: var(--ink2); }
+.msg-item[data-gone] .msg-body, .msg-item[data-gone][data-mine] .msg-body { background: transparent; box-shadow: inset 0 0 0 1px var(--hair2); color: var(--ink2); font-size: var(--fs-sm); }
+
+/* The marks on a message (MessageMarks.tsx): one small pill each, yours washed. */
+.msg-marks { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: var(--sp-05) 0 0; padding: 0; list-style: none; }
+.msg-item[data-mine] .msg-marks { justify-content: flex-end; }
+.msg-mark { position: relative; display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0; padding: 0 var(--sp-2); border: 1px solid var(--hair2); border-radius: var(--r-pill); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-meta); line-height: 1.6; }
+button.msg-mark { cursor: pointer; }
+button.msg-mark::after { content: ""; position: absolute; inset: calc(-1 * var(--sp-05)); }
+button.msg-mark:hover { background: var(--hover); color: var(--ink); }
+.msg-mark[aria-pressed="true"] { background: var(--progress-wash); border-color: var(--progress); color: var(--progress-ink); }
+button.msg-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* An answer to one message (AnswerTo.tsx): what it answers over its words, and over the box while it is written. One line each. */
 .msg-quote { display: flex; align-items: center; gap: var(--sp-15); width: fit-content; max-width: 100%; box-sizing: border-box; margin: 0; padding: 0 var(--sp-15); border: 0; border-left: 2px solid var(--hair3); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-meta); line-height: 1.6; text-align: left; cursor: pointer; }

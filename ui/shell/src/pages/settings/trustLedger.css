@@ -2,7 +2,6 @@
 /* One height across the bar: the search box and the sort list come down to the buttons' and the switch's height. */
 .tl-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; --field-h: var(--hit); }
 .tl-bar > :nth-child(2) { flex: 1; min-width: 160px; }
-.tl-bar[data-bare] > :nth-child(2) { flex: none; min-width: 0; margin-left: auto; }
 .tl-summary-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-2); }
 /* Export stands at the end of the line that counts what it saves: in the bar above it took a row of its own. */
 .tl-export { margin-inline-start: auto; }
@@ -44,6 +43,8 @@
 .tl-pick:hover:not(.on) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .tl-pick.on { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent); font-weight: var(--fw-semibold); }
 .tl-add-sentence { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+/* Before there is a sentence: what is still needed, said quietly. */
+.tl-add-hint { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .tl-add-err { font-size: var(--fs-sm); color: var(--danger-ink); }
 .tl-add-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: flex-end; }
 .tl-add-row .btn.primary { max-width: 100%; white-space: normal; text-align: left; }
@@ -98,3 +99,5 @@ button.tl-tick::before { content: ""; position: absolute; inset: calc((var(--tic
   .tl-row { border: 1px solid CanvasText; }
   .tl-row.lit { border: 2px solid Highlight; }
 }
+/* Nothing in the list: no controls to show, so no gap where they would be. */
+.tl-bar:empty { padding: 0; }
