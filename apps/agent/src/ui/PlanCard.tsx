@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { checkWords, stepsNotDone } from "../core/plan-check";
 import { stableStringify } from "../core/stall";
 import type { Mode, PlanArtifact, PlanStep } from "../core/types";
+import { PathName } from "./PathName";
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
 type Outcome = boolean | Promise<boolean>;
@@ -166,7 +167,7 @@ function Card({ plan, actions = {}, busy, noAsk }: PlanCardProps) {
         <details class="ag-fold plan-details">
           <summary>Technical details</summary>
           <ul>{details.map((s) => (
-            <li key={s.id}>{steps.indexOf(s) + 1}. {s.files?.length ? <>{s.files.slice(0, 8).map((f) => <code class="plan-file" key={f}>{f}</code>)}{s.files.length > 8 && ` +${s.files.length - 8} more`} </> : null}{s.verification && <>Check: {s.verification}</>}</li>
+            <li key={s.id}>{steps.indexOf(s) + 1}. {s.files?.length ? <>{s.files.slice(0, 8).map((f) => <code class="plan-file" key={f} title={f}><PathName path={f} /></code>)}{s.files.length > 8 && ` +${s.files.length - 8} more`} </> : null}{s.verification && <>Check: {s.verification}</>}</li>
           ))}</ul>
         </details>
       )}

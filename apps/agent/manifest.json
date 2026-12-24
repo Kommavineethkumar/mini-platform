@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.51.0",
+  "version": "1.53.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -4596,6 +4596,13 @@
       "title": "Max steps per run",
       "description": "Most tool calls in one run before the agent stops.",
       "default": 25
+    },
+    {
+      "key": "goOn",
+      "type": "boolean",
+      "title": "Keep going on a long job",
+      "description": "While its checklist is getting done, the agent goes on past the step limit by itself, up to four times as far. It costs more. Your spending limits still hold.",
+      "default": false
     },
     {
       "key": "maxConcurrentRuns",

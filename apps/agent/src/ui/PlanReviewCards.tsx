@@ -4,6 +4,8 @@ import { Button, Chip, ChipGroup, type ChipTone, Icon, Pill } from "@mini/kit";
 import { Fragment, type JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ReviewFinding, ReviewReport } from "../core/types";
+import { Markdown } from "./markdown";
+import { PathName } from "./PathName";
 
 export { PlanCard } from "./PlanCard";
 
@@ -141,7 +143,7 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
         <div style={titleStyle}>Review{review.target && <span style={{ color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> · {review.target}</span>}</div>
         <Pill kind={v.kind}>{v.label}</Pill>
       </div>
-      {review.summary && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{review.summary}</div>}
+      {review.summary && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, overflowWrap: "anywhere" }}><Markdown inert text={review.summary} /></div>}
       {counts.length > 0 ? (
         <div class="review-counts" ref={countsRow}>
           <ChipGroup label="Show findings by severity">
@@ -172,10 +174,10 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
               <li key={key} class={`review-finding ${f.severity}`} style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-md)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: 5, minWidth: 0 }}>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
                   <Pill kind={sev.kind} icon={sev.icon}>{sev.label}</Pill>
-                  {f.file && <span class="review-loc" title={f.file} style={filePill}>{f.file}{typeof f.line === "number" ? `:${f.line}` : ""}</span>}
+                  {f.file && <span class="review-loc" title={f.file} style={filePill}><PathName path={`${f.file}${typeof f.line === "number" ? `:${f.line}` : ""}`} /></span>}
                 </div>
                 <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{f.title}</div>
-                {f.body && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, color: "var(--muted)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{f.body}</div>}
+                {f.body && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, color: "var(--muted)", overflowWrap: "anywhere" }}><Markdown inert text={f.body} /></div>}
                 {f.fixPrompt && onApplyFix && (
                   <div>
                     <Button size="sm" icon="wand" disabled={busy || locked} label={locked ? undefined : `Ask for the fix: ${f.title}`} onClick={() => void requestFix(requestKey, f.fixPrompt)}>

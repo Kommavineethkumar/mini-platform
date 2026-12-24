@@ -31,6 +31,8 @@ export interface AgentSettings {
   modelPrices?: unknown;
   /** Summaries, the tidy of memory and look-ups run on a cheaper model (core/easy-steps.ts). Off only for an explicit false. */
   easySteps: boolean;
+  /** A run whose checklist is getting done goes on past `maxSteps` by itself (off by default: it costs more). */
+  goOn: boolean;
   /** The model for those, `provider::model` or an id; "": Mini picks one. */
   easyModel: string;
   memory: boolean;
@@ -128,6 +130,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     costBudgetUsd: Number.isFinite(num(s.costBudgetUsd)) && num(s.costBudgetUsd) >= 0 ? num(s.costBudgetUsd) : undefined,
     modelPrices: s.modelPrices,
     easySteps: s.easySteps !== false,
+    goOn: s.goOn === true,
     easyModel: typeof s.easyModel === "string" ? s.easyModel.trim() : "",
     memory: s.memory !== false,
     rememberTasks: s.rememberTasks !== false,

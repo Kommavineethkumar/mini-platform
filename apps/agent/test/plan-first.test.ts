@@ -192,7 +192,7 @@ describe("the person starts it in their own words", () => {
 describe("the result is checked against the plan", () => {
   const started = (o: Partial<PlanArtifact> = {}) => draft({ status: "approved", approvedAt: 2, ...o });
   const mark = (id: string, status: string) => tool(`${id}-${status}`, "plan_step_update", { id, status });
-  const go = (p: FakePlatform) => runTurn(p, { conversationId: "c", text: "Start the plan.", options: on() });
+  const go = (p: FakePlatform, o: Partial<RunOptions> = {}) => runTurn(p, { conversationId: "c", text: "Start the plan.", options: on(o) });
 
   it("keeps the agent's account, with what was not done", async () => {
     const p = platform([[mark("s1", "done"), mark("s2", "done"), next], [tool("k", "check_plan", { steps: [{ id: "s1", outcome: "done", note: "Read 12 notes." }, { id: "s2", outcome: "partly", note: "Two notes are locked." }, { id: "s3", outcome: "not_done", note: "You keep them." }] }), next], [text("Two locked notes are left."), done()]]);
@@ -201,6 +201,16 @@ describe("the result is checked against the plan", () => {
     expect(r.run.plan).toMatchObject({ status: "completed", check: { by: "agent" }, steps: [{ outcome: "done", status: "done" }, { outcome: "partly", status: "blocked", note: "Two notes are locked." }, { outcome: "not_done" }] });
     expect(checkWords(r.run.plan!)).toBe("1 of 3 steps done");
     expect(restOf(r.run.plan!, { id: "p2", now: 9 })).toMatchObject({ id: "p2", status: "draft", steps: [{ id: "s2", status: "pending" }, { id: "s3", status: "pending" }] });
+  });
+  it("goes on past its step limit while it gets on with the plan's steps, as it does with a checklist", async () => {
+    const look = (id: string) => tool(id, "notes__list__v1", { q: id });
+    const run = async (goOn: boolean) => {
+      const p = platform([[mark("s1", "done"), look("a"), next], [look("b"), next], [look("c"), next], [text("More to do."), done()], [text("More to do."), done()]]);
+      await seed(p, started());
+      return (await go(p, { maxSteps: 3, goOn })).run.maxSteps;
+    };
+    expect(await run(false)).toBe(3);
+    expect(await run(true)).toBe(6);
   });
   it("does not take done for a change that failed: says so once, and keeps the doubt", async () => {
     const all = { steps: ["s1", "s2", "s3"].map((id) => ({ id, outcome: "done" })) };
