@@ -69,6 +69,6 @@
     born: Math.round(performance.timeOrigin), hot: st.hot, live: st.live, ready: document.readyState === "complete",
     // Vite asks for every piece of new code by name; elsewhere a change in the page is the only sign there may be.
     moved: st.vite ? 0 : st.moved,
-    uses: (ask.files || []).some(uses), overlay: overlay(), blank: blank(),
+    uses: (ask.files || []).some(uses), overlay: overlay(), blank: blank(), high: document.documentElement.scrollHeight,
   };
 })

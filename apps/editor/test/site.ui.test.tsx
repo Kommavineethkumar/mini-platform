@@ -7,6 +7,7 @@ import { EditorView } from "@codemirror/view";
 import type { Site } from "@mini/sdk/site";
 import { App } from "../src/App";
 import { WORKSPACE } from "../src/paths";
+import { WAS_MS } from "../src/site/SavedCard";
 import { GOOD_MS } from "../src/site/SiteStatus";
 
 const m = vi.hoisted(() => ({
@@ -130,4 +131,31 @@ it("after a save it says that it checks, then that the page is fine, and only fo
   expect(item()).toBeNull();
   await tell(site({ after: { save: id, what: "waits" } }));
   expect(item()?.textContent).toBe("Reload your page to see this"); // it stays until the next save
+}, 20_000);
+
+it("shows what the save changed while the page is out of sight, before and now, and says when nothing looks otherwise", async () => {
+  const shot = "data:image/jpeg;base64,AAAA";
+  m.call.mockImplementation(async (name: string) => (name === "picture" ? { before: shot, after: `${shot}BBBB`, w: 400, h: 240, all: false, spot: { x: 0.1, y: 0.2, w: 0.3, h: 0.1 } } : { ok: true }));
+  m.write.mockImplementation(async (_p: string, text: string) => { FILES["cart.ts"] = text; });
+  await mount(); await open("cart.ts"); await tell(site());
+  await type("// x\n");
+  expect(m.call.mock.calls.map(([n]) => n)).toEqual(["before"]); // once, as the person begins
+  await type("// y\n"); await save();
+  expect(m.call.mock.calls.map(([n]) => n)).toEqual(["before", "check"]);
+  const id = asked()[0]?.save ?? "", card = () => root.querySelector(".pageshot");
+  await tell(site({ after: { save: id, what: "updated", look: "changed", sight: true } }));
+  expect(card()).toBeNull(); // it is marked on the page itself
+  await tell(site({ after: { save: id, what: "updated", look: "changed" } }));
+  await vi.waitFor(() => expect(card()).not.toBeNull(), slow);
+  expect(card()?.getAttribute("data-side")).toBe("was");
+  await act(async () => { await new Promise((r) => setTimeout(r, WAS_MS + 100)); });
+  expect(card()?.getAttribute("data-side")).toBe("now");
+  await press([...(card()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Before"));
+  expect(card()?.getAttribute("data-side")).toBe("was");
+  await press(card()?.querySelector('[aria-label="Close"]'));
+  expect(card()).toBeNull();
+  await type("// z\n"); await save(); await vi.waitFor(() => expect(asked()).toHaveLength(2), slow);
+  await tell(site({ after: { save: asked()[1]?.save ?? "", what: "updated", look: "same" } }));
+  expect(item()?.textContent).toBe("Page updated, looks the same");
+  m.call.mockImplementation(async () => ({ ok: true })); m.write.mockImplementation(() => {}); FILES["cart.ts"] = CART;
 }, 20_000);

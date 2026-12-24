@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import type { Text } from "@codemirror/state";
 import { mini } from "@mini/sdk";
 import type { LinkConsumer } from "@mini/sdk/link";
-import { parseSites, type Site, SITE_CHECK, SITE_LINK, SITE_RANGE, SITE_SHOW } from "@mini/sdk/site";
+import { parseSitePicture, parseSites, type Site, SITE_BEFORE, SITE_CHECK, SITE_LINK, SITE_PICTURE, SITE_RANGE, SITE_SHOW, type SitePicture } from "@mini/sdk/site";
 import { fsx } from "../files";
 import { useLabSwitch } from "../labSwitch";
 import type { ErrorField } from "../runerrors/errorField";
@@ -26,8 +26,11 @@ export interface YourPage extends Omit<ErrorMarks, "restart"> {
   now: PageNow | null;
   /** The last save the page was asked about, "" when none. */
   save: string;
-  /** A file was written. */
-  saved(path: string): void;
+  /** What the last save changed on the page, while that is out of sight. */
+  shown: { save: string; picture: SitePicture } | null;
+  dismiss(): void;
+  /** A file was written. True when the page being built is known, so that the bar goes on to say what became of it. */
+  saved(path: string): boolean;
   /** Bring the page forward. */
   show(): void;
   ask(): Promise<void>;
@@ -40,8 +43,8 @@ export function useSite(d: SiteDeps): YourPage {
   const [save, setSave] = useState("");
   const [ours, setOurs] = useState<ReadonlySet<string>>(new Set());
   const link = useRef<LinkConsumer | null>(null), up = useRef(false), count = useRef(0);
-  const now = useRef({ d, on, save });
-  now.current = { d, on, save };
+  const now = useRef({ d, on, save, known: false });
+  now.current = { d, on, save, known: ours.size > 0 };
 
   useEffect(() => {
     if (!on || !mini.link) return;
@@ -71,21 +74,35 @@ export function useSite(d: SiteDeps): YourPage {
     if (took.length) setOurs((o) => (took.every((id) => o.has(id)) ? o : new Set([...o, ...took])));
   }, [sites, save]);
 
+  // The person begins to change something: the page is kept as it looks now, to say later what the save changed.
+  const editing = d.files.some((f) => f.dirty);
+  useEffect(() => { if (on && editing && up.current) void link.current?.call(SITE_BEFORE, {}).catch(() => { /* an older Browser, or none: nothing is shown */ }); }, [on, editing]);
+
   const page = useMemo(() => pageOf(sites, files, ours, save), [sites, files, ours, save]);
   const known = useMemo(() => (page?.placed.length ? { id: `${page.site.id} ${page.site.at} ${page.placed.map((e) => `${e.file}:${e.line}:${e.words}`).join("|")}`, errors: page.placed, read: page.site.at } : null), [page]);
   const marks = useErrorMarks(d, on, known, siteField);
 
   const saved = useCallback((path: string) => {
     const c = link.current;
-    if (!now.current.on || !c || !up.current) return;
+    if (!now.current.on || !c || !up.current) return false;
     const id = `s-${++count.current}`;
     setSave(id);
     void c.call(SITE_CHECK, { save: id, files: [path] }).catch(() => { /* the Browser went away: what it said last goes with it */ });
+    return now.current.known;
   }, []);
   const show = useCallback(() => {
     const id = page?.site.id;
     if (id) void link.current?.call(SITE_SHOW, { id }).catch(() => { mini.ui.toastError("Browser did not answer. Open the page there."); });
   }, [page]);
+  const [shown, setShown] = useState<YourPage["shown"]>(null);
+  const after = page?.site.after, looked = after?.save === save && after.look === "changed" && !after.sight ? page?.site.id : undefined;
+  useEffect(() => {
+    if (!looked) { setShown(null); return; }
+    let dead = false;
+    void link.current?.call(SITE_PICTURE, { id: looked }).then((v) => { const picture = parseSitePicture(v); if (!dead && picture) setShown({ save, picture }); }, () => { /* the words in the bar say it */ });
+    return () => { dead = true; };
+  }, [looked, save]);
+  const dismiss = useCallback(() => setShown(null), []);
   const { gone } = marks;
   const ask = useCallback(async () => {
     if (!page) return;
@@ -98,5 +115,5 @@ export function useSite(d: SiteDeps): YourPage {
     catch { mini.ui.toastError("Could not hand the errors to the Agent. Try again."); }
   }, [page, gone]);
 
-  return { on, now: page, save, gone, said: marks.said, step: marks.step, goTo: marks.goTo, saved, show, ask };
+  return { on, now: page, save, gone, said: marks.said, step: marks.step, goTo: marks.goTo, shown, dismiss, saved, show, ask };
 }

@@ -1,0 +1,20 @@
+/* What your save changed on the page (Labs, site/): one picture that turns from before to now, over the text's corner. */
+.ed .pageshot { position: absolute; z-index: 16; /* style-ok: over the selection bar, 15, and under the panels, 38 */ right: var(--sp-4); bottom: var(--sp-4); box-sizing: border-box; width: min(320px, calc(100% - 2 * var(--sp-3))); padding: var(--sp-15); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink2); font-size: var(--fs-sm); }
+.ed .pageshot-img { position: relative; display: block; width: 100%; max-height: 300px; padding: 0; border: 0; border-radius: var(--r-md); overflow: hidden; background: var(--fill); cursor: pointer; }
+.ed .pageshot-img::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+.ed .pageshot-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.ed .pageshot-was { opacity: 0; }
+.ed .pageshot[data-side="was"] .pageshot-was { opacity: 1; }
+.ed .pageshot-spot { position: absolute; box-sizing: content-box; margin: calc(-1 * var(--sp-15)); padding: var(--sp-1); border: 2px solid var(--accent); border-radius: var(--r-sm); }
+.ed .pageshot-img:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ed .pageshot-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-05) var(--sp-05) var(--sp-15); }
+.ed .pageshot-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.ed .pageshot h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.ed .pageshot-page { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-meta); }
+.ed .pageshot-page > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .ed .pageshot { animation: pageshot-in var(--dur-slow) var(--ease); }
+  :root:not([data-motion="reduced"]) .ed .pageshot-was { transition: opacity var(--dur-slow) var(--ease); }
+}
+@keyframes pageshot-in { from { opacity: 0; transform: translateY(6px); } }
+.ed.compact .pageshot { right: var(--sp-3); bottom: var(--sp-3); }

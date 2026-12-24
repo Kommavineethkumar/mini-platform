@@ -6,20 +6,23 @@ const O = "http://localhost:5173";
 const T = { title: "Shop", pinned: false, private: false, agent: false, lastActive: 1 };
 const tabs = signal({ tabs: [{ ...T, id: "t1", url: `${O}/` }] as Record<string, unknown>[] });
 const pages = signal<Record<string, { wvId: string }>>({ t1: { wvId: "w1" } });
-const h = vi.hoisted(() => ({ page: {} as Record<string, unknown>, log: [] as unknown[], dirty: false, on: new Set<(e: unknown) => void>(), reload: vi.fn(async () => {}), places: [] as unknown[], sent: [] as string[], open: vi.fn(), dispatch: vi.fn(async () => {}) }));
-vi.mock("../state", () => ({ get tabs() { return tabs; }, dispatch: h.dispatch }));
+const h = vi.hoisted(() => ({ page: {} as Record<string, unknown>, log: [] as unknown[], dirty: false, on: new Set<(e: unknown) => void>(), reload: vi.fn(async () => {}), places: [] as unknown[], sent: [] as string[], open: vi.fn(), dispatch: vi.fn(async () => {}), looks: "old", shots: 0, rings: 0 }));
+const front = signal(true);
+vi.mock("../state", () => ({ get tabs() { return tabs; }, get activeTab() { return { peek: () => tabs.peek().tabs[0] }; }, dispatch: h.dispatch }));
 vi.mock("../mini", () => ({ mini: { ui: { openView: h.open } } }));
 vi.mock("../tabManager", () => ({ FORM_DIRTY_SCRIPT: "DIRTY" }));
 vi.mock("../webview", () => ({ wv: { onEvent: (fn: (e: unknown) => void) => { h.on.add(fn); return () => h.on.delete(fn); }, consoleLog: async () => ({ entries: h.log, next: 0 }) } }));
 vi.mock("../pages", () => ({
-  get pages() { return pages; }, control: h.reload,
+  get pages() { return pages; }, get visible() { return front; }, control: h.reload,
   evalIn: async (id: string, s: string) => {
     if (s === "DIRTY") return h.dirty;
+    if (s.includes("mini-ring")) { h.rings++; return true; }
     const ask = JSON.parse(/\}\)\((\{.*\}), (?:null|\()/s.exec(s)?.[1] ?? "null") as { do: string };
     h.sent.push(`${id} ${ask.do}`);
     return ask.do === "find" ? true : ask.do === "take" ? { done: true, places: h.places } : { ...h.page };
   },
 }));
+vi.mock("./shots", () => ({ shoot: async () => { h.shots++; return { of: h.looks }; }, seenIn: (a: { of: string }, b: { of: string }) => (a.of === b.of ? null : { region: "x" }), placeOf: () => ({ x: 0.1, y: 0.2, w: 0.3, h: 0.1 }), pictureOf: () => ({ before: "b", after: "a", w: 4, h: 3, all: false }) }));
 const { Sites } = await import("./live");
 
 let now = 1000;
@@ -29,12 +32,12 @@ const last = (): Site => { const s = heard.at(-1)?.[0]; if (!s) throw new Error(
 const sleep = async (ms: number) => { now += ms; await Promise.resolve(); };
 const make = () => { const s = new Sites({ publish: (x: SitesState) => { heard.push(x.sites); }, now: () => now, sleep }); s.begin(); return s; };
 const settled = async () => { for (let i = 0; i < 40; i++) await vi.advanceTimersByTimeAsync(20); };
-const page = (o: Record<string, unknown>) => { h.page = { born: 500, hot: 0, live: true, ready: true, moved: 0, uses: true, overlay: null, blank: false, ...o }; };
+const page = (o: Record<string, unknown>) => { h.page = { born: 500, hot: 0, live: true, ready: true, moved: 0, uses: true, overlay: null, blank: false, high: 900, ...o }; };
 const say = (e: Record<string, unknown>) => { for (const fn of h.on) fn(e); };
 const err = (text: string, line: number, ts: number) => ({ seq: ts, level: "error", text, source: `${O}/src/Plans.jsx`, line, ts });
 
 beforeEach(() => {
-  vi.useFakeTimers(); now = 1000; heard.length = 0; h.on.clear(); h.log = []; h.dirty = false; h.places = []; h.sent = []; h.reload.mockClear(); h.reload.mockImplementation(async () => {}); page({});
+  vi.useFakeTimers(); now = 1000; heard.length = 0; h.on.clear(); h.log = []; h.dirty = false; h.places = []; h.sent = []; h.looks = "old"; h.shots = 0; h.rings = 0; front.value = true; h.reload.mockClear(); h.reload.mockImplementation(async () => {}); page({});
   tabs.value = { tabs: [{ ...T, id: "t1", url: `${O}/` }] }; pages.value = { t1: { wvId: "w1" } };
 });
 
@@ -109,5 +112,35 @@ describe("after a save", () => {
     const s = make(); await settled();
     expect(s.show("t9")).toBe(false); expect(s.show("t1")).toBe(true);
     expect(h.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "activate", id: "t1" })); expect(h.open).toHaveBeenCalled(); s.close();
+  });
+});
+
+describe("what a save changed on the page", () => {
+  const change = async (looks: string) => {
+    const s = make(); await settled();
+    s.before(); await settled();
+    s.check("s-1", ["src/Plans.jsx"]); h.looks = looks; page({ hot: now + 100 }); await settled();
+    return s;
+  };
+  it("in sight: said, and marked on the page itself", async () => {
+    const s = await change("new");
+    expect(last().after).toEqual({ save: "s-1", what: "updated", look: "changed", sight: true });
+    expect(h.rings).toBe(1); s.close();
+  });
+  it("out of sight: the Editor can have the picture, until the next save", async () => {
+    front.value = false; const s = await change("new");
+    expect(last().after).toEqual({ save: "s-1", what: "updated", look: "changed" });
+    expect(h.rings).toBe(0); expect(s.picture("t1")).toMatchObject({ before: "b", after: "a" }); expect(s.picture("t9")).toBeNull();
+    s.check("s-2", ["src/Plans.jsx"]); page({ hot: now + 100 }); await settled();
+    expect(last().after).toEqual({ save: "s-2", what: "updated", look: "same" }); expect(s.picture("t1")).toBeNull(); s.close();
+  });
+  it("says that nothing looks otherwise", async () => {
+    const s = await change("old");
+    expect(last().after?.look).toBe("same"); expect(h.rings).toBe(0); s.close();
+  });
+  it("takes no picture of a page unless a file is being changed", async () => {
+    const s = make(); await settled();
+    s.check("s-1", ["src/Plans.jsx"]); page({ hot: now + 100 }); await settled();
+    expect(h.shots).toBe(0); expect(last().after).toEqual({ save: "s-1", what: "updated" }); s.close();
   });
 });

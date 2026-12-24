@@ -6,23 +6,29 @@ import { fitSites, type Site, type SiteAfter, type SiteError, type SitesState } 
 import { onThisComputer } from "../core/onThisComputer";
 import type { Tab } from "../core/types";
 import { mini } from "../mini";
-import { control, evalIn, pages } from "../pages";
+import { control, evalIn, pages, visible } from "../pages";
 import { asData, bodyOf } from "../partcode/page/raw";
 import realSource from "../partcode/page/real.js?raw";
-import { dispatch, tabs } from "../state";
+import { activeTab, dispatch, tabs } from "../state";
 import { FORM_DIRTY_SCRIPT } from "../tabManager";
 import { wv, type WebviewEvent } from "../webview";
 import { addressOf, errorsOf, type Overlay, type Said, saidSince } from "./core";
+import ringSource from "./page/ring.js?raw";
 import siteSource from "./page/site.js?raw";
+import { type Picture, pictureOf, placeOf, type Seen, seenIn, shoot, type Shot } from "./shots";
 
 const MAX = 4, POLL_MS = 120, QUIET_MS = 300;
 /** How long a page that takes in new code by itself may need to build it, and one that cannot may need to be loaded again by its own tool. */
 const BUILD_MS = 4000, ALONE_MS = 500, LOAD_MS = 8000;
 /** How often the page used last, and any with errors, is looked at. */
 const AGAIN_MS = 2000;
+/** What a page needs to draw new code, and how far apart the two pictures are that tell what moves by itself. */
+const DRAW_MS = 350, MOVES_MS = 250;
+/** Longer pages are looked at only where they are in sight: a picture of all of it would take too long. In its own px. */
+const LONG = 7000;
 
-interface Look { born: number; hot: number; live: boolean; ready: boolean; moved: number; uses: boolean; overlay: Overlay | null; blank: boolean }
-interface Page { wvId: string; url: string; at: number; busy: boolean; errors: SiteError[]; total: number; after?: { save: string; what: SiteAfter }; /** A read is going, and another one was asked for. */ reading: boolean; again: boolean; /** Reads in a row that the page did not answer. */ missed: number; /** What the build shows over it. */ over: string }
+interface Look { born: number; hot: number; live: boolean; ready: boolean; moved: number; uses: boolean; overlay: Overlay | null; blank: boolean; high: number }
+interface Page { wvId: string; url: string; at: number; busy: boolean; errors: SiteError[]; total: number; after?: Site["after"]; /** A read is going, and another one was asked for. */ reading: boolean; again: boolean; /** Reads in a row that the page did not answer. */ missed: number; /** What the build shows over it. */ over: string; /** How it looked when the person began to change a file, and what the last save changed. */ was?: Shot; seen?: Seen }
 
 const REAL = bodyOf(realSource), SCRIPT = bodyOf(siteSource);
 export const siteScript = (ask: Record<string, unknown>): string => `${SCRIPT}(${asData(ask)}, ${ask.do === "find" ? REAL : "null"})`;
@@ -34,7 +40,7 @@ function lookOf(v: unknown): Look | null {
   const o = v as Record<string, unknown> | null, over = o?.overlay as Record<string, unknown> | null | undefined;
   if (!o || typeof o !== "object" || !num(o.born)) return null;
   const words = str(over?.words, 1000);
-  return { born: num(o.born), hot: num(o.hot), live: o.live === true, ready: o.ready === true, moved: num(o.moved), uses: o.uses === true, overlay: words ? { words, place: str(over?.place, 1000) } : null, blank: o.blank === true };
+  return { born: num(o.born), hot: num(o.hot), live: o.live === true, ready: o.ready === true, moved: num(o.moved), uses: o.uses === true, overlay: words ? { words, place: str(over?.place, 1000) } : null, blank: o.blank === true, high: num(o.high) };
 }
 
 export interface SitesDeps {
@@ -90,6 +96,17 @@ export class Sites {
   check(save: string, files: readonly string[]): void {
     this.save = save;
     for (const id of this.known.keys()) void this.after(id, save, files).catch(() => this.settle(id, save, "same"));
+  }
+
+  /** The person begins to change a file: how the page they are building looks now. Of the page used last, and only of one. */
+  before(): void {
+    const [id, p] = [...this.known][0] ?? [];
+    if (id && p && !p.busy && !p.total) void this.shot(id, p).then((s) => { if (s && this.known.get(id) === p && !this.checking.has(id)) p.was = s; });
+  }
+  /** The part the last save changed, before and after. */
+  picture(id: string): Picture | null {
+    const seen = this.known.get(id)?.seen;
+    return seen ? pictureOf(seen) : null;
   }
 
   // ---- which pages
@@ -191,6 +208,33 @@ export class Sites {
     if (now && this.known.get(id) === p && (Math.max(now.born, now.hot) > p.at || (now.overlay?.words ?? "") !== p.over)) this.readSoon(id, QUIET_MS);
   }
 
+  // ---- how it looks
+
+  private async shot(id: string, p: Page): Promise<Shot | null> {
+    const now = await this.look(id, { do: "look" });
+    return now && !now.blank && !now.overlay ? shoot(p.wvId, now.high > LONG) : null;
+  }
+
+  /** Beside how it looked before the change: said, and shown on the page itself while that is in sight. */
+  private async compare(id: string, save: string): Promise<void> {
+    const p = this.known.get(id), was = p?.was;
+    if (!p || !was) return;
+    const still = () => this.known.get(id) === p && save === this.save && !this.closed;
+    await this.sleep(DRAW_MS);
+    const one = still() ? await this.shot(id, p) : null;
+    if (!one) return;
+    await this.sleep(MOVES_MS);
+    const two = still() ? await this.shot(id, p) : null;
+    if (!still() || !p.after || p.after.save !== save) return;
+    const seen = seenIn(was, one, two), sight = visible.peek() && activeTab.peek()?.id === id;
+    p.was = one;
+    if (seen) p.seen = seen; else delete p.seen;
+    p.after = { ...p.after, look: seen ? "changed" : "same", ...(sight ? { sight: true as const } : {}) };
+    this.tell();
+    const at = seen && sight ? placeOf(seen) : null;
+    if (at) void evalIn(id, `${bodyOf(ringSource)}(${asData({ ...at, words: "Your save changed this", color: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() })})`).catch(() => { /* the page went on */ });
+  }
+
   // ---- after a save
 
   private settle(id: string, save: string, what: SiteAfter): void {
@@ -198,8 +242,9 @@ export class Sites {
     if (!p || save !== this.save || this.closed) return;
     this.checking.delete(id);
     p.after = { save, what };
+    delete p.seen;
     if (what === "same" || what === "waits") { p.busy = false; this.tell(); }
-    else void this.read(id);
+    else void this.read(id).then(() => this.compare(id, save));
   }
 
   private async after(id: string, save: string, files: readonly string[]): Promise<void> {

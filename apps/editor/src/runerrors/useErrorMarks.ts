@@ -9,7 +9,7 @@ import { lineNow } from "../gitchanges/model";
 import type { ErrorField, RunCallbacks, RunMark } from "./errorField";
 import { counted, nextError, type RunError } from "./model";
 
-interface OpenFile { path: string; mtime: number; kind: string; draft?: boolean; external?: boolean; unavailable?: boolean }
+interface OpenFile { path: string; mtime: number; kind: string; draft?: boolean; dirty?: boolean; external?: boolean; unavailable?: boolean }
 export interface ErrorMarksDeps {
   view: RefObject<EditorView>;
   active: RefObject<string | null>;

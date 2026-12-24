@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseLinkMessage } from "@mini/sdk/link";
-import { fitSites, parseSiteCheck, parseSites, type Site, SITE_CHECK, SITE_LINK, SITE_RANGE, SITE_VERSION } from "@mini/sdk/site";
+import { fitSites, parseSiteCheck, parseSitePicture, parseSites, type Site, SITE_CHECK, SITE_LINK, SITE_RANGE, SITE_VERSION } from "@mini/sdk/site";
 import { LinkBroker, type BrokerApp, type BrokerFrame } from "./islandLink";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -12,7 +12,7 @@ const shipped = (name: string): BrokerApp => {
   return { id: m.id, version: m.version, enabled: true, provides: m.provides, consumes: m.consumes };
 };
 const SITE: Site = {
-  id: "t-1", address: `localhost:5173/${"deep/".repeat(80)}`, title: "Harbor", at: 5, busy: false, total: 60, after: { save: "s-1", what: "updated" },
+  id: "t-1", address: `localhost:5173/${"deep/".repeat(80)}`, title: "Harbor", at: 5, busy: false, total: 60, after: { save: "s-1", what: "updated", look: "changed", sight: true },
   errors: Array.from({ length: 60 }, (_, i) => ({ words: `"${"x\\".repeat(200)}`, path: `/w/${"deep/".repeat(60)}a.ts`, line: i + 1 })),
 };
 function world(apps: BrokerApp[]) {
@@ -46,7 +46,7 @@ describe("coding.site through the shell", () => {
     w.b.publish("b", msg);
     const got = parseSites(last(editor, "link.data")?.data);
     expect(got).toHaveLength(4);
-    expect(got[0]).toMatchObject({ id: "t-1", total: 60, after: { save: "s-1", what: "updated" } });
+    expect(got[0]).toMatchObject({ id: "t-1", total: 60, after: { save: "s-1", what: "updated", look: "changed", sight: true } });
     expect(got[0]?.errors.length).toBeGreaterThan(0);
     await w.b.call("e", { type: "link.call", id: "c1", link: SITE_LINK, name: SITE_CHECK, args: { save: "s-2", files: ["src/App.tsx"] } });
     expect(asked).toEqual([{ save: "s-2", files: ["src/App.tsx"] }]);
@@ -66,6 +66,9 @@ describe("coding.site through the shell", () => {
     expect(parseSites({ v: 2, sites: [SITE] })).toEqual([]);
     expect(parseSites({ v: 1, sites: [{ ...SITE, id: 4 }, { ...SITE, at: "now" }, { id: "t", address: "a", at: 1, errors: [{ words: "" }, { words: "x", path: "a\nb", line: 3 }, { words: "y", path: "a.ts", line: -1 }], after: { save: "s", what: "hacked" } }] }))
       .toEqual([{ id: "t", address: "a", title: "", at: 1, busy: false, errors: [{ words: "x" }, { words: "y", path: "a.ts" }], total: 2 }]);
+    const shot = "data:image/png;base64,AAAA";
+    expect(parseSitePicture({ before: shot, after: shot, w: 4, h: 3, spot: { x: 2, y: 0, w: 1, h: 1 } })).toEqual({ before: shot, after: shot, w: 4, h: 3, all: false });
+    for (const bad of [null, { ok: false }, { before: shot, after: "https://example.com/a.png", w: 4, h: 3 }, { before: shot, after: shot, w: 0, h: 3 }]) expect(parseSitePicture(bad)).toBeNull();
     for (const bad of [null, {}, { save: "s", files: [] }, { save: "", files: ["a"] }, { save: "s", files: [3] }]) expect(parseSiteCheck(bad)).toBeNull();
   });
 });

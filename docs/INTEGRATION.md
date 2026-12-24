@@ -301,7 +301,7 @@ the run that is known stay, and the list does not offer it.
 
 ## `coding.site`: a frame link for the page being built
 
-Status: v1.0, 2026-12, part of "Your page, checked as you save" (Labs). The shapes and parsers are `@mini/sdk/site`
+Status: v1.1, 2026-12 (1.1 added what a save changed), part of "Your page, checked as you save" (Labs). The shapes and parsers are `@mini/sdk/site`
 (`sdk/js/src/site.ts`). The Browser provides it, the Editor consumes it, `optional`, only while its switch `labsYourPage` is on; the
 Browser refuses any other consumer (`refused`). No page is read and nothing is loaded for it until the link is open.
 The state is `{ v: 1, sites }`: at most four pages served from this computer that are open in the Browser, the one used last first.
@@ -313,7 +313,12 @@ Two calls. `check` with `{ save, files }` says that these files were just writte
 by itself, loads a page again that uses one of them and does not, and says what became of it in `after: { save, what }` (`updated`,
 `loaded`, `same`, or `waits` when something is typed into the page, which is then left as it is). `show` with `{ id }` brings that
 tab forward. Both answer `{ ok }` at once; nothing of the page is in the answer. No provider, `down` or a timeout: the Editor shows
-nothing. `ui/shell/src/state/siteMixed.test.ts` runs the real broker with both sides of the shapes.
+nothing.
+Two more since 1.1. `before` (no arguments) says that the person began to change a file: the Browser takes a picture of the page used
+last and keeps it in memory. After the next save that a page takes in, `after.look` says whether it looks otherwise (`changed` or
+`same`; what moves by itself is left out), and `after.sight` that the page was in sight, where the Browser then rings the part on the
+page itself. `picture` with `{ id }` answers that part before and after as two small pictures (`parseSitePicture`), or `{ ok: false }`.
+A provider of 1.0 does not know them, answers `{ ok: false }` and sends no `look`: the Editor then shows words only. `ui/shell/src/state/siteMixed.test.ts` runs the real broker with both sides of the shapes.
 
 ## `work.cards`: a frame link for the cards a session has now
 

@@ -44,6 +44,7 @@ export function pageWords(p: PageNow, save: string): { words: string; tone: Page
   if (site.total) return { words: `${site.total} ${site.total === 1 ? "error" : "errors"} on your page`, tone: "danger" };
   if (site.busy) return null;
   if (took && site.after?.what === "waits") return { words: "Reload your page to see this", tone: "quiet" };
+  if (took && site.after?.look === "same") return { words: "Page updated, looks the same", tone: "ok", brief: true };
   return took ? { words: "Page updated, no errors", tone: "ok", brief: true } : null;
 }
 export const CHANGED = "Changed since then";
