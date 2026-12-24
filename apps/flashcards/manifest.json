@@ -3942,7 +3942,7 @@
           "text": "12 cards",
           "icon": "layers"
         },
-        "days": {"text": "38 more reviews in the next 6 days, most on Monday", "from": "2026-12-24", "bars": [12, 8, 3, 5, 14, 2, 6], "today": 0},
+        "days": {"text": "38 more reviews in the next 6 days, most on Monday", "from": "2026-12-24", "bars": [12, 8, 3, 5, 14, 2, 6], "values": ["12 reviews", "8 reviews", "3 reviews", "5 reviews", "14 reviews", "2 reviews", "6 reviews"], "today": 0},
         "items": [
           {
             "id": "1",
