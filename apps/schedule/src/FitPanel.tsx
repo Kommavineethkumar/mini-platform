@@ -5,7 +5,7 @@ import { Button, Checkbox, Disclosure, Icon, IconButton, LinkButton, MenuItem, P
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LENGTHS } from "./fitTasks";
 import { shortLength } from "./lengths";
-import { BOARD_APP, boardTaskOf } from "./about";
+import { BOARD_APP, taskKeyOf } from "./about";
 import { MINUTE, type ScheduleEvent, type Span } from "./model";
 import { dueSaid, focusMinutes, noTimeSaid, shortSaid, slippedSaid, timesSaid, whenSaid, type BoardTask, type TaskBlock } from "./taskBlocks";
 import { isLate, isThisWeek, type Fit, type Proposal } from "./useFitTasks";
@@ -59,7 +59,7 @@ function TaskRow({ fit, task, now, hour12 }: Common & { task: BoardTask }) {
       <div class="fit-row">
         <Checkbox checked={fit.ticked(task.id)} disabled={fit.writing} onChange={(v) => fit.tick(task.id, v)}
           label={<span class="fit-title" title={task.title}>{task.title}</span>}
-          sub={<span class="fit-sub">{due && <span class={due.startsWith("Was") ? "fit-late" : undefined}>{due}</span>}{aside.length > 0 && <span class="fit-aside"><Icon name="clock" size={11} />Set aside {timesSaid(aside, now, hour12)}</span>}</span>} />
+          sub={<span class="fit-sub">{(due || task.todo) && <span>{due && <span class={due.startsWith("Was") ? "fit-late" : undefined}>{due}</span>}{due && task.todo && " · "}{task.todo && "Notes"}</span>}{aside.length > 0 && <span class="fit-aside"><Icon name="clock" size={11} />Set aside {timesSaid(aside, now, hour12)}</span>}</span>} />
         <Select ariaLabel={`Length of ${task.title}`} width={104} value={String(minutes)} options={options} disabled={fit.writing} onChange={(v) => fit.setLength(task.id, Number(v))} />
       </div>
       {mine.length > 0 && <div class="fit-times">
@@ -78,7 +78,7 @@ function TaskRow({ fit, task, now, hour12 }: Common & { task: BoardTask }) {
 function Slipped({ fit, now, hour12 }: Common) {
   const heading = useId();
   if (fit.slipped.length === 0) return null;
-  const titleOf = (b: TaskBlock) => fit.tasks.find((t) => t.id === b.taskId)?.title ?? b.value.title;
+  const taskOf = (b: TaskBlock) => fit.tasks.find((t) => t.id === b.taskId), titleOf = (b: TaskBlock) => taskOf(b)?.title ?? b.value.title;
   return (
     <section class="fit-slipped" aria-labelledby={heading}>
       <h3 id={heading}>Did not happen</h3>
@@ -88,7 +88,7 @@ function Slipped({ fit, now, hour12 }: Common) {
           <li key={b.id} class="fit-slip">
             <span class="fit-slip-text"><span class="fit-title" title={titleOf(b)}>{titleOf(b)}</span><span class="fit-sub">{whenSaid(b.value, now, hour12)}</span></span>
             <Button size="sm" disabled={fit.writing} label={`Move ${titleOf(b)} to the next open time`} title="To the next open time" onClick={() => fit.moveOn([b])}>Move</Button>
-            <Button size="sm" kind="ghost" disabled={fit.writing} label={`Drop the block for ${titleOf(b)}`} title="Takes the block off the schedule. The task stays on the Board." onClick={() => fit.drop([b])}>Drop</Button>
+            <Button size="sm" kind="ghost" disabled={fit.writing} label={`Drop the block for ${titleOf(b)}`} title={`Takes the block off the schedule. ${taskOf(b)?.todo ? "The to-do stays in its note." : "The task stays on the Board."}`} onClick={() => fit.drop([b])}>Drop</Button>
           </li>
         ))}
       </ul>
@@ -105,7 +105,8 @@ function Body({ fit, now, hour12, goesBy, thisWeek }: Common & { goesBy: string;
   const heading = useId();
   const row = (t: BoardTask) => <TaskRow key={t.id} fit={fit} task={t} now={now} hour12={hour12} />;
   if (!fit.asked && fit.board === "loading") return <p class="fit-by" role="status"><Spinner /> Looking for your Board tasks…</p>;
-  if (!fit.asked && fit.board !== "ok") return (
+  const nothing = fit.first.length + fit.others.length === 0;
+  const unread = !fit.asked && fit.board !== "ok" && (
     <p class="fit-by" role="status">
       {fit.board === "missing" ? "Board is not installed here, so there are no tasks to fit."
         : fit.board === "denied" ? "Schedule isn’t allowed to read Board tasks."
@@ -114,15 +115,17 @@ function Body({ fit, now, hour12, goesBy, thisWeek }: Common & { goesBy: string;
     </p>
   );
   const chosen = fit.others.filter((t) => fit.ticked(t.id)).length;
-  const nothing = fit.first.length + fit.others.length === 0;
+  // To-dos from notes are still listed when the Board gives no answer.
+  if (unread && nothing && fit.slipped.length === 0) return unread;
   return (
     <>
+      {unread}
       <Slipped fit={fit} now={now} hour12={hour12} />
       {fit.freeable.length > 0 && <section class="fit-free" aria-label="Done already">
         <span class="fit-words">Done already: {[...new Set(fit.freeable.map((b) => b.value.title))].slice(0, 2).join(", ")}{new Set(fit.freeable.map((b) => b.taskId)).size > 2 ? " and more" : ""}</span>
         <Button size="sm" disabled={fit.writing} onClick={fit.free}>Free up {fit.freeable.length} {fit.freeable.length === 1 ? "block" : "blocks"}</Button>
       </section>}
-      {nothing ? <p class="fit-by" role="status">{fit.asked ? "These tasks are finished on the Board, so there is nothing to place."
+      {nothing ? unread ? null : <p class="fit-by" role="status">{fit.asked ? "These tasks are finished on the Board, so there is nothing to place."
         : fit.slipped.length > 0 ? "You have no other open tasks on the Board." : "You have no open tasks on the Board."}{!fit.asked && fit.slipped.length === 0 && <> <LinkButton size="inline" onClick={() => openBoard()}>Open Board</LinkButton></>}</p>
         : <section aria-labelledby={heading}>
             <h3 id={heading}>{fit.asked ? fit.only !== null ? `To place on ${new Date(fit.only).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}` : "To place"
@@ -226,7 +229,7 @@ export function TaskBlockMore({ value, tasks, focusHere, now }: { value: Schedul
   const [starting, setStarting] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const id = boardTaskOf(value);
+  const id = taskKeyOf(value);
   const task = tasks.find((t) => t.id === id);
   if (id === null || !task) return null;
   const start = async () => {
@@ -235,7 +238,7 @@ export function TaskBlockMore({ value, tasks, focusHere, now }: { value: Schedul
     setStarting(true); setSaid(null);
     let words = "Mini did not confirm a focus block. Look in Focus before you try again.";
     try {
-      const r = await mini.intents.send({ intent: "focus.start", data: { title: value.title, minutes: focusMinutes(value, Date.now()), linkedTaskId: id, expectedWorkspace: workspace } });
+      const r = await mini.intents.send({ intent: "focus.start", data: { title: value.title, minutes: focusMinutes(value, Date.now()), ...(task.todo ? {} : { linkedTaskId: id }), expectedWorkspace: workspace } });
       if (r.ok) words = "Focus started.";
       else if (r.status === "pending") words = "Focus is waiting for your answer in Requests.";
       else if (r.status === "cancelled") words = "Focus was not started.";
@@ -247,7 +250,7 @@ export function TaskBlockMore({ value, tasks, focusHere, now }: { value: Schedul
   };
   return (
     <div class="task-row">
-      <span class="task-row-said">{task.done && <Icon name="check" size={13} />}{task.done ? "The task is done." : value.end <= now ? "The task is still open." : `${dueSaid(task, now)}.`}</span>
+      <span class="task-row-said">{task.done && <Icon name="check" size={13} />}{task.done ? "The task is done." : value.end <= now ? `The ${task.todo ? "to-do" : "task"} is still open.` : `${dueSaid(task, now)}.`}</span>
       {focusHere && !task.done && <Button size="sm" icon="play" disabled={starting} onClick={() => void start()}>{starting ? "Starting…" : "Start focus"}</Button>}
       <span class="task-row-note" role="status">{said}</span>
     </div>

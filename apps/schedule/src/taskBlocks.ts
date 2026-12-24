@@ -1,7 +1,8 @@
-// Blocks of time made for Board tasks ("Fit my tasks", the River's planned blocks, Board's "Plan time"): which task each one is for, and what has
-// become of it. Pure. A block is an ordinary Only me event whose `about` names the task (model.ts); the Board says whether the task is
+// Blocks of time made for Board tasks ("Fit my tasks", the River's planned blocks, Board's "Plan time") and, by "Fit my tasks", for dated
+// to-dos in notes (noteTodos.ts): which task each one is for, and what has become of it. Pure. A block is an ordinary Only me event whose `about` names the task (model.ts); the Board says whether the task is
 // done. What the Board does not say is never guessed: a task that is not in its answer has no state at all.
-import { BOARD_APP, boardTaskOf } from "./about";
+import { BOARD_APP, taskKeyOf } from "./about";
+import { aboutTodo, type TodoPlace } from "./noteTodos";
 import { FIT_DAYS, deadlineOf } from "./fitTasks";
 import { MINUTE, addDays, dayFromKey, daysBetween, eventProblem, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
 import { boardRows, type BoardRow } from "./overlays";
@@ -12,6 +13,8 @@ import { slotLabel } from "./findTime";
 export interface BoardTask extends Omit<BoardRow, "assignee"> {
   /** One of the person's own: assigned to them, or on a board that is only theirs. */
   mine: boolean;
+  /** Set for a to-do in a note: where it is. Such a "task" is not on the Board, and only open ones are known. */
+  todo?: TodoPlace;
 }
 
 /**
@@ -40,8 +43,8 @@ export interface TaskBlock {
 
 /** Every block of time made for a task, soonest first; of one that repeats, its times in the weeks ahead. `allMine`: a schedule of this person's alone. */
 export function blocksOf(stored: Stored[], allMine: boolean, now: number): TaskBlock[] {
-  const own = stored.filter((s) => (s.private || allMine) && boardTaskOf(s.value) !== null);
-  const block = (id: string, s: { value: ScheduleEvent; private: boolean }): TaskBlock => ({ id, taskId: boardTaskOf(s.value) ?? "", value: s.value, private: s.private });
+  const own = stored.filter((s) => (s.private || allMine) && taskKeyOf(s.value) !== null);
+  const block = (id: string, s: { value: ScheduleEvent; private: boolean }): TaskBlock => ({ id, taskId: taskKeyOf(s.value) ?? "", value: s.value, private: s.private });
   const repeats = (s: Stored) => (s.value.repeat ?? "none") !== "none";
   return [
     ...own.filter((s) => !repeats(s)).map((s) => block(s.id, s)),
@@ -72,11 +75,11 @@ export function freeable(blocks: TaskBlock[], tasks: BoardTask[], now: number): 
 
 /** What a block in the grid says of its task: finished, or not (once its time has passed). Null when there is nothing to say. */
 export function blockSaid(e: ScheduleEvent, tasks: BoardTask[], now: number): { done: boolean; words: string } | null {
-  const id = boardTaskOf(e);
+  const id = taskKeyOf(e);
   const t = id === null ? undefined : tasks.find((x) => x.id === id);
   if (!t) return null;
   if (t.done) return { done: true, words: "Task done" };
-  return e.end <= now ? { done: false, words: "Task not done" } : null;
+  return e.end <= now ? { done: false, words: t.todo ? "To-do not done" : "Task not done" } : null;
 }
 
 // ------------------------------------------------------------------ the list
@@ -139,11 +142,12 @@ export function shortSaid(o: { due: string | undefined; only: number | null; nea
 
 /** What Fit my tasks writes in a block's notes. */
 export const FIT_NOTE = "Set aside for a Board task with Fit my tasks.";
+const TODO_NOTE = "Set aside for a to-do in Notes with Fit my tasks.";
 
 /** The event a proposed time becomes: an Only me block with nobody else on it, like the River's. Null when it could not be stored. */
-export function fitBlock(o: { taskId: string; title: string; me: Person; at: Span }): ScheduleEvent | null {
+export function fitBlock(o: { taskId: string; todo?: TodoPlace | undefined; title: string; me: Person; at: Span }): ScheduleEvent | null {
   const title = o.title.trim().slice(0, 120) || "Planned task";
-  const value: ScheduleEvent = { title, kind: "build", start: o.at.start, end: o.at.end, host: o.me, attendees: [], notes: FIT_NOTE, about: { app: BOARD_APP, task: o.taskId, title } };
+  const value: ScheduleEvent = { title, kind: "build", start: o.at.start, end: o.at.end, host: o.me, attendees: [], notes: o.todo ? TODO_NOTE : FIT_NOTE, about: o.todo ? aboutTodo(o.todo, title) : { app: BOARD_APP, task: o.taskId, title } };
   return eventProblem(value) === null ? value : null;
 }
 

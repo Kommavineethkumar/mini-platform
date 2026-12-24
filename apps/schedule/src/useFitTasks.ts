@@ -2,19 +2,21 @@
 // where a block goes are in fitTasks.ts, what became of one in taskBlocks.ts, the writes and their undo in fitWrites.ts.
 //
 // A proposal is only ever on this screen. "Add" writes them all as Only me events, in the room the River's planned blocks go to:
-// nobody is told, no event that is there is touched, and the Board is only read.
+// nobody is told, no event that is there is touched, and the Board and the notes are only read.
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { GAP, LENGTHS_KEY, deadlineOf, fitRange, fitTasks, lengthOf, nextOpen, overWhat, parseLengths, readFitAsk, withLength, type AskedFit, type AskedTask, type FitTask, type Short, type Slot } from "./fitTasks";
-import { boardTaskOf } from "./about";
+import { taskKeyOf } from "./about";
 import { write, type BlockRoom, type Change, type Written } from "./fitWrites";
 import { spacedTimes, takesTimeOf } from "./freeTime";
 import { MINUTE, dayKey, daysBetween, expandEvents, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
 import { blocksOf, fitBlock, freeable, setAside, slippedBlocks, sortTasks, whenSaid, withoutTime, type BoardTask, type TaskBlock } from "./taskBlocks";
+import { TODO_LENGTH, type TodoPlace } from "./noteTodos";
 import { useBoardTasks, type BoardState } from "./useBoardTasks";
+import { useNoteTodos } from "./useNoteTodos";
 
 /** A proposed block. `byHand`: the person chose this time, so finding others leaves it where it is. */
-export interface Proposal extends Slot { key: string; title: string; byHand?: true }
+export interface Proposal extends Slot { key: string; title: string; byHand?: true; /** It is for a to-do in a note. */ todo?: TodoPlace }
 /** How many other times one proposal offers. */
 const OTHER_TIMES = 6;
 /** How many days are looked through for them. */
@@ -23,8 +25,8 @@ const OTHER_DAYS = 28;
 const GHOST = "fit:";
 export const isGhost = (id: string): boolean => id.startsWith(GHOST);
 
-const propose = (slots: Slot[], titles: Map<string, string>, byHand = false): Proposal[] =>
-  slots.map((s) => ({ ...s, key: `${s.taskId}#${s.part}`, title: titles.get(s.taskId) ?? "", ...(byHand ? { byHand: true as const } : {}) }));
+const propose = (slots: Slot[], listed: Map<string, BoardTask>, byHand = false): Proposal[] =>
+  slots.map((s) => { const t = listed.get(s.taskId); return { ...s, key: `${s.taskId}#${s.part}`, title: t?.title ?? "", ...(t?.todo ? { todo: t.todo } : {}), ...(byHand ? { byHand: true as const } : {}) }; });
 const blocksWord = (n: number) => `${n} ${n === 1 ? "block" : "blocks"}`;
 
 export interface FitArgs {
@@ -105,6 +107,8 @@ export function useFitTasks(a: FitArgs): Fit {
   const place = on ? a.place : null;
   const board = useBoardTasks(place);
   const [open, setOpen] = useState(false);
+  const notes = useNoteTodos(place, open);
+  const tasks = useMemo(() => (notes.todos.length ? [...board.tasks, ...notes.todos] : board.tasks), [board.tasks, notes.todos]);
   const [revealed, setRevealed] = useState<{ key: string } | null>(null);
   const [ask, setAsk] = useState<{ fit: AskedFit; at: number } | null>(null);
   const [asked, setAsked] = useState<AskedFit | null>(null);
@@ -144,23 +148,22 @@ export function useFitTasks(a: FitArgs): Fit {
 
   const today = startOfDay(now);
   const blocks = useMemo(() => (place === null ? [] : blocksOf(stored, a.allMine, today)), [stored, a.allMine, place, today]);
-  const slipped = useMemo(() => slippedBlocks(blocks, board.tasks, now), [blocks, board.tasks, now]);
-  const free = useMemo(() => freeable(blocks, board.tasks, now), [blocks, board.tasks, now]);
-  const known = useMemo(() => new Map(board.tasks.map((t) => [t.id, t])), [board.tasks]);
+  const slipped = useMemo(() => slippedBlocks(blocks, tasks, now), [blocks, tasks, now]);
+  const free = useMemo(() => freeable(blocks, tasks, now), [blocks, tasks, now]);
+  const known = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const only = asked?.day ?? null;
 
   const { first, others } = useMemo(() => {
     if (!asked) {
       // A task whose block slipped is at the top of the panel, with what can be done about it: once is enough.
       const above = new Set(slipped.map((b) => b.taskId));
-      return sortTasks(board.tasks.filter((t) => !above.has(t.id)), a.week, now);
+      return sortTasks(tasks.filter((t) => !above.has(t.id)), a.week, now);
     }
     // What the other app said stands in for a task the Board did not answer about; what the Board says of a task it knows wins.
     const said = (t: AskedTask): BoardTask => known.get(t.id) ?? { id: t.id, title: t.title, column: "", done: false, mine: true };
     return { first: asked.tasks.map(said).filter((t) => !t.done), others: [] };
-  }, [asked, board.tasks, known, slipped, a.week.start, a.week.end, now]);
+  }, [asked, tasks, known, slipped, a.week.start, a.week.end, now]);
   const listed = useMemo(() => new Map([...first, ...others].map((t) => [t.id, t])), [first, others]);
-  const titles = useMemo(() => new Map([...listed].map(([id, t]) => [id, t.title])), [listed]);
 
   const aside = (taskId: string): Span[] => setAside(blocks, taskId, now).map((b) => b.value);
   const byDefault = (t: BoardTask): boolean => {
@@ -168,7 +171,7 @@ export function useFitTasks(a: FitArgs): Fit {
     return only !== null ? !spans.some((s) => dayKey(s.start) === dayKey(only)) : spans.length === 0;
   };
   const ticked = (taskId: string): boolean => chosen.get(taskId) ?? first.some((t) => t.id === taskId && byDefault(t));
-  const length = (taskId: string): number => lengths[taskId] ?? lengthOf(asked?.tasks.find((t) => t.id === taskId)?.minutes);
+  const length = (taskId: string): number => lengths[taskId] ?? (known.get(taskId)?.todo ? TODO_LENGTH : lengthOf(asked?.tasks.find((t) => t.id === taskId)?.minutes));
 
   /** What takes the person's time in the days a block could go to, as it is now. */
   const taken = (): Occurrence[] => expandEvents(stored, fitRange(Date.now(), Math.max(a.week.start, only ?? 0)))
@@ -179,7 +182,7 @@ export function useFitTasks(a: FitArgs): Fit {
     const asks = list.map((t): FitTask => ({ id: t.id, minutes: minutes(t.id), due: t.due, dueMinute: t.dueMinute }));
     const there = [...blocks.map((b): Span => b.value), ...kept];
     const f = fitTasks({ tasks: asks, busy: taken().map((o) => o.value), blocks: there, now: at, from: a.week.start, ...(only !== null && only >= startOfDay(at) ? { only } : {}) });
-    return { proposals: [...kept, ...propose(f.placed, titles)].sort((x, y) => x.start - y.start), shorts: new Map(f.short.map((s) => [s.taskId, s])) };
+    return { proposals: [...kept, ...propose(f.placed, listed)].sort((x, y) => x.start - y.start), shorts: new Map(f.short.map((s) => [s.taskId, s])) };
   };
   const found = proposals.length > 0 || shorts.size > 0;
 
@@ -241,7 +244,7 @@ export function useFitTasks(a: FitArgs): Fit {
     const s = shorts.get(taskId);
     if (!s?.near.length) return;
     without(taskId);
-    setProposals((was) => [...was, ...propose(s.near, titles, true)].sort((x, y) => x.start - y.start));
+    setProposals((was) => [...was, ...propose(s.near, listed, true)].sort((x, y) => x.start - y.start));
     show(s.near);
   };
   const otherTimes = (key: string): Span[] => {
@@ -290,7 +293,7 @@ export function useFitTasks(a: FitArgs): Fit {
     if (proposals.some((p) => p.start < at)) { setNote("A proposed time has passed. Choose another time for it, then add."); return; }
     const ids = new Map<string, string>();
     const changes = proposals.flatMap((p): Change[] => {
-      const value = fitBlock({ taskId: p.taskId, title: p.title, me, at: p });
+      const value = fitBlock({ taskId: p.taskId, todo: p.todo, title: p.title, me, at: p });
       if (!value) return [];
       const id = crypto.randomUUID();
       ids.set(id, p.key);
@@ -300,7 +303,7 @@ export function useFitTasks(a: FitArgs): Fit {
       const gone = new Set(done.map((w) => ids.get(w.id)));
       setProposals((was) => was.filter((p) => !gone.has(p.key)));
       // Their boxes go back to what the time set aside says of them.
-      setChosen((was) => { const m = new Map(was); for (const w of done) { const id = w.after && boardTaskOf(w.after); if (id) m.delete(id); } return m; });
+      setChosen((was) => { const m = new Map(was); for (const w of done) { const id = w.after && taskKeyOf(w.after); if (id) m.delete(id); } return m; });
     });
   };
   const moveOn = (list: TaskBlock[]) => {
@@ -344,22 +347,22 @@ export function useFitTasks(a: FitArgs): Fit {
   const [findSoon, setFindSoon] = useState(false);
   useEffect(() => { if (findSoon && asked) { setFindSoon(false); find(); } }, [findSoon, asked]);
 
-  // A task finished on the Board while its time was only proposed needs none any more.
+  // A task finished on the Board, or a to-do ticked or reworded in its note, while its time was only proposed needs none any more.
   useEffect(() => {
-    const over = proposals.filter((p) => known.get(p.taskId)?.done);
+    const over = proposals.filter((p) => (p.todo ? notes.read && !known.has(p.taskId) : known.get(p.taskId)?.done));
     if (over.length) setProposals((was) => was.filter((p) => !over.includes(p)));
-  }, [known, proposals]);
+  }, [known, notes.read, proposals]);
 
   const ghosts = useMemo(() => proposals.flatMap((p): Occurrence[] => {
-    const value = fitBlock({ taskId: p.taskId, title: p.title, me, at: p });
+    const value = fitBlock({ taskId: p.taskId, todo: p.todo, title: p.title, me, at: p });
     return value ? [{ id: `${GHOST}${p.key}`, eventId: `${GHOST}${p.key}`, value, day: dayKey(p.start), repeating: false, private: true, readOnly: false }] : [];
   }), [proposals, me.id, me.name]);
 
   return {
-    open, setOpen: (next) => { setOpen(next); setRevealed(null); if (!next) setNote(null); }, reveal: (k) => { setOpen(true); setRevealed({ key: k }); }, revealed, board: board.state, retry: board.retry, focusHere: board.focus, tasks: board.tasks,
+    open, setOpen: (next) => { setOpen(next); setRevealed(null); if (!next) setNote(null); }, reveal: (k) => { setOpen(true); setRevealed({ key: k }); }, revealed, board: board.state === "missing" && notes.todos.length > 0 ? "ok" : board.state, retry: board.retry, focusHere: board.focus, tasks,
     asked: asked ? { day: asked.day } : null, showAll: () => { setAsked(null); clear(); setChosen(new Map()); },
     first, others, slipped: asked ? [] : slipped, freeable: asked ? [] : free,
-    noTime: a.week.end > now ? withoutTime(board.tasks, blocks, a.week, now).length : 0,
+    noTime: a.week.end > now ? withoutTime(tasks, blocks, a.week, now).length : 0,
     aside, ticked, tick, length, setLength, proposals, shorts: shorts as Map<string, Short>, find, clear, useNear, leaveOut: (id) => tick(id, false), move, otherTimes,
     clash: (key) => clashes.get(key) ?? null, add, moveOn, drop, free: freeAll, note, writing, ghosts, only,
   };

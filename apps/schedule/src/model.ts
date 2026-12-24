@@ -62,8 +62,12 @@ export interface ScheduleEvent {
   about?: EventAbout;
 }
 
-/** The thing in another app an event sets time aside for: the app's id, that app's own id for the task, and its title when it was planned. */
-export interface EventAbout { app: string; task: string; title: string }
+/**
+ * The thing in another app an event sets time aside for: the app's id, that app's own id for the task, and its title when it was
+ * planned. `at` is the place inside it, in that app's own words, when the id alone does not find it: a to-do's line in its note.
+ * A version from before `at` keeps it and does not look at it.
+ */
+export interface EventAbout { app: string; task: string; title: string; at?: string }
 
 export interface Span { start: number; end: number }
 export interface Entry<T> { id: string; value: T }
@@ -88,11 +92,13 @@ export function isJoinLink(x: unknown): x is string {
 
 const APP_ID = /^[a-z0-9]+(?:[.-][a-z0-9]+){1,7}$/;
 const ABOUT_ID_MAX = 200;
-/** Whether a value says what an event is for: an app's id, an id of that app on one line, and a short title. */
+export const ABOUT_AT_MAX = 1000;
+/** Whether a value says what an event is for: an app's id, an id of that app on one line, a short title, and perhaps a place in it. */
 export function isAbout(x: unknown): x is EventAbout {
   return isRecord(x) && typeof x.app === "string" && x.app.length <= 100 && APP_ID.test(x.app)
     && typeof x.task === "string" && x.task.length > 0 && x.task.length <= ABOUT_ID_MAX && !/[\p{Cc}\s]/u.test(x.task)
-    && typeof x.title === "string" && x.title.trim().length > 0 && x.title.length <= LIMITS.title;
+    && typeof x.title === "string" && x.title.trim().length > 0 && x.title.length <= LIMITS.title
+    && (x.at === undefined || (typeof x.at === "string" && x.at.length > 0 && x.at.length <= ABOUT_AT_MAX && !/\p{Cc}/u.test(x.at)));
 }
 
 /** The event as a shared schedule may hold it: without what the person set the time aside for. */

@@ -508,10 +508,36 @@ without Schedule, or with one from before this, there is no control and no reque
 | the same file `takeBack`, `schedule.event.undo.v1` (`undoAsked`) | Undo, right after the press | `{ id, version }` from that answer; the event goes only while it is unchanged and is that app's own; anything else reads as not there | Schedule | nothing else is read or named | `apps/schedule/test/about.test.ts`, `apps/teamboard/test/planTime.ui.test.tsx` |
 | the same file `usePlanTime`, `schedule.about.list.v1` (`apps/schedule/src/about.ts` `plannedFor`) | the task opens, the view comes back or takes focus, after a press; never on a timer | `{ app, tasks: [id] }`; the answer is `{ events: [{ task, eventId, start, end }], incomplete? }`, coming events only; answered to the app named (as the host says it) and to the person, refused to every other app and to an agent. `schedule.events.list.v1` still tells other apps only that the person is busy | Board | titles, notes and links of the events, other apps' planned events | `apps/schedule/test/open-time.test.ts`, `about.test.ts` |
 | the same file `openDay` and `openForm` | "Open" beside the planned time; "Pick a time in Schedule" | view params `{ day, at }`, or `{ planFor: { app, task, title, minutes, start? }, at }`; Schedule drops either after two minutes, since params come back with a restored window; the form is filled in and saves nothing until Create event | Schedule | as above | `apps/schedule/test/about.test.ts`, `about.ui.test.tsx` |
-| `apps/schedule/src/App.tsx` `forTask` | "For a task on Board: <title>" in the event's dialog | view params `{ task }` | Board | the event's time, title and notes | `apps/schedule/test/about.ui.test.tsx` |
+| `apps/schedule/src/about.ts` `aboutTarget` | "For a task on Board: <title>" in the event's dialog | view params `{ task }` | Board | the event's time, title and notes | `apps/schedule/test/about.ui.test.tsx` |
+
+A block that "Fit my tasks" makes for a dated to-do carries `about: { app: "dev.mini.notes", task: <the note's id>, title, at }`
+(`apps/schedule/src/noteTodos.ts` `aboutTodo`): `at` is "<line>:<words>", Notes' own view param, at most 1000 characters. A Schedule
+from before `at` reads such an event as any other and says nothing about what it is for. A to-do is found again by its note and its
+words, since its line moves.
 
 Schedule's screen also keeps who the person is on each shared schedule it opens (`schedule.person.v1/<scope>`: `{ id, name }`, on this
 device), because its worker is told the workspace and not the person. Until it is there, every event of that schedule counts as busy.
+
+## Notes, Board and Schedule: to-dos in the plan
+
+Open checkboxes in notes whose line names a date can be picked in Board's "Plan today" (on a personal board only) and given time in
+Schedule's "Fit my tasks", both Labs and both off by default. A to-do stays a line in its note and never becomes a task by itself.
+Each app asks which actions are here first, so without Notes there is no request and nothing is said.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back | Tests |
+|---|---|---|---|---|---|
+| `apps/teamboard/src/useNoteTodos.ts`, `notes.todos.dated.v1` | "Plan today" opens, the board is shown again or takes focus while it is open or a to-do is picked; never on a timer | asked with exactly `{ today, from, to }`, a year back to today; `readDated` (`noteTodos.ts`) keeps the words, the date, the note's id and title, and the line | Board's own view, in memory. Of one that is picked, `{ noteId, at, title, due, done? }` is kept on this device with the other picks, for a week | the rest of the note, later dates, to-dos without a date. Not asked for on a team's board | `apps/teamboard/test/noteTodos.test.ts`, `noteTodos.ui.test.tsx` |
+| the same file, `notes.todos.ticked.v1` | as above, only when a picked to-do is not open any more and was not ticked from Board | asked with `{ since }`, the start of today; only whether a picked one is in the answer is kept | Board's own view | every other line in the answer | as above |
+| the same file `tick`, `notes.todo.set.v1` | a press on a picked to-do's tick, and its Undo | `{ id, line, text, done, expectedWorkspace }`: the note's id, and the line and words as they were read. Notes looks for the words, changes that line alone, and refuses when no line has them any more: Board then says so | Notes | everything else about the plan | as above |
+| `apps/teamboard/src/noteTodos.ts` `openTodo` | a to-do's title, "Open note" | view params `{ noteId, todo }` | Notes | the plan | as above |
+| `apps/teamboard/src/PlanToday.tsx` `startFocus` | "Start focus" on a picked to-do | the intent `focus.start` with `{ title, minutes }` and no `linkedTaskId` | Focus | the note's id and line | as above |
+| `apps/schedule/src/useNoteTodos.ts`, `notes.todos.dated.v1` | the switch is on and Schedule opens, is shown again or takes focus, or "Fit my tasks" opens; never on a timer | asked with exactly `{ today, from, to }`, a year back to 60 days ahead; `noteTasks` (`noteTodos.ts`) keeps the words, the date, the note's id and the line | the panel, in memory; a length the person chooses is kept under a fingerprint of the words. "Add" writes Only me events on this device | the rest of the note. Notes is only read | `apps/schedule/test/fit-todos.test.ts`, `fit-todos.ui.test.tsx` |
+| `apps/schedule/src/about.ts` `aboutTarget` | "For a to-do in Notes: <title>" in the event's dialog | view params `{ noteId, todo? }` | Notes | the event's time, title and notes | as above |
+
+**What other apps are not told.** Picked to-dos are left out of `teamboard.today.list.v1`: Focus, Check-ins and Capital take each id
+there for a task of the board, to link to it or mark it done. Board does not put them in the schedule either, since
+`schedule.event.create.v1` lets an app speak only for its own tasks. Their blocks are not in `schedule.blocks.list.v1`, which names
+Board tasks.
 
 ## The person's day on Mini's own screens
 

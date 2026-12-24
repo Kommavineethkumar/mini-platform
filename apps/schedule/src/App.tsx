@@ -82,7 +82,7 @@ import { meetingFacts, meetingId, notesOf } from "./meetingNotes";
 import { bindNoter, type Noter } from "./aroundPress";
 import { offersNotes } from "./aroundMeeting";
 import { bindCreator, bindUndoer, createAsked, undoAsked, type CreateAnswer, type UndoAnswer } from "./askedEvent";
-import { aboutSaid, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
+import { aboutSaid, aboutTarget, dayAsked, planAsked, planDraft, type PlanAsk } from "./about";
 import { personKey, readPerson } from "./openTime";
 import { localeHour12, localeWeekStart } from "./locale";
 
@@ -1462,9 +1462,9 @@ export function App() {
 
   /** What an event the person sees alone was set aside for, for its dialog: a press opens it in its own app. */
   const forTask = (about: EventAbout | undefined, more?: ComponentChildren): EventDialogProps["about"] => {
-    const said = aboutSaid(about);
-    return about && said ? { said, title: about.title, more, open: () => {
-      try { mini.ui.openView({ app: about.app, view: "main", params: { task: about.task } }); }
+    const said = aboutSaid(about), to = about && aboutTarget(about);
+    return about && said && to ? { said, title: about.title, more, open: () => {
+      try { mini.ui.openView(to); }
       catch (e) { setNotice(`Could not open that task: ${explain(e)}`); }
     } } : undefined;
   };

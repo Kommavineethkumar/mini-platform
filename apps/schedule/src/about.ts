@@ -52,6 +52,7 @@ export function plannedFor(events: Stored[], input: unknown, now: number, incomp
 export const ABOUT_TODAY_ACTION = "schedule.about.today.v1";
 const DASHBOARD_APP = "dev.mini.dashboard";
 export const BOARD_APP = "dev.mini.teamboard";
+export const NOTES_APP = "dev.mini.notes";
 /** How many tasks one answer names. */
 export const MAX_TODAY = 50;
 
@@ -84,18 +85,35 @@ export function plannedToday(events: Stored[], now: number, incomplete = false):
 
 // ------------------------------------------------------------------ in the event's dialog
 
-/** The apps whose tasks an event can open, as a person says their names. An event for any other app says nothing about it. */
-const APPS: Record<string, string> = { [BOARD_APP]: "Board" };
-
-export const aboutSaid = (about: EventAbout | undefined): string | null => {
-  const app = about && APPS[about.app];
-  return app ? `For a task on ${app}:` : null;
+/** The apps whose tasks an event can open: what is said before the title, and the view params that open it. An event for any other app says nothing about it. */
+const APPS: Record<string, { said: string; params: (a: EventAbout) => Record<string, string> }> = {
+  [BOARD_APP]: { said: "For a task on Board:", params: (a) => ({ task: a.task }) },
+  [NOTES_APP]: { said: "For a to-do in Notes:", params: (a) => ({ noteId: a.task, ...(a.at ? { todo: a.at } : {}) }) },
 };
+
+export const aboutSaid = (about: EventAbout | undefined): string | null => (about && APPS[about.app]?.said) ?? null;
+
+/** What opens the task an event is for, in its own app; null when that app is not one of these. */
+export function aboutTarget(about: EventAbout): { app: string; view: string; params: Record<string, string> } | null {
+  const app = APPS[about.app];
+  return app ? { app: about.app, view: "main", params: app.params(about) } : null;
+}
 
 /** The Board task a block of time is for, or null. */
 export const boardTaskOf = (e: ScheduleEvent): string | null => (e.about?.app === BOARD_APP ? e.about.task : null);
 /** Whether a value can name a Board task: what `about` can hold. */
 export const isTaskId = (x: unknown): x is string => isAbout({ app: BOARD_APP, task: x, title: "Task" });
+
+/** The words of a to-do in a few characters (FNV-1a, with the length). */
+function mark(words: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < words.length; i++) h = Math.imul(h ^ words.charCodeAt(i), 0x01000193);
+  return `${(h >>> 0).toString(36)}${words.length.toString(36)}`;
+}
+/** What a to-do is known by beside the Board's tasks: its note and its words, since its line moves. No task has an id like it. */
+export const todoKey = (noteId: string, at: string | undefined, title: string): string => `notes:${noteId}:${mark(at ? at.replace(/^\d+:/, "") : title)}`;
+/** The Board task or the to-do a block of time is for, by the id "Fit my tasks" lists it under; null for anything else. */
+export const taskKeyOf = (e: ScheduleEvent): string | null => (e.about?.app === NOTES_APP ? todoKey(e.about.task, e.about.at, e.about.title) : boardTaskOf(e));
 
 // ------------------------------------------------------------------ what another app opens Schedule with
 
