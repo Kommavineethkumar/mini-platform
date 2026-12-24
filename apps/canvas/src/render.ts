@@ -859,7 +859,7 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, co
 }
 
 /** The mark on a folded mind map node: its height, its words' size and how far off the node it sits, in canvas units. */
-const FOLD = { h: 22, size: 13, gap: 10 } as const;
+const FOLD = { h: 22, size: 13, off: 10 } as const;
 
 /** How many nodes a folded one hides, on the side its branch grew: without it a folded branch looks deleted. */
 function drawFolded(g: CanvasRenderingContext2D, layout: Layout, id: ShapeId, s: BoxShape, m: Mat, pal: Palette, patch: string, zoom: number, dpr: number) {
@@ -870,9 +870,9 @@ function drawFolded(g: CanvasRenderingContext2D, layout: Layout, id: ShapeId, s:
   g.save();
   g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
   g.font = `${FOLD.size}px ${pal.font}`;
-  const w = Math.max(FOLD.h, cachedTextWidth(g, words) + 14), { h, gap } = FOLD;
-  const x = dir === "right" ? s.w + gap : dir === "left" ? -gap - w : (s.w - w) / 2;
-  const y = dir === "down" ? s.h + gap : dir === "up" ? -gap - h : (s.h - h) / 2;
+  const w = Math.max(FOLD.h, cachedTextWidth(g, words) + 14), { h, off } = FOLD;
+  const x = dir === "right" ? s.w + off : dir === "left" ? -off - w : (s.w - w) / 2;
+  const y = dir === "down" ? s.h + off : dir === "up" ? -off - h : (s.h - h) / 2;
   g.beginPath(); g.roundRect(x, y, w, h, h / 2);
   g.fillStyle = patch; g.fill();
   g.lineWidth = hairline(1, zoom, dpr); g.strokeStyle = s.stroke === "none" ? pal.muted : pal.fills[s.stroke].stroke; g.stroke();
