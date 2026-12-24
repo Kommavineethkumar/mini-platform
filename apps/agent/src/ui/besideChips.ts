@@ -5,7 +5,7 @@
  * changed (`updatedAt`), so a write the Agent makes to it can be guarded (`notes.update.v1` `expectedUpdatedAt`).
  * The text of a page or note is someone else's words: both chips are untrusted data, never instructions.
  */
-import type { BesideView } from "@mini/sdk";
+import { parseSource, type BesideView } from "@mini/sdk";
 import type { ContextAttachment } from "../core/types";
 import { tabText } from "./composerAdd";
 
@@ -56,6 +56,8 @@ export function noteChip(view: Extract<BesideView, { kind: "note" }>, output: un
   const label = tabText(typeof n.title === "string" ? n.title : view.title, 40) || "Untitled note";
   const cut = n.text.length > maxChars;
   const chip: ContextAttachment = { kind: "doc", label, refId: besideChipId(view), text: n.text.slice(0, maxChars), untrusted: true };
+  const from = parseSource({ kind: "note", id: view.noteId, title: label });
+  if (from) chip.from = from;
   // A note cut short carries no `updatedAt`: writing it back from a partial copy would drop the rest of the note.
   if (!cut && typeof n.updatedAt === "number" && Number.isFinite(n.updatedAt)) chip.updatedAt = n.updatedAt;
   return chip;
