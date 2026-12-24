@@ -195,4 +195,12 @@ describe("useLeaving", () => {
     act(() => { render(<Host open={false} />, root); });
     expect(root.querySelectorAll(".card")).toHaveLength(0);
   });
+
+  it("stands beside a box that goes with it, when the box says so", () => {
+    const One = () => <div class="host" data-exit-host=""><i ref={useLeaving<HTMLElement>()} style={style} /></div>;
+    act(() => { render(<section>{<One />}</section>, root); });
+    act(() => { render(<section />, root); });
+    expect(root.querySelector(".host")).toBeNull();
+    expect(copies()).toHaveLength(1);
+  });
 });
