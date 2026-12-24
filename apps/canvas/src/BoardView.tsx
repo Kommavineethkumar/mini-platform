@@ -264,6 +264,10 @@ export interface BoardViewProps {
   textConflicts: readonly { id: number; text: string; reason: "changed" | "removed" | "unconfirmed"; dismiss(): void }[];
   toast: string | null;
   togglePin: () => Promise<void>;
+  /** The name of a board of the person's own (BoardName.tsx); absent on the shared board. */
+  boardName?: ComponentChildren;
+  /** Make another board and go to it; absent where boards can't be kept. */
+  newBoard?: () => void;
   tool: Tool;
   travel: (dir: "undo" | "redo") => void;
   views: ThreadView[];
@@ -674,6 +678,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     moreDaily.push({ label: "Make an app from this", icon: "puzzle", run: () => send("builder") });
     moreDaily.push({ label: "Start a session about this", icon: "users", run: () => send("creative") });
   }
+  if (p.newBoard) moreDaily.push({ label: "New board", icon: "plus", run: p.newBoard });
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "play", run: nav.startPresent });
   if (!readOnly) moreDaily.push({ label: "Start from a layout…", icon: "grid", run: () => p.setLayoutPicker(true) });
   if (!readOnly) moreDaily.push({ label: "New mind map", icon: "plus", run: mind.start });
@@ -787,6 +792,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             </Button>
           )}
         </span>
+        {p.boardName}
         <span class="grow" />
         {room && team && (rs.status === "loading" || rs.status === "closed") && <Pill kind={status.kind} dot>{status.text}</Pill>}
         {team && doorwayOn && door.items.length > 0 && <DoorwayStack door={door} anchors={chipAnchors.current} />}
