@@ -783,3 +783,33 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shares the days she is away, Ben s
     await t.end();
   }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Ben says he will be late, Asha sees it on the card at once, and it goes when he takes it back", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP] });
+  const pages: { end: () => void }[] = [];
+  try {
+    const [asha, ben] = ["Asha", "Ben"].map((n) => t.of(n)) as [ReturnType<typeof t.of>, ReturnType<typeof t.of>];
+    const [ma, mb] = [await asha.mini(APP), await ben.mini(APP)];
+    const start = Math.ceil(Date.now() / 60_000) * 60_000 + 4 * 60_000;
+    await (await ma.collab.room<ScheduleEvent>("schedule")).update("plan", { title: "Planning", kind: "meeting", start, end: start + 3_600_000, host: { id: asha.id, name: "Asha" }, attendees: [{ id: ben.id, name: "Ben" }] });
+    const a = await page(ma), hers = need(document.body.lastElementChild, "Asha's page");
+    pages.push(a);
+    const b = await page(mb), his = need(document.body.lastElementChild, "Ben's page");
+    pages.push(b);
+    const press = async (text: string) => (await until(`“${text}”`, () => [...his.querySelectorAll<HTMLButtonElement>(".late button")].find((x) => x.textContent === text))).click();
+    await press("I’ll be late");
+    await press("10 min");
+    await until("Asha to see it", () => hers.querySelector(".late")?.textContent?.includes("Ben will be about 10 min late."));
+    await until("his own line", () => his.querySelector(".late")?.textContent?.includes("You will be about 10 min late."));
+    await until("the list action to say it", async () => {
+      const out = await asha.action("schedule.events.list.v1", {});
+      return out.events?.some((e: { answers?: { late?: string[] } }) => e.answers?.late?.join() === "Ben, about 10 min");
+    });
+    await press("Take it back");
+    await until("Asha's line to go", () => !hers.querySelector(".late")?.textContent?.includes("Ben"));
+  } finally {
+    for (const p of pages) p.end();
+    vi.doUnmock("@mini/sdk");
+    await t.end();
+  }
+}, 60_000);
