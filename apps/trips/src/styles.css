@@ -89,6 +89,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-pick { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .tr-code { font-family: var(--mono); font-size: calc(var(--fs-head) * 1.2); font-weight: var(--fw-semibold); letter-spacing: .04em; line-height: var(--lh-tight); }
 
+/* ---------------------------------------------------------------- costs */
+.tr-cost-sum { display: grid; gap: var(--sp-05); padding: var(--sp-5); overflow-wrap: anywhere; }
+.trips .tr-cost-mine { padding-top: var(--sp-2); font-weight: var(--fw-medium); }
+
 /* ---------------------------------------------------------------- packing */
 .tr-progress { display: grid; gap: var(--sp-2); }
 .tr-count { font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
