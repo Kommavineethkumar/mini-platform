@@ -44,7 +44,7 @@ it("says how many are marked, beside where the person is and under the shelf", (
 it("lists the project's PDFs in its order, and names a long project shortly", () => {
   const a = doc("a.pdf", mark(1)), b = doc("b.pdf", mark(1)), other = doc("z.pdf", mark(1));
   expect(inOrder([other, a, b], ["b.pdf", "none.pdf", "a.pdf"])).toEqual([b, a]);
-  const named = (name: string) => projectChoice({ name, ids: new Set(), pages: [] });
+  const named = (name: string) => projectChoice({ name });
   expect([named("Trip"), named("The long way round the world")]).toEqual(["In Trip", "In The long way round…"]);
 });
 
