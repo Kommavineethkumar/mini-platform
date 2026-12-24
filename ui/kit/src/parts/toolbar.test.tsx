@@ -248,7 +248,8 @@ describe("Toolbar", () => {
 
   it("stops the keys it uses at the bar, so an ancestor's own arrow keys do not act on them too", () => {
     const outer = vi.fn();
-    act(() => { render(<div onKeyDown={outer}><Three /></div>, root); });
+    root.addEventListener("keydown", outer);
+    act(() => { render(<Three />, root); });
     const [a, b] = buttons();
     focus(a);
     key(a, "ArrowRight");
