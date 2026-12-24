@@ -385,8 +385,9 @@ export function MenuBarPopover() {
 
   return (
     <>
-    {/* `is-open` is on only while the window is up, so the open motion plays again each time it appears. */}
-    <div class={`mb-pop${shown ? " is-open" : ""}`} data-unfold={unfold.phase} data-view={inChat ? "chat" : inPanel ? "panel" : "home"} data-kept={stays ? "" : undefined} role="dialog" aria-label={inPanel ? "Mini, control panel" : "Mini"} ref={root}>
+    {/* `is-open` is on only while the window is up, so the open motion plays again each time it appears. Going back into its icon it is
+        still up, and the styles are those of the way out (unfold.css), run backwards. */}
+    <div class={`mb-pop${shown || unfold.phase === "fold" ? " is-open" : ""}`} data-unfold={unfold.phase === "fold" ? "play" : unfold.phase} data-view={inChat ? "chat" : inPanel ? "panel" : "home"} data-kept={stays ? "" : undefined} role="dialog" aria-label={inPanel ? "Mini, control panel" : "Mini"} ref={root}>
       <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said}</div>
       {inChat ? (
         // The conversation has Mini on top, looking at the person: what it does while it works is said by its face and the line under it.

@@ -3,7 +3,7 @@
 // room). App.tsx mounts it only while it is not hidden and nothing else asks for the first look. Words, days and what counts
 // are in core/teamToday.ts, the room in teamTodayState.ts.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, MenuItem, useCollabRoom, useListMotion } from "@mini/kit";
+import { Button, Icon, MenuItem, useCollabRoom, useListMotion, useMakesRoom } from "@mini/kit";
 import { LINE_MAX, linesNow, plain, togetherToday, whenWords, type ShownLine, type TeamLine } from "../core/teamToday";
 import { SCHEDULE_APP } from "../core/briefing";
 import { awayDays, awayToday } from "../core/duties";
@@ -104,6 +104,7 @@ function Mine({ team, mine, now, offline }: { team: TeamToday; mine: ShownLine |
   // Who will see it is said once the person is at the box, and stays put so nothing moves under the pointer as they leave it.
   const [told, setTold] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  useMakesRoom(box, writing ? "box" : "words");
   // The box and the words take each other's place: the keyboard goes to the one that is there now.
   const follow = useRef(false);
   useEffect(() => {

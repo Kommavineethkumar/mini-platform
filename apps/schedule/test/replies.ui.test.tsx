@@ -267,3 +267,11 @@ it("Month and Agenda say it too", async () => {
     expect(need([...root.querySelectorAll(at)].find((e) => e.textContent?.includes("Planning")), view).textContent).toMatch(/you have not answered yet|Are you coming\?/);
   }
 });
+
+it("says when an agent gave somebody's answer", async () => {
+  lab.replies.rows = [says(ben, "yes", { via: "Claude" }), says(asha, "maybe")];
+  await start(); await openEvent();
+  const lines = [...need(who(), "who is coming").querySelectorAll("li")].map((l) => l.textContent);
+  expect(lines.find((l) => l?.includes("Ben"))).toContain("with Claude");
+  expect(lines.find((l) => l?.includes("Asha"))).not.toContain("with ");
+});
