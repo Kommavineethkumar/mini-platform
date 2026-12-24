@@ -24,6 +24,10 @@ export interface PickerState {
   end?: "done" | "stopped";
   /** Goes up with every refused click, so the same reason twice is said twice. */
   refused?: { why: PickRefusal; n: number };
+  /** Picking one after another (`each`): the part pressed last, for the caller to act on. `n` goes up with every press. */
+  hand?: { path: string; n: number };
+  /** `each`: the first words of the part outlined with the keyboard, to be read out. */
+  over?: string;
 }
 
 const lit = (v: unknown): string => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
@@ -33,8 +37,12 @@ const whole = (n: number): number => (Number.isFinite(n) ? Math.round(n) : -1);
  * Start picking. `at`: a point on the page whose part is taken at once (a right-click), or the part around the words selected there.
  * `deep`: also what stands inside the page's own components and frames; a part's `path` is then only its name here, to let it go by.
  * `one`: a part that is taken stands in the place of the one before. Answers true once the outlines are up.
+ *
+ * `each`: a press takes nothing and hands its part to the caller at once, which acts on it while picking goes on. Any part will do
+ * then, also one with a field in it or with no words, and a part from another site (an embed), which would keep the pointer to itself.
+ * The arrow keys go to the part around (Up), the one inside (Down) and the ones beside (Left, Right). Not together with `deep` or `one`.
  */
-export function partsPickerScript(o: { max: number; tip: string; at?: { x: number; y: number }; deep?: boolean; one?: boolean }): string {
+export function partsPickerScript(o: { max: number; tip: string; at?: { x: number; y: number }; deep?: boolean; one?: boolean; each?: boolean }): string {
   return `(function(o){
   try {${COMMON}
   ${PATH_FN}
@@ -47,12 +55,30 @@ export function partsPickerScript(o: { max: number; tip: string; at?: { x: numbe
   over.style.cssText = LINE + "border:2px dashed #3b82f6;background:rgba(59,130,246,.10);display:none"; /* style-ok: drawn inside a website, which has none of the tokens */
   var tip = document.createElement("div");
   tip.textContent = o.tip;
-  tip.style.cssText = "position:fixed;left:50%;bottom:16px;transform:translateX(-50%);max-width:90vw;padding:6px 12px;border-radius:999px;background:rgba(17,24,39,.92);color:#fff;font:12px/1.4 system-ui,sans-serif;pointer-events:none"; /* style-ok: drawn inside a website, which has none of the tokens */
+  tip.style.cssText = "position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:max-content;max-width:90vw;box-sizing:border-box;padding:6px 12px;border-radius:999px;background:rgba(17,24,39,.92);color:#fff;font:12px/1.4 system-ui,sans-serif;pointer-events:none"; /* style-ok: drawn inside a website, which has none of the tokens */
   var voice = document.createElement("div");
   voice.setAttribute("aria-live", "polite"); voice.setAttribute("role", "status");
   voice.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"; /* style-ok: drawn inside a website, which has none of the tokens */
   top.appendChild(over); top.appendChild(tip); top.appendChild(voice); root.appendChild(host);
   var st = window.__miniParts = { asked: Date.now() }, picks = [], cur = null, byKey = false, raf = 0, ended = "", refused = null, no = 0, made = 0, frames = [], shields = [], lastX = -1, lastY = -1;
+  var veil = null, inner = [], hand = null, over1 = "";
+  if (o.each) {
+    // Over the page, so that an embed can't keep the pointer; what is under it is asked for with the veil out of the way.
+    veil = document.createElement("div");
+    veil.style.cssText = "position:fixed;inset:0;pointer-events:auto;cursor:pointer;background:none"; /* style-ok: drawn inside a website, which has none of the tokens */
+    top.insertBefore(veil, over);
+    if (!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)) over.style.transition = "transform .12s ease-out,width .12s ease-out,height .12s ease-out"; /* style-ok: drawn inside a website, which has none of the tokens */
+  }
+  function sized(el){ var r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; }
+  function go(k){
+    if (!cur || !cur.isConnected) { cur = usable(under(window.innerWidth / 2, window.innerHeight / 2)); inner = []; }
+    else if (k === "ArrowUp") { var up = usable(cur.parentElement); if (up) { inner.push(cur); cur = up; } }
+    else if (k === "ArrowDown") { var d = inner.pop(); if (!d || !d.isConnected) d = [].slice.call(cur.children, 0, 200).filter(sized)[0]; if (usable(d)) cur = d; }
+    else { var on = k === "ArrowRight", n = cur, i = 0; do { n = on ? n.nextElementSibling : n.previousElementSibling; } while (n && i++ < 200 && !(usable(n) && sized(n))); if (n && usable(n)) { cur = n; inner = []; } }
+    if (cur) { byKey = true; if (cur.scrollIntoView) cur.scrollIntoView({ block: "nearest", inline: "nearest" }); over1 = textOf(cur, 60) || cur.localName; }
+    draw();
+  }
+  function give(el){ var p = path(el); if (!p) return; hand = { path: p, n: ++no }; cur = null; inner = []; over1 = ""; draw(); }
   var EVENTS = ["mousemove","click","auxclick","dblclick","contextmenu","mousedown","mouseup","pointerdown","pointerup","keydown"];
   function usable(el){ return el && el.nodeType === 1 && el !== host && el !== el.ownerDocument.documentElement && el !== el.ownerDocument.body ? el : null; }
   // What is inside a component or a frame of this site has its own root: these three see the page as one.
@@ -70,7 +96,9 @@ export function partsPickerScript(o: { max: number; tip: string; at?: { x: numbe
     return { left: x, top: y, width: r.width, height: r.height };
   }
   function under(x, y){
+    if (veil) veil.style.pointerEvents = "none";
     var el = document.elementFromPoint(x, y);
+    if (veil) veil.style.pointerEvents = "auto";
     for (var i = 0; o.deep && el && i < 12; i++) {
       var next = null, d = innerOf(el);
       if (d) { var r = rectOf(el); next = d.elementFromPoint(x - r.left - el.clientLeft, y - r.top - el.clientTop); if (next === d.documentElement || next === d.body) next = null; }
@@ -162,10 +190,13 @@ export function partsPickerScript(o: { max: number; tip: string; at?: { x: numbe
     if (e.view && e.view !== window) try { var f = rectOf(e.view.frameElement); x += f.left + e.view.frameElement.clientLeft; y += f.top + e.view.frameElement.clientTop; } catch (err) {}
     if (e.type === "mousemove") {
       // The page moving under a pointer that rests is not the pointer moving.
-      if (byKey && e.screenX === lastX && e.screenY === lastY) return;
-      lastX = e.screenX; lastY = e.screenY; cur = under(x, y); byKey = false; soon(); return;
+      if (byKey && e.screenX === lastX && e.screenY === lastY || o.each && e.movementX === 0 && e.movementY === 0) return;
+      var hit1 = under(x, y);
+      if (hit1 !== cur) { inner = []; over1 = ""; }
+      lastX = e.screenX; lastY = e.screenY; cur = hit1; byKey = false; soon(); return;
     }
     if (e.type === "keydown") {
+      if (o.each && !e.ctrlKey && !e.metaKey && !e.altKey && key1(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       var k = e.key, taken = cur && picks.some(function(p){ return p.el === cur; });
       if (!/^(?:Escape|Enter|Arrow(?:Up|Down|Left|Right)| )$/.test(k) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (k === "Escape") end("stopped");
@@ -175,9 +206,16 @@ export function partsPickerScript(o: { max: number; tip: string; at?: { x: numbe
       else walk(k);
     } else if (e.type === "click") {
       if (shields.indexOf(e.composedPath && e.composedPath()[0]) >= 0 || (e.target === host && o.deep)) refuse("frame");
-      else { var el = cur || under(x, y); if (el) toggle(el); }
+      else { var el = cur || under(x, y); if (el) { if (o.each) give(el); else toggle(el); } }
     }
     e.preventDefault(); e.stopImmediatePropagation();
+  }
+  function key1(k){
+    if (/^Arrow(Up|Down|Left|Right)$/.test(k)) go(k);
+    else if (k === "Enter" || k === " ") { if (cur && cur.isConnected) give(cur); }
+    else if (k === "Escape") end("done");
+    else return false;
+    return true;
   }
   function hook(w){ if (frames.indexOf(w) >= 0) return; frames.push(w); try { EVENTS.forEach(function(t){ w.addEventListener(t, on, { capture: true, passive: false }); }); w.addEventListener("scroll", soon, { capture: true, passive: true }); } catch (e) {} }
   var beat = setInterval(function(){ if (Date.now() - st.asked > ${PICKER_IDLE_MS}) stop(); else draw(); }, 400);
@@ -197,8 +235,9 @@ export function partsPickerScript(o: { max: number; tip: string; at?: { x: numbe
   st.outline = function(){ return ${outlineScript("picks[0] && picks[0].el")}; };
   st.say = function(){
     st.asked = Date.now();
-    return { parts: picks.filter(function(p){ return p.el.isConnected; }).map(function(p){ return { path: nameOf(p), says: shown(p.el, ${PICKED_WORDS}) }; }), end: ended || null, refused: refused };
+    return { parts: picks.filter(function(p){ return p.el.isConnected; }).map(function(p){ return { path: nameOf(p), says: shown(p.el, ${PICKED_WORDS}) }; }), end: ended || null, refused: refused, hand: hand, over: over1 };
   };
+  st.key = function(k){ if (o.each && !ended) key1(k); };
   st.drop = function(p){ for (var i = 0; i < picks.length; i++) if (nameOf(picks[i]) === p) { letGo(i); draw(); return; } };
   st.widen = function(){ if (picks.length) wider(picks.length - 1); };
   if (o.at) {
@@ -213,7 +252,7 @@ export function partsPickerScript(o: { max: number; tip: string; at?: { x: numbe
   draw();
   return true;
   } catch (e) { return false; }
-})(${lit({ max: Math.max(1, Math.floor(o.max)), tip: o.tip, ...(o.deep ? { deep: 1 } : {}), ...(o.one ? { one: 1 } : {}), ...(o.at ? { at: { x: whole(o.at.x), y: whole(o.at.y) } } : {}) })})`;
+})(${lit({ max: Math.max(1, Math.floor(o.max)), tip: o.tip, ...(o.deep ? { deep: 1 } : {}), ...(o.one ? { one: 1 } : {}), ...(o.each ? { each: 1 } : {}), ...(o.at ? { at: { x: whole(o.at.x), y: whole(o.at.y) } } : {}) })})`;
 }
 
 const call = (what: string): string => `(function(){ var s = window.__miniParts; return s && s.${what}; })()`;
@@ -225,20 +264,25 @@ export const PICKER_OUTLINE = `(function(){ var s = window.__miniParts; return s
 export const PICKER_STOP = call("stop && s.stop()");
 /** The part taken last becomes the one around it. */
 export const PICKER_WIDEN = call("widen && s.widen()");
+/** `each`: a key pressed in the Browser's own bar counts as pressed on the page. */
+export const pickerKeyScript = (key: string): string => call(`key && s.key(${lit(key)})`);
 export const pickerDropScript = (path: string): string => call(`drop && s.drop(${lit(path)})`);
 
 /** The page's answer, checked: a page can change anything the script touches. Null when nothing is being picked there any more. */
 export function parsePicker(raw: unknown, max: number): PickerState | null {
-  const r = raw as { parts?: unknown; end?: unknown; refused?: unknown } | null;
+  const r = raw as { parts?: unknown; end?: unknown; refused?: unknown; hand?: unknown; over?: unknown } | null;
   if (!r || typeof r !== "object" || !Array.isArray(r.parts)) return null;
   const parts: PickedPart[] = [];
   for (const p of r.parts.slice(0, max) as unknown[]) {
     const x = p as Partial<PickedPart> | null;
     if (x && typeof x === "object" && validSelector(x.path) && !parts.some((q) => q.path === x.path)) parts.push({ path: x.path, says: line(x.says, PICKED_WORDS) });
   }
+  const hand = r.hand as { path?: unknown; n?: unknown } | null, over = line(r.over, PICKED_WORDS);
   const no = r.refused as { why?: unknown; n?: unknown } | null, why = (["typed", "empty", "full", "frame"] as const).find((w) => w === no?.why);
   return {
     parts, ...(r.end === "done" || r.end === "stopped" ? { end: r.end } : {}),
     ...(why && typeof no?.n === "number" && Number.isFinite(no.n) ? { refused: { why, n: no.n } } : {}),
+    ...(hand && typeof hand === "object" && validSelector(hand.path) && typeof hand.n === "number" && Number.isFinite(hand.n) ? { hand: { path: hand.path, n: hand.n } } : {}),
+    ...(over ? { over } : {}),
   };
 }
