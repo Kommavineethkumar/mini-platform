@@ -78,3 +78,27 @@ it("the table draws its first rows, and the selected one wherever it is", async 
   await table("task-199");
   expect(cards().at(-1)?.dataset.task).toBe("task-199");
 });
+
+it("a card moved up with the keyboard keeps it, though WebKit drops focus from a card that is put in another place", async () => {
+  // What WebKit does and happy-dom does not: focus goes to the page, and no blur says so.
+  let focused: Element | null = null;
+  const insert = Node.prototype.insertBefore;
+  const drops = vi.spyOn(Node.prototype, "insertBefore").mockImplementation(function (this: Node, node: Node, ref: Node | null) {
+    if (node.isConnected && node instanceof HTMLElement && node.matches(".task-wrap")) focused = null;
+    return insert.call(this, node, ref);
+  });
+  const focus = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) { focused = this; });
+  Object.defineProperty(document, "activeElement", { configurable: true, get: () => focused ?? document.body });
+  try {
+    await act(async () => render(<Board ctx={{ account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }} />, root));
+    await vi.waitFor(() => expect(cards().length).toBe(FIRST));
+    request.mockImplementation(() => new Promise(() => {})); // the save is still on its way
+    cards()[2]?.focus();
+    await act(async () => { cards()[2]?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true, cancelable: true })); });
+    expect(cards().slice(0, 3).map((c) => c.dataset.task)).toEqual(["task-0", "task-2", "task-1"]);
+    expect((document.activeElement as HTMLElement).dataset.task).toBe("task-2");
+  } finally {
+    drops.mockRestore(); focus.mockRestore();
+    delete (document as { activeElement?: unknown }).activeElement;
+  }
+});

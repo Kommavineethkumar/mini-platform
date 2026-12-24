@@ -1521,6 +1521,14 @@ export function Board({ ctx }: { ctx: Ctx }) {
     e.preventDefault();
     to.focus();
   };
+  // The browser drops the keyboard to the page, without a blur, when a card is put in another place. The card has it again as
+  // soon as it is drawn there, before the move is saved, so the next press goes on with the same card.
+  const carried = useRef<{ id: string; /** The person moved the keyboard on themself. */ left: boolean } | null>(null);
+  useEffect(() => {
+    const c = carried.current, cols = colsRef.current;
+    if (!c || c.left || !cols || cols.ownerDocument.activeElement !== cols.ownerDocument.body) return;
+    [...cols.querySelectorAll<HTMLElement>("[data-task]")].find((n) => n.dataset.task === c.id)?.focus();
+  }, [data]);
   const onKeyMove = (e: KeyboardEvent, t: Task) => {
     if (!e.altKey) { onKeyGo(e); return; }
     if (!can.write) return;
@@ -1537,11 +1545,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (!target) return;
     e.preventDefault();
     const id = t.id, origin = e.currentTarget;
+    const carry = { id, left: false };
+    carried.current = carry;
+    if (origin instanceof HTMLElement) origin.addEventListener("blur", () => { carry.left = true; }, { once: true });
     void doMove(id, target[0], target[1]).then(() => requestAnimationFrame(() => {
+      if (carried.current === carry) carried.current = null;
       if (!(origin instanceof HTMLElement) || liveBoardApi.current !== api) return;
       const doc = origin.ownerDocument, focused = doc.activeElement;
       // A reparented card can drop focus to the document, but don't take it back from a newer control.
-      if (!origin.contains(focused) && (focused !== doc.body || origin.isConnected)) return;
+      if (!origin.contains(focused) && (focused !== doc.body || (origin.isConnected && carry.left))) return;
       doc.querySelector<HTMLElement>(`[data-task="${id}"]`)?.focus();
     }));
   };
