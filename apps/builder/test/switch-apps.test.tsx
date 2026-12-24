@@ -68,7 +68,7 @@ const button = (name: string) => buttons().find((b) => (b.getAttribute("aria-lab
 const click = (name: string) => act(async () => { const b = button(name); if (!b) throw new Error(`No ${name}`); b.click(); });
 const box = () => root.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea");
 const type = (text: string) => act(async () => { const b = box(); if (!b) throw new Error("No box"); b.value = text; b.dispatchEvent(new Event("input", { bubbles: true })); });
-const name = () => root.querySelector('.bd-work-name[aria-label="App name"]')?.textContent?.trim();
+const name = () => root.querySelector("h1 > .bd-work-name")?.textContent?.trim();
 
 /** Two kept apps, and Builder on the first with Mini's sidebar beside it. */
 async function two(over: Partial<Host> = {}) {
@@ -145,7 +145,7 @@ describe("while a change runs", () => {
     await type("say two");
     await click("Send");
     await until(() => model.calls === 1, "the change to run");
-    await click("App name");
+    await act(async () => { root.querySelector<HTMLButtonElement>("h1 > .bd-work-name")!.click(); });
     await act(async () => {
       const f = root.querySelector<HTMLInputElement>("input.bd-work-name-in")!;
       f.value = "My tally";
