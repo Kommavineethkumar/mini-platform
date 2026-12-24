@@ -7,7 +7,7 @@ import { Members } from "./sections/Members";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { clearPortalGetCache, setAccount } from "./portal";
 
-const fx = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], sent: [] as string[], refuse: null as null | { status: number; code: string; message: string } }));
+const fx = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], sent: [] as string[], noUrl: false, refuse: null as null | { status: number; code: string; message: string } }));
 const invite = (id: string, over: Record<string, unknown> = {}) => ({ id, orgId: "org", email: `${id}@acme.test`, role: "member", workspaceIds: [], projectIds: [], status: "pending", createdAt: 1, createdBy: { id: "me", name: "Me" }, ...over });
 vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: {
   on: () => () => {}, ui: {}, visible: true, onActive: () => () => {}, activeInterval: () => () => {}, context: { account: "acct", org: "org", workspace: "acct/ws" },
@@ -28,7 +28,7 @@ const reply = (method: string, path: string, body?: unknown) => {
   if (method === "POST" && path.endsWith("/invites")) {
     const made = invite("fresh", { email: (body as { email: string }).email });
     fx.rows = [made, ...fx.rows];
-    return { invite: made, token: "t", url: "https://p.test/i/fresh" };
+    return { invite: made, token: "code-1", ...(fx.noUrl ? {} : { url: "https://p.test/i/fresh" }) };
   }
   if (path === "/me") return { user: { id: "me" }, orgs: [{ id: "org", role: "owner" }] };
   return {};
@@ -42,7 +42,7 @@ const press = async (label: string) => { await vi.waitFor(() => expect(buttons(l
 const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 let copied: string[] = [];
 beforeEach(async () => {
-  fx.rows = []; fx.sent = []; fx.refuse = null; copied = [];
+  fx.rows = []; fx.sent = []; fx.refuse = null; fx.noUrl = false; copied = [];
   setAccount("acct"); clearPortalGetCache();
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { copied.push(t); } } });
   document.body.append(root);
@@ -89,13 +89,14 @@ it("says what to do when the portal cannot make the link again", async () => {
   expect(copied).toEqual([]);
 });
 
-it("keeps the link of an invitation just made for the tab under the dialog", async () => {
+it.each([[false, "Copy link", "https://p.test/i/fresh"], [true, "Copy code", "code-1"]])("keeps what an invitation just made gave for the tab under the dialog (no public address: %s)", async (noUrl, label, value) => {
+  fx.noUrl = noUrl;
   await show();
   await press("Invite");
   const input = await vi.waitFor(() => { const el = document.querySelector<HTMLInputElement>("#invite-emails"); expect(el).not.toBeNull(); return el as HTMLInputElement; });
   await act(async () => { input.value = "new@acme.test"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await press("Create invite");
   await press("Done");
-  await press("Copy link");
-  expect(copied).toEqual(["https://p.test/i/fresh"]);
+  await press(label);
+  expect(copied).toEqual([value]);
 });

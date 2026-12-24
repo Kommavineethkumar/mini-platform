@@ -189,10 +189,10 @@ export function Members() {
   const daysLeftText = (m: Member) => m.daysLeft === undefined ? "" : m.daysLeft === 1 ? "1 day left" : `${m.daysLeft} days left`;
   const restoreButton = (m: Member) => <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
   /** The links made since this page was opened, by invitation. The portal gives a link once, so a reload forgets them. */
-  const [madeLinks, setMadeLinks] = useState<{ generation: typeof inviteGeneration; links: Record<string, string> }>();
+  const [madeLinks, setMadeLinks] = useState<{ generation: typeof inviteGeneration; links: Record<string, MadeLink> }>();
   const links = madeLinks?.generation === inviteGeneration ? madeLinks.links : {};
   const keepLinks = (made: InviteCreated[]) => setMadeLinks((was) => ({ generation: inviteGeneration, links: { ...(was?.generation === inviteGeneration ? was.links : {}),
-    ...Object.fromEntries(made.flatMap((c): [string, string][] => { const link = c.url ?? c.token; return c.invite && link ? [[c.invite.id, link]] : []; })) } }));
+    ...Object.fromEntries(made.flatMap((c): [string, MadeLink][] => { const value = c.url ?? c.token; return c.invite && value ? [[c.invite.id, { value, word: c.url ? "link" : "code" }]] : []; })) } }));
   /** Asks about one open invitation, then does it once: a list that changes meanwhile takes the question away. */
   const withInvite = async (i: Invite, ask: Omit<Parameters<typeof confirmDialog>[0], "signal">, act: () => Promise<boolean>) => {
     const review = { controller: new AbortController(), generation: inviteGeneration, invite: i };
@@ -210,9 +210,9 @@ export function Members() {
   };
   const takeBack = (i: Invite) => withInvite(i, { title: `Take back the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Take back invitation" },
     () => run({ done: `Invitation for ${i.email} taken back` }, () => api.revokeInvite(org, i.id), refresh));
-  const copyLink = async (i: Invite, value: string) => {
+  const copyLink = async (i: Invite, { value, word }: MadeLink) => {
     const ok = await copyText(value);
-    toast(ok ? `Copied the link for ${i.email}` : "Could not copy the link. Try again.", ok ? "ok" : "error");
+    toast(ok ? `Copied the ${word} for ${i.email}` : `Could not copy the ${word}. Try again.`, ok ? "ok" : "error");
   };
   const newLink = (i: Invite) => withInvite(i, { title: `Make a new link for ${i.email}?`, body: "The link you sent before stops working. Their role, places and end date stay the same.", confirmLabel: "Make a new link", danger: false }, async () => {
     try {
@@ -221,8 +221,8 @@ export function Members() {
       if (currentInvites.current.generation !== inviteGeneration) return true;
       if (!value || !made.invite?.id || made.invite.email.toLowerCase() !== i.email.toLowerCase()) throw new Error("Portal did not send a new link. Look at the list again, then retry.");
       keepLinks([{ email: i.email, invite: made.invite, token: made.token, url: made.url }]);
-      const ok = await copyText(value);
-      toast(ok ? `Copied a new link for ${i.email}` : `The new link for ${i.email} is ready. Choose Copy link.`);
+      const ok = await copyText(value), word = made.url ? "link" : "code";
+      toast(ok ? `Copied a new ${word} for ${i.email}` : `The new ${word} for ${i.email} is ready. Choose Copy ${word}.`);
       await refresh().catch(() => {});
       return true;
     } catch (e) {
@@ -238,7 +238,7 @@ export function Members() {
   const inviteActions = (i: Invite) => {
     const link = links[i.id];
     return <span class="portal-invite-acts">
-      {link ? <Button size="sm" icon="copy" label={`Copy link for ${i.email}`} onClick={() => void copyLink(i, link)}>Copy link</Button>
+      {link ? <Button size="sm" icon="copy" label={`Copy ${link.word} for ${i.email}`} onClick={() => void copyLink(i, link)}>Copy {link.word}</Button>
         : sentByMe(i) && <Button size="sm" label={`Make a new link for ${i.email}`} onClick={() => void newLink(i)}>Make a new link</Button>}
       <Button size="sm" kind="ghost" label={`Take back the invitation for ${i.email}`} onClick={() => void takeBack(i)}>Take back</Button>
     </span>;
@@ -358,6 +358,8 @@ function OwnPress({ children }: { children?: ComponentChildren }) {
   return <span role="presentation" onClick={(e) => e.stopPropagation()}>{children}</span>;
 }
 
+/** What a portal gave once for an invitation: a link, or the bare code where it has no public address. */
+type MadeLink = { value: string; word: "link" | "code" };
 const EXPIRY = [{ value: "1", label: "In 1 day" }, { value: "3", label: "In 3 days" }, { value: "7", label: "In 7 days" }, { value: "14", label: "In 14 days" }, { value: "30", label: "In 30 days" }];
 
 /** One read-only value with its Copy button. Module-level on purpose: declared inside the dialog it was a new component type on every render, so the input and the button remounted each time the session refreshed and a click on Copy could land on a detached node. */
