@@ -138,6 +138,8 @@ export class LastPlaces {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private writing: Promise<void> = Promise.resolve();
   private before = 0;
+  /** Heard on every edit (./leftoff puts its card away). */
+  onEdit?: () => void;
   private delay: number;
   private now: () => number;
   private log: (msg: string, err?: unknown) => void;
@@ -194,6 +196,7 @@ export class LastPlaces {
     this.kept = { ...this.kept, edit: { path, line, column, at: this.now(), ...(hash ? { hash } : {}) } };
     this.dirty = true;
     this.touch(path);
+    this.onEdit?.();
   }
 
   /** Look now: the file is about to leave the screen, or to close. */

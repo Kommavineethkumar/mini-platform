@@ -52,8 +52,11 @@ export async function scanChanged(list: (dir: string) => Promise<FsListEntry[]>)
 
 export const iconOf = (name: string) => { const l = langOf(name); return l === "markdown" ? "doc" : l ? "code" : "file"; };
 
-/** The project widget: folder name, how many files changed in the last day, and the files changed most recently. */
-export function projectWidget(o: { name?: string | null; files: Changed[]; truncated?: boolean; now?: number; noWorkspace?: boolean }) {
+/**
+ * The project widget: folder name, how many files changed in the last day, and the files changed most recently. First of all the
+ * line the person edited last (`last`, from lastPlaces.ts), which opens there.
+ */
+export function projectWidget(o: { name?: string | null; files: Changed[]; truncated?: boolean; now?: number; noWorkspace?: boolean; last?: { path: string; line: number; at: number } }) {
   const now = o.now ?? Date.now();
   if (o.noWorkspace) {
     return { kind: "empty" as const, title: "Project", updatedAt: now, empty: { text: "No workspace folder yet. Set one in Settings, then open it in the Editor." }, glance: { text: "No folder", icon: "folder" } };
@@ -66,13 +69,18 @@ export function projectWidget(o: { name?: string | null; files: Changed[]; trunc
   const recent = [...files].sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path));
   const today = recent.filter((f) => now - f.mtime < DAY).length;
   const more = o.truncated ? "+" : "";
-  const items = recent.slice(0, LIMIT).map((f) => {
-    const dir = dirname(f.path);
+  const { last } = o, row = (path: string, time: number) => {
+    const dir = dirname(path);
     return {
-      id: clip(f.path, 100), title: clip(basename(f.path), 80), ...(dir ? { subtitle: clip(dir, 80) } : {}), icon: iconOf(f.path), time: f.mtime,
-      private: true as const, open: { app: APP_ID, view: "main", params: { path: f.path } },
+      id: clip(path, 100), title: clip(basename(path), 80), ...(dir ? { subtitle: clip(dir, 80) } : {}), icon: iconOf(path), time,
+      private: true as const, open: { app: APP_ID, view: "main", params: { path } as { path: string; line?: number } },
     };
-  });
+  };
+  const items = recent.filter((f) => f.path !== last?.path).slice(0, last ? LIMIT - 1 : LIMIT).map((f) => row(f.path, f.mtime));
+  if (last) {
+    const it = row(last.path, last.at);
+    items.unshift({ ...it, title: `${clip(basename(last.path), 60)}, line ${last.line}`, subtitle: clip(`Your last edit${it.subtitle ? ` · ${it.subtitle}` : ""}`, 80), open: { ...it.open, params: { path: last.path, line: last.line } } });
+  }
   const text = today ? `${today}${more} ${today === 1 && !more ? "file" : "files"} changed today` : "Nothing changed today";
   return {
     kind: "list" as const, title: name, subtitle: text, updatedAt: now, items,

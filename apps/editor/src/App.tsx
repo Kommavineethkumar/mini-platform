@@ -79,6 +79,7 @@ import { useTwoFiles } from "./twofiles/useTwoFiles";
 import { ProblemCount } from "./problems/ProblemCount";
 import { useProblems } from "./problems/useProblems";
 import { useReplaceFiles } from "./replace/useReplaceFiles";
+import { useLeftOff } from "./leftoff/useLeftOff";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
@@ -92,6 +93,8 @@ const LazyCommitDiff = lazyModule(() => import("./gitchanges/CommitDiff").then((
 const LazyBesidePane = lazyModule(() => import("./beside/BesidePane").then((m) => m.BesidePane));
 /** Keep a second file in view (Labs, ./twofiles): loads the first time a file is kept beside. */
 const LazySecondFile = lazyModule(() => import("./twofiles/SecondFile").then((m) => m.SecondFile));
+/** Where you left off in the code (Labs, ./leftoff): loads when there is something to say. */
+const LazyLeftOff = lazyModule(() => import("./leftoff/LeftOffCard").then((m) => m.LeftOffCard));
 /** The Markdown renderer serves only Preview and agent answers, so it loads with the first Markdown tab or question, not with the editor. */
 const LazyMarkdown = lazyModule<{ text: string; onLink: (href: string) => void; stain?: readonly StainMark[] }>(() => import("./markdown").then((m) => function Markdown({ text, onLink, stain }) {
   const link = useRef(onLink);
@@ -796,6 +799,16 @@ export function App() {
       if (live(seq)) { restoreOwed.current = true; setError(explain(e)); }
     } finally { if (live(seq) && !restoreOwed.current) { restoring.current = false; setRestored((n) => n + 1); } }
   }, [activate, loadTabRecord, openTabs, revealInTree]);
+
+  /** Where you left off in the code (Labs, ./leftoff): after a break, where the person stopped, once. */
+  const leftOff = useLeftOff({
+    places: lastPlaces, workspace: () => wsRef.current, restored, taken: folderGone || storageTaken, docOf: (p) => stateOf(p)?.doc,
+    go: async (path, line) => {
+      await openFile(path);
+      const doc = stateOf(path)?.doc;
+      if (line && doc && activeRef.current === path) activate(path, line(doc));
+    },
+  });
 
   // Remember the open files, the one in front and its cursor, per workspace (session.ts: debounced, written to host kv).
   // `restored` re-runs this once the restore is over, so tabs opened while the read was out are remembered too.
@@ -2535,9 +2548,10 @@ export function App() {
                   <Button kind="primary" icon="plus" onClick={openNewFile}>New file</Button>
                 </div>
               </> : <>
+                {!tabs.length && leftOff.about && <LazyLeftOff left={leftOff} allChanges={git.offered ? git.show : undefined} />}
                 <p class="welcome-s">{showTree ? <>Pick a file from the sidebar, or press {formatShortcut("Mod+Shift+F")} to find text in files.</> : <>Press {formatShortcut("Mod+Shift+F")} to find text in files.</>}</p>
                 <div class="welcome-a">
-                  <Button kind="primary" icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
+                  <Button kind={!tabs.length && leftOff.about?.edit ? undefined : "primary"} icon="search" onClick={() => void openQuick()}>Open a file <Kbd>{formatShortcut("Mod+P")}</Kbd></Button>
                 </div>
                 {!tabs.length && !storageTaken && recentShown?.ws === wsRef.current && (
                   <WelcomeFiles recent={recentShown.files.map((f) => f.path)} onOpen={(path) => void openFile(path).catch(() => {})} />
@@ -2546,6 +2560,7 @@ export function App() {
             </div></div>
           )}
 
+          {tab && leftOff.about && <LazyLeftOff corner left={leftOff} allChanges={git.offered ? git.show : undefined} />}
           {tab && shown === "preview" && (
             <div class="ed-pane">
               <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>

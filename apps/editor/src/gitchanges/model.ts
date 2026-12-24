@@ -117,7 +117,7 @@ const bare = (name: string): string[] => (name[1] === "/" ? [name, name.slice(2)
  * The `ask.agent` hand-off: the question filled in, not sent, and the patch attached as far as it fits. A part about a file
  * that may hold secrets is left out here too, whatever the host answered. Null when nothing is left to look at.
  */
-export function reviewAsk(patch: string, files: readonly ChangedFile[]) {
+export function reviewAsk(patch: string, files: readonly ChangedFile[], question = "Review these changes before I commit.") {
   const parts = readPatch(patch).filter((p) => ![p.old, p.now].some((n) => n !== undefined && bare(n).some(maySecret)));
   const taken: string[] = [], named = new Set<string>();
   let room = MAX_REVIEW_CHARS, clipped = "";
@@ -142,7 +142,7 @@ export function reviewAsk(patch: string, files: readonly ChangedFile[]) {
   return {
     intent: "ask.agent" as const,
     data: {
-      prompt: ["Review these changes before I commit.", ...notes].join(" "),
+      prompt: [question, ...notes].join(" "),
       attachments: [{ kind: "file", title: "Changes since the last commit", text: fenced(taken.join("\n"), "diff") }],
     },
   };
