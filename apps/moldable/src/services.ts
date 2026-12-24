@@ -12,7 +12,7 @@ export type Cap = <T = any>(capability: string, op: string, args?: unknown) => P
 
 /**
  * Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, small UI preferences (`pref:*`, `nb:page`, `nb:made`, `play:source`, `play:history`, `coach`),
- * and `folder:taken` only while the person has taken the workspace folder back (accessTaken.ts `WORD_KEY`).
+ * `seen:*` and `seen-names:*` (the shared pages as they were last seen here, seenPages.ts), and `folder:taken` only while the person has taken the workspace folder back (accessTaken.ts `WORD_KEY`).
  */
 export interface Store {
   get<T>(key: string): Promise<T | undefined>;
@@ -87,8 +87,8 @@ export interface TeamAccess {
    * example among theirs, and a view it defines is not saved as a tool until they add it.
    */
   session(): Session;
-  /** Naming what is on show to Mini, for who has it open and its discussion (`mini.shared`). Absent where Mini has none of that. */
-  items?: Pick<MiniShared, "show" | "onOpen" | "onInfo" | "discuss"> & { /** Tells whether this view is on screen, now and when it changes. */ onActive(f: (on: boolean) => void): () => void };
+  /** Naming what is on show to Mini, for who has it open, its discussion and "What changed" (`mini.shared`). Absent where Mini has none of that. */
+  items?: Pick<MiniShared, "show" | "onOpen" | "onInfo" | "discuss"> & Partial<Pick<MiniShared, "did">> & { /** Tells whether this view is on screen, now and when it changes. */ onActive(f: (on: boolean) => void): () => void };
 }
 
 /** Moldable's Labs switches (its own manifest settings), followed live. */

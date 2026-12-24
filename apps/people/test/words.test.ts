@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 import type { Contact, SamePair, TypedRead } from "../src/types";
 import { choose, fixedDraft, kindsFor, piecesOf } from "../src/ui/typedFix";
-import { mailLink, safeLink } from "../src/ui/device";
+import { dialled, mailLink, safeLink } from "../src/ui/device";
 import { groupPeople, importButton, leftSaid, photosSaid, planSaid, sameSaid, tagsInSight, knownTags } from "../src/ui/words";
 import { dayOf, howSoon } from "../src/ui/days";
 
@@ -60,4 +60,9 @@ it("says how soon a day is, and names a day with its year only when it could be 
 
 it("writes a tag as it is written already", () => {
   expect(knownTags(["work", "Work", "choir"], ["Work", "Family"])).toEqual(["Work", "choir"]);
+});
+
+it("gives the phone app a number it can dial, and nothing for what is not one", () => {
+  for (const [from, to] of [["+91 98400 12345", "+919840012345"], ["+44 (0)20 7946 0958", "+442079460958"], ["+39 06 6982", "+39066982"], ["(022) 2288-1234", "02222881234"], ["0091 98400 12345", "00919840012345"], ["+1 555 555 0132 ext. 12", "+15555550132"], ["٠٢٢٢٢٨٨١٢٣٤", "02222881234"], ["112", "112"]]) expect(dialled(from), from).toBe(to);
+  for (const no of ["", "12", "*21*5551234#", "#31#5551234", "1-800-FLOWERS", "call me", "+1234567890123456", "555 1234?body=x"]) expect(dialled(no), no).toBeNull();
 });

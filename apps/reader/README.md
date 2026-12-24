@@ -19,7 +19,7 @@ no Reader installed Files says so and loses nothing else.
 ## How it is put together
 
 ```
-manifest.json        24 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + web.pdf (saves one PDF into the PDFs folder) + storage.kv + actions.invoke (files.pdf.keep.v1 only) + portal.api (optional, reviews)
+manifest.json        24 actions, widget, topbar, intents open.file + open.pdf + open.review, capabilities host.fs (read only) + web.pdf (saves one PDF into the PDFs folder) + storage.kv + actions.invoke (exact ids of other apps, for the tools that ask them) + portal.api (optional, reviews)
 src/pdf.ts           the ONLY file that touches vendored pdf.js (blob worker, password errors, typed surface)
 src/session.ts       one open document: bytes -> pdf.js -> reading model, position, resume
 src/reading/model.ts the reflow engine: text runs -> typed blocks (pure, no DOM, no pdf.js import)
@@ -36,8 +36,13 @@ src/shelf/           the reading shelf (Labs: Projects): a project's PDFs as boo
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/aloud/           read aloud (Labs): what is said, the voice, the bar and the mark on the words
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
+src/passon/          words turned into a task, event or card (Labs), and the pen marks that show what came of them
+src/neighbours/      which of Mini's other apps' actions are here, and one time-boxed read of one
+src/sitting/         Read to here (Labs): the ribbon at the page to stop at, its ruler, and a time for it
+src/paper/           put a PDF where it belongs (Labs): a tag on a bill, receipt, booking or recipe that adds it to another app
 src/fill/            fill in and sign (Labs): finding lines and boxes, the drafts, the signature, and the writer of the filled copy (fill/pdf/)
 src/reviewMarks/     review notes on the page (Labs): underlined passages and their numbered markers
+src/stage/           present from your phone (Labs): the pad on the paired phone, and the black screen
 src/tasks/           a comment of a review becomes a task (the same switch), and the comments for an agent
 src/worker.ts        library, progress, preferences, widget (QuickJS worker, no pdf.js)
 src/App.tsx          view, Chrome.tsx glass toolbar + sidebar, PageList.tsx canvases, Reflow.tsx article
@@ -136,6 +141,57 @@ do not matter, and `MarksLayer` draws it where Find's marks go.
     Pause stops the voice, and Resume says the sentence again, because `pause()` is not dependable.
   * **The page keeps up** (`useKeepUp.ts`) only when the words are out of sight, and never pulls back someone who scrolled away.
   * It goes on while the view is hidden, and ends with the PDF, the switch, a presentation, a review of excerpts or the view.
+* **Present from your phone** (`labsPhonePresent`, `src/stage/`). While a PDF is presented, the paired phone has a pad (`mini.phone`): the
+  title, page and chapter, Back, Next, Black screen, First page and End, and as notes the person's own Study notes on this page, or the
+  next page's heading. The minutes since the start are read when the page changes; nothing ticks. None of it is drawn on the computer,
+  except the black itself, which B also turns on; any key or a click brings the page back, and Escape ends. The pad goes with the
+  presentation, and while the view is hidden. With no phone paired, only B is new.
+* **Turn words into a task, event or card** (`labsPassOn`, `src/passon/`). Words selected in a workspace PDF, on the pages or in the
+  reading view, rise to a pill with Task, Event and Card, for whichever of Board, Schedule and Flashcards is here (Study's
+  Excerpt joins it). One turns into a slip in the pill's place: a title from the words, the one thing its kind needs, and a
+  button that says where it goes and, on a team's board, that everyone there can see it. The page then shows what came of the
+  words: a pen loop round them (`pen.ts`; a loose line under each line of a longer passage), and a margin note such as
+  "Task · To do" that is asked of Board or Schedule when the PDF opens and when the Reader comes back into sight, never on a
+  timer. A note or its words open a card: go to it in its app, or take the mark off the page. More › Made from this PDF goes
+  from one to the next. The marks stay on this device, 200 a PDF (`model.ts`), and are found again by their words
+  (`passageSeek.ts`); one whose words are gone keeps its note at the top of the page. A day is filled in only when the words
+  name one certain date (`facts.ts`). `switch.ts` is all that is loaded with the switch off. View params `{ task: "pass:<id>" }`,
+  which Schedule sends from such an event, open the PDF at the words; `openTask` there takes one entry for each kind of id.
+
+### Together
+
+* **Buttons on messages.** Mini hands back only the label that was pressed, and shows several messages at once, so every message with
+  a button goes through `toastActions.ts`, which gives each its own label: a press never runs another message's step.
+* **Other apps.** What the Labs tools may ask for is one list of exact ids in the manifest. None of them deletes (`test/worker.test.ts`
+  checks each against its app): where an app has no other way back, the message opens the thing there.
+* **The margins of a page.** Review markers and Study's dots stand where their passage is. The paper tag looks for a place clear of
+  them, and the notes of made things go under all of these (`view/onPage.ts`). The ribbon of Read to here stands back while a slip or
+  the back of a tag is open, and a press beside its silk goes to what is under it. While a form is filled in, the pages are the form's: the tag, the ribbon,
+  the notes of made things and the pill wait.
+* **Words selected.** One pill: with Turn words into… on, Study's Excerpt is a button in it.
+
+## Read to here (Labs: `labsReadTo`, `src/sitting/`)
+
+A PDF of five pages or more has a ribbon end at the top right. Pulled down (drag it, or press it and use the arrow keys, Page Up
+and Page Down; Enter keeps it, Escape leaves it as it was) it runs along a ruler of the reading ahead, two hours of it at most, and
+stays at the page to stop at. *More › Read to here…* does the same. Pushed back up to the top, it comes off.
+
+* `seam.tsx` is all that loads with the switch off: the switch, what `App` is given, and `openSitting`, which `openTask` (`passon/switch.ts`) calls for view params
+  `{ task: "sit:<id>" }` (Schedule's way back to a planned sitting). `Sitting.tsx` and the rest are fetched with the switch on.
+* `model.ts` (pure): the ruler goes by the words of each page, so equal distance is equal reading time; the ribbon catches within
+  8 px of a chapter's end. Chapters are the outline's top level, and the levels under it while there are fewer than three. A
+  chapter that begins part of the way down a page leaves that page to the one before it.
+* `pace.ts` (pure): the person's own words a minute, from how long each page was in front of them before the next one, once 3,000
+  words have been read that way. Leafing, breaks and pages of pictures do not count. Kept on this device, sent nowhere. While it
+  is on, the time left in the whole PDF goes by the same pace.
+* `time.ts`: what Focus and Schedule are asked, and the words for a time. Both are optional, and each is asked on a press, save for
+  "when is it now" of a sitting that has a time, asked as its PDF opens and as the Reader comes back into sight.
+* `store.ts`: one ribbon a PDF, 40 PDFs a workspace, on this device. A PDF from the computer has one while it is open.
+* The stop is reached when the end of its page has been on screen for a good part of that page's reading time, or on turning past
+  it. Jumping ahead to look at something is neither. A scan has no words to time, so it has pages and no minutes, Focus or plan.
+
+The ribbon hangs in the 12 px beside a page and in the reading view's margin, clear of a scrollbar that takes room, and waits while
+a panel is open beside the page, a review is open, or the PDF is presented or printed.
 
 ## Open at a passage
 
@@ -189,6 +245,24 @@ fingerprint of the file (its size and a hash of its first and last 64 KiB) and t
 * *Find it*, in All PDFs and where a PDF could not be opened, lists the folder's PDFs with the same file first (`folderPdfs.ts`).
   A PDF last opened before this was added has no fingerprint, so there the person chooses.
 * A file another app names by its full path on this computer opens when it is inside the workspace folder.
+## Put a PDF where it belongs (Labs: `labsPaperTag`, `src/paper/`)
+
+A bill, a receipt, a booking or a recipe gets a small paper tag at the top of its first page: what it is, the one or two facts that
+matter, and the app it can go to. Pressed, it turns over: each thing that will be sent is one line to look over and change, and the
+line with the focus lights the words it was read from. **Add to Bills** (Spending, Belongings, Trips, Cookbook) sends those lines and
+stamps the tag; the stamp stays on that PDF and opens the thing in its app. *Not this one* puts the tag away for that file.
+
+* `kinds.ts` with `look.ts` and `names.ts`: the rules, on this device, in English, for PDFs of up to 12 pages (`limits.ts`), of which
+  the first four are read. They say nothing unless sure: the paper names itself at its head, several signs stand apart, and each fact
+  it needs is found once. A numeric date that can be read two ways is not used, unless another date of the same paper shows its
+  order. A flight there and back, two invoices in one file, or a bill with no day to pay by get no tag. `test/paper-nothing.test.ts`
+  lists the papers that must get none: add to it whenever a wrong tag is seen.
+* `places.ts`: which apps fit, the lines on the back, exactly what is sent, and how an answer and its way back are checked. The test
+  runs the real workers of the five apps on it. A payment that may come only once cannot be kept in Bills, so it is offered to Spending,
+  on the day the person paid it. Nothing is converted: when the app keeps another currency, the amount is left to the person.
+* `hang.ts`, `PageTag.tsx`: the tag hangs beside the page, in the page's empty top corner, or is one slim line at its top edge. It
+  is measured against the drawn words and picture, and is not drawn on the pages at all where none of these is free. `TagBack.tsx`
+  is its back, `desk.ts` the add and the button on its message (Undo, or Open where the app could only delete), `store.ts` what is remembered (per workspace, by path or by fingerprint, 200 PDFs).
 
 ## Study (Labs: `labsStudy`)
 
