@@ -121,6 +121,18 @@ it("counts what comes in while reading further up, and goes to it", async () => 
   expect(jump()).toBeNull();
 });
 
+it("stays at the end when messages come faster than the log reports where it is", async () => {
+  Object.assign(world, { list: many(40), read: 40 });
+  await mount();
+  const was = log()!.scrollTop;
+  // The log grew by a message that has not been scrolled to yet.
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) { return this === log() ? (lines().length + 3) * LINE : 0; });
+  await scrollTo(was);
+  await comes(msg(41, "user:bea"));
+  expect(log()!.scrollTop).toBe(44 * LINE - VIEW);
+  expect(jump()).toBeNull();
+});
+
 it("draws no line over what comes in while the end is in sight", async () => {
   Object.assign(world, { list: many(3), read: 3 });
   await mount();

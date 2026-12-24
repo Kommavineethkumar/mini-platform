@@ -748,6 +748,8 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   /** How far this person had read when they opened the conversation, or last looked away from it: what came after is new, also once it is marked as read. */
   const [newFrom, setNewFrom] = useState(0);
   const placed = useRef(false);
+  /** Where the log was last put or scrolled to; and, until the reader scrolls, where it was put to show the new ones. */
+  const top = useRef(0), atNew = useRef<number | null>(null);
   const allRead = useRef(true);
   /** The reader is further up than the end: the newest message there was then, and whether it is out of sight. */
   const [up, setUp] = useState<{ seq: number; far: boolean } | null>(null);
@@ -912,26 +914,45 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
 
   /** To the line where new messages start, with a little of what was read before it. */
   const showNew = (el: HTMLElement, line: HTMLElement) => {
+    stick.current = false;
     el.scrollTop += line.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight / 6;
+    top.current = atNew.current = el.scrollTop;
   };
+  const showEnd = (el: HTMLElement) => { el.scrollTop = el.scrollHeight; top.current = el.scrollTop; };
   // Keep the newest in view while the reader is at the bottom. With more new messages than fit, it opens where they start,
   // and so it does for what came in while the window was out of sight.
   useEffect(() => {
     const el = log.current;
     if (!el || !stick.current) return;
-    el.scrollTop = el.scrollHeight;
+    showEnd(el);
     if (status !== "ready") return;
     const looking = placed.current && document.visibilityState !== "hidden";
     placed.current = true;
     const line = looking || focus || land ? null : el.querySelector<HTMLElement>("[data-fresh]");
-    if (line && line.getBoundingClientRect().top < el.getBoundingClientRect().top) { stick.current = false; showNew(el, line); }
+    if (line && line.getBoundingClientRect().top < el.getBoundingClientRect().top) showNew(el, line);
   }, [items.length, status, marks]);
+  // A card that was read, or the window made smaller, changes the height: the end stays the end, and where the new ones start stays in view.
+  useEffect(() => {
+    const el = log.current, list = el?.querySelector(".msg-items");
+    if (brief || status !== "ready" || !el || !list || typeof ResizeObserver === "undefined") return;
+    const seen = new ResizeObserver(() => {
+      const line = atNew.current === null ? null : el.querySelector<HTMLElement>("[data-fresh]");
+      if (stick.current) showEnd(el);
+      else if (line) showNew(el, line);
+    });
+    seen.observe(el);
+    seen.observe(list);
+    return () => seen.disconnect();
+  }, [brief, status, id]);
   const onScroll = () => {
     scrollVersion.current++;
     const el = log.current;
     if (!el) return;
     const below = el.scrollHeight - el.scrollTop - el.clientHeight;
-    stick.current = below < 40;
+    if (atNew.current !== null && Math.abs(el.scrollTop - atNew.current) > 2) atNew.current = null;
+    // Only the reader going up leaves the end: a message that came in since the last scroll makes the log longer, too.
+    stick.current = below < 40 || (stick.current && el.scrollTop >= top.current);
+    top.current = el.scrollTop;
     if (stick.current) { setUp(null); return; }
     const far = below > el.clientHeight / 2, seq = latestSeq(held.current);
     setUp(u => (u?.far === far ? u : { seq: u?.seq ?? seq, far }));
@@ -954,7 +975,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     }
     requestAnimationFrame(() => {
       const el = log.current, line = el?.querySelector<HTMLElement>("[data-fresh]");
-      if (el && line && handle.current === h) { stick.current = false; showNew(el, line); }
+      if (el && line && handle.current === h) showNew(el, line);
     });
   };
 
