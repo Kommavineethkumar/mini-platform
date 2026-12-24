@@ -135,7 +135,7 @@ function readAttrs(tag: string, text: string, tones: readonly string[], paints: 
   return out;
 }
 
-const escape = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+const quoted = (s: string): string => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
 /**
  * The shapes as SVG text. `paint` says what each tone is written as; `prefix` goes before every id, so two drawings on one page cannot
@@ -149,7 +149,7 @@ export function writeShapes(shapes: readonly Shape[], paint: (tone: string) => s
     return local ? `url(#${prefix}${local[1]})` : v === "none" ? v : paint(v);
   };
   const one = (s: Shape): string => {
-    const attrs = Object.entries(s.attrs).map(([k, v]) => ` ${k}="${escape(value(k, v))}"`).join("");
+    const attrs = Object.entries(s.attrs).map(([k, v]) => ` ${k}="${quoted(value(k, v))}"`).join("");
     const round = s.attrs.stroke && s.attrs.stroke !== "none" ? ' stroke-linecap="round" stroke-linejoin="round"' : "";
     return s.children.length ? `<${s.tag}${attrs}${round}>${s.children.map(one).join("")}</${s.tag}>` : `<${s.tag}${attrs}${round}/>`;
   };

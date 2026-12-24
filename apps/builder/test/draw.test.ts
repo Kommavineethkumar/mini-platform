@@ -62,7 +62,7 @@ describe("the tones", () => {
     expect(tonesOf(212)).toMatchObject({ mid: expect.stringMatching(/^#/), deep: expect.stringMatching(/^#/) });
     // Platform tools, drawn by hand in the Jelly pack: back #9A1D80, body #FC78E2 to #EC22C4.
     const t = tonesOf(313);
-    for (const [ours, theirs] of [[t.deep, "#9A1D80"], [t.mid, "#FC78E2"], [t.strong, "#EC22C4"]]) rgbOf(ours).forEach((v, i) => expect(Math.abs(v - rgbOf(theirs)[i])).toBeLessThan(5));
+    for (const [ours, theirs] of [[t.deep, "#9A1D80"], [t.mid, "#FC78E2"], [t.strong, "#EC22C4"]]) rgbOf(ours).forEach((v, i) => { expect(Math.abs(v - rgbOf(theirs)[i])).toBeLessThan(5); });
   });
   it("keep out of Mini's orange", () => {
     for (let h = -20; h < 400; h++) expect(usableHue(h) > 22 && usableHue(h) < 44).toBe(false);
