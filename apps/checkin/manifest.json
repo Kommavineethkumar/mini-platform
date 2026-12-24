@@ -305,6 +305,114 @@
       },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "checkin.remind.set.v1",
+      "title": "Remind me to check in",
+      "description": "Sets this project's own reminder to check in: on which days (0 for Sunday to 6 for Saturday) and at what time (HH:MM, where the person is). At that time a card asks for a check-in, unless there is one from today, nothing happened since the last one, or a focus block runs. Nothing is posted.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 6
+            },
+            "minItems": 1,
+            "maxItems": 7
+          },
+          "time": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "time"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.remind.off.v1",
+      "title": "Stop reminding me to check in",
+      "description": "Turns off this project's reminder to check in.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.remind.run.v1",
+      "title": "Ask for a check-in now, if one is due",
+      "description": "Runs at the time of a reminder to check in: looks at the check-ins and tasks, and shows the card or stays silent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "again": {
+            "type": "boolean"
+          },
+          "scheduledFor": {
+            "type": "number"
+          },
+          "tries": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.remind.answer.v1",
+      "title": "Answer a reminder to check in",
+      "description": "Takes the reminder's card down: write opens the form, later asks again in an hour, posted and dismissed end it for today.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string",
+            "enum": [
+              "write",
+              "later",
+              "posted",
+              "dismissed"
+            ]
+          }
+        },
+        "required": [
+          "answer"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -442,7 +550,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board, or take it back, only when you press"
+      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, whether a focus block runs before Mini reminds you to check in, and add a blocker or an Up next line to the Board, or take it back, only when you press"
     },
     {
       "id": "shell.views",
@@ -450,7 +558,11 @@
     },
     {
       "id": "schedule",
-      "reason": "Run your weekly project check on time with no window open, and catch the newest window missed while Mini was closed"
+      "reason": "Run your weekly project check, and your own reminder to check in, on time with no window open, and catch the newest one missed while Mini was closed"
+    },
+    {
+      "id": "notify",
+      "reason": "Show a card at the top of Mini at the time you set to be reminded to check in, and nothing until you set one"
     }
   ],
   "roles": [

@@ -225,6 +225,16 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .next-due { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .next-card .lab-head, .next-card .actions { align-items: center; }
 .next-added .lab-sub { margin-bottom: var(--sp-1); }
+/* "Remind me to check in": two choices, and the answer said back as the one strong line. */
+.remind, .remind-part, .remind-says { display: flex; flex-direction: column; }
+.remind { gap: var(--sp-4); }
+.remind-part { align-items: flex-start; gap: var(--sp-2); }
+.remind-part > .lbl { margin: 0; }
+.remind-days { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.remind-says { gap: var(--sp-1); padding-top: var(--sp-35); border-top: 1px solid var(--hair); }
+.remind-says strong { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.remind-says .muted { font-size: var(--fs-sm); line-height: 1.5; }
+.remind-off { margin-inline-end: auto; }
 /* Under a shared check-in: one quiet row to reply or make a task, and the replies once they are opened. */
 .talk { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-1); margin-top: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); min-width: 0; }
 .talk p { margin: 0; }

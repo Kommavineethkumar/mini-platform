@@ -4,6 +4,8 @@ import { type Context, type Health, personal, readiness, type Signoff } from "./
 import { board, guardedInvoke, makeDraft, milestones, post, signs, updates, type Client } from "./service";
 import { approveRun, listCheckIds, listChecks, loadCheck, loadRuns, previewCheck, removeCheck, runCheck, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
 import type { CheckFilters } from "./projectcheck";
+import { answerReminder, removeReminder, runReminder, setReminder, type AnswerOutput, type RemindEnv, type RunOutput, type SetOutput } from "./remindRun";
+import type { Answer } from "./remind";
 import type { SinceDraft } from "./sinceLast";
 import { asSignoffs, checklistOf, linePrefix, ROOM, signProblem, type SignEntry, type SignValue } from "./signoffs";
 import { type CheckinWidget, type Release, type Weekly, checkIsHere, checkinWidget } from "./widget";
@@ -26,6 +28,8 @@ export function checkEnvFor(ctx: WorkerCtx): CheckEnv {
     schedule: { set: async e => { await ctx.cap("schedule", "set", e); }, remove: async id => { await ctx.cap("schedule", "remove", { id }); } },
   };
 }
+/** What a reminder to check in needs from the host: its own times, and a card at the top of Mini. */
+const remindEnvFor = (ctx: WorkerCtx): RemindEnv => ({ client: clientFor(ctx), now: () => Date.now(), schedule: (op, args) => ctx.cap("schedule", op, args), notify: (op, args) => ctx.cap("notify", op, args) });
 /** Entries read for one milestone; with more than this the widget does not say how the sign-offs are. */
 const READ_CAP = 200;
 /**
@@ -57,6 +61,10 @@ type Actions = {
   "checkin.check.approve.v1": { input: { checkId: string; period: string; reviewedScopeHash?: string }; output: unknown };
   "checkin.check.list.v1": { input: Record<string, never>; output: unknown };
   "checkin.check.remove.v1": { input: { checkId: string }; output: unknown };
+  "checkin.remind.set.v1": { input: { days: number[]; time: string }; output: SetOutput };
+  "checkin.remind.off.v1": { input: Record<string, never>; output: { removed: unknown } };
+  "checkin.remind.run.v1": { input: { id: string; again?: boolean; scheduledFor?: number; tries?: number }; output: RunOutput };
+  "checkin.remind.answer.v1": { input: { answer: Answer }; output: AnswerOutput };
   "checkin.draft.v1": { input: Record<string, never>; output: SinceDraft };
   "checkin.post.v1": { input: { done?: string; next?: string; blockers?: string; health: Health }; output: { update: unknown } };
   "checkin.widget.latest.v1": { input: Record<string, never>; output: CheckinWidget };
@@ -92,7 +100,18 @@ export default defineWorker<Actions>({
   async "checkin.check.list.v1"(_input, ctx) { return listChecks(checkEnvFor(ctx)); },
   async "checkin.check.remove.v1"(input, ctx) { return removeCheck(checkEnvFor(ctx), input.checkId, ctx.actor); },
   async "checkin.draft.v1"(_input, ctx) { return makeDraft(clientFor(ctx), ctx.context as Context); },
-  async "checkin.post.v1"(input, ctx) { return { update: await post(clientFor(ctx), ctx.context as Context, { done: input.done ?? "", next: input.next ?? "", blockers: input.blockers ?? "", health: input.health }) }; },
+  async "checkin.post.v1"(input, ctx) {
+    const update = await post(clientFor(ctx), ctx.context as Context, { done: input.done ?? "", next: input.next ?? "", blockers: input.blockers ?? "", health: input.health });
+    await answerReminder(remindEnvFor(ctx), ctx.context as Context, "posted").catch(() => { /* the check-in is posted; a card that stays only asks once more */ });
+    return { update };
+  },
+  async "checkin.remind.set.v1"(input, ctx) { return setReminder(remindEnvFor(ctx), ctx.context as Context, input); },
+  async "checkin.remind.off.v1"(_input, ctx) { return removeReminder(remindEnvFor(ctx), ctx.context as Context); },
+  async "checkin.remind.run.v1"(input, ctx) { return runReminder(remindEnvFor(ctx), ctx.context as Context, input); },
+  async "checkin.remind.answer.v1"(input, ctx) {
+    if (!["write", "later", "posted", "dismissed"].includes(input?.answer)) throw Object.assign(new Error("Answer with write, later, posted or dismissed."), { code: "invalid_input" });
+    return answerReminder(remindEnvFor(ctx), ctx.context as Context, input.answer);
+  },
   async "checkin.widget.latest.v1"(_input, ctx) {
     const c = ctx.context as Context, client = clientFor(ctx), shared = !personal(c) && !!c.project;
     const [feed, release, weekly] = await Promise.all([updates(client, c), releaseOf(ctx, client, c), weeklyHere(client, c)]);

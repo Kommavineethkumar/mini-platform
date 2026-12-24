@@ -11,6 +11,9 @@ import { useKeepFocus } from "./keepFocus";
 import { blank, useKeptDraft } from "./keptDraft";
 import { healthCounts, matches, streak, timeAgo } from "./recent";
 import { useLabs } from "./labs";
+import { ownCount, whenWords } from "./remind";
+import { RemindDialog, RemindLine } from "./RemindDialog";
+import { useRemind } from "./useRemind";
 import { parseCheckin, signedBy } from "./checkinBody";
 import { LeftOffCard, useLeftOff } from "./LeftOffCard";
 import { useLastOwn } from "./useLastOwn";
@@ -82,7 +85,8 @@ export function App() {
     const u = signedBy(confirmed, author);
     feedWrites.current++;
     lastOwn.posted(u.id);
-    setPosted(labs.nextToTasks ? u : null);
+    remind.posted(ownCount([u, ...(feed ?? []).filter(x => x.id !== u.id)], sharedFeed ? author ?? "" : "only-me"));
+    setPosted(labs.nextToTasks ? u : null); setNextShown(false);
     weeks.pick(null); setOnlyHealth(null);
     setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
   };
@@ -115,7 +119,7 @@ export function App() {
   const currentMoved = useRef(moved);
   const healthTouched = useRef(false);
   /** The check-in just posted, while its Up next lines can still go on the board (Labs). */
-  const [posted, setPosted] = useState<Update | null>(null);
+  const [posted, setPosted] = useState<Update | null>(null), [nextShown, setNextShown] = useState(false);
   const setMoved = (next: Record<string, Bucket>) => { currentMoved.current = next; paintMoved(next); };
   const currentPicked = useRef(picked);
   const setPicked = (next: Set<string> | ((current: Set<string>) => Set<string>)) => {
@@ -469,6 +473,17 @@ export function App() {
     return true;
   } });
   const sharedFeed = !personal(ctx) && !!ctx.project;
+  // "Remind me to check in". Its card's Write it opens the form with the draft in it, once the words that were kept are back.
+  const [reminding, setReminding] = useState(false), [toWrite, setToWrite] = useState<Context | null>(null);
+  const remind = useRemind({ ctx, client, onWrite: () => { setMode("checkins"); setToWrite(ctx); } });
+  useEffect(() => { setReminding(false); }, [ctx, mode]);
+  useEffect(() => {
+    if (!toWrite || mode !== "checkins") return;
+    const go = () => { setToWrite(null); if (toWrite === activeContext.current) void draftFromTasks().then(firstBox); };
+    if (kept.settled || toWrite !== ctx) { go(); return; }
+    const late = setTimeout(go, 4000);
+    return () => clearTimeout(late);
+  }, [toWrite, mode, kept.settled, ctx]);
   // The blockers of the person's own latest check-in can be made into tasks; in a shared project anyone can, under each check-in.
   const latest = useMemo(() => (sharedFeed ? null : ownIn(feed ?? [], "only-me")), [feed, sharedFeed]);
   const drawBlockers = (u: Update): DrawBlockers | undefined => u.id !== latest?.id || !parseCheckin(u.body)?.blockers.length ? undefined
@@ -630,13 +645,14 @@ export function App() {
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
         setMenu(menu ? null : { x: r.right - 240, y: r.bottom + 4 });
       }} /></div>
-      {menu && <Popover x={menu.x} y={menu.y} width={240} label="More ways to draft" onClose={() => setMenu(null)}>
+      {menu && <Popover x={menu.x} y={menu.y} width={240} label="More" onClose={() => setMenu(null)}>
         <MenuItem disabled={busy} onClick={() => { setMenu(null); void pullSources(); }}>Pick what to include</MenuItem>
         {(form.done.trim() || form.next.trim() || form.blockers.trim()) && <MenuItem onClick={() => {
         setMenu(null);
         if (activeContext.current !== ctx || composingDraft.current.size > 0) return;
         mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(currentForm.current)}`, send: false, source: "checkin" } });
       }}>Ask Agent to refine</MenuItem>}
+        {remind.known && <MenuItem sub={remind.reminder ? whenWords(remind.reminder) : undefined} onClick={() => { setMenu(null); setReminding(true); }}>Remind me to check in</MenuItem>}
       </Popover>}
       {gathered ? <section class="stack" aria-label="Draft sources">
         <div class="entry-head"><p class="muted">{gathered.since}. Nothing is shared unless you pick it.</p><IconButton icon="x" label="Close" onClick={() => setGathered(null)} /></div>
@@ -769,10 +785,12 @@ export function App() {
         });
       }}>Post check-in</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
       </div>
-      {posted && labs.nextToTasks && <NextToTasks key={posted.id} posted={posted} ctx={ctx} client={client} fresh={feed} onShown={() => setNotice(text => (text === POSTED ? "" : text))} onClose={() => {
-        setPosted(null);
+      {posted && labs.nextToTasks && <NextToTasks key={posted.id} posted={posted} ctx={ctx} client={client} fresh={feed} onShown={() => { setNextShown(true); setNotice(text => (text === POSTED ? "" : text)); }} onClose={() => {
+        setPosted(null); setNextShown(false);
         (view.current?.querySelector(".composer textarea") as HTMLTextAreaElement | null)?.focus();
       }} />}
+      {!nextShown && <RemindLine remind={remind} onOpen={() => setReminding(true)} />}
+      {reminding && <RemindDialog remind={remind} onClose={() => setReminding(false)} />}
       {sharedFeed && <BlockerList key={milestoneScope} way={way} talk={talk} onGone={() => feedHeading.current?.focus({ preventScroll: true })} />}
       {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} cleared={way.cleared} shared={sharedFeed} brief={!!leftOff.view || !!weeks.weeks || (way.ready && way.open.length > 0)} onNotice={setNotice} onOpen={id => { setSearch(""); setOnlyHealth(null); weeks.pick(null); marked.open(id); }} />}
       <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
