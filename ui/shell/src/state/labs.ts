@@ -4284,12 +4284,13 @@ export const LABS: readonly Lab[] = [
     where: "Creative, under the list of sessions",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsElsewhere" },
   },
-  // Creative: Take to another project (state/takeStore.ts, frame/TakeDialog.tsx). The chooser's mark, which slides under the
+  // Creative: Take to another project (state/takeStore.ts, frame/TakeDialog.tsx) and Bring cards from another project
+  // (`places.look`, state/elsewhereStore.ts). The chooser's mark, which slides under the
   // pointer, comes from vibrant.design's "Playful Language Switcher Menu" (ozkan).
   {
     id: "take",
     name: "Take a session to another project",
-    sentence: "Take the cards you choose, or only a session's shape, to another of your projects. You see everything there before it is added.",
+    sentence: "Take the cards you choose, or only a session's shape, to another of your projects, or bring cards from a session there into the one you are in. You see everything before it is added, and nothing changes where the cards came from. A team's cards stay in its organisation.",
     where: "Creative, in a session's More menu and on the bar over chosen cards",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsCarry" },
   },
