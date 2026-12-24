@@ -1199,7 +1199,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, and open a note, a board or a session linked to a task"
+      "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, open a note, a board or a session linked to a task, and put tasks into a session in Creative"
     },
     {
       "id": "collab.messages",
