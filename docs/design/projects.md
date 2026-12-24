@@ -84,6 +84,27 @@ a project in the sidebar.
 
 Code: `sdk/types/projectPick.ts` (shape and what is refused, shared), `frame/projectPickFrames.ts`, and `@mini/kit` `projectPick.ts` for any app.
 
+## Contents
+
+Everything in a project on one page, with room to read, like the contents page of a book: its name, what it is for, then chapters (Documents,
+Notes, Boards and drawings, Pages, Chats, Tasks, Apps made here, Other), only those with something in them. A line is a thing's name, a
+row of dots, and one plain fact: "page 12 of 80" or "read", "changed today", a task's column, a page's site, or "open". The dots of
+a PDF are filled in as far as it was read.
+
+* **Getting there.** The book beside a project's name in the sidebar, "Contents" in its menu on the shelf, and "Contents of Trip" in the
+  palette for the project the window is in. It opens in a pane and leaves the sidebar as it is.
+* **Using it.** A press opens a thing as its row in the sidebar does, with the same offer to take out one that is gone, and a line's menu is that
+  row's. The page is one Tab stop: the arrows walk the lines. "Latest first" puts what was added last on top. From 13 things on there
+  is a filter. "Copy as a list" under More gives Markdown: names, and addresses for pages, without what is hidden or marked private.
+* **Where the facts come from.** Three read-only actions the palette's search uses or Files has for its own lists, asked as the person: the
+  Reader's list of recent PDFs, Files' list of a folder (eight folders at most) and the board's tasks, each for 2.5 seconds at most.
+  Without an answer a line has no fact. No app is told of the project, though Files is asked for the folders its files are in.
+* **While someone else may be looking** it says what the sidebar says, asks nothing, and has no list to copy.
+* **A team's project** has "Shared with the team" as its last chapter, once the sidebar has read it. The page reads nothing of the team's itself.
+* **Not here.** Printing: Mini has no way to print one of its own pages yet.
+
+Code: `state/projectContents.ts` (pure), `state/projectFacts.ts` (asking), `pages/contents/`.
+
 ## Environments
 
 A project can say what it needs to be worked on. The idea is Claude Code's cloud environments, where Claude can propose the settings on a
