@@ -82,8 +82,9 @@ function meantBy(parts: readonly AskPart[], text: string, found: Found): Rule | 
   }
   // "Under 750 goes" is one verb with "is gone" in several Indian languages.
   if (has("not") || (has("gone") && !(amounts && has("under"))) || has("says") || has("by") || has("over") || amounts > 1 || count("under") > 1) return "other";
+  if (has("moves")) return !amounts && found.percent === undefined && only("moves", "price", "change", "rise", "drop", "or", "some") ? shop({ kind: "price", any: true }) : "other";
   // "Whether it goes up or down" is any move of the price, and up alone is nothing to wait for.
-  if (has("rise")) return has("price") && (has("drop") || has("cheap")) && found.percent === undefined && !amounts && only("price", "rise", "drop", "cheap", "or", "change") ? shop({ kind: "price", any: true }) : "other";
+  if (has("rise")) return has("price") && (has("drop") || has("cheap")) && found.percent === undefined && !amounts && only("price", "rise", "drop", "cheap", "or", "change", "some") ? shop({ kind: "price", any: true }) : "other";
   const lower = has("drop") || has("cheap");
   // "Wieder in 42": a number of clothes or shoes, when nothing says money.
   if (amounts && found.amount && !found.amount.money && !found.size && found.amount.n >= 15 && found.amount.n <= 60 && (has("again") || has("stock")) && only("again", "stock")) return shop({ kind: "stock", size: String(found.amount.n) });
@@ -98,7 +99,7 @@ function meantBy(parts: readonly AskPart[], text: string, found: Found): Rule | 
   if (lower) return (has("price") || has("cheap")) && only("price", "drop", "cheap", "percent", "size") ? shop({ kind: "price", ...(found.percent ? { by: found.percent } : {}) }) : "other";
   if (found.percent !== undefined) return "other";
   if (has("price")) return has("change") && only("price", "change", "some", "or") ? shop({ kind: "price", any: true }) : "other";
-  if (has("stock") || has("back") || (found.size && has("size") && only("size"))) return only("stock", "back", "size") && (!has("size") || !!found.size) ? shop({ kind: "stock", ...(found.size ? { size: found.size } : {}) }) : "other";
+  if (has("stock") || has("back") || (found.size && (has("size") || has("again")) && only("size"))) return only("stock", "back", "size") && (!has("size") || !!found.size) ? shop({ kind: "stock", ...(found.size ? { size: found.size } : {}) }) : "other";
   if (has("detail")) return has("change") && only("detail", "change", "or", "some", "owner") ? { kind: "details" } : "other";
   return has("change") && only("change", "some", "or") ? { kind: "change" } : "other";
 }
@@ -119,7 +120,7 @@ export function askIn(said: string, quoted: { words: string; before: string; aft
     text = folded(text);
     if (!found.size) for (const re of book.sizes) {
       const m = re.exec(text), size = m?.groups?.z;
-      if (!m || !size || !isSize(size)) continue;
+      if (!m || !size || !(isSize(size) || (lang === "pt" && /^(?:pp|p|gg?g?|xg)$/.test(size)))) continue;
       found.size = /[a-z]/.test(size) ? size.toUpperCase() : size;
       text = `${text.slice(0, m.index)} ${m[0].replace(size, ` ${SIZE} `).replace(/["“”„»«]/g, " ")} ${text.slice(m.index + m[0].length)}`;
       break;

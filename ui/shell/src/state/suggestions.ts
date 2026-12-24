@@ -18,6 +18,7 @@ import {
   appCandidate, appToBuild, buildSentence, cardOf, emptyState, expire, markAdded, neverForApp, neverThis, neverUsage, notNow, offer, parseState, relevanceCandidates, shelf, STATE_KEY, usageCandidates, USAGE_KEY,
   DROP_TEXT, type AppInfo, type Candidate, type Gate, type Outcome, type SuggestionState,
 } from "./suggestionsModel";
+import { startedGoals } from "./startGoals";
 import { placeWidget, sidebarWidgets, topbarWidgets, DASHBOARD_APP } from "./widgets";
 import { galleryWidgets } from "./widgetsModel";
 import { visibleInterval } from "./visibleInterval";
@@ -209,7 +210,7 @@ export async function act(id: string, op: SuggestionOp): Promise<void> {
 
 /** The cards the Dashboard may draw; sent to its frame as the bridge message `suggestions`. */
 export function postToDashboard(): void {
-  broadcast({ type: "suggestions", cards: cards.value }, (c) => c.appId === DASHBOARD_APP);
+  broadcast({ type: "suggestions", cards: cards.value, goals: startedGoals.value[activeWorkspaceId.value] ?? [] }, (c) => c.appId === DASHBOARD_APP);
 }
 
 // ---------------------------------------------------------------- wiring
@@ -231,7 +232,7 @@ export function wireSuggestions(): void {
     untracked(() => { void refreshSuggestions(); });
   });
   // The Dashboard's frame hears every change; one that loads later asks (`suggestions.watch`).
-  effect(() => { void cards.value; postToDashboard(); });
+  effect(() => { postToDashboard(); });
   // A shelf on screen looks again when it opens (below) and every ten minutes; the clock also expires cards. Both stop while
   // the window is hidden and run at once on show if a period went by, so expiry and the Do Not Disturb check catch up then.
   visibleInterval(() => {

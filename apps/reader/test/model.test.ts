@@ -47,6 +47,12 @@ describe("reading model on synthetic pages", () => {
     expect(m.blocks.map((b) => b.text)).toEqual(["This sentence is wrapped with an international word and keeps going.", "Second paragraph starts after a gap."]);
   });
 
+  it("keeps a lead in larger type, set wider than the body, in one paragraph", () => {
+    const body = (n: number) => run(`Body line number ${n} of ordinary running text here, long enough to be the body.`, 72, 600 - n * 14, 11);
+    const m = buildModel([page([run("Four short pages to practise on, one thing", 72, 700, 13), run("to do in each of them.", 72, 680, 13), run("Another one.", 72, 640, 13), ...[0, 1, 2, 3].map(body)])]);
+    expect(m.blocks.map((b) => b.text).slice(0, 2)).toEqual(["Four short pages to practise on, one thing to do in each of them.", "Another one."]);
+  });
+
   it("makes a larger line a heading and keeps body text as paragraphs", () => {
     const body = (n: number) => run(`Body line number ${n} of ordinary running text here.`, 72, 600 - n * 14);
     const m = buildModel([page([run("A Big Title", 72, 720, 26), ...[0, 1, 2, 3, 4, 5].map(body)])]);

@@ -51,6 +51,22 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | Wird der Preis noch fallen?
     reader | Sag mir Bescheid, wenn die Temperatur unter 5 Grad fällt
     reader | Erinnere mich morgen daran, die Schuhe zu kaufen
+    change | sag bescheid wenn sich da was tut
+    change | Bitte benachrichtigen Sie mich, sobald auf dieser Seite etwas geändert wurde.
+    details | meld dich wenn sich das gleis ändert
+    details | Könnten Sie mir bitte mitteilen, falls sich die Abflugzeit oder das Gate verschiebt?
+    says: Anmeldung geöffnet | Bescheid geben, wenn „Anmeldung geöffnet“ auf der Seite steht
+    gone: in Bearbeitung | sag mir wenn "in Bearbeitung" nicht mehr dasteht
+    drops | wenns billiger wird pls sagen
+    drops 20% | Info wenn Preis mind. 20% runter
+    moves | Ich möchte gern über jede Preisänderung informiert werden, egal ob nach oben oder unten.
+    under 450 EUR | bescheid sobald der preis unter 450€ liegt
+    stock M | gibts das wieder in M? dann sofort melden
+    reader | sag bescheid wenn der preis um 20 euro fällt
+    reader | Melden, wenn es teurer wird
+    reader | Bitte informieren Sie mich, wenn das Produkt ausverkauft ist.
+    reader | wenn der blaue rucksack wieder da ist, nicht der schwarze
+    reader | meld dich wenn jemand auf meinen Beitrag antwortet
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "fr": String.raw`
     change | Préviens-moi si quelque chose change sur cette page
@@ -99,6 +115,22 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | Ne me préviens pas si le prix baisse
     reader | Dis-moi quand le modèle bleu est moins cher que le noir
     reader | Préviens-moi si ça dépasse 200 €
+    change | préviens moi si ya du nouveau sur la page
+    details | Pourriez-vous m'avertir si l'horaire du train change, s'il vous plaît ?
+    details | alerte si changement de porte d'embarquement
+    says: Résultats disponibles | dis-moi quand « Résultats disponibles » s'affiche
+    gone: Complet | previens moi quand "Complet" disparait
+    drops | dis moi qd ca baisse de prix
+    reader | alerte si -30% sur le prix
+    moves | Je souhaiterais être prévenue à chaque fois que le prix bouge, à la hausse comme à la baisse.
+    under 80 EUR | tiens moi au courant si le prix passe sous les 80 €
+    stock | Merci de me prévenir dès que cet article sera de nouveau en stock.
+    stock 38 | dispo en taille 38 = tu me dis
+    reader | préviens-moi si le prix augmente
+    reader | dis moi quand ca baisse de 15 euros
+    reader | Avertissez-moi lorsque l'article sera épuisé, je vous prie.
+    reader | quand c'est en stock et à moins de 50 €
+    reader | c'est quoi le meilleur moment pour acheter ?
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "es": String.raw`
     change | Avísame si cambia algo en esta página
@@ -147,6 +179,22 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | Avísame cuando salgan las notas
     reader | Avísame si baja de 100 euros o si vuelve la talla M
     reader | Recuérdame comprar las entradas el viernes
+    change | avísame si cambia algo aqui
+    change | Le agradecería que me avisara cuando actualicen esta página.
+    details | avisa si cambian la puerta de embarque
+    says: Plazas disponibles | avísame cuando ponga "Plazas disponibles"
+    gone: Próximamente | dime cuando ya no salga «Próximamente»
+    drops | avisame si baja d precio porfa
+    drops 25% | aviso cuando el precio baje un 25 %
+    moves | cualquier cambio de precio me lo dices
+    under 120 EUR | Quisiera que me avise cuando el precio sea de 120 euros o menos, por favor.
+    stock | dime cuando vuelva a haber stock
+    stock L | avisame cuando este otra vez en talla L
+    reader | avisa si sube el precio
+    reader | avísame cuando cueste más de 200 euros
+    reader | dime cuando baje 10 euros
+    reader | Avíseme cuando se agoten las entradas, por favor.
+    reader | avísame cuando publiquen un capítulo nuevo
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "it": String.raw`
     change | Avvisami se cambia qualcosa su questa pagina
@@ -194,6 +242,22 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | Dimmi quando la temperatura scende sotto i 10 gradi
     reader | Conviene aspettare che il prezzo scenda?
     reader | Avvisami se costa più di 500 euro
+    change | fammi sapere se cambia qualcosa
+    details | dimmi se cambia il binario
+    details | Vorrei essere avvisato se l'orario di partenza subisce variazioni, grazie.
+    says: Iscrizioni aperte | avvisami quando compare "Iscrizioni aperte"
+    gone: Non disponibile | avvisa quando sparisce la scritta "Non disponibile"
+    drops | dimmelo se cala il prezzo
+    drops 10% | avviso se il prezzo scende del 10%
+    moves | avvisami ogni volta ke cambia il prezzo
+    under 35 EUR | scrivimi quando il prezzo e sotto i 35 euro
+    stock | Potrebbe cortesemente avvisarmi quando l'articolo torna disponibile?
+    stock S | quando torna la taglia S dimmelo
+    reader | avvisami se il prezzo sale
+    reader | dimmi quando scende di 30 euro
+    reader | avvisami quando è tutto esaurito
+    reader | avvisa se torna la felpa verde, le altre no
+    reader | dimmi quando la spedizione diventa gratuita
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "pt": String.raw`
     change | Me avisa se mudar alguma coisa nesta página
@@ -242,6 +306,22 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | Me avisa quando o jogo começar
     reader | Me avisa quando o iPhone 15 da lista ficar mais barato
     reader | Me lembra de comprar isso amanhã
+    change | me avisa se mudar alguma coisa na pagina
+    details | avisa se mudar o portão de embarque
+    details | Gostaria de ser informada caso o horário do voo seja alterado.
+    says: Inscrições abertas | me avisa qdo aparecer "Inscrições abertas"
+    gone: Em manutenção | avise quando "Em manutenção" sair da página
+    drops | me fala se ficar mais barato
+    drops 15% | avisar se o preço cair 15%
+    moves | Por favor, avise-me sempre que o preço mudar, seja para mais ou para menos.
+    under 2000 BRL | me avisa quando o preço estiver abaixo de R$ 2.000
+    stock | avisa qdo voltar pro estoque
+    stock G | tem no tamanho G de novo? me avisa
+    reader | avisa se o preço subir
+    reader | me avisa quando baixar 50 reais
+    reader | Avise-me quando esgotar, por gentileza.
+    reader | se baixar o preço e tiver frete grátis me avisa
+    reader | vale a pena comprar agora?
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "nl": String.raw`
     change | Laat me weten als er iets verandert op deze pagina
@@ -290,6 +370,22 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | Laat me weten als het kouder wordt dan 0 graden
     reader | Ik hoef het niet te weten als de prijs daalt
     reader | Laat me weten als maat 39 er weer is en onder de 80 euro kost
+    change | laat ff weten als er iets verandert
+    change | Wilt u mij een bericht sturen zodra deze pagina is bijgewerkt?
+    details | seintje als het spoor wijzigt
+    says: Inschrijving geopend | geef een seintje als er "Inschrijving geopend" staat
+    gone: Uitgesteld | meld het als "Uitgesteld" er niet meer staat
+    drops | zeg t als ie goedkoper wordt
+    drops 20% | melding bij 20% prijsdaling
+    moves | laat het weten als de prijs verandert, omhoog of omlaag maakt niet uit
+    under 60 EUR | app me als de prijs onder de 60 euro komt
+    stock | Ik zou graag een bericht ontvangen wanneer dit artikel weer op voorraad is.
+    stock XL | weer in maat XL? laat weten
+    reader | waarschuw me als het duurder wordt
+    reader | laat weten als er 25 euro af gaat
+    reader | zeg het als het uitverkocht is
+    reader | alleen als de rode weer leverbaar is, de blauwe hoef ik niet
+    reader | laat weten als mijn bestelling verzonden is en hij in Utrecht ligt
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "hi": String.raw`
     change | इस पेज पर कुछ भी बदले तो मुझे बता देना
@@ -341,6 +437,22 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | मैच शुरू हो तो बता देना
     reader | क्या दाम और कम होगा?
     reader | तापमान 20 से नीचे जाए तो बताना
+    change | पेज पर कुछ भी बदले तो बता देना
+    details | ट्रेन का प्लेटफॉर्म बदले तो बताना
+    details | कृपया मुझे सूचित करें यदि उड़ान के समय में कोई परिवर्तन हो।
+    says: परिणाम घोषित | जब "परिणाम घोषित" लिखा आए तब बताओ
+    gone: जल्द आ रहा है | "जल्द आ रहा है" हट जाए तो बता देना
+    drops | सस्ता हो तो बता देना यार
+    drops 20% | दाम 20% कम होने पर सूचना
+    moves | कीमत में कोई भी बदलाव हो, बढ़े या घटे, मुझे बताइए
+    under 1500 INR | जब कीमत ₹1,500 से कम हो जाए तो बताना
+    stock | जब यह सामान दोबारा स्टॉक में आ जाए तो कृपया मुझे सूचित कर दीजिएगा।
+    stock M | M साइज वापस आए तो बताना
+    reader | दाम बढ़ जाए तो बताना
+    reader | कीमत 500 रुपये कम हो तो बताओ
+    reader | जब सारे टिकट बिक जाएं तब बताना
+    reader | नीली वाली शर्ट वापस आए तो बताना, बाकी नहीं
+    reader | इसको कब खरीदना ठीक रहेगा?
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "hi-Latn": String.raw`
     change | is page pe kuch bhi change ho to bata dena
@@ -390,6 +502,22 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | match shuru ho to batana
     reader | price kab kam hoga?
     reader | price kam ho to mat batana
+    change | kuch bhi change ho page pe to bata dena
+    change | Agar is page par koi naya update aaye to kripya mujhe suchit kar dijiyega.
+    details | flight ka gate badle to batana
+    says: Admit card released | jab "Admit card released" likha aaye tab batana
+    gone: Coming soon | "Coming soon" hat jaye to msg krna
+    drops | sasta ho to bta dena bhai
+    drops 30% | price 30% gire to alert
+    moves | price me koi bhi change ho upar ya niche batao
+    under 999 INR | jab price 999 rupaye ya usse kam ho to batana
+    stock | wapas stock me aaye to bolna
+    stock 9 | size 9 wapas aaya to turant batao
+    reader | mehenga ho jaye to batana
+    reader | jab daam 200 rupaye gir jaye tab batana
+    reader | sold out ho jaye to bata dena
+    reader | stock me aaye aur 2000 se kam ho tabhi batana
+    reader | koi naya review daale to batana
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "ta": String.raw`
     change | இந்தப் பக்கத்தில் ஏதாவது மாற்றம் வந்தால் சொல்லுங்கள்
@@ -441,6 +569,22 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | மேட்ச் ஆரம்பித்தால் சொல்லு
     reader | விலை எப்போ குறையும்?
     reader | நாளைக்கு இதை வாங்க ஞாபகப்படுத்து
+    change | இந்த பக்கத்துல ஏதாவது மாறினா சொல்லு
+    details | ரயில் பிளாட்பாரம் மாறினா சொல்லுங்க
+    details | விமானம் புறப்படும் நேரம் மாறினால் தயவுசெய்து எனக்குத் தெரிவிக்கவும்.
+    says: முடிவுகள் வெளியீடு | "முடிவுகள் வெளியீடு" என்று வந்தால் சொல்லவும்
+    gone: விரைவில் | "விரைவில்" என்ற வார்த்தை போயிடுச்சுனா சொல்லு
+    drops | விலை குறைஞ்சா சொல்லு
+    drops 15% | விலை 15% குறைந்தால் தகவல்
+    moves | விலையில் எந்த மாற்றம் வந்தாலும், கூடினாலும் குறைந்தாலும், எனக்குச் சொல்லுங்கள்
+    under 3000 INR | விலை 3000 ரூபாய்க்கு கீழே வந்தா சொல்லு
+    stock | இந்தப் பொருள் மீண்டும் கையிருப்பில் வந்ததும் எனக்குத் தெரியப்படுத்துங்கள்.
+    stock L | L சைஸ் திரும்ப வந்தா சொல்லு
+    reader | விலை ஏறினா சொல்லு
+    reader | விலை 100 ரூபாய் குறைந்தால் சொல்லுங்கள்
+    reader | எல்லாம் வித்து தீர்ந்துட்டா சொல்லு
+    reader | சிவப்பு கலர் மட்டும் திரும்ப வந்தா சொல்லு, மத்தது வேண்டாம்
+    reader | இதை இப்போ வாங்கலாமா?
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "te": String.raw`
     change | ఈ పేజీలో ఏదైనా మారితే నాకు చెప్పండి
@@ -492,6 +636,20 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | మ్యాచ్ మొదలైతే చెప్పు
     reader | ధర తగ్గితే చెప్పొద్దు
     reader | ధర 1000 దాటితే చెప్పు
+    change | ఈ పేజీలో ఏమైనా మారితే చెప్పు
+    details | ట్రైన్ ప్లాట్‌ఫామ్ మారితే చెప్పు
+    details | విమానం బయలుదేరే సమయం మారితే దయచేసి నాకు తెలియజేయండి.
+    says: ఫలితాలు విడుదల | "ఫలితాలు విడుదల" అని కనిపిస్తే చెప్పండి
+    gone: త్వరలో | "త్వరలో" అనే మాట పోగానే చెప్పు
+    drops | రేటు తగ్గితే చెప్పు
+    drops 25% | ధర 25% తగ్గితే అలర్ట్
+    moves | ధర పెరిగినా తగ్గినా నాకు చెప్పండి
+    under 5000 INR | ధర ₹5,000 కంటే తక్కువ అయితే చెప్పు
+    stock | ఈ వస్తువు మళ్ళీ స్టాక్‌లోకి వచ్చినప్పుడు దయచేసి నాకు తెలియజేయగలరు.
+    stock XL | XL సైజ్ మళ్ళీ వస్తే చెప్పు
+    reader | ధర 300 రూపాయలు తగ్గితే చెప్పండి
+    reader | స్టాక్‌లోకి వచ్చి ధర కూడా తగ్గితేనే చెప్పు
+    reader | కొత్త ఎపిసోడ్ వస్తే చెప్పు
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "bn": String.raw`
     change | এই পেজে কিছু বদলালে আমাকে জানাবেন
@@ -544,6 +702,22 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | খেলা শুরু হলে বলো
     reader | দাম কি আরও কমবে?
     reader | দাম ৫০০ টাকার নিচে নামলে আর L সাইজ থাকলে জানিও
+    change | পেজে কিছু বদলালে জানাস
+    change | এই পাতায় কোনো পরিবর্তন হলে অনুগ্রহ করে আমাকে জানাবেন।
+    details | ট্রেনের প্ল্যাটফর্ম বদলালে বলো
+    says: ফলাফল প্রকাশিত | "ফলাফল প্রকাশিত" লেখা এলে জানাবেন
+    gone: শীঘ্রই আসছে | "শীঘ্রই আসছে" লেখাটা উঠে গেলে বলিস
+    drops | দাম কমলে বলিস তো
+    drops 10% | দাম ১০% কমলে জানাও
+    moves | দাম বাড়ুক বা কমুক, যেকোনো পরিবর্তন হলে জানাবেন
+    under 800 | দাম ৮০০ র নিচে নামলে বোলো
+    stock | জিনিসটি আবার স্টকে এলে দয়া করে আমাকে একটু জানাবেন।
+    stock M | M সাইজ আবার এলে জানাও
+    reader | দাম বেড়ে গেলে জানাও
+    reader | দাম ২০০ টাকা কমলে জানাবেন
+    reader | সব বিক্রি হয়ে গেলে বলো
+    reader | শুধু লাল শাড়িটা আবার এলে বলবে, অন্যগুলো না
+    reader | কেউ আমার প্রশ্নের উত্তর দিলে জানিও
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "mr": String.raw`
     change | या पेजवर काही बदल झाला तर मला सांगा
@@ -595,6 +769,21 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | मॅच सुरू झाली की सांग
     reader | किंमत कधी कमी होईल?
     reader | तापमान 15 च्या खाली गेलं तर सांग
+    change | पेजवर काही बदललं तर सांग
+    details | ट्रेनचा प्लॅटफॉर्म बदलला तर कळवा
+    details | विमानाच्या वेळेत बदल झाल्यास कृपया मला कळवावे.
+    says: निकाल जाहीर | "निकाल जाहीर" असं दिसलं की सांगा
+    gone: लवकरच येत आहे | "लवकरच येत आहे" हे निघून गेलं की सांग
+    drops | स्वस्त झालं की सांग ना
+    drops 20% | किंमत 20% कमी झाली तर कळव
+    moves | किंमत वाढो वा कमी होवो, बदल झाला की मला सांगा
+    under 2500 INR | किंमत 2500 रुपयांच्या खाली आली की सांग
+    stock | ही वस्तू पुन्हा स्टॉकमध्ये आल्यावर कृपया मला कळवाल का?
+    stock L | L साइज परत आला की सांग
+    reader | किंमत 150 रुपयांनी कमी झाली तर सांगा
+    reader | सगळी तिकिटं संपली की सांग
+    reader | किंमत 1000 पेक्षा जास्त झाली तर कळवा
+    reader | आत्ता घेऊ की थांबू?
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "gu": String.raw`
     change | આ પેજ પર કંઈ પણ બદલાય તો મને જણાવજો
@@ -645,6 +834,19 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | મેચ ચાલુ થાય ત્યારે કહેજે
     reader | ભાવ ઘટે તો ના કહેતા
     reader | મને કાલે આ ખરીદવાનું યાદ કરાવજો
+    change | પેજ પર કંઈ પણ બદલાય તો કહેજે
+    details | ટ્રેનનું પ્લેટફોર્મ બદલાય તો કહેજો
+    details | ફ્લાઇટના સમયમાં ફેરફાર થાય તો કૃપા કરીને મને જાણ કરશો.
+    says: પરિણામ જાહેર | "પરિણામ જાહેર" લખેલું આવે ત્યારે કહેજો
+    gone: ટૂંક સમયમાં | "ટૂંક સમયમાં" જતું રહે એટલે કહેજે
+    drops | સસ્તું થાય તો કે'જે
+    drops 15% | ભાવ 15% ઘટે તો જાણ કરો
+    moves | ભાવમાં કોઈ પણ ફેરફાર થાય, વધે કે ઘટે, મને જણાવજો
+    under 1200 INR | ભાવ ₹1200 થી ઓછો થાય ત્યારે કહેજે
+    stock | આ વસ્તુ ફરીથી સ્ટોકમાં આવે ત્યારે મહેરબાની કરીને મને જણાવશો.
+    stock S | S સાઇઝ પાછી આવે તો કહેજે
+    reader | ખાલી કાળા રંગનું પાછું આવે તો કહેજે, બીજા નહીં
+    reader | મારો ઓર્ડર નીકળે ત્યારે કહેજે
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "kn": String.raw`
     change | ಈ ಪುಟದಲ್ಲಿ ಏನಾದರೂ ಬದಲಾದರೆ ನನಗೆ ತಿಳಿಸಿ
@@ -695,6 +897,22 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | ಮ್ಯಾಚ್ ಶುರುವಾದಾಗ ಹೇಳು
     reader | ಬೆಲೆ ಯಾವಾಗ ಕಡಿಮೆ ಆಗುತ್ತೆ?
     reader | ಬೆಲೆ 2000 ದಾಟಿದರೆ ತಿಳಿಸಿ
+    change | ಈ ಪೇಜ್‌ನಲ್ಲಿ ಏನಾದ್ರೂ ಬದಲಾದ್ರೆ ಹೇಳು
+    details | ರೈಲಿನ ಪ್ಲಾಟ್‌ಫಾರ್ಮ್ ಬದಲಾದರೆ ತಿಳಿಸಿ
+    details | ವಿಮಾನದ ಸಮಯ ಬದಲಾದರೆ ದಯವಿಟ್ಟು ನನಗೆ ತಿಳಿಸಿ.
+    says: ಫಲಿತಾಂಶ ಪ್ರಕಟ | "ಫಲಿತಾಂಶ ಪ್ರಕಟ" ಅಂತ ಬಂದ್ರೆ ಹೇಳಿ
+    gone: ಶೀಘ್ರದಲ್ಲೇ | "ಶೀಘ್ರದಲ್ಲೇ" ಅನ್ನೋದು ಹೋದ್ಮೇಲೆ ಹೇಳು
+    drops | ರೇಟ್ ಕಮ್ಮಿ ಆದ್ರೆ ಹೇಳು
+    drops 20% | ಬೆಲೆ 20% ಇಳಿದರೆ ತಿಳಿಸಿ
+    moves | ಬೆಲೆ ಹೆಚ್ಚಾದರೂ ಕಡಿಮೆಯಾದರೂ ನನಗೆ ತಿಳಿಸಿ
+    under 4000 INR | ಬೆಲೆ 4000 ರೂಪಾಯಿಗಿಂತ ಕಡಿಮೆ ಆದ್ರೆ ಹೇಳು
+    stock | ಈ ವಸ್ತು ಮತ್ತೆ ಸ್ಟಾಕ್‌ಗೆ ಬಂದಾಗ ದಯವಿಟ್ಟು ನನಗೆ ತಿಳಿಸುವಿರಾ?
+    stock M | M ಸೈಜ್ ಮತ್ತೆ ಬಂದ್ರೆ ಹೇಳು
+    reader | ಬೆಲೆ ಜಾಸ್ತಿ ಆದ್ರೆ ಹೇಳು
+    reader | ಬೆಲೆ 250 ರೂಪಾಯಿ ಇಳಿದರೆ ತಿಳಿಸಿ
+    reader | ಎಲ್ಲಾ ಖಾಲಿ ಆದ್ರೆ ಹೇಳು
+    reader | ಮತ್ತೆ ಸ್ಟಾಕ್ ಬಂದು ಬೆಲೆಯೂ ಕಡಿಮೆ ಇದ್ದರೆ ಮಾತ್ರ ಹೇಳು
+    reader | ಯಾರಾದರೂ ಕಾಮೆಂಟ್ ಹಾಕಿದ್ರೆ ಹೇಳು
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "ml": String.raw`
     change | ഈ പേജിൽ എന്തെങ്കിലും മാറ്റം വന്നാൽ എന്നെ അറിയിക്കണേ
@@ -745,6 +963,20 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | കളി തുടങ്ങുമ്പോൾ പറയണേ
     reader | വില ഇനിയും കുറയുമോ?
     reader | ചുവന്ന ഷർട്ടിന്റെ മാത്രം വില കുറഞ്ഞാൽ പറയണേ
+    details | ട്രെയിനിന്റെ പ്ലാറ്റ്ഫോം മാറിയാൽ പറ
+    details | വിമാനത്തിന്റെ സമയത്തിൽ മാറ്റമുണ്ടായാൽ ദയവായി എന്നെ അറിയിക്കുക.
+    says: ഫലം പ്രസിദ്ധീകരിച്ചു | "ഫലം പ്രസിദ്ധീകരിച്ചു" എന്ന് വന്നാൽ അറിയിക്കണം
+    gone: ഉടൻ വരുന്നു | "ഉടൻ വരുന്നു" എന്നത് മാറിയാൽ പറയണം
+    drops | വില കുറഞ്ഞാ പറയണേ
+    drops 30% | വില 30% കുറഞ്ഞാൽ അറിയിക്കൂ
+    moves | വില കൂടിയാലും കുറഞ്ഞാലും എന്നെ അറിയിക്കണം
+    under 2000 INR | വില 2000 രൂപയിൽ താഴെ ആയാൽ പറയൂ
+    stock | ഈ സാധനം വീണ്ടും സ്റ്റോക്കിൽ വരുമ്പോൾ ദയവായി എന്നെ അറിയിക്കാമോ?
+    stock XL | XL സൈസ് വീണ്ടും വന്നാൽ പറ
+    reader | വില 500 രൂപ കുറഞ്ഞാൽ അറിയിക്കൂ
+    reader | എല്ലാം വിറ്റു തീർന്നാൽ പറയണം
+    reader | പച്ച നിറമുള്ളത് മാത്രം വീണ്ടും വന്നാൽ പറയൂ
+    reader | ഇത് ഇപ്പൊ വാങ്ങുന്നത് നല്ലതാണോ?
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "pa": String.raw`
     change | ਜੇ ਇਸ ਪੇਜ 'ਤੇ ਕੁਝ ਵੀ ਬਦਲੇ ਤਾਂ ਮੈਨੂੰ ਦੱਸਣਾ
@@ -796,6 +1028,21 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | ਮੈਚ ਸ਼ੁਰੂ ਹੋਵੇ ਤਾਂ ਦੱਸੀਂ
     reader | ਤਾਪਮਾਨ 10 ਤੋਂ ਥੱਲੇ ਜਾਵੇ ਤਾਂ ਦੱਸਣਾ
     reader | ਕੀ ਕੀਮਤ ਹੋਰ ਘਟੇਗੀ?
+    change | ਜੇ ਇਸ ਸਫ਼ੇ ਉੱਤੇ ਕੋਈ ਤਬਦੀਲੀ ਹੋਵੇ ਤਾਂ ਕਿਰਪਾ ਕਰਕੇ ਮੈਨੂੰ ਦੱਸ ਦੇਣਾ ਜੀ।
+    details | ਫਲਾਈਟ ਦਾ ਗੇਟ ਬਦਲੇ ਤਾਂ ਦੱਸ ਦਿਓ
+    says: ਨਤੀਜਾ ਐਲਾਨਿਆ | ਜਦੋਂ "ਨਤੀਜਾ ਐਲਾਨਿਆ" ਲਿਖਿਆ ਆਵੇ ਤਾਂ ਦੱਸਣਾ
+    gone: ਜਲਦੀ ਆ ਰਿਹਾ ਹੈ | "ਜਲਦੀ ਆ ਰਿਹਾ ਹੈ" ਹਟ ਜਾਵੇ ਤਾਂ ਦੱਸੀਂ
+    drops | ਸਸਤਾ ਹੋਵੇ ਤਾਂ ਦੱਸੀਂ ਯਾਰ
+    drops 20% | ਕੀਮਤ 20% ਘਟੇ ਤਾਂ ਦੱਸੋ
+    moves | ਕੀਮਤ ਵਧੇ ਜਾਂ ਘਟੇ, ਮੈਨੂੰ ਹਰ ਵਾਰ ਦੱਸਣਾ
+    under 1800 INR | ਜਦੋਂ ਕੀਮਤ 1800 ਰੁਪਏ ਤੋਂ ਘੱਟ ਹੋਵੇ ਦੱਸੀਂ
+    stock | ਜਦੋਂ ਇਹ ਚੀਜ਼ ਦੁਬਾਰਾ ਸਟਾਕ ਵਿੱਚ ਆਵੇ ਤਾਂ ਮੈਨੂੰ ਜ਼ਰੂਰ ਦੱਸਣਾ ਜੀ।
+    stock L | L ਸਾਈਜ਼ ਵਾਪਸ ਆਵੇ ਤਾਂ ਦੱਸੀਂ
+    reader | ਕੀਮਤ ਵਧ ਜਾਵੇ ਤਾਂ ਦੱਸੀਂ
+    reader | ਕੀਮਤ 300 ਰੁਪਏ ਘਟੇ ਤਾਂ ਦੱਸੋ
+    reader | ਸਾਰੀਆਂ ਟਿਕਟਾਂ ਵਿਕ ਜਾਣ ਤਾਂ ਦੱਸਣਾ
+    reader | ਸਿਰਫ਼ ਨੀਲੀ ਪੱਗ ਵਾਪਸ ਆਵੇ ਤਾਂ ਦੱਸੀਂ, ਬਾਕੀ ਨਹੀਂ
+    reader | ਜਦੋਂ ਨਵਾਂ ਗਾਣਾ ਆਵੇ ਤਾਂ ਦੱਸੀਂ
   `.split("\n").map((l) => l.trim()).filter(Boolean),
   "ur": String.raw`
     change | اگر اس پیج پر کچھ بھی بدلے تو مجھے بتا دینا
@@ -847,5 +1094,19 @@ export const WATCH_ASKS: Readonly<Record<string, readonly string[]>> = {
     reader | میچ شروع ہو تو بتانا
     reader | قیمت کب کم ہوگی؟
     reader | مجھے کل یہ خریدنا یاد دلانا
+    details | ٹرین کا پلیٹ فارم بدلے تو بتانا
+    details | اگر پرواز کے وقت میں کوئی تبدیلی ہو تو براہِ کرم مجھے مطلع فرما دیں۔
+    says: نتائج کا اعلان | جب "نتائج کا اعلان" لکھا آئے تو بتانا
+    gone: جلد آ رہا ہے | "جلد آ رہا ہے" ہٹ جائے تو بتا دینا
+    drops | سستا ہو تو بتا دینا یار
+    drops 25% | قیمت 25% کم ہو تو اطلاع دیں
+    moves | قیمت بڑھے یا کم ہو، ہر تبدیلی پر مجھے بتائیں
+    under 5000 | جب قیمت 5000 سے کم ہو جائے تو بتانا
+    stock | جب یہ چیز دوبارہ اسٹاک میں آ جائے تو مہربانی فرما کر مجھے اطلاع دیجیے گا۔
+    stock M | M سائز واپس آئے تو بتاؤ
+    reader | قیمت 500 روپے کم ہو تو بتا دینا
+    reader | جب سب بک جائے تو بتا دینا
+    reader | دوبارہ دستیاب ہو اور ڈیلیوری بھی مفت ہو تب بتانا
+    reader | یہ ابھی لینا چاہیے یا رک جاؤں؟
   `.split("\n").map((l) => l.trim()).filter(Boolean),
 };

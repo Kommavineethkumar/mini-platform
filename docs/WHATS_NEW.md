@@ -56,7 +56,7 @@ This page says what you can do in Mini after the changes that reached `main` on 
 - **Goals:** Give a workspace or project up to five goals linked to tasks and milestones, and see on Home how far each one is.
 - **Ask everyone a question:** Start a poll in a workspace or project, and everyone answers with one press on Home. Names show, it closes by itself, and what came out can go on the Board as a task.
 - **Look back at finished work:** Everyone says what went well, what did not and what to change, and the next steps go on the board. Names show.
-- **Team rules:** Set what Mini does by itself when a task is finished, late or given to somebody, or when a note or page is handed over, looks good or has a decision. It can add a task or a label, tell a teammate, start a note or find a time. See what each rule did, take it back, or switch it off.
+- **Team rules:** Set what Mini does by itself when a task is finished, late or given to somebody, or when a note or page is handed over, looks good or has a decision. It can add a task or a label, tell a teammate, start a note or find a time. See what each rule did, take it back, or switch it off. Use the rules of one workspace or project in another.
 - **Find a time:** Pick a teammate and get the next times when you are both free, with their local time, then invite them in one press.
 - **Share a room:** Send your room to a teammate, or make it the layout for the whole team if you manage the workspace or project.
 - **See your company's logo:** The workspace button and menu show your company's logo or colour.
