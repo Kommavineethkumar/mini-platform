@@ -1,6 +1,6 @@
 // The editor's quieter menus. `EditorMore`: the one "More" button at the end of the note toolbar, holding what used to be a
 // row of buttons (change kind, copy with its formatting or as Markdown, Also on…, share as a brief, a task on Board, its to-dos on Board, delete), the note as a file: export as
-// Markdown, as a web page or as slides, import Markdown files (NoteFiles.tsx), run a recipe on it (runs/recipeThis.ts), and what agents may do with it. `StartFromMenu`: the empty editor's
+// Markdown, as a web page or as slides, import Markdown files (NoteFiles.tsx), run a recipe on it (runs/recipeThis.ts), work through its commands in Terminal (runs/stepsThis.ts), and what agents may do with it. `StartFromMenu`: the empty editor's
 // "Start from a template…", holding the starters that used to be a row of buttons. Both are kit menus (Popover + MenuItem).
 import { deckWorthy } from "@mini/deck/markdown";
 import { mini } from "@mini/sdk";
@@ -35,7 +35,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, onRunRecipe, onSources, onTemplate, onConnections, onAddToTask, onArrange }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, files, find, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, onRunRecipe, onSteps, onSources, onTemplate, onConnections, onAddToTask, onArrange }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -57,6 +57,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onArrange?: () => void;
   /** Open Recipes with this note to run one on (runs/recipeThis.ts). Absent: not offered. */
   onRunRecipe?: () => void;
+  /** Open the note's commands as steps in Terminal (runs/stepsThis.ts, labs). Absent: not offered. */
+  onSteps?: () => void;
   /** Make a template of the note (labs): absent while the switch is off. */
   onTemplate?: () => void;
   /** The notes this one links with, both ways (labs). Absent: not offered. */
@@ -83,7 +85,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
 
   const slides = open && deckWorthy(draft);
   // A menu stays within ten rows: past that, the ones used least wait behind "More…" and open in place.
-  const rows = [canKind, find, onArrange, onConnections, true, true, true, true, slides, files.pick, onSources, onFollowUp, onTemplate, onRunRecipe, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
+  const rows = [canKind, find, onArrange, onConnections, true, true, true, true, slides, files.pick, onSources, onFollowUp, onTemplate, onRunRecipe, onSteps, canAlso, canShare, onPublish && current, onAddToTask, onBoard || (board && !onAddToTask), setAgentAccess && current, canDelete].filter(Boolean).length;
   const long = rows > MENU_MOST;
   // The keyboard goes to the first row "More…" brought in.
   useLayoutEffect(() => { if (all) revealed.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true }); }, [all]);
@@ -128,6 +130,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {onFollowUp && <MenuItem icon="mail" disabled={!draft.trim()} onClick={() => { close(); onFollowUp(); }}>Write a follow-up…</MenuItem>}
           {onTemplate && <MenuItem icon="doc" disabled={!draft.trim()} onClick={() => { close(); onTemplate(); }}>Make a template…</MenuItem>}
           {onRunRecipe && <MenuItem icon="play" disabled={!draft.trim()} onClick={() => { close(); onRunRecipe(); }}>Run a recipe on this…</MenuItem>}
+          {onSteps && <MenuItem icon="term" onClick={() => { close(); onSteps(); }}>Work through it in Terminal</MenuItem>}
           {!long && placeRows}
           {onPublish && current && <MenuItem icon="org" disabled={!draft.trim()} onClick={() => { close(); onPublish(); }}>Publish to your organisation…</MenuItem>}
           {!long && taskRow}

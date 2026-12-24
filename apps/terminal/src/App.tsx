@@ -38,6 +38,7 @@ import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
 import { useSetups, type PaneStart, type Setups } from "./setupsLab";
 import { useTeamShare } from "./teamShare";
+import { useNoteSteps, type NoteSteps } from "./steps/useNoteSteps";
 import { terminalAsks } from "./openTerminal";
 import { EndedRun, putBack } from "./endedRun";
 import { keepRuns, type LastRun, readRuns } from "./keptRun";
@@ -421,7 +422,7 @@ export function App() {
     onLink: (uri) => openLink(uri),
     onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
-    onCommand: (line, id, atPrompt) => { if (historyFeed.typed(line, id, atPrompt)) saveHistory(); },
+    onCommand: (line, id, atPrompt) => { if (atPrompt) noteSteps.current?.entered(line, id); if (historyFeed.typed(line, id, atPrompt)) saveHistory(); },
     copilotHistory: () => history.list(),
     onShortcut: (sc) => shortcut(sc),
     onFocus: (id) => focusPane(id),
@@ -438,7 +439,7 @@ export function App() {
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { lastRuns.current?.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandStart: (id) => { noteSteps.current?.started(id); lastRuns.current?.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
     onCommandDone: (exitCode, id) => {
       lastRuns.current?.ended(id);
       const run = cmdRunsRef.current[id], now = Date.now();
@@ -451,6 +452,7 @@ export function App() {
         if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
       }
       scripts.current?.finished(id);
+      noteSteps.current?.finished(id);
       metaRefresh();
       saveLayout();
     },
@@ -475,6 +477,8 @@ export function App() {
   const scripts = useRef<ScriptsLab | null>(null);
   /** Labs: Say what you want done, and What went wrong (sayit/). */
   const sayIt = useRef<SayIt | null>(null);
+  /** Labs: Work through a note's commands (steps/). */
+  const noteSteps = useRef<NoteSteps | null>(null);
   /** Goes up when a list sends commands to the snippet form, so an open one starts again with them; nothing else restarts it. */
   const snipForm = useRef(0);
 
@@ -1406,6 +1410,7 @@ export function App() {
       setups.current?.refresh();
       scripts.current?.refresh();
       sayIt.current?.refresh();
+      noteSteps.current?.refresh();
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => { s.apply(next); }));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (prev.persistHistory !== next.persistHistory) saveLayout(); // with the last commands' own words, or without them
@@ -1435,6 +1440,7 @@ export function App() {
       if (historyFeed.finished(id, e.command)) saveHistory();
     });
     const offParams = mini.on("params", (params) => {
+      noteSteps.current?.asked(params);
       requestedSession = sessionParam(params);
       if (!requestedSession) return;
       // Living seams: "Go to where it came from" names a session that may have been closed since; say so rather than wait.
@@ -1697,11 +1703,11 @@ export function App() {
   const showTerminal = (id: string) => { if (chatPanesRef.current.has(id)) setChat(id, false); };
   const broadcasting = () => !!(activeRef.current && tabOf(tabsRef.current, activeRef.current)?.broadcast);
   const team = useTeamShare({
-    session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => commandLabs.current?.hide(),
+    session: activeLive, activeId, over: compact, shellIntegration: () => settingsRef.current.shellIntegration, broadcasting, showTerminal, opening: () => { commandLabs.current?.hide(); noteSteps.current?.hide(); },
   });
   const lists = useCommandLabs({
     activeId, session: activeLive, settings: () => settingsRef.current, over: compact, snippets, openSnippet: (draft) => { snipForm.current++; openSnippets(draft); }, openFile: openFileLink, openLink,
-    showTerminal, broadcasting, share: team.canShare ? team.shareEntry : undefined, opening: team.hide,
+    showTerminal, broadcasting, share: team.canShare ? team.shareEntry : undefined, opening: () => { team.hide(); noteSteps.current?.hide(); },
   });
   commandLabs.current = lists;
   const setupsLab = useSetups({
@@ -1725,6 +1731,12 @@ export function App() {
     closeOthers: () => { if (findRef.current.open) closeFind(); setHistOpen(null); setSnipOpen(null); scripts.current?.leave(); },
   });
   sayIt.current = say;
+  const steps = useNoteSteps({
+    settings: () => settingsRef.current, activeId, over: compact, live: (id) => live.current.get(id), folder: folderOf, broadcasting, showTerminal,
+    view: (id) => { const v = sessionsRef.current.find((s) => s.id === id); return v && { agent: !!v.agent, fg: !!v.fg }; }, start: (cwd) => newSession(cwd ? { cwd } : {}),
+    held: () => { if (ptyTaken()) setHeld("run"); return ptyTaken(); }, ask: agent === false ? undefined : (id) => { last.ask(id); }, opening: () => { team.hide(); commandLabs.current?.hide(); },
+  });
+  noteSteps.current = steps;
   const actions = (
     <>
       {pill && (
@@ -1736,6 +1748,7 @@ export function App() {
       {say.button}
       {lists.button}
       {team.button}
+      {steps.button}
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       {copyCall && selCall && <IconButton icon="term" label="Open in Mini's bar" title="Nothing runs until you confirm there" onClick={openSelectedCall} />}
       {/* Terminal or Chat: offered once a coding agent runs in this pane, and kept while Chat is showing. */}
@@ -1923,8 +1936,9 @@ export function App() {
 
       {lists.panel}
       {team.panel}
+      {steps.panel}
       {/* One column at a time: an open list stands where the sessions are, which the tabs still reach. */}
-      {!compact && !lists.open && !team.open && (
+      {!compact && !lists.open && !team.open && !steps.open && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count"><RollingTally value={sessions.length} /></span>}</div>
           <div class="list" ref={sideListRef} data-mini-region="sessions/list" data-mini-region-label="Session list">
@@ -1995,6 +2009,7 @@ export function App() {
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
             {scriptsLab.row(() => setMoreMenu(null))}
+            {steps.row(() => setMoreMenu(null))}
             {say.on && <MenuItem icon="agent" onClick={() => { setMoreMenu(null); say.toggle(); }} shortcut={sk("sayIt")}>Say what you want done…</MenuItem>}
             {lists.list && <MenuItem icon="list" onClick={() => { setMoreMenu(null); lists.toggleCommands(); }} shortcut={sk("commands")}>Commands in this session</MenuItem>}
             {cmdRuns[activeId]?.took !== undefined && <MenuItem icon="copy" onClick={() => { setMoreMenu(null); void copyLastOutput(); }}>Copy last command's output</MenuItem>}

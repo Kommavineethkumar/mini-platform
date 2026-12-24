@@ -126,7 +126,7 @@ function scanSh(source: string): Scan {
     if (doc) { endWord(); docs.push({ end: doc[3] ?? "", tabs: !!doc[1] }); out += doc[0]; i += doc[0].length - 1; first = false; continue; }
     if (c === "<" && next === "<") { out += source.slice(i, i + 3); i += 2; continue; }
     if (c === "\n") {
-      const waits = dangling;
+      const waits: boolean = dangling;
       endWord();
       out += c;
       if (docs.length) {
