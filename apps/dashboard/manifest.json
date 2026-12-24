@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.dashboard",
   "name": "Dashboard",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own.",
   "icon": "icon.svg",
