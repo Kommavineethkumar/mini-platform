@@ -199,6 +199,7 @@ export const scenarios: Scenario[] = [
       void runTurn(p, { text: "Write the report", options: opts({ provider: "anthropic" }), signal: stop.signal, onRun: (r) => { runId = r.id; } }).catch(() => undefined);
       await closed; stop.abort();
       const next = reader(state === "unknown" ? [read(1), [text("The report"), done()]] : [[text("The report"), done()]]);
+      next.invokeImpl = () => ({ status: "ok", output: { text: "x" } }); // what was written, read back
       next.store = disk; next.callOutcome = async () => (state === "done" ? { state, outcome: "ok" } : { state });
       e.watch(next);
       const store = new AgentStore(disk);
