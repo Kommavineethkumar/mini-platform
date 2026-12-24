@@ -84,10 +84,10 @@ const big = (v: DataView, at: number): number => {
   return Number(n);
 };
 
-/** Zip keeps local time in steps of two seconds, from 1980. */
+/** Zip keeps local time in steps of two seconds, from 1980, whose first moment programs write when they know no date. */
 export function dosTime(date: number, time: number): number | undefined {
   const month = (date >> 5) & 15, day = date & 31;
-  if (!month || month > 12 || !day) return undefined;
+  if (!month || month > 12 || !day || (date === 0x21 && time === 0)) return undefined;
   const at = new Date(1980 + (date >> 9), month - 1, day, time >> 11, (time >> 5) & 63, (time & 31) * 2).getTime();
   return Number.isFinite(at) ? at : undefined;
 }

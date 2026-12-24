@@ -80,7 +80,7 @@ describe("reading the list", () => {
     const extra = Uint8Array.from([0x55, 0x54, 5, 0, 1, n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24]);
     const [exact, local, none] = await listOf([{ name: "a", extra }, { name: "b", date, time }, { name: "c", date: 0 }]);
     expect([need(exact).mtime, need(local).mtime, need(none).mtime]).toEqual([at, at - 1000, undefined]);
-    expect(dosTime(...dosStamp(new Date(1970, 0, 1).getTime()))).toBe(new Date(1980, 0, 1).getTime());
+    expect(dosTime(...dosStamp(new Date(1970, 0, 1).getTime()))).toBeUndefined();
   });
   it("says in words why a zip cannot be opened", async () => {
     const good = build([{ name: "a.txt", data: "hello" }]);
