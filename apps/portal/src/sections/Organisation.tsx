@@ -111,7 +111,7 @@ function ScopedOrganisation({ s }: { s: ReturnType<typeof useSession> }) {
               {SWATCHES.map((c) => <button key={c} type="button" disabled={!editable || busy} aria-label={`Use ${c}`} aria-pressed={color.toLowerCase() === c} onClick={() => edit({ color: c })} style={{ width: 24, height: 24, borderRadius: "var(--r-round)", border: 0, background: c, boxShadow: color.toLowerCase() === c ? "0 0 0 2px var(--ground), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px var(--hair2)" }} />)}
               {/* The clear button sits in the field, so that choosing a colour never pushes anything to another line. */}
               <span style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
-                <input class="inp mono" aria-label="Colour as hex" placeholder="No colour" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 118, paddingRight: 32, fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
+                <input class="inp mono" aria-label="Colour as hex" placeholder="No colour" disabled={!editable || busy} value={color} onInput={(e) => edit({ color: e.currentTarget.value.trim() })} style={{ width: 118, paddingRight: "var(--sp-8)", fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 var(--bw-md) var(--danger)" : undefined }} />
                 {color && editable && <span style={{ position: "absolute", right: 2, display: "inline-flex" }}><IconButton icon="x" size={12} label="Clear the colour" disabled={busy} onClick={() => edit({ color: "" })} /></span>}
               </span>
             </div>
