@@ -79,7 +79,7 @@ describe("the meta-prompt", () => {
     const at = order.map((heading) => text.indexOf(`\n${heading}: <`));
     expect(at.every((n) => n > 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(BUILD_PROMPT_TOKEN_BUDGET).toBe(24000);
+    expect(BUILD_PROMPT_TOKEN_BUDGET).toBe(32000);
     expect(estimateTokens(text) + BRIEF_MAX_TOKENS).toBeLessThan(BUILD_PROMPT_TOKEN_BUDGET);
   });
 
@@ -87,7 +87,7 @@ describe("the meta-prompt", () => {
     const text = briefSystemPrompt();
     expect(text).toContain("5. Name the one thing the person needs to see or do first.");
     expect(text).toContain("Omit optional extras before adding another toolbar.");
-    expect(text).toContain("For unspecified scope, finish 3–5 linked actions. Use one view unless another is needed.");
+    expect(text).toContain("A small tool is one view with 3–5 linked actions, finished.");
     expect(text).toContain("SCREEN: <main object, labelled result, primary action, selected item if any>");
     expect(text).toContain("FEATURES: <action → state change → visible result, including invalid input and recovery>");
     expect(text).not.toContain("search, dates, statuses, history and summaries");
