@@ -7,7 +7,7 @@
 // When the shell cannot tell whether the close quits (an older host, an icon whose state is unknown), it does not ask:
 // it never warns that something will stop when it may not. Pure.
 import type { BackgroundInfo } from "./backgroundLogic";
-import { quitQuestion, type QuitQuestion } from "./quitAsk";
+import { goesOnLater, quitQuestion, type QuitQuestion } from "./quitAsk";
 import type { TailItem } from "./pointerTail";
 
 export interface CloseFacts {
@@ -39,9 +39,9 @@ export function closeQuestion(work: readonly TailItem[]): QuitQuestion | null {
   const n = work.length;
   return {
     title: "Close Mini?",
-    body: n === 1
+    body: (n === 1
       ? "Closing this window quits Mini. One thing is still running, and quitting stops it."
-      : `Closing this window quits Mini. ${COUNT[n] ?? String(n)} things are still running, and quitting stops them.`,
+      : `Closing this window quits Mini. ${COUNT[n] ?? String(n)} things are still running, and quitting stops them.`) + goesOnLater(work),
     list: q.list,
   };
 }

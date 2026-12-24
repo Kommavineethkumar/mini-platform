@@ -39,6 +39,7 @@ import { clearSelection, readSelection, writeSelection } from "./restore";
 import { editKept, estimateTokens, keptLines, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
+import { goesOnByItself } from "../core/after-restart";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, MAX_BRANCHES, branchForRegenerate, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
@@ -1307,6 +1308,7 @@ export class Controller {
       await this.open(id);
     }
     this.startLiveSync();
+    void this.goOnAfterCut(this.cutOff.splice(0));
     await bgBoot;
   }
 
@@ -1317,7 +1319,7 @@ export class Controller {
    * The chat that was in front in this workspace, if it is still listed. A saved one that is gone (deleted meanwhile)
    * opens nothing and is forgotten, so the list shows with no error. Only call with a successfully read list:
    * an unreadable list is not evidence that the chosen chat is gone. Without a saved one the newest chat opens.
-   * Only ever opens it for reading: nothing is sent and no run is resumed (an unfinished run shows as interrupted).
+   * Only ever opens it for reading: nothing is sent (a job that Mini closed on goes on apart from this, `goOnAfterCut`).
    */
   private async restoredConv(convs: ConversationSummary[]): Promise<string | undefined> {
     const workspace = this.selWorkspace, nav = this.navSeq;
@@ -10311,7 +10313,7 @@ export class Controller {
     const workspace = this.selWorkspace;
     const active = () => !this.disposed && this.selWorkspace === workspace;
     const previousRuns = this.state.runs;
-    const runs = await findInterruptedRuns(this.store).catch((): Run[] => []);
+    const runs = await findInterruptedRuns(this.store, Date.now(), this.openSince).catch((): Run[] => []);
     if (!runs.length || !active()) return;
     const previousList = this.state.convs;
     const convs = await this.store.listConversations().catch(() => undefined);
@@ -10332,6 +10334,26 @@ export class Controller {
     }
     this.tasksChanged();
     this.announce();
+    if (this.state.ready) void this.goOnAfterCut(runs);
+    else this.cutOff.push(...runs);
+  }
+
+  /** When this view was opened: an owner that wrote since may only be waking up (core/resume.ts `AWAKE_MS`). */
+  private readonly openSince = Date.now();
+  /** Jobs found cut off before the chats were loaded. */
+  private cutOff: Run[] = [];
+
+  /** The person's own jobs that Mini closed on go on from where they stopped. The view that found one takes it; others stay with Resume. */
+  private async goOnAfterCut(runs: readonly Run[]): Promise<void> {
+    if (!this.ownerView || !readSettings(this.mini.settings).afterRestart) return;
+    for (const { id, conversationId } of runs) {
+      const [run, conv] = await Promise.all([this.store.getRun(id), this.store.getConversation(conversationId)]).catch(() => []);
+      if (this.disposed || !run || !goesOnByItself(run, conv, Date.now())) continue;
+      let session = this.sessionMap.get(conversationId);
+      if (!session) this.sessionMap.set(conversationId, (session = this.makeSession(conversationId)));
+      // Not here after all (another view was first, or a question stayed open): it stands in its chat with Resume.
+      void session.resumeInterrupted(id, true).catch(() => this.refreshList()).catch(() => undefined);
+    }
   }
 
   async resumeInterrupted(runId: string): Promise<void | "unconfirmed"> {

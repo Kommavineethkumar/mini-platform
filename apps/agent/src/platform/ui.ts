@@ -5,7 +5,7 @@ import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
-import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
+import { asCallOutcome, answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -160,6 +160,13 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       // through the capability.
       if (!mode && !extra?.idempotencyKey && !extra?.mustAsk && !extra?.attended) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
       return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, ...here });
+    },
+    async callOutcome(task, idempotencyKey) {
+      try {
+        return asCallOutcome(await mini.cap("actions.invoke", "outcome", { task, idempotencyKey }));
+      } catch {
+        return undefined; // an older host cannot say
+      }
     },
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => mini.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);

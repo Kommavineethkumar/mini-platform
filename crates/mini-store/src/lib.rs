@@ -38,6 +38,8 @@ pub struct ActionApprovalScope<'a> {
     pub context: &'a Context,
     pub app_id: &'a str,
     pub routed_to: &'a str,
+    /// What the action does now (`none`, `local`, `external`, `destructive`): a yes covers only what the person was shown.
+    pub side_effect: &'a str,
 }
 
 /// The place a call reaches, as the host names it for a bound task yes (`detail.bind` on the request it asked).
@@ -2454,6 +2456,9 @@ impl Store {
                     || req.task.as_deref() != task
                     || req.routed_to != scope.routed_to
                     || req.decided_by.as_deref() != Some(scope.routed_to)
+                    // An update can make an action reach further than when the person said yes. A request that does not say
+                    // what it was shown as (made before this was kept) is judged by the rest.
+                    || req.detail["sideEffect"].as_str().is_some_and(|shown| shown != scope.side_effect)
                     || serde_json::from_value::<Context>(req.detail["context"].clone())
                         .ok()
                         .as_ref()
@@ -5150,7 +5155,7 @@ mod tests {
             action: Some("notes.purge.v1".into()),
             capability: None,
             summary: "Purge".into(),
-            detail: json!({ "context": context }),
+            detail: json!({ "context": context, "sideEffect": "local" }),
             risk: Risk::High,
             status: RequestStatus::Allowed,
             decision: Some(Decision::AllowOnce),
@@ -5182,15 +5187,18 @@ mod tests {
             workspace: "local:ws_other".into(),
             ..Default::default()
         };
-        for (context, app_id, routed_to) in [
-            (&other, "dev.test.notes", "user"),
-            (&context, "dev.test.other", "user"),
-            (&context, "dev.test.notes", "org:org_1"),
+        for (context, app_id, routed_to, side_effect) in [
+            (&other, "dev.test.notes", "user", "local"),
+            (&context, "dev.test.other", "user", "local"),
+            (&context, "dev.test.notes", "org:org_1", "local"),
+            // An update made the action reach outside since the yes.
+            (&context, "dev.test.notes", "user", "external"),
         ] {
             let scope = ActionApprovalScope {
                 context,
                 app_id,
                 routed_to,
+                side_effect,
             };
             assert!(s
                 .request_take_allowance_at(
@@ -5215,6 +5223,7 @@ mod tests {
                         context: &context,
                         app_id: "dev.test.notes",
                         routed_to: "user",
+                        side_effect: "local",
                     };
                     s.request_take_allowance_at(
                         &a,

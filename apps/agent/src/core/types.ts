@@ -2036,6 +2036,15 @@ export interface ResumeTool {
  */
 export type RunOwnerView = "panel" | "main" | "worker";
 
+/** A step that was cut off after it was sent and that nobody can vouch for (core/after-restart.ts). `left`: the person said to leave it. */
+export interface UnsureStep { action: string; title: string; input: unknown; at: number; left?: true }
+/** How a call the host has a receipt for went (CONTRACT "Invoke body"). */
+export interface CallOutcome { state: "not_started" | "running" | "done" | "unknown"; outcome?: "ok" | "error"; errorCode?: string; startedAt?: number }
+export interface AgentPlatform {
+  /** How this run's own call with that retry key went, asked without sending it again. Undefined when the host cannot tell. */
+  callOutcome?(task: string, idempotencyKey: string): Promise<CallOutcome | undefined>;
+}
+
 export interface ResumePoint {
   runId: string;
   conversationId: string;
@@ -2061,6 +2070,12 @@ export interface ResumePoint {
   /** Parallel model calls can have more than one outstanding tool. */
   pendingTools?: ResumeTool[];
   turn?: { text: string; stopReason?: string };
+  /** When the run was last alive before the cut it is going on from (core/after-restart.ts). */
+  cutAt?: number;
+  /** How often it went on without the person's press since it last finished a step, and how many it had finished then. */
+  byItself?: { finished: number; times: number };
+  /** Steps that may already have happened: repeating one asks the person first, whatever the mode. */
+  unsure?: UnsureStep[];
   options?: Omit<RunOptions, "control" | "parent" | "hooks" | "admission" | "onStainKept">;
   admission?: BotRunAdmission;
 }

@@ -33,6 +33,8 @@ export interface AgentSettings {
   easySteps: boolean;
   /** A run whose checklist is getting done goes on past `maxSteps` by itself (off by default: it costs more). */
   goOn: boolean;
+  /** A chat job that was cut off when Mini closed goes on by itself (core/after-restart.ts). */
+  afterRestart: boolean;
   /** The model for those, `provider::model` or an id; "": Mini picks one. */
   easyModel: string;
   memory: boolean;
@@ -131,6 +133,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     modelPrices: s.modelPrices,
     easySteps: s.easySteps !== false,
     goOn: s.goOn === true,
+    afterRestart: s.afterRestart !== false,
     easyModel: typeof s.easyModel === "string" ? s.easyModel.trim() : "",
     memory: s.memory !== false,
     rememberTasks: s.rememberTasks !== false,

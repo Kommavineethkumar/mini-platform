@@ -26,6 +26,7 @@ export const tool = (id: string, name: string, input: unknown): ModelChunk => ({
 
 export class FakePlatform implements AgentPlatform {
   listSkillsForResume?: AgentPlatform["listSkillsForResume"];
+  callOutcome?: AgentPlatform["callOutcome"];
   stainWashes?: AgentPlatform["stainWashes"];
   store = new MemoryKv();
   events: AgentEvent[] = [];

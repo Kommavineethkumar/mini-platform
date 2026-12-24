@@ -4644,6 +4644,13 @@
       "default": false
     },
     {
+      "key": "afterRestart",
+      "type": "boolean",
+      "title": "Go on after Mini was closed",
+      "description": "A job that was cut off goes on by itself when the Agent opens again. A step that may already have happened is never repeated without asking you.",
+      "default": true
+    },
+    {
       "key": "maxConcurrentRuns",
       "type": "number",
       "title": "Runs at once",

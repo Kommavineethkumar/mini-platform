@@ -2110,7 +2110,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             let hash = asked.as_ref().map_or_else(|| input_hash(&req.input), |a| a.hash(&req.input));
             let site = site_for_action(&def, &req.input);
             let routed_to = routed.as_ref().map_or_else(|| "user".into(), |(_, org)| format!("org:{org}"));
-            let scope = ActionApprovalScope { context: &ctx, app_id: &app.id, routed_to: &routed_to };
+            let scope = ActionApprovalScope { context: &ctx, app_id: &app.id, routed_to: &routed_to, side_effect: side_effect_str(def.side_effect) };
             let bind = bind_for_action(&def, &req.input);
             // The call's place, also for a call routed to the org's admins: an admin's "Allow for this task, {place} only"
             // (TRUST-SPEC.md 5.11) covers only that place. Only a yes the org gave covers a routed call (`scope.routed_to`).

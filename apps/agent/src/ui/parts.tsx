@@ -1407,7 +1407,7 @@ export function RunBody({ run, c, compact, by, plan: planActions, onApplyFix, me
       )}
       {run.status === "interrupted" && (
         <div class="run-stopped">
-          <span>Interrupted. Resume from the last saved step?</span>
+          <span>Interrupted before it finished. It can go on from the last saved step.</span>
           <TranscriptRunRecovery c={c} run={run} />
         </div>
       )}
