@@ -823,7 +823,8 @@ export function App() {
     if (!holdsTyped(currentForm.current)) return false;
     setAsked({ by: "press", then });
     // The question opens on its safe answer, once the More menu has closed and handed focus back.
-    setTimeout(() => focusOn(".keep-writing"), 0);
+    // Its ring shows after a press too: it says which answer Enter gives.
+    setTimeout(() => library.current?.querySelector<HTMLElement>(".keep-writing")?.focus(BY_KEY), 0);
     return true;
   }
   function keepWriting() { setAsked(null); focusOn(".create-card form input, .create-card form textarea"); }
