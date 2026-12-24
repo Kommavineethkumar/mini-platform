@@ -25,6 +25,10 @@
   grid-template-areas: "rail stage stage stage" "rail start dock end";
   padding: 0 var(--sp-3) var(--sp-25);
 }
+/* With no screens down the side there is no gap for them either, so the app stands as far from one edge as from the other. */
+.bd-working[data-room="app"] > .bd-work:not(:has(> .bd-rail)) { padding-left: 0; }
+/* A notice stands over the app, not on it: its sides are the app's sides. */
+.bd-working[data-room] > .mini-banner { margin: 0 var(--sp-3) var(--sp-2); }
 .bd-working[data-room="chat"] > .bd-work {
   grid-template-columns: var(--bd-thread-w) auto minmax(max-content, 1fr) minmax(max-content, 1fr); column-gap: 0;
   grid-template-areas: "chat split stage stage" "chat split start end"; padding-left: 0;
@@ -62,7 +66,7 @@
 .bd-docked[data-open="false"] :is(.bd-thread-log, .bd-notes-line, .bd-notes-offer) { display: none; }
 .bd-docked .bd-thread-composer { margin: 0; border: 0; border-radius: 0; background: none; }
 .bd-docked .bd-thread-composer { padding: 0 var(--sp-1); }
-.bd-docked .bd-thread-composer textarea.inp { min-height: 0; }
+.bd-docked .bd-thread-composer textarea.inp { display: block; min-height: 0; }
 .bd-docked .bd-thread-send { padding: 0 var(--sp-1) var(--sp-2) var(--sp-2); }
 .bd-docked[data-open="false"] .bd-thread-composer { flex-direction: row; align-items: center; min-height: 48px; }
 .bd-docked[data-open="false"] .bd-thread-composer > :first-child { flex: 1; }
