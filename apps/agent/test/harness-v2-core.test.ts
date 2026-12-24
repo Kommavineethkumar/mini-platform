@@ -1016,6 +1016,6 @@ describe("AgentSession: queue management and per-send options", () => {
     expect(runs.map((r) => r.interactionMode)).toContain("plan");
     expect(p.requests[0].system).toContain("Plan mode");
     expect(p.requests[1].system).toContain("Sort mail by urgency.");
-    expect(p.requests[1].system).toContain("Read mode");
+    expect(p.requests[1].system).toContain("Mode: Look only");
   });
 });
