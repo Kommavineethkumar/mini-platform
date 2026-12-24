@@ -2,7 +2,7 @@
 // by frame/Frame.tsx). Nothing here leaves the device: the one preference is `mini.sidebarHoverReveal` in localStorage.
 import { computed, effect, signal } from "@preact/signals";
 import { lockedNow, presenting, shieldFromGlance } from "./audience";
-import { sidebarHoverReveal, sidebarSheet } from "./store";
+import { sidebarCanDock, sidebarHoverReveal, sidebarSheet } from "./store";
 import { edgeRevealBlock, peekEdge } from "./sidebarPeekModel";
 
 /** The sidebar sheet on screen was brought by the pointer (the edge or the rail), not by a click or the keyboard. */
@@ -19,9 +19,12 @@ export const edgeRevealBlocked = computed(() => edgeRevealBlock({
 /** The pointer may reveal the hidden sidebar. */
 export const edgeRevealOn = computed(() => edgeRevealBlocked.value === null);
 
-/** Put a pointer peek away (a row was picked in it). A sheet opened by a click or the keyboard stays. */
+/**
+ * A row was picked in the floating sidebar: put it away when the pointer brought it, or when the window has no room for it beside the
+ * page (there it lies over what the person just asked for). In a wide window one opened by a click or the keyboard stays.
+ */
 export function putPeekAway(): void {
-  if (sidebarPeeking.peek() && sidebarSheet.peek()) sidebarSheet.value = false;
+  if (sidebarSheet.peek() && (sidebarPeeking.peek() || !sidebarCanDock.peek())) sidebarSheet.value = false;
 }
 
 /** The edge to reveal from, read from the document's direction. */

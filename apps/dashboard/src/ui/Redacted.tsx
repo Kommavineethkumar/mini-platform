@@ -27,6 +27,9 @@ export function redact(data: unknown, privacy: string | undefined): RedactedWidg
   return mini.redactWidget(data, privacy, "dashboard");
 }
 
+/** Whether everything of this privacy may show now: not while presenting or locked. Read `audience.value` to be drawn again. */
+export const showsAll = (privacy: string | undefined): boolean => redact({ kind: "list", items: [] }, privacy).level === "full";
+
 const hiddenText = (why?: string) => (why === "presenting" ? "Hidden while presenting" : why === "locked" ? "Hidden while locked" : "Hidden");
 
 type Item = { title?: string; subtitle?: string; redacted?: boolean; icon?: string };

@@ -11,6 +11,7 @@ export { goToProblem, openProblem, problemsNow, showProblems } from "./problems/
 export { openRunError, putCardsAway, runNow, showRun } from "./run/runField";
 export { endPlaceLitIn, placeLitEffect } from "./placeLitField";
 export { rewindGhostEffect, rewindGhostShows } from "./rewindGhostField";
+export { toggleLink, toggleMark } from "./textMarks";
 export { defaultIndent, detectIndent } from "./indent/detect";
 export { guidesSlot } from "./guides/slot";
 export { indentExtension } from "./indent/indentField";

@@ -7,6 +7,7 @@ import type { Message } from "@mini/types";
 import type { Names } from "@mini/sdk/conversations";
 import { BotForm, usualJob } from "./BotLine";
 import { TITLE_MAX, draftOf, keepProblem, lineToKeep, type Draft, type Keep, type KeepTo, type KeptAs } from "./keep";
+import { useArrived } from "./motion";
 import type { BotLines } from "./useBots";
 import type { Keeper } from "./useKeep";
 
@@ -69,7 +70,7 @@ function KeepForm({ draft, today, keep, bot, onDone }: { draft: Draft; today: st
         {k.as === "event" && <TimeField label="Time" value={k.time} onInput={(time) => change({ time })} />}
       </div>
       <p id={id} class="brief-keep-who">{WHO[k.as]}</p>
-      {before && !error && <p class="brief-keep-who">You already made {before === "task" ? "a task" : "an event"} from this line.</p>}
+      {before && !busy && !error && <p class="brief-keep-who">You already made {before === "task" ? "a task" : "an event"} from this line.</p>}
       {error && <p class="brief-keep-error" role="alert"><Icon name="warn" size={12} /> {error}</p>}
       <div class="brief-box-acts">
         <Button size="sm" onClick={onDone}>Cancel</Button>
@@ -80,4 +81,8 @@ function KeepForm({ draft, today, keep, bot, onDone }: { draft: Draft; today: st
 }
 
 /** What a line has become, after its words. */
-export const KeptMark = ({ as }: { as: KeptAs }) => <span class="brief-kept"><Icon name={as === "task" ? "check" : "cal"} size={11} />{as === "task" ? "Made a task" : "In your Schedule"}</span>;
+export function KeptMark({ as }: { as: KeptAs }) {
+  const mark = useRef<HTMLSpanElement>(null);
+  useArrived(mark);
+  return <span ref={mark} class="brief-kept"><Icon name={as === "task" ? "check" : "cal"} size={11} />{as === "task" ? "Made a task" : "In your Schedule"}</span>;
+}
