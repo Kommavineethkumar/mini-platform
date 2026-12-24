@@ -223,6 +223,7 @@ describe("in the note", () => {
     expect(dialog()?.textContent).toContain("1 of 2");
     await act(async () => { dialog()?.querySelector(".pic-stage")?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); }); await wait();
     expect(dialog()?.getAttribute("aria-label") ?? dialog()?.textContent).toContain("Before");
+    expect(dialog()?.querySelector('[role="status"]')?.textContent).toBe("Before, 2 of 2");
     await press("Show in Files");
     expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.files", view: "main", params: { path: "Pictures/Before.png" } });
     expect(dialog()).toBeNull();

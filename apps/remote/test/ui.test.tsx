@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import type { PairingStatus, RemoteCommand, RemoteSnapshot } from "../src/protocol";
+import type { PairingStatus, RemoteCommand, RemotePendingRequest, RemoteSnapshot } from "../src/protocol";
 import { REMOTE_BOOTSTRAP_META } from "../src/protocol";
 import { PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, deviceName } from "../src/model";
 import { digestItem, type SayDigest } from "../src/sayland";

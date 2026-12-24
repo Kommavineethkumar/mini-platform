@@ -8,7 +8,7 @@ import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, hasTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, BotAvatar, Button, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, MenuSep, Pill, Popover, Sheet, Skeleton, ago, modKey, modPressed, useBringUp } from "@mini/kit";
+import { Avatar, BotAvatar, Button, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, MenuSep, Pill, Popover, Sheet, Skeleton, WentTo, ago, modKey, modPressed, useBringUp, useWentTo, ADD_TO_PROJECT, addToProject, useCanAddToProject, useProjectHere } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
@@ -38,6 +38,8 @@ import { ABOUT, inSight, notesRows, partsOf, placeParts, stepsLead, type AboutId
 import "./taskSheet.css";
 import { proposalPending } from "./proposalPending";
 import { addLabel, labelChoices } from "./labelPick";
+import { projectRowId } from "./inProject";
+import { shownTask } from "./openTasks";
 import { useHandOver } from "./HandOver";
 import { useHowGoing } from "./AskProgress";
 import { ApprovalSaid, useApprovalWords } from "./ApprovalWords";
@@ -45,7 +47,7 @@ import { NewBelow, NewLine, useNewLine, type NewComments } from "./NewComments";
 import { ViaPill } from "./ViaPill";
 import { COMMENT_BOX, MentionBox, TOLD_LINE, ToldLine } from "./MentionBox";
 import { EMPTY, addMention, bodyOf, replyTells, type Draft } from "./mentionPick";
-import { taskFocus, taskShare } from "./sendTo";
+import { taskBack, taskFocus, taskShare } from "./sendTo";
 import { RISKS, addDays, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
 import type { DeletedTask, PersonalHeld } from "./personal";
@@ -58,7 +60,7 @@ const oneLine = (value: string): string => value.replace(/\s*[\r\n]+\s*/g, " ");
 export type OpenTaskDraft = { comment?: string; notes?: string };
 export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string; read: () => OpenTaskDraft | undefined };
 
-export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, origin = null, elsewhere = null, linkedWork = null, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, origin = null, elsewhere = null, linkedWork = null, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** Which comments are new to this person (NewComments.tsx). */
   reads?: NewComments | undefined;
@@ -105,6 +107,8 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
   onOpenTask?: (id: string) => void;
   /** Makes a copy of the task as it is saved, and opens it. */
   onDuplicate?: (t: Task) => void;
+  /** Asks which other board gets a copy of the task as it is saved. Not there when there is none to copy to. */
+  onCopyTo?: ((t: Task) => void) | undefined;
   /** Tasks that come round (Labs): how often this one does, in words, and the box to set it. */
   comesRound?: { words: string; onOpen: () => void } | undefined;
   /** Passive teammate following may change the task only when no draft or active operation would be lost. */
@@ -902,15 +906,25 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
     requestLeave(() => { retire(); onMoveTo(nextColumn.id); });
   }) } : null;
   const bringUp = useBringUp(mini);
+  // "Add to project…" (Labs: Projects): Mini asks which of the person's own projects, and Board is not told.
+  const canAddToProject = useCanAddToProject(), projectHere = useProjectHere();
+  const askProject = () => {
+    // Asked while the menu is still drawn: Mini's picker takes its place.
+    const problem = addToProject([{ id: projectRowId(shownTask(task, data.board, meId), projectHere), title: task.title }]);
+    closeSheetMenu();
+    if (problem) mini.ui.toastError(problem);
+  };
   const copyTitle = () => {
     closeSheetMenu();
     const text = task.title;
     if (!navigator.clipboard?.writeText) { mini.ui.toast("Copying is not available here."); return; }
     navigator.clipboard.writeText(text).then(() => mini.ui.toast("Task title copied"), () => mini.ui.toastError("Could not copy the task title."));
   };
+  const wentTo = useWentTo(task.id, () => mini.links.of(taskBack(task)));
   /** Hands the task to the app the person picks. Mini's own chooser says what became of it. */
   const passOn = async (request: Parameters<typeof mini.intents.send>[0]) => {
     try { await mini.intents.send(request); } catch (e) { mini.ui.toastError(explain(e)); }
+    wentTo.look();
   };
   const moreButton = !discard
     ? <IconButton icon="more" label="More task actions" haspopup="menu" expanded={!!sheetMenu}
@@ -1016,6 +1030,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
           {compareProposals && <MenuItem icon="split" disabled={dirty || saving} onClick={() => { closeSheetMenu(); setShowProposals(true); }}>Compare proposals</MenuItem>}
           {canEdit && <MenuItem icon="check" disabled={saving || composingTaskText.current.has("labels")} onClick={() => { closeSheetMenu(); editDraft(toggleDecision); }}>{decision ? "Unmark decision" : "Mark as decision"}</MenuItem>}
           {canEdit && onDuplicate && <MenuItem icon="copy" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); requestLeave(() => onDuplicate(task)); }}>Duplicate task</MenuItem>}
+          {onCopyTo && <MenuItem icon="kanban" disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); onCopyTo(task); }}>Copy to another board…</MenuItem>}
           {canEdit && comesRound && <MenuItem icon="refresh" sub={comesRound.words} disabled={dirty || saving || steps.busy()} onClick={() => { closeSheetMenu(); comesRound.onOpen(); }}>Comes round…</MenuItem>}
           {canEdit && <MenuSep />}
           {!focusing.button && task.column !== boardDoneColumn(data.board) && <MenuItem icon="play" onClick={() => { closeSheetMenu(); void passOn({ intent: "focus.start", data: taskFocus(task) }); }}>Start a focus block</MenuItem>}
@@ -1024,6 +1039,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
             closeSheetMenu();
             bringUp.ask({ text: task.title, from: { app: "dev.mini.teamboard", label: "Board", params: { task: task.id } } }, { ...sheetMenu, up: true });
           }}>Bring up in a meeting…</MenuItem>}
+          {canAddToProject && meId && <MenuItem icon="folder" onClick={askProject}>{ADD_TO_PROJECT}</MenuItem>}
           {recipesHere && onThisBoard(task, !!data.board.personal, project) && <MenuItem icon="wand" disabled={dirty || saving} onClick={() => { closeSheetMenu(); openRecipesFor(task); }}>Run a recipe on this…</MenuItem>}
           <MenuItem icon="copy" onClick={copyTitle}>Copy title</MenuItem>
         </Popover>
@@ -1058,6 +1074,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:el.id===COMMENT_BOX?null:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>{ writing.stop(); presenceRoom?.setPresence({editing:null}); }}>
           {linked}
+          <WentTo went={wentTo.went} />
           {hand.top}
           {how.top}
           <FinishedNote task={task} data={data} comments={comments} />

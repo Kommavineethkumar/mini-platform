@@ -7,7 +7,7 @@
 // looked through is bounded here.
 import { ago } from "@mini/kit";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
-import type { ActivityEntry } from "./teamActivityLogic";
+import { agoWords, type ActivityEntry } from "./teamActivityLogic";
 import { namesOf, teamLine } from "./homeTeam";
 import type { DiscussionEntry } from "./itemDiscussionsLogic";
 import { CORE } from "./layout";
@@ -114,13 +114,12 @@ export const TEAM_ROW = "team:", TEAM_DECISION = "team-decision:";
 /** What the words name, best first, as `rankItems` gives any list: titles and decisions alone, never an app's name or a reason. */
 export const rankTeam = (index: TeamIndex, query: string): PaletteItem[] => (query.trim() && index.rows.length ? rankItems(index.rows, query, "all") : []);
 
-const lower = (said: string): string => said.replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
 /** The one thing worth saying about an item: who has it open, else that it is on the shelf, else the last that happened to it. */
 export function whyTeam(i: TeamItem, now: number): string {
   if (i.open) return i.open;
   if (i.shelved) return "on the team shelf";
-  if (i.changed && i.changed.at > (i.discussed ?? 0)) return `${i.changed.name} changed it ${lower(ago(i.changed.at, now))}`;
-  return i.discussed ? `discussed ${lower(ago(i.discussed, now))}` : "";
+  if (i.changed && i.changed.at > (i.discussed ?? 0)) return `${i.changed.name} changed it ${agoWords(ago(i.changed.at, now))}`;
+  return i.discussed ? `discussed ${agoWords(ago(i.discussed, now))}` : "";
 }
 const sentence = (s: string): string => s.replace(/\.$/, "");
 /** "Canvas · on the team shelf". An item that cannot be opened here says why instead. */

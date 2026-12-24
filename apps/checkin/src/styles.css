@@ -1,8 +1,8 @@
 body { margin: 0; background-color: var(--ground); background-image: none; font-family: var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; }
 .page { padding: var(--sp-4) var(--sp-5) 28px; max-width: 720px; margin: 0 auto; min-width: 0; overflow-wrap: anywhere; }
 .page.in-shell { padding-top: var(--sp-3); }
-h1 { font-family: var(--font-display, var(--font)); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: -.015em; margin: 0 0 var(--sp-35); }
-h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.01em; margin: var(--sp-25) 0 0; color: var(--ink); }
+h1 { font-family: var(--font-display, var(--font)); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); margin: 0 0 var(--sp-35); }
+h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); margin: var(--sp-25) 0 0; color: var(--ink); }
 
 /* The view switcher is the only chrome when hosted: the shell already names the app. */
 .viewbar { display: flex; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-3); border-bottom: 1px solid transparent; }
@@ -60,12 +60,13 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .composer > section > [role="group"] > .entry-head { flex-wrap: nowrap; }
 .composer > section > [role="group"] > .entry-head > :first-child { flex: 1; min-width: 0; }
 .composer > section > [role="group"] > .entry-head > :nth-child(2) { flex: none; }
-.entry-head strong { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--ink); }
+.entry-head strong { font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
 .entry time { font-size: var(--fs-sm); }
-.body h3 { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.entry > .mini-went { margin-top: var(--sp-2); }
+.body h3 { margin: var(--sp-2) 0 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .body h3:first-child { margin-top: 0; }
 .body p { margin: 0; }
-.body { white-space: pre-wrap; margin: var(--sp-2) 0 0; font-size: var(--fs-body); line-height: 1.5; color: var(--ink2, var(--ink)); }
+.body { white-space: pre-wrap; margin: var(--sp-2) 0 0; font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2, var(--ink)); }
 /* The digest of a weekly check is prose people will read, not code. */
 pre.body { font-family: inherit; }
 
@@ -99,7 +100,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
   border-radius: var(--c-chip-r, var(--r-sm));
   background: var(--c-chip-c, var(--fill2));
   box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
-  font-size: calc(12.5px * var(--text-scale));
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .checks .num { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--ink); }
@@ -154,7 +155,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .lab-card h2 { margin: 0; }
 .lab-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-05) var(--sp-2); }
 .lab-small { font-size: var(--fs-sm); }
-.lab-sub { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.lab-sub { margin: var(--sp-1) 0 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .lab-list { list-style: none; margin: 0; padding: 0; }
 .lab-list > li + li { border-top: 1px solid var(--hair-0); }
 .lab-card > .lab-list:last-child { margin-block-end: calc(-1 * var(--sp-2)); } /* The last row brings its own room to the foot of the card. */
@@ -176,7 +177,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 /* What is holding the release: a sign-off has nothing to open, so its row is plain text in line with the buttons. */
 .holding-sign { padding: var(--sp-2) 0; overflow-wrap: anywhere; }
 /* How it is going, week by week: the mark sits high for on track, in the middle for at risk and low for off track, with its shape and its word. */
-.weeks-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.weeks-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 /* Eight in a row at 320 px; with larger text they go on to a second row rather than run into each other. */
 .weeks { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(28px * var(--text-scale)), 1fr)); gap: var(--sp-05); }
 .week { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--sp-05); min-width: 0; padding: var(--sp-1) 0; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-micro); line-height: var(--lh-tight); text-align: center; overflow-wrap: normal; transition: background-color var(--dur-fast) var(--ease); }
@@ -204,8 +205,8 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .roundup-p { margin: 0; }
 .roundup-group { display: flex; flex-direction: column; gap: var(--sp-2); }
 .roundup-group + .roundup-group { padding-top: var(--sp-3); border-top: 1px solid var(--hair-0); }
-.roundup-group h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
-.roundup-group h4 { margin: 0 0 var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.roundup-group h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+.roundup-group h4 { margin: 0 0 var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .roundup-list { margin: 0; padding-inline-start: var(--sp-4); }
 .roundup-list > li::marker { color: var(--faint); }
 .roundup-said { flex: 1; min-width: 0; }
@@ -227,7 +228,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .who-lists dd { color: var(--ink2, var(--ink)); }
 /* Read it at a glance: a check-in as three short lists. */
 .glance { display: flex; flex-direction: column; gap: var(--sp-25); margin-top: var(--sp-2); }
-.glance-part h3 { display: flex; align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-05); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.glance-part h3 { display: flex; align-items: center; gap: var(--sp-1); margin: 0 0 var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .glance-part[data-part="blockers"] h3 { color: var(--warn-ink); }
 .glance-count { font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .glance-part ul { margin: 0; padding-inline-start: var(--sp-4); font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2, var(--ink)); white-space: pre-wrap; }
@@ -349,7 +350,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .round-leave { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-inline: auto calc(-1 * var(--sp-3)); } /* The words of the last button end where the page does. */
 .round-stage { flex: 1 0 auto; }
 .round-turn { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
-.round-name { font-family: var(--font-display, var(--font)); font-size: calc(var(--fs-head) * 1.4); font-weight: var(--fw-semibold); letter-spacing: -.015em; line-height: var(--lh-tight); outline: none; }
+.round-name { font-family: var(--font-display, var(--font)); font-size: calc(var(--fs-head) * 1.4); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); outline: none; }
 .round-name .muted { font-size: var(--fs-title); font-weight: var(--fw-regular); letter-spacing: normal; }
 .round-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .round-none { font-size: var(--fs-lg); color: var(--ink2, var(--ink)); }
@@ -376,6 +377,9 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 @media (forced-colors: active) { .round-foot { border-color: CanvasText; } .round-words .glance-part[data-part="blockers"] h3 { color: CanvasText; } }
 /* Check-in days: the line, with what is yours to do at its end; it drops under the words in a narrow pane. */
 .days { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; line-height: var(--lh); overflow-wrap: anywhere; }
+.who-lines { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+/* While both are only offers, they share a line. */
+.who-lines:not(:has(.who-line, .days-edit, .asks-edit, .days-undo)) { flex-flow: row wrap; gap: var(--sp-1) var(--sp-4); }
 .days-undo { margin: 0; }
 .days > .days-change { align-self: flex-start; }
 .days-row, .days-acts, .days-undo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); min-width: 0; }
@@ -410,7 +414,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .asked .mini-linkbtn { white-space: normal; }
 /* Everyone's answers to one question, by week. */
 .given { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; line-height: var(--lh); overflow-wrap: anywhere; }
-.given-week { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.given-week { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .given-list { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
 .given-by { margin: 0; font-size: var(--fs-sm); }
 .given-words { margin: 0; font-size: var(--fs-body); color: var(--ink); white-space: pre-wrap; }

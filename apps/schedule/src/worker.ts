@@ -31,6 +31,7 @@ import { dayFor, mayReadDay, showsTitles, type DayList } from "./day";
 import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, notesActionId, offersNotes, readAsked, soonStarts, withAsked, withNotes, type Asked } from "./aroundMeeting";
 import { countReady, opensReady, readyActionId, readyKey, readyLabel, scheduleKey } from "./readyCard";
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
+import { asksForOwnTimes, hoursFor, hoursOf, mayReadHours, type HoursList } from "./workHours";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
 import { collabScopeKey, type LauncherAnswer, type WidgetChoice, type WidgetData } from "@mini/types";
 
@@ -48,6 +49,7 @@ export type ScheduleActions = {
   "schedule.live.upcoming.v1": { input: Record<string, never> | undefined; output: LiveAhead };
   "schedule.launcher.next.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "schedule.time.open.v1": { input: { minutes: number; from?: string; until?: string; days?: number; limit?: number }; output: OpenTimes };
+  "schedule.hours.read.v1": { input: { from?: string; to?: string } | undefined; output: HoursList };
   "schedule.about.list.v1": { input: { app: string; tasks: string[]; todos?: { id: string; noteId: string; text: string }[] }; output: PlannedEvents };
   "schedule.dates.day.v1": { input: { from: string; to: string }; output: DatesDay };
   "schedule.event.when.v1": { input: { id: string; day?: string }; output: EventWhen };
@@ -368,7 +370,15 @@ export default defineWorker<ScheduleActions>({
   // The next open times of a length (openTime.ts), for Board's "Plan time". Times only: no title, no person, no reason.
   async "schedule.time.open.v1"(input, ctx) {
     const [{ events, capped }, me] = await Promise.all([readEvents(ctx), personHere(ctx)]);
-    return openTimesFor(events, input, Date.now(), me, capped);
+    const hours = asksForOwnTimes(ctx.actor, ctx.task) ? hoursOf(ctx.settings) : null;
+    return openTimesFor(events, input, Date.now(), me, capped, hours ?? undefined);
+  },
+
+  // The person's own working hours, for the apps that offer them their own time (workHours.ts). When someone works is theirs to
+  // tell, so who asks is settled before the setting is looked at.
+  async "schedule.hours.read.v1"(input, ctx) {
+    if (!mayReadHours(ctx.actor, ctx.task)) throw Object.assign(new Error("Only Focus, Capital, Board, the Dashboard and you can read your working hours."), { code: "forbidden" });
+    return hoursFor(hoursOf(ctx.settings), input, Date.now());
   },
 
   // The coming events set aside for an app's own tasks (about.ts). The one read that says an Only me event is there for
