@@ -47,6 +47,15 @@ describe("a listing's map", () => {
     expect(tile("net.fetch")).toBeNull(); // out of reach: named under the map, lit by "Show everything it can't reach"
   });
 
+  it("comes right after what the app does: its widgets, as tall as the sheet, stand below what it can reach", async () => {
+    labTouch.value = true;
+    await open({ ...entry(), widgets: [{ id: "recent", title: "Recent" }] } as unknown as RichEntry);
+    const at = (el: Element | null) => must(el, "a part of the sheet");
+    const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(at(q(".lib-lead")), at(q("[data-testid=listing-touch]")))).toBe(true);
+    expect(follows(at(q("[data-testid=listing-touch]")), at(q("[data-testid=app-widgets]")))).toBe(true);
+  });
+
   it("shows the plain list with the lab off", async () => {
     await open(entry());
     expect(q("[data-testid=listing-touch]")).toBeNull();

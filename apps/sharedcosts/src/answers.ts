@@ -195,7 +195,7 @@ export function balancesScreen(groups: readonly { group: Group; entries: readonl
         actions: [
           { do: "open", title: "Open group", icon: "users", view: "main", params: { group: g.id } },
           // What a team shares is changed in the open app only.
-          ...(g.team ? [] : out.payments).slice(0, LAUNCHER_PAYMENTS).map((p) => ({ do: "run" as const, title: `Paid: ${p.text}`, icon: "check", action: "sharedcosts.payment.add.v1", input: { group: g.id, from: p.from, to: p.to, amount: p.amount }, after: "refresh" as const })),
+          ...(g.team ? [] : out.payments).slice(0, LAUNCHER_PAYMENTS).map((p) => ({ do: "run" as const, title: `Paid: ${p.text}`, icon: "check", action: "sharedcosts.payment.add.v1", input: { group: g.id, from: p.from, to: p.to, amount: p.amount, owed: true }, after: "refresh" as const })),
           ...(g.team?.unread ? [] : [{ do: "copy" as const, title: "Copy who pays whom", icon: "copy", text: summary(g, entries, false, g.team ? g.people.find((p) => p.me)?.name ?? ME : ME, today) }]),
         ],
       };

@@ -293,6 +293,11 @@ describe("turn into", () => {
 });
 
 describe("whatever is in the note", () => {
+  it("a paragraph of 190,000 letters in one line can be read and changed", () => {
+    const text = "words ".repeat(32_000);
+    expect(stateOf(text, 0, 5)?.on.bold).toBe(false);
+    expect(toggle(text, 0, 5, "bold")).toMatchObject({ insert: "**words**" });
+  });
   // The same numbers each run.
   const rng = (seed: number) => () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
   const BITS = ["one", "two ", " три", "**bold**", "*it*", "_it_", "__b__", "~~gone~~", "`code`", "[a link](https://a.b)", "[[Note]]", "[[Note|it]]", "#tag", "https://a.b/c", " * ", "_", "**", "`", "🎉", "!", " ", "سلام", "**a _b_ c**", "[x **y**](https://c.d)", "\n", "\n- ", "\n> ", "\n# "];

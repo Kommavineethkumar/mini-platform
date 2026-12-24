@@ -333,6 +333,12 @@ export function builtKey(live: Pick<Live, "phase" | "turn"> | null, log: Log | n
 
 /** "Kenji is steering", "You're steering". */
 export const steeringText = (who: Person, me: string): string => (who.id === me ? "You're steering" : `${firstName(who.name)} is steering`);
+/**
+ * "Your turn to steer, Jun": said on the steerer's own line when the wheel came to them, by turning after a build or passed on by
+ * someone else; nothing when they took the wheel themselves with the bench.
+ */
+export const yourTurnText = (w: Pick<Wheel, "who" | "by" | "turns"> | null, me: Person): string | null =>
+  w && w.who.id === me.id && (w.turns > 0 || w.by.id !== me.id) ? `Your turn to steer, ${firstName(me.name)}` : null;
 /** "Builds on Ana's Builder", "Builds on your Builder". */
 export const benchText = (b: Bench, me: string): string => (b.by.id === me ? "Builds on your Builder" : `Builds on ${firstName(b.by.name)}'s Builder`);
 /** The quiet note a card gets back in To build. */

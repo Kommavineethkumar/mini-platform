@@ -1,5 +1,5 @@
 /* The fields of a card, beside it (CardEditor.tsx). */
-.canvas-app .card-edit { position: absolute; z-index: 6; /* style-ok: over the board, under its bars, as the other notes on the stage */ box-sizing: border-box; width: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--ground-solid); color: var(--ink); box-shadow: var(--pop-shadow); }
+.canvas-app .card-edit { position: absolute; z-index: 6; /* style-ok: over the board, under its bars, as the other notes on the stage */ box-sizing: border-box; width: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: calc(var(--sp-3) + 1px); border: 0; border-radius: var(--r-lg); background: var(--ground-solid); color: var(--ink); box-shadow: var(--pop-shadow); }
 .canvas-app .card-edit-name { color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .card-edit-row { display: grid; gap: var(--sp-05); }
 .canvas-app .card-edit-row label { font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -7,3 +7,6 @@
 .canvas-app .card-edit-row textarea.inp { resize: none; }
 .canvas-app .card-edit-gone { color: var(--danger-ink); font-size: var(--fs-sm); }
 .canvas-app .card-edit-acts { position: sticky; bottom: calc(-1 * var(--sp-3)); margin: 0 calc(-1 * var(--sp-3)) calc(-1 * var(--sp-3)); padding: var(--sp-2) var(--sp-3) var(--sp-3); background: var(--ground-solid); display: flex; justify-content: flex-end; gap: var(--sp-1); }
+
+/* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
+@media (forced-colors: active) { .canvas-app .card-edit { border: 1px solid CanvasText; } }

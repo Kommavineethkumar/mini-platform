@@ -1071,7 +1071,7 @@ fn prune_measure() {
 }
 
 /// What gave somebody a task leaves their inbox when it no longer waits on them: the task is done or with somebody else, or
-/// they said "I have this" on it. Mentions and other people's rows stay as they are.
+/// they said "I have this" on it. What was written to somebody is read once they write on the task. Other people's rows stay as they are.
 #[test]
 fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
     let p = start();
@@ -1104,6 +1104,8 @@ fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
     assert_eq!(rows(&bob, &done), ["task_assigned/unread", "task/unread", "task/unread"], "an edit settles nothing");
     p.ok(p.patch(&format!("/tasks/{done}"), &c.rahul, json!({"column": "done"})));
     assert_eq!(rows(&bob, &done), ["task_assigned/read/settled", "task/unread", "task/read/settled"]);
+    say(&bob, &done, "The one by the door".into());
+    assert_eq!(rows(&bob, &done), ["task_assigned/read/settled", "task/read", "task/read/settled"], "writing on the task answers what was asked there");
 
     // Given to somebody else and back: the newest assignment is a new row to answer, and the old note stays settled.
     let moved = give("Pass me on");
@@ -1117,18 +1119,23 @@ fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
 
     // "I have this", said on the board, is read here too; from a bot, or in the middle of a sentence, it is not that.
     let taken = give("Take me");
+    say(&c.rahul, &taken, format!("@{{{bob_id}}} is Friday fine?"));
     say(&bob, &taken, "Not that I have this. yet".into());
-    assert_eq!(rows(&bob, &taken), ["task_assigned/unread", "task/unread"]);
+    assert_eq!(rows(&bob, &taken), ["task_assigned/unread", "task/read", "task/unread"], "the question is answered, and the task still waits");
     say(&bob, &taken, format!("I have this. @{{{}}}", c.rahul_id));
-    assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/read"]);
+    assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/read", "task/read"]);
     assert_eq!(rows(&c.rahul, &taken), ["task/unread"]);
 
-    // Asked for the task back: it waits until the task goes, not until they say again that they have it.
+    // Asked for the task back: it waits until they say that they still have it, or until the task goes.
     say(&c.rahul, &taken, format!("Can I have this back? @{{{bob_id}}}"));
-    say(&bob, &taken, "I have this.".into());
-    assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/unread", "task/read"]);
+    say(&bob, &taken, "Next week?".into());
+    assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/unread", "task/read", "task/read"]);
+    say(&bob, &taken, format!("I have this. @{{{}}}", c.rahul_id));
+    assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/read", "task/read", "task/read"]);
+    say(&c.rahul, &taken, format!("Can I have this back? @{{{bob_id}}}"));
+    assert_eq!(rows(&bob, &taken), ["task_assigned/read", "task/unread", "task/read", "task/read", "task/read"]);
     p.ok(p.patch(&format!("/tasks/{taken}"), &bob, json!({"assignee": to_rahul})));
-    assert!(rows(&bob, &taken).iter().all(|r| r.ends_with("read/settled")), "{:?}", rows(&bob, &taken));
+    assert_eq!(rows(&bob, &taken), ["task_assigned/read/settled", "task/read/settled", "task/read/settled", "task/read", "task/read/settled"], "all but the question were what gave it to them");
 
     // A look at work that stays with who did it waits until the reader sends it back, or it is done; passing it on changes nothing.
     let looked = p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.rahul, json!({"title": "Look at me", "assignee": to_rahul})))["task"]["id"].as_str().unwrap().to_string();
@@ -1170,6 +1177,10 @@ fn what_you_gave_a_teammate_is_listed_until_it_is_done() {
     assert_eq!(rows.len(), 1);
     let t = &rows[0];
     assert_eq!((t["id"].as_str(), t["title"].as_str(), t["due"].as_str()), (Some(later.as_str()), Some("Given later"), Some("2030-01-02")));
+    // The date is in the inbox of whoever has it too.
+    let inbox = p.ok(p.get(&format!("/orgs/{org}/notifications"), &bob));
+    let row = inbox["notifications"].as_array().unwrap().iter().find(|n| n["taskId"] == later.as_str()).unwrap();
+    assert_eq!((row["kind"].as_str(), row["due"].as_str()), (Some("task_assigned"), Some("2030-01-02")), "{row}");
     assert_eq!((&t["assignee"], t["holder"]["id"].as_str(), t["projectId"].as_str()), (&to_bob, Some(bob_id.as_str()), Some(c.w.project.as_str())));
     let said = t["given"]["said"].as_array().unwrap();
     assert!(t["given"]["at"].is_number() && said.len() == 1 && said[0]["author"]["id"] == bob_id.as_str(), "{t}");

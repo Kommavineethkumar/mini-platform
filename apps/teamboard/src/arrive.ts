@@ -57,6 +57,9 @@ export function originOf(from: unknown, title: unknown, back: unknown): Origin {
   return { app, title: oneLine(title, 160), ...(way ? { back: { view: way.view, params: way.params } } : {}) };
 }
 
+/** The icon of an app, as Mini serves it. */
+export const appIconAt = (host: string, app: string): string => `${host.replace(/\/+$/, "")}/api/v1/apps/${encodeURIComponent(app)}/icon`;
+
 /** "From Notes: Launch plan", "From Notes", "From another app", or nothing for the person's own words. */
 export function originWords(o: Origin): string {
   if (!o.app) return "";

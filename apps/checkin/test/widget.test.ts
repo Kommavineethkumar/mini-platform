@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
+import type { Need } from "../src/askHelp";
 import { type Health, type Update, markdown } from "../src/core";
 import type { CheckRun, ProjectCheck } from "../src/projectcheck";
 import { checkIsHere, checkinWidget, gist, type Weekly } from "../src/widget";
@@ -48,6 +49,23 @@ describe("the Check-ins widget", () => {
     expect(row({ status: "failed", failure: { stage: "gather", message: "Offline", retryable: true } })?.action).toMatchObject({ id: "checkin.check.run.v1", input: { checkId: "chk", trigger: "retry", retryPeriod: "2026-W47" } });
     // Only the newest run counts, and one that is over or cannot be tried again is no news here.
     for (const run of [{ status: "published" }, { status: "failed", failure: { stage: "access", message: "", retryable: false } }] as Partial<CheckRun>[]) expect(row(run)?.id).toBe("a");
+  });
+
+  it("puts what a teammate waits for first, and says it at a glance", () => {
+    const need = (key: string, name = "Rico", text = "API keys"): Need => ({ b: { key, name, text } as Need["b"], at: NOW - HOUR, others: [] });
+    const w = (needs: Need[]) => checkinWidget({ shared: true, now: NOW, feed: [said("a", 1, { blockers: "Key", health: "at_risk" })], needs, weekly: weekly({ status: "awaiting_approval" }) });
+    expect(checkWidgetData(w([need("k")]))).toBeNull();
+    expect(w([need("k")]).items?.map((i) => i.id)).toEqual(["need:k", "check:chk", "a"]);
+    expect(w([need("k")]).items?.[0]).toMatchObject({ title: "Rico needs you", subtitle: "API keys", open: { view: "main" } });
+    expect(w([need("k")]).glance?.text).toBe("Rico needs you");
+    expect(w([need("k", "Maximiliana Featherstonehaugh")]).glance?.text).toBe("1 blocker needs you");
+    expect(w([need("k"), need("l")]).glance?.text).toBe("2 blockers need you");
+    expect(w([]).glance?.text).toBe("1 not on track");
+    const long = w([need("k", "N".repeat(300), "x".repeat(4000)), ...["b", "c", "d", "e", "f"].map((k) => need(k))]);
+    expect(checkWidgetData(long)).toBeNull();
+    expect(long.items?.filter((i) => i.id.startsWith("need:"))).toHaveLength(4);
+    expect(long.items?.every((i) => i.title.length <= 120 && i.subtitle.length <= 120)).toBe(true);
+    expect(long.glance?.text).toBe("6 blockers need you");
   });
 
   it("shows only the weekly checks of the place it is in", () => {
