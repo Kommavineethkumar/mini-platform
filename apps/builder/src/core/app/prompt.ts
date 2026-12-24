@@ -5,7 +5,7 @@
 // Pure: no DOM, no Preact.
 import { PRINT_BUILD_TEXT } from "./print";
 import { type EditFailure, FULL_DOCUMENT_WINS_BYTES } from "./edits";
-import type { AppHeader } from "./format";
+import { type AppHeader, documentOf } from "./format";
 import { appCapabilityBriefText } from "../capabilityBrief";
 import { notesText } from "../appnotes";
 import { APP_KIT_CLASS_TEXT } from "./kit";
@@ -81,6 +81,8 @@ export const SMALL_MEMORY_NOTE = "This model has a small memory, so keep apps si
 //     target, not a limit, and no longer named in the prompts. `maxTokens` counts 1.3 tokens per 3 bytes plus
 //     REPLY_HEADROOM_TOKENS for the @@SAY line and the header, so a whole-file reply for a 40 KB source is about
 //     20,700 tokens and one for a 56 KB source about 27,600, inside MAX_TOKENS.
+//   - A reply that is cut off is gone on with (engine.ts goOn): build prompt, 90 KB received and the ask are about 42,000 tokens,
+//     inside EDIT_PROMPT_TOKEN_BUDGET, and leave room in the window for what the file may still hold.
 //   - The base stylesheet and the app's style (look.ts) are written by code and cost no reply tokens, so the bytes go to
 //     behaviour.
 //   - Above 48 KB the checks warn (check.ts SIZE_WARN_BYTES); a whole-file reply is trusted up to 24 KB
@@ -88,9 +90,15 @@ export const SMALL_MEMORY_NOTE = "This model has a small memory, so keep apps si
 //     (SIZE_ERROR_BYTES).
 //   - A small-memory model (under 16,384 tokens of context) holds the prompt, a 12 KB file (about 5,300 tokens) and
 //     its reply, so SMALL_MEMORY_SOURCE_BYTES stays at 12 KB.
+const KB = 1024;
 const MIN_TOKENS = 22000;
 const MAX_TOKENS = 28000;
 const REPLY_HEADROOM_TOKENS = 3000;
+/**
+ * The most a finished file may take, as the planner and the builder are told it: what a reply of MAX_TOKENS holds (code runs at
+ * about 3.3 characters a token) and a little under what the checks refuse (check.ts SIZE_ERROR_BYTES). Not a size to aim for.
+ */
+export const FILE_LIMIT_KB = 90;
 /** The usual size of a finished app. A target, not a limit. */
 export const SIZE_TARGET_TEXT = "20-35 KB";
 
@@ -102,13 +110,13 @@ OUTPUT FORMAT
 @@APP
 {"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, book, clock, mail, box, money, cart, truck, home, tools, support, food>","permissions":[<zero or more of "storage.kv","notify","net.fetch","model">]}
 @@END
-- Only when the app uses a Mini capability (see MINI CAPABILITIES), add "uses" to that JSON: "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}]. Otherwise leave "uses" out.
-- Then the file: start with <!doctype html>, end with </html>. No markdown fences, no explanation before or after.
+- Only when the app uses a Mini capability (see MINI CAPABILITIES), that JSON also has "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}].
+- Then only the file: start with <!doctype html>, end with </html>, no fences. Past ${FILE_LIMIT_KB} KB it is cut off, so stay well under: few comments, one function for like views, no extras.
 
 HARD RULES
 - Everything inline: one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest (the only ways out are the Mini calls below). Pictures, charts and icons are inline SVG or CSS; icons use stroke="currentColor", 16-20px, stroke-width 1.5-2. No emoji anywhere, not even in sample data.
 - Write the script in this order: constants and the examples, tables and settings, one render function per view, event wiring (one binding per action), then the first render. Declare every const and let before any function that runs at start reads it.
-- Every function you write must be called. Every button must work. No placeholder text, no lorem ipsum, no "Item 1", "John Doe" or "Test", no TODO.
+- Every function you write must be called. Every button must work. No placeholder text, no "Item 1", "John Doe" or "Test", no TODO.
 - Put user text on the page with textContent, or escape it before innerHTML.
 - Attach events in the script (addEventListener or el.onclick = ...), never with onclick="..." attributes.
 - Never use alert(), confirm() or prompt(): offer Undo, ask in a <dialog>, and show an error as a sentence next to what failed.
@@ -191,7 +199,7 @@ const BRIEF_SYSTEM_PROMPT = `You are a senior product planner for Builder, the n
 HOW TO WORK (think briefly, at most about 300 words of planning; then write only the brief)
 1. Understand the use case. Who is this for, and what job are they doing in real life? Name it, even when the request is two words.
 2. Keep what they said. Every feature, name, field, number, colour and word the person gave stays, exactly. Never drop or contradict it. Answer in the language the person wrote in.
-3. Keep every explicit request, and size the app to the job. A small tool is one view with 3–5 linked actions, finished. When the work has several kinds of things, or the person asks for a complete or full app (a CRM, hiring, stock, projects, helpdesk), plan the complete app: a table for each kind, linked; 2 to 5 views, one for each job (an overview of what needs attention, a view per main kind with its detail, a report when totals matter); for every table add, edit and remove with Undo; search, and the filters and sorting that job needs; import and export as CSV when the records come from or go somewhere else. Everything you plan must be finished, so leave out what the job does not need.
+3. Keep every explicit request, and size the app to the job. A small tool is one view with 3–5 linked actions, finished. When the work has several kinds of things, or the person asks for a complete or full app (a CRM, hiring, stock, projects, helpdesk), plan the complete app: a table for each kind, linked; 2 to 5 views, one for each job (an overview of what needs attention, a view per main kind with its detail, a report when totals matter); for every table add, edit and remove with Undo; search, and the filters and sorting that job needs; import and export as CSV when the records come from or go somewhere else, and an export includes linked records (a candidate's notes) or says what it leaves out. Everything you plan must be finished in one file well under ${FILE_LIMIT_KB} KB, so leave out what the job does not need, extra charts, reports and settings first.
 4. Map it onto Mini (below). When a wish needs something Mini does not give, swap in the closest thing Mini can do, and say so.
 5. Name the one thing the person needs to see or do first. Put its result, units and one primary action together. Pick one realistic selected record. Put less frequent actions in More. Omit optional extras before adding another toolbar.
 6. Make it checkable. Pick one worked example with exact values: before -> action -> after, one failure or Undo, and a reopen. Check the result a person cares about. Example: Jo shows -$10.00 and Kim +$10.00. Mark as paid: both show $0.00 and "All settled". Undo: -$10.00 and +$10.00 again. Reopen the app: unchanged.
@@ -397,6 +405,20 @@ export function repairMessages(sent: readonly PromptMessage[], reply: string, re
   return [...sent, { role: "assistant", content: reply }, { role: "user", content: repairText(repair) }];
 }
 
+/** How much of the end of a cut-off reply is quoted, so the model sees where to go on. */
+const CONTINUE_TAIL_CHARS = 200;
+
+/**
+ * Going on with a reply that was cut off: what was received, as the model's own words, and where to go on. `room` is how many bytes
+ * the file may still grow. Null when the request would not fit the budget of a turn that carries the app's file.
+ */
+export function continueMessages(sent: readonly PromptMessage[], reply: string, room: number): PromptMessage[] | null {
+  const size = documentOf(reply) ? ` End the file within ${Math.floor(room / KB)} KB more.` : "";
+  const ask = `Your reply was cut off. Go on from the exact next character, as if it had not stopped: nothing said again, no fence, no words around it, and do not start over.${size} It stopped right after:\n${reply.slice(-CONTINUE_TAIL_CHARS)}`;
+  const messages: PromptMessage[] = [...sent, { role: "assistant", content: reply }, { role: "user", content: ask }];
+  return messages.reduce((n, m) => n + estimateTokens(m.content), 0) <= EDIT_PROMPT_TOKEN_BUDGET ? messages : null;
+}
+
 export const POLISH_INSTRUCTION = `Fix only the measured visual defects below. Keep the named focal object, the visible action and all records. Use at most three unique edit blocks, in exactly this format, and nothing else:
 <<<<<<< SEARCH
 (exact lines copied from the current file)
@@ -461,7 +483,7 @@ function repairText(repair: Repair): string {
         REPAIR_FORMAT,
       ].join("\n");
     case "truncated":
-      return "Your reply was cut off. Reply again with the whole file, shorter: remove extra comments and repeated styles, keep every feature.";
+      return `Your reply was cut off. Reply again with the whole file, shorter, well under ${FILE_LIMIT_KB} KB: remove extra comments and repeated styles, keep every feature.`;
   }
 }
 

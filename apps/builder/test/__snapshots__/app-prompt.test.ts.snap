@@ -9,13 +9,13 @@ OUTPUT FORMAT
 @@APP
 {"name":"<2-4 words>","description":"<one sentence, under 90 characters>","icon":"<one of: check, cal, users, chart, list, book, clock, mail, box, money, cart, truck, home, tools, support, food>","permissions":[<zero or more of "storage.kv","notify","net.fetch","model">]}
 @@END
-- Only when the app uses a Mini capability (see MINI CAPABILITIES), add "uses" to that JSON: "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}]. Otherwise leave "uses" out.
-- Then the file: start with <!doctype html>, end with </html>. No markdown fences, no explanation before or after.
+- Only when the app uses a Mini capability (see MINI CAPABILITIES), that JSON also has "uses":[{"id":"<capability>","reason":"<one short plain sentence>"}].
+- Then only the file: start with <!doctype html>, end with </html>, no fences. Past 90 KB it is cut off, so stay well under: few comments, one function for like views, no extras.
 
 HARD RULES
 - Everything inline: one <script> at the end of <body>. No external requests, no CDN, no web fonts, no images by URL, no fetch/XMLHttpRequest (the only ways out are the Mini calls below). Pictures, charts and icons are inline SVG or CSS; icons use stroke="currentColor", 16-20px, stroke-width 1.5-2. No emoji anywhere, not even in sample data.
 - Write the script in this order: constants and the examples, tables and settings, one render function per view, event wiring (one binding per action), then the first render. Declare every const and let before any function that runs at start reads it.
-- Every function you write must be called. Every button must work. No placeholder text, no lorem ipsum, no "Item 1", "John Doe" or "Test", no TODO.
+- Every function you write must be called. Every button must work. No placeholder text, no "Item 1", "John Doe" or "Test", no TODO.
 - Put user text on the page with textContent, or escape it before innerHTML.
 - Attach events in the script (addEventListener or el.onclick = ...), never with onclick="..." attributes.
 - Never use alert(), confirm() or prompt(): offer Undo, ask in a <dialog>, and show an error as a sentence next to what failed.
