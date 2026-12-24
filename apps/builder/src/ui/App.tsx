@@ -183,6 +183,8 @@ const NARROW_PX = 720;
 /** What a narrow working screen shows above the box: the app or the chat. */
 type WorkSide = "app" | "chat";
 
+/** The version of the app a draft shows, by its turn; undefined while there is no app. */
+const versionOf = (d: Draft | null): string | undefined => (d?.app ? `${d.projectId ?? ""}:${d.app.turns[d.app.head]?.id ?? ""}` : undefined);
 const NO_VIEWS: Views = { names: [], at: -1 };
 const CHAT_KEY = "builder:chat-open";
 /** App first: whether the person keeps the chat beside the app, remembered on this device. */
@@ -356,6 +358,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [unsent, setUnsent] = useState<{ ask: string; message: string } | null>(null);
   /** The new app whose first version the person stopped, so the empty stage says that and not that nothing was asked. */
   const [stoppedFirst, setStoppedFirst] = useState<string | undefined>(undefined);
+  /** The version whose change the person stopped: the chat says so while that version is on show and nothing else was asked. */
+  const [stoppedAt, setStoppedAt] = useState<string | undefined>(undefined);
   // Plan first: the one question Builder asked in place of making the app. The next thing sent answers it.
   const [newChat, setNewChat] = useState<{ id: string; project?: string } | null>(null);
   const [planAsk, setPlanAsk] = useState<{ ask: string; question: string; project?: string } | null>(null);
@@ -399,7 +403,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // question, something to allow, or a change that came to nothing (with no app yet, the stage says so).
   const [side, setSide] = useState<WorkSide>("app");
   const needsAnswer = Boolean((planAsk && !draft.app && planAsk.project === draft.projectId) || running?.uses || running?.approval?.length);
-  useEffect(() => { if (needsAnswer || (unsent && currentDraft.current?.app)) setSide("chat"); }, [needsAnswer, unsent]);
+  useEffect(() => { if (needsAnswer || ((unsent || stoppedAt) && currentDraft.current?.app)) setSide("chat"); }, [needsAnswer, unsent, stoppedAt]);
   useEffect(() => { if (running?.ask) setSide("app"); }, [running?.ask]);
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
@@ -923,6 +927,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     setRunning({ ask });
     setUnsent(null);
     setStoppedFirst(undefined);
+    setStoppedAt(undefined);
     setPlanAsk(null);
     outcome.current = null;
     declined.current = false;
@@ -1238,6 +1243,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     ctl?.abort();
     if (ctl) outcome.current = "stopped";
     if (ctl && !currentDraft.current?.app) setStoppedFirst(currentDraft.current?.projectId);
+    if (ctl) setStoppedAt(versionOf(currentDraft.current));
     setRunning(undefined);
     // Build together: a stop of the session's turn, from Builder's own Stop or from the stage, tells the session.
     if (ctl && tg.current?.ctl === ctl) endTogether(tg.current, "stopped");
@@ -2187,6 +2193,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               ? { question: { ask: planAsk.ask, question: planAsk.question, onSkip: () => { void runAsk(planAsk.ask, currentDraft.current ?? draft, undefined, {}); } } }
               : {})}
             {...(unsent && !running ? { unsent: { ask: unsent.ask, message: unsent.message, ...(draft.app ? { onRetry: () => send(unsent.ask) } : {}) } } : {})}
+            {...(stoppedAt !== undefined && stoppedAt === versionOf(draft) ? { stopped: true } : {})}
             onSend={sendPointed} {...(ideas ? { ideas } : {})} {...(pointLab ? { pins, onUnpin: (path: string) => setPins((now) => now.filter((p) => p.path !== path)) } : {})} onStop={stop} {...(draft.app && canUndo(draft.app) ? { onUndo: undoTurn } : {})} onFix={() => send(fixAsk)}
             onShowChanges={(t) => { const i = draft.app?.turns.findIndex((x) => x.id === t.id) ?? -1; if (i >= 0) setChangesAt(i); }}
             published={liveVersion(draft)?.turn} canGoTo={(i) => Boolean(draft.app && canGoTo(draft.app, i))} onGoTo={goToTurn}
