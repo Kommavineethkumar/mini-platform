@@ -28,10 +28,16 @@ Pause, Background tasks, Customize this window…, Settings and Quit are under M
 - The desktop fits the window to `menubar.size` (200 to 600 points, `native/auxiliary.rs` `size_menubar`), keeping it on the tray icon, so with a tray at the bottom it grows upwards. A `glance` message may be up to 33 KB; the conversation takes at most 20 KB of it.
 - `pause` and `resume` no longer close the window.
 
+## Opening it
+
+A click on the icon, or its key from any app (D130). The key is the person's binding for the `openMenubar` command: `state/menubarKey.ts` asks the desktop to register it (`shortcut.register`, name `menubar`), and the desktop opens and closes the window itself (`native/auxiliary.rs` `toggle_menubar`), so it answers while the main window is hidden. With no icon on screen the window opens in the corner the system keeps its icons in, on the screen with the pointer. The command bar runs the same command (`menubar.toggle`).
+
+A press can take the keyboard from the window before it is reported (a click on the Windows icon, a held key on X11). The window has then just closed, so that press does not open it again.
+
 ## Privacy
 
 Locked: counts only, and what was asked and made is forgotten. Presenting: no titles, chats, notes or box; the switches stay, so Presenting can be turned off. A private sidebar row is never named. An answer's links are shown as words. The island can neither ask nor switch.
 
 ## Not in this change
 
-A system-wide key for the window, files or pictures with a message, the window on Linux, tearing it off, and calls with bots.
+Files or pictures with a message, the window on Linux, tearing it off, and calls with bots.

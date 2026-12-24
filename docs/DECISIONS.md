@@ -14,6 +14,14 @@ Ideas 15, 17 and 35 of the owner's list of 2026-12-23. The owner asked for the e
 | D124 | Where the look shows in Mini | The workspace button and the workspace menu show the organisation's logo, or its colour where it has no logo, in place of the workspace's mosaic; an organisation that chose neither looks as before. Each app of a team workspace is told the look (`mini.team`), so what it makes for the team can carry it. | One place reads it (`ui/shell/src/state/teamLook.ts`). Theme packs and the person's accent are untouched. |
 | D150 | Whose look it is | A name, a colour and a logo belong to the **organisation**. Every team workspace and project of it shows them; a personal workspace has none (the workspace model, D86). They mark things that are the team's: its invitation page, its row in Mini, its slides. They never replace the person's own accent, which stays one choice on the root (CONVENTIONS, "The accent is set on the root only"). | One place to set it (Portal > Organisation), from a picture file or pasted SVG. No separate look per workspace: two looks for one team would have to be kept in step. The invitation page shows it only while the invitation can still be used, so a spent link does not say whose it was. |
 
+## 2026-12-24: Reaching the menu bar window (see "Opening it" in `docs/superpowers/specs/2026-12-24-menubar-ask-see-start-design.md`)
+
+The owner asked for the window to be useful from anywhere. The details are the builder's calls.
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D130 | A key opens the menu bar window from any app | ⌃⌘M on a Mac, Ctrl+Alt+J on Windows and Linux. It is one of the person's shortcuts (Settings › Shortcuts, also shown in Settings › Menu bar): changed, removed and reset like any other. The same key closes it. | Mini registers a second system-wide key beside search. When another app holds the key, it works only inside Mini and Settings says so. On a Mac the window takes the keyboard without bringing Mini forward, as the palette does, so closing it leaves the person in the app they were in. |
+
 ## 2026-12-24: Open apps in the sidebar (see `docs/design/open-apps.md`)
 
 Builder's calls, made while making open apps easy to switch between.

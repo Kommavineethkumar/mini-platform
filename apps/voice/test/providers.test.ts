@@ -111,3 +111,11 @@ describe("who speaks", () => {
     expect(chooseSpeaker({ speakProvider: "" }, [], false)).toEqual({ engine: "none", label: "No voice" });
   });
 });
+
+describe("what a provider is called", () => {
+  it("is the name the person gave it, not its id", () => {
+    const rows = [{ id: "prov_9f2", name: "Local studio", kind: "openai_compatible", available: true, speech: { transcribe: "whisper-1", speak: "tts-1" } }];
+    expect(chooseEngine({ provider: "" }, speechProviders([], rows), false).label).toBe("Local studio · whisper-1");
+    expect(chooseSpeaker({ speakProvider: "" }, speakers(rows), false).label).toBe("Local studio · tts-1");
+  });
+});
