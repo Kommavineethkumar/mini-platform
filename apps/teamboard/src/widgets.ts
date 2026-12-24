@@ -4,7 +4,8 @@
 import { assigneeKind, assigneeName, assignedUserId, boardDoneColumn, dayString, dueInfo, isBotTask, missingRequired } from "./core";
 import type { BoardData, Task } from "./core";
 import { lengthWords } from "./todayPicks";
-import type { ListedToday } from "./todayPicks";
+import type { TodayTask } from "./todayPicks";
+import { openTodo } from "./noteTodos";
 import { isUntouchedStarter } from "./personal";
 import { addDays, weekStart } from "./plan";
 import { dayWords } from "./report";
@@ -16,8 +17,11 @@ const UPDATE = "teamboard.task.update.v1";
 const CREATE = "teamboard.task.create.v1";
 
 type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
+/** Ticks a picked to-do in its note, through the worker, which has its line. */
+export const TICK_TODO = "teamboard.today.todo.tick.v1";
 interface Move { id: string; column: string; project?: string }
-interface TickAction { id: string; label: string; icon: "check"; input: Move; done: string; undo: { id: string; input: Move } }
+type TickInput = Move | { id: string; done: boolean };
+interface TickAction { id: string; label: string; icon: "check"; input: TickInput; done: string; undo: { id: string; input: TickInput } }
 type Change = ({ id: string; due: string | null } | { id: string; column: string }) & { project?: string };
 /** An entry of a row's "More" menu. */
 interface RowAction { id: string; label: string; hint?: string; icon: string; input: Change; done: string; undo: { id: string; input: Change } }
@@ -25,7 +29,7 @@ export interface TaskWidget {
   kind: "list" | "empty"; title: string; subtitle?: string; updatedAt: number;
   /** How many there are, also when fewer are listed. `subtitle` is the word for it. */
   value?: number;
-  items?: { id: string; title: string; subtitle?: string; tint?: Tint; icon: string; open: { app: string; view: string; params: { task: string } }; action?: TickAction; more?: RowAction[] }[];
+  items?: { id: string; title: string; subtitle?: string; tint?: Tint; icon: string; open: { app: string; view: string; params: { task: string } | { noteId: string; todo: string } }; action?: TickAction; more?: RowAction[] }[];
   footer?: { text: string; open: { app: string; view: string; params?: { plan: "today" } | { section: string } } };
   empty?: { text: string };
   add?: { id: string; label: string; field: string; input: Record<string, string | string[]>; done: string };
@@ -163,15 +167,26 @@ export function myOpenWidget(whole: BoardData, input: ({ limit?: number } & Chos
   };
 }
 
-/** What the person picked for today, in their order (Labs: Plan today). What is done stays, and says so. */
-export function todayWidget({ tasks }: { tasks: ListedToday[] }, on: boolean, now = Date.now()): TaskWidget {
+/** One that was picked: how long it takes, and the column it is in or that it is from Notes. Its tick box does what Plan today's does. */
+function pickedItem({ task: t, minutes, done, todo }: TodayTask, data: BoardData, canTick: boolean) {
+  const from = todo ? "Notes" : data.board.columns.find((c) => c.id === t.column)?.name ?? t.column;
+  const action: TickAction | undefined = !todo ? tick(t, data, {})
+    : canTick && !done ? { id: TICK_TODO, label: "Mark done", icon: "check", input: { id: t.id, done: true }, done: "Ticked in its note", undo: { id: TICK_TODO, input: { id: t.id, done: false } } } : undefined;
+  return {
+    id: t.id, title: t.title, subtitle: done ? "Done" : `${lengthWords(minutes)} · ${from}`, icon: done ? "check" : todo ? "note" : "kanban",
+    open: todo ? openTodo(todo) : { app: APP_ID, view: "main", params: { task: t.id } }, ...(action ? { action } : {}),
+  };
+}
+
+/** What the person picked for today, in their order (Labs: Plan today), to-dos from notes with the tasks. What is done stays, and says so. `data` is null when nothing is picked. */
+export function todayWidget({ list: tasks, data, canTick }: { list: TodayTask[]; data: BoardData | null; canTick: boolean }, on: boolean, now = Date.now()): TaskWidget {
   const base = { title: "Today's tasks", updatedAt: now };
   if (!on) return { ...base, kind: "empty", empty: { text: "Plan today is off. Turn it on in Settings, under Labs." }, footer: { text: "Open Labs", open: { app: "core", view: "settings", params: { section: "labs" } } } };
-  if (!tasks.length) return { ...base, kind: "empty", empty: { text: "Nothing is picked for today. On the board, open More, then Plan today." } };
+  if (!data || !tasks.length) return { ...base, kind: "empty", empty: { text: "Nothing is picked for today. On the board, open More, then Plan today." } };
   const done = tasks.filter((t) => t.done).length;
   return {
     ...base, kind: "list",
-    items: tasks.map((t) => ({ id: t.id, title: t.title, subtitle: t.done ? "Done" : `${lengthWords(t.minutes)} · ${t.column}`, icon: t.done ? "check" : "kanban", open: { app: APP_ID, view: "main", params: { task: t.id } } })),
+    items: tasks.map((t) => pickedItem(t, data, canTick)),
     footer: { text: `${done} of ${tasks.length} done`, open: { app: APP_ID, view: "main", params: { plan: "today" } } },
   };
 }

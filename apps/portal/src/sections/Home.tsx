@@ -348,7 +348,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
                   {[...items].sort((a, b) => (b.approvedAt ?? 0) - (a.approvedAt ?? 0)).slice(0, 6).map((c) => (
                     <Card key={c.packageId} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-3)", minWidth: 0 }}>
                       <PackageIcon id={c.packageId} name={c.name} svg={c.iconSvg} size={28} />
-                      <div title={`${c.name}, version ${c.version}`} style={{ lineHeight: 1.25, minWidth: 0 }}><div class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name}</div><div class="muted ell" style={{ fontSize: "var(--pt-fs-sm)" }}>{catalogLine(c.category, c.approvedAt ? ago(c.approvedAt) : "")}</div></div>
+                      <div title={`${c.name}, version ${c.version}`} style={{ lineHeight: "var(--lh-tight)", minWidth: 0 }}><div class="ell" style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name}</div><div class="muted ell" style={{ fontSize: "var(--pt-fs-sm)" }}>{catalogLine(c.category, c.approvedAt ? ago(c.approvedAt) : "")}</div></div>
                     </Card>
                   ))}
                 </div>

@@ -21,7 +21,7 @@
 .st-note { box-sizing: border-box; max-width: 720px; margin: 0 auto; padding: var(--sp-5) var(--sp-6); color: var(--muted); }
 .st-days .st-note { padding: 0; }
 .st-day { display: flex; flex-direction: column; gap: var(--sp-2); }
-.st-day-head { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.st-day-head { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 
 /* Entries hang off one dotted line: a dot per entry, the line running between them. */
 .st-entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; position: relative; }
@@ -34,7 +34,7 @@
 .st-entry-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .st-entry-row { display: flex; align-items: baseline; gap: var(--sp-3); }
 .st-text { flex: 1; min-width: 0; font-size: var(--fs-title); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
-.st-time { flex: none; color: var(--faint); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.st-time { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .st-from { color: var(--muted); font-size: var(--fs-sm); }
 .st-replies { display: flex; flex-direction: column; gap: var(--sp-15); }
 
@@ -54,7 +54,7 @@
 /* A note of highlights from the Browser: the page on top (a link that opens only when pressed), each passage in its colour,
    the colour also said in words for a screen reader, and the thought under it. The colours are the kit's own tones. */
 .st-hl-note { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); color: var(--ink); }
-.st-hl-heading { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh); }
+.st-hl-heading { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .st-hl-page { display: flex; flex-direction: column; gap: var(--sp-15); }
 .st-hl-source { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
 .st-hl-link { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--ink); text-decoration: none; font-weight: var(--fw-semibold); }
