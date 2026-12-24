@@ -153,7 +153,7 @@ export function tileView(store: Store, inst: Instance, st: WState, act: Actions,
   const footer = taken
     ? <WidgetStateLine icon="pause" tone="muted" text={taken} action={{ label: "Open in Library", onClick: () => store.openLibrary() }} />
     : <StateLines st={st} retry={doRetry} diagnose={() => store.openDiagnostics()} />;
-  if (st.status === "loading" && st.data === undefined) return { body: <WidgetSkeleton /> };
+  if (st.status === "loading" && st.data === undefined) return { body: st.late ? <Waiting text={st.late} /> : <WidgetSkeleton /> };
   if (st.status === "error" && st.data === undefined) return { body: <Failed message={st.error ?? "Something went wrong. Try again."} retry={doRetry} /> };
   if (inst.ref.t === "builtin") return { body: <BuiltinView inst={inst} state={st} id={inst.ref.id} preview={inst.id === "preview"} />, footer };
   if (inst.ref.t === "action") return { body: <ActionTileView inst={inst} />, footer };
@@ -190,6 +190,16 @@ export function Taken({ text, open }: { text: string; open: () => void }) {
       <span class="e-ic"><Icon name="pause" size={16} /></span>
       <div class="e-tx">{text}</div>
       <button type="button" class="btn sm" onClick={open}>Open in Library</button>
+    </div>
+  );
+}
+
+/** An app whose first answer is taking long. Nothing is wrong and nothing is asked of the person: the tile reads again by itself. */
+export function Waiting({ text }: { text: string }) {
+  return (
+    <div class="failed waiting" role="status">
+      <span class="e-ic"><Icon name="clock" size={16} /></span>
+      <div class="e-tx">{text}</div>
     </div>
   );
 }

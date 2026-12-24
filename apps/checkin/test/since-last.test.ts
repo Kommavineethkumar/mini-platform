@@ -4,7 +4,7 @@ import type { Task, Update } from "../src/core";
 import { composeDraft, readiness, selectedByDefault } from "../src/core";
 import { dayStart, dayString, plusDays } from "../src/days";
 import { readTasks, stateOf, taskFor, type BoardTasks } from "../src/boardTasks";
-import { addDraft, boardCandidates, draftSince, readPicks, sinceOf, takeOut } from "../src/sinceLast";
+import { boardCandidates, draftSince, readPicks, sinceOf } from "../src/sinceLast";
 
 const columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }];
 const NOW = new Date(2026, 11, 23, 10).getTime(), MONDAY = new Date(2026, 11, 21, 9).getTime();
@@ -29,7 +29,7 @@ describe("what is new", () => {
     const d = draftSince(b, [], sinceOf(null, NOW), NOW);
     expect(d.done).toBe("- Six days ago");
     expect(d.summary).toBe("In the last 7 days: 1 finished");
-    expect(draftSince(b, [], sinceOf(null, NOW, true), NOW).summary).toBe("Your last check-in could not be read, so this is the last 7 days: 1 finished");
+    expect(draftSince(b, [], sinceOf(null, NOW, true), NOW).summary).toBe("In the last 7 days (your last check-in could not be read): 1 finished");
   });
   it("up next: picked for today, then under way, then due within 7 days; the rest are counted, not listed", () => {
     const b = board(task("Someday"), task("Due next week", "todo", { due: "2026-12-30" }), task("Due later", "todo", { due: "2026-12-31" }), task("Late", "todo", { due: "2026-12-20" }), task("In hand", "doing"), task("Picked", "todo"));
@@ -89,22 +89,6 @@ describe("picking what to include", () => {
     expect(composeDraft(all.filter(selectedByDefault))).toMatchObject({ done: "- Shipped", next: `- Late (was due ${short(2026, 12, 20)})`, blockers: "- Stuck", suggestedHealth: "off_track" });
     expect(composeDraft(all.filter(c => c.title === "Late").map(c => ({ ...c, bucket: "done" }))).done).toBe("- Late");
   });
-});
-
-describe("putting a draft into the form", () => {
-  const add = { done: "- A", next: "- B (was due Dec 20)\n- C", blockers: "" };
-  it("never changes or repeats what was typed, in whichever box it stands", () => {
-    const { form } = addDraft({ done: "Mine\nb", next: "", blockers: "c." }, add);
-    expect(form).toEqual({ done: "Mine\nb\n- A", next: "", blockers: "c." });
-    expect(addDraft(form, add)).toEqual({ form, added: [] });
-  });
-  it("moves its own untouched line when the task has moved on, and leaves one the person changed", () => {
-    const first = addDraft({ done: "", next: "", blockers: "" }, add);
-    expect(addDraft(first.form, { done: "- B", next: "", blockers: "" }, first.added).form).toEqual({ done: "- A\n- B", next: "- C", blockers: "" });
-    const changed = { ...first.form, next: "- B (was due Dec 20) \n- C" };
-    expect(addDraft(changed, { done: "- B", next: "", blockers: "" }, first.added).form).toEqual(changed);
-  });
-  it("takes out only what it added", () => expect(takeOut({ done: "", next: "- C\nTyped\n- C", blockers: "" }, [{ box: "next", line: "- C" }]).next).toBe("- C\nTyped"));
 });
 
 describe("which task a line means", () => {

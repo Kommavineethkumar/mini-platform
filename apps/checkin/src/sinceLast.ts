@@ -1,7 +1,7 @@
 // "Draft from my tasks" and "Pick what to include" say only what is new: what was finished since the person's own last
 // check-in (or in the last 7 days), what is likely next, and what is truly blocked. Pure: service.ts reads the board, the picks
 // and the check-ins.
-import { hasLine, parseCheckin, sameWords } from "./checkinBody";
+import { parseCheckin, sameWords } from "./checkinBody";
 import { oneLine, type Candidate, type Draft, type Task, type Update } from "./core";
 import { dayStart, dayString, onDay, plusDays } from "./days";
 import { waitWords } from "./inTheWay";
@@ -17,9 +17,11 @@ export interface Since { at: number; checkin: Update | null; unread?: boolean }
 export const sinceOf = (checkin: Update | null, now: number, unread = false): Since =>
   checkin ? { at: checkin.createdAt, checkin } : { at: dayStart(plusDays(dayString(now), -DAYS)), checkin: null, ...(unread ? { unread } : {}) };
 
-/** "Since your check-in on Monday", or "In the last 7 days". */
-export const sinceWords = (since: Since, now: number): string => since.checkin ? `Since your check-in ${onDay(since.at, now)}`
-  : since.unread ? "Your last check-in could not be read, so this is the last 7 days" : "In the last 7 days";
+/** "since your check-in on Monday", or "in the last 7 days". */
+const fromWords = (since: Since, now: number): string => since.checkin ? `since your check-in ${onDay(since.at, now)}`
+  : `in the last 7 days${since.unread ? " (your last check-in could not be read)" : ""}`;
+/** The same to begin a sentence with. */
+export const sinceWords = (since: Since, now: number): string => fromWords(since, now).replace(/^./, c => c.toUpperCase());
 
 export interface NewTasks { finished: Task[]; next: Task[]; rest: Task[]; blocked: Task[]; underway: number; late: boolean }
 
@@ -48,8 +50,8 @@ export function newTasks(board: BoardTasks, picks: readonly Task[], since: Since
 
 const noted = (title: string, note: string) => note ? `${title} (${note})` : title;
 
-/** What a draft says besides its three boxes: from when, in words what was gathered, and the open tasks it did not list. */
-export interface SinceDraft extends Draft { since: number; summary: string; more: string[] }
+/** What a draft says besides its three boxes: from when (`from`: in words), what was gathered, and the open tasks it did not list. */
+export interface SinceDraft extends Draft { since: number; from: string; summary: string; more: string[] }
 
 export function draftSince(board: BoardTasks, picks: readonly Task[], since: Since, now: number): SinceDraft {
   const t = newTasks(board, picks, since, now), today = dayString(now);
@@ -60,7 +62,7 @@ export function draftSince(board: BoardTasks, picks: readonly Task[], since: Sin
     done: t.finished.map(x => `- ${x.title}`).join("\n"), next: t.next.map(open).join("\n"),
     blockers: t.blocked.map(x => `- ${noted(x.title, waitWords(x))}`).join("\n"),
     suggestedHealth: t.blocked.length ? "off_track" : t.late ? "at_risk" : "on_track",
-    since: since.at, summary: `${sinceWords(since, now)}: ${counts || "nothing finished, under way or blocked"}`, more: t.rest.map(open),
+    since: since.at, from: fromWords(since, now), summary: `${sinceWords(since, now)}: ${counts || "nothing finished, under way or blocked"}`, more: t.rest.map(open),
   };
 }
 
@@ -72,43 +74,4 @@ export function boardCandidates(board: BoardTasks, picks: readonly Task[], since
   const blocked = (task: Task) => { const on = waitWords(task); return item(task, "blockers", on, { detail: on ? `Blocked, ${on}` : "Blocked" }); };
   return [...t.finished.map(x => item(x, "done")), ...t.next.map(x => item(x, "today", lateWords(x, today))), ...t.blocked.map(blocked),
     ...t.rest.map(x => item(x, "today", lateWords(x, today), { rest: true }))];
-}
-
-// ------------------------------------------------------------------ putting a draft into the form
-
-export type Words = Pick<Draft, "done" | "next" | "blockers">;
-const BOXES = ["done", "next", "blockers"] as const;
-export type Box = (typeof BOXES)[number];
-export interface AddedLine { box: Box; line: string }
-
-/**
- * Add a draft to what the form holds. Typed text is never changed or said twice, in whichever box it stands. A line an earlier
- * draft wrote (`drafted`), and nobody has changed since, moves when the task has moved on: finished since, or blocked now.
- */
-export function addDraft<T extends Words>(form: T, add: Words, drafted: readonly AddedLine[] = []): { form: T; added: AddedLine[] } {
-  let next = form;
-  const added: AddedLine[] = [];
-  for (const box of BOXES) for (const line of add[box].split("\n").filter(l => l.trim())) {
-    if (hasLine(next[box], line)) continue;
-    const other = BOXES.find(b => b !== box && hasLine(next[b], line));
-    if (other) {
-      const words = sameWords(line), old = drafted.find(d => d.box === other && sameWords(d.line) === words && next[other].split("\n").includes(d.line));
-      if (!old || added.some(a => a.box === other && a.line === old.line)) continue;
-      next = takeOut(next, [old]);
-      if (hasLine(next[other], line)) continue;
-    }
-    next = { ...next, [box]: [next[box].replace(/\s+$/, ""), line].filter(Boolean).join("\n") };
-    added.push({ box, line });
-  }
-  return { form: next, added };
-}
-
-/** Take lines out again, each once and only while it still reads as it was added. */
-export function takeOut<T extends Words>(form: T, lines: readonly AddedLine[]): T {
-  let left = form;
-  for (const { box, line } of lines) {
-    const rows = left[box].split("\n"), at = rows.lastIndexOf(line);
-    if (at >= 0) left = { ...left, [box]: rows.filter((_, i) => i !== at).join("\n") };
-  }
-  return left;
 }

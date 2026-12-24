@@ -19,7 +19,7 @@ try {
   const e = await t.open(APP, { w: 1180, h: 900, settings: labs });
   await check("nothing yet: a draft from an empty board says so, and no card shows", async () => {
     await e.frame.getByRole("button", { name: "Draft from my tasks" }).click();
-    await e.frame.getByText("In the last 7 days: nothing finished, under way or blocked.").waitFor();
+    await e.frame.getByText("You have no tasks on the Board to add.").waitFor();
     assert.equal(await e.frame.locator(".said-card, .next-offer").count(), 0);
     await snap(e.page, "empty");
     await e.page.close();
@@ -52,7 +52,7 @@ try {
   await check("the draft says only what is new, beside typed text", async () => {
     await area(frame, "Completed").fill("Lunch with the new team");
     await frame.getByRole("button", { name: "Draft from my tasks" }).click();
-    await frame.getByText(/: 2 finished, 2 under way, 1 blocked\. 3 more open tasks\./).waitFor();
+    await frame.getByText(/^Added 7 lines from your tasks since your check-in on .+\.$/).waitFor();
     assert.equal(await area(frame, "Completed").inputValue(), "Lunch with the new team\n- Reply to the caterer\n- Publish the hiring page");
     const next = (await area(frame, "Up next").inputValue()).split("\n");
     assert.equal(next.length, 4, next.join("|"));
@@ -61,7 +61,8 @@ try {
     await snap(page, "draft");
     await frame.getByRole("button", { name: "Add them" }).click();
     assert.equal((await area(frame, "Up next").inputValue()).split("\n").length, 7);
-    await frame.getByRole("button", { name: "Take them out" }).click();
+    await frame.getByRole("button", { name: "Undo" }).click(); // the last press only
+    await frame.getByText("3 more open tasks.").waitFor();
     assert.equal(await area(frame, "Up next").inputValue(), next.join("\n"));
   });
   await check("Pick what to include starts from the same tasks and the same day, and offers due to-dos, unpicked", async () => {
@@ -137,7 +138,7 @@ try {
     const { page: p, frame: f } = await t.open(APP, { h: 1000, settings: labs, ...o });
     await f.getByRole("button", { name: /^Last time you planned/ }).click();
     await f.getByRole("button", { name: "Draft from my tasks" }).click();
-    await f.locator(".since-line").waitFor();
+    await f.locator(".kept-draft").waitFor();
     await snap(p, `form-${name}`);
     await area(f, "Blockers").fill("Waiting for the signed contract from the venue");
     await area(f, "Up next").fill(`A line for ${name}\nAsk Theo about the budget for the summer campaign and whether the numbers from last year still hold (${name})`);

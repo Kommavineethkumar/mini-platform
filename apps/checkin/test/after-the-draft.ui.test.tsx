@@ -50,19 +50,25 @@ it("the draft adds to typed text, says what it went by, and offers the other ope
   await click("Draft from my tasks");
   expect(box("Completed").value).toBe("Typed first\n- Plan the launch");
   expect(box("Up next").value).toBe("- Write the guide");
-  const line = () => root.querySelector(".since-line")?.textContent;
-  expect(line()).toBe(`Since your check-in on ${weekday}: 1 finished, 1 under way. 1 more open task. Add it`);
+  const line = () => root.querySelector(".kept-draft")?.textContent;
+  expect(line()).toBe(`Added 2 lines from your tasks since your check-in on ${weekday}. Undo 1 more open task. Add it`);
   await click("Add it");
   expect(box("Up next").value).toBe("- Write the guide\n- Someday");
-  await click("Take it out");
+  expect(line()).toBe("Added 1 line from your other open tasks. Undo");
+  await click("Undo"); // only the last press; the draft keeps its own Undo
   expect(box("Up next").value).toBe("- Write the guide");
+  expect(line()).toContain("Undo 1 more open task. Add it");
   // Finished on the Board in the meantime: the draft's own line moves with it.
   state.tasks = [task("1", "Plan the launch", "done", { updatedAt: MONDAY + 5 }), task("2", "Write the guide", "done", { updatedAt: NOW })];
   await click("Draft from my tasks");
   expect(box("Completed").value).toBe("Typed first\n- Plan the launch\n- Write the guide");
   expect(box("Up next").value).toBe("");
   await click("Post check-in");
-  expect(root.querySelector(".since-line")).toBeNull();
+  expect(line()).toBeUndefined();
+  // Nothing is new after posting, and the open task is still there to add.
+  state.tasks = [...state.tasks, task("3", "Someday")];
+  await click("Draft from my tasks");
+  expect(line()).toBe("Nothing new in your tasks since your check-in today. 1 more open task. Add it");
 });
 
 it("both new switches off: no trace and nothing asked", async () => {
@@ -218,7 +224,7 @@ it("in a shared project: goes by my own check-in, by id, and my tasks", async ()
   await click("Draft from my tasks");
   expect(box("Completed").value).toBe("- Plan the launch");
   expect(box("Blockers").value).toBe("- Launch day (waiting on “Get the keys”)");
-  expect(root.querySelector(".since-line")?.textContent).toContain(`Since your check-in on ${weekday}: 1 finished, 1 blocked.`);
+  expect(root.querySelector(".kept-draft")?.textContent).toBe(`Added 2 lines from your tasks since your check-in on ${weekday}. Undo`);
   await type("Up next", "Call the venue");
   await click("Post check-in");
   await settle();
