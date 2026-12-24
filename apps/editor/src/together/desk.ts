@@ -5,7 +5,7 @@ import type { Text } from "@codemirror/state";
 import { type CollabScope, type MiniCollab, mini } from "@mini/sdk";
 import { mayHaveComments, mayHoldSecret } from "../comments/policy";
 import { basename } from "../paths";
-import { nameShared } from "../sharedItem";
+import { didShared, nameShared } from "../sharedItem";
 import { between, bytesOf } from "./copy";
 import { firstRows, textNow } from "./engine";
 import { HEAD, ID, KEY, type Live, LOBBY, liveId, readLive, roomOf, START_BYTES, TAB } from "./model";
@@ -273,6 +273,7 @@ export class Desk {
       if (!lobby.get(liveId(id))) throw new Error("not listed");
       this.ui = { dialog: null, busy: false, error: null };
       this.changed();
+      if (this.host.front() === path) didShared("together", "opened it for typing together");
     } catch {
       if (gen !== this.gen) { room?.close(); return; }
       this.sessions.get(id)?.close(); this.sessions.delete(id);

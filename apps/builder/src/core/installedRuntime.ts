@@ -390,6 +390,11 @@ export function installedHost(): InstalledHost {
           onSharePressed = cb;
           if (sharePressed) cb();
         },
+        // Mini says which app this came from, so the page names none. Builder opens at once: it is the only one that takes this.
+        suggest: async () => {
+          const r = await intent("builder.suggest", {}, "Open this app inside Mini to suggest a change.", "Mini did not answer. Try again.", { choose: false });
+          if (!r.ok && r.status !== "cancelled") throw Error(r.status === "none" ? "Builder is not on in this Mini, so there is nowhere to write it." : r.message ?? "Builder did not open. Try again.");
+        },
         post: (type, payload) => {
           if (["collab.local", "collab.status", "events.sub"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
         },

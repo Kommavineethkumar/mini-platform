@@ -88,10 +88,18 @@ describe("platform worker", () => {
   });
 
   it("command run passes an allow-listed program and caps the timeout", async () => {
-    const { c, calls } = ctx({ "host.process/run": () => ({ code: 0, stdout: "ok", stderr: "", timedOut: false, truncated: { stdout: false, stderr: false } }) });
+    const { c, calls } = ctx({ "host.process/runClosed": () => ({ code: 0, stdout: "ok", stderr: "", timedOut: false, truncated: { stdout: false, stderr: false } }) });
     const r = await run("platform.command.run.v1", { command: "git", args: ["status"], cwd: "sub", timeoutMs: 9_999_999 }, c);
-    expect(calls[0]).toEqual({ capability: "host.process", op: "run", args: { command: "git", args: ["status"], cwd: "sub", timeoutMs: 600_000 } });
+    expect(calls[0]).toEqual({ capability: "host.process", op: "runClosed", args: { command: "git", args: ["status"], cwd: "sub", timeoutMs: 600_000 } });
     expect(r).toEqual({ code: 0, stdout: "ok", stderr: "", timedOut: false, truncated: false });
+  });
+  it("each command action has one reach, and says when files were put back", async () => {
+    const reach = { "platform.command.run.v1": "runClosed", "platform.command.online.v1": "runOnline", "platform.command.outside.v1": "run" } as const;
+    for (const [id, op] of Object.entries(reach)) {
+      const { c, calls } = ctx({ [`host.process/${op}`]: () => ({ code: null, stdout: "", stderr: "", putBack: [".mini/hooks.json"], note: "Stopped" }) });
+      expect(await run(id as keyof typeof reach, { command: "node" }, c)).toMatchObject({ putBack: [".mini/hooks.json"], note: "Stopped" });
+      expect(calls.map((x) => x.op)).toEqual([op]);
+    }
   });
   it("command run refuses a program off the list, and every shell", async () => {
     const { c, calls } = ctx();
@@ -213,6 +221,12 @@ describe("platform worker", () => {
     const made = await run<{ id: string }>("platform.reminder.set.v1", { text: "Stand up", daily: "09:00", tzOffsetMinutes: 330 }, d.c);
     expect(made.id).toMatch(/^r[a-z0-9]+$/);
     expect(d.calls[1]?.args).toMatchObject({ daily: "09:00", tzOffsetMinutes: 330, input: { id: made.id } });
+    const w = ctx();
+    expect(await run("platform.reminder.set.v1", { id: "bins", text: "Bins out", daily: "19:00", days: [4, 1, 4] }, w.c)).toMatchObject({ daily: "19:00", days: [1, 4] });
+    expect(w.calls.map((x) => x.args)).toMatchObject([{ value: { text: "Bins out", daily: "19:00", days: [1, 4] } }, { daily: "19:00", days: [1, 4] }]);
+    expect(await run("platform.reminder.set.v1", { text: "x", daily: "19:00", days: [0, 1, 2, 3, 4, 5, 6] }, w.c)).not.toHaveProperty("days");
+    for (const days of [[], [7], ["mon"], 1]) await refused(run("platform.reminder.set.v1", { text: "x", daily: "09:00", days }, w.c));
+    await refused(run("platform.reminder.set.v1", { text: "x", every: "2h", days: [1] }, w.c));
     await refused(run("platform.reminder.set.v1", { text: "x" }, d.c));
     await refused(run("platform.reminder.set.v1", { text: "x", every: "30m", daily: "09:00" }, d.c));
     await refused(run("platform.reminder.set.v1", { text: "x", daily: "25:00" }, d.c));

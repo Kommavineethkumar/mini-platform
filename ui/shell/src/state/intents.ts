@@ -220,6 +220,7 @@ const LABELS: Readonly<Record<string, IntentWords>> = {
   "create.event": { verb: "New event", noun: "new events", one: "an event", doing: "adding an event" },
   "focus.start": { verb: "Start a focus block", noun: "focus blocks", one: "a focus block", doing: "starting a focus block" },
   "builder.fanout": { verb: "Make apps from these", noun: "ideas to build", one: "ideas to build", doing: "making apps from ideas" },
+  "builder.suggest": { verb: "Suggest a change in", noun: "changes to apps", one: "a change to an app", doing: "suggesting changes to apps" },
   // Files' "Run a recipe on this…" (its own intent; docs/design/cross-app-flow.md)
   "recipe.run": { verb: "Run a recipe on this", noun: "recipes", one: "something to run a recipe on", doing: "running a recipe" },
   // "Add to a task…" in any app (`@mini/sdk/taskLink`)
