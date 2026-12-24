@@ -112,7 +112,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* Two blocks with the same declarations: only the system's Reduce Transparency yields to Mini's "Off" (data-transparency="full"). Keep them in step. */
 @media (prefers-reduced-transparency: reduce) { .lg > .lg-filter:where(:not(:root[data-transparency="full"] *)) { display: none; } .lg > .lg-overlay:where(:not(:root[data-transparency="full"] *)) { background: var(--page-bg); } }
 @media (prefers-contrast: more) { .lg > .lg-filter { display: none; } .lg > .lg-overlay { background: var(--page-bg); } }
-@media (forced-colors: active) { .lg > .lg-overlay, :root[data-transparency="reduced"] .lg > .lg-overlay, :root[data-contrast="more"] .lg > .lg-overlay { background: Canvas; } .lg > .lg-specular { box-shadow: inset 0 0 0 1px CanvasText; } }
+/* Its edge is as faint as glass on the page, so with More contrast it takes the edge the other cards have there. */
+:root[data-contrast="more"] .lg > .lg-specular { box-shadow: inset 0 0 0 1px var(--hair3); }
+@media (forced-colors: active) { .lg > .lg-overlay, :root[data-transparency="reduced"] .lg > .lg-overlay, :root[data-contrast="more"] .lg > .lg-overlay { background: Canvas; } .lg > .lg-specular { box-shadow: none; border: 1px solid CanvasText; } }
 
 .reader > .lg:not(.pop):not(.findbar) { top: calc(10px + env(safe-area-inset-top)); left: 50%; width: min(calc(100% - 20px), 760px); transform: translateX(-50%); transition: transform 180ms ease, opacity 160ms ease; }
 .reader > .lg.away { transform: translate(-50%, calc(-100% - 24px)); opacity: 0; pointer-events: none; }
@@ -671,6 +673,7 @@ button.reader-at:hover { background: var(--hover); }
 
 /* "40% read · 12 min left": quiet, in the corner, and only while the toolbar shows. */
 .readleft { display: flex; gap: var(--sp-2); position: absolute; right: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); margin: 0; padding: var(--sp-05) var(--sp-25); border: 1px solid var(--lg-edge); border-radius: var(--r-pill); background: color-mix(in srgb, var(--lg-tint-strong) 10%, var(--page-bg)); color: var(--ink-soft); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; pointer-events: none; }
+:root[data-contrast="more"] .readleft { border-color: var(--hair3); }
 .readleft .kept { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--lg-ink); }
 .reader[data-chrome="away"] .readleft { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .readleft { transition: opacity var(--dur-slow) var(--ease); } }
