@@ -991,20 +991,26 @@ pub async fn proxy(
         Some(q) if !q.is_empty() => format!("{path}?{q}"),
         _ => path.to_string(),
     };
+    write_through(state, &acct, method, &full, body).await
+}
+
+/// [`call`] for what a person, an app or an agent run asked for: a write also drops the kept reads, and one that read
+/// messages tells the shell's inbox.
+pub async fn write_through(state: &S, acct: &AccountRow, method: &str, path: &str, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
     // Any write to the account's portal, by any app or the shell, may change what a kept read said (portal_reads.rs).
     // Dropped before the write and again after it, so a read that lands while the write is in flight is not kept stale.
     let write = !method.eq_ignore_ascii_case("GET") && !method.eq_ignore_ascii_case("HEAD");
     if write {
-        forget_reads(state, account_id);
+        forget_reads(state, &acct.id);
     }
-    let r = call(state, &acct, method, &full, body).await;
+    let r = call(state, acct, method, path, body).await;
     if write {
-        forget_reads(state, account_id);
+        forget_reads(state, &acct.id);
     }
     // Reading a conversation or a task's comments reads their inbox rows on the portal, which sends no event for it: tell the
     // shell to count again.
-    if write && reads_inbox_rows(path) && r.as_ref().is_ok_and(|r| r.status < 300) {
-        state.emit(Event::new("inbox.read", json!({ "account": account_id })));
+    if write && reads_inbox_rows(path.split('?').next().unwrap_or(path)) && r.as_ref().is_ok_and(|r| r.status < 300) {
+        state.emit(Event::new("inbox.read", json!({ "account": acct.id })));
     }
     r
 }
@@ -1437,7 +1443,19 @@ pub async fn org_config(state: &S, ctx: &Context, app_id: &str) -> MiniResult<Va
             "appId": app_id, "orgId": org, "level": v["level"], "values": v["values"], "sources": v["sources"],
             "fetchedAt": now_ms(), "stale": false,
         });
-        let _ = state.store.kv_set("core:orgconfig", &key, &out);
+        let unchanged = state
+            .store
+            .kv_get("core:orgconfig", &key)
+            .ok()
+            .flatten()
+            .is_some_and(|prev| {
+                prev["level"] == out["level"]
+                    && prev["values"] == out["values"]
+                    && prev["sources"] == out["sources"]
+            });
+        if !unchanged {
+            let _ = state.store.kv_set("core:orgconfig", &key, &out);
+        }
         return Ok(out);
     }
     match state.store.kv_get("core:orgconfig", &key)? {
@@ -1856,12 +1874,22 @@ pub async fn apply_templates(state: &S, ctx: &Context) -> MiniResult<Value> {
             suggested.push(it.clone());
         }
     }
-    state.store.kv_set(
-        "core:suggestions",
-        &ctx.workspace,
-        &Value::Array(suggested.clone()),
-    )?;
-    if !suggested.is_empty() || !installed.is_empty() {
+    let next_suggestions = Value::Array(suggested.clone());
+    let suggestions_changed = state
+        .store
+        .kv_get("core:suggestions", &ctx.workspace)
+        .ok()
+        .flatten()
+        .as_ref()
+        != Some(&next_suggestions);
+    if suggestions_changed {
+        state.store.kv_set(
+            "core:suggestions",
+            &ctx.workspace,
+            &next_suggestions,
+        )?;
+    }
+    if !installed.is_empty() || (suggestions_changed && !suggested.is_empty()) {
         state.emit(Event::new(
             "catalog.changed",
             json!({ "workspace": ctx.workspace, "installed": installed, "suggested": suggested }),

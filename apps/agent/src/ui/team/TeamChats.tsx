@@ -1,17 +1,17 @@
 // Shared chats: the page with what the team shared, newest first, and the one that is picked beside it (narrow, one or the
 // other), and the dialog that shares or updates one. Both stand on one open room. docs/design/agent-shared-chats.md
-import { ago, Avatar, Banner, Button, Dialog, EmptyPanel, Field, Icon, IconButton, IconSwapButton, inShell, LinkButton, SettingRow, Spinner, Toggle, useListMotion, Waiting } from "@mini/kit";
+import { ago, Avatar, Banner, Button, Dialog, EmptyPanel, Field, Icon, IconButton, inShell, LinkButton, SettingRow, Spinner, Toggle, useListMotion, Waiting } from "@mini/kit";
 import { NO_SHARED_INFO, type SharedInfo } from "@mini/types/sharedItem";
 import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isAskKey } from "../../core/team/asks";
+import { answerMark, type Checks, namesOf } from "../../core/team/checks";
 import { shareWords } from "../../core/team/jobs";
 import type { Hit } from "../../core/team/search";
 import { filterChats, isOver, messages, type SharedChat, type SharedCopy, type SharedTurn } from "../../core/team/shared";
 import type { Tip } from "../../core/team/tips";
 import type { Controller } from "../controller";
-import { copyText } from "../copy";
 import { messageBox } from "../keyFocus";
 import { Markdown } from "../markdown";
 import { quoteText } from "../MessageMenu";
@@ -19,6 +19,7 @@ import { useActedSettle } from "../motion";
 import { AskPane, AskRow } from "./Asks";
 import { type AskDesk, askTitle, useTeamAsks } from "./askDesk";
 import { CatchUp } from "./CatchUp";
+import { AnswerActs, type Checking, WrongDialog } from "./Checks";
 import type { Door, DoorState } from "./door";
 import { useInside } from "./inside";
 import { PartLine } from "./Parts";
@@ -54,7 +55,7 @@ export function TeamChats({ c, door, page, onOpenChat }: TeamChatsProps) {
   return <>
     {page && (host && door.door ? <Page key={key} c={c} host={host} door={door.door} pick={pick} onPick={setPick} onOpenChat={onOpenChat} onUpdate={(id) => door.door?.share(id)} onTold={door.noted} />
       : <div class="ag-scroll"><EmptyPanel fill icon="users" title="Shared chats are for teams" body="This workspace is only yours. Switch to a team workspace or project in Mini's sidebar to see the chats shared there." /></div>)}
-    {host && door.sharing && <ShareChat key={door.sharing} host={host} chatId={door.sharing} onClose={door.closeSharing} onDone={(chat, updated, missed) => {
+    {host && door.sharing && <ShareChat key={`${door.sharing} ${door.answer ?? ""}`} host={host} chatId={door.sharing} {...(door.answer === undefined ? {} : { answer: door.answer })} onClose={door.closeSharing} onDone={(chat, updated, missed) => {
       door.closeSharing();
       setPick((now) => page ? chat.id : now);
       try { c.mini.ui.toast(updated ? `Updated “${chat.title}”` : `Shared “${chat.title}” with ${host.team}`); if (missed) c.mini.ui.toast(missed); } catch { /* outside the shell */ }
@@ -254,7 +255,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
   // The words become a chip on a new chat of this person's own. Nothing goes back to the one who shared it.
   const goOn = async (then?: string) => {
     if (opened.kind !== "ready") return;
-    const ready = c.continueShared(chat, opened.copy);
+    const ready = c.continueShared(chat, opened.copy, undefined, checks);
     onOpenChat();
     // The page goes, and what they press next is a key.
     requestAnimationFrame(() => messageBox()?.focus({ preventScroll: true }));
@@ -311,10 +312,22 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
     if (opened.kind !== "ready" || !origin) return;
     setError("");
     onOpenChat(origin);
-    await c.continueShared(chat, opened.copy, origin);
+    await c.continueShared(chat, opened.copy, origin, checks);
     requestAnimationFrame(() => messageBox()?.focus({ preventScroll: true }));
   };
 
+  // Which answers someone says aren't right, so a reader of a long chat meets that first.
+  const checks = host.checks(chat), copy = opened.kind === "ready" ? opened.copy : undefined;
+  const wrongs = useMemo(() => checks.size && copy ? copy.turns.flatMap((t, at) => { const by = t.who === "agent" ? (checks.get(answerMark(t.text)) ?? []).filter((k) => k.is === "wrong") : []; return by.length ? [{ at, by }] : []; }) : [], [checks, copy]);
+  const doubters = [...new Set(wrongs.flatMap((w) => w.by).map((k) => k.by.id === host.me?.id ? "You" : k.by.name))].sort((a, b) => Number(b === "You") - Number(a === "You"));
+  const [to, setTo] = useState<{ at: number }>();
+  const [wrong, setWrong] = useState<string>();
+  const hostNow = useRef(host);
+  hostNow.current = host;
+  const canCheck = !host.readOnly, checking = useMemo<Checking>(() => ({
+    me: host.me?.id, can: canCheck, live: host.checksLive, onWrong: setWrong, onError: setError,
+    right: (answer) => hostNow.current.check(chat, answer), back: (check) => hostNow.current.uncheck(check),
+  }), [host.me?.id, canCheck, host.checksLive, chat.id]);
   const doing = host.doing(chat);
   const here = own?.kind === "here" ? own : undefined, fresh = here?.fresh ?? 0, may = !host.readOnly;
   const since = opened.kind === "ready" ? opened.since : undefined;
@@ -323,7 +336,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
       {back && <IconButton icon="left" label="Back to the list" onClick={back} />}
       <div>
         <h2>{chat.title}</h2>
-        <p>{mine ? "You shared this" : `Shared by ${chat.by.name}`} {when(chat.at, now)}{chat.version > 1 ? ` · updated ${when(chat.updatedAt, now)}` : ""} · {messages(chat.turns)}{chat.until ? ` · until ${endDay(chat.until, now)}` : ""}{top ? ` · kept at the top by ${top.by.id === host.me?.id ? "you" : top.by.name}` : ""}</p>
+        <p>{mine ? "You shared this" : `Shared by ${chat.by.name}`} {when(chat.at, now)}{chat.version > 1 ? `\u00a0· updated ${when(chat.updatedAt, now)}` : ""}{"\u00a0· "}{messages(chat.turns)}{chat.until ? `\u00a0· until ${endDay(chat.until, now)}` : ""}{top ? `\u00a0· kept at the top by ${top.by.id === host.me?.id ? "you" : top.by.name}` : ""}</p>
       </div>
       {may && <IconButton icon="pin" pressed={!!top} active={!!top} label={`Keep at the top for ${host.team}`} title={top ? "Take it off the top" : `Keep at the top for everyone in ${host.team}`} disabled={!host.topLive} onClick={() => void keep()} />}
     </header>
@@ -355,14 +368,16 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
         </div>
       </li>)}</ul>
     </section>}
-    <TipList host={host} chat={chat} now={now} mine={mine} canUse={!!here} onUse={use} onError={setError} />
+    <TipList host={host} chat={chat} now={now} mine={mine} checks={checks} canUse={!!here} onUse={use} onError={setError} />
     {opened.kind === "ready" ? <>
       {opened.copy.stands && <section class="tc-stood" aria-label="Where it stands"><h3>Where it stood {when(chat.updatedAt, now)}</h3><Stands items={opened.copy.stands} under={(item) => item.state === "done" ? null : <PartLine host={host} chat={chat} item={item} mine={mine} now={now} onStart={startPart} onError={setError} />} /></section>}
       {since !== undefined && <p class="tc-note"><Icon name="chat" size={13} /><span>{fewer(opened.copy.turns.length - since)} since you read it. <LinkButton size="sm" onClick={() => setJump((n) => n + 1)}>Show what's new</LinkButton></span></p>}
-      <Turns turns={opened.copy.turns} by={mine ? "You" : chat.by.name} found={found} since={since} jump={jump} onAsk={mine ? undefined : about} />
+      {wrongs.length > 0 && <p class="tc-note"><Icon name="warn" size={13} /><span>{namesOf(doubters)} {doubters.length === 1 && doubters[0] !== "You" ? "says" : "say"} {wrongs.length === 1 ? "an answer here isn't" : `${wrongs.length} answers here aren't`} right. <LinkButton size="sm" onClick={() => setTo((was) => ({ at: (wrongs.find((w) => w.at > (was?.at ?? -1)) ?? wrongs[0])?.at ?? 0 }))}>{wrongs.length === 1 ? "Show it" : "Show the next one"}</LinkButton></span></p>}
+      <Turns turns={opened.copy.turns} by={mine ? "You" : chat.by.name} found={found} since={since} jump={jump} to={to} checks={checks} checking={checking} onAsk={mine ? undefined : about} />
     </>
       : opened.kind === "reading" ? <Waiting class="tc-wait" role="status"><Spinner /><p>Opening the chat…</p></Waiting>
         : <EmptyPanel size="compact" kind="error" title="This chat can't be opened" body={opened.message} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn((n) => n + 1) }} />}
+    {wrong !== undefined && <WrongDialog host={host} chat={chat} answer={wrong} mine={mine} onClose={() => setWrong(undefined)} onDone={() => { setWrong(undefined); setTo({ at: copy?.turns.findIndex((t) => t.who === "agent" && t.text === wrong) ?? 0 }); }} />}
     {writing && <SuggestDialog host={host} chat={chat} onClose={() => setWriting(false)} onDone={() => { setWriting(false); try { c.mini.ui.toast(`${chat.by.name} can see your suggestion`); } catch { /* outside the shell */ } }} />}
     {asking && <Dialog title="Stop sharing this chat?" sub={chat.title} width={440} onClose={() => setAsking(false)}
       footer={<><Button onClick={() => setAsking(false)}>Cancel</Button><Button kind="danger" disabled={!online} onClick={() => void stop()}>Stop sharing</Button></>}>
@@ -374,7 +389,7 @@ function Reader({ c, host, chat, found, now, back, onUpdate, onOpenChat, onTold,
 /** The messages. What a person typed is shown as typed; an answer keeps its headings, lists and code, and can act on nothing here. */
 const fewer = (n: number) => n === 1 ? "1 new message" : `${n.toLocaleString("en-US")} new messages`;
 
-const Turns = memo(function Turns({ turns, by, found, since, jump, onAsk }: { turns: SharedTurn[]; by: string; found: number | undefined; /** The first message that is new to the reader. */ since: number | undefined; /** Counts the presses that ask to see it. */ jump: number; /** Ask their own agent about these words. */ onAsk: ((words: string) => void) | undefined }) {
+const Turns = memo(function Turns({ turns, by, found, since, jump, to, checks, checking, onAsk }: { turns: SharedTurn[]; by: string; found: number | undefined; /** The first message that is new to the reader. */ since: number | undefined; /** Counts the presses that ask to see it. */ jump: number; /** A message to go to, again for each new object. */ to: { at: number } | undefined; checks: Checks; checking: Checking; /** Ask their own agent about these words. */ onAsk: ((words: string) => void) | undefined }) {
   const fresh = useRef<HTMLLIElement>(null);
   useEffect(() => {
     const it = fresh.current, side = it?.closest(".tc-pane");
@@ -382,6 +397,16 @@ const Turns = memo(function Turns({ turns, by, found, since, jump, onAsk }: { tu
     side.scrollTop += it.getBoundingClientRect().top - side.getBoundingClientRect().top - 24;
     it.focus({ preventScroll: true });
   }, [jump]);
+  const all = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const it = to && all.current?.querySelector<HTMLElement>(`[data-turn="${to.at}"]`), side = it?.closest(".tc-pane");
+    if (!it || !side) return;
+    // What is said about a long answer stands at its end, so the end is what comes into view.
+    const box = it.getBoundingClientRect(), view = side.getBoundingClientRect();
+    side.scrollTop += box.height + 48 > view.height ? box.bottom - view.bottom + 24 : box.top - view.top - 24;
+    it.tabIndex = -1;
+    it.focus({ preventScroll: true });
+  }, [to]);
   const at = useRef<HTMLLIElement>(null);
   // Only this side scrolls: `scrollIntoView` would also move the page round it, and its header out of sight.
   useEffect(() => {
@@ -390,14 +415,8 @@ const Turns = memo(function Turns({ turns, by, found, since, jump, onAsk }: { tu
     const top = it.getBoundingClientRect().top - side.getBoundingClientRect().top;
     if (top < 0 || top + it.offsetHeight > side.clientHeight) side.scrollTop += top - 24;
   }, [found]);
-  return <ol class="tc-turns">{turns.map((t, i) => <Fragment key={i}>{i === since && <li ref={fresh} tabIndex={-1} class="tc-since"><span>New since you read it</span></li>}<li ref={i === found ? at : undefined} class={`tc-turn ${t.who}${i === found ? " found" : ""}`}>
+  return <ol ref={all} class="tc-turns">{turns.map((t, i) => <Fragment key={i}>{i === since && <li ref={fresh} tabIndex={-1} class="tc-since"><span>New since you read it</span></li>}<li ref={i === found ? at : undefined} data-turn={i} class={`tc-turn ${t.who}${i === found ? " found" : ""}`}>
     <p class="tc-who"><strong>{t.who === "person" ? by : "Agent"}</strong>{i === found && <small class="tc-mark"><i aria-hidden="true" />Found here</small>}</p>
-    {t.who === "person" ? <p class="tc-plain">{t.text}</p> : <><Markdown text={t.text} inert /><AnswerActs text={t.text} onAsk={onAsk} /></>}
+    {t.who === "person" ? <p class="tc-plain">{t.text}</p> : <><Markdown text={t.text} inert /><AnswerActs text={t.text} said={checks.size ? checks.get(answerMark(t.text)) : undefined} checking={checking} onAsk={onAsk} /></>}
   </li></Fragment>)}</ol>;
 });
-
-/** For a part of an answer there is Mini's own menu, which stands by any words that are selected. */
-const AnswerActs = ({ text, onAsk }: { text: string; onAsk: ((words: string) => void) | undefined }) => <div class="tc-answer">
-  <IconSwapButton class="sm" icon="copy" activeIcon="check" label="Copy" activeLabel="Copied" size={14} onClick={() => copyText(text)} />
-  {onAsk && <LinkButton size="sm" tone="muted" title="Starts a new chat with this chat and this answer in it. Nothing is sent until you write." onClick={() => onAsk(text)}>Ask about this</LinkButton>}
-</div>;

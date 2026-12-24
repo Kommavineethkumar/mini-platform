@@ -20,7 +20,13 @@ export function Running(props: { toast: PageProps["toast"] }) {
   useEffect(() => {
     // Not while the window is hidden; on show it asks at once if a period went by, so "next run" is honest again.
     const stop = visibleInterval(() => { setNow(Date.now()); void load.reload(); }, 5000);
-    const tap = (ev: { type: string }) => { if (ev.type === "settings.changed") void load.reload(); };
+    const tap = (ev: { type: string; keys?: unknown }) => {
+      if (ev.type !== "settings.changed") return;
+      const keys = Array.isArray(ev.keys) ? ev.keys : [];
+      if (!keys.length || keys.some((k) => typeof k === "string" && (k === "background" || k.startsWith("background.") || k.startsWith("schedule.") || k.startsWith("services.") || k.startsWith("running.")))) {
+        void load.reload();
+      }
+    };
     eventTaps.add(tap as never);
     return () => { stop(); eventTaps.delete(tap as never); };
   }, []);

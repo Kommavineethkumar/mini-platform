@@ -482,7 +482,7 @@ describe("Library · uninstall", () => {
     const guarded = vi.spyOn(api, "uninstallReviewed").mockRejectedValue(new HostError(status, { code: status === 409 ? "conflict" : "not_found", message: "Removal was not confirmed." }));
     await mount(app.id);
     await openReview();
-    await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
+    await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click());
     await act(() => press("Uninstall and delete data", theDialog()).click());
     expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `purge-${app.id}`, true);
     await vi.waitFor(() => expect(button("Check installation", theDialog())).toBeDefined());
@@ -511,7 +511,7 @@ describe("Library · uninstall", () => {
       const gone = vi.fn(), toast = vi.fn();
       await mount(app.id, gone, toast);
       await openReview();
-      await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
+      await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click());
       const confirm = press("Uninstall and delete data", theDialog());
       await act(() => confirm.click());
       expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `purge-${app.id}`, true);
@@ -537,7 +537,7 @@ describe("Library · uninstall", () => {
     const gone = vi.fn(), toast = vi.fn();
     await mount(app.id, gone, toast);
     await openReview();
-    await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
+    await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click());
     await act(() => press("Uninstall and delete data", theDialog()).click());
     expect(guarded).toHaveBeenCalledExactlyOnceWith(app.id, "workspace:test-a", `purge-${app.id}`, true);
     await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
@@ -602,7 +602,7 @@ describe("Library · uninstall", () => {
     const gone = vi.fn();
     await mount(id, gone);
     await openReview();
-    await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]!.click());
+    await act(() => theDialog().querySelectorAll<HTMLInputElement>('input[type="radio"]')[1].click());
 
     // The fixture owner replaces the reviewed package with its identical archive while the dialog stays open.
     expect((await call("DELETE", `${appPath}?scope=user`)).status).toBe(200);

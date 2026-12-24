@@ -19,6 +19,7 @@ import type { InvitePreview } from "../../state/door";
 import { labDoor } from "../../state/labSignals";
 import { TeamMark } from "../../frame/sidebar/TeamMark";
 import { inviteCard } from "../../state/orgJoin";
+import { takeInvite } from "../../state/joinLink";
 
 export function Accounts(props: PageProps) {
   const tree = useContexts();
@@ -30,7 +31,9 @@ export function Accounts(props: PageProps) {
   useEffect(() => {
     if (!join || joinTaken.current === join.key) return;
     joinTaken.current = join.key;
-    setConnect({ mode: join.mode });
+    // The link that opened Mini (state/joinLink.ts), if that is why they are here.
+    const invite = join.mode === "invite" ? takeInvite() : undefined;
+    setConnect({ mode: join.mode, ...(invite ? { invite, portal: parseInvite(invite)?.portalUrl ?? "" } : {}) });
   }, [join?.key]);
   const act = useAction();
   const rules = useLoad(() => api.rules(), []);

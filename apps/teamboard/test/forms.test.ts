@@ -52,10 +52,10 @@ describe("making a form", () => {
     expect(draftProblems(draft(), [there], ID)).toEqual({});
   });
   it("makes an entry the room takes, and the same draft again from it", () => {
-    const d = draft({ about: " For designers ", asks: [...blankForm().asks, { id: "q2", kind: "choice", label: "How big?", need: true, choices: "Small\nLarge\nSmall" }, { id: "q3", kind: "yes", label: "Public?", need: true, choices: "x" }], column: "doing", give: "priya", label: "Request" });
+    const d = draft({ about: " For designers ", asks: [...blankForm().asks, { id: "q2", kind: "choice", label: "How big?", need: true, choices: "Small\nLarge\nSmall", tag: true }, { id: "q3", kind: "yes", label: "Public?", need: true, choices: "x", tag: true }], column: "doing", give: "priya", label: "Request" });
     const f = formOf(d, { ...at, by: BY, at: 9 });
     expect(formProblem(ID, f)).toBeNull();
-    expect(f).toMatchObject({ about: "For designers", column: COLUMNS[1], give: PEOPLE[1], label: "Request", asks: [{ kind: "line", need: true }, { choices: ["Small", "Large"], need: true }, { kind: "yes" }] });
+    expect(f).toMatchObject({ about: "For designers", column: COLUMNS[1], give: PEOPLE[1], label: "Request", asks: [{ kind: "line", need: true }, { choices: ["Small", "Large"], need: true, tag: true }, { kind: "yes" }] });
     expect(f.asks[2]).toEqual({ id: "q3", kind: "yes", label: "Public?" });
     expect(formOf(draftOf(f), { ...at, by: BY, at: 9 })).toEqual(f);
   });
@@ -63,6 +63,14 @@ describe("making a form", () => {
     const was = form({ give: { id: "gone", name: "Omar" }, shut: true });
     expect(formOf(draftOf(was), { ...at, was, by: BY, at: 9 })).toMatchObject({ give: { id: "gone", name: "Omar" }, shut: true });
     expect(formOf({ ...draftOf(was), give: "" }, { ...at, was, by: BY, at: 9 }).give).toBeUndefined();
+  });
+  it("says which label the board would not take, before a request fails on it", () => {
+    const ask = (choices: string, tag = true) => draftProblems(draft({ asks: [...blankForm().asks, { ...newAsk([{ id: "q1" }], "choice"), label: "How bad?", choices, tag }] }), []).q2;
+    expect(ask("I cannot work\nIt can wait")).toBeUndefined();
+    expect(ask("I cannot do any work at all\nIt can wait")).toContain("24 characters");
+    expect(ask("I cannot do any work at all\nIt can wait", false)).toBeUndefined();
+    expect([ask("Blocked\nFine"), ask("Now, please\nLater")]).toEqual([expect.stringContaining("a meaning of its own"), expect.stringContaining("a comma")]);
+    expect(draftProblems(draft({ label: "Design, brand" }), []).label).toContain("a comma");
   });
   it("never gives two questions one id, and reads choices one a line", () => {
     const asks = [{ id: "q1" }, { id: "q3" }];
@@ -83,6 +91,19 @@ describe("filling one in", () => {
     expect(task).toMatchObject({ title: "A logo", column: "doing", assignee: "user:priya", due: "2027-01-02", labels: ["Request"] });
     expect(task.notes).toBe("What is it *for*?\nThe launch\npage\n\nHow big?\nSmall\n\nWhen?\n2 January 2027\n\nIs it public?\nYes\n\nWhen did it start?\n1 December 2026\n\nAsked with the form “Design request”.");
     expect([column?.name, give?.name]).toEqual(["Doing", "Priya"]);
+  });
+  it("puts what was picked on the card when the form says so, once", () => {
+    const asks = ASKS.map((a) => (a.id === "q3" ? { ...a, tag: true as const } : a));
+    expect(requestTask(form({ asks, label: "Request" }), { q1: "A logo", q3: "Small" }, at).task.labels).toEqual(["Request", "Small"]);
+    expect(requestTask(form({ asks, label: "small" }), { q1: "A logo", q3: "Small" }, at).task.labels).toEqual(["small"]);
+    expect([formProblem(ID, form({ asks })), formProblem(ID, form({ asks: [{ ...(ASKS[0] as FormAsk), tag: true }] }))]).toEqual([null, "only a list has choices"]);
+  });
+  it("gives the task a label it can take, also from a form saved when a label could be longer", () => {
+    const long = "Marketing and brand requests, 2027", saved = form({ label: long });
+    expect(readForms([{ id: ID, value: saved }])[0]?.label).toBe(long);
+    expect(requestTask(saved, { q1: "A logo", q3: "Small" }, at).task.labels).toEqual(["Marketing and brand requ"]);
+    expect(draftOf(saved).label).toBe("Marketing and brand requ");
+    expect(formOf(draft({ label: long }), { ...at, by: BY, at: 6 }).label).toHaveLength(24);
   });
   it("goes to the first column and to nobody when what the form named has gone, and leaves out what was not answered", () => {
     const { task } = requestTask(form({ column: { id: "old", name: "Old" }, give: { id: "gone", name: "Omar" } }), { q1: "A logo", q3: "Large" }, at);

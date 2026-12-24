@@ -2,7 +2,7 @@
 import { mini } from "@mini/sdk";
 import { LinkButton, mayWriteHere } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { copyText } from "./copyText";
+import { copyText } from "@mini/kit/src/copyText";
 import { actionIds, placeOf, samePlace } from "./focusTasks";
 import { MAKE_ACTION, makeInput, makeKey, readFailure, readMade, THOUGHT_MAX, type Made, type Make, type Thought } from "./parkedThoughts";
 import type { Parked } from "./useParked";

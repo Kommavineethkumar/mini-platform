@@ -160,7 +160,7 @@ describe("nextWidget", () => {
 
   it("says what is running now and what is held live in Mini", () => {
     const w = nextWidget([stored("jam", { title: "Offsite ideas", kind: "brainstorm", live: true })], at(5, 9, 30));
-    expect(w.items![0]!.subtitle).toBe("Live now · Live in Mini · Brainstorm");
+    expect(w.items![0].subtitle).toBe("Live now · Live in Mini · Brainstorm");
     expect(w.glance.text).toBe("Live now");
   });
 

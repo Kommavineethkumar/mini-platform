@@ -60,8 +60,8 @@ async function olderVersionRecord(kv: KvStore, entry: DeadLetterEntry): Promise<
   const list = [entry, ...(Array.isArray(cur) ? cur : []).filter((e): e is DeadLetterEntry => !!e && typeof (e as DeadLetterEntry).id === "string" && typeof (e as DeadLetterEntry).conversationId === "string")];
   let over = list.length - MAX_DEAD_LETTERS;
   const drop = new Set<string>();
-  for (let i = list.length - 1; i >= 0 && over > 0; i--) if (list[i]!.status === "resolved" || list[i]!.status === "discarded") (drop.add(list[i]!.id), over--);
-  for (let i = list.length - 1; i >= 0 && over > 0; i--) if (!drop.has(list[i]!.id)) (drop.add(list[i]!.id), over--);
+  for (let i = list.length - 1; i >= 0 && over > 0; i--) if (list[i].status === "resolved" || list[i].status === "discarded") (drop.add(list[i].id), over--);
+  for (let i = list.length - 1; i >= 0 && over > 0; i--) if (!drop.has(list[i].id)) (drop.add(list[i].id), over--);
   await kv.set("bot-dlq", list.filter((e) => !drop.has(e.id)));
 }
 
@@ -272,7 +272,7 @@ describe("rate-limit holds through the worker", () => {
       }
     };
     await expect(fire(ctx)).rejects.toMatchObject({ code: "hold_release_unconfirmed", detail: { retryable: false, recoveryRequired: true } });
-    expect((kv.get(K.botIdem("bot")) as { runId?: string }[])[0]!.runId).toBe("run_other");
+    expect((kv.get(K.botIdem("bot")) as { runId?: string }[])[0].runId).toBe("run_other");
     expect(models()).toBe(0);
   });
 

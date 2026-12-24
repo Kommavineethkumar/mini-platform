@@ -97,7 +97,7 @@ describe("applyPlan", () => {
     const b = applyPlan(planFromPrompt("Billing helper bot with a persona"), me);
     const files = scaffoldFiles(b);
     expect(Object.keys(files)).toEqual(expect.arrayContaining(["static/skills/billing-helper/SKILL.md", "static/bots/billing-helper.bot.json"]));
-    expect(JSON.parse(files["static/bots/billing-helper.bot.json"]!).bots[0]).toMatchObject({ id: "billing-helper-bot", title: "Billing helper bot", skills: ["billing-helper"] });
+    expect(JSON.parse(files["static/bots/billing-helper.bot.json"]).bots[0]).toMatchObject({ id: "billing-helper-bot", title: "Billing helper bot", skills: ["billing-helper"] });
     expect(files["static/skills/billing-helper/SKILL.md"]).toContain("`billing.macros.list.v1`");
   });
 

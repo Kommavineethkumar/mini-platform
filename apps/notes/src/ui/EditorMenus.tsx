@@ -120,10 +120,12 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   }, [follow, alsoMenu]);
 
   const kind = current ? kindOf(current) : null;
+  // A new note with nothing in it yet has nothing to copy, send, export or delete: those rows come with the first words.
+  const blank = !current && !draft.trim();
   const canKind = !!current && kind === "note" && !readOnly;
-  const canAlso = surf.on && sel.kind === "note";
+  const canAlso = surf.on && sel.kind === "note" && !blank;
   const canShare = team && personalCopy && !!current;
-  const canDelete = !readOnly;
+  const canDelete = !readOnly && !blank;
 
   // What another note says to link to this one; a title with brackets in it cannot be linked.
   const link = current ? linkTo(titleOf(draft)) : null;
@@ -135,12 +137,12 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const locked = !!setAgentAccess && !!current && agentsOnlyRead(current);
   const groups = [
     // What few people need: the kind, the Markdown, what agents may do (in sight while it is on), the note as a file, as stickies.
-    count(canKind, true, setAgentAccess && current && !locked, true, true, true, true, slides, files.pick, layOut ?? onStickies, onSession, onMakeApp, onMakeCards, link, onChecklist),
+    count(canKind, !blank, setAgentAccess && current && !locked, !blank, !blank, !blank, true, slides, files.pick, layOut ?? onStickies, onSession, onMakeApp, !blank && onMakeCards, link, onChecklist),
     count(canAlso, canShare, onAddToTask, onBoard || (board && !onAddToTask)),
     count(onFollowUp, onTemplate, onRunRecipe, onSteps, onSources, onPublish && current),
     count(onSentence, onArrange, openTogether, onMoveWords, onBringBack, onConnections, files.print),
   ];
-  const front = count(going, find, onGather, comments, onAskRead, onForSomeone, true, true, locked, canDelete);
+  const front = count(going, find, onGather, comments, onAskRead, !blank && onForSomeone, !blank, !blank, locked, canDelete);
   let wait = 0;
   let shown = front + groups.reduce((n, g) => n + g, 0);
   for (; shown + (wait ? 1 : 0) > MENU_MOST && wait < groups.length; wait++) shown -= groups[wait] ?? 0;
@@ -163,13 +165,15 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const closeKind = () => { setFollow(null); focusMore(); };
   // The rows a long menu keeps behind "More…"; a short one has them in their usual places.
   const kindRow = canKind && <MenuItem icon={KIND_ICON.note} disabled={deleting !== null} onClick={() => { close(); setFollow("kind"); }}>Change kind…</MenuItem>;
-  const markdownRow = <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); if (files.copyOut("copyMarkdown")) return; void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>;
+  const markdownRow = !blank && <MenuItem icon="copy" disabled={!draft} onClick={() => { close(); if (files.copyOut("copyMarkdown")) return; void copy().then((ok) => { if (ok) void mini.ui.toast("Copied"); }); }}>Copy as Markdown</MenuItem>;
   const agentRow = setAgentAccess && current && <MenuItem icon="lock" check={agentsOnlyRead(current)} disabled={deleting !== null}
     onClick={() => { close(); void setAgentAccess(agentsOnlyRead(current) ? "change" : "read"); }}>Agents can only read</MenuItem>;
   const fileRows = <>
+    {!blank && <>
     <MenuItem icon="download" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("markdown"); }}>Export as Markdown</MenuItem>
     <MenuItem icon="globe" disabled={!draft.trim()} onClick={() => { close(); files.exportAs("html"); }}>Export as web page</MenuItem>
     <MenuItem icon="doc" disabled={!draft.trim()} onClick={() => { close(); files.exportWord(); }}>Export as Word document</MenuItem>
+    </>}
     {/* A note in sections, or with a table, makes slides; any other is one paragraph on one slide. */}
     {slides && <MenuItem icon="present" onClick={() => { close(); files.exportSlides(); }}>Export as slides</MenuItem>}
     <MenuItem icon="download" onClick={() => { close(); files.exportAll(); }}>Export all notes</MenuItem>
@@ -185,7 +189,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const stickyRow = layOut ? <MenuItem icon={ON_BOARD_ICON} sub={layOut.sub} onClick={() => { close(); layOut.run(); }}>{layOut.label}</MenuItem>
     : onStickies && <MenuItem icon="grid" sub="Its points as stickies in Canvas" onClick={() => { close(); onStickies(); }}>Put on a board</MenuItem>;
   const makeAppRow = onMakeApp && <MenuItem icon="puzzle" disabled={!draft.trim()} onClick={() => { close(); onMakeApp(); }}>{MAKE_APP_LABEL}</MenuItem>;
-  const makeCardsRow = onMakeCards && <MenuItem icon="layers" disabled={!draft.trim()} onClick={() => { close(); onMakeCards(); }}>{MAKE_CARDS_LABEL}</MenuItem>;
+  const makeCardsRow = !blank && onMakeCards && <MenuItem icon="layers" disabled={!draft.trim()} onClick={() => { close(); onMakeCards(); }}>{MAKE_CARDS_LABEL}</MenuItem>;
   const sessionRow = onSession && <MenuItem icon={SESSION_ICON} disabled={!draft.trim()} onClick={() => { close(); onSession(); }}>{SESSION_ONE_LABEL}</MenuItem>;
   const placeRows = <>
     {canAlso && <MenuItem icon="sync" disabled={!current} onClick={() => { close(); if (!at) return; setFollow("also"); setAlsoMenu({ x: at.x, y: at.y }); }}>Also on…</MenuItem>}
@@ -208,7 +212,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   const togetherRow = openTogether && <MenuItem icon="popout" onClick={() => { close(); openTogether.run(); }}>{openTogether.label}</MenuItem>;
   const connectionsRow = onConnections && <MenuItem icon="link" onClick={() => { close(); setTimeout(onConnections, 0); }}>Show connections</MenuItem>;
   // The menu closes first, so it is not on the paper.
-  const printRow = files.print && <MenuItem icon="print" shortcut={formatShortcut("Mod+P")} disabled={!draft.trim()} onClick={() => { close(); setTimeout(() => files.print?.(), 0); }}>Print or save as PDF</MenuItem>;
+  const printRow = !blank && files.print && <MenuItem icon="print" shortcut={formatShortcut("Mod+P")} disabled={!draft.trim()} onClick={() => { close(); setTimeout(() => files.print?.(), 0); }}>Print or save as PDF</MenuItem>;
   const publishRow = onPublish && current && <MenuItem icon="org" disabled={!draft.trim()} onClick={() => { close(); onPublish(); }}>Publish to your organisation…</MenuItem>;
   return (
     <>
@@ -226,7 +230,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {wait < 4 && bringBackRow}
           {comments && <MenuItem icon="chat" onClick={() => { close(); setTimeout(comments, 0); }}>Comments on the text</MenuItem>}
           {onAskRead && <MenuItem icon="eye" disabled={deleting !== null} onClick={() => { close(); setTimeout(onAskRead, 0); }}>Ask people to read this…</MenuItem>}
-          <MenuItem icon="copy" disabled={!draft.trim()} onClick={() => { close(); if (files.copyOut("copyFormatted")) return; void copyFormatted(draft).then((ok) => { if (ok) void mini.ui.toast("Copied with its formatting"); else void mini.ui.toastError("Could not copy"); }); }}>Copy with formatting</MenuItem>
+          {!blank && <MenuItem icon="copy" disabled={!draft.trim()} onClick={() => { close(); if (files.copyOut("copyFormatted")) return; void copyFormatted(draft).then((ok) => { if (ok) void mini.ui.toast("Copied with its formatting"); else void mini.ui.toastError("Could not copy"); }); }}>Copy with formatting</MenuItem>}
           {wait < 3 && sourcesRow}
           {wait < 4 && connectionsRow}
           {!long && markdownRow}
@@ -234,8 +238,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {!long && noteRows}
           {wait < 4 && printRow}
           {!long && fileRows}
-          {onForSomeone && <MenuItem icon="file" disabled={!draft.trim()} onClick={() => { close(); setTimeout(onForSomeone, 0); }}>Make a page for someone…</MenuItem>}
-          <MenuItem icon="send" disabled={!draft.trim() || deleting !== null} sub={selection.trim() ? "The selected text" : undefined} onClick={() => { close(); sendTo(selection); }}>Send to…</MenuItem>
+          {!blank && onForSomeone && <MenuItem icon="file" disabled={!draft.trim()} onClick={() => { close(); setTimeout(onForSomeone, 0); }}>Make a page for someone…</MenuItem>}
+          {!blank && <MenuItem icon="send" disabled={!draft.trim() || deleting !== null} sub={selection.trim() ? "The selected text" : undefined} onClick={() => { close(); sendTo(selection); }}>Send to…</MenuItem>}
           {wait < 3 && makeRows}
           {!long && stickyRow}
           {!long && makeCardsRow}

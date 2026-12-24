@@ -213,7 +213,7 @@ crates/     Rust workspace (12): mini (the one binary) · mini-host · mini-desk
 ui/         kit (tokens, components) · shell (the core UI) · genui
 sdk/        js (@mini/sdk) · types (@mini/types)
 apps/       Mini's own apps: agent, browser, terminal, editor, notes, portal, … (each with a manifest.json)
-packages/   catalog.json; built .minipkg files go in packages/.local (not in git) and are embedded into the binary
+packages/   built .minipkg files and their catalog.json go in packages/.local (not in git) and are embedded into the binary
 developer/  docs for people building apps for Mini
 docs/       ARCHITECTURE · CONTRACT · HOST_API · PORTAL_API · APPS · EXTERNAL_AGENTS · research/ · dev/ (contributor guides)
 tools/      build, test, lint and release helpers: pack-apps.mjs · e2e-demo.py · shell-shots.mjs · gate.sh · dev-host/

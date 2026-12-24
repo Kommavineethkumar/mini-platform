@@ -755,7 +755,7 @@ export function dateVars(now: number, tz: number): Record<string, string> {
   const p = localParts(now, tz);
   const [dayStart, dayEnd] = dayRange("today", now, tz);
   return {
-    today: ymd(p), yesterday: ymd(localParts(now - DAY_MS, tz)), now: `${ymd(p)} ${pad(p.h)}:${pad(p.min)}`, time: `${pad(p.h)}:${pad(p.min)}`, weekday: DAYS[p.wd]!, nowMs: String(now), weekAgoMs: String(now - 7 * DAY_MS),
+    today: ymd(p), yesterday: ymd(localParts(now - DAY_MS, tz)), now: `${ymd(p)} ${pad(p.h)}:${pad(p.min)}`, time: `${pad(p.h)}:${pad(p.min)}`, weekday: DAYS[p.wd], nowMs: String(now), weekAgoMs: String(now - 7 * DAY_MS),
     date: spelled(p), tomorrowDate: spelled(localParts(now + DAY_MS, tz)),
     tomorrow: ymd(localParts(now + DAY_MS, tz)), weekAgo: ymd(localParts(now - 7 * DAY_MS, tz)), weekAhead: ymd(localParts(now + 6 * DAY_MS, tz)), monthAgo: ymd(localParts(now - 30 * DAY_MS, tz)), monthAgoMs: String(now - 30 * DAY_MS),
     // The day and the week (Monday to Sunday) as they are where the person is; each ends where the next one starts.
@@ -905,7 +905,7 @@ export function digestActivity(rows: ActivityRow[], from: number, to: number, tz
   const by = new Map<string, ActivityRow[]>();
   let count = 0;
   for (let i = 0; i < rows.length; i++) {
-    const r = rows[i]!;
+    const r = rows[i];
     if (r.at < from || r.at >= to || UPKEEP.test(r.kind) || r.appId === APP_ID || (r.action && looks(r.action))) continue;
     count++;
     const k = r.appId ?? "dev.mini.platform";
@@ -917,13 +917,13 @@ export function digestActivity(rows: ActivityRow[], from: number, to: number, tz
   const lines: string[] = [];
   const entries = [...by.entries()].sort((a, b) => b[1].length - a[1].length);
   for (let e = 0; e < entries.length; e++) {
-    const [app, list] = entries[e]!;
+    const [app, list] = entries[e];
     list.sort((a, b) => a.at - b.at);
     lines.push(`- ${appInfo(app).name}: ${list.length} ${list.length === 1 ? "event" : "events"}`);
     const seen = new Set<string>();
     let picked = 0;
     for (let i = 0; i < list.length && picked < 6; i++) {
-      const r = list[i]!;
+      const r = list[i];
       const said = happened(r);
       if (seen.has(said)) continue;
       seen.add(said);
@@ -978,7 +978,7 @@ export function parseSchedulePreset(hint?: string): ScheduleForm | undefined {
   // "<days> [at] <time>", or a time alone ("8:30am", "at 9"): every day.
   const m = /^(?:(.*?) )??(at )?(\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|a\.m\.|p\.m\.))?)$/.exec(s);
   if (!m) return undefined;
-  const at = clockOf(m[3]!, !!m[2]);
+  const at = clockOf(m[3], !!m[2]);
   if (!at) return undefined;
   const head = (m[1] ?? "").trim();
   if (!head || /^(daily|every day|each day|everyday)$/.test(head)) return ok({ kind: "daily", at });
@@ -1056,7 +1056,7 @@ export function zonedParts(ms: number, zone: string) {
   let y = 0, m = 0, d = 0, h = 0, min = 0, s = 0;
   const parts = f.formatToParts(ms);
   for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]!;
+    const part = parts[i];
     switch (part.type) {
       case "year": y = Number(part.value); break;
       case "month": m = Number(part.value); break;
@@ -1225,7 +1225,7 @@ export function describeSchedule(f: ScheduleForm): string {
     case "cron": return `Cron ${f.cron}`;
     default: {
       const d = scheduleDays(f);
-      if (d.length === 1) return `${DAYS[d[0]!]}s ${f.at}`;
+      if (d.length === 1) return `${DAYS[d[0]]}s ${f.at}`;
       return `${d.map((x) => DAY_SHORT[x]).join(", ")} ${f.at}`;
     }
   }
@@ -1493,7 +1493,7 @@ export type RecipesActions = {
   "recipes.run.undo.delete.v1": { input: Pick<RunUndoInput, "runId" | "recipeId" | "routineId">; output: RunUndoOutput & { message?: string } };
   "recipes.run.answer.v1": { input: RunAnswerInput; output: RunOutput };
   /** The names of the events some routine that is on waits for: an app asks before it tells Recipes anything. */
-  "recipes.events.wanted.v1": { input: Record<string, never>; output: { events: string[] } };
+  "recipes.events.wanted.v1": { input: Record<string, never>; output: { events: string[]; /** For the Browser: the watched pages whose words a routine uses, "*" for any the person set up. */ pageWords?: string[] } };
   /** Register a stored routine with the host again. Without an id: read Schedule again for the routines that wait for an event on it. */
   "recipes.routine.arm.v1": { input: { id?: string }; output: { armed: boolean } };
   "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };

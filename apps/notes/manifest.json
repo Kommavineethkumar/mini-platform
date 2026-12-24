@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.73.0",
+  "version": "1.74.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -196,6 +196,10 @@
                 "type": "string"
               }
             }
+          },
+          "message": {
+            "type": "string",
+            "description": "Where the note went, when a team's workspace or project is open: to your own notes, which only you see"
           }
         },
         "required": [
@@ -2732,6 +2736,10 @@
           "title": {
             "type": "string",
             "description": "What the page, chat or document is called"
+          },
+          "code": {
+            "type": "boolean",
+            "description": "With path, for a file of code: each note also says which lines of it the note names (code: line, to), with the code it keeps of them"
           }
         }
       },
@@ -2750,7 +2758,7 @@
             "items": {
               "type": "object"
             },
-            "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them"
+            "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet, and code when it was asked for). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them"
           }
         },
         "required": [
@@ -4361,7 +4369,8 @@
         "files.picture.read.v1",
         "teamboard.work.tasks.v1",
         "canvas.copies.where.v1",
-        "terminal.steps.ready.v1"
+        "terminal.steps.ready.v1",
+        "editor.code.look.v1"
       ]
     }
   ],

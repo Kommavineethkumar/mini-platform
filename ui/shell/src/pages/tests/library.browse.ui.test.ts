@@ -737,7 +737,7 @@ describe("Library · grid", () => {
     const tree = inventoryTree("version-fixture");
     const source = "portal:version-fixture";
     const installed = { ...inventoryApp("Fixture Notes"), source: mode === "same source" ? source : "portal:another-fixture" };
-    const listed = entry("Fixture Notes", { packageId: installed.id, source, version: "2.0.0", scopeKind: "org", scopeId: tree.active!.org });
+    const listed = entry("Fixture Notes", { packageId: installed.id, source, version: "2.0.0", scopeKind: "org", scopeId: tree.active.org });
     const catalog = vi.spyOn(api, "catalogWithStatus").mockRejectedValue(new Error("Fixture catalogue offline"));
     const history = vi.spyOn(api, "portal").mockRejectedValue(new Error("Fixture history offline"));
     const appRead = vi.spyOn(api, "shellApps").mockRejectedValue(new Error("Unexpected inventory read"));
@@ -1189,7 +1189,7 @@ describe("Library · shop", () => {
       expect(cards).toHaveLength(2);
       for (const [i, c] of cards.entries()) {
         expect(c.querySelector(".lib-aw")?.getAttribute("aria-hidden")).toBe("true");
-        expect(c.style.getPropertyValue("--h")).toBe(String(appHue(["dev.test.agent", "dev.test.browser"][i]!)));
+        expect(c.style.getPropertyValue("--h")).toBe(String(appHue(["dev.test.agent", "dev.test.browser"][i])));
       }
     });
 

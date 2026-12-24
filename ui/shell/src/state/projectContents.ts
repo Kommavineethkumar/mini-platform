@@ -1,6 +1,7 @@
 // A project's Contents page (labs.projects; docs/design/projects.md, "Contents"), the pure part: its things as lines in chapters, the
 // one plain fact at the end of a line, what is asked to know it, and the list as text. It draws only on what the shell has already and
 // on what the apps answered a read-only ask (state/projectFacts.ts); never on what a thing says inside.
+import * as MINI from "@mini/types/appIds";
 import { dateWords } from "./dateWords";
 import { dayWords } from "./crossSources";
 import { EDITOR_APP, FILES_APP, heldBy, itemKey, maskedTitle, OPEN_PREFIX, pageUrl, READER_APP, type Held, type Project } from "./projects";
@@ -13,8 +14,8 @@ const CHAPTERS = [
 ] as const;
 export type ChapterId = (typeof CHAPTERS)[number][0];
 const BY_APP: Readonly<Record<string, ChapterId>> = {
-  [FILES_APP]: "documents", [EDITOR_APP]: "documents", [READER_APP]: "documents", "dev.mini.notes": "notes", "dev.mini.canvas": "boards",
-  "dev.mini.creative": "boards", "dev.mini.browser": "pages", "dev.mini.agent": "chats", "dev.mini.teamboard": "tasks", "dev.mini.builder": "apps",
+  [FILES_APP]: "documents", [EDITOR_APP]: "documents", [READER_APP]: "documents", [MINI.notes]: "notes", [MINI.canvas]: "boards",
+  [MINI.creative]: "boards", [MINI.browser]: "pages", [MINI.agent]: "chats", [MINI.teamboard]: "tasks", [MINI.builder]: "apps",
 };
 const chapterOf = (i: Held["item"]): ChapterId => (i.kind === "tab" ? "pages" : i.kind === "chat" ? "chats" : i.kind === "task" ? "tasks" : BY_APP[i.appId] ?? "other");
 
@@ -68,7 +69,7 @@ export function wantedFor(lines: readonly Line[]): Wanted {
   const n = new Map<string, number>();
   let reader = false, tasks = false;
   for (const l of lines) {
-    if (l.item.kind === "task" && l.item.appId === "dev.mini.teamboard") tasks = true;
+    if (l.item.kind === "task" && l.item.appId === MINI.teamboard) tasks = true;
     const path = isFolder(l) ? "" : pathOf(l.item);
     if (!path) continue;
     if (isPdf(path)) reader = true;

@@ -11,6 +11,7 @@
 //           to build); it expires at `until`.
 //   Blocked while locked, Presenting, in Do Not Disturb, when the organisation says `dashboard.proactive: off`, and for usage suggestions
 //           when the person switched them off. A blocked suggestion is dropped at intake and hidden if already waiting.
+import * as MINI from "@mini/types/appIds";
 import { SUGGESTION_LIMITS as L, cleanReason, relevanceHolds, relevanceOf, type SuggestionCard, type SuggestionKind, type SuggestionSource } from "@mini/types";
 
 const HOUR = 3_600_000;
@@ -205,7 +206,7 @@ export interface UsageApp { app: string; opens: number; actions: { action: strin
 const key = (app: string, widget: string) => `${app}/${widget}`;
 
 /** Everyone opens the Dashboard often, and what it offers as a widget stands on it already: the card would be shown above that very tile. */
-const HOME_APP = "dev.mini.dashboard";
+const HOME_APP = MINI.dashboard;
 
 /**
  * Mini's own suggestions from the counters. Per app at most one: an action pressed often (build a widget for it), else an app opened

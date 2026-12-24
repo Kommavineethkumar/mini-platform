@@ -383,6 +383,7 @@ It takes nothing.
 | Field | Type | What it is |
 | --- | --- | --- |
 | `events` | list of strings |  |
+| `pageWords` | list of strings | Only for the Browser: the watched pages whose own words a routine uses, because the person ticked it. * is any page they set up to watch. |
 
 ## Pages your recipes link to
 

@@ -36,7 +36,7 @@ import { modelKey } from "../platform/common";
 import { type AppPick, attachPick, canPick, isAppMention, MAX_SHARED, sharePicks, suggestPicks, useAppMentions } from "./appMentions";
 import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./noteMentions";
 import { HeldMessage, connectModel, useHeldMessage } from "./NoModel";
-import { TodoList, checklistOverBox, PRIVATE_CHIP, chipIcon, chipLock, kTokens, openModelSettings, openView, toast, toastError } from "./common";
+import { type ChecklistHelp, TodoList, checklistOverBox, PRIVATE_CHIP, chipIcon, chipLock, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
 import { MemoryPop } from "./ChatMemory";
@@ -1151,7 +1151,7 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
  * The screen says "Double-check" (docs/dev/SIMPLE_FIRST.md, Words to retire); "Ensemble" stays a search word only.
  */
 export const ENSEMBLE_LABEL = "Double-check";
-export const ENSEMBLE_INFO = "Two small teams work on it separately, only reading, and compare their answers; then one answer is put together. It is still worth checking.";
+export const ENSEMBLE_INFO = "Two teams answer separately, then compare. Still worth checking.";
 /** The text to send with Ensemble on: `team:` once, never twice, and never in front of a command or skill. */
 export function ensembleText(text: string, on: boolean): string {
   const t = text.trim();
@@ -1399,7 +1399,7 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
   const t = text.trim();
   const m = SLASH_LINE.exec(t);
   if (!m || m[2] !== undefined || /\s/.test(t)) return undefined;
-  const name = m[1]!.toLowerCase();
+  const name = m[1].toLowerCase();
   if (name === "skill" || slashSuggestions(`/${name}`, skills, templates, 1).length) return undefined; // `/skill` saves this chat as one
   return name;
 }
@@ -1436,7 +1436,7 @@ function DraftWait() {
 
 /** The box that is just being replaced had the keyboard. */
 let keyboardHere = false;
-export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
+export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }: { help?: ChecklistHelp; c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
   /** What the box holds as of the last render, for a callback that runs later (a chat that could not be brought). */
   const textNow = useRef(text);
@@ -1691,7 +1691,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const submitted = value;
     const cmd = !s.recoveredDraftModel && typeof c.setInteractionMode === "function" ? SLASH_LINE.exec(submitted.trim()) : null;
     if (cmd) {
-      const name = cmd[1]!.toLowerCase();
+      const name = cmd[1].toLowerCase();
       const arg = (cmd[2] ?? "").trim();
       // A skill of the same name wins (as it always has), and /compact stays the controller's own.
       const taken = skillNamed(name);
@@ -2058,7 +2058,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     }
   };
   /** Enter or Tab on the `/` list: the highlighted name, or the save row. */
-  const takeSlash = () => (active === saveAt ? void saveLast() : pick(slash[active]!.name));
+  const takeSlash = () => (active === saveAt ? void saveLast() : pick(slash[active].name));
   /** Up in an empty box brings back earlier messages, Down comes back; words changed since are the person's own and stay. */
   const recalled = useRef<Recalled>();
   const recall = (el: HTMLTextAreaElement, up: boolean): boolean => {
@@ -2175,7 +2175,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
-      {checklist && <TodoList items={todo} folded={checklist.folded || foldsWork(mode.preset)} />}
+      {checklist && <TodoList items={todo} folded={checklist.folded || foldsWork(mode.preset)} {...(help ? { help } : {})} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
@@ -2429,14 +2429,14 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
                 dict.stop();
               } else if (mentions.length && !e.shiftKey && (e.key === "Tab" || e.key === "Enter")) {
                 e.preventDefault();
-                pickMention(mentions[active]!);
+                pickMention(mentions[active]);
               } else if (e.key === "Tab" && menuLen && slashOpen && !e.shiftKey) {
                 e.preventDefault();
                 takeSlash();
               } else if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 // "/tri" + Enter completes the name; "/triage" + Enter sends.
-                if (menuLen && slashOpen && (active === saveAt || slash[active]?.kind === "team" || text.trim() !== `/${slash[active]!.name}`)) takeSlash();
+                if (menuLen && slashOpen && (active === saveAt || slash[active]?.kind === "team" || text.trim() !== `/${slash[active].name}`)) takeSlash();
                 else submit(e.altKey);
               }
             }}

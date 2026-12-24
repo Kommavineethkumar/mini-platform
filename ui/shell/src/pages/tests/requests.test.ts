@@ -23,7 +23,7 @@ describe("decisions", () => {
   it("never makes Deny the primary button", () => {
     for (const k of ["action", "capability", "credential", "agent_connect", "install", "update"] as const) {
       const d = decisionsFor(k);
-      expect(d[0]!.decision).toBe("deny");
+      expect(d[0].decision).toBe("deny");
       expect(d.find((x) => x.decision === "deny")!.primary).toBeUndefined();
       expect(d.filter((x) => x.primary)).toHaveLength(1);
     }
@@ -41,7 +41,7 @@ describe("decisions", () => {
   });
   it("offers the four decisions for actions, in order", () => {
     expect(decisionsFor("action").map((d) => d.decision)).toEqual(["deny", "allow_once", "allow_task", "allow_always"]);
-    expect(decisionsFor("credential")[1]!.label).toBe("Allow once");
+    expect(decisionsFor("credential")[1].label).toBe("Allow once");
     expect(decisionsFor("agent_connect").map((d) => [d.decision, d.label])).toEqual([["deny", "Don't connect"], ["allow_once", "Connect"]]);
   });
   it("words the refusal Don't allow, as the approval card does (LIB-04)", () => {
@@ -77,7 +77,7 @@ describe("chain and titles", () => {
   it("skips the middle for the person and names the app for actions", () => {
     const c = chain(req({ actor: { kind: "user" }, action: "notes.create.v1", appId: "dev.mini.notes" }), { "dev.mini.notes": "Notes" });
     expect(c.map((n) => n.label)).toEqual(["You", "notes.create.v1"]);
-    expect(c[1]!.sub).toBe("Notes");
+    expect(c[1].sub).toBe("Notes");
   });
   it("describes capability and connect requests", () => {
     expect(chain(req({ kind: "capability", capability: "host.fs", appId: "x.y" }), {}).pop()!.label).toBe("host.fs");
@@ -152,8 +152,8 @@ describe("lists", () => {
     ];
     expect(waiting(rs).map((r) => r.id)).toEqual(["b", "a"]);
     const g = decidedGroups(rs);
-    expect(g[0]!.heading).toBe("Today");
-    expect(g[0]!.items.map((r) => r.id)).toEqual(["c"]);
+    expect(g[0].heading).toBe("Today");
+    expect(g[0].items.map((r) => r.id)).toEqual(["c"]);
     expect(g).toHaveLength(2);
   });
 });

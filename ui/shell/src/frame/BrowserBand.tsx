@@ -16,13 +16,13 @@ import { onNativeFocus, onNativePagePress } from "../state/menusCore";
 import { frameById } from "./bridge";
 import { focusItsFrame } from "./focusReturn";
 import { PaneMenu } from "./ViewActions";
-import { popOut, openBeside } from "../state/store";
 import type { ViewItem } from "../state/layout";
 import { sidebarCommand } from "./sidebar/commands";
 import { sidebarGlidingIn, sidebarGlidingOut, sidebarSliding } from "./sidebarSlide";
 import { MENU_BUDGET, MORE_LABEL, folds, useMoreFold } from "./menuFold";
 import "./browserBand.css";
 import { focusFrontView } from "./focusReturn";
+import { bandPressed } from "./pageBack";
 
 // ---------------------------------------------------------------- room
 
@@ -155,7 +155,7 @@ function anchorFor(el: Element | null | undefined, itemId: string) {
 /** Presses that put a field in the Browser's own frame to write in: the keyboard goes along, or the first words would be lost here. */
 const WRITES_NEXT: ReadonlySet<string> = new Set(["videoNotes", "menu:videoNotes"]);
 const press = (view: BandView, id: string, el?: Element | null) => {
-  void toolbarCall(view.itemId, "toolbar.item", { id, anchor: anchorFor(el, view.itemId) });
+  void toolbarCall(view.itemId, "toolbar.item", { id, anchor: anchorFor(el, view.itemId), byKey: bandPressed(el) });
   if (WRITES_NEXT.has(id)) focusFrontView();
 };
 
@@ -891,7 +891,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
   // What stands in sight: a group is one row until it is opened.
   const pieces = menuPieces(menu), inSight = (p: Piece) => "group" in p || isRow(p.row);
   const menuRows = pieces.filter(inSight).length;
-  const tail = rare.length + 1 + (pane ? 3 : 0); // the rare items, Customise toolbar…, and a lone pane's own three rows
+  const tail = rare.length + 1 + Number(!!pane); // the rare items, Customize toolbar…, and a lone pane's View options…
   const room = Math.min(menuRows, Math.max(0, MENU_BUDGET - 1 - lead));
   const fits = !folds(lead + room, menuRows - room + tail);
   // Where More… cuts the app's menu: after its first `room` rows (a heading or separator just before the cut goes with the rest).
@@ -937,14 +937,8 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
             <>
               <MenuSep />
               <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customise toolbar…</MenuItem>
-              {pane && (
-                <>
-                  <MenuSep />
-                  <MenuItem icon="popout" onClick={() => { close(); popOut({ appId: pane.appId, viewId: pane.viewId, params: pane.params }); }}>Open in new window</MenuItem>
-                  <MenuItem icon="beside" onClick={() => { close(); openBeside(pane.id); }}>Open beside</MenuItem>
-                  <MenuItem icon="sliders" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
-                </>
-              )}
+              {/* Open in new window and Open beside are in that menu: here too, they were two rows for one thing. */}
+              {pane && <MenuItem icon="sliders" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>}
             </>
           )}
         </Popover>

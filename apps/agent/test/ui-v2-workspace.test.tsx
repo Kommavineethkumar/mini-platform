@@ -181,7 +181,7 @@ describe("2 · Composer: slash commands and templates", () => {
     expect(options("Skills and commands").some((o) => o.startsWith("/review-changes"))).toBe(true);
     await type(input(), "/pl");
     expect(options("Skills and commands").map((o) => o.replace(/[[<].*$/, ""))).toEqual(["/plan", "/plan-feature"]);
-    const selected = () => root.querySelector('[role="option"][aria-selected="true"] .l')!.textContent!;
+    const selected = () => root.querySelector('[role="option"][aria-selected="true"] .l')!.textContent;
     expect(selected()).toContain("/plan");
     await key(input(), "ArrowDown");
     expect(selected()).toContain("/plan-feature");
@@ -236,7 +236,7 @@ describe("2 · Composer: slash commands and templates", () => {
     await key(input(), "Enter");
     await settle();
     expect(send).toHaveBeenCalledTimes(1);
-    const [text, opts] = send.mock.calls[0]!;
+    const [text, opts] = send.mock.calls[0];
     expect(text).toContain("Write a standup for Friday.");
     expect(text).toContain("shipped search");
     expect(opts).toEqual({ literal: true });
@@ -246,7 +246,7 @@ describe("2 · Composer: slash commands and templates", () => {
     await key(input(), "Enter");
     await settle();
     expect(c.state.interactionMode).toBe("plan");
-    expect(send.mock.calls[1]![0]).toContain("dark mode");
+    expect(send.mock.calls[1][0]).toContain("dark mode");
   });
 
   it("/fill typed in the box is sent as the full fill prompt with the typed details, in the current mode and not as a command", async () => {
@@ -1263,7 +1263,7 @@ describe("8 · Tasks and the side panel", () => {
     const items = [...menu.querySelectorAll<HTMLButtonElement>("button")];
     await key(document, "End");
     expect(document.activeElement).toBe(items[items.length - 1]);
-    expect(items[items.length - 1]!.textContent).toContain("Open in full view");
+    expect(items[items.length - 1].textContent).toContain("Open in full view");
     await key(document, "Home");
     expect(document.activeElement).toBe(items[0]);
     await key(document, "Escape");

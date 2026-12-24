@@ -231,8 +231,8 @@ describe("with the lab on", () => {
     seed({ on: null });
     const rows = seasonsPaletteCommands();
     expect(rows.map((r) => r.title)).toEqual(["Change season to Work", "Change season to Weekend", "Edit seasons"]);
-    expect(rows[0]!.sub).toMatch(/^Your schedule offers it now \(weekdays .+ to .+\)\.$/);
-    expect(rows[1]!.sub).toMatch(/^Schedule: Fridays from .+; weekends, all day\. No season is on now\.$/);
+    expect(rows[0].sub).toMatch(/^Your schedule offers it now \(weekdays .+ to .+\)\.$/);
+    expect(rows[1].sub).toMatch(/^Schedule: Fridays from .+; weekends, all day\. No season is on now\.$/);
     expect(runCommand("season:s_wknd")).toBe(true);
     await settle();
     expect(seasonsState.value.on).toMatchObject({ id: "s_wknd", how: "hand" });

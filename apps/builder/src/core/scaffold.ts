@@ -49,8 +49,8 @@ const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export function nameFromPrompt(prompt: string): string {
   const head = prompt.replace(/[“”"'`]/g, "").split(/\b(?:with|that|which|so that|using|and shows?)\b|[.,;:!?\n]/i)[0] ?? "";
   let words = head.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}-]/gu, "")).filter(Boolean);
-  while (words.length && STOP.has(words[0]!.toLowerCase())) words = words.slice(1);
-  while (words.length > 1 && STOP.has(words[words.length - 1]!.toLowerCase())) words = words.slice(0, -1);
+  while (words.length && STOP.has(words[0].toLowerCase())) words = words.slice(1);
+  while (words.length > 1 && STOP.has(words[words.length - 1].toLowerCase())) words = words.slice(0, -1);
   // Four words may end in the middle of a thought ("Count my cups of coffee"): what cannot end a name goes.
   words = words.slice(0, 4);
   while (words.length > 1 && STOP.has(words[words.length - 1]?.toLowerCase() ?? "")) words.pop();
@@ -84,7 +84,7 @@ export const blueprintScores = (prompt: string): { id: string; n: number; why: s
 export function planFromPrompt(prompt: string, on?: string): Plan {
   const text = prompt.trim();
   const scored = blueprintScores(text);
-  const best = scored.reduce((a, b) => (b.n > a.n ? b : a), scored[0]!);
+  const best = scored.reduce((a, b) => (b.n > a.n ? b : a), scored[0]);
   const pick = best.n > 0 ? best : scored.find((s) => s.id === "live")!;
   const other = on !== undefined && on !== pick.id && BLUEPRINTS.some((x) => x.id === on) ? on : null;
   const b = blueprint(other ?? pick.id);

@@ -15,7 +15,7 @@ describe("profiles", () => {
     ]);
     expect(list.map((p) => p.id)).toEqual(["default", "node", "x"]);
     expect(list[1]).toMatchObject({ shell: "node", args: ["--inspect"], env: { NODE_ENV: "dev" }, scheme: "midnight" });
-    expect(list[2]!.scheme).toBe("");
+    expect(list[2].scheme).toBe("");
     expect(readProfiles(null)).toEqual([DEFAULT_PROFILE]);
   });
   it("splits argument lines with quotes", () => {
@@ -23,8 +23,8 @@ describe("profiles", () => {
   });
   it("turns a profile into spawn options; the caller's folder wins", () => {
     const [, p] = readProfiles([{ id: "f", name: "Fish", shell: "fish", args: ["-l"], cwd: "~/x", env: { A: "1" } }]);
-    expect(spawnArgs(p!, { cols: 80, rows: 24 })).toEqual({ cols: 80, rows: 24, shell: "fish", args: ["-l"], cwd: "~/x", env: { A: "1" }, name: "Fish" });
-    expect(spawnArgs(p!, { cols: 80, rows: 24, cwd: "/w/tree", name: "agent" })).toMatchObject({ cwd: "/w/tree", name: "agent" });
+    expect(spawnArgs(p, { cols: 80, rows: 24 })).toEqual({ cols: 80, rows: 24, shell: "fish", args: ["-l"], cwd: "~/x", env: { A: "1" }, name: "Fish" });
+    expect(spawnArgs(p, { cols: 80, rows: 24, cwd: "/w/tree", name: "agent" })).toMatchObject({ cwd: "/w/tree", name: "agent" });
     expect(spawnArgs(DEFAULT_PROFILE, { cols: 10, rows: 5 })).toEqual({ cols: 10, rows: 5 });
   });
 });
@@ -67,8 +67,8 @@ describe("snippets", () => {
   it("validates, searches and expands placeholders", () => {
     const list = readSnippets([{ id: "1", name: "Test one", text: "npm test -- {{ pattern }} {{pattern}} {{flag}}", run: true }, { id: "1", name: "dup", text: "x" }, { id: "2", name: "", text: "x" }]);
     expect(list).toHaveLength(1);
-    expect(placeholders(list[0]!.text)).toEqual(["pattern", "flag"]);
-    expect(expandSnippet(list[0]!.text, { pattern: "git", flag: "-u" })).toBe("npm test -- git git -u");
+    expect(placeholders(list[0].text)).toEqual(["pattern", "flag"]);
+    expect(expandSnippet(list[0].text, { pattern: "git", flag: "-u" })).toBe("npm test -- git git -u");
     expect(searchSnippets(list, "npm one")).toHaveLength(1);
     expect(searchSnippets(list, "cargo")).toHaveLength(0);
   });
@@ -111,7 +111,7 @@ describe("colour schemes", () => {
         const t = schemeTheme(id, dark);
         expect(contrast(t.foreground!, t.background!), `${id} fg`).toBeGreaterThanOrEqual(7);
         for (const k of ["red", "green", "yellow", "blue", "magenta", "cyan", "brightRed", "brightGreen", "brightBlue"] as const) {
-          expect(contrast((t as Record<string, string>)[k]!, t.background!), `${id}/${dark} ${k}`).toBeGreaterThanOrEqual(4.5);
+          expect(contrast((t as Record<string, string>)[k], t.background!), `${id}/${dark} ${k}`).toBeGreaterThanOrEqual(4.5);
         }
         expect(contrast(t.brightBlack!, t.background!), `${id} brightBlack`).toBeGreaterThanOrEqual(3);
       }

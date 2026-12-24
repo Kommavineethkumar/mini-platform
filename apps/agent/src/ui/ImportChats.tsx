@@ -1,7 +1,8 @@
 // Chats in and out: the ones a person had with ChatGPT or Claude, from the file those services give them, and all chats here as a
 // ZIP. The file is read twice, once to show what is in it and once for the chats that were ticked, so a long history is never
 // held in memory. Nothing is sent anywhere and nothing from the file is run.
-import { BringFiles } from "@mini/bring/drop";
+import { useGiven } from "@mini/bring/brought";
+import { BringFiles, type BroughtFile } from "@mini/bring/drop";
 import { saveZip } from "@mini/bring/save";
 import { dayStamp, refusalWords } from "@mini/bring/text";
 import { BusyButton, Button, Checkbox, Dialog, ErrorNote, Icon, LinkButton, ProgressLine } from "@mini/kit";
@@ -42,7 +43,7 @@ async function undoImport(c: Controller, id: string, tell?: (done: number) => vo
 
 type Work = { what: string; done: number; of: number };
 
-export function ImportChatsDialog({ c, onClose }: { c: Controller; onClose: () => void }) {
+export function ImportChatsDialog({ c, brought, onClose }: { c: Controller; /** What the person brought into Mini for this window. */ brought?: BroughtFile[] | undefined; onClose: () => void }) {
   const [files, setFiles] = useState<File[]>([]);
   const [found, setFound] = useState<ScannedFile>();
   const [here, setHere] = useState<Here>();
@@ -76,6 +77,8 @@ export function ImportChatsDialog({ c, onClose }: { c: Controller; onClose: () =
       if (mine === asked.current) setWork(undefined);
     }
   }
+
+  useGiven(brought, (given) => choose(given.map((x) => x.file)));
 
   async function add(): Promise<void> {
     const of = picked.size, now = Date.now();

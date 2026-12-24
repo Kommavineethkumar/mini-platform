@@ -92,7 +92,7 @@ export function greeting(now = new Date()): string {
 
 export function firstName(name: string | undefined, email?: string): string {
   const n = (name ?? "").trim();
-  if (n) return n.split(/\s+/)[0]!;
+  if (n) return n.split(/\s+/)[0];
   return (email ?? "").split("@")[0] ?? "";
 }
 
@@ -109,7 +109,7 @@ export function activityDays(raw: unknown, weeks = 20, now = Date.now()): number
   const today = Math.floor(now / dayMs);
   const put = (dayIndex: number, n: number) => {
     const i = total - 1 - (today - dayIndex);
-    if (i >= 0 && i < total) out[i]! += n;
+    if (i >= 0 && i < total) out[i] += n;
   };
   if (Array.isArray(raw)) {
     if (raw.every((x) => typeof x === "number")) {
@@ -133,14 +133,15 @@ export function activityDays(raw: unknown, weeks = 20, now = Date.now()): number
   return out;
 }
 
-/** Events per hour for the last 24 hours (oldest first). */
+/** Events per hour for the last 24 hours (oldest first), by the hours of the clock here: in India they begin at half past one of UTC. */
 export function hourlyBuckets(times: number[], now = Date.now()): number[] {
   const out = new Array<number>(24).fill(0);
   const hour = 3_600_000;
-  const end = Math.floor(now / hour);
+  const off = new Date(now).getTimezoneOffset() * 60_000, hourOf = (t: number) => Math.floor((t - off) / hour);
+  const end = hourOf(now);
   for (const t of times) {
-    const i = 23 - (end - Math.floor(t / hour));
-    if (i >= 0 && i < 24) out[i]!++;
+    const i = 23 - (end - hourOf(t));
+    if (i >= 0 && i < 24) out[i]++;
   }
   return out;
 }

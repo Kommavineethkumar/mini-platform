@@ -22,7 +22,7 @@ describe("catalog", () => {
   it("maps sources to install requests", () => {
     expect(sourceFrom("local")).toBe("local");
     expect(sourceFrom("portal:acct_1")).toBe("acct_1");
-    expect(installSource(list[1]!)).toEqual({ kind: "catalog", from: "acct_1", packageId: "dev.acme.board", version: "1.0.0" });
+    expect(installSource(list[1])).toEqual({ kind: "catalog", from: "acct_1", packageId: "dev.acme.board", version: "1.0.0" });
   });
   it("filters by scope", () => {
     expect(scopeFilterOptions(tree).map((o) => o.value)).toEqual(["all", "global", "org:org_1"]);
@@ -37,16 +37,16 @@ describe("catalog", () => {
     expect(matchesQuery({ name: "Notes" }, "zzz")).toBe(false);
   });
   it("shows the right status and byline", () => {
-    expect(entryStatus(list[1]!, tree)).toEqual({ kind: "progress", text: "Required by Acme" });
-    expect(entryStatus(list[2]!, tree)?.text).toBe("Update available");
-    expect(entryStatus(list[0]!, tree)).toBeUndefined();
+    expect(entryStatus(list[1], tree)).toEqual({ kind: "progress", text: "Required by Acme" });
+    expect(entryStatus(list[2], tree)?.text).toBe("Update available");
+    expect(entryStatus(list[0], tree)).toBeUndefined();
     expect(entryStatus(e({ installed: true }), tree)?.text).toBe("Installed");
     const blocked = { version: "1.0.0", blockedAt: 5 };
     expect(entryStatus({ ...e({ installed: true, updateAvailable: true }), blocked }, tree)).toEqual({ kind: "danger", text: "Blocked" });
     expect(entryStatus({ ...e({ installed: false }), blocked }, tree)).toBeUndefined();
     expect(entryStatus({ ...e({ installed: true }), blocked: null }, tree)?.text).toBe("Installed");
-    expect(entryByline(list[0]!, tree)).toBe("Made by Mini");
-    expect(entryByline(list[1]!, tree)).toBe("Acme · org");
+    expect(entryByline(list[0], tree)).toBe("Made by Mini");
+    expect(entryByline(list[1], tree)).toBe("Acme · org");
   });
   it("says an entry comes with Mini from its source, never from the publisher it declares", () => {
     expect(entryByline(e({ source: "portal:acct_1", publisher: "Mini", scopeKind: "public" }), tree)).toBe("Mini · portal");
@@ -100,7 +100,7 @@ describe("install review", () => {
   it("confirms automatic permissions plus the ones left on", () => {
     const lines = reviewLines(review);
     expect(acceptedIds(lines)).toEqual(["storage.kv", "net.fetch", "host.pty"]);
-    lines[1]!.accepted = false;
+    lines[1].accepted = false;
     expect(acceptedIds(lines)).toEqual(["storage.kv", "host.pty"]);
   });
 });

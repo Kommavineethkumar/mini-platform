@@ -1,13 +1,14 @@
 // The request forms of the other boards of this organisation, so that somebody can ask another team without being on its board.
 // Which boards those are comes from the portal's own answer about this person (copyTo.ts): the ones they may add a task to. Their
 // rooms are read and written with the person's own permissions, one short request each, only while the screen that shows them is open.
+import { userAddress } from "@mini/types";
 import { apiFor, viewClient } from "./api";
 import { agentNames, bare, boardDoneColumn, explain, visibleFields } from "./core";
 import type { BoardData, Ctx, Task } from "./core";
 import { cannotAdd, foundCopy, readTarget, shutWords, targetContext, type Target } from "./copyTo";
 import { placeKey } from "./everywhere";
 import { FOLLOW_ROOM, followKey, followOf } from "./follows";
-import { FORMS_ROOM, REQUESTS_ROOM, readForms, requestKey, requestOf, requestsByTask, type Named, type RequestForm, type StoredRequest } from "./forms";
+import { FORMS_ROOM, REQUESTS_ROOM, entriesOf, readForms, requestKey, requestOf, requestsByTask, type Named, type RequestForm, type StoredRequest } from "./forms";
 import { rec } from "./linkedWork";
 import type { NewTask } from "./portal";
 import { openOnItsBoard } from "./privateWork";
@@ -33,10 +34,6 @@ const enc = encodeURIComponent;
 const roomPath = ({ place, project }: Target, room: string): string =>
   `/orgs/${enc(bare(place.org.id))}/collab/${project ? `project/${enc(bare(project.id))}` : `workspace/${enc(bare(place.id))}`}/dev.mini.teamboard/${room}`;
 
-/** A room's entries as the portal gives them, without those that were removed. */
-export function entriesOf(raw: unknown): { id: string; value: unknown; by: string }[] {
-  return Object.entries(rec(rec(raw)?.entries) ?? {}).flatMap(([id, v]) => { const e = rec(v); return e && e.tomb !== true && typeof e.by === "string" ? [{ id, value: e.value, by: e.by }] : []; });
-}
 const readRoom = async (t: Target, room: string) => entriesOf(await inTime(viewClient(t.place.account).request<unknown>("GET", roomPath(t, room))));
 async function put(t: Target, room: string, id: string, value: unknown): Promise<boolean> {
   if (!value) return false;
@@ -80,6 +77,15 @@ export async function openOther(t: Target): Promise<BoardData> {
   if (data.can.write !== true) throw new Error(cannotAdd(t.name));
   return data;
 }
+
+/** A form and its board as they are now. Throws, in words, when they could not be read. */
+export async function lookAgain(t: Target, id: string): Promise<{ form: RequestForm | undefined; data: BoardData }> {
+  const [data, forms] = await Promise.all([openOther(t), readRoom(t, FORMS_ROOM).catch((e: unknown) => { throw new Error(shutWords(e, t.name) ?? explain(e)); })]);
+  return { form: readForms(forms).find((f) => f.id === id), data };
+}
+/** The column and the person this task names are still on that board. */
+export const fitsStill = (task: NewTask, { board, people }: BoardData): boolean =>
+  (!task.column || board.columns.some((c) => c.id === task.column)) && (!task.assignee || people.some((p) => userAddress(p.id) === task.assignee));
 
 /** What this person asked those boards for: the open ones first, then the last few that are done. A task that is gone is left out. */
 export async function readAsked(boards: readonly OtherBoard[]): Promise<Asked[]> {

@@ -29,6 +29,8 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
   const { week, mayWrite, takeOn, readyAt, eat, guests, bring, left, thanks } = plan;
   const [adding, setAdding] = useState<string | null>(null), [serving, setServing] = useState<Planned | null>(null), [bringing, setBringing] = useState<Planned | null>(null), [inviting, setInviting] = useState<Planned | null>(null), [timing, setTiming] = useState<Planned | null>(null), [leaving, setLeaving] = useState<Pick<LeftOver, "id" | "name" | "date"> & { portions?: number } | null>(null), [shopping, setShopping] = useState(false);
   const box = useRef<HTMLDivElement>(null), shown = weekName(week.from, desk.today), planned = week.to >= desk.today && week.days.some((d) => d.meals.some((m) => m.dish));
+  // Once everything ahead is on the list as it is planned, there is nothing to add: the button goes to the list, and adding again waits in the menu.
+  const coming = week.days.flatMap((d) => d.meals.filter((m) => m.dish && m.date >= desk.today)), allOn = coming.length > 0 && coming.every((m) => m.shoppedFor !== null && m.shoppedFor === m.servings);
   // A dish given another day travels there, and the days between make room. Other days are another view.
   useListMotion(box, week.days.flatMap((d) => d.meals.map((m) => m.id)), { view: week.from, layout: week.days.map((d) => d.meals.length).join(" ") });
   /** What was just moved or changed: the focus goes with it once it is drawn in its new place. */
@@ -85,7 +87,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
       { label: "Take off the plan", icon: "trash" as const, shortcut: "Delete", onSelect: () => void remove(m) },
     ]),
   ];
-  const extras: MoreItem[] = [...(week.days.some((d) => d.meals.length) ? [{ label: "Copy this week as text", icon: "copy" as const, onSelect: () => void copying(desk)(weekText(week, place), "Copied these days.") }] : []), ...(desk.toNote && week.days.some((d) => d.meals.length) ? [{ label: "Put this week in a note", icon: "note" as const, onSelect: () => desk.toNote?.(weekNote(week), "These days are in a note now.") }] : []), ...more];
+  const extras: MoreItem[] = [...(allOn && mayWrite ? [{ label: "Add to shopping again", icon: "plus" as const, onSelect: () => setShopping(true) }] : []), ...(week.days.some((d) => d.meals.length) ? [{ label: "Copy this week as text", icon: "copy" as const, onSelect: () => void copying(desk)(weekText(week, place), "Copied these days.") }] : []), ...(desk.toNote && week.days.some((d) => d.meals.length) ? [{ label: "Put this week in a note", icon: "note" as const, onSelect: () => desk.toNote?.(weekNote(week), "These days are in a note now.") }] : []), ...more];
 
   return (
     <>
@@ -96,8 +98,11 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
           <IconButton icon="right" label="Seven days later" onClick={() => onWeek(away + 1)} />
           {away !== 0 && <Button size="sm" kind="ghost" onClick={() => onWeek(0)}>Today</Button>}
         </div>
-        {planned && mayWrite && <Button kind="primary" label="Add this week to shopping" onClick={() => setShopping(true)}><span>Add <span class="wide">this week </span>to shopping</span></Button>}
-        {extras.length > 0 && <More label="More" items={extras} />}
+        {/* Together, so a narrow page takes both to the next line. */}
+        <div class="top-acts">
+          {planned && mayWrite && <Button kind={allOn ? "" : "primary"} label={allOn ? "Show shopping list" : "Add this week to shopping"} onClick={() => (allOn ? showList.run() : setShopping(true))}>{allOn ? <span>Show <span class="wide">shopping </span>list</span> : <span>Add <span class="wide">this week </span>to shopping</span>}</Button>}
+          {extras.length > 0 && <More label="More" items={extras} />}
+        </div>
       </header>
       {hint}
       {thanks && away === 0 && <ThanksLine thanks={thanks} mayWrite={mayWrite} desk={desk} />}

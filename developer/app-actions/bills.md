@@ -35,6 +35,8 @@ See which subscriptions and bills come out next, what they cost in a year, and w
 | [Import a list of bills](#import-a-list-of-bills) | Adds the bills of a CSV file that Bills made, or of any list with a name and an amount, and a day and how often when it has them. | Changes |
 | [Take back an import](#take-back-an-import) | Removes the bills one import added. | Changes |
 
+**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `create.bill` (Add to Bills).
+
 **It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
 
 ## See upcoming payments
@@ -179,6 +181,9 @@ It takes nothing.
 | `bills[].pricePage.choices` | list of objects |  |
 | `bills[].pricePage.read` | string | Last looked at, YYYY-MM-DD. |
 | `bills[].pricePage.trouble` | object |  |
+| `bills[].fromPage` | object | The web page the bill was added from, to open again. |
+| `bills[].fromPage.url` | string |  |
+| `bills[].fromPage.site` | string | Like “music.example”. |
 | `currency` | object |  |
 | `currency.code` | string | ISO 4217 code. |
 | `currency.name` | string |  |
@@ -252,6 +257,9 @@ const out = await ctx.invoke("bills.bill.v1", {});
 | `bill.pricePage.choices` | list of objects |  |
 | `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
 | `bill.pricePage.trouble` | object |  |
+| `bill.fromPage` | object | The web page the bill was added from, to open again. |
+| `bill.fromPage.url` | string |  |
+| `bill.fromPage.site` | string | Like “music.example”. |
 | `payments` | list of objects | Newest first. |
 | `payments[].date` | string |  |
 | `payments[].amount` | number |  |
@@ -560,9 +568,11 @@ const out = await ctx.invoke("bills.add.v1", { name: "Trip", amount: "…", howO
 | `cancelDaysBefore` | integer or null | The last day to cancel, as days before a payment. null takes it away. 0 to 365. |
 | `ends` | string or null | The last day it can be paid, YYYY-MM-DD, for something that ends. null takes it away. |
 | `lastDayOfMonth` | boolean | With a next day that is the last of a short month: every payment is on the last day of its month. |
+| `dayOfMonth` | integer | With a next day that is the last of a short month: the day the other payments are on, like 30 for a bill on the 30th that starts in February. 1 to 31. |
 | `note` | string | At most 1000 characters. |
 | `intoSpending` | boolean | For a bill that pays itself: write each payment into the Spending app from today on. False turns it off. |
 | `pricePage` | string or null | The address of the public page that shows its price, for a bill that comes again with the same amount. Only one the person gave. Bills looks at it and says when the price changes. null takes it away. At most 2000 characters. |
+| `fromPage` | string or null | The address of the web page it was added from, such as an order or a plan page, to open it again. Only one the person gave. null takes it away. At most 2000 characters. |
 
 **What comes back**
 
@@ -611,6 +621,9 @@ const out = await ctx.invoke("bills.add.v1", { name: "Trip", amount: "…", howO
 | `bill.pricePage.choices` | list of objects |  |
 | `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
 | `bill.pricePage.trouble` | object |  |
+| `bill.fromPage` | object | The web page the bill was added from, to open again. |
+| `bill.fromPage.url` | string |  |
+| `bill.fromPage.site` | string | Like “music.example”. |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
@@ -649,6 +662,7 @@ const out = await ctx.invoke("bills.update.v1", { id: "<its id>" });
 | `correction` | boolean | The old amount was a mistake, not a price that changed. |
 | `intoSpending` | boolean | For a bill that pays itself: write each payment into the Spending app from today on. False turns it off. |
 | `pricePage` | string or null | The address of the public page that shows its price, for a bill that comes again with the same amount. Only one the person gave. Bills looks at it and says when the price changes. null takes it away. At most 2000 characters. |
+| `fromPage` | string or null | The address of the web page it was added from, such as an order or a plan page, to open it again. Only one the person gave. null takes it away. At most 2000 characters. |
 
 **What comes back**
 
@@ -697,6 +711,9 @@ const out = await ctx.invoke("bills.update.v1", { id: "<its id>" });
 | `bill.pricePage.choices` | list of objects |  |
 | `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
 | `bill.pricePage.trouble` | object |  |
+| `bill.fromPage` | object | The web page the bill was added from, to open again. |
+| `bill.fromPage.url` | string |  |
+| `bill.fromPage.site` | string | Like “music.example”. |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
@@ -770,6 +787,9 @@ const out = await ctx.invoke("bills.paid.v1", {});
 | `bill.pricePage.choices` | list of objects |  |
 | `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
 | `bill.pricePage.trouble` | object |  |
+| `bill.fromPage` | object | The web page the bill was added from, to open again. |
+| `bill.fromPage.url` | string |  |
+| `bill.fromPage.site` | string | Like “music.example”. |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object or null | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `dates` | list of strings | The payments that were marked. |
@@ -841,6 +861,9 @@ const out = await ctx.invoke("bills.keep.v1", {});
 | `bill.pricePage.choices` | list of objects |  |
 | `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
 | `bill.pricePage.trouble` | object |  |
+| `bill.fromPage` | object | The web page the bill was added from, to open again. |
+| `bill.fromPage.url` | string |  |
+| `bill.fromPage.site` | string | Like “music.example”. |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
@@ -911,6 +934,9 @@ const out = await ctx.invoke("bills.cancel.v1", {});
 | `bill.pricePage.choices` | list of objects |  |
 | `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
 | `bill.pricePage.trouble` | object |  |
+| `bill.fromPage` | object | The web page the bill was added from, to open again. |
+| `bill.fromPage.url` | string |  |
+| `bill.fromPage.site` | string | Like “music.example”. |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
@@ -983,6 +1009,9 @@ const out = await ctx.invoke("bills.price.choose.v1", {});
 | `bill.pricePage.choices` | list of objects |  |
 | `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
 | `bill.pricePage.trouble` | object |  |
+| `bill.fromPage` | object | The web page the bill was added from, to open again. |
+| `bill.fromPage.url` | string |  |
+| `bill.fromPage.site` | string | Like “music.example”. |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
@@ -1054,6 +1083,9 @@ const out = await ctx.invoke("bills.price.use.v1", { amount: 1 });
 | `bill.pricePage.choices` | list of objects |  |
 | `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
 | `bill.pricePage.trouble` | object |  |
+| `bill.fromPage` | object | The web page the bill was added from, to open again. |
+| `bill.fromPage.url` | string |  |
+| `bill.fromPage.site` | string | Like “music.example”. |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
@@ -1125,6 +1157,9 @@ const out = await ctx.invoke("bills.price.stays.v1", { amount: 1 });
 | `bill.pricePage.choices` | list of objects |  |
 | `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
 | `bill.pricePage.trouble` | object |  |
+| `bill.fromPage` | object | The web page the bill was added from, to open again. |
+| `bill.fromPage.url` | string |  |
+| `bill.fromPage.site` | string | Like “music.example”. |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |
@@ -1240,6 +1275,9 @@ const out = await ctx.invoke("bills.resume.v1", {});
 | `bill.pricePage.choices` | list of objects |  |
 | `bill.pricePage.read` | string | Last looked at, YYYY-MM-DD. |
 | `bill.pricePage.trouble` | object |  |
+| `bill.fromPage` | object | The web page the bill was added from, to open again. |
+| `bill.fromPage.url` | string |  |
+| `bill.fromPage.site` | string | Like “music.example”. |
 | `message` | string | What was done, in a sentence. |
 | `undo` | object | How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press. |
 | `spending` | string | What became of the entries written into Spending, when the change touched any. |

@@ -43,6 +43,7 @@ import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
 import { askingLines } from "./askPulse";
 import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
+import { setPageInFront } from "./pageNotice";
 import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
 import { onMarkPressed } from "./highlightsLive";
@@ -1237,7 +1238,7 @@ async function adoptPage(tabId: string, txn?: Transition) {
       outranked = !!txn && !supersedes(cur, tabId, viewInstance(), txn.fence);
       if (outranked) return undefined;
       const o = claim(cur, tabId, viewInstance(), Date.now());
-      o[tabId] = { ...o[tabId], wvId: samePage ? owner!.wvId : undefined, transferring: !samePage, epoch: txn?.fence };
+      o[tabId] = { ...o[tabId], wvId: samePage ? owner.wvId : undefined, transferring: !samePage, epoch: txn?.fence };
       return o;
     }, { strict: true }));
     if (outranked) throw new FencedError();
@@ -1633,8 +1634,8 @@ export async function loadUnseen(tabId: string, url: string, again: boolean, ms:
   if (mode.peek() === "unknown") await resolveMode();
   const get = () => findTab(tabs.peek().tabs, tabId);
   const tab = get();
-  // Frames (no desktop) load only what is shown.
-  if (!tab || mode.peek() === "iframe" || activeTab.peek()?.id === tabId || pages.peek()[tabId]?.elsewhere) return "left";
+  // Frames (no desktop) load only what is shown. A page that an engine draws for this tab already can load anywhere.
+  if (!tab || (mode.peek() === "iframe" && !pages.peek()[tabId]?.wvId) || activeTab.peek()?.id === tabId || pages.peek()[tabId]?.elsewhere) return "left";
   const had = !!pages.peek()[tabId]?.wvId;
   if (had && !again) return "left";
   if (had && (await Promise.race([evalIn<boolean>(tabId, FORM_DIRTY_SCRIPT).catch(() => undefined), sleep(FORM_CHECK_MS).then(() => undefined)])) !== false) return "left";
@@ -1705,6 +1706,17 @@ function wantedPageId() {
   if (!visible.value || cover.value || ownHidden || !act || isInternal(act.url)) return;
   const info = pages.value[act.id];
   return info && !info.failed && !info.askEngine ? info.wvId : undefined;
+}
+
+/**
+ * A native page is in front of what the Browser draws in its page area, or is about to be (it is loading, or one of the Browser's
+ * own pop-ups has put it away for a moment): a quiet toast said now would be under it (pageNotice.ts).
+ */
+function nativePageInFront(): boolean {
+  const act = activeTab.peek();
+  if (mode.peek() !== "native" || !visible.peek() || cover.peek() || !act || isInternal(act.url)) return false;
+  const info = pages.peek()[act.id];
+  return !info || !(isOff(info) || info.failed || info.askEngine || info.elsewhere);
 }
 
 // A hide sent by a close or menu can still be in flight when the next tab requests a reveal.
@@ -2071,6 +2083,7 @@ export function startPageEffects() {
     },
   });
   setLocalOcclusion(occludeOwnPage);
+  setPageInFront(nativePageInFront);
   uiTimers.push(whileShown(() => {
     if (!shown.value || cover.value) return;
     const t = activeTab.value;
@@ -2200,7 +2213,7 @@ export function startPageEffects() {
       const live = new Set<string>();
       const open = new Set<string>();
       for (let i = 0; i < list.length; i++) {
-        const t = list[i]!;
+        const t = list[i];
         open.add(t.id);
         if (!putAway(t, aheadTabs.value)) live.add(t.id);
       }

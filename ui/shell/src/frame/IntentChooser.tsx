@@ -13,6 +13,7 @@
 // opened with `params: {intent, data}`. After an action the notice offers Open when the handler's manifest says which of its views
 // shows what it made (`result`). The sender only learns the chosen handler's id, never `open`. An app that needs a step
 // first (Remote with no phone paired) stands last and says so; one that cannot work here at all is not offered (`offered`).
+import * as MINI from "@mini/types/appIds";
 import { livePhones, type PairedPhones } from "../../../../apps/remote/src/phones";
 import type { Context, IntentHandler } from "@mini/types";
 import type { SeamPlace } from "@mini/types/seam";
@@ -73,7 +74,7 @@ async function ready(handlers: IntentHandler[]): Promise<Offered[]> {
     : hostFetch<PairedPhones>("GET", "/api/v1/remote/pairing").then((r) => (livePhones(r, Date.now()).devices?.length ? "yes" : "not-yet"), () => "no");
   // Alone, or with Shared files off, there is no team to share with, and Files is left out.
   const files: Promise<Fact> = !needsFacts(handlers, "teamFiles") || personalWorkspace.peek() ? Promise.resolve("no")
-    : api.settings("dev.mini.files").then((s) => (labOn(s.labsShelf) ? "yes" : "no"), () => "no");
+    : api.settings(MINI.files).then((s) => (labOn(s.labsShelf) ? "yes" : "no"), () => "no");
   // Nothing heard in time: offered as it is. The app itself says where it stands.
   const [phonePaired, teamFiles] = await Promise.all([inTime(phones), inTime(files)]);
   return offered(handlers, { phonePaired, teamFiles, makeApp: labMakeApp.peek() ? "yes" : "no" });
@@ -168,9 +169,10 @@ async function toSeveral(picked: IntentHandler[], give: (h: IntentHandler) => Pr
  * that app the send was made (`mini.seam.place`, ids only), kept on the seam's log only with the lab on. `replyTo` limits it to one
  * app, which must have handed `appId` something in this window (`mayAnswer`). `everyTime`: ask whatever was remembered, and remember
  * nothing. `arrive`: a view this opens comes beside the app, not in its place. `pressed`: the person just pressed something in the sending app (`pressedIn`), so the one app that takes it may do it at
- * once (`pressedAction`). `here`: the place of the pane that sent it, for "Another project…" (./sendElsewhere.ts). Never throws.
+ * once (`pressedAction`). `here`: the place of the pane that sent it, for "Another project…" (./sendElsewhere.ts).
+ * `to`: the app the pressed button names ("Save to Notes"), offered alone when it is here. Never throws.
  */
-export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string, place?: SeamPlace, replyTo?: string, everyTime = false, pressed = false, arrive?: "glow", here?: Context): Promise<Result> {
+export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string, place?: SeamPlace, replyTo?: string, everyTime = false, pressed = false, arrive?: "glow", here?: Context, to?: string): Promise<Result> {
   if (replyTo !== undefined && !mayAnswer(appId, replyTo)) return fail("not_found", "No installed app handles this.", "none");
   const name = askingApp(appId), started = document.activeElement;
   let handlers: IntentHandler[];
@@ -180,6 +182,8 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
   } catch (e) { return fail("internal", explain(e)); }
   if (only) handlers = handlers.filter((h) => h.id === only);
   if (replyTo !== undefined) handlers = handlers.filter((h) => h.appId === replyTo);
+  const named = pressed && to ? handlers.filter((h) => h.appId === to) : [];
+  if (named.length) handlers = named;
   handlers = await ready(handlers);
   if (!handlers.length) {
     toast(noAppWords(intent, data), { icon: "warn" });
@@ -253,8 +257,8 @@ export async function sendOwn(from: string, intent: string, data: Record<string,
 }
 
 /** Handle `intent.send` from a frame. */
-export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean; replyTo?: string; place?: SeamPlace; arrive?: "glow" }) {
-  reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose, undefined, ctx.itemId, msg.place, msg.replyTo, asksForSite(appById.value.get(ctx.appId), msg.intent, msg.data), pressedIn(ctx.itemId), msg.arrive, ctx.context));
+export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean; replyTo?: string; to?: string; place?: SeamPlace; arrive?: "glow" }) {
+  reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose, undefined, ctx.itemId, msg.place, msg.replyTo, asksForSite(appById.value.get(ctx.appId), msg.intent, msg.data), pressedIn(ctx.itemId), msg.arrive, ctx.context, msg.to));
 }
 
 /**

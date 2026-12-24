@@ -915,7 +915,7 @@ pub(crate) fn local_agent_turn(request: &Request) -> MiniResult<LocalTurn> {
 }
 
 /// The app that may give a local agent a project folder: the person picks the folder for a chat there.
-const AGENT_APP: &str = "dev.mini.agent";
+const AGENT_APP: &str = mini_contract::app_ids::AGENT;
 
 /// The project folder a request names for a local agent (`project: { folder, edit }`), found in the workspace. Any app may use
 /// a model, so only the Agent app may name one: a folder means files changed on this computer.

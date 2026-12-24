@@ -1,4 +1,4 @@
-// The Dashboard's setup steps (flow ONB-14, under "What do you want to do first?") and its pulse strip, as pure functions of
+// The Dashboard's setup steps (flow ONB-14, under "What do you want to do?") and its pulse strip, as pure functions of
 // what the Dashboard already reads (its own saved flags, the workspace context, the Agent's runs and whether it has a model,
 // recent activity). No extra capability: nothing here asks the host for more.
 import { isDone } from "./recent";

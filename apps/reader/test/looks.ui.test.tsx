@@ -281,6 +281,8 @@ describe("in the review panel", () => {
     await asha.press("Ask teammates to look…");
     await asha.says("Reader could not load who is in Studio. These people are in this review.");
     expect(asha.all(".look-who label").map((l) => l.textContent)).toEqual(["Dev"]);
+    // Said aloud too, as "Checking who is in Studio…" was before it.
+    expect(asha.all(".look-who [role=status]").map((x) => x.textContent).join()).toContain("Reader could not load who is in Studio.");
     portal.state.failing = false;
     await asha.press("Try again");
     await asha.says("Chen");

@@ -162,6 +162,7 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
   const inline = store.inline.value;
   const [selected, setSelected] = useState(0);
   const [keysHint, setKeysHint] = useState(false);
+  const [said, setSaid] = useState("");
   const requests = data?.ok ? data.requests : [];
   const runs = validRuns(data);
   const count = requests.length + runs.length;
@@ -181,8 +182,10 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
       if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
       if (e.key === "Enter" && target?.closest('button, a, summary, [role="button"], [role="tab"], [role="menuitem"]')) return;
       const index = Math.min(selected, count - 1);
-      if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); setSelected(Math.min(index + 1, count - 1)); }
-      else if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); setSelected(Math.max(index - 1, 0)); }
+      // The keys act on a row that the focus may not be on, so the row they moved to is said as well as drawn.
+      const go = (to: number) => { e.preventDefault(); setSelected(to); setSaid(`${requests[to]?.summary ?? (runs[to - requests.length]?.title || "Agent run")}, ${to + 1} of ${count}`); };
+      if (e.key === "j" || e.key === "ArrowDown") go(Math.min(index + 1, count - 1));
+      else if (e.key === "k" || e.key === "ArrowUp") go(Math.max(index - 1, 0));
       else if (e.key === "Enter" || e.key === "o") { e.preventDefault(); if (index < requests.length) openRequests(requests[index]?.id); else { const run = runs[index - requests.length]; if (run) openRun(run); } }
       else if ((e.key === "a" || e.key === "d") && index < requests.length) {
         e.preventDefault();
@@ -204,7 +207,7 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
     {!count && data.ok && <EmptyPanel size="compact" fill icon="check" title="All clear. No requests to decide." />}
     {count > 0 && <div class="wv-main dash-scroll" ref={inboxScroller} onFocusIn={() => setKeysHint(true)}
       onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setKeysHint(false); }}><ul class="list ny" role="list">
-      {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(i)}>
+      {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} aria-current={selected === i ? "true" : undefined} onClick={() => setSelected(i)} onFocusIn={() => setSelected(i)}>
         <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : "var(--agent)" }} aria-hidden="true" />
         <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, sentence(r.kind.replace("_", " ")), ago(r.createdAt)].filter(Boolean).join(" · ")}{r.agentId && <>
           <span aria-hidden="true"> · </span><span class="ny-agent" data-outside={r.agentId.outside ? "" : undefined} title={r.agentId.text}><span class="sr-only">. Agent ID: </span>{r.agentId.short}</span>
@@ -215,8 +218,9 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
             onClick={() => openRequests(r.id, o === "deny" ? "deny" : o === "once" ? "approve" : undefined)}>{NEEDS_YOU_LABEL[o]}</Button>
         ))}</span>
       </li>)}
-      {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: runDot(r.status) }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
+      {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} aria-current={selected === requests.length + i ? "true" : undefined} onClick={() => setSelected(requests.length + i)} onFocusIn={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: runDot(r.status) }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
     </ul></div>}
+    <p class="sr" role="status">{said}</p>
     {count > 0 && keysHint && <p class="muted org-note">j/k or ↑/↓ select · a allow once at low risk · d don't allow · Enter/o open</p>}
     {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organisation asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
     {(data.ok || data.reason !== "forbidden") && <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton></div>}
@@ -294,14 +298,14 @@ function Links({ inst }: { inst: Instance }) {
   }
   return (
     <div class="links dash-scroll" ref={scroller}>
-      <div class="lk-all" role="list">
+      <ul class="lk-all">
       {links.map((l) => (
-        <button type="button" role="listitem" class="lk" onClick={() => openLink(store, l)} title={l.url ?? `${l.app}${l.view ? ` · ${l.view}` : ""}`}>
+        <li class="lk-one"><button type="button" class="lk" onClick={() => openLink(store, l)} title={l.url ?? `${l.app}${l.view ? ` · ${l.view}` : ""}`}>
           <span class="lk-ic"><Icon name={l.icon && l.icon.length < 20 ? l.icon : l.url ? "globe" : "box"} size={14} /></span>
           <span class="lk-t">{l.title}</span>
-        </button>
+        </button></li>
       ))}
-      </div>
+      </ul>
       {own && <button type="button" class="lk lk-add" aria-label="Add a link" title="Add a link" aria-haspopup="dialog" onClick={() => { modal.value = { t: "settings", instance: inst, add: true }; }}><Icon name="plus" size={14} /></button>}
     </div>
   );
@@ -315,8 +319,9 @@ function ClockView() {
 
 function Summary({ state }: { state: WState }) {
   const store = useStore();
-  const d = state.data as { summary: AppSummary; widgets: number; today: number | null; capped: boolean; org?: boolean; tasks?: { open: number; due: number } | null } | undefined;
+  const d = state.data as { summary: AppSummary; widgets: number; today: number | null; capped: boolean; org?: boolean; tasks?: { open: number; due: number; more: boolean } | null } | undefined;
   if (!d) return null;
+  const tasks = (n: number | undefined) => (n === undefined ? "–" : d.tasks?.more ? `${n}+` : n);
   return (
     <div class="sum">
       <div><Stat n={d.summary.count ?? "–"} label={d.summary.source === "apps" ? "apps installed" : "apps with actions"} size={28} /></div>
@@ -324,8 +329,8 @@ function Summary({ state }: { state: WState }) {
       <div><Stat n={d.widgets} label="widgets available" size={28} /></div>
       <div><Stat n={d.today === null ? "–" : d.capped ? `${d.today}+` : d.today} label="actions today" size={28} /></div>
       {d.org && <>
-        <div><Stat n={d.tasks?.open ?? "–"} label="open tasks assigned to me" size={28} /></div>
-        <div><Stat n={d.tasks?.due ?? "–"} label="overdue or due within 7 days" size={28} /></div>
+        <div><Stat n={tasks(d.tasks?.open)} label="open tasks assigned to me" size={28} /></div>
+        <div><Stat n={tasks(d.tasks?.due)} label="overdue or due within 7 days" size={28} /></div>
         <div class="sum-actions">
           <Button size="sm" onClick={() => store.open({ app: "dev.mini.teamboard" })}>Open Board</Button>
           <Button size="sm" onClick={() => store.open({ app: "dev.mini.portal" })}>Open Portal</Button>

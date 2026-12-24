@@ -1,4 +1,4 @@
-/* See files, not just names (Labs, labsPreviews): the picture view, the page view and the Pictures grid. */
+/* How a file looks in the preview: the picture view and the page view. The Pictures grid is in Labs (labsPreviews). */
 .pv { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .pv > .preview-meta { justify-content: space-between; height: 34px; }
 .pv-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -62,10 +62,16 @@
 .pv-page li :is(ul, ol) { margin: var(--sp-05) 0; }
 .pv-page li.task { display: flex; align-items: flex-start; gap: var(--sp-2); margin-inline-start: calc(-1 * var(--sp-6)); list-style: none; }
 .pv-page li.task > input { flex: none; margin: var(--sp-1) 0 0; }
-/* Read-only, so drawn in ink as Editor's Preview does: the system's own dimmed boxes came out washed out. */
+/* Drawn in ink as Editor's Preview does: where they are read-only, the system's own dimmed boxes came out washed out. */
 .pv-page li.task > input { appearance: none; -webkit-appearance: none; box-sizing: border-box; width: calc(14px * var(--text-scale)); height: calc(14px * var(--text-scale)); display: inline-grid; place-content: center; border: var(--bw-md) solid var(--faint); border-radius: var(--r-xs); background: transparent; opacity: 1; }
 .pv-page li.task > input:checked { border-color: transparent; background: var(--muted); }
 .pv-page li.task > input:checked::before { content: ""; width: calc(10px * var(--text-scale)); height: calc(10px * var(--text-scale)); background: var(--ground-solid); clip-path: polygon(14% 47%, 4% 58%, 38% 90%, 96% 22%, 85% 12%, 37% 68%); }
+.pv-page li.task > input:not(:disabled) { position: relative; cursor: pointer; border-color: var(--muted); }
+.pv-page li.task > input:not(:disabled):hover { border-color: var(--ink2); }
+.pv-page li.task > input:not(:disabled):checked { border-color: transparent; background: var(--accent); }
+/* A small box, with room around it to press. */
+.pv-page li.task > input:not(:disabled)::after { content: ""; position: absolute; inset: calc(-1 * var(--sp-15)); }
+.pv-page li.task > input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (forced-colors: active) { .pv-page li.task > input { appearance: auto; -webkit-appearance: auto; } }
 .pv-page li.task > div { min-width: 0; }
 .pv-page li.done > div { color: var(--muted); }
@@ -90,4 +96,7 @@
 
 .narrow .pv-page { padding: var(--sp-4) var(--sp-4) var(--sp-8); }
 .narrow .pv-outline { display: none; }
+/* A slim pane is for the page itself: the list of headings gives way. */
+.pv { container-type: inline-size; }
+@container (max-width: 460px) { .pv .pv-outline { display: none; } .text-preview > .pv-outline + * { border-left: 0; } }
 @media (forced-colors: active) { .pv-tile[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; } }

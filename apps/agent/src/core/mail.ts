@@ -172,7 +172,7 @@ export async function mailReplyAllowed(kv: KvStore, botId: string, peer: Address
   const decide = (cur: RateMap | undefined): RateMap | undefined => {
     const times = live(cur?.[who], now).sort((a, b) => a - b);
     if (times.length >= MAIL_REPLIES_PER_HOUR) {
-      verdict = { allowed: false, retryAfterMs: Math.max(1, times[times.length - MAIL_REPLIES_PER_HOUR]! + HOUR_MS - now) };
+      verdict = { allowed: false, retryAfterMs: Math.max(1, times[times.length - MAIL_REPLIES_PER_HOUR] + HOUR_MS - now) };
       return undefined;
     }
     verdict = { allowed: true };
@@ -283,7 +283,7 @@ export async function updateBotMail(kv: KvStore, botId: string, messageId: strin
     const list = recordsOf(cur);
     const i = list.findIndex((r) => r.id === messageId);
     if (i < 0) return undefined;
-    out = change(list[i]!);
+    out = change(list[i]);
     return list.map((r, j) => (j === i ? out! : r));
   });
   return out;
@@ -296,7 +296,7 @@ async function moveBotMail(kv: KvStore, botId: string, messageId: string, from: 
     took = undefined;
     const list = recordsOf(cur);
     const i = list.findIndex((r) => r.id === messageId);
-    if (i < 0 || !from(list[i]!)) return undefined;
+    if (i < 0 || !from(list[i])) return undefined;
     took = list[i];
     return list.map((r, j) => (j === i ? change(r) : r));
   });

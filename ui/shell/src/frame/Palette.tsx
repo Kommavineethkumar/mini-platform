@@ -1262,13 +1262,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // some row's whole title ("open trash" in the Editor is Files' Open Trash), that row leads and these follow it.
     if ("words" in ranked && ranked.words?.length) {
       const words: PaletteGroup = { kind: "action", key: WORDS_GROUP_KEY, title: `In ${paneApp}, with your words`, items: ranked.words };
-      if (namedInFull(gs[0]?.items[0], q)) gs = [gs[0]!, words, ...gs.slice(1)];
+      if (namedInFull(gs[0]?.items[0], q)) gs = [gs[0], words, ...gs.slice(1)];
       else lead.push(words);
     }
     if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });
     const suggestedFirst = "suggested" in ranked ? ranked.suggested?.[0] : undefined;
     if (suggestedFirst && "suggested" in ranked && ranked.suggested) lead.push({ kind: suggestedFirst.kind, key: SUGGESTED_GROUP_KEY, title: "Suggested", items: ranked.suggested });
-    if ("pinned" in ranked && ranked.pinned?.length) lead.push({ kind: ranked.pinned[0]!.kind, key: PINNED_GROUP_KEY, title: "Pinned", items: ranked.pinned });
+    if ("pinned" in ranked && ranked.pinned?.length) lead.push({ kind: ranked.pinned[0].kind, key: PINNED_GROUP_KEY, title: "Pinned", items: ranked.pinned });
     // A pasted call line leads everything: the field holds a command, not a search.
     // So does a Mini link: the field holds a place to go.
     // So does a web address, which used to be offered only as words to ask about or search for.
@@ -2439,7 +2439,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             ? "open"
             : "run"));
 
-  const mainLabel = () => footVerb[0]!.toUpperCase() + footVerb.slice(1);
+  const mainLabel = () => footVerb[0].toUpperCase() + footVerb.slice(1);
 
   // The foot's hints beside Return, Actions and Esc: only what the selected row or the moment can use, the closest first, and
   // never more than two. Every one of these keys works whether or not it is named.

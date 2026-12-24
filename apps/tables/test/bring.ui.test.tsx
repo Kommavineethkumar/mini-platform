@@ -55,6 +55,18 @@ describe("adding columns from another table", () => {
     expect(say()).toBe("Match Customer no with Number in Customers.xlsx");
   });
 
+  it("starts the keyboard in the box, also when the files come after the ones opened lately", async () => {
+    for (let i = 0; i < 9; i++) host.put(`more/list-${i}.csv`, ORDERS);
+    await open("lists/June.csv"); await open("Orders.csv");
+    const slow = everyPlace().map(({ disk }) => { const list = disk.list.bind(disk); return vi.spyOn(disk, "list").mockImplementation(async (folder) => { await new Promise((r) => setTimeout(r, 60)); return list(folder); }); });
+    await press("More"); await press("Add columns from another table…"); await until(".bring .files-open");
+    expect(document.querySelector(".bring .start-find")).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector(".bring .files-open"));
+    await until(".bring .start-find input"); await wait();
+    expect(document.activeElement).toBe(document.querySelector(".bring .start-find input"));
+    for (const x of slow) x.mockRestore();
+  });
+
   it("says how the rows were matched and what they will look like, and adds what is ticked", async () => {
     await start("Orders.csv", "Add columns from another table…", "Customers.xlsx");
     expect(say()).toBe("Match Customer no with Number in Customers.xlsx");

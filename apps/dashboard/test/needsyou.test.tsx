@@ -84,6 +84,35 @@ describe("Needs you shows a title only, so no yes at medium or high risk (TRUST-
   });
 });
 
+describe("Needs you from the keyboard", () => {
+  const two = [request, { ...request, id: "r2", summary: "Delete the draft" }];
+  const press = (key: string, on: EventTarget = window) => act(() => { on.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
+  const current = () => [...root.querySelectorAll("li")].map((li) => li.getAttribute("aria-current"));
+
+  it("says the row that j and k move to, and marks it", async () => {
+    const s = new Store({ host: host(), kv }); await s.load();
+    await act(() => draw(s, two));
+    expect(current()).toEqual(["true", null]);
+    await press("j");
+    expect(current()).toEqual([null, "true"]);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Delete the draft, 2 of 2");
+    await press("k");
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Send the report, 1 of 2");
+    s.dispose();
+  });
+
+  it("a and d answer the row the focus is in, not the one selected before", async () => {
+    const h = host();
+    const s = new Store({ host: h, kv }); await s.load();
+    await act(() => draw(s, two));
+    const button = root.querySelector<HTMLButtonElement>('button[aria-label*="Delete the draft"]')!;
+    await act(() => { button.focus(); button.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); });
+    await press("d", button);
+    expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { request: "r2", decision: "deny" } }));
+    s.dispose();
+  });
+});
+
 describe("Needs you shows the Agent ID quietly (Labs)", () => {
   const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
   it("ends the row's second line with the agent, the whole sentence on hover, and offers the same buttons", async () => {

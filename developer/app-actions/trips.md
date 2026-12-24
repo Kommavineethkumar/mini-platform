@@ -37,7 +37,7 @@ The plan, the bookings and the packing list of each trip, together in one place.
 | [Delete a saved packing list](#delete-a-saved-packing-list) | Deletes a packing list the person saved. | Deletes |
 | [Take things out of a trip](#take-things-out-of-a-trip) | Takes plan items, bookings, things to pack or things to do before it out of a trip, by their ids from trips.get.v1. | Deletes |
 
-**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Add to a trip).
+**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Add to a trip) and `pick.booking` (Add to a trip).
 
 **It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
 
@@ -1229,7 +1229,7 @@ const out = await ctx.invoke("trips.import.undo.v1", { id: "<its id>" });
 
 `trips.reminder.set.v1`
 
-Turns Trips' own morning reminder on or off, and sets its time. It says when a trip starts tomorrow and what is left to pack or do, and on its days how much is planned. Use this when the person asks to be told each morning about their trips. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+Turns Trips' own morning reminder on or off, and sets its time. It says when a trip is about to start and what is left to pack or do, and on its days how much is planned. Use this when the person asks to be told each morning about their trips. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 

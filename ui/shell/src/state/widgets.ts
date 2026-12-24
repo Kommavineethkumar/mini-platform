@@ -469,7 +469,7 @@ async function addToTeam(r: PlaceRequest): Promise<void> {
   if (!t?.canEdit) throw new Error("Only an administrator can change the team layout.");
   const path = `orgs/${encodeURIComponent(t.org)}/apps/${DASHBOARD_APP}/config`;
   const cur = await api.portal<{ values?: { layout?: Partial<Layout> } }>(t.account, "GET", path);
-  const items = Array.isArray(cur.values?.layout?.items) ? cur.values!.layout!.items! : [];
+  const items = Array.isArray(cur.values?.layout?.items) ? cur.values.layout.items : [];
   const ref = teamLayoutRef(r.widget.appId, r.widget.widget);
   if (items.some((i) => (typeof i === "string" ? i : i.widget) === ref)) return;
   await api.portal(t.account, "PUT", path, { values: { layout: { items: [...items, { widget: ref, size: r.size }] } } });
@@ -509,6 +509,21 @@ export const openWidgetTarget = (o: { app: string; view?: string; params?: unkno
 // ---------------------------------------------------------------- wiring
 
 let wired = false;
+const WIDGET_CACHE_MAX = 12;
+const widgetStatesCache = new Map<string, Record<string, WidgetState>>();
+const widgetCtxKey = (c: Parameters<typeof sameContext>[0]) => (c ? `${c.account ?? ""}\0${c.org ?? ""}\0${c.workspace}\0${c.project ?? ""}` : "");
+function saveWidgetStatesCache(c: Parameters<typeof sameContext>[0], st: Record<string, WidgetState>) {
+  const k = widgetCtxKey(c);
+  if (!k) return;
+  if (widgetStatesCache.has(k)) widgetStatesCache.delete(k);
+  widgetStatesCache.set(k, st);
+  while (widgetStatesCache.size > WIDGET_CACHE_MAX) {
+    const oldest = widgetStatesCache.keys().next().value;
+    if (oldest === undefined) break;
+    widgetStatesCache.delete(oldest);
+  }
+}
+
 export function wireWidgets(): void {
   if (wired) return;
   wired = true;
@@ -516,11 +531,14 @@ export function wireWidgets(): void {
   effect(() => {
     const context = contexts.value?.active;
     if (context === previousContext || sameContext(context, previousContext)) return;
+    const prev = previousContext;
     previousContext = context;
     untracked(() => {
+      if (prev) saveWidgetStatesCache(prev, widgetStates.peek());
       ++contextVersion;
       requests.clear();
-      widgetStates.value = {};
+      const hit = widgetStatesCache.get(widgetCtxKey(context));
+      widgetStates.value = hit ? { ...hit } : {};
       // The host refreshes the widgets of the context they were watched in, so the new one is told too.
       rewatchAll();
     });

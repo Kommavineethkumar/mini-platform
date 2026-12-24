@@ -61,7 +61,7 @@ function RadioRow<T extends string>({ label, value, items, onChange, render, cla
     const n = k === "Home" ? 0 : k === "End" ? items.length - 1 : k === "ArrowRight" || k === "ArrowDown" ? (i + 1) % items.length : k === "ArrowLeft" || k === "ArrowUp" ? (i - 1 + items.length) % items.length : -1;
     if (n < 0) return;
     e.preventDefault();
-    onChange(items[n]!.value);
+    onChange(items[n].value);
     requestAnimationFrame(() => ref.current?.querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus());
   };
   const any = items.some((it) => it.value === value);

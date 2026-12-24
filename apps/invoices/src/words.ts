@@ -74,6 +74,18 @@ export function sumRows(s: Sheet): { label: string; amount: number; quiet?: bool
 export const insideRows = (s: Sheet): { label: string; amount: number }[] =>
   (s.inclusive && s.taxes.length ? [{ label: "Total before tax", amount: s.beforeTax }, ...s.taxes.map((t) => ({ label: `${t.name} ${rateWords(t.rate)} in the total`, amount: t.amount }))] : []);
 
+/** A few words for a client who has not paid in time, to paste into an email or a message. */
+export function reminderText(s: Sheet, w: Writer): string {
+  const money = (n: number): string => w.full(n, s.currency), left = leftOf(s), part = left < s.total;
+  return [
+    s.client.name ? `Hello ${s.client.name},` : "Hello,",
+    `A reminder about invoice ${s.number} for ${money(s.total)}. It was due on ${longDay(s.due)}, and ${part ? `${money(left)} of it is still to be paid` : "it has not been paid yet"}.`,
+    ...(s.from.howToPay ? [`How to pay:\n${s.from.howToPay}`] : []),
+    "If you have paid it in the meantime, thank you, and please ignore this.",
+    ...(s.from.name ? [s.from.name] : []),
+  ].join("\n\n");
+}
+
 /** One invoice as text for an email or a message. */
 export function invoiceText(s: Sheet, w: Writer): string {
   const money = (n: number): string => w.full(n, s.currency), left = leftOf(s);

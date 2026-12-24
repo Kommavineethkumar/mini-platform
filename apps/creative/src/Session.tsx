@@ -84,7 +84,7 @@ export { orderKey } from "./cardOrder";
 import { undoTogetherLab } from "./history";
 import { useHistory } from "./useHistory";
 import { HISTORY_TITLE, HistoryPanel } from "./ChangesPanel";
-import { appCardTimes, onSessionTold, refreshedAppCards } from "./sessionInStep";
+import { appCardTimes, letCardGo, onSessionTold, refreshedAppCards } from "./sessionInStep";
 import { sessionDid } from "./sharedSession";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
@@ -207,6 +207,7 @@ import { SAVE_TITLE, SAVED_SAID, SaveTemplate } from "./SaveTemplate";
 import { DoorKnocks, DoorScreen, useDoor } from "./KnockDoor";
 import { playHop, takeHop } from "./hop";
 import { useFirstField } from "./firstField";
+import { pressWithoutWords } from "./pressWords";
 import { isGuest } from "./door";
 import { openSourceOf, SourceChip, Sources, useCardSources } from "./SourceChip";
 import { useCardsSent, type CardsSent } from "./cardsSent";
@@ -1029,7 +1030,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
       tabIndex={current ? 0 : -1} title={cardTitle(readonly)} aria-keyshortcuts={`ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown ${ariaKeyShortcuts(COPY_KEYS) ?? ""} ${ariaKeyShortcuts(PICK_ALL_KEYS) ?? ""}${readonly ? " X T" : " X T V E L 1 2 3 Delete Alt+ArrowUp Alt+ArrowDown"}`}
       draggable={canDrag} onDragStart={onDragStart} onDragEnd={() => { if (tactile) letGo(); onDrag?.(null); }}
       onDragEnter={stackable ? onStackOver : undefined} onDragOver={stackable ? onStackOver : undefined} onDragLeave={stackable ? onStackLeave : undefined} onDrop={stackable ? onStackDropHere : undefined}
-      onMouseDown={(e) => { if ((e.shiftKey || modPressed(e)) && picks(e)) e.preventDefault(); /* no words selected on the way */ }} onClick={onPress}
+      onMouseDown={(e) => { if ((e.shiftKey || modPressed(e)) && picks(e)) e.preventDefault(); /* no words selected on the way */ else if (canDrag && grab.current && e.button === 0) pressWithoutWords(e.currentTarget, e.detail); }} onClick={onPress}
       onPointerDown={(e) => { touched.current = e.pointerType === "touch"; grab.current = grabbable(e.target, e.currentTarget, e.pointerType); act.look(view.id); }} onContextMenu={!readonly && draft === null ? onRightClick : undefined} onFocusIn={() => act.look(view.id)} onKeyDown={onKeyDown}
     >
       {lift > 1 && <span class="drag-count" aria-hidden="true">{cardsText(lift)}</span>}
@@ -3221,6 +3222,15 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   useEffect(() => (room ? onSessionTold((t) => {
     if (t.session === opening.session && rawRoom(t.room as object) === rawRoom(room)) offerUndo(room, { text: t.said, items: [], restore: t.undo });
   }) : undefined), [room, opening.session, offerUndo]);
+  // Once this person takes up Builder's card in a way older versions cannot see (a task, a sticker, a link), those leave it alone too.
+  const letGoOf = useRef(0);
+  useEffect(() => {
+    const w = room && !rs.readOnly ? letCardGo(rs.entries, me.id) : null;
+    if (!w || w.ifSeq === letGoOf.current) return;
+    // Tried once for each time the outline was written: a refused write would else be tried again and again.
+    letGoOf.current = w.ifSeq;
+    room?.batch([{ op: "set", ...w }]).catch(() => { /* someone wrote it first: looked at again then */ });
+  }, [room, rs.entries, rs.readOnly, me.id]);
   const renameNow = useRef(rename);
   renameNow.current = rename;
   const renameTo = useMemo(() => rename && ((title: string, base: string) => track(rename(title, base)).then((done) => {

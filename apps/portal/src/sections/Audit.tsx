@@ -252,7 +252,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       <Card style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", alignItems: "center", gap: "var(--sp-2) 18px", flexWrap: "wrap" }}>
         <div class="cap adm-keep">Events per hour</div>
         <div style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 360, overflow: "hidden", display: "flex", justifyContent: "flex-end" }}><Bars label={current ? eventsPerHourLabel(hourly) : "Events per hour: count not confirmed"} values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} /></div>
-        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{!current ? "Event count not confirmed" : peak > 0 ? `Peak ${peak} at ${new Date(peakHour.setMinutes(0, 0, 0)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "No events in the last 24 hours"}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{!current ? "Event count not confirmed" : peak > 0 ? `Peak ${peak} at ${new Date(peakHour.setMinutes(0, 0, 0)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : `No events in the last ${range === "1h" ? "hour" : "24 hours"}`}</div>
       </Card>
       {cutOff && <Note icon="info">{searching
         ? <>Looked through the latest <span class="num">{limit.toLocaleString()}</span> events. There may be older ones: pick a person or a shorter time range to reach them.</>

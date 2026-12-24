@@ -28,14 +28,14 @@ describe("recipes worker", () => {
   it("edits a built-in in place, copies it when not marked, and hides it on delete", async () => {
     const { ctx } = fakeCtx();
     const [b] = (await worker["recipes.list.v1"]({}, ctx)).recipes;
-    const edited = await worker["recipes.save.v1"]({ recipe: { ...b!, title: "Mine now" } }, ctx);
-    expect(edited.recipe).toMatchObject({ id: b!.id, title: "Mine now", builtin: true });
-    const copy = await worker["recipes.save.v1"]({ recipe: { ...b!, builtin: undefined } as any }, ctx);
-    expect(copy.recipe.id).toBe(`${b!.id}-copy`);
-    expect((await worker["recipes.delete.v1"]({ id: b!.id }, ctx)).deleted).toBe(true);
+    const edited = await worker["recipes.save.v1"]({ recipe: { ...b, title: "Mine now" } }, ctx);
+    expect(edited.recipe).toMatchObject({ id: b.id, title: "Mine now", builtin: true });
+    const copy = await worker["recipes.save.v1"]({ recipe: { ...b, builtin: undefined } as any }, ctx);
+    expect(copy.recipe.id).toBe(`${b.id}-copy`);
+    expect((await worker["recipes.delete.v1"]({ id: b.id }, ctx)).deleted).toBe(true);
     const ids = (await worker["recipes.list.v1"]({}, ctx)).recipes.map((r) => r.id);
-    expect(ids).not.toContain(b!.id);
-    expect(ids).toContain(`${b!.id}-copy`);
+    expect(ids).not.toContain(b.id);
+    expect(ids).toContain(`${b.id}-copy`);
   });
 
   it("runs the standup recipe's steps: activity digest, then a note through Notes", async () => {
@@ -123,7 +123,7 @@ describe("recipes worker", () => {
     expect(created.length).toBe(1);
     await worker["recipes.routine.fire.v1"]({ routineId: "rt_1" }, ctx);
     const { routines } = await worker["recipes.routines.list.v1"]({} as never, ctx);
-    expect(routines[0]!.history.length).toBe(2);
+    expect(routines[0].history.length).toBe(2);
     expect(caps.filter((c) => c.capability === "notify").map((c) => c.op)).toEqual(["toast", "island", "toast", "island"]);
 
     // Its allow list narrows what it may do without asking.

@@ -196,6 +196,27 @@ describe("home", () => {
     await press("Show everyone");
     expect(group("Everyone")).toContain("Someone 5");
   });
+  it("adds the name that was looked for and not found", async () => {
+    for (let i = 0; i < 6; i++) await add(`Someone ${i}`);
+    await mount();
+    await type("Search people and notes", "Bob"); await settle(250);
+    await press("Add “Bob”");
+    expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("Bob");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => nameOf(b) === "Add person")?.click(); }); await settle();
+    expect(group("Everyone")).toContain("Bob");
+  });
+  it("asks for a birthday on the page of someone without one, with the keyboard on the day", async () => {
+    await add("Bob");
+    await mount();
+    await press("Bob");
+    await press("Add a birthday");
+    await settle(50);
+    expect([[...document.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes("Edit person")), document.activeElement?.getAttribute("aria-label")]).toEqual([true, "Birthday: day"]);
+    await type("Birthday: day", "12"); await pick("Birthday: month", "5");
+    await press("Save changes");
+    expect(text()).toContain("12 May");
+    expect(has("Add a birthday")).toBe(false);
+  });
   it("deletes with a way back, and never loses the keyboard", async () => {
     await mount();
     await press("More for Hannah"); await press("Delete");
@@ -262,6 +283,17 @@ describe("home", () => {
     await press("Talked to Leena today");
     expect(text()).toContain("Try again in a moment.");
     expect(has("Talked to Leena today")).toBe(true);
+    // The end of a long one says what to do, so it stands on lines of its own, where nothing is cut.
+    shell.call = (a, i) => (a === "keepintouch.talked.v1" ? Promise.reject(new Error("What you wrote about Dr. Leena could not be read. Nothing was changed. A backup may bring it back.")) : real(a, i));
+    await press("Talked to Leena today");
+    const last = document.querySelector(".mini-toast");
+    expect(last?.querySelector(".tt")?.textContent).toBe("What you wrote about Dr. Leena could not be read.");
+    expect(last?.querySelector(".td")?.textContent).toBe("Nothing was changed. A backup may bring it back.");
+  });
+  it("offers Talked today once for each person", async () => {
+    await mount();
+    const offered = [...root.querySelectorAll("button")].map(nameOf).filter((n) => n.startsWith("Talked to "));
+    expect(offered).toEqual(["Talked to Leena today", "Talked to Priya today", "Talked to Hannah today"]);
   });
   it("reads a person's page again when the first try failed", async () => {
     const real = shell.call;

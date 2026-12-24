@@ -137,6 +137,26 @@ describe("Voice settings", () => {
     expect(must(el.querySelector('[aria-label="Keep my last 5 transcripts"]')).getAttribute("aria-checked")).toBe("false");
   });
 
+  it("asks before a speech model is removed, since getting it back is a long download", async () => {
+    const was = { packs: host.packs, pack: host.pack }, pack = vi.fn(async () => ({ supported: true, items: [] }));
+    host.packs = async () => ({ supported: true, items: [{ id: "small", role: "transcribe", name: "Whisper small", detail: "", bytes: 1, licence: "", state: "installed" }] });
+    host.pack = pack;
+    try {
+      const el = await openSettings();
+      const button = (name: string, from: ParentNode) => must([...from.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name));
+      const dialog = () => document.querySelector('[role="alertdialog"], [role="dialog"]');
+      await act(() => button("Remove", must(el.querySelector(".packlist"))).click());
+      expect(dialog()?.textContent).toContain("Remove Whisper small?");
+      expect(pack).not.toHaveBeenCalled();
+      await act(() => button("Cancel", must(dialog())).click());
+      expect(pack).not.toHaveBeenCalled();
+      await act(() => button("Remove", must(el.querySelector(".packlist"))).click());
+      await act(() => button("Remove", must([...document.querySelectorAll('[role="alertdialog"], [role="dialog"]')].at(-1))).click());
+      await flush();
+      expect(pack).toHaveBeenCalledExactlyOnceWith("remove", "small");
+    } finally { Object.assign(host, was); }
+  });
+
   it("turning it on deletes nothing", async () => {
     forgot = 0;
     const el = await openSettings({ keepRecent: false });

@@ -284,11 +284,11 @@ describe("Palette · omni", () => {
   describe("frecency in the palette", () => {
     it("lifts the action a person uses often among equal matches", async () => {
       await open("terminal");
-      expect(options()[0]!.textContent).toContain("Start a terminal session");
+      expect(options()[0].textContent).toContain("Start a terminal session");
       act(() => render(null, env.root));
       usage = { enabled: true, proactive: true, windowDays: 30, apps: [{ app: "dev.mini.terminal", opens: 0, actions: [{ action: "terminal.panes.v2", count: 7 }] }] };
       await open("terminal");
-      expect(options()[0]!.textContent).toContain("List terminal panes");
+      expect(options()[0].textContent).toContain("List terminal panes");
     });
     it("puts the most opened app first before anything is typed", async () => {
       usage = { enabled: true, proactive: true, windowDays: 30, apps: [{ app: "dev.mini.recipes", opens: 9, actions: [] }] };
@@ -301,14 +301,14 @@ describe("Palette · omni", () => {
   describe("calculator depth in the palette", () => {
     it("leads with base conversions and date sums", async () => {
       await open("255 to hex");
-      expect(options()[0]!.textContent).toContain("0xFF");
+      expect(options()[0].textContent).toContain("0xFF");
       expect(groups()[0]).toBe("Calculator");
       await type("days until 2999-01-01");
-      expect(options()[0]!.textContent).toMatch(/\d days/);
+      expect(options()[0].textContent).toMatch(/\d days/);
     });
     it("converts a time between zones", async () => {
       await open("15:00 UTC to JST");
-      expect(options()[0]!.textContent).toContain("12:00 AM JST, next day");
+      expect(options()[0].textContent).toContain("12:00 AM JST, next day");
     });
   });
 
@@ -389,7 +389,7 @@ describe("Palette · named", () => {
       await search("lunch");
       expect(titles()[0]).toMatch(/^Lunch (order|bill)$/);
       expect(place("Lunch menu")).toBe(2);
-      expect(options()[0]!.getAttribute("aria-selected")).toBe("true");
+      expect(options()[0].getAttribute("aria-selected")).toBe("true");
     });
 
     it("with exactly the title typed beats a command that only starts with it", async () => {
@@ -408,7 +408,7 @@ describe("Palette · named", () => {
     it("leaves a page named in full first: Settings opens Settings", async () => {
       tabs = [tab("t1", "Settings")];
       await search("settings");
-      expect(options()[0]!.id).toContain("page");
+      expect(options()[0].id).toContain("page");
       expect(titles().slice(0, 3).filter((t) => t === "Settings").length).toBeGreaterThanOrEqual(2);
     });
 
@@ -1102,14 +1102,14 @@ describe("Palette · workspace", () => {
     });
 
     it("shows a small notice naming a source that failed, and keeps the others", async () => {
-      data["ws-a"]!["browser.tabs.list.v1"] = new Error("offline") as never;
+      data["ws-a"]["browser.tabs.list.v1"] = new Error("offline") as never;
       await open("release");
       expect(notice()).toBe("Couldn't search Browser just now, so its results are missing.");
       expect(option("release.md")).toBeDefined();
     });
 
     it("brings a live tab to the front, and opens the Editor file and chat in their apps", async () => {
-      data["ws-a"]!["editor.files.recent.v1"] = { files: [{ path: "docs/release.md", active: true, exists: true }] };
+      data["ws-a"]["editor.files.recent.v1"] = { files: [{ path: "docs/release.md", active: true, exists: true }] };
       await open("release");
       await act(async () => { option("Release notes")!.click(); });
       await flush();
@@ -1125,7 +1125,7 @@ describe("Palette · workspace", () => {
 
     it("says a closed tab is no longer available instead of opening a new one", async () => {
       await open("release");
-      data["ws-a"]!["browser.tabs.list.v1"] = { tabs: [] }; // closed after the search
+      data["ws-a"]["browser.tabs.list.v1"] = { tabs: [] }; // closed after the search
       await act(async () => { option("Release notes")!.click(); });
       await flush();
       expect(lastToast()).toBe('"Release notes" is no longer available. The tab was closed.');
@@ -1134,7 +1134,7 @@ describe("Palette · workspace", () => {
 
     it("says a moved Editor file is no longer available", async () => {
       await open("release");
-      data["ws-a"]!["editor.files.recent.v1"] = { files: [{ path: "docs/release.md", exists: false }] };
+      data["ws-a"]["editor.files.recent.v1"] = { files: [{ path: "docs/release.md", exists: false }] };
       await act(async () => { option("release.md")!.click(); });
       await flush();
       expect(lastToast()).toBe("docs/release.md is no longer available. It was moved or deleted.");
@@ -1143,8 +1143,8 @@ describe("Palette · workspace", () => {
 
     it("says a deleted chat is no longer available", async () => {
       await open("release");
-      data["ws-a"]!["agent.conversations.list.v1"] = { conversations: [] };
-      data["ws-a"]!["agent.conversations.search.v1"] = { conversations: [] };
+      data["ws-a"]["agent.conversations.list.v1"] = { conversations: [] };
+      data["ws-a"]["agent.conversations.search.v1"] = { conversations: [] };
       await act(async () => { option("Release plan")!.click(); });
       await flush();
       expect(lastToast()).toBe('The conversation "Release plan" is no longer available.');

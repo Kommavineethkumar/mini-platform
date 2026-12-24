@@ -284,7 +284,7 @@ export const BLUEPRINTS: readonly Blueprint[] = [focus, quick, watch, triage, li
 export const DEFAULT_BLUEPRINT = focus.id;
 
 export function blueprint(id: string): Blueprint {
-  return BLUEPRINTS.find((b) => b.id === id) ?? BLUEPRINTS[0]!;
+  return BLUEPRINTS.find((b) => b.id === id) ?? BLUEPRINTS[0];
 }
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

@@ -144,13 +144,13 @@ describe("an app's screen", () => {
     answer = (i) => (i.cursor ? { screen: "list", items: [{ id: "0", title: "Book 0" }, { id: "9", title: "Book 9" }] } : { ...books(3), next: "p2" });
     await openShelf(); await key("ArrowDown"); await flush();
     expect(titles(shown()!)).toEqual(["Book 0", "Book 1", "Book 2", "Book 9"]);
-    expect(calls[1]!.input).toEqual({ cursor: "p2" });
+    expect(calls[1].input).toEqual({ cursor: "p2" });
   });
 
   it("runs a row's action by its key, stays, and asks for the screen again", async () => {
     await openShelf(); await key("ArrowDown"); await key("A", { ctrlKey: true, shiftKey: true }); await flush();
     expect(calls.map((c) => c.action)).toEqual(["books.find.v1", "books.add.v1", "books.find.v1"]);
-    expect(calls[1]!.input).toEqual({ title: "Book 1" });
+    expect(calls[1].input).toEqual({ title: "Book 1" });
     expect(paletteOpen.value).toBe(true);
   });
 
@@ -209,7 +209,7 @@ describe("the Actions menu", () => {
     expect(shown()).toBeNull();
     await type("bk");
     expect(titles()[0]).toBe("Search my shelf");
-    expect(options()[0]!.querySelector(".lp-alias")!.textContent).toBe("bk");
+    expect(options()[0].querySelector(".lp-alias")!.textContent).toBe("bk");
   });
 
   it("says why an alias cannot be used, and keeps the form", async () => {
@@ -257,7 +257,7 @@ describe("shown by an app or the agent", () => {
   it("opens at the row it names and runs nothing", async () => {
     await act(async () => { paletteRow.value = "launch:dev.t.books/find"; }); await flush();
     expect(titles()[0]).toBe("Search my shelf");
-    expect(options()[0]!.getAttribute("aria-selected")).toBe("true");
+    expect(options()[0].getAttribute("aria-selected")).toBe("true");
     expect(calls).toEqual([]);
   });
 });
@@ -332,9 +332,9 @@ describe("a key bound to a row", () => {
   it("is shown on the row, and is set from its Actions menu", async () => {
     await act(async () => { shortcutPrefs.value = { overrides: { "row:launch:dev.t.books/add": { key: "Mod+Shift+J" } }, capsHyper: false }; });
     await type("shel"); await key("ArrowDown");
-    const row = options().find((o) => o.textContent!.includes("Shelve a book") && o.getAttribute("aria-selected") !== "true") ?? options()[0]!;
+    const row = options().find((o) => o.textContent.includes("Shelve a book") && o.getAttribute("aria-selected") !== "true") ?? options()[0];
     await act(async () => { options().find((o) => o !== row)!.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
-    expect(options().find((o) => o.textContent!.includes("Shelve a book"))!.textContent).toContain(formatChord("Mod+Shift+J", shortcutOs));
+    expect(options().find((o) => o.textContent.includes("Shelve a book"))!.textContent).toContain(formatChord("Mod+Shift+J", shortcutOs));
     await type("search my shelf", main()); main().focus(); await modK(); await type("keyboard"); await key("Enter"); await flush();
     expect(rowWantsKey.value).toBe("launch:dev.t.books/find");
     expect(paletteOpen.value).toBe(false);

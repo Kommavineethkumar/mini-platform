@@ -77,7 +77,8 @@ describe("coming up", () => {
     expect(summaryText(of("12-24", "12-30"), 2)).toBe("Ravi's birthday is today");
     expect(summaryText(of("12-24", "12-24"), 2)).toBe("2 dates today");
     expect(summaryText(of("12-30"), 1)).toBe("1 date in the next 30 days");
-    expect(summaryText([], 3)).toBe("No dates in the next 30 days");
+    expect(summaryText([], 3)).toBe("No birthdays or dates in the next 30 days");
+    expect([summaryText([], 3, 1), summaryText([], 3, 2), summaryText(of("12-30"), 3, 2)]).toEqual(["1 person to say hello to", "2 people to say hello to", "1 date in the next 30 days"]);
     expect(birthdayText("1987-01-02", TODAY)).toBe("2 January 1987 · turns 40 in 9 days");
     expect(birthdayText("12-24", TODAY)).toBe("24 December · today");
   });

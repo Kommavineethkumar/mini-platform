@@ -359,3 +359,19 @@ it("reads Bitwarden's JSON with its secure notes, and turns away the encrypted o
   expect(cardText()).toContain("Added 2 of 2 items");
   expect(cardText()).not.toContain("1234");
 });
+
+it("can take back what a window closed half way had added: the record is there from the first item on", async () => {
+  let goOn = () => {};
+  const make = found("create", mock.create.getMockImplementation());
+  let n = 0;
+  mock.create.mockImplementation(async (item: Sent) => { if (++n === 2) await new Promise<void>((go) => { goOn = go; }); return make(item) as unknown; });
+  await start();
+  await choose("Import…");
+  await pick("name,url,username,password\nA,https://a.example,rosa,INVENTED-1\nB,https://b.example,rosa,INVENTED-2\nC,https://c.example,rosa,INVENTED-3\n");
+  await press("Add 3 logins");
+  expect(cardText()).toContain("Adding 2 of 3");
+  expect(JSON.parse(found("record", mock.kv.get("last-import")))).toMatchObject({ logins: 1, items: [["new-1", expect.any(Number)]] });
+  await act(async () => { goOn(); });
+  await flush();
+  expect(JSON.parse(found("record", mock.kv.get("last-import")))).toMatchObject({ logins: 3 });
+});

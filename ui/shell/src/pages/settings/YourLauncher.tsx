@@ -31,7 +31,7 @@ export const launcherSummary = (s: LauncherSettings, found = 0): string => [
 /** The changes that bring a deleted command back as it was, with its word, its place among the pins and its hiding. */
 export function bringBack(s: LauncherSettings, c: LauncherOwnCommand): LauncherChange[] {
   const row = `own:${c.id}`, at = s.pins.indexOf(row);
-  return [{ do: "command", command: c }, ...(s.aliases[row] ? [{ do: "alias" as const, row, alias: s.aliases[row]! }] : []),
+  return [{ do: "command", command: c }, ...(s.aliases[row] ? [{ do: "alias" as const, row, alias: s.aliases[row] }] : []),
     ...(at >= 0 ? [{ do: "pin" as const, row, at }] : []), ...(s.hidden.includes(row) ? [{ do: "hide" as const, row }] : [])];
 }
 

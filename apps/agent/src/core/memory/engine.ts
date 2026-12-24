@@ -289,7 +289,7 @@ export class MemoryEngine {
   private async projects(strict = false): Promise<string[]> {
     const reading = this.kv.get<{ projects?: string[] }>(KEY.index);
     const idx = strict ? await reading : await reading.catch(() => undefined);
-    return Array.isArray(idx?.projects) ? idx!.projects! : [];
+    return Array.isArray(idx?.projects) ? idx.projects : [];
   }
 
   /** The shards a chat in `ctx` can see, most general first. */
@@ -419,7 +419,7 @@ export class MemoryEngine {
         const have = new Set(shard.items.map((i) => normalize(i.text)));
         const added: MemoryItem[] = [];
         if (hasMd) {
-          for (const line of md!.split("\n")) {
+          for (const line of md.split("\n")) {
             const m = /^\s*[-*]\s+(.*\S)\s*$/.exec(line);
             if (!m) continue;
             const text = m[1].replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
@@ -429,7 +429,7 @@ export class MemoryEngine {
           }
         }
         if (hasTasks) {
-          for (const t of tasks!) {
+          for (const t of tasks) {
             if (!t || typeof t.expiresAt !== "number" || t.expiresAt <= now || typeof t.prompt !== "string") continue;
             const run = t.runId ? await this.kv.get<{ conversationId?: string }>(`run:${t.runId}`).catch(() => undefined) : undefined;
             const chatId = typeof run?.conversationId === "string" ? run.conversationId : undefined;

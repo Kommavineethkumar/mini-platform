@@ -506,13 +506,14 @@ const out = await ctx.invoke("notes.about.v1", {});
 | `path` | string | The document, by its full path. |
 | `page` | integer | The page of the document in front, shown with its name. At least 1. |
 | `title` | string | What the page, chat or document is called. |
+| `code` | boolean | With path, for a file of code: each note also says which lines of it the note names (code: line, to), with the code it keeps of them. |
 
 **What comes back**
 
 | Field | Type | What it is |
 | --- | --- | --- |
 | `subject` | object or null | What the lookup was understood to be about, or null when nothing usable was named. |
-| `sections` | list of objects | Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them. |
+| `sections` | list of objects | Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet, and code when it was asked for). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them. |
 
 ## List the pages your notes link to
 
@@ -751,6 +752,7 @@ const out = await ctx.invoke("notes.create.v1", { text: "Call the plumber" });
 | `note.updatedAt` | number | ms time. |
 | `note.agentAccess` | string | read when agents and apps may not change it. Left out otherwise. |
 | `undo` | object | How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. |
+| `message` | string | Where the note went, when a team's workspace or project is open: to your own notes, which only you see. |
 
 ## Take a to-do out of a note
 

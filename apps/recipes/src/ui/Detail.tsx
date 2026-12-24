@@ -75,7 +75,9 @@ export function InputsForm({ recipe, values, onChange, onComposition, names, own
     const set = (v: string) => { draft.current = { ...draft.current, [i.name]: v }; onChange(draft.current); };
     const label = `${i.label}${i.required ? "" : " (optional)"}`;
     const error = wrong?.name === i.name ? wrong.says : undefined;
-    if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} invalid={!!error} hint={error && <span class="rc-wrong" role="alert">{error}</span>} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={set} />;
+    // The label says "(optional)" already.
+    const example = i.placeholder === "Optional" ? undefined : i.placeholder;
+    if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} invalid={!!error} hint={error && <span class="rc-wrong" role="alert">{error}</span>} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: DAY_LABEL[o] ?? o }))]} onChange={set} />;
     if (i.type === "note") return <NoteField key={i.name} error={error} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
     if (i.type === "folder") return <FolderField key={i.name} error={error} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} />;
     if (i.type === "task" || i.type === "event") {
@@ -86,13 +88,13 @@ export function InputsForm({ recipe, values, onChange, onComposition, names, own
     const field = i.multiline || tall.current.has(i.name) ? (
       <div class="rc-lines" onCompositionStart={onComposition && (() => onComposition(i.name, true))}
         onCompositionEnd={onComposition && ((e) => { if (e.target instanceof HTMLTextAreaElement) set(e.target.value); onComposition(i.name, false); })}>
-        <TextArea label={label} value={values[i.name] ?? ""} onInput={set} rows={5} mono={i.type === "path"} placeholder={i.placeholder ?? (i.type === "url" ? "https://example.com" : undefined)} required={i.required} error={error} hint={i.type === "text" ? undefined : "One on each line."} />
+        <TextArea label={label} value={values[i.name] ?? ""} onInput={set} rows={5} mono={i.type === "path"} placeholder={example ?? (i.type === "url" ? "https://example.com" : undefined)} required={i.required} error={error} hint={i.type === "text" ? undefined : "One on each line."} />
       </div>
     ) : (
       <Field label={label} value={values[i.name] ?? ""} onInput={set} error={error} onEnter={onEnter}
         onCompositionStart={onComposition && (() => onComposition(i.name, true))}
         onCompositionEnd={onComposition && (value => { set(value); onComposition(i.name, false); })}
-        placeholder={i.placeholder ?? (i.type === "url" ? "https://…" : "")}
+        placeholder={example ?? (i.type === "url" ? "https://…" : "")}
         type={i.type === "url" ? "url" : i.type === "day" ? "date" : "text"} mono={i.type === "path"} icon={i.type === "url" ? "link" : i.type === "path" ? "file" : undefined}
         hint={i.type === "path" ? "A path inside the workspace; ${workspace} is its folder." : undefined} />
     );
@@ -104,6 +106,9 @@ export function InputsForm({ recipe, values, onChange, onComposition, names, own
     </>
   );
 }
+
+/** The two days a ready-made recipe asks for by the word its action takes. */
+const DAY_LABEL: Record<string, string> = { today: "Today", yesterday: "Yesterday" };
 
 /** The answers that are the person's own. */
 const withoutTeam = (values: Record<string, string>, theirs: readonly string[]) => Object.fromEntries(Object.entries(values).filter(([name]) => !theirs.includes(name)));

@@ -8,7 +8,7 @@ const NO_ANSWER = "Mini did not answer. Try again in a moment.";
 /** What went wrong, in the words it came with; one that never reached Mini names an address nobody can use, so it is said plainly. */
 export const said = (e: unknown): string => (code(e) === "network_error" || /https?:\/\//i.test(msg(e)) ? NO_ANSWER : msg(e) || NO_ANSWER);
 
-export const SETUP: VoiceError = { kind: "setup", message: "To understand you, Voice needs a speech model. Add one in Settings › Agent › Models, such as OpenAI or Whisper on this computer." };
+export const SETUP: VoiceError = { kind: "setup", message: "Voice needs a speech model to understand you. Add one in Settings › Agent › Models." };
 
 /** What the island's one line says before the provider's own words. The card has it in its title. */
 const NOT_READ = "The speech service could not turn that into text: ";

@@ -241,7 +241,7 @@ describe("a first look", () => {
   beforeEach(() => { extra.host = { browserVoice: true, platform: { webSpeech: null, tts: fakeVoice().tts } as unknown as Host["platform"] }; });
   it("without a speech model says what Voice is for, with one thing to do and two that work already", async () => {
     const el = await mount({ engineLabel: "No voice model" }, {}, false);
-    expect(el.textContent).toContain("Say what you need, and your words go to the Agent. To understand you, Voice needs a speech model");
+    expect(el.textContent).toContain("With one, say what you need and your words go to the Agent.");
     // The missing Agent waits its turn: one thing at a time.
     expect(el.querySelectorAll(".mini-banner")).toHaveLength(0);
     expect([...el.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Models"]);

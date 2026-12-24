@@ -43,6 +43,7 @@ import { FolderField } from "../pages/common/FolderField";
 import { StainHint } from "../pages/common/StainHint";
 import { validateWorkspace } from "../pages/settings/workspacesLogic";
 import { current as environment } from "../state/environments";
+import { saysTeamPlace } from "../state/teamWhere";
 import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusal, detailMasked, inPlace, isNetAsk, linesMasked, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
 import { appWords, askSentence, askingApp } from "../state/askWords";
 import { summaryShown } from "../state/summaryShown";
@@ -101,6 +102,9 @@ export function QuickStyleMount() {
 /** Requests that arrived in the last few minutes surface as actionable toasts (older ones wait in the island). */
 const FRESH_MS = 10 * 60 * 1000;
 const asMs = (t: number) => (t < 1e12 ? t * 1000 : t);
+
+/** Whether a request's words can stand whole in its toast: about eight lines of it. */
+const wordsFit = (words: string) => words.split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 40)), 0) <= 9;
 
 /** `tide`: the Tide lab is on (command.html#tide). A request's toast then can't be put away (no close button, swipe or
  *  Esc): it is answered, or snoozed (Snooze, state/requestSnooze.ts), and its line says how long it has waited. A snoozed
@@ -163,7 +167,11 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
       // Labs Stain: a request that carries a value a page showed says so, by site, before its card is opened (never while
       // someone else may be looking). Words only: it changes none of the toast's buttons.
       const stain = !seen.reduced && r.kind !== "question" ? requestStainHint(r, stainLab) : undefined;
-      const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update" && (!cells || !!line);
+      // Words it would write or send (a poll's question and answers, a note) stand beside the yes, whole: when they do not
+      // fit, the toast offers Review, whose card shows them, as it does for a cell that does not fit.
+      const words = !seen.reduced && card?.preview?.kind === "text" ? card.preview.text.trim() : "";
+      const fit = !words || (!card?.preview?.more && wordsFit(words));
+      const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update" && (!cells || !!line) && fit;
       // The guard shows: Approve is disabled until it may act (TRUST-SPEC 5.10), so a press is never taken and dropped.
       // `approve` still checks the clock itself, for a press that lands before the stack has drawn the button disabled.
       const guarded = cells && !guardArmed(r.id, now);
@@ -188,7 +196,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
         text: seen.text, sub: line2,
         actions: [...goTo, ...(tide ? [...snooze, ...answer] : answer)],
-        ...(line || stain ? { detail: <>{line && <TideCells line={line} />}{stain && <StainHint text={stain} class="toast-stain" />}</> } : {}),
+        ...(line || (quick && words) || stain ? { detail: <>{line && <TideCells line={line} />}{quick && words && <span class="toast-words" data-toast-words="">{words}</span>}{stain && <StainHint text={stain} class="toast-stain" />}</> } : {}),
         ...(tide ? { dismissible: false } : {}),
       } satisfies StackToast;
     });
@@ -647,7 +655,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
         <span style={{ flex: 1 }} />
         {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} more={moreWays} onMore={() => setMoreWays(true)} />}
       </>}>
-      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap} kept={kept} copies={copies} places={places}
+      <ApprovalCardBody card={saysTeamPlace(card, r, contexts.value)} refusal={refused.at(-1)?.text} swap={swap} kept={kept} copies={copies} places={places}
         extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
           onCancel={closeSheet} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
       <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>

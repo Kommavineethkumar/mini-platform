@@ -236,7 +236,7 @@ const scopedHost = { account: "acct_fixture", org: "org1", workspace: "acct_fixt
 const pendingDecision = ver(3, { status: "suggested", canDecide: true, stale: false, decidedBy: null, decidedAt: null });
 const pendingAlternative = ver(4, { ...pendingDecision, version: 4, outcome: "Fourth proposal", createdAt: 4 });
 const displayedRecord = () => record({ versions: [pendingDecision, v2, v1] });
-const visibleReview = { ...record().reviewedWork[0]!, id: "visible_b", title: "Review B", version: 2, stillApplies: true };
+const visibleReview = { ...record().reviewedWork[0], id: "visible_b", title: "Review B", version: 2, stillApplies: true };
 const oldReview = { ...visibleReview, id: "earlier_a", title: "Review B", version: 1, stillApplies: false };
 const preview = () => host.querySelector('[aria-label="Affected work preview"]');
 const previewTitles = () => [...(preview()?.querySelectorAll("li") ?? [])].map(row => row.textContent);
@@ -804,8 +804,8 @@ it("retries an unreadable Team Board decision without recording one", async () =
 
 it("labels linked work as last confirmed until the exact decision read recovers", async () => {
   const reviewedWork = [
-    { ...record().reviewedWork[0]!, version: 2, stillApplies: true },
-    record().reviewedWork[1]!,
+    { ...record().reviewedWork[0], version: 2, stillApplies: true },
+    record().reviewedWork[1],
   ];
   const a = api({ decision: vi.fn(async () => record({ reviewedWork })) });
   await showScoped(a);
@@ -836,9 +836,9 @@ it("labels linked work as last confirmed until the exact decision read recovers"
   impactHost.request.mockResolvedValueOnce({
     ...nextDecision(),
     reviewedWork: [
-      { ...reviewedWork[0]!, stillApplies: false },
-      reviewedWork[1]!,
-      { ...reviewedWork[1]!, version: 3, stillApplies: true },
+      { ...reviewedWork[0], stillApplies: false },
+      reviewedWork[1],
+      { ...reviewedWork[1], version: 3, stillApplies: true },
     ],
   });
   await click(btn("Retry decision record"));

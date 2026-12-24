@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The setup steps under "What do you want to do first?" (ui/FirstCard.tsx) and the pulse strip (kit MetricExplainer) on the Dashboard.
+// The setup steps under "What do you want to do?" (ui/FirstCard.tsx) and the pulse strip (kit MetricExplainer) on the Dashboard.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";

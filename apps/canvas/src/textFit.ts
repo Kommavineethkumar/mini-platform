@@ -46,6 +46,23 @@ export function heightFor(kind: string, text: string, w: number, h: number, meas
   return Math.max(h, need);
 }
 
+/** Room over and under a shape's words together, when it grows to hold them. */
+const AIR = 12;
+/** How much of its height a shape's words can take before they stand over its outline: a diamond is as wide as its words only near its middle. */
+const SHARE: Readonly<Record<string, number>> = { diamond: 0.5, ellipse: 0.7, cylinder: 0.7 };
+
+/**
+ * How tall a shape with a label in its middle (a rectangle, a diamond) is once `text` is typed into it: it makes room for
+ * every line, and is never shorter than `h`. It grows by the same whole number over and under, so its middle, where
+ * connectors meet it, stays where it is.
+ */
+export function shapeHeightFor(kind: string, text: string, w: number, h: number, measure: Measure, px = TEXT_SIZE): number {
+  if (!text.trim()) return h;
+  const words = linesOf(kind, text, w, measure).length * px * LINE, share = SHARE[kind];
+  const need = share ? words / share : words + AIR;
+  return need <= h ? h : h + 2 * Math.ceil((need - h) / 2);
+}
+
 /**
  * Where in `text` the caret goes for a press at `at`, in board units from the box's top-left corner: on the line under
  * the press, between the two letters nearest it. Lines are laid out as `linesOf` and `editorLayout` place them.
@@ -67,7 +84,7 @@ export function caretAt(kind: string, text: string, w: number, h: number, measur
     para += p.length + 1;
   }
   if (!rows.length) return 0;
-  const row = rows[Math.min(rows.length - 1, Math.max(0, Math.floor((at.y - top) / (px * LINE))))]!;
+  const row = rows[Math.min(rows.length - 1, Math.max(0, Math.floor((at.y - top) / (px * LINE))))];
   const left = side + (centre ? (inner - measure(row.line)) / 2 : 0);
   let best = 0, gap = Infinity;
   for (let k = 0; k <= row.line.length; k++) {
@@ -95,22 +112,23 @@ export function fontOf(el: Element | null | undefined): string {
   return css || "system-ui, sans-serif";
 }
 
-// The box being typed into, while it grows: from what height, to what, since when, and for which text.
-let live: { id: ShapeId; from: number; to: number; since: number; text: string } | null = null;
+// The box being typed into, while it grows: from what height, to what, since when, and for which text. `round`: over and
+// under alike, from the height it had when the editor opened.
+let live: { id: ShapeId; from: number; to: number; since: number; text: string; round?: number } | null = null;
 let field: HTMLTextAreaElement | null = null;
 const listeners = new Set<() => void>();
 const tell = () => { for (const f of listeners) f(); };
 
 /**
  * The box `id`, `base` tall when the editor opened, should be `to` tall to hold `text`. It eases there from wherever it
- * is drawn now, or is there at once when `instant` (reduced motion).
+ * is drawn now, or is there at once when `instant` (reduced motion). `middle`: its middle stays where it is (shapeHeightFor).
  */
-export function growTo(id: ShapeId, base: number, to: number, text: string, t: number, instant: boolean): void {
+export function growTo(id: ShapeId, base: number, to: number, text: string, t: number, instant: boolean, middle = false): void {
   const same = live?.id === id;
   keepWordsStill(id);
   if (same && live!.to === to) { live!.text = text; return; }
   const from = instant ? to : same ? (shownHeight(id, t)?.h ?? base) : base;
-  live = { id, from, to, since: t, text };
+  live = { id, from, to, since: t, text, ...(middle ? { round: base } : {}) };
   tell();
 }
 /** The editor closed: the box is drawn from the doc again. */
@@ -119,11 +137,11 @@ export function endGrow(): void {
   live = null;
   tell();
 }
-/** How tall the box being typed into is drawn at `t`, and whether it is still easing; null when it is not growing. */
-export function shownHeight(id: ShapeId, t: number): { h: number; easing: boolean } | null {
+/** How tall the box being typed into is drawn at `t`, how much higher its top is then, and whether it is still easing; null when it is not growing. */
+export function shownHeight(id: ShapeId, t: number): { h: number; up?: number; easing: boolean } | null {
   if (!live || live.id !== id) return null;
-  const e = fitEase(live.from, live.to, t - live.since);
-  return e === null ? { h: live.to, easing: false } : { h: e, easing: true };
+  const e = fitEase(live.from, live.to, t - live.since), h = e ?? live.to;
+  return { h, ...(live.round === undefined ? {} : { up: (h - live.round) / 2 }), easing: e !== null };
 }
 /** The height the box ends at when `text` is what was typed into it, as the editor last worked it out. */
 export function grownFor(id: ShapeId, text: string): number | null {

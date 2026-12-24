@@ -121,7 +121,7 @@ export function questionOf(r: ApprovalRequest): QuestionView | undefined {
   const w = d.waitFor && typeof d.waitFor === "object" ? d.waitFor : undefined;
   return {
     prompt: String(d.prompt ?? r.summary), choices, allowText: !!d.allowText,
-    ...(w ? { waitFor: { kind: String(w.kind), label: WAIT_LABEL[String(w.kind)] ?? WAIT_LABEL.other!, appId: w.appId, tabId: w.tabId } } : {}),
+    ...(w ? { waitFor: { kind: String(w.kind), label: WAIT_LABEL[String(w.kind)] ?? WAIT_LABEL.other, appId: w.appId, tabId: w.tabId } } : {}),
   };
 }
 

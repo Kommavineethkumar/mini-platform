@@ -27,6 +27,8 @@ export interface Follows {
   only: ReadonlyMap<string, string> | null;
   /** This person can follow here: a team board whose follower list they can write to. */
   can: boolean;
+  /** The follower list is open and can be written to. */
+  open: boolean;
   toggleOnly: () => void;
   clear: () => void;
   follow: (task: string, on: boolean) => void;
@@ -115,7 +117,7 @@ export function useFollows({ on, ctx, meId, tasks, people, board, isGone, canWri
   const ids = tasks.flatMap((t) => (by.get(t.id)?.some((f) => f.person === meId) ? [t.id] : [])).sort().join("\n");
   const mine = useMemo(() => (ids ? new Map(ids.split("\n").map((id) => [id, "You follow this"] as const)) : NOBODY), [ids]);
   return {
-    by, mine, only: picked && mine.size ? mine : null, can: writable && !!meId && !!messagesApi(),
+    by, mine, only: picked && mine.size ? mine : null, can: writable && !!meId && !!messagesApi(), open: writable,
     toggleOnly: () => setPicked((v) => !(v && mine.size)), clear: () => setPicked(false), follow, hear, forget,
   };
 }

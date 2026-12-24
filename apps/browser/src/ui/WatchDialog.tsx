@@ -15,7 +15,8 @@ import { goesOn, ruleOf } from "../watch/core/rule";
 import { isShopRule } from "../watch/core/shop";
 import { ASK_MAX, DAY, DEFAULT_DAYS, type Check, type ShopState } from "../watch/core/types";
 import { changeWatch, heardWords, lastChecks, planWatch, quietWords, removeWatch, startWatch, tryWatch, watchAsk, type Tried, type WatchAsk, type WatchChoice } from "../watchPages";
-import { SiteTile } from "./common";
+import { signedAsk } from "../signedWatch";
+import { PageRow } from "./PageRow";
 import { PriceChoices, PriceHistory } from "./WatchPrice";
 import { useFocusBack } from "./focusFell";
 import "./Watch.css";
@@ -30,7 +31,7 @@ export function WatchDialog() {
   return ask && <Form key={ask.watch?.id ?? ask.url} {...ask} />;
 }
 
-type Page = { state: "none" | "reading" } | { state: "read"; page: PageNow } | { state: "trouble"; text: string; stops: boolean };
+type Page = { state: "none" | "reading" } | { state: "read"; page: PageNow } | { state: "trouble"; text: string; stops: boolean; /** The page asks a visitor to sign in. */ signIn?: true };
 /** An answer of the person's AI service, for the words it was asked about. */
 type Read = { ask: string; busy: true } | { ask: string; busy: false; tried?: Tried; error?: string };
 
@@ -49,7 +50,7 @@ function usePageNow(url: string, tabId: string | undefined): Page {
     setNow({ state: "reading" });
     tryWatch({ url, ...(tabId ? { tabId } : {}) }).then((t) => {
       if (!live) return;
-      if (t.problem) setNow({ state: "trouble", stops: t.problem.lasting, text: t.problem.lasting ? t.problem.says : `${t.problem.says} You can still watch it, and Mini keeps trying.` });
+      if (t.problem) setNow({ state: "trouble", stops: t.problem.lasting, ...(t.problem.code === "sign_in" ? { signIn: true as const } : {}), text: t.problem.lasting ? t.problem.says : `${t.problem.says} You can still watch it, and Mini keeps trying.` });
       else setNow(t.page ? { state: "read", page: t.page } : { state: "none" });
     }, (e: { code?: string; message?: string }) => {
       if (!live) return;
@@ -140,6 +141,8 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
       setBusy(false);
     }
   };
+  /** The same words, in the form that asks for the person's own sign-in (SignedWatch.tsx). Only for a page that is open in a tab. */
+  const signed = given && tabId && !watch?.part ? () => { watchAsk.value = null; signedAsk.value = { tabId, url: given, title: title ?? "", ask, ...(watch ? { instead: watch } : {}) }; } : undefined;
   const remove = async () => { setBusy(true); if (watch && await removeWatch(watch)) watchAsk.value = null; else setBusy(false); };
 
   const paces = PACES.some(([v]) => v === every) ? PACES : [...PACES, [every, sentence(everyWords(Number(every)).replace(/^every /, ""))] as const];
@@ -159,7 +162,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
         if (!e.repeat) void save();
       }}>
         {given
-          ? <div class="wd-page"><SiteTile url={given} title={title} size={20} /><div><b dir="auto">{name || displayHost(given)}</b>{name && <span class="muted">{watch?.part ? `${partName(watch)} · ` : ""}{displayHost(given)}</span>}</div></div>
+          ? <PageRow url={given} title={name} part={watch?.part && partName(watch)} />
           : <Field label="Address of the page" value={address} onInput={setAddress} placeholder="example.com/tickets" error={typedUrl.trim() && !url ? "That isn’t the address of a web page." : undefined} />}
 
         <div>
@@ -171,7 +174,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
         </div>
 
         {watch?.lastOkAt !== undefined && isShopRule(watch.rule) && <PriceHistory watch={watch} />}
-        <Now page={page} busy={posts.looking ? "Looking for the posts of this site…" : ""} hint={shown} onChoose={(s) => { setHeld(s); setError(""); refocus("textarea"); }} onAgain={picked && isShopRule(rule) ? () => { setHeld({}); refocus(".wd-choices button"); } : undefined} stale={said !== ask} editing={!!watch} model={model} onPick={put}
+        <Now page={page} onSigned={signed} busy={posts.looking ? "Looking for the posts of this site…" : ""} hint={shown} onChoose={(s) => { setHeld(s); setError(""); refocus("textarea"); }} onAgain={picked && isShopRule(rule) ? () => { setHeld({}); refocus(".wd-choices button"); } : undefined} stale={said !== ask} editing={!!watch} model={model} onPick={put}
           reader={<ReaderNow allow={allow} onAllow={(v) => { setAllow(v); setNeedsYes(false); if (v && url) void askReader(); else setRead(null); }} needsYes={needsYes} ask={ask} read={read} onAsk={() => void askReader()} better={shown.better} onPick={put} />} />
 
         <div class="wd-pace">
@@ -193,6 +196,7 @@ function Form({ url: given, title, tabId, ask: startAsk, watch }: WatchAsk) {
               <span class="lbl" aria-hidden="true">How often</span>
               <Segmented kind="choice" label="How often" value={tellOnce ? "once" : "each"} onChange={(v) => setOnce(v === "once")} items={[{ value: "once", label: "Once" }, { value: "each", label: "Every time" }]} />
             </div>
+            {signed && !(page.state === "trouble" && page.signIn) && <div class="wd-when"><Button size="sm" icon="lock" onClick={signed}>Use my sign-in…</Button><p class="muted">For a page that shows you more than a visitor. Mini reads it in your open tab.</p></div>}
             <Select label="Stop after" value={days} onChange={setDays} options={[...(watch ? [{ value: "", label: `As it is: ${dayWords(watch.until, Date.now())}` }] : []), ...LASTS.map(([value, label]) => ({ value, label }))]} />
           </div>
         </Disclosure>
@@ -208,10 +212,10 @@ const MARK: Record<Hint["kind"], string> = { new: "check", there: "eye", away: "
 const noPosts = (says: string): Hint => ({ kind: "cannot", text: says, better: [ANY_CHANGE] });
 
 /** What is so on the page now, and better words where these won't do. One place that a screen reader hears change. */
-function Now({ page, busy, hint, stale, editing, model, onPick, onChoose, onAgain, reader }: { page: Page; /** What Mini is still looking for. */ busy: string; hint: Hint; onChoose(s: ShopState): void; onAgain?: () => void; stale: boolean; editing: boolean; model: boolean | null; onPick(s: string): void; reader: preact.ComponentChildren }) {
+function Now({ page, onSigned, busy, hint, stale, editing, model, onPick, onChoose, onAgain, reader }: { page: Page; onSigned?: (() => void) | undefined; /** What Mini is still looking for. */ busy: string; hint: Hint; onChoose(s: ShopState): void; onAgain?: () => void; stale: boolean; editing: boolean; model: boolean | null; onPick(s: string): void; reader: preact.ComponentChildren }) {
   const slow = useDelayed(page.state === "reading" || !!busy);
   const trouble = page.state === "trouble" ? page : null;
-  if (trouble && (trouble.stops || hint.kind === "new")) return <div class="wd-now" data-tone={trouble.stops && !editing ? "warn" : undefined} role="status"><Icon name="warn" size={15} /><div><p>{trouble.text}</p></div></div>;
+  if (trouble && (trouble.stops || hint.kind === "new")) return <div class="wd-now" data-tone={trouble.stops && !editing ? "warn" : undefined} role="status"><Icon name="warn" size={15} /><div><p>{trouble.text}</p>{trouble.signIn && onSigned && <><p>Mini can read it in your own tab instead, while it’s open.</p><div><Button size="sm" onClick={onSigned}>Use my sign-in…</Button></div></>}</div></div>;
   if (hint.kind === "reader" && model) return <div class="wd-now"><Icon name="eye" size={15} /><div>{reader}</div></div>;
   const text = hint.kind === "reader"
     ? model === null ? hint.text : "Mini can’t tell this without an AI service. These need none:"
