@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sectionEntries } from "./nav";
-import { closeness, markRange, nearSettings, ROW_IDS, SECTION_KEYWORDS, searchSettings, slips, stepIndex } from "./search";
+import { closeness, markRange, nearSettings, noSettingFor, ROW_IDS, SECTION_KEYWORDS, searchSettings, slips, stepIndex } from "./search";
 
 const SECTIONS = [
   { value: "appearance", label: "Appearance", icon: "eye" },
@@ -129,6 +129,20 @@ describe("searchSettings", () => {
   it("returns nothing for empty or unmatched text", () => {
     expect(searchSettings(SECTIONS, " ")).toEqual([]);
     expect(searchSettings(SECTIONS, "qqqzzz")).toEqual([]);
+  });
+});
+
+describe("words people try first", () => {
+  const all = sectionEntries({ cairn: false }).map((e) => ({ value: e.section, label: e.path, icon: e.icon }));
+  it("open the setting they mean", () => {
+    const want: [string, string, string][] = [["zoom", "appearance", "text-size"], ["cookies", "privacy", "delete-history-kinds"], ["export", "privacy", "export-data"], ["import", "general", "move-in"], ["reset", "general", "changed-settings"], ["factory reset", "general", "changed-settings"], ["sign out", "accounts", "account-leave"]];
+    for (const [q, value, row] of want) expect(searchSettings(all, q)[0], q).toMatchObject({ value, row });
+    expect(searchSettings(all, "import").slice(0, 2).map((h) => h.row)).toContain("backup-restore");
+  });
+  it("say kindly where to look when Mini has no such setting", () => {
+    expect(noSettingFor(all, "Proxy")).toEqual({ say: "Mini has no setting for this. Your computer's own settings have it.", hits: [] });
+    expect(noSettingFor(all, "download")?.say).toContain("Downloads folder");
+    expect(noSettingFor(all, "time zone")).toMatchObject({ say: expect.stringContaining("your computer's time zone"), hits: [{ value: "labs", row: "lab-secondclock" }] });
   });
 });
 
