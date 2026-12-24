@@ -3,6 +3,7 @@ import { Banner, Button, Field, Icon, Pill, Select, TextArea, Toggle } from "@mi
 import { BLUEPRINTS, blueprint } from "../core/blueprints";
 import { AUTO_GRANTED, CAPABILITY_IDS, COMMON, LEAST_PRIVILEGE, review, takesFolders, takesHosts, usedCapabilities } from "../core/capabilities";
 import { parseHosts, patchCapability, toggleCapability, toggleSurface } from "../core/edit";
+import { appCapabilities } from "../core/generate";
 import { isReservedId, surfaceTitle, suggestId } from "../core/validate";
 import type { Draft, Issue, SurfaceId } from "../core/types";
 import { useTouch } from "../core/touch";
@@ -142,7 +143,9 @@ export function Permissions({ draft, set }: { draft: Draft; set: Set }) {
 }
 
 /** The install review as the person will see it: one line per permission, in Mini's own words, with the app's reason. */
-export function ReviewCard({ draft }: { draft: Draft }) {
+export function ReviewCard({ draft: open }: { draft: Draft }) {
+  // An app made in the chat asks for what its own page uses, not for what the draft's first blueprint asked.
+  const draft = open.app ? { ...open, capabilities: appCapabilities(open.app) } : open;
   // With What it can touch on (the shell's word), the install review is the map, so Builder shows the map it will draw.
   if (useTouch()) return <TouchMap draft={draft} />;
   const asks = draft.capabilities.filter((c) => !AUTO_GRANTED.includes(c.id));
