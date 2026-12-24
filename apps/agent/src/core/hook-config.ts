@@ -1,9 +1,17 @@
+import { HOOK_LOG_KEY, logText, withEntry, type HookLogEntry, type HookOutcome } from "./hook-log";
+import { choiceFor, HOOK_PROJECTS_KEY, projectCommands, projectKey, PROJECT_WAITS, withFound, type ProjectHookChoice } from "./hook-projects";
 import { boundedHook } from "./hooks";
 import { evaluatePermissionRules, matchActionPattern } from "./permissions";
+import { READY_HOOKS, readyHook, type HookMemory, type ReadyHandler } from "./ready-hooks";
 import { contentOf } from "./snapshots";
+import { updateKv } from "./store";
 import type { AgentHooks, AgentPlatform, HookConfig, HookEvent, HookOutput, HookSpec, Mode, PermissionRule, RunContext } from "./types";
 
 const SEQUENCE_TIMEOUT_MS = 30_000;
+/** After this many failures in a row a hook is not started again in the same task. */
+const MAX_FAILURES = 3;
+/** The most a slow storage write may hold a task up for the log. */
+const LOG_WAIT_MS = 1_000;
 export const HOOK_EVENTS: HookEvent[] = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SubagentStop", "PreCompact", "Notification"];
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 export function parseHookConfig(raw: unknown): HookConfig {
@@ -33,9 +41,10 @@ function parseHooksAt(raw: unknown, source: string): HookConfig {
     throw new Error(`${source}: ${reason}`);
   }
 }
-export type SourcedHook = { event: HookEvent; spec: HookSpec; source: "user" | "project" };
-export function mergeHookConfigs(user?: HookConfig, project?: HookConfig): SourcedHook[] {
-  return ([{ config: user, source: "user" }, { config: project, source: "project" }] as const).flatMap(({ config, source }) => HOOK_EVENTS.flatMap((event) => (config?.events[event] ?? []).map((spec) => ({ event, spec, source }))));
+/** `choice`: what the person said about a project's own commands (hook-projects.ts). Without it they wait. */
+export type SourcedHook = { event: HookEvent; spec: HookSpec; source: "user" | "project"; choice?: ProjectHookChoice };
+export function mergeHookConfigs(user?: HookConfig, project?: HookConfig, choice?: ProjectHookChoice): SourcedHook[] {
+  return ([{ config: user, source: "user" }, { config: project, source: "project" }] as const).flatMap(({ config, source }) => HOOK_EVENTS.flatMap((event) => (config?.events[event] ?? []).map((spec) => ({ event, spec, source, ...(source === "project" && choice ? { choice } : {}) }))));
 }
 export function parseHookOutput(raw: unknown): HookOutput {
   if (typeof raw !== "string" || new TextEncoder().encode(raw).length > 65536) throw new Error("Hook output exceeds 64 KiB or is not text");
@@ -44,39 +53,100 @@ export function parseHookOutput(raw: unknown): HookOutput {
   return v as HookOutput;
 }
 /** Builtins are compiled here, never imported from project files. */
-export const BUILTIN_HOOKS: Readonly<Record<string, (payload: Record<string, unknown>) => HookOutput>> = Object.freeze({
+export const BUILTIN_HOOKS: Readonly<Record<string, ReadyHandler>> = Object.freeze({
   "deny": (): HookOutput => ({ decision: "deny", reason: "Blocked by the deny builtin" }),
+  ...Object.fromEntries(READY_HOOKS.map((h) => [h.name, h.run])),
 });
+/** A command that may not run here. It is not broken, so it is never counted as a failure. */
+class HookHeld extends Error {}
+/** What an answer comes to in the log; nothing for a builtin that had nothing to say. */
+function outcomeOf(event: HookEvent, spec: HookSpec, out: HookOutput): HookOutcome | undefined {
+  if (out.decision === "deny") return "stopped";
+  if (out.decision === "ask") return event === "PreToolUse" ? "asked" : "stopped";
+  if (out.decision === "continue") return "checked";
+  if (out.updatedInput !== undefined) return "changed";
+  if (out.additionalContext) return "added";
+  return spec.handler.kind === "command" ? "ran" : undefined;
+}
 export function configuredHooks(entries: SourcedHook[], p: AgentPlatform, context: { mode: Mode; rules?: PermissionRule[]; task: string; scope?: RunContext; signal?: AbortSignal }, existing?: AgentHooks): AgentHooks {
+  const failures = new Map<HookSpec, number>();
+  const memories = new Map<HookSpec, HookMemory>();
+  const note = async (entry: SourcedHook, outcome: HookOutcome, payload: Record<string, unknown>, text?: string) => {
+    const { event, spec, source } = entry;
+    const run = record(payload.run) ? payload.run : undefined;
+    const at = p.now?.() ?? Date.now();
+    const ready = spec.handler.kind === "builtin" ? readyHook(spec.handler.name)?.name : undefined;
+    const said = logText(text);
+    const line = (v: unknown) => (typeof v === "string" ? v : undefined);
+    const chat = line(run?.conversationId) ?? line(payload.conversationId), runId = line(run?.id) ?? line(payload.runId), action = line(payload.action);
+    const logged: HookLogEntry = {
+      id: `hl_${at.toString(36)}_${Math.random().toString(36).slice(2, 10)}`, at, hook: spec.id, source, event, outcome,
+      ...(ready ? { ready } : {}), ...(action ? { action } : {}), ...(said ? { text: said } : {}), ...(chat ? { conversationId: chat } : {}), ...(runId ? { runId } : {}),
+    };
+    // The log only observes: storage that fails or is slow never changes what a hook decided.
+    await boundedHook(() => updateKv<unknown>(p.store, HOOK_LOG_KEY, (log) => withEntry(log, logged)), undefined, LOG_WAIT_MS).catch(() => undefined);
+  };
+  const runOne = async (entry: SourcedHook, payload: Record<string, unknown>, budget: number): Promise<HookOutput> => {
+    const { event, spec, source, choice } = entry;
+    if (spec.handler.kind === "builtin") {
+      const handler = Object.hasOwn(BUILTIN_HOOKS, spec.handler.name) ? BUILTIN_HOOKS[spec.handler.name] : undefined;
+      if (!handler) throw new Error(`Unknown builtin hook ${spec.handler.name}`);
+      let memory = memories.get(spec);
+      if (!memory) memories.set(spec, (memory = new Map()));
+      return handler({ ...payload, event, source, hookId: spec.id }, memory);
+    }
+    const input = { command: spec.handler.command, args: spec.handler.args, stdin: JSON.stringify({ ...payload, event, source, hookId: spec.id }), timeoutMs: budget };
+    const rule = evaluatePermissionRules(context.rules, { action: "host.process.run", input });
+    // User hooks are the person's own configuration and run in every mode. A repository's .mini/hooks.json runs a command
+    // only once the person has allowed that exact one, and never in read mode, so cloning a repository runs nothing.
+    const runMode = payload.mode !== undefined ? payload.mode : record(payload.run) ? payload.run.mode : context.mode;
+    if (source === "project" && choice !== "allow") throw new HookHeld(PROJECT_WAITS);
+    if (rule.decision === "deny" || rule.decision === "ask" || (source === "project" && (runMode === "read" || context.mode === "read"))) throw new HookHeld("Hook command blocked by permission policy");
+    if (!p.runHookCommand) throw new Error("Host process capability unavailable");
+    const output = await p.runHookCommand(input, context.scope);
+    if (!record(output) || output.code !== 0 || output.truncated === true || (record(output.truncated) && (output.truncated.stdout === true || output.truncated.stderr === true)) || output.timedOut === true) throw new Error("Hook command failed or output was truncated");
+    return parseHookOutput(output.stdout);
+  };
   const dispatch = async (event: HookEvent, payload: Record<string, unknown>): Promise<HookOutput> => {
     let result: HookOutput = {};
     // One deadline for the whole sequence: once the caller has given up, no later hook starts, and each command's own
     // timeout is cut to what is left, so the host kills it by then.
     const deadline = Date.now() + SEQUENCE_TIMEOUT_MS;
-    for (const { event: wanted, spec, source } of entries) {
+    for (const entry of entries) {
+      const { event: wanted, spec, source, choice } = entry;
       if (wanted !== event || (spec.actionPattern && (typeof payload.action !== "string" || !matchActionPattern(spec.actionPattern, payload.action)))) continue;
+      // The person said to work without this project's commands. Its builtins still apply: they run nothing.
+      if (source === "project" && choice === "skip" && spec.handler.kind === "command") continue;
       const left = deadline - Date.now();
       if (context.signal?.aborted) throw new Error("Hook aborted");
       if (left <= 0) throw new Error("Hooks timed out");
-      const budget = Math.min(spec.timeoutMs ?? 5000, left);
-      const out = await boundedHook(async () => {
-        if (spec.handler.kind === "builtin") {
-          const handler = BUILTIN_HOOKS[spec.handler.name];
-          if (!handler) throw new Error(`Unknown builtin hook ${spec.handler.name}`);
-          return handler({ ...payload, event, source, hookId: spec.id });
+      const failed = failures.get(spec) ?? 0;
+      // Only a check before a step holds it when it breaks. One that watches is skipped, and the others still run.
+      const guards = event === "PreToolUse";
+      if (failed >= MAX_FAILURES) {
+        if (guards) throw new Error(`The check ${spec.id} failed ${MAX_FAILURES} times, so the steps it looks at stay stopped in this task.`);
+        continue;
+      }
+      let out: HookOutput;
+      try {
+        const budget = Math.min(spec.timeoutMs ?? 5000, left);
+        out = await boundedHook(() => runOne(entry, payload, budget), context.signal, budget);
+        failures.delete(spec);
+      } catch (error) {
+        if (context.signal?.aborted) throw error;
+        if (error instanceof HookHeld) {
+          if (!guards) continue;
+          await note(entry, "stopped", payload, error.message);
+          throw error;
         }
-        const input = { command: spec.handler.command, args: spec.handler.args, stdin: JSON.stringify({ ...payload, event, source, hookId: spec.id }), timeoutMs: budget };
-        const rule = evaluatePermissionRules(context.rules, { action: "host.process.run", input });
-        // User hooks are the person's own configuration and run in every mode; a repository's .mini/hooks.json only runs
-        // commands in full access, so cloning a repository never runs its commands silently.
-        const runMode = payload.mode !== undefined ? payload.mode : record(payload.run) ? payload.run.mode : context.mode;
-        if (rule.decision === "deny" || rule.decision === "ask" || (source === "project" && (runMode !== "full" || context.mode !== "full"))) throw new Error("Hook command blocked by permission policy");
-        if (!p.runHookCommand) throw new Error("Host process capability unavailable");
-        const output = await p.runHookCommand(input, context.scope);
-        if (!record(output) || output.code !== 0 || output.truncated === true || (record(output.truncated) && (output.truncated.stdout === true || output.truncated.stderr === true)) || output.timedOut === true) throw new Error("Hook command failed or output was truncated");
-        return parseHookOutput(output.stdout);
-      }, context.signal, budget);
-      result = { ...result, ...out, ...((out.updatedInput !== undefined || out.decision === "deny") ? { hookId: spec.id } : {}), additionalContext: [result.additionalContext, out.additionalContext].filter(Boolean).join("\n") || undefined, decision: result.decision === "deny" || out.decision === "deny" ? "deny" : result.decision === "ask" || out.decision === "ask" ? "ask" : out.decision ?? result.decision };
+        failures.set(spec, failed + 1);
+        await note(entry, failed + 1 >= MAX_FAILURES ? "paused" : "failed", payload, error instanceof Error ? error.message : String(error));
+        if (guards) throw error;
+        continue;
+      }
+      const outcome = outcomeOf(event, spec, out);
+      if (outcome) await note(entry, outcome, payload, out.reason);
+      result = { ...result, ...out, ...((out.updatedInput !== undefined || out.decision === "deny" || out.decision === "ask") ? { hookId: spec.id } : {}), additionalContext: [result.additionalContext, out.additionalContext].filter(Boolean).join("\n") || undefined, decision: result.decision === "deny" || out.decision === "deny" ? "deny" : result.decision === "ask" || out.decision === "ask" ? "ask" : out.decision ?? result.decision };
       if (out.updatedInput !== undefined) payload = { ...payload, input: out.updatedInput };
       if (result.decision === "deny") break;
     }
@@ -131,8 +201,29 @@ export async function loadHooks(p: AgentPlatform, context: Parameters<typeof con
     if (error instanceof ProjectHooksReadOnly || !waitForProjectApproval) throw error;
     throw personalOnly(configurationError(error));
   }
-  const entries = mergeHookConfigs(user, project);
-  return entries.length ? configuredHooks(entries, p, context, existing) : existing;
+  const choice = await projectChoice(p, context.scope, project);
+  const entries = mergeHookConfigs(user, project, choice);
+  if (!entries.length) return existing;
+  const hooks = configuredHooks(entries, p, context, existing);
+  return choice === "ask" ? { ...hooks, notice: PROJECT_WAITS } : hooks;
+}
+
+/** What the person said about this project's own commands; commands nobody has answered for are listed for them to read. */
+async function projectChoice(p: AgentPlatform, scope: RunContext | undefined, project: HookConfig | undefined): Promise<ProjectHookChoice | undefined> {
+  const found = projectCommands(project);
+  if (!found) return undefined;
+  const key = projectKey(scope);
+  try {
+    const choice = choiceFor(await p.store.get<unknown>(HOOK_PROJECTS_KEY), key, found.hash);
+    if (choice === "ask") {
+      const labels = scope ? p.promptLabels?.(scope) : undefined;
+      const name = labels?.project ?? labels?.workspace;
+      await updateKv<unknown>(p.store, HOOK_PROJECTS_KEY, (stored) => withFound(stored, { key, ...found, at: p.now?.() ?? Date.now(), ...(name ? { name } : {}) }));
+    }
+    return choice;
+  } catch {
+    return "ask"; // storage that cannot be read holds no yes
+  }
 }
 
 async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2],

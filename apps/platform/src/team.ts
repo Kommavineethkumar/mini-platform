@@ -10,6 +10,7 @@ import { CORE_APP, parseCoreDoc, type CoreDoc, type CoreRoom } from "@mini/types
 import { ID, decidedRows, listRows, parseEntry, type Actor, type Decision, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { itemLink } from "@mini/types/itemLink";
+import { parsePickSlot, parseQuestion, tallyOf, type Question, type Slot } from "@mini/types/itemQuestion";
 import { parseSharedItem, parseSharedKey } from "@mini/types/sharedItem";
 import { parseShelfEntry, shelfOrder, type ShelfEntry } from "@mini/types/teamShelf";
 import { bounded, coded } from "./core";
@@ -37,7 +38,19 @@ export interface TeamItem {
 }
 export interface TeamItems { place: { kind: Place["kind"]; name: string }; /** Whose items these are, when one person was asked about. */ person?: string; items: TeamItem[]; total: number; /** Why there is nothing, when that needs saying. */ note?: string; untrusted: Untrusted }
 
-export interface TeamMessage { seq: number; from: string; at: string; text: string; /** The app or agent that wrote it for them. */ via?: string; mine?: true; handover?: true; decided?: true }
+export interface TeamMessage { seq: number; from: string; at: string; text: string; /** The app or agent that wrote it for them. */ via?: string; mine?: true; handover?: true; decided?: true; /** It is a question with answers to pick, and this is how it stands. */ question?: TeamQuestion }
+/** A question with answers to pick, and what people picked so far. */
+export interface TeamQuestion {
+  text: string;
+  /** `by`: who picked it, "You" for the person. Absent when what people picked is not known. */
+  answers: { text: string; by?: string[] }[];
+  /** More than one answer may be picked. */
+  several?: true;
+  /** It can still be answered. Absent when that is not known. */
+  open?: boolean;
+  /** How many people picked something. */
+  people?: number;
+}
 export interface TeamDiscussion { app: string; key: string; title?: string; link?: string; messages: TeamMessage[]; /** Pass as `before` for the ones before these. */ before?: number; resolved: boolean; with?: string; decided?: TeamDecision[]; untrusted: Untrusted }
 
 export const SHOW = ["all", "shelf", "discussions", "with_me", "decisions", "on_screen"] as const;
@@ -237,6 +250,16 @@ export function shownMessage(m: Message, names: Names, me: Address | null): Team
   };
 }
 
+/** How a question stands. `slots`: the core room `picks`, null when it could not be read. */
+export function shownQuestion(m: Message, q: Question, slots: readonly Slot[] | null, names: Names, me: string): TeamQuestion {
+  const t = slots && tallyOf(m, q, slots, Date.now()), text = words(q.text, names), several = q.several ? { several: true as const } : {};
+  if (!t) return { text, answers: q.answers.map((a) => ({ text: a })), ...several };
+  const who = (id: string) => `${id === me ? "You" : whoText(`user:${id}`, names)}${t.via[id] ? ` via ${t.via[id]}` : ""}`;
+  // Of an old closed one the picks are tidied away: nothing is said of them, so that nobody takes it for a result.
+  return { text, answers: q.answers.map((a, i) => ({ text: a, ...(t.lost ? {} : { by: t.picked[i].map(who) }) })), ...several, open: t.open, ...(t.lost ? {} : { people: t.people }) };
+}
+export const readPicks = async (ctx: WorkerCtx, at: Place): Promise<Slot[]> => (await readRoom(ctx, at, "picks")).entries.map(parsePickSlot);
+
 export const notOpened = (at: Place) => coded("not_found", `${at.me.name} has not opened this discussion yet, so it cannot be read for them. Open it in Mini, or join it with platform.team.discussion.join.v1.`);
 const NOTHING_YET = "Nobody has written about this item yet.";
 export async function readDiscussion(ctx: WorkerCtx, input: { app?: unknown; key?: unknown; limit?: unknown; before?: unknown }): Promise<TeamDiscussion> {
@@ -262,7 +285,13 @@ export async function messagesOf(ctx: WorkerCtx, at: Place, channel: MailItem, e
   // Someone who joined late is answered from where they joined, so a page further back can come with newer messages: those are left out.
   const got = (Array.isArray(r.messages) ? r.messages : []).map(parseMessage).filter((m): m is Message => m?.conversation === channel.id && (before === undefined || m.seq < before)).sort((a, b) => a.seq - b.seq);
   const names: Names = channel.names ?? {}, me = userAddress(at.me.id), first = got[0]?.seq ?? 0;
-  return { messages: got.map((m) => ({ ...shownMessage(m, names, me), ...(entry?.decided?.some((d) => d.id === m.id) ? { decided: true as const } : {}) })), ...(first > 1 ? { before: first } : {}) };
+  const asked = new Map(got.flatMap((m) => { const q = parseQuestion(m); return q ? [[m.id, q] as const] : []; }));
+  const slots = asked.size ? await readPicks(ctx, at).catch(() => null) : null;
+  const more = (m: Message): Pick<TeamMessage, "decided" | "question"> => {
+    const q = asked.get(m.id);
+    return { ...(entry?.decided?.some((d) => d.id === m.id) ? { decided: true } : {}), ...(q ? { question: shownQuestion(m, q, slots, names, at.me.id) } : {}) };
+  };
+  return { messages: got.map((m) => ({ ...shownMessage(m, names, me), ...more(m) })), ...(first > 1 ? { before: first } : {}) };
 }
 
 export async function joinDiscussion(ctx: WorkerCtx, input: { app?: unknown; key?: unknown }): Promise<{ joined: boolean }> {
