@@ -4,6 +4,7 @@
 // It reads the board when an item is chosen and never changes it, so it is there for someone who can only look, too.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
+import type { TeamLook } from "@mini/types";
 import type { CanvasRoom } from "./collab";
 import { copyPng, downloadPng, downloadSlides, downloadSvg, type ExportResult } from "./exportImage";
 import { slidesIn } from "./exportSlides";
@@ -23,6 +24,8 @@ export interface ExportMenuProps {
   selection: readonly ShapeId[];
   /** The theme's colours as the canvas has them now; null when they cannot be read yet. */
   palette: () => Palette | null;
+  /** The team whose workspace this is, for the slides' colour and logo; none in a personal workspace. */
+  team?: () => TeamLook | null;
   /** Tells the person how it went: `ok` is false when nothing was exported. */
   say: (message: string, ok: boolean) => void;
   /** Copy these shapes as a Mermaid flowchart (mermaid.tsx); none means the whole board. Absent: the item is not offered. */
@@ -68,7 +71,7 @@ export function ExportMenu(props: ExportMenuProps) {
   return <BoardExportMenu key={props.boardKey ?? ""} {...props} />;
 }
 
-function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: ExportMenuProps) {
+function BoardExportMenu({ room, doc, selection, palette, team, say, onCopyMermaid }: ExportMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number; id: symbol } | null>(null);
   const openReview = useRef<symbol>();
   const present = useRef(true);
@@ -158,10 +161,10 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
       // The earlier export may finish normally; only its announcement is superseded.
       if (announcement === latestAnnouncement.current && current()) say(exportSaid(what, result, name), result === "ok");
     };
-    const done = what === "pptx" ? downloadSlides(d, scope, pal, scope.kind === "frame" ? named : "Canvas", name)
+    const done = what === "pptx" ? downloadSlides(d, scope, pal, scope.kind === "frame" ? named : "Canvas", name, team?.(), current)
       : what === "png" ? downloadPng(d, scope, opts, name, current)
       : what === "svg" ? downloadSvg(d, scope, opts, name) : copyPng(d, scope, opts, current);
-    // An SVG or a deck is written at once: there is nothing to wait for, so the menu simply closes.
+    // An SVG is written at once: there is nothing to wait for, so the menu simply closes.
     if (typeof done === "string") { close(id); finish(done); return; }
     setBusy({ what, id });
     void done.then((result) => {
@@ -218,7 +221,7 @@ function BoardExportMenu({ room, doc, selection, palette, say, onCopyMermaid }: 
               {working === what ? <span class="export-busy" style={BUSY_STYLE}><span aria-hidden="true" style={SPIN_STYLE}><Spinner size={12} color="var(--muted)" /></span>Exporting…</span> : label}
             </MenuItem>
           ))}
-          {slides > 0 && <MenuItem icon="present" disabled={working !== null} onClick={() => run("pptx")} sub={`PowerPoint, ${slides} ${slides === 1 ? "slide" : "slides"}`}>Download slides</MenuItem>}
+          {slides > 0 && <MenuItem icon="present" disabled={working !== null} onClick={() => run("pptx")} sub={`PowerPoint, ${slides} ${slides === 1 ? "slide" : "slides"}`}>{working === "pptx" ? "Exporting…" : "Download slides"}</MenuItem>}
           <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyText}>Copy as text<span class="canvas-new" aria-hidden="true">New</span></MenuItem>
           {onCopyMermaid && <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
         </Popover>

@@ -5,7 +5,7 @@ import { Banner, useCollabRoom, useListMotion, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { useBesideNote } from "./besideNote";
-import { APP_ID, KEY_PREFIX, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
+import { APP_ID, KEY_PREFIX, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
 import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
@@ -882,6 +882,21 @@ export function App() {
     } catch (e) { if (currentView()) setError(explain(e)); }
   };
 
+  /** The More menu's "Agents can only read": the mark is on the note, saved like a pin. A team's notes are out of an agent's reach already. */
+  const setAgentAccess = room ? undefined : async (next: AgentAccess) => {
+    if (!current || agentsOnlyRead(current) === (next === "read")) return;
+    const ws = workspace.current, source = store.current, id = current.id;
+    const sameStore = () => ws === workspace.current && ws === mini.context?.workspace && source === store.current;
+    const currentView = () => sameStore() && selRef.current.kind === "note" && selRef.current.id === id;
+    try {
+      if (!await flush() || !sameStore()) return;
+      const note = await source.update(id, { agentAccess: next }, ws);
+      if (!sameStore()) return;
+      upsert(note, true);
+      announce(next === "read" ? "Agents can only read this note now." : "Agents can change this note again, as your rules allow.");
+    } catch (e) { if (currentView()) setError(explain(e)); }
+  };
+
   // ---- Pins as places (place.ts): spots are kept for the notes of a personal workspace, whose pinned notes are in Mini's sidebar.
   const keepsSpots = () => store.current === api;
   const remarkPlaces = useGravity(current, draft, keepsSpots(), { notes, workspace: workspace.current, read: (key) => mini.kv.get(key, workspace.current) });
@@ -1302,7 +1317,7 @@ export function App() {
           back={back} startNew={startNew} startFrom={startFrom}
           startKind={startKind}
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}
-          togglePin={togglePin} changeKind={changeKind} deleting={deleting} copy={copy} files={files}
+          togglePin={togglePin} changeKind={changeKind} setAgentAccess={setAgentAccess} deleting={deleting} copy={copy} files={files}
           onDelete={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }}
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff}

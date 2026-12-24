@@ -6,6 +6,8 @@
 import { paintBoard } from "./boardPicture";
 import { exportScene, pngSize, type ExportScope } from "./exportScope";
 import { PPTX_TYPE, pptx } from "@mini/deck";
+import { lookOfTeam } from "@mini/deck/look";
+import type { TeamLook } from "@mini/types";
 import { slideDeck, slidesIn } from "./exportSlides";
 import { exportSvg } from "./exportSvg";
 import { buildTree, type Doc } from "./model";
@@ -85,12 +87,17 @@ export function download(blob: Blob, name: string): boolean {
   }
 }
 
-/** Downloads the frames in scope as slides: a PowerPoint file whose shapes and text can be edited. */
-export function downloadSlides(doc: Doc, scope: ExportScope, palette: Palette, title: string, name: string): ExportResult {
+/**
+ * Downloads the frames in scope as slides: a PowerPoint file whose shapes and text can be edited, with the look of the team
+ * whose workspace this is. The board is read before anything is waited for, so the slides are the board as it was pressed.
+ */
+export async function downloadSlides(doc: Doc, scope: ExportScope, palette: Palette, title: string, name: string, team?: TeamLook | null, canDownload = () => true): Promise<ExportResult> {
   try {
     const pal = plainPalette(palette), deck = slideDeck(doc, slidesIn(doc, buildTree(doc), scope), title, { palette: pal, text: canvasTextMeasure(pal.font) });
     if (!deck) return "empty";
-    return download(new Blob([pptx(deck)], { type: PPTX_TYPE }), name) ? "ok" : "failed";
+    const look = await lookOfTeam(team);
+    if (!canDownload()) return "failed";
+    return download(new Blob([pptx(look ? { ...deck, look } : deck)], { type: PPTX_TYPE }), name) ? "ok" : "failed";
   } catch {
     return "failed";
   }

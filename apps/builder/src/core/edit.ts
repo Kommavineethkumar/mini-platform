@@ -46,7 +46,9 @@ export function parseHosts(text: string): string[] {
 }
 
 /** A draft from storage that may be old or damaged: anything missing comes from the blueprint, so the studio always opens. */
-const isSent = (v: unknown): v is NonNullable<Draft["sent"]> =>
+/** Sent packages kept with a draft: enough to tell which one is installed after a few that were not accepted. */
+export const MAX_SENT = 5;
+const isSent = (v: unknown): v is NonNullable<Draft["sent"]>[number] =>
   Boolean(v) && typeof (v as { version?: unknown }).version === "string" && typeof (v as { turn?: unknown }).turn === "string";
 
 export function revive(raw: unknown, fallback: string): Draft {
@@ -63,6 +65,7 @@ export function revive(raw: unknown, fallback: string): Draft {
   const intro = reviveIntro(r.intro); // drafts kept before First look have none
   const widgetDesign = reviveWidgetDesign(r.widgetDesign);
   const notes = reviveNotes(r.notes);
+  const sent = (Array.isArray(r.sent) ? r.sent : [r.sent]).filter(isSent).slice(0, MAX_SENT).map((x) => ({ version: x.version, turn: x.turn }));
   // A draft is a visual project or an html app, never both: if storage somehow holds both, the app wins.
   const app = reviveApp(r.app);
   const visual = app ? undefined : reviveVisual(r.visual);
@@ -82,7 +85,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     ...(widgetDesign ? { widgetDesign } : {}),
     ...(notes ? { notes } : {}),
     ...(isTeamKey(r.teamKey) ? { teamKey: r.teamKey } : {}),
-    ...(isSent(r.sent) ? { sent: { version: r.sent.version, turn: r.sent.turn } } : {}),
+    ...(sent.length > 0 ? { sent } : {}),
   };
 }
 

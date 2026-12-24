@@ -13,6 +13,7 @@ import type { SharedMilestone } from "./portfolioWeek";
 import { planColumn, spanIn } from "./secondClock";
 import { ClockHead, ZoneHours, type SecondClock } from "./SecondClockView";
 import { listWords } from "./river";
+import type { DayLoad } from "./dayLoad";
 
 export const HOUR_PX = 56;
 const STEP = 15;
@@ -46,13 +47,15 @@ export interface WeekGridProps {
   onOpen: (id: string) => void;
   /** An item from another app was clicked: open it in its own app. */
   onOpenItem: (item: OverlayItem) => void;
-  /** A span drawn (or clicked) on an empty part of a day. */
-  onCreate: (span: { start: number; end: number }) => void;
+  /** A span drawn on an empty part of a day, or the hour from where one was `clicked`. */
+  onCreate: (span: { start: number; end: number }, clicked?: true) => void;
   /** An event moved or resized. */
   onChange: (id: string, value: ScheduleEvent) => void;
   onTimingConflict?: (current: Occurrence, reason: "changed-during-drag" | "missing-clock") => void;
   /** "Second clock" (Labs): another zone's times beside the hours. Left out while the lab is off. */
   secondClock?: SecondClock | undefined;
+  /** "How full each day is" (Labs): what to say in the day heads, and one sentence under them. Left out while the lab is off. */
+  loads?: { days: DayLoad[]; said: string | null } | undefined;
 }
 
 const dayNameFmt = new Intl.DateTimeFormat(undefined, { weekday: "short" });
@@ -61,7 +64,19 @@ const dayName = (ts: number) => dayNameFmt.format(ts);
 const dayLabel = (ts: number) => dayLabelFmt.format(ts);
 const px = (minutes: number) => (minutes / 60) * HOUR_PX;
 
-export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock }: WeekGridProps) {
+/** How much of a day's working hours is booked: a bar and a few words, said in full to a screen reader. */
+function Load({ of: load }: { of: DayLoad | undefined }) {
+  if (!load) return null;
+  return (
+    <span class="day-load" title={`${load.said}, going by this schedule`}>
+      <span class="load-bar" aria-hidden="true"><span class="load-fill" style={{ transform: `scaleX(${load.of > 0 ? load.booked / load.of : 0})` }} /></span>
+      <span class="load-words" aria-hidden="true">{load.words}</span>
+      <span class="sr-only">, {load.said}</span>
+    </span>
+  );
+}
+
+export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour12, readOnly, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads }: WeekGridProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<HTMLDivElement>(null);
   const boxRef = useRef<DOMRect | null>(null);
@@ -147,7 +162,8 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
         // A click is an hour from where it landed; a drag is what was drawn, never shorter than a step.
         const from = g.live ? g.from : Math.min(g.anchor, DAY_MINUTES - 60);
         const to = g.live ? Math.max(g.to, g.from + STEP) : from + 60;
-        onCreate({ start: atMinute(g.day, from), end: atMinute(g.day, Math.min(to, DAY_MINUTES)) });
+        const span = { start: atMinute(g.day, from), end: atMinute(g.day, Math.min(to, DAY_MINUTES)) };
+        if (g.live) onCreate(span); else onCreate(span, true);
       } else if (!g.live) {
         if (g.kind === "move") onOpen(g.id);
       } else if (g.value.start !== g.base.start || g.value.end !== g.base.end) {
@@ -329,7 +345,7 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
 
   return (
     <div class={`grid${plan ? " two-clocks" : ""}`} role="group" aria-label="Week">
-      <div class="grid-head">
+      <div class={`grid-head${loads ? " with-loads" : ""}`}>
         <div class="gutter">{secondClock && <ClockHead clock={secondClock} />}</div>
         {days.map((d, i) => (
           <div key={d} class={`day-head${d === today ? " today" : ""}`} aria-current={d === today ? "date" : undefined}>
@@ -339,9 +355,11 @@ export function WeekGrid({ days, entries, overlays, sharedMilestones, now, hour1
               const n = (layouts[i] ?? []).filter((b) => b.value.occ).length;
               return n > 0 && <span class="day-count" title={`${n} ${n === 1 ? "event" : "events"}`}>{n}</span>;
             })()}
+            {loads && <Load of={loads.days.find((l) => l.day === d)} />}
           </div>
         ))}
       </div>
+      {loads?.said && <p class="load-said">{loads.said}</p>}
       {anyAllDay && (
         <div class="grid-allday" role="group" aria-label="All day, from other apps">
           <div class="gutter"><span class="allday-label">All day</span></div>

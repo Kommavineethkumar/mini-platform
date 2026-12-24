@@ -3,12 +3,16 @@
 //! Keeps hot KV reads (and negative lookups) off SQLite and ChaCha20Poly1305 unsealing
 //! while respecting strict memory budgets (<= 8 MiB total, 0 B when idle) and instant
 //! invalidation on writes, namespace deletes, or `Protection` lock/key-rotation epochs.
+//!
+//! This process's writes call an `invalidate_*` hook after their commit. A commit by another connection to the
+//! same file (a second process, a tool) calls none, so `Store` hands the writer's `PRAGMA data_version` to
+//! [`KvCache::observe_external`] before every lookup, and a moved version empties the cache first.
 
 use serde_json::Value;
 use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 const SHARDS: usize = 16;
@@ -141,6 +145,8 @@ impl Shard {
 pub(crate) struct KvCache {
     clear_epoch: AtomicU64,
     write_seq: AtomicU64,
+    /// The writer's `data_version` the entries were last checked against.
+    external: AtomicI64,
     shards: [RwLock<Shard>; SHARDS],
 }
 
@@ -149,6 +155,8 @@ impl Default for KvCache {
         Self {
             clear_epoch: AtomicU64::new(0),
             write_seq: AtomicU64::new(0),
+            // No real version is negative: the first lookup always counts as moved.
+            external: AtomicI64::new(-1),
             shards: std::array::from_fn(|_| RwLock::new(Shard::default())),
         }
     }
@@ -158,6 +166,16 @@ impl KvCache {
     #[inline]
     pub(crate) fn write_seq(&self) -> u64 {
         self.write_seq.load(Ordering::Acquire)
+    }
+
+    /// Forget everything once the writer's `data_version` moved: another connection committed, and no hook saw what
+    /// it changed. The clear comes before the store, so nobody can match the new version against old entries.
+    #[inline]
+    pub(crate) fn observe_external(&self, version: i64) {
+        if self.external.load(Ordering::Acquire) != version {
+            self.clear_all();
+            self.external.store(version, Ordering::Release);
+        }
     }
 
     /// Look up `(ns, key)` with zero heap allocation.

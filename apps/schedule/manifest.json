@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -414,6 +414,27 @@
       "type": "boolean",
       "title": "Labs: Second clock",
       "description": "Choose one more city or time zone and give it a short name: the Week and Day views then show its time beside each hour, and an event says when it is there, with the day when it is another one. Each day is worked out on its own, so half-hour zones and changes of clocks are right. The choice stays on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTypeEvent",
+      "type": "boolean",
+      "title": "Labs: Type an event",
+      "description": "New event first shows one line to type in, such as “Design review Tue 3pm 45 min with Asha”. It shows the day, time, length, people and repeat it understood while you type, and Enter opens the event form filled in, to look at before you save. Words it does not understand become the title. It reads English only, on this device with no AI, and matches people only to those already on this schedule. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDayLoad",
+      "type": "boolean",
+      "title": "Labs: How full each day is",
+      "description": "In the Week view, each weekday shows a slim bar and a few words, such as “5 hr booked” or “Mostly free”, for the part of its working hours (8 AM to 6 PM) covered by events you host or are on; events at the same time count once. When one day stands out, a line names it and an open part of the week, unless Hold focus time already has its line there. It goes by this schedule and your own Only me events; other calendars are not visible to it. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsEndEarly",
+      "type": "boolean",
+      "title": "Labs: End a little early",
+      "description": "A new event whose length you have not chosen starts out a little shorter, so there is a gap before the next: 5 minutes off half an hour or more, 10 off an hour or more, so the usual hour starts as 50 minutes. The form says so, and one press uses the full length. Find a time then looks for the shorter length. A length or an end you type, a time you draw on the grid, planned live sessions, imports and events that already exist are left as they are. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
