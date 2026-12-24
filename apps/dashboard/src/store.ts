@@ -802,7 +802,7 @@ export class Store {
         ]);
         return { ...requests, runs: (runs as { runs?: unknown[] } | null)?.runs ?? [], conversations: (conversations as { conversations?: unknown[] } | null)?.conversations ?? [] };
       }
-      case "activity": return this.cachedActivity(30);
+      case "activity": return (await this.cachedActivity(200)).slice(0, 30); // some of the log is apps reading from one another, which is left out
       case "today": {
         const boardScope = this.boardScope();
         // Each source is read on its own: one app that is missing or failing never takes the briefing down with it.

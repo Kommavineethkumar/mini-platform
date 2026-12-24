@@ -81,12 +81,12 @@ describe("the person's own working hours", () => {
   });
   it("leave lunch out of the free time, and reach to an hour planned outside them", () => {
     const work = workOn(known, day);
-    expect(gaps(timeline([hour("a", "11:00")], day, m("08:20"), work))).toEqual(["10:00-11:00", "12:00-13:00", "14:00-19:00"]);
-    expect(gaps(timeline([hour("a", "08:00"), hour("b", "21:00")], day, m("07:20"), work))).toEqual(["09:00-13:00", "14:00-21:00"]);
+    expect(gaps(timeline([hour("a", "11:00")], day, m("08:20"), [], false, work))).toEqual(["10:00-11:00", "12:00-13:00", "14:00-19:00"]);
+    expect(gaps(timeline([hour("a", "08:00"), hour("b", "21:00")], day, m("07:20"), [], false, work))).toEqual(["09:00-13:00", "14:00-21:00"]);
     expect(gaps(timeline([hour("a", "11:00")], day, m("08:20")))).toEqual(["09:00-11:00", "12:00-18:00"]);
   });
   it("offer nothing on a day off but the time between hours planned all the same", () => {
-    expect(gaps(timeline([hour("a", "11:00")], day, m("08:20"), []))).toEqual([]);
-    expect(gaps(timeline([hour("a", "09:00"), hour("b", "12:00")], day, m("08:20"), []))).toEqual(["10:00-12:00"]);
+    expect(gaps(timeline([hour("a", "11:00")], day, m("08:20"), [], false, []))).toEqual([]);
+    expect(gaps(timeline([hour("a", "09:00"), hour("b", "12:00")], day, m("08:20"), [], false, []))).toEqual(["10:00-12:00"]);
   });
 });

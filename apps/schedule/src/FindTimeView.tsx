@@ -4,6 +4,7 @@ import { useId, useMemo, useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import type { SharedBusy } from "./busy";
 import { clashSaid, clashesAt, fitsWorkDay, goesBy, LOOK_DAYS, peopleOn, slotLabel, timesThatSuit, unknownHere, type Clash } from "./findTime";
+import { LEFT_OUT } from "./otherPlaces";
 import { samePerson } from "./freeTime";
 import { workDay } from "./lengths";
 import { addDays, clock, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
@@ -26,6 +27,8 @@ export interface FindTimeProps {
   /** When other people here are busy, as they share it, and whether that could not be loaded. */
   shared: readonly SharedBusy[];
   sharedMissing: boolean;
+  /** This person's times in other workspaces (Labs, otherPlaces.ts): left out of what is offered, and not said why. */
+  also?: readonly Span[] | undefined;
   offline: boolean;
   now: number;
   hour12: boolean;
@@ -52,7 +55,7 @@ export function BusyThen({ value, shared, me, now }: { value: ScheduleEvent; sha
   return <div class="suit suit-then"><Clashes clashes={end <= now ? [] : clashesAt([], others, me, { start, end }, shared)} me={me} /></div>;
 }
 
-export function FindTime({ value, except, series, stored, me, onlyMe, shared, sharedMissing, offline, now, hour12, hours, hoursWords, onPick }: FindTimeProps) {
+export function FindTime({ value, except, series, stored, me, onlyMe, shared, sharedMissing, also, offline, now, hour12, hours, hoursWords, onPick }: FindTimeProps) {
   const heading = useId();
   const { start, end } = value;
   // Where the search starts: the day the person chose. It stays there after a press, so the list does not move under the pointer.
@@ -63,7 +66,7 @@ export function FindTime({ value, except, series, stored, me, onlyMe, shared, sh
   const ahead = useMemo(() => expandEvents(others, { start: from, end: addDays(from, LOOK_DAYS) }), [others, from]);
   const people = peopleOn(value);
   const fits = fitsWorkDay(end - start, from, hours);
-  const slots = series || !fits ? [] : timesThatSuit({ occurrences: ahead, shared, people, me, length: end - start, fromDay: from, now, hours });
+  const slots = series || !fits ? [] : timesThatSuit({ occurrences: ahead, shared, ...(also ? { also } : {}), people, me, length: end - start, fromDay: from, now, hours });
   const clashes = series || end <= now ? [] : clashesAt(expandEvents(others, { start, end }), people, me, { start, end }, shared);
   const common = workDay(from);
   const [opens, closes] = [clock(common.from, hour12), clock(common.to, hour12)];
@@ -92,7 +95,7 @@ export function FindTime({ value, except, series, stored, me, onlyMe, shared, sh
               );
             })}
           </ul>}
-      <p class="suit-by">{hoursWords && !series ? `In your working hours: ${hoursWords}. ` : ""}{goesBy({ onlyMe, offline, unknown: unknownHere(others, people, me, shared), busy: { shared, people, me, now, until, missing: sharedMissing } })}{repeats && !series ? " Only the first time of a repeating event is checked." : ""}</p>
+      <p class="suit-by">{hoursWords && !series ? `In your working hours: ${hoursWords}. ` : ""}{goesBy({ onlyMe, offline, unknown: unknownHere(others, people, me, shared), busy: { shared, people, me, now, until, missing: sharedMissing } })}{also?.length ? ` ${LEFT_OUT}` : ""}{repeats && !series ? " Only the first time of a repeating event is checked." : ""}</p>
     </section>
   );
 }

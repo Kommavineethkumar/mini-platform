@@ -25,10 +25,11 @@ export function fitsWorkDay(length: number, dayStart: number, hours: WorkHours =
  * The next times of `length` in working hours when nobody in `people` is busy, from the day starting at `fromDay` and never
  * before `now`. The hours are those of the person who looks (`hours`): what the others work is not known here. A day gives at most two, one before noon and one from noon on, so that four choices are not four neighbours.
  */
-export function timesThatSuit(o: { occurrences: Occurrence[]; shared?: readonly SharedBusy[]; people: Person[]; me: Person; length: number; fromDay: number; now: number; hours?: WorkHours | undefined }): Span[] {
+export function timesThatSuit(o: { occurrences: Occurrence[]; shared?: readonly SharedBusy[]; /** What takes this person's time in other workspaces. */ also?: readonly Span[]; people: Person[]; me: Person; length: number; fromDay: number; now: number; hours?: WorkHours | undefined }): Span[] {
   const busy: Span[] = [
     ...o.occurrences.filter((x) => o.people.some((p) => takesTimeOf(x, p, o.me))).map((x) => x.value),
     ...busyOf(o.shared ?? [], o.people).flatMap((b) => b.spans),
+    ...(o.people.some((p) => samePerson(p, o.me)) ? o.also ?? [] : []),
   ];
   return spacedTimes({ busy, length: o.length, from: startOfDay(o.fromDay), now: o.now, days: LOOK_DAYS, most: SLOTS, hours: o.hours });
 }

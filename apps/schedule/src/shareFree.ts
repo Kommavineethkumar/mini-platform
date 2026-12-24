@@ -26,9 +26,9 @@ export function workingDays(now: number, count: number, hours: WorkHours = COMMO
 }
 
 /** The open times of those days in working hours, soonest first. `me` is null where every event is this person's (a local schedule). */
-export function openTimes(o: { occurrences: Occurrence[]; days: number[]; me: Person | null; shortest: number; now: number; hours?: WorkHours | undefined }): Span[] {
+export function openTimes(o: { occurrences: Occurrence[]; /** What takes their time in other workspaces. */ also?: readonly Span[]; days: number[]; me: Person | null; shortest: number; now: number; hours?: WorkHours | undefined }): Span[] {
   const { me } = o;
-  const busy = o.occurrences.filter((x) => me === null || takesTimeOf(x, me, me)).map((x) => x.value);
+  const busy: Span[] = [...o.occurrences.filter((x) => me === null || takesTimeOf(x, me, me)).map((x) => x.value), ...(o.also ?? [])];
   return o.days.flatMap((d) => openStretches(busy, d, Math.max(o.now, d), false, o.hours)
     .map((s) => ({ start: quarterFrom(s.start), end: s.end }))
     .filter((s) => s.end - s.start >= o.shortest * MINUTE));

@@ -1,6 +1,6 @@
 // "Time for your dates" (Labs): the hours offered, the event one becomes, and what is said when the date moves.
 import { expect, it } from "vitest";
-import { aboutDate, asideBlock, asideDraft, asideFor, asideTimes, dateGone, isAhead, movedBy, movedDateSaid, movedDates, withDate } from "../src/dateTime";
+import { aboutDate, asideBlock, asideDraft, asideFor, asideTimes, dateAsked, dateGone, isAhead, movedBy, movedDateSaid, movedDates, withDate } from "../src/dateTime";
 import { eventProblem, type ScheduleEvent, type Stored } from "../src/model";
 import { readOrigin } from "../src/origin";
 import type { OverlayItem } from "../src/overlays";
@@ -109,4 +109,15 @@ it("says a date is gone only when its app would have shown it", () => {
   expect(dateGone(e, [trip({ id: "app:dev.mini.trips:t2" })], asked, 1, NOW)).toBe(false);
   expect(dateGone(e, [], { from: "2024-02-09", to: "2025-02-05" }, 300, NOW)).toBe(false);
   expect(dateGone(e, [], asked, 300, at(7, 11))).toBe(false);
+});
+
+it("reads what another app asks time for, once, and nothing that is not a date of its own", () => {
+  const dateFor = { app: "dev.mini.trips", id: "t1", title: "Tuscany", day: "2024-02-08", open: { view: "main", params: { trip: "t1" } } };
+  const it1 = dateAsked({ dateFor, at: NOW }, NOW);
+  // The same date as the one Schedule reads itself, so the event follows it either way.
+  expect(it1 && aboutDate(it1)).toEqual(aboutDate(trip()));
+  expect(it1?.open).toEqual(trip().open);
+  expect(dateAsked({ dateFor, at: NOW - 10 * 60_000 }, NOW)).toBeNull();
+  for (const bad of [{ day: "2024-02-31" }, { title: " " }, { app: "trips" }, { id: "" }, { open: null }, { open: { view: "../x" } }]) expect(dateAsked({ dateFor: { ...dateFor, ...bad }, at: NOW }, NOW)).toBeNull();
+  for (const bad of [null, {}, { dateFor: "t1", at: NOW }]) expect(dateAsked(bad, NOW)).toBeNull();
 });

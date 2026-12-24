@@ -4,7 +4,8 @@ import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Select, Spinner } from "@mini/kit";
 import { copyText } from "./copyText";
 import { shortLength } from "./lengths";
-import { MINUTE, addDays, expandEvents, type Person, type Stored } from "./model";
+import { MINUTE, addDays, expandEvents, type Person, type Span, type Stored } from "./model";
+import { LEFT_OUT } from "./otherPlaces";
 import { ownZone } from "./secondClock";
 import { DAYS_AHEAD, SHORTEST, freeGoesBy, freeText, noneOpen, openTimes, timeWords, workingDays, type OnlyMeRead } from "./shareFree";
 import type { WorkHours } from "./workHours";
@@ -18,6 +19,8 @@ export interface ShareFreeProps {
   /** The schedule has been read. Whether the Only me events have been is `onlyMe`. */
   ready: boolean;
   onlyMe: OnlyMeRead;
+  /** Their times in other workspaces (Labs, otherPlaces.ts): never offered as free. The copied text holds open times only, so it says nothing of them. */
+  also?: readonly Span[] | undefined;
   offline: boolean;
   now: number;
   hour12: boolean;
@@ -29,7 +32,7 @@ export interface ShareFreeProps {
   onClose: () => void;
 }
 
-export function ShareFreeDialog({ stored, me, ready, onlyMe, offline, now, hour12, otherZone, hours, hoursWords, onClose }: ShareFreeProps) {
+export function ShareFreeDialog({ stored, me, ready, onlyMe, also, offline, now, hour12, otherZone, hours, hoursWords, onClose }: ShareFreeProps) {
   const [count, setCount] = useState<number>(5);
   const [shortest, setShortest] = useState<number>(60);
   // Left out by its end: the start of a time that is open now moves as the clock does, its end does not.
@@ -46,8 +49,8 @@ export function ShareFreeDialog({ stored, me, ready, onlyMe, offline, now, hour1
     const days = workingDays(now, count, hours);
     const [first, last] = [days[0], days[days.length - 1]];
     if (!read || first === undefined || last === undefined) return [];
-    return openTimes({ occurrences: expandEvents(stored, { start: first, end: addDays(last, 1) }), days, me: onlyMe === "none" ? null : me, shortest, now, hours });
-  }, [read, stored, me.id, me.name, onlyMe, count, shortest, now, hours]);
+    return openTimes({ occurrences: expandEvents(stored, { start: first, end: addDays(last, 1) }), ...(also ? { also } : {}), days, me: onlyMe === "none" ? null : me, shortest, now, hours });
+  }, [read, stored, me.id, me.name, onlyMe, also, count, shortest, now, hours]);
   const text = freeText(times.filter((s) => !left.has(s.end)), { own, other: otherZone }, hour12);
 
   const tick = (end: number, on: boolean) => setLeft((was) => {
@@ -96,7 +99,7 @@ export function ShareFreeDialog({ stored, me, ready, onlyMe, offline, now, hour1
                 </div>
                 : <p class="share-by">Every time is left out. Tick one to copy it.</p>}
             </>}
-        <p class="share-by">{freeGoesBy({ onlyMe, offline, now, hour12, own: hoursWords })}</p>
+        <p class="share-by">{freeGoesBy({ onlyMe, offline, now, hour12, own: hoursWords })}{also?.length ? ` ${LEFT_OUT}` : ""}</p>
       </div>
     </Dialog>
   );

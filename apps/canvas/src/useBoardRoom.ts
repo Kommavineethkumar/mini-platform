@@ -149,10 +149,13 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
     const retry = () => { if (failedOpen) void open(); };
     retryOpen.current = retry;
     void open();
+    // A board that did not open while Mini was away opens by itself once it is back.
+    let offBack: (() => void) | undefined;
+    try { offBack = mini.onResync?.(retry); } catch { /* a host without events */ }
     const off = c?.onScope((s) => {
       if (!opened || roomRef.current?.status === "closed" || s.key !== opened.key || s.self?.id !== opened.person || s.role !== opened.role) void open();
     });
-    return () => { failedOpen = false; retryOpen.current = undefined; off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null;
+    return () => { failedOpen = false; retryOpen.current = undefined; off?.(); offBack?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null;
       // A cancelled frame must not stay booked: the draw loop asks for a new one only when none is pending.
       const req = hostRef.current.frameReq;
       if (req.current) { unraf(req.current); req.current = 0; }

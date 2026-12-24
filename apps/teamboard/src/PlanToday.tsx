@@ -10,6 +10,8 @@ import { namesById } from "./boardPeople";
 import { assignedUserId, assigneeKind, assigneeName, explain, indexFromY } from "./core";
 import type { Column, Person, Task } from "./core";
 import { isTyping } from "./keys";
+import { noteBeside, openTodo, todoTask } from "./noteTodos";
+import type { NoteTodo, PickedTodo } from "./noteTodos";
 import { dayLabel, isDay } from "./plan";
 import { moveDates, putBack } from "./planDates";
 import type { DateBoard } from "./planDates";
@@ -18,10 +20,11 @@ import { placeAll, placedWords, takeBackAll } from "./planPlaces";
 import type { PlacedTask } from "./planPlaces";
 import { ADD_EVENT, BOARD_APP, OPEN_TIME, PLANNED, UNDO_EVENT, addInput, canPlan, openDay, plannedAt, readTimes } from "./taskTime";
 import type { PlannedSlot } from "./taskTime";
-import { DEFAULT_LENGTH, LENGTHS, addPicks, busyOn, dropPicks, fitWords, freeMinutes, isMine, leftOver, leftOverWords, lengthWords, movedWords, picksOn, placePick, planGroups, plannedNext, quickDays, setLength, settleDay, spansOn, todayTasks, whenDue } from "./todayPicks";
-import type { Free, Kept, Span, TodayTask } from "./todayPicks";
+import { DEFAULT_LENGTH, LENGTHS, addPicks, busyOn, dropPicks, fitWords, freeMinutes, goneTodos, isMine, leftOver, leftOverWords, lengthWords, markTodo, movedWords, picksOn, placePick, planGroups, plannedNext, quickDays, setLength, settleDay, spansOn, todayTasks, whenDue } from "./todayPicks";
+import type { Free, Kept, Planned, Span, TodayTask } from "./todayPicks";
 import type { Changed } from "./severalTasks";
 import { isBlocked, openBlockers } from "./triage";
+import type { NoteTodos } from "./useNoteTodos";
 import type { TodayState } from "./useToday";
 import { waitingColumns } from "./waiting";
 
@@ -38,6 +41,8 @@ export interface PlanTodayProps {
   stale: boolean;
   canWrite: boolean;
   today: TodayState;
+  /** Dated to-dos from notes, to pick beside the tasks (a personal board, with Notes). */
+  todos: NoteTodos;
   dates: DateBoard;
   onDatesEnd: (changed: number, failed: boolean) => void;
   /** Moves a task to another column, by the board's own rules (a review, a blocker, its undo). */
@@ -98,7 +103,7 @@ interface Moved { due: string | null; to: string | null; changed: Changed; alone
 type Side = "choose" | "today";
 interface Menu { x: number; y: number; ids: string[]; form: boolean; dated: boolean }
 /** What was just done to the list of today, where it was done, with the way back. */
-interface Said { at: "offer" | number; text: string; undo: (k: Kept) => Kept }
+interface Said { at: "offer" | number; text: string; undo: (k: Kept) => Kept; /** What else Undo does: opens the to-do in its note again. */ also?: () => void }
 
 const quoted = (t: Pick<Task, "title">): string => `“${t.title}”`;
 const tasksWord = (n: number): string => `${n} ${n === 1 ? "task" : "tasks"}`;
@@ -108,8 +113,8 @@ export function PlanToday(p: PlanTodayProps) {
   const root = useRef<HTMLElement>(null);
   useFocusScope(root, { onEscape: () => p.onClose(), trap: true, first: ["[data-pt-add]", ".pt-back"] });
   const picks = kept ? picksOn(kept, day) : [];
-  const around = useAround(day, picks.map((x) => x.id).sort().join("\n"));
-  const list = useMemo(() => todayTasks(picks, p.tasks, p.doneColumn), [kept, day, p.tasks, p.doneColumn]);
+  const around = useAround(day, picks.filter((x) => !x.todo).map((x) => x.id).sort().join("\n"));
+  const list = useMemo(() => todayTasks(picks, p.tasks, p.doneColumn, p.todos.said), [kept, day, p.tasks, p.doneColumn, p.todos.said]);
   const open = list.filter((x) => !x.done);
   const [said, setSaid] = useState<Said | null>(null);
   const [words, setWords] = useState("");
@@ -132,7 +137,10 @@ export function PlanToday(p: PlanTodayProps) {
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
-  const byId = useMemo(() => new Map(p.tasks.map((t) => [t.id, t])), [p.tasks]);
+  // The to-dos of notes stand with the tasks here, so that one is picked, ordered and brought along like any other.
+  const todos = p.todos.said?.open, todoOf = (id: string): NoteTodo | undefined => todos?.get(id);
+  const byId = useMemo(() => new Map([...p.tasks, ...[...(todos?.values() ?? [])].map((t) => todoTask(t.id, t)), ...list.flatMap((x) => (x.todo ? [x.task] : []))].map((t) => [t.id, t])), [p.tasks, todos, list]);
+  const gone = goneTodos(picks, p.todos.said);
   const isOpen = (id: string) => { const t = byId.get(id); return !!t && t.column !== p.doneColumn && isMine(t, p.meId, p.personal); };
   const over = kept ? leftOver(kept, day, isOpen) : null;
   const overTasks = (over?.picks ?? []).flatMap((x) => byId.get(x.id) ?? []);
@@ -140,6 +148,7 @@ export function PlanToday(p: PlanTodayProps) {
     tasks: p.tasks, columns: p.columns, doneColumn: p.doneColumn, meId: p.meId, personal: p.personal, today: day,
     picked: new Set([...picks, ...(over?.picks ?? [])].map((x) => x.id)), moved: new Map([...moved].map(([id, m]) => [id, m.due])),
   }), [p.tasks, p.columns, p.doneColumn, p.meId, p.personal, day, kept, moved]);
+  const fromNotes = [...(todos?.keys() ?? [])].flatMap((id) => (picks.some((x) => x.id === id) || over?.picks.some((x) => x.id === id) ? [] : byId.get(id) ?? []));
 
   // ---- where the keyboard is: what was pressed often leaves with the press
   const want = useRef<(() => HTMLElement | null | undefined) | null>(null);
@@ -163,8 +172,9 @@ export function PlanToday(p: PlanTodayProps) {
   const add = (t: Task) => {
     toNextAdd(t.id);
     const minutes = over?.picks.find((x) => x.id === t.id)?.minutes ?? DEFAULT_LENGTH;
+    const n = todoOf(t.id), pick: Planned = { id: t.id, minutes, ...(n ? { todo: { noteId: n.noteId, at: n.at, title: n.title, due: n.due } } : {}) };
     setSaid(null); setBatch(null);
-    change((k) => addPicks(k, day, [{ id: t.id, minutes }]));
+    change((k) => addPicks(k, day, [pick]));
     say(`${t.title} added to Today. ${fitWords([...list, { task: t, minutes, done: false }], { kind: "none" })}`);
   };
   const remove = (x: TodayTask) => {
@@ -209,9 +219,25 @@ export function PlanToday(p: PlanTodayProps) {
     change(said.undo);
     setSaid(null);
     say("Undone");
+    said.also?.();
   };
   const camefrom = useRef(new Map<string, string>());
+  /** Ticks a to-do's line in its note, or opens it again. Shown once Notes has done it. */
+  const tickTodo = async (task: Task, todo: PickedTodo, done: boolean) => {
+    if (saving.has(task.id)) return;
+    setSaving((s) => new Set([...s, task.id]));
+    const why = await p.todos.tick(task.id, todo, done);
+    if (!why) change((k) => markTodo(k, day, task.id, done));
+    if (!live.current) { if (why) mini.ui.toastError(why); return; }
+    setSaving((s) => { const n = new Set(s); n.delete(task.id); return n; });
+    setNotes((n) => { const m = new Map(n); if (why) m.set(task.id, why); else m.delete(task.id); return m; });
+    if (why) { say(why); return; }
+    setBatch(null);
+    setSaid(done ? { at: list.findIndex((x) => x.task.id === task.id) + 1, text: `Ticked ${quoted(task)} in its note.`, undo: (k) => k, also: () => void tickTodo(task, todo, false) } : null);
+    say(done ? `${task.title}, ticked in its note` : `${task.title}, open again in its note`);
+  };
   const toggleDone = (x: TodayTask) => {
+    if (x.todo) { void tickTodo(x.task, x.todo, !x.done); return; }
     if (!p.doneColumn) return;
     if (!x.done) { camefrom.current.set(x.task.id, x.task.column); p.onMove(x.task, p.doneColumn); return; }
     const waiting = waitingColumns(p.columns, p.doneColumn);
@@ -284,7 +310,7 @@ export function PlanToday(p: PlanTodayProps) {
   const own = around.working.get(day);
   const dayOff = own ? own.off : [0, 6].includes(new Date(`${day}T12:00`).getDay());
   const free: Free = !around.schedule || around.busy === null || dayOff ? { kind: "none" } : around.busy === "unread" ? { kind: "unread" } : { kind: "free", minutes: freeMinutes(around.busy, around.minute, inPlan, own?.parts), now: around.minute, end: own?.parts.at(-1)?.to };
-  const toPlace = around.able ? open.filter((x) => !around.planned.has(x.task.id)) : [];
+  const toPlace = around.able ? open.filter((x) => !x.todo && !around.planned.has(x.task.id)) : [];
   const inHand = useRef(false);
   /** One press at a time, and nothing is shown of it once this view has gone. */
   const withSchedule = async (kind: "add" | "undo", run: () => Promise<{ text: string; made: PlacedTask[] }>) => {
@@ -333,7 +359,7 @@ export function PlanToday(p: PlanTodayProps) {
     if (starting.current) return;
     starting.current = true;
     try {
-      const r = await mini.intents.send({ intent: "focus.start", data: { title: x.task.title, minutes: x.minutes, linkedTaskId: x.task.id } });
+      const r = await mini.intents.send({ intent: "focus.start", data: { title: x.task.title, minutes: x.minutes, ...(x.todo ? {} : { linkedTaskId: x.task.id }) } });
       const status = (r.output as { session?: { status?: unknown } } | undefined)?.session?.status;
       if (r.ok && status === "active") mini.ui.toast(`Focus started: ${x.task.title}, ${lengthWords(x.minutes)}.`);
       else if (r.status === "pending") mini.ui.toast("Focus is waiting for your answer in Requests.");
@@ -366,19 +392,22 @@ export function PlanToday(p: PlanTodayProps) {
   const menuTask = rowMenu ? list.find((x) => x.task.id === rowMenu.id) : undefined;
   useEffect(() => { if (rowMenu && !menuTask) setRowMenu(null); }, [rowMenu, menuTask]);
 
+  const openNote = (t: NoteTodo) => mini.ui.openView(openTodo(t));
+  const openIt = (t: Task, todo: NoteTodo | undefined) => (todo ? openNote(todo) : p.onOpen(t));
   const row = (t: Task, group: string) => {
+    const todo = todos?.get(t.id);
     const m = moved.get(t.id), late = group !== "today" && isDay(t.due) && t.due < day, busy = saving.has(t.id), note = notes.get(t.id);
-    const facts = [group === "today" ? "" : whenDue(m ? m.due : t.due, day), column(t), held(t)].filter(Boolean);
+    const facts = [group === "today" ? "" : whenDue(m ? m.due : t.due, day), column(t), held(t), todo && noteBeside(todo), todo && group === "offer" && "Notes"].filter(Boolean);
     return (
       <li key={t.id} class="pt-row" data-moved={m ? "" : undefined} aria-busy={busy || undefined}>
-        <button type="button" class="pt-title" title={t.title} onClick={() => p.onOpen(t)}>
+        <button type="button" class="pt-title" title={t.title} onClick={() => openIt(t, todo)}>
           <span class="pt-t">{t.title}</span>
           <span class="pt-m">{busy ? "Saving…" : m ? movedWords(m.to, day) : facts.join(" · ")}</span>
         </button>
         {busy ? null : m
           ? m.alone && <span class="pt-acts"><button type="button" class="btn sm ghost" data-pt-undo={t.id} aria-label={`Undo the new date of ${t.title}`} onClick={() => undoMove([t.id], m.to)}>Undo</button></span>
           : <span class="pt-acts">
-              {late && p.canWrite && <Button size="sm" kind="ghost" haspopup="menu" label={`Move the date of ${t.title}`} onClick={(e) => openMenu(e, [t.id], true)}>Move date</Button>}
+              {late && !todo && p.canWrite && <Button size="sm" kind="ghost" haspopup="menu" label={`Move the date of ${t.title}`} onClick={(e) => openMenu(e, [t.id], true)}>Move date</Button>}
               <button type="button" class="btn sm" data-pt-add={t.id} aria-label={`Add ${t.title} to Today`} onClick={() => add(t)}><Icon name="plus" size={12} />Add</button>
             </span>}
         {note && !busy && <p class="pt-note" role="status">{note}</p>}
@@ -398,7 +427,7 @@ export function PlanToday(p: PlanTodayProps) {
     </>;
   };
   const head = (title: string, n: number, more?: ComponentChildren) => <div class="pt-gh"><h3>{title} {n > 0 && <span class="num muted">{n}</span>}</h3>{more}</div>;
-  const nothing = kept && !over && groups.length === 0;
+  const nothing = kept && !over && groups.length === 0 && fromNotes.length === 0;
 
   return (
     <section ref={root} class="tb-lab pt" role="dialog" aria-modal="true" aria-label="Plan today" tabIndex={-1}>
@@ -432,6 +461,10 @@ export function PlanToday(p: PlanTodayProps) {
               </section>
             );
           })}
+          {kept && fromNotes.length > 0 && <section class="pt-group" aria-label="From your notes">
+            {head("From your notes", fromNotes.length)}
+            {rows("notes", fromNotes)}
+          </section>}
           {nothing && (p.personal || p.meId) && <EmptyPanel size="compact" icon={null} title={open.length ? "Every open task of yours is in Today" : p.personal ? "No open tasks" : "No open tasks are assigned to you"}
             body={open.length ? undefined : "Add a task on the board and it can be picked here."} />}
         </section>
@@ -439,14 +472,15 @@ export function PlanToday(p: PlanTodayProps) {
         <section class="pt-today" aria-label="Today">
           <h3 class="pt-today-h" tabIndex={-1}>Today</h3>
           <p class="pt-fit num">{kept ? fitWords(list, free, undefined, elsewhere) : ""}</p>
-          {kept && list.length === 0 && !said && <EmptyPanel size="compact" icon="sun" title="Nothing picked yet" body="Add the few tasks you mean to do today. They stay on this device." />}
+          {kept && list.length === 0 && gone.length === 0 && !said && <EmptyPanel size="compact" icon="sun" title="Nothing picked yet" body="Add the few tasks you mean to do today. They stay on this device." />}
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
           <ol ref={listRef} class="pt-picks" role="list" aria-label="Picked for today, in order"
             onDragOver={(e) => { if (!dragging.current) return; e.preventDefault(); const at = indexAt(e.clientY); setDrop((d) => (d === at ? d : at)); }}
             onDrop={(e) => { const id = dragging.current; if (!id) return; e.preventDefault(); const before = others()[indexAt(e.clientY)]?.task.id ?? null; dragging.current = null; setDrop(null); place(id, before); }}>
             {list.flatMap((x, i) => {
               const { task: t } = x, at = around.planned.get(t.id);
-              const facts = [x.done ? "Done" : x === next ? "Next" : "", at && !x.done ? plannedAt(at, day) : "", x.done ? "" : whenDue(t.due, day), x.done ? "" : column(t), x.done ? "" : held(t), withWhom(t)].filter(Boolean);
+              const facts = [x.done ? "Done" : x === next ? "Next" : "", at && !x.done ? plannedAt(at, day) : "", x.done ? "" : whenDue(t.due, day), x.done ? "" : column(t), x.done ? "" : held(t), withWhom(t), x.todo ? "Notes" : ""].filter(Boolean);
+              const why = x.todo && !saving.has(t.id) ? notes.get(t.id) : undefined;
               const here = drop !== null && others()[drop]?.task.id === t.id, last = drop !== null && i === list.length - 1 && drop >= others().length;
               return [
                 ...(said?.at === i ? [<li key="said"><SaidLine text={said.text} onUndo={undoSaid} /></li>] : []),
@@ -459,10 +493,10 @@ export function PlanToday(p: PlanTodayProps) {
                     step(t.id, e.key === "ArrowUp" ? -1 : 1, e.target instanceof HTMLElement ? e.target : null);
                   }}>
                   {/* biome-ignore lint/a11y/useSemanticElements: the tick follows the board's answer (a review or a blocker can refuse it), which a checkbox input would show too early */}
-                  <button type="button" role="checkbox" aria-checked={x.done} aria-label={`${t.title}, done`} class="mini-check pt-check" disabled={!p.canWrite} onClick={() => toggleDone(x)}>
+                  <button type="button" role="checkbox" aria-checked={x.done} aria-label={`${t.title}, done`} class="mini-check pt-check" aria-busy={saving.has(t.id) || undefined} disabled={x.todo ? !p.todos.canTick : !p.canWrite} onClick={() => toggleDone(x)}>
                     <span class="box" aria-hidden="true" data-checked={x.done ? "" : undefined}>{x.done && <Icon name="check" size={11} />}</span>
                   </button>
-                  <button type="button" class="pt-title" title={t.title} onClick={() => p.onOpen(t)}>
+                  <button type="button" class="pt-title" title={t.title} onClick={() => openIt(t, x.todo)}>
                     <span class="pt-t">{t.title}</span>
                     <span class="pt-m">{facts.join(" · ")}</span>
                   </button>
@@ -472,14 +506,19 @@ export function PlanToday(p: PlanTodayProps) {
                     </select>}
                     <IconButton icon="more" label={`More for ${t.title}`} haspopup="menu" expanded={rowMenu?.id === t.id} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setRowMenu({ x: Math.max(8, r.right - 220), y: r.bottom + 4, id: t.id }); }} />
                   </span>
+                  {why && <p class="pt-note pt-why" role="status">{why}</p>}
                   {x === next && around.focus && <span class="pt-go"><Button size="sm" icon="play" onClick={() => void startFocus(x)}>Start focus</Button></span>}
                 </li>,
               ];
             })}
             {said !== null && said.at !== "offer" && said.at >= list.length && <li key="said"><SaidLine text={said.text} onUndo={undoSaid} /></li>}
           </ol>
+          {gone.map((x) => <p key={x.id} class="pt-said"><span>{quoted(x.todo)} is not open in its note any more. The line was changed, moved or ticked there.</span>
+            <span class="pt-acts"><Button size="sm" kind="ghost" label={`Remove ${x.todo.title} from Today`} onClick={() => { want.current = () => root.current?.querySelector<HTMLElement>(".pt-today-h"); change((k) => dropPicks(k, day, [x.id])); }}>Remove</Button><Button size="sm" label={`Open the note of ${x.todo.title}`} onClick={() => openNote(x.todo)}>Open note</Button></span>
+          </p>)}
           {around.schedule && open.length > 0 && <div class="pt-foot">
             <Button kind="primary" icon="cal" busy={!!putting} onClick={toPlace.length ? putAll : () => mini.ui.openView(openDay([...around.planned.values()].sort((a, b) => a.start - b.start)[0]?.day ?? day, Date.now()))}>{putting === "add" ? "Finding open times…" : toPlace.length ? "Put it in my schedule" : "Open my schedule"}</Button>
+            {toPlace.length > 0 && !putting && open.some((x) => x.todo) && <p class="muted pt-hint">To-dos from your notes are not put in the schedule from here.</p>}
             {put && !putting && put.text && <SaidLine text={put.text} onUndo={put.made.length ? undoPut : undefined} />}
           </div>}
         </section>
@@ -498,7 +537,7 @@ export function PlanToday(p: PlanTodayProps) {
         const i = list.indexOf(menuTask), id = menuTask.task.id, close = () => setRowMenu(null);
         const button = () => root.current?.querySelector<HTMLElement>(`[data-pt-pick="${CSS.escape(id)}"] .mini-ib`) ?? null;
         return <Popover x={rowMenu.x} y={rowMenu.y} width={220} label={menuTask.task.title} onClose={close}>
-          <MenuItem icon="note" onClick={() => { close(); p.onOpen(menuTask.task); }}>Open task</MenuItem>
+          <MenuItem icon="note" onClick={() => { close(); openIt(menuTask.task, menuTask.todo); }}>{menuTask.todo ? "Open note" : "Open task"}</MenuItem>
           {around.focus && !menuTask.done && <MenuItem icon="play" onClick={() => { close(); void startFocus(menuTask); }}>Start focus</MenuItem>}
           {i > 0 && <MenuItem icon="up" shortcut={formatShortcut("Alt+ArrowUp")} onClick={() => { close(); step(id, -1, button()); }}>Move up</MenuItem>}
           {i < list.length - 1 && <MenuItem icon="down" shortcut={formatShortcut("Alt+ArrowDown")} onClick={() => { close(); step(id, 1, button()); }}>Move down</MenuItem>}

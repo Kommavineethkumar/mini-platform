@@ -63,13 +63,15 @@ describe("laying the day out", () => {
   });
   it("keeps to the person's own hours, never over lunch, and has no place on a day off", () => {
     const work = [{ start: m("10:00"), end: m("13:00") }, { start: m("13:30"), end: m("19:00") }];
-    expect(day(layOut(put(idea("a"), idea("b"), idea("c"), idea("d")), [], today, m("08:10"), work))).toEqual(["a 10", "b 11", "c 12", "d 13.5"]);
-    expect(day(layOut(put(idea("early", { prefer: m("09:00") }), idea("lunch", { prefer: m("12:30") }), idea("late", { prefer: m("18:00") })), [], today, m("08:10"), work))).toEqual(["early 10", "lunch 11", "late 18"]);
-    expect(openStarts([], today, m("17:20"), work)).toEqual([m("18:00")]);
-    expect(openStarts([], today, m("08:00"), [])).toEqual([]);
-    expect(shiftChoices(layOut(put(idea("a")), [], today, m("16:00"), work), "a", [], today, m("16:00"), work)).toEqual([m("16:00"), m("17:00"), m("18:00")]);
+    expect(day(layOut(put(idea("a"), idea("b"), idea("c"), idea("d")), [], today, m("08:10"), [], work))).toEqual(["a 10", "b 11", "c 12", "d 13.5"]);
+    expect(day(layOut(put(idea("early", { prefer: m("09:00") }), idea("lunch", { prefer: m("12:30") }), idea("late", { prefer: m("18:00") })), [], today, m("08:10"), [], work))).toEqual(["early 10", "lunch 11", "late 18"]);
+    expect(openStarts([], today, m("17:20"), [], work)).toEqual([m("18:00")]);
+    expect(openStarts([], today, m("08:00"), [], [])).toEqual([]);
+    // Around an event as well.
+    expect(openStarts([], today, m("08:00"), [{ start: m("10:00"), end: m("10:45"), title: "" }], work).slice(0, 3)).toEqual([m("11:00"), m("12:00"), m("13:30")]);
+    expect(shiftChoices(layOut(put(idea("a")), [], today, m("16:00"), [], work), "a", [], today, m("16:00"), [], work)).toEqual([m("16:00"), m("17:00"), m("18:00")]);
     // Laid out before the hours were known: what is not worked after all is placed again.
-    expect(day(layOut(layOut(put(idea("a")), [], today, m("08:00")), [], today, m("08:00"), work))).toEqual(["a 10"]);
+    expect(day(layOut(layOut(put(idea("a")), [], today, m("08:00")), [], today, m("08:00"), [], work))).toEqual(["a 10"]);
   });
   it("says what does not fit instead of planning into the evening", () => {
     const list = layOut(put(idea("a"), idea("b")), [], today, m("16:20"));
