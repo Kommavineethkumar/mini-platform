@@ -37,6 +37,8 @@ const plan = async (v) => { await v.page.keyboard.press("t"); await v.frame.loca
 const heads = (f) => f.locator(".pt-choose h3").allTextContents();
 const picks = (f) => f.locator(".pt-pick .pt-t").allTextContents();
 const focused = (f) => f.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent ?? "");
+/** The menu is open and has the keyboard. */
+const inMenu = (f) => f.waitForFunction(() => document.activeElement?.getAttribute("role") === "menuitem");
 /** Nothing sticks out sideways. */
 const fits = (f) => f.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
@@ -85,7 +87,7 @@ try {
     await page.keyboard.press("Shift+Tab");
     assert.equal(await focused(frame), "Move the date of Return the projector");
     await page.keyboard.press("Enter");
-    await frame.locator('[role="menu"]').waitFor();
+    await inMenu(frame);
     await page.keyboard.press("Enter"); // Tomorrow
     await frame.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Undo the new date of Return the projector");
     assert.equal(await due("Return the projector"), iso(1));
@@ -94,7 +96,7 @@ try {
     assert.equal(await due("Return the projector"), iso(-5));
     await frame.getByRole("button", { name: "Move all 3" }).focus();
     await page.keyboard.press("Enter");
-    await frame.locator('[role="menu"]').waitFor();
+    await inMenu(frame);
     await page.keyboard.press("End"); await page.keyboard.press("Enter"); // No date
     await frame.getByText("3 tasks have no date now.").first().waitFor();
     assert.equal(await due("Fix the sign-up form"), null);
