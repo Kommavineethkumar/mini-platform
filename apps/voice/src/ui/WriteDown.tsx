@@ -37,7 +37,7 @@ const DONE: Record<Kept, string> = { note: "Kept as a note.", task: "Made a task
 export function KeepAs({ text, words }: { /** What is shown of it, which the rule reads. */ text: string; /** All of it, when `text` is only the start. */ words?: () => Promise<string> }) {
   const [said, setSaid] = useState(""), [done, setDone] = useState(false), [busy, setBusy] = useState(false);
   useEffect(() => { setSaid(""); setDone(false); }, [text]);
-  const now = Date.now(), first = suggest(text, now, "note", new Set(["ask"])).to as Kept, when = whenIn(firstLine(text), now);
+  const now = Date.now(), reads = suggest(text, now, "note").to, first: Kept = reads === "ask" ? "note" : reads, when = whenIn(firstLine(text), now);
   const keep = async (to: Kept) => {
     if (busy) return;
     setBusy(true); setSaid("");

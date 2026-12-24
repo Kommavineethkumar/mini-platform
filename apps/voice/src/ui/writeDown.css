@@ -9,4 +9,5 @@
 .voice .wd-said:not(.sr-only) { padding: 0 var(--sp-3) var(--sp-25); }
 .voice .wd-in:placeholder-shown ~ .wd-said:not(.sr-only) { margin-top: calc(-1 * var(--sp-1)); }
 .voice .wd-keep { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
+.voice .vcard.err .wd-keep .sub { color: var(--ink); }
 .voice .wd-when { margin-inline-start: var(--sp-15); }
