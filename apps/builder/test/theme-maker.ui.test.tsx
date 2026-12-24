@@ -10,6 +10,7 @@ vi.mock("../src/core/themeMake", () => ({
   makeTheme: vi.fn(async () => ({ ok: true, theme })),
   toPackFile: (t: unknown) => ({ kind: "pack", theme: t }),
   defaultFetchPage: vi.fn(),
+  paintedOf: (t: object) => ({ ...t, side: "#eee" }),
 }));
 import { ThemeMaker } from "../src/ui/ThemeMaker";
 
@@ -32,6 +33,9 @@ describe("ThemeMaker", () => {
   it("shows a preview and, outside Mini, says to open Builder inside Mini", async () => {
     await made();
     expect(root.querySelector("[data-testid=theme-preview]")?.textContent).toContain("Warm paper");
+    const picture = root.querySelector<HTMLImageElement>("img.tm-preview");
+    expect(picture?.alt).toBe("A small Mini window in Warm paper, light");
+    expect(decodeURIComponent(picture?.src ?? "")).toContain('fill="#c2410c"');
     await act(async () => { btn("Apply to Mini")!.click(); });
     expect(root.textContent).toContain("Open Builder inside Mini to apply it.");
   });
