@@ -116,6 +116,12 @@ export function nameAppParam(params: unknown): string | null {
   return p && !(HANDOFF_KEY in p) && typeof p.nameApp === "string" && INSTALLED.test(p.nameApp) ? p.nameApp : null;
 }
 
+/** `{ changeApp }` in the view params: an installed app, by its id in Mini, that the person wants to go on building. */
+export function changeAppParam(params: unknown): string | null {
+  const p = rec(params);
+  return p && !(HANDOFF_KEY in p) && typeof p.changeApp === "string" && INSTALLED.test(p.changeApp) ? p.changeApp : null;
+}
+
 /** `{ start: true }` in the view params: a new view of Builder that opens on Start. */
 export const startParam = (params: unknown): boolean => { const p = rec(params); return !!p && !(HANDOFF_KEY in p) && p.start === true; };
 

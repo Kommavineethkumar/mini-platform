@@ -33,11 +33,13 @@ afterEach(async () => {
   for (const [k, d] of Object.entries(saved)) if (d) Object.defineProperty(mini, k, d);
   vi.clearAllMocks();
 });
+const more = () => act(() => { document.querySelector<HTMLButtonElement>('button[aria-label="More for this recipe"]')?.click(); });
 const byText = (t: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
 const standup = must(BUILTIN.find((b) => b.id === "daily-standup"));
 
 it("makes a recipe note that reads back as the recipe, and opens it in Notes", async () => {
   await act(() => render(<Detail recipe={standup} installed={new Set(["dev.mini.notes"])} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
+  await more();
   await act(async () => { byText("Keep in Notes")?.click(); });
   expect(call).toHaveBeenCalledTimes(1);
   const [action, input] = must(call.mock.calls[0]);
@@ -52,10 +54,13 @@ it("makes a recipe note that reads back as the recipe, and opens it in Notes", a
 
 it("is not offered without Notes, and says why it failed", async () => {
   await act(() => render(<Detail recipe={standup} installed={new Set(["dev.mini.browser"])} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
+  await more();
+  expect(byText("Edit")).toBeDefined();
   expect(byText("Keep in Notes")).toBeUndefined();
   await act(() => render(null, root));
   call.mockRejectedValueOnce(Object.assign(new Error("A rule blocks notes.create.v1."), { code: "denied_by_rule" }));
   await act(() => render(<Detail recipe={standup} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
+  await more();
   await act(async () => { byText("Keep in Notes")?.click(); });
   await act(async () => { await Promise.resolve(); });
   expect([...document.querySelectorAll(".rc-err")].map((e) => e.textContent)).toEqual(["A rule blocks notes.create.v1."]);

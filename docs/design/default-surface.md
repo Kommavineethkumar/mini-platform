@@ -36,6 +36,14 @@ lets the Agent do more without asking. Each can be turned off in Settings › La
 No-code view is the tenth. Builder opens on Start and an app is made and changed without the developer studio, which stays one
 press away under More › Code; the reasons are in [Builder's no-code view](builder-no-code.md).
 
+## Labs that became part of an app
+
+A lab that lives in one app, shows only where it applies and is no longer an experiment can leave Labs instead of taking one
+of the ten places: its entry goes from `state/labs.ts`, and its switch stays in the app's own settings under the same key, on
+by default, so a person who had turned it off stays off.
+
+* Practice run (`labsPractice`) is **Preview** in Recipes: a second button beside Run, only for a recipe that changes something.
+
 ## Adding to the list
 
 Mark a lab `defaultOn` only when it meets the rule above, add its name here in the same change, and keep the total at ten

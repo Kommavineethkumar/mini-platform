@@ -79,7 +79,7 @@
     }
   },
   "dev.mini.builder": {
-    "version": "1.5.0",
+    "version": "1.6.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -167,7 +167,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.7.0",
+    "version": "1.8.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -177,7 +177,7 @@
         ]
       },
       "host.git": {
-        "mode": "r",
+        "mode": "rw",
         "roots": [
           "${workspace}"
         ]
@@ -433,6 +433,7 @@
     "version": "1.14.0",
     "permissions": {
       "host.pty": {},
+      "model": {},
       "shell.sidebar": {
         "create": "New session",
         "privacy": "private"
