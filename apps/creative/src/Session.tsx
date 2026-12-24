@@ -89,6 +89,7 @@ import { sessionDid } from "./sharedSession";
 import { focusLost, useKeepFocus } from "./keepFocus";
 import { useFlipSettled } from "./flipSettled";
 import { RecapSent } from "./RecapSent";
+import { RecapRow } from "./RecapGo";
 import { appOfHandler, keepCame, readCame, type Came } from "./cameOf";
 import { ADD_TO_TASK, TASK_ICON, toTask } from "./addToTask";
 import { APP_ID, APP_NAME, cardPrefill, handoffId, pickedToCanvas, sendTo, sessionPrefill, toBuilder, toCanvas, type AppKey, type Back, type SendApp, type SendHost } from "./handoff";
@@ -2210,7 +2211,7 @@ const NO_SENT: readonly Came[] = [];
 const NO_OUTCOMES: Outcomes = new Map();
 const NO_PLANS: readonly Planned[] = [];
 
-const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, onCopyLane, onSave, share, next, onWrapUp, onLaunch, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES, taken = NO_AWAY, tasks = NO_OUTCOMES, could = 0, onCould, onTasks = null, sentOn = NO_SENT, onSentOpen, followUps = NO_PLANS, onPlan, canVote = false, onNotes }: {
+const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, onCopyLane, onSave, share, next, onWrapUp, onLaunch, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES, taken = NO_AWAY, tasks = NO_OUTCOMES, could = 0, onCould, onTasks = null, sentOn = NO_SENT, onSentOpen, followUps = NO_PLANS, onPlan, canVote = false, onNotes, onCard }: {
   recap: Pick<Recap, "cards" | "votes">; canCopy: boolean; onCopy: () => Promise<boolean | null>;
   /** The recap's parts, in the order every copy of it has too (recapOrder.ts). */
   groups: readonly RecapGroup[];
@@ -2248,6 +2249,8 @@ const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, on
   const [open, setOpen] = useState(false);
   const [arriving, setArriving] = useState(() => arrive && motionLevel() === "full");
   const [said, setSaid] = useState<{ ok: boolean; text: string; copy: boolean; lane?: string } | null>(null);
+  /** Brings a card of the recap into sight on the board, lit for a moment. */
+  onCard?: (id: string) => void;
   const [copiedWidth, setCopiedWidth] = useState<number | null>(null);
   /** Lanes whose cards are all shown, past the first RECAP_LANE_CARDS. */
   const [whole, setWhole] = useState<ReadonlySet<string>>(NONE);
@@ -2336,7 +2339,7 @@ const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, on
             <IconButton icon={said?.ok && said.lane === g.id ? "check" : "copy"} size={14} label={`Copy ${g.title}`} onClick={() => { void copyLane(g.id, g.title); }} />
           )}
         </div>
-        <ol class="recap-items">{(all ? g.cards : g.cards.slice(0, RECAP_LANE_CARDS)).map((c) => <li key={c.id} class="recap-item"><RecapLine c={c} veiled={veiled} taken={taken.get(c.id)} task={tasks.get(c.id)} /></li>)}</ol>
+        <ol class="recap-items">{(all ? g.cards : g.cards.slice(0, RECAP_LANE_CARDS)).map((c) => <RecapRow key={c.id} id={c.id} text={c.text} onGo={onCard} class="recap-item"><RecapLine c={c} veiled={veiled} taken={taken.get(c.id)} task={tasks.get(c.id)} /></RecapRow>)}</ol>
         {/* The rest of a long part opens in place; the button stays put, so the keyboard stays with it. */}
         {rest > 0 && (
           <button type="button" class="card-text-toggle recap-more" aria-expanded={all} aria-label={all ? `Show fewer cards in ${g.title}` : `Show ${rest} more in ${g.title}`} onClick={() => toggleWhole(g.id)}>
@@ -2372,14 +2375,14 @@ const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, on
                 <h3>Reactions</h3>
                 <ul class="recap-awards">
                   {awards.map((a) => (
-                    <li key={a.kind} class="recap-award" style={rowIn(row++)}>
+                    <RecapRow key={a.kind} id={a.card} text={a.text} onGo={onCard} class="recap-award" style={rowIn(row++)}>
                       <span class="recap-award-mark" aria-hidden="true">{LIVE_REACTION_MARKS[a.kind].glyph}</span>
                       <span class="recap-award-body">
                         <span class="recap-award-title">{AWARD_TITLE[a.kind]}</span>
                         <span class="recap-text">{a.text}</span>
                         <span class="recap-award-n muted">{peopleCount(a.count)}</span>
                       </span>
-                    </li>
+                    </RecapRow>
                   ))}
                 </ul>
               </section>}
@@ -2387,13 +2390,13 @@ const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, on
                 <h3>Themes</h3>
                 <ul class="recap-themes">
                   {themes.map((t) => (
-                    <li key={t.top} class="recap-theme" style={rowIn(row++)}>
+                    <RecapRow key={t.top} id={t.top} text={t.name} onGo={onCard} class="recap-theme" style={rowIn(row++)}>
                       <span class="recap-theme-mark" aria-hidden="true"><Icon name="layers" size={14} /></span>
                       <span class="recap-award-body">
                         <span class="recap-text">{t.name}</span>
                         <span class="recap-award-n muted">{`${t.lane}, ${cardCount(t.cards)}${veiled ? "" : `, ${voteCount(t.votes)}`}`}</span>
                       </span>
-                    </li>
+                    </RecapRow>
                   ))}
                 </ul>
               </section>}
@@ -4745,6 +4748,17 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [laneUid] = useState(() => `creative-lanes-${++laneSeq}`);
   // On a phone, a card being edited here that someone else moves to a lane not shown stays in the lane shown, so the
   // person keeps the draft, the keyboard and their place; one quiet line in the edit says where the card went. Closing
+  // From the recap (RecapGo.tsx): the same, found again behind a search or in a closed stack. One function for as long as the
+  // session is open, so the recap is not drawn again for a change on the board it does not tell of.
+  const recapCard = useRef((_id: string) => {});
+  recapCard.current = (id) => {
+    if (!cards.has(id)) { setNotice({ text: CARD_GONE, tone: "ok" }); return; }
+    const top = stacks?.under.get(id);
+    if (found && !found.has(id)) setFind(NO_FIND);
+    if (top) setOpenStacks((was) => new Set(was).add(top));
+    showCard(id);
+  };
+  const onRecapCard = useCallback((id: string) => recapCard.current(id), []);
   // the edit lets it go there. Following it would switch the lane under someone typing; a wide screen shows every lane.
   const shownLane = narrow ? board.lanes[at]?.lane.id : undefined;
   const prevLanes = useRef<Map<string, string>>(new Map());
@@ -5798,7 +5812,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && tickets.length > 0 && (
         <ParkLot tickets={tickets} lanes={LANES[kind]} canWrite={!rs.readOnly && !rewinding} ends={opening.ends} onBack={bringBack} onSurprise={surprise} opened={parkedAt} />
       )}
-      {room && board.cards > 0 && <RecapPanel recap={board} groups={recapParted} share={share} canCopy={copyable} onCopy={onRecapCopy} onCopyLane={onRecapCopyLane} onSave={onRecapSave} next={over === "again" ? undefined : next} onWrapUp={wrapUpOn && ended ? openWrapUp : undefined} onLaunch={launchOn ? onRecapLaunch : undefined} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} taken={taken} tasks={outcomes} could={copyable && cardTasks.many && (ended || outcomes.size > 0) ? couldBeTasks(nextTasks, cardTasks.value.task) : 0} onCould={onRecapTasks} onTasks={onTasks} sentOn={sentShown} onSentOpen={onSentOpen} followUps={plans.followUps} onPlan={plans.value.open} canVote={!rs.readOnly && !ended} onNotes={iHosted ? openNotes : undefined} />}
+      {room && board.cards > 0 && <RecapPanel recap={board} groups={recapParted} share={share} canCopy={copyable} onCopy={onRecapCopy} onCopyLane={onRecapCopyLane} onSave={onRecapSave} next={over === "again" ? undefined : next} onWrapUp={wrapUpOn && ended ? openWrapUp : undefined} onLaunch={launchOn ? onRecapLaunch : undefined} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} taken={taken} tasks={outcomes} could={copyable && cardTasks.many && (ended || outcomes.size > 0) ? couldBeTasks(nextTasks, cardTasks.value.task) : 0} onCould={onRecapTasks} onTasks={onTasks} sentOn={sentShown} onSentOpen={onSentOpen} followUps={plans.followUps} onPlan={plans.value.open} canVote={!rs.readOnly && !ended} onNotes={iHosted ? openNotes : undefined} onCard={onRecapCard} />}
       {room && wrapOpen && (
         <WrapUp title={opening.title} kind={kind} board={board} open={stillOpen} entries={entries} veiled={veiled} hues={hues}
           host={liveEnd?.host ?? null} start={liveEnd?.startedAt} end={liveEnd?.endedAt ?? undefined}
