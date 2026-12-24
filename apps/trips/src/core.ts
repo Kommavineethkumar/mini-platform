@@ -374,6 +374,22 @@ export function full(c: Contents): Contents {
   return c;
 }
 
+/** What goes along when a trip moves by `days`: what is on the plan, what is still to book, and what to do before it by a day. What is
+ *  booked has its dates from somebody else. `only`: the ids of the only things to move. */
+export function movedAlong(c: Contents, days: number, only?: readonly string[]): { contents: Contents; moved: string[] } {
+  const moved: string[] = [], goes = (id: string): boolean => (only && !only.includes(id) ? false : (moved.push(id), true));
+  if (!days) return { contents: c, moved };
+  return {
+    contents: {
+      ...c,
+      plan: c.plan.map((p) => (p.day && goes(p.id) ? { ...p, day: addDays(p.day, days) } : p)),
+      bookings: c.bookings.map((b) => (b.open && b.from && goes(b.id) ? { ...b, from: addDays(b.from, days), ...(b.to ? { to: addDays(b.to, days) } : {}) } : b)),
+      todo: c.todo.map((t) => (t.day && !t.done && goes(t.id) ? { ...t, day: addDays(t.day, days) } : t)),
+    },
+    moved,
+  };
+}
+
 /** The trip once more, from `from` on: its plan day for day, its packing list and what to do before it with nothing ticked, and of its bookings only what was still to book. Nobody is on any of it. */
 export function duplicate(trip: Trip, c: Contents, id: string, name: string, from: string, newId: (n: number) => string): { trip: Trip; contents: Contents } {
   const by = trip.from && from ? daysBetween(trip.from, from) : null;

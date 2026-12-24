@@ -9,9 +9,9 @@ import { addToSchedule } from "./schedule";
 import { copyText } from "./shared";
 import type { TripList, TripOut } from "./worker";
 
-export interface TripValues { /** Everything on the plan moves with the first day. */ movePlan?: boolean; name: string; from: string; to: string; when: string; places: string; note: string }
+export interface TripValues { /** What has a day and is not booked moves with the first day. */ movePlan?: boolean; name: string; from: string; to: string; when: string; places: string; note: string }
 
-/** `planned`: how many things on the plan have a day. */
+/** `planned`: how many things go along when the trip moves (core.ts `movedAlong`). */
 export function TripForm({ trip, planned = 0, name: start = "", sub, onSave, onClose }: { trip?: TripRow; planned?: number; name?: string; sub?: string; onSave: (v: TripValues) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(trip?.name ?? start);
   const [dated, setDated] = useState<"yes" | "no">(trip && !trip.from ? "no" : "yes");
@@ -39,7 +39,7 @@ export function TripForm({ trip, planned = 0, name: start = "", sub, onSave, onC
             <DateField label="First day" {...wrong(from)} invalid={wrong(from).invalid && !!name.trim()} value={from} onInput={(v) => { setFrom(v); if (!to || to < v) setTo(trip?.days && isDay(v) ? addDays(v, trip.days - 1) : v); }} />
             <DateField label="Last day" value={to} min={from || undefined} onInput={setTo} />
           </div> : <Field label="When, roughly" value={when} onInput={setWhen} onEnter={save} placeholder="Some time in May" />}
-          {by !== 0 && <Checkbox checked={movePlan} onChange={setAlong} label="Move the plan along" sub={`${plural(planned, "thing")} on the plan ${planned === 1 ? "goes" : "go"} ${plural(Math.abs(by), "day")} ${by > 0 ? "later" : "earlier"}. Bookings keep their dates.`} />}
+          {by !== 0 && <Checkbox checked={movePlan} onChange={setAlong} label="Move the plan along" sub={`${plural(planned, "thing")} ${planned === 1 ? "goes" : "go"} ${plural(Math.abs(by), "day")} ${by > 0 ? "later" : "earlier"}. What is booked keeps its dates.`} />}
           {trip?.from && !movePlan && <p class="hint">What is on the plan keeps its own dates. What no longer fits is shown under the plan, so nothing is lost.</p>}
         </div>
         <Field label="Places (optional)" value={places} onInput={setPlaces} onEnter={save} placeholder="Florence, Pisa, Lucca" />

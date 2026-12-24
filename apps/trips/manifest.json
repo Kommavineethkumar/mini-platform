@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1393,7 +1393,7 @@
     {
       "id": "trips.add.v1",
       "title": "Add a trip",
-      "description": "Adds a trip with a name and, when known, its first and last day. It books nothing. Use this when the person is going somewhere and wants to plan it.",
+      "description": "Adds a trip with a name and, when known, its first and last day, and in the same call everything the person already said about it: the plan, what is booked or still to book, what to do before it and what to pack. All of it is added, or nothing. It books nothing. Use this when the person is going somewhere and wants to plan it. Give only what they said or asked you to work out.",
       "input": {
         "type": "object",
         "properties": {
@@ -1423,6 +1423,170 @@
           "note": {
             "type": "string",
             "maxLength": 2000
+          },
+          "plan": {
+            "type": "array",
+            "description": "What is on the plan",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "What it is, like “09:30 train to Pisa”",
+                  "maxLength": 200
+                },
+                "day": {
+                  "type": "string",
+                  "description": "The day, YYYY-MM-DD. Left out: it goes under Ideas"
+                },
+                "time": {
+                  "type": "string",
+                  "description": "HH:MM, local to the place, when it is not in the text"
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
+          },
+          "bookings": {
+            "type": "array",
+            "description": "Bookings they have, and what is still to book",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "flight",
+                    "train",
+                    "bus",
+                    "car",
+                    "stay",
+                    "ticket",
+                    "other"
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Like “Hotel Giotto” or “Flight to Pisa”",
+                  "maxLength": 200
+                },
+                "from": {
+                  "type": "string",
+                  "description": "The day it starts, YYYY-MM-DD"
+                },
+                "fromTime": {
+                  "type": "string",
+                  "description": "HH:MM as printed, local to that place. Never convert it"
+                },
+                "to": {
+                  "type": "string",
+                  "description": "The day it ends, YYYY-MM-DD. Left out when it is the same day"
+                },
+                "toTime": {
+                  "type": "string",
+                  "description": "HH:MM as printed, local to that place. Never convert it"
+                },
+                "code": {
+                  "type": "string",
+                  "description": "The booking code",
+                  "maxLength": 80
+                },
+                "place": {
+                  "type": "string",
+                  "description": "The address or place",
+                  "maxLength": 200
+                },
+                "phone": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "bookedBy": {
+                  "type": "string",
+                  "description": "Empty when it is still to book. Left out: they have booked it"
+                }
+              },
+              "required": [
+                "title"
+              ]
+            }
+          },
+          "todo": {
+            "type": "array",
+            "description": "Small jobs to do before it, like “Get a visa”",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "What to do, in a few words"
+                },
+                "day": {
+                  "type": "string",
+                  "description": "Do it by this day, YYYY-MM-DD"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
+          },
+          "packing": {
+            "type": "object",
+            "description": "What to pack",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Things they named, each like “3 socks”"
+              },
+              "usual": {
+                "type": "boolean",
+                "description": "True to add the usual things for its nights. On when nights, weather, plane or extras is given"
+              },
+              "nights": {
+                "type": "integer",
+                "description": "How many nights. Left out: as many as the trip has",
+                "minimum": 0,
+                "maximum": 365
+              },
+              "weather": {
+                "type": "string",
+                "enum": [
+                  "warm",
+                  "mixed",
+                  "cold"
+                ]
+              },
+              "plane": {
+                "type": "boolean",
+                "description": "Whether they fly. Left out: yes when a flight is among the bookings"
+              },
+              "extras": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "beach",
+                    "hiking",
+                    "work",
+                    "baby"
+                  ]
+                }
+              }
+            }
           }
         },
         "required": [
@@ -1525,6 +1689,48 @@
               "when"
             ]
           },
+          "with": {
+            "type": "object",
+            "description": "How much of each it starts with",
+            "properties": {
+              "plan": {
+                "type": "integer"
+              },
+              "bookings": {
+                "type": "integer"
+              },
+              "todo": {
+                "type": "integer"
+              },
+              "packing": {
+                "type": "integer"
+              }
+            }
+          },
+          "also": {
+            "type": "array",
+            "description": "Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked",
+            "items": {
+              "type": "object",
+              "properties": {
+                "why": {
+                  "type": "string",
+                  "description": "What it is, and when to make the call"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "why",
+                "action",
+                "input"
+              ]
+            }
+          },
           "undo": {
             "type": "object",
             "description": "How to take this back: run this action with this input",
@@ -1555,13 +1761,13 @@
       "handler": "worker",
       "preview": {
         "kind": "text",
-        "template": "Adds the trip “{name}”"
+        "template": "Adds the trip “{name}” with the plan, bookings and packing list given for it; it books nothing"
       }
     },
     {
       "id": "trips.update.v1",
       "title": "Change a trip",
-      "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true.",
+      "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true. When its days are on their Schedule or its costs in Shared costs, the answer says under “also” what to change there.",
       "input": {
         "type": "object",
         "properties": {
@@ -1598,14 +1804,14 @@
           },
           "movePlan": {
             "type": "boolean",
-            "description": "True to move everything on the plan by as many days as the first day moves. Bookings keep their dates"
+            "description": "True to move everything along by as many days as the first day moves: the plan, what is still to book and what to do before it. What is booked keeps its dates"
           },
           "moveOnly": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "With movePlan, the ids of the only things on the plan to move. Left out: everything"
+            "description": "With movePlan, the ids of the only things to move. Left out: everything"
           }
         },
         "required": [
@@ -1707,6 +1913,38 @@
               "status",
               "when"
             ]
+          },
+          "moved": {
+            "type": "integer",
+            "description": "How many things went along with the first day"
+          },
+          "also": {
+            "type": "array",
+            "description": "Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked",
+            "items": {
+              "type": "object",
+              "properties": {
+                "why": {
+                  "type": "string",
+                  "description": "What it is, and when to make the call"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "why",
+                "action",
+                "input"
+              ]
+            }
+          },
+          "schedule": {
+            "type": "string",
+            "description": "What became of the trip's days on the person's Schedule, when they stood there"
           },
           "undo": {
             "type": "object",
@@ -1898,7 +2136,7 @@
     {
       "id": "trips.delete.v1",
       "title": "Delete a trip",
-      "description": "Deletes a trip with its plan, bookings and packing list. It can be brought back for 30 days. A shared trip is not deleted: its owner stops sharing it in Trips first.",
+      "description": "Deletes a trip with its plan, bookings and packing list. It can be brought back for 30 days. A shared trip is not deleted: its owner stops sharing it in Trips first. The answer says under “also” what is left of it on their Schedule and in Shared costs.",
       "input": {
         "type": "object",
         "properties": {
@@ -1928,6 +2166,34 @@
               "id",
               "name"
             ]
+          },
+          "also": {
+            "type": "array",
+            "description": "Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked",
+            "items": {
+              "type": "object",
+              "properties": {
+                "why": {
+                  "type": "string",
+                  "description": "What it is, and when to make the call"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "why",
+                "action",
+                "input"
+              ]
+            }
+          },
+          "schedule": {
+            "type": "string",
+            "description": "What became of the trip's days on the person's Schedule, when they stood there"
           },
           "undo": {
             "type": "object",
@@ -2073,6 +2339,34 @@
               "status",
               "when"
             ]
+          },
+          "also": {
+            "type": "array",
+            "description": "Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked",
+            "items": {
+              "type": "object",
+              "properties": {
+                "why": {
+                  "type": "string",
+                  "description": "What it is, and when to make the call"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "why",
+                "action",
+                "input"
+              ]
+            }
+          },
+          "schedule": {
+            "type": "string",
+            "description": "What became of the trip's days on the person's Schedule, when they stood there"
           }
         },
         "required": [
@@ -4313,9 +4607,12 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Add something from a trip to your Schedule when you ask for it, show the time you set aside for a trip there, and show what the trip costs from Shared costs",
+      "reason": "Put a trip's days on your Schedule when you ask for it and keep them right when the trip changes, show the time you set aside for a trip there, and show what the trip costs from Shared costs",
       "actions": [
         "schedule.event.create.v1",
+        "schedule.event.change.v1",
+        "schedule.event.remove.v1",
+        "schedule.origin.events.v1",
         "schedule.about.list.v1",
         "sharedcosts.groups.list.v1",
         "sharedcosts.costs.list.v1"
