@@ -92,6 +92,9 @@ describe("searchSettings", () => {
     const here = [{ value: "notifications", label: "General › Notifications", icon: "bell" }];
     expect(searchSettings(here, "notifications from each app")[0]).toMatchObject({ value: "notifications", row: "notification-apps" });
   });
+  it("still finds Add an assistant by the words it had before", () => {
+    for (const w of ["add an assistant", "register agent", "register agent provider"]) expect(searchSettings(SECTIONS, w)[0], w).toMatchObject({ value: "models", row: "add-acp" });
+  });
   it("finds Find by key in Shortcuts", () => {
     const keys = [{ value: "shortcuts", label: "General › Shortcuts", icon: "gear" }];
     for (const w of ["find by key", "what a key does"]) expect(searchSettings(keys, w)[0], w).toMatchObject({ value: "shortcuts", row: "find-action" });
