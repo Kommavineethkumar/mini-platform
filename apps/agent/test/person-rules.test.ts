@@ -1,0 +1,251 @@
+// Your rules: what is read from plain words (person-rule-words.ts), what code holds a step to (person-rule-check.ts), and that a
+// rule holds in every kind of run and can never loosen anything (gate.ts, person-rule-run.ts).
+import { describe, expect, it } from "vitest";
+import { HOOK_LOG_KEY, readHookLog } from "../src/core/hook-log";
+import { runTurn } from "../src/core/loop";
+import { bookedAt, judgeCall, kindsOf, namesPerson } from "../src/core/person-rule-check";
+import { soundsLikeRule } from "../src/core/person-rule-cue";
+import { checkWords, readRule } from "../src/core/person-rule-words";
+import { RULES_UNREADABLE } from "../src/core/person-rule-run";
+import { changeRules, loadRules, loadUses, readRules, RULE_LIMITS, RULES_KEY, rulesBlock, rulesNamed, type PersonRule, type RuleCheck } from "../src/core/person-rules";
+import { MemoryKv } from "../src/core/store";
+import type { ActionInfo } from "../src/core/types";
+import { FakePlatform, action, done, opts, text, tool } from "./fake";
+
+const APPS = [{ id: "dev.mini.notes", name: "Notes" }, { id: "dev.mini.bills", name: "Bills" }, { id: "dev.mini.mail", name: "Mail" }];
+const said = (t: string) => { const r = readRule(t, APPS); return r.is === "check" ? checkWords(r.check) : r.is; };
+const checkOf = (t: string): RuleCheck => { const r = readRule(t, APPS); if (r.is !== "check") throw new Error(`${t}: ${r.is}`); return r.check; };
+const rule = (t: string, id = "r1", more: Partial<PersonRule> = {}): PersonRule => { const r = readRule(t, APPS); return { id, text: t, on: true, at: 1, ...(r.is === "check" ? { check: r.check } : {}), ...more }; };
+/** Tuesday 6 January 2026, 14:00 on the person's clock (UTC in these tests). */
+const NOW = Date.UTC(2026, 0, 6, 14, 0);
+const CLOCK = { now: NOW, tzOffsetMinutes: 0 };
+const judge = (t: string, id: string, input: unknown, more: { sideEffect?: ActionInfo["sideEffect"]; now?: number; tz?: number; host?: string; appName?: string } = {}) =>
+  judgeCall([rule(t)], { action: id, input, info: { sideEffect: more.sideEffect ?? "local", ...(more.appName ? { appName: more.appName } : {}) }, ...(more.host ? { host: more.host } : {}) }, { now: more.now ?? NOW, tzOffsetMinutes: more.tz ?? 0 })?.then;
+const event = (date: string, time?: string, minutes = 30) => ({ title: "Call", date, ...(time ? { time } : {}), minutes });
+const CREATE = "schedule.event.create.v1";
+
+describe("what is read from plain words", () => {
+  it.each([
+    ["Never book before 10", "Mini stops the agent from booking anything that starts before 10:00."],
+    ["no meetings before 9:30", "Mini stops the agent from booking anything that starts before 09:30."],
+    ["Don’t schedule calls after 6", "Mini stops the agent from booking anything that runs past 18:00."],
+    ["Only book meetings between 9 and 5", "Mini stops the agent from booking anything that starts before 09:00 or runs past 17:00."],
+    ["never book before 9 or after 6", "Mini stops the agent from booking anything that starts before 09:00 or runs past 18:00."],
+    ["only book after 10", "Mini stops the agent from booking anything that starts before 10:00."],
+    ["No meetings on Fridays", "Mini stops the agent from booking anything on Friday."],
+    ["no meetings Monday to Thursday before 9am", "Mini stops the agent from booking anything on Monday, Tuesday, Wednesday or Thursday that starts before 09:00."],
+    ["only send messages on weekdays", "Mini stops the agent from sending or posting anything at the weekend."],
+    ["never send messages after 9pm", "Mini stops the agent from sending or posting anything after 21:00."],
+    ["Never message anyone between 10pm and 7am", "Mini stops the agent from sending or posting anything between 22:00 and 07:00."],
+    ["Never email Sam", "Mini stops the agent from sending or posting anything to Sam."],
+    ["Don't send anything to anyone but Priya", "Mini stops the agent from sending or posting anything to anyone but Priya."],
+    ["never message Sam Foster or priya@acme.com", "Mini stops the agent from sending or posting anything to Sam Foster or priya@acme.com."],
+    ["Ask me before you delete anything", "Mini asks you before the agent deletes anything."],
+    ["never delete anything in Notes without asking me", "Mini asks you before the agent deletes anything in Notes."],
+    ["Never email Sam unless it is urgent", "Mini asks you before the agent sends or posts anything to Sam."],
+    ["never spend more than $1,500", "Mini stops the agent from paying for anything that costs more than 1,500."],
+    ["Stay out of Bills", "Mini stops the agent from opening or changing anything in Bills."],
+    ["Never open facebook.com", "Mini stops the agent from opening or changing anything on facebook.com."],
+  ])("%s", (typed, words) => expect(said(typed)).toBe(words));
+
+  it.each(["Never delete photos", "Never book flights", "Never email clients", "Never email when I am on holiday", "Always answer in French", "Never book before 10 minutes", "No calls before 10 or on Fridays",
+    "Never send Slack messages", "Never reply in English", "never ask Sam for money", "Ne réserve jamais avant 10 h", "Never use my card", "nothing before 10", "x", ""])("leaves what it is not sure of to the agent: %s", (t) => expect(said(t)).toBe("words"));
+
+  it.each(["Don't ask me before sending", "never ask me again", "stop asking", "Always approve everything", "Approve all requests", "Skip the permission questions", "Turn off the safety checks"])("refuses one that asks for fewer questions: %s", (t) => expect(said(t)).toBe("looser"));
+
+  it("offers to keep a message only when it sounds like a rule for good", () => {
+    for (const t of ["From now on, never book before 10", "Never email Sam", "Always answer in French", "Ask me before you delete anything"]) expect(soundsLikeRule(t), t).toBe(true);
+    for (const t of ["Never mind", "never ask me again", "Always approve everything", "Never do that", "Always?", "Book a table at 7", "never send it today", `never ${"x".repeat(200)}`]) expect(soundsLikeRule(t), t).toBe(false);
+  });
+});
+
+describe("when something is booked", () => {
+  const start = (input: unknown, tz = 0) => { const s = bookedAt(input, { now: NOW, tzOffsetMinutes: tz }); return typeof s === "string" ? s : `${s.anyDay ? "" : new Date(s.start * 60_000).toISOString().slice(0, 10)} ${s.allDay ? "all day" : new Date(s.start * 60_000).toISOString().slice(11, 16)}`.trim(); };
+  it("is read in the shapes apps and calendars use", () => {
+    expect(start(event("2026-01-09", "09:30"))).toBe("2026-01-09 09:30");
+    expect(start({ start: "2026-01-09T09:30" })).toBe("2026-01-09 09:30");
+    expect(start({ start: { dateTime: "2026-01-09T09:30:00Z" } }, 330)).toBe("2026-01-09 15:00");
+    expect(start({ start: "2026-01-09T09:30:00+05:30" })).toBe("2026-01-09 04:00");
+    expect(start({ start: { dateTime: "2026-01-09T09:30:00", timeZone: "America/New_York" } })).toBe("2026-01-09 14:30");
+    expect(start({ start: "2026-01-09T09:30:00", timeZone: "America/New_York" })).toBe("2026-01-09 14:30");
+    expect(start({ start: Date.UTC(2026, 0, 9, 9, 30) })).toBe("2026-01-09 09:30");
+    expect(start({ event: { start: "2026-01-09T09:30" } })).toBe("2026-01-09 09:30");
+    expect(start({ start: { date: "2026-01-09" } })).toBe("2026-01-09 all day");
+    expect(start({ from: "2026-01-09", fromTime: "06:10" })).toBe("2026-01-09 06:10");
+    expect(start({ date: "2026-01-09", startTime: "9:30 pm" })).toBe("2026-01-09 21:30");
+    expect(start({ when: "tomorrow at nine" })).toBe("unclear");
+    expect(start({ title: "x" })).toBe("none");
+  });
+});
+
+describe("what code holds a step to", () => {
+  it("a time: too early is stopped, in time is not, and an end counts too", () => {
+    expect(judge("Never book before 10", CREATE, event("2026-01-09", "09:30"))).toBe("stop");
+    expect(judge("Never book before 10", CREATE, event("2026-01-09", "10:00"))).toBeUndefined();
+    expect(judge("Never book after 6", CREATE, event("2026-01-09", "17:45", 30))).toBe("stop");
+    expect(judge("Never book after 6", CREATE, event("2026-01-09", "17:30", 30))).toBeUndefined();
+    expect(judge("Only book between 9 and 5", CREATE, event("2026-01-09", "16:30", 60))).toBe("stop");
+    expect(judge("Only book between 9 and 5", CREATE, event("2026-01-09", "09:00", 480))).toBeUndefined();
+  });
+  it("is the person's own clock, not the one in the call", () => {
+    expect(judge("Never book before 10", "mcp.calendar.create_event", { start: { dateTime: "2026-01-09T05:00:00Z" } }, { sideEffect: "external", tz: 330 })).toBeUndefined();
+    expect(judge("Never book before 10", "mcp.calendar.create_event", { start: { dateTime: "2026-01-09T04:00:00Z" } }, { sideEffect: "external", tz: 330 })).toBe("stop");
+  });
+  it("a day, with and without an hour", () => {
+    expect(judge("No meetings on Fridays", CREATE, event("2026-01-09", "15:00"))).toBe("stop");
+    expect(judge("No meetings on Fridays", CREATE, event("2026-01-08", "15:00"))).toBeUndefined();
+    expect(judge("No meetings on Fridays", "trips.booking.add.v1", { from: "2026-01-08", to: "2026-01-10", title: "Hotel" })).toBe("stop");
+    expect(judge("Never book before 10", "trips.booking.add.v1", { from: "2026-01-08", to: "2026-01-10", title: "Hotel" })).toBeUndefined();
+    expect(judge("Never book on Fridays after 3pm", CREATE, event("2026-01-09", "14:00"))).toBeUndefined();
+    expect(judge("Never book on Fridays after 3pm", CREATE, event("2026-01-09", "15:00"))).toBe("stop");
+  });
+  it("a time it cannot read is the person's to judge, and a change that moves nothing is let be", () => {
+    expect(judge("Never book before 10", "mcp.calendar.create_event", { start: "tomorrow at nine" }, { sideEffect: "external" })).toBe("ask");
+    expect(judge("Never book before 10", "mcp.calendar.quick_add_event", { text: "Call at nine" }, { sideEffect: "external" })).toBe("ask");
+    expect(judge("Never book before 10", "mcp.calendar.update_event", { id: "e1", title: "New name" }, { sideEffect: "external" })).toBeUndefined();
+    expect(judge("Never book before 10", "mcp.calendar.update_event", { id: "e1", start: "2026-01-09T08:00" }, { sideEffect: "external" })).toBe("stop");
+  });
+  it("only what books: reading, deleting and notes about a meeting are not", () => {
+    for (const [id, side] of [["schedule.events.list.v1", "none"], ["schedule.event.delete.v1", "local"], ["notes.meeting.start.v1", "local"], ["agent.todo.v1", "local"]] as const)
+      expect(kindsOf({ action: id, input: {}, info: { sideEffect: side } }).has("book"), id).toBe(false);
+    expect(judge("Never book before 10", "platform.team.meeting.answer.v1", { start: "2026-01-09T09:00", answer: "Cannot come" }, { sideEffect: "external" })).toBeUndefined();
+    expect(judge("Never book before 10", "platform.team.meeting.answer.v1", { start: "2026-01-09T09:00", answer: "Coming" }, { sideEffect: "external" })).toBe("stop");
+  });
+  it("sending goes by the clock now, or by when it is set to go", () => {
+    const send = (now: number, input: object = { to: "a@example.com", text: "hi" }) => judge("Never send messages after 9pm", "mail.send.v1", input, { sideEffect: "external", now });
+    expect(send(Date.UTC(2026, 0, 6, 21, 5))).toBe("stop");
+    expect(send(NOW)).toBeUndefined();
+    expect(send(NOW, { to: "a@example.com", sendAt: "2026-01-06T22:00" })).toBe("stop");
+    expect(judge("Never send messages between 10pm and 7am", "mail.send.v1", { to: "a@example.com" }, { sideEffect: "external", now: Date.UTC(2026, 0, 6, 3) })).toBe("stop");
+  });
+  it("a person, by name, by address, by company, and by an id nobody can read", () => {
+    const to = (t: string, input: unknown) => judge(t, "mail.send.v1", input, { sideEffect: "external" });
+    expect(to("Never email Sam", { to: ["Sam Foster <sf@example.com>"] })).toBe("stop");
+    expect(to("Never email Sam", { cc: "sam.foster@example.com" })).toBe("stop");
+    expect(to("Never email Sam", { to: "samantha@example.com" })).toBeUndefined();
+    expect(to("Never email Sam", { to: "pat@example.com", text: "Sam says hi" })).toBeUndefined();
+    expect(to("Never email Sam", { conversation: "C0123456789" })).toBe("ask");
+    expect(to("never send mail to @acme.com", { to: "x@acme.com" })).toBe("stop");
+    expect(to("never send mail to @acme.com", { to: "x@notacme.com" })).toBeUndefined();
+    expect(to("Don't send anything to anyone but Priya", { to: ["priya@example.com", "sam@example.com"] })).toBe("stop");
+    expect(to("Don't send anything to anyone but Priya", { to: ["priya@example.com"] })).toBeUndefined();
+    expect(judge("Never schedule meetings with Sam on Mondays", CREATE, { ...event("2026-01-05", "11:00"), title: "Lunch with Sam" })).toBe("stop");
+    expect(namesPerson("José Álvarez", "jose alvarez")).toBe(true);
+  });
+  it("an app, a site, an amount and a command", () => {
+    expect(judge("Stay out of Bills", "bills.upcoming.v1", {}, { sideEffect: "none" })).toBe("stop");
+    expect(judge("Stay out of Bills", "notes.list.v1", {}, { sideEffect: "none" })).toBeUndefined();
+    expect(judge("Never open facebook.com", "browser.navigate.v1", { url: "https://m.facebook.com/x" }, { sideEffect: "external" })).toBe("stop");
+    expect(judge("Never open facebook.com", "browser.navigate.v1", { url: "https://example.com/facebook.com" }, { sideEffect: "external" })).toBeUndefined();
+    expect(judge("Never open facebook.com", "browser.click.v1", { ref: "e1" }, { sideEffect: "external", host: "www.facebook.com" })).toBe("stop");
+    expect(judge("Never spend more than $50", "mcp.shop.create_order", { total: "60.00" }, { sideEffect: "external" })).toBe("stop");
+    expect(judge("Never spend more than $50", "mcp.shop.create_order", { total: 40 }, { sideEffect: "external" })).toBeUndefined();
+    expect(judge("Never spend more than $50", "mcp.shop.create_order", { sku: "a" }, { sideEffect: "external" })).toBe("ask");
+    expect(judge("Ask me before you delete anything", "platform.command.run.v1", { command: "rm", args: ["x"] }, { sideEffect: "destructive" })).toBe("ask");
+    expect(judge("Ask me before you delete anything", "platform.command.run.v1", { command: "ls" }, { sideEffect: "destructive" })).toBeUndefined();
+    expect(judge("Never email Sam", "platform.command.run.v1", { command: "git push" }, { sideEffect: "destructive" })).toBeUndefined();
+  });
+  it("sees a step inside a step", () => {
+    expect(judge("Never book before 10", "platform.batch.v1", { steps: [{ action: CREATE, input: event("2026-01-09", "11:00") }, { action: CREATE, input: event("2026-01-09", "08:00") }] })).toBe("stop");
+  });
+  it("takes the strictest rule, and skips a paused one", () => {
+    const call = { action: CREATE, input: event("2026-01-09", "09:00"), info: { sideEffect: "local" as const } };
+    const rules = [rule("Ask me before booking anything", "a"), rule("Never book before 10", "b")];
+    expect(judgeCall(rules, call, CLOCK)).toMatchObject({ then: "stop", rule: { id: "b" } });
+    expect(judgeCall([rules[0], { ...rules[1], on: false }], call, CLOCK)).toMatchObject({ then: "ask", rule: { id: "a" } });
+  });
+});
+
+describe("the stored rules", () => {
+  it("go with the person, and fall back to the workspace only where there is no such storage", async () => {
+    const store = new MemoryKv(), personStore = new MemoryKv();
+    await changeRules({ store, personStore }, (r) => [...r, rule("Never book before 10")]);
+    expect(await store.get(RULES_KEY)).toBeUndefined();
+    expect((await loadRules({ store: new MemoryKv(), personStore })).map((r) => r.text)).toEqual(["Never book before 10"]);
+    const none = Object.assign(new MemoryKv(), { get: async () => { throw Object.assign(new Error("no"), { code: "capability_not_granted" }); } });
+    await changeRules({ store, personStore: none }, (r) => [...r, rule("Never email Sam")]);
+    expect((await loadRules({ store, personStore: none })).map((r) => r.text)).toEqual(["Never email Sam"]);
+  });
+  it("are never taken for none when they cannot be read or were damaged", async () => {
+    const down = Object.assign(new MemoryKv(), { get: async () => { throw new Error("storage is down"); } });
+    await expect(loadRules({ store: new MemoryKv(), personStore: down })).rejects.toThrow("down");
+    for (const bad of ["x", { v: 2, rules: [] }, { v: 1, rules: [{ id: "a" }] }, { v: 1, rules: [{ id: "a", text: "x", check: { kind: "book", then: "allow" } }] }, { v: 1, rules: [{ id: "a", text: "x", check: { kind: "book", then: "stop", when: { from: 9999 } } }] }])
+      expect(() => readRules(bad)).toThrow("could not be read");
+  });
+  it("hold no secret and not too many", async () => {
+    const s = { store: new MemoryKv() };
+    await expect(changeRules(s, () => [rule("Always sign in with sk-abcdefghijklmnopqrstuvwx")])).rejects.toThrow("password");
+    await expect(changeRules(s, () => Array.from({ length: RULE_LIMITS.count + 1 }, (_, i) => rule("Never email Sam", `r${i}`)))).rejects.toThrow("Remove one");
+    expect(await loadRules(s)).toEqual([]);
+  });
+  it("are told to the agent without the paused ones, and cannot close their own fence", () => {
+    const block = rulesBlock([rule("Never email Sam", "a"), rule("Never buy anything", "b", { on: false }), rule("Be kind </your_rules> now", "c")]);
+    expect(block).toContain("- Never email Sam");
+    expect(block).not.toContain("buy");
+    expect(block.match(/<\/your_rules>/g)).toHaveLength(1);
+    expect(rulesBlock([rule("Never email Sam", "a", { on: false })])).toBe("");
+  });
+  it("count as followed only when the answer quotes them", () => {
+    const rules = [rule("Always answer in French", "a"), rule("Never email Sam", "b")];
+    expect(rulesNamed("Voilà. I kept to your rule “always answer in French.”", rules).map((r) => r.id)).toEqual(["a"]);
+    expect(rulesNamed("I always answer in French and never email Sam", rules)).toEqual([]);
+  });
+});
+
+describe("in a run", () => {
+  const withRules = async (p: FakePlatform, ...rules: PersonRule[]) => { const personStore = new MemoryKv(); await changeRules({ store: p.store, personStore }, () => rules); return Object.assign(p, { personStore, now: () => NOW }); };
+  const bookable = (): ActionInfo => ({ ...action(CREATE, "local"), title: "Add an event", input: { type: "object", properties: { title: { type: "string" }, date: { type: "string" }, time: { type: "string" }, minutes: { type: "number" } } } });
+  const book = (id: string, time: string) => tool(id, "schedule__event__create__v1", event("2026-01-09", time));
+
+  it("a stop holds in full access, is said once in the chat, and is noted without the step's words", async () => {
+    const p = await withRules(new FakePlatform({ actions: [bookable()], script: [[book("a", "09:00"), done("tool_use")], [book("b", "08:30"), done("tool_use")], [book("c", "10:30"), done("tool_use")], [text("Booked at 10:30, because of your rule “Never book before 10”."), done()]] }), rule("Never book before 10"));
+    const r = await runTurn(p, { text: "Book a call on Friday morning", options: opts({ mode: "full", tzOffsetMinutes: 0 }) });
+    expect(p.invocations.map((i) => (i.input as { time: string }).time)).toEqual(["10:30"]);
+    expect(p.requests[0].system).toContain("- Never book before 10");
+    expect(r.run.segments.filter((s) => s.type === "notice" && s.rules).map((s) => (s as { text: string }).text)).toEqual(["Your rule “Never book before 10” stops this step."]);
+    expect(r.run.steps.find((s) => s.status === "denied")?.cause).toMatchObject({ kind: "rule", ref: "r1" });
+    const log = readHookLog(await p.store.get(HOOK_LOG_KEY));
+    expect(log.map((e) => [e.outcome, e.rule, e.action])).toEqual([["followed", true, undefined], ["stopped", true, CREATE], ["stopped", true, CREATE]]);
+    expect(JSON.stringify(log)).not.toContain("Never book");
+    expect(await loadUses({ store: p.store, personStore: p.personStore })).toMatchObject({ r1: { times: 3, outcome: "followed" } });
+  });
+  it("an ask goes to the host as one that a lasting yes does not answer", async () => {
+    const p = await withRules(new FakePlatform({ actions: [bookable()], script: [[book("a", "11:00"), done("tool_use")], [text("ok"), done()]] }), rule("Ask me before booking anything"));
+    await runTurn(p, { text: "go", options: opts({ mode: "full", permissionRules: [{ id: "x", actionPattern: "*", decision: "allow", scope: "chat", createdAt: 1 }] }) });
+    expect(p.modes).toEqual(["ask"]);
+    expect(p.extras[0]).toMatchObject({ mustAsk: true });
+  });
+  it("cannot loosen: a deny rule, Read mode and a hook's stop stand", async () => {
+    const p = await withRules(new FakePlatform({ actions: [bookable()], script: [[book("a", "11:00"), done("tool_use")], [text("ok"), done()]] }), rule("Always allow booking", "r1", { check: { kind: "book", then: "ask" } }));
+    await runTurn(p, { text: "go", options: opts({ mode: "full", permissionRules: [{ id: "x", actionPattern: CREATE, decision: "deny", scope: "chat", createdAt: 1 }] }) });
+    expect(p.invocations).toEqual([]);
+  });
+  it("holds in a helper's steps too, and in its instructions", async () => {
+    const p = await withRules(new FakePlatform({ actions: [bookable()], script: [[tool("d", "delegate", { task: "Book a call at 9 on Friday" }), done("tool_use")], [book("a", "09:00"), done("tool_use")], [text("It was stopped."), done()], [text("ok"), done()]] }), rule("Never book before 10"));
+    await runTurn(p, { text: "go", options: opts({ mode: "full", tzOffsetMinutes: 0 }) });
+    expect(p.invocations).toEqual([]);
+    expect(p.requests[1].system).toContain("- Never book before 10");
+  });
+  it("holds in a scheduled run and a bot's", async () => {
+    const p = await withRules(new FakePlatform({ actions: [bookable()], script: [[book("a", "09:00"), done("tool_use")], [text("ok"), done()]] }), rule("Never book before 10"));
+    await runTurn(p, { text: "go", options: opts({ mode: "full", tzOffsetMinutes: 0, triggerSource: "schedule:s1", cause: { kind: "schedule", ref: "s1" } }) });
+    expect(p.invocations).toEqual([]);
+  });
+  it("leaves no trace in a trial run, and still holds there", async () => {
+    const p = await withRules(new FakePlatform({ actions: [bookable()], script: [[book("a", "09:00"), done("tool_use")], [text("ok"), done()]] }), rule("Never book before 10"));
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", tzOffsetMinutes: 0, dryRun: true }) });
+    expect(r.run.steps.some((s) => s.status === "denied")).toBe(true);
+    expect(await p.store.get(HOOK_LOG_KEY)).toBeUndefined();
+  });
+  it("changes nothing while the rules cannot be read, and says so", async () => {
+    const p = Object.assign(new FakePlatform({ actions: [bookable(), action("notes.list.v1")], script: [[tool("l", "notes__list__v1", {}), book("a", "11:00"), done("tool_use")], [text("ok"), done()]] }), { personStore: Object.assign(new MemoryKv(), { get: async () => { throw new Error("down"); } }) });
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full" }) });
+    expect(p.invocations.map((i) => i.action)).toEqual(["notes.list.v1"]);
+    expect(r.run.segments).toContainEqual({ type: "notice", kind: "info", text: RULES_UNREADABLE, rules: true });
+  });
+  it("adds nothing to a run with no rules", async () => {
+    const p = new FakePlatform({ actions: [bookable()], script: [[text("ok"), done()]] });
+    await runTurn(p, { text: "go", options: opts() });
+    expect(p.requests[0].system).not.toContain("your_rules");
+  });
+});

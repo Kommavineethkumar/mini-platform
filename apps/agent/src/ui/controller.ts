@@ -111,6 +111,7 @@ import { SkillAddActions } from "./controllerSkillAdd";
 import { SkillKeepActions } from "./controllerSkillKeep";
 import { SetupActions } from "./controllerSetups";
 import { HookActions } from "./controllerHooks";
+import { RuleActions } from "./controllerRules";
 import type { ModelCheckActions } from "./controllerModelCheck";
 import type { DiagnoseActions } from "./controllerDiagnose";
 import type { TeamBotActions } from "./controllerTeamBots";
@@ -544,6 +545,8 @@ export class Controller {
   readonly setups: SetupActions;
   /** Automatic checks (core/ready-hooks.ts): the ready-made hooks, what they did, and a project's own commands. */
   readonly hooks: HookActions;
+  /** The rules the person wrote in their own words (core/person-rules.ts). */
+  readonly rules: RuleActions;
   private disposed = false;
   private memoryRead?: symbol;
   private switching = false;
@@ -831,6 +834,7 @@ export class Controller {
       setting: () => this.mini.settings?.hooks, saveSetting: (hooks) => this.mini.updateSettings({ hooks }),
       scope: () => ({ workspace: this.state.conv?.projectWorkspace ?? this.mini.context?.workspace, project: this.state.conv?.projectId ?? this.mini.context?.project }),
     });
+    this.rules = new RuleActions({ stores: { store: platform.store, ...(platform.personStore ? { personStore: platform.personStore } : {}) }, set: (patch) => this.set(patch), isDisposed: () => this.disposed, newId: () => partId("pr"), now: () => Date.now() });
     const skillHost = {
       platform,
       getState: () => this.state, set: (patch: Partial<UiState>) => this.set(patch),

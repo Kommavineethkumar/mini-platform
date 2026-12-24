@@ -18,6 +18,8 @@ const MODE_TEXT: Record<Mode, string> = {
 export interface PromptExtras {
   /** Foreground display name only, never an account identifier. */
   person?: string;
+  /** The person's own rules (already fenced), see `rulesBlock`. */
+  rules?: string;
   /** The memory block (already fenced), see `memoryBlock`. */
   memory?: string;
   /** The skills block, see `skillsBlock`. */
@@ -238,6 +240,7 @@ export function systemPrompt(opts: RunOptions, actions: ActionInfo[], now = Date
     );
   }
   if (opts.worktree?.path && opts.worktree.branch) lines.push("", worktreePrompt(opts.worktree));
+  if (extras.rules) lines.push("", extras.rules);
   if (extras.project) lines.push("", extras.project);
   if (extras.skills) lines.push("", extras.skills);
   if (extras.botSkills) lines.push("", extras.botSkills);
