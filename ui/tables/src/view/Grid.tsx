@@ -23,6 +23,19 @@ export interface GridHandle {
 export interface GridCell { row: number; col: number; text: string }
 /** How far the table is scrolled, in px. */
 export interface GridPlace { top: number; left: number }
+/** Somebody else, and the cell they are on. */
+export interface GridPeer { row: number; col: number; name: string; /** 0 to 7, of the kit's presence colours. */ hue: number; typing?: boolean }
+export interface GridLive {
+  peers: readonly GridPeer[];
+  /** The number drawn beside a row, from 1: the row numbers of a table that others change have gaps, and say nothing of its place. */
+  number: (row: number) => number;
+  /** How many rows there are, shown or not. */
+  total: number;
+  /** Which rows are asked for (the words looked for). Another value: they are read from the top. The same: the person stays on their row, whatever came or went around it. */
+  view: string;
+  /** The cell the person is on, and whether they type in it. Null: they are on none. */
+  onAt?: (at: { row: number; col: number; typing: boolean } | null) => void;
+}
 export interface GridProps {
   sheet: Sheet | FileSheet;
   /** Which rows, in the order to draw them. */
@@ -35,8 +48,8 @@ export interface GridProps {
   lit?: ReadonlySet<number>;
   /** Words that were looked for: marked in the cells. */
   words?: string;
-  /** Left out: the table can be read, not typed in. */
-  onEdit?: (row: number, col: number, text: string) => void;
+  /** Left out: the table can be read, not typed in. `was`: what the cell said when the typing began, given with `live`. */
+  onEdit?: (row: number, col: number, text: string, was?: string) => void;
   /** Several cells changed at once: pasted, or cleared together. Left out: only one cell at a time changes, through `onEdit`. */
   onEdits?: (cells: GridCell[]) => void;
   onAddRow?: () => void;
@@ -55,6 +68,8 @@ export interface GridProps {
   /** The widths the person gave the columns, by column. Left out: they last as long as the table is on the page. */
   widths?: readonly (number | undefined)[];
   onWidths?: (widths: (number | undefined)[]) => void;
+  /** Several people have this table open at once: rows come and go while someone types, and their cells are marked. */
+  live?: GridLive;
   /** No column is narrower than this by itself: a table that is only being filled has nothing to be measured by. */
   roomy?: number;
 }
@@ -93,23 +108,24 @@ function penFor(el: HTMLElement | null): Pen {
 }
 
 /** What a row draws: one element per cell in sight, and no more, for that is what scrolling costs. Rows are kept and drawn again only when something in them changed. */
-function Row({ id, sheet, row, v, cols, pin, before, edges, on, sel, lit, pattern, menu }: {
+function Row({ id, sheet, row, v, cols, pin, before, edges, on, sel, lit, pattern, menu, no, peers }: {
   id: string; sheet: Sheet | FileSheet; row: number; v: number; cols: readonly number[]; pin: boolean; before: number; edges: readonly number[];
-  on: number; sel: readonly [number, number] | null; lit: boolean; pattern: RegExp | null; menu: boolean;
+  on: number; sel: readonly [number, number] | null; lit: boolean; pattern: RegExp | null; menu: boolean; no: number; peers: readonly GridPeer[] | undefined;
 }) {
   const cell = (c: number) => {
     const text = sheet.text(row, c), number = sheet.columns[c]?.kind === "number", picked = !!sel && c >= sel[0] && c <= sel[1];
-    const line = oneLine(text), worked = formulaAt(sheet, row, c) !== null;
+    const line = oneLine(text), worked = formulaAt(sheet, row, c) !== null, here = peers?.filter((p) => p.col === c), who = here?.[0];
     return (
       <span key={c} id={`${id}-${v}-${c}`} role="gridcell" aria-colindex={c + 2} aria-selected={picked || on === c} aria-readonly={worked || undefined} data-c={c}
-        class={`tb-cell${number ? " n" : ""}${pin && c === 0 ? " pin" : ""}${worked ? " fx" : ""}${picked ? " sel" : ""}${on === c ? " on" : ""}`} style={{ width: (edges[c + 1] ?? 0) - (edges[c] ?? 0) }}>
+        class={`tb-cell${number ? " n" : ""}${pin && c === 0 ? " pin" : ""}${worked ? " fx" : ""}${picked ? " sel" : ""}${on === c ? " on" : ""}${who ? " peer" : ""}`} data-peer-hue={who?.hue} style={{ width: (edges[c + 1] ?? 0) - (edges[c] ?? 0) }}>
         {pattern && line ? line.split(pattern).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part)) : line}
+        {who && <span class="tb-peer" aria-hidden="true">{here?.map((p) => p.name).join(", ")}{here?.some((p) => p.typing) ? "…" : ""}</span>}
       </span>
     );
   };
   return (
     <>
-      <span class="tb-num" role="rowheader" aria-colindex={1}>{lit && <span class="tb-lit" aria-hidden="true" />}{menu && <button type="button" class="tb-rows" tabIndex={-1} data-rows aria-haspopup="menu" aria-label={`More for row ${digits.format(row + 1)}`}><Icon name="more" size={14} /></button>}{digits.format(row + 1)}{lit && <span class="sr-only">, in the answer</span>}</span>
+      <span class="tb-num" role="rowheader" aria-colindex={1}>{lit && <span class="tb-lit" aria-hidden="true" />}{menu && <button type="button" class="tb-rows" tabIndex={-1} data-rows aria-haspopup="menu" aria-label={`More for row ${digits.format(no)}`}><Icon name="more" size={14} /></button>}{digits.format(no)}{lit && <span class="sr-only">, in the answer</span>}</span>
       {pin && cell(0)}
       <span role="presentation" class="tb-gap" style={{ width: before }} />
       {cols.map(cell)}
@@ -156,6 +172,7 @@ export function Grid(props: GridProps) {
   const wide = edges[nCols] ?? 0, first = edges[1] ?? 0;
   const pin = box.current.w >= 560 && nCols > 2 && first <= box.current.w * 0.34 && wide + gut > box.current.w;
 
+  const live = props.live, noOf = (row: number): number => live?.number(row) ?? row + 1;
   const real = HEAD + count * rowH + (onAddRow ? rowH + 2 : 0) + END;
   const legal = (p: Place): Place => ({ v: clamp(p.v, -1, Math.max(-1, now.current.rows.length - 1)), c: clamp(p.c, 0, Math.max(0, nCols - 1)) });
   const range = () => { const a = anchor.current, b = at.current; return { v1: Math.max(0, Math.min(a.v, b.v)), v2: Math.max(a.v, b.v), c1: Math.min(a.c, b.c), c2: Math.max(a.c, b.c) }; };
@@ -229,7 +246,7 @@ export function Grid(props: GridProps) {
     const text = el.value;
     typing.current = null;
     if (move) root.current?.focus({ preventScroll: true });
-    if (keep && text !== e.was) now.current.onEdit?.(e.row, e.c, text);
+    if (keep && text !== e.was) { if (now.current.live) now.current.onEdit?.(e.row, e.c, text, e.was); else now.current.onEdit?.(e.row, e.c, text); }
     if (move) go(move); else paint(0);
   };
   const clear = () => {
@@ -298,11 +315,24 @@ export function Grid(props: GridProps) {
     if (keyOf() !== windowKey.current) paint(0);
   };
 
-  const past = useRef({ rows, sort });
+  const past = useRef({ rows, sort, view: live?.view });
+  /** The row being typed in is gone, and how many rows came above what is in sight. */
+  const lost = useRef(false), shift = useRef(0);
+  if (live && past.current.rows !== rows && past.current.view === live.view && past.current.sort?.column === sort?.column && past.current.sort?.down === sort?.down) {
+    // Others change the rows. The person stays on the row they are on, not at its place.
+    const was = past.current.rows, places = new Map(rows.map((row, v) => [row, v]));
+    const moved = (v: number): number => { for (let i = Math.max(0, v); i < was.length; i++) { const to = places.get(was[i] ?? -1); if (to !== undefined) return to; } return rows.length - 1; };
+    const top = Math.floor((tall.current.top + tall.current.off) / rowH), e = typing.current;
+    if (top > 0 && was.length) shift.current += moved(top) - top;
+    if (at.current.v >= 0) at.current = legal({ v: moved(at.current.v), c: at.current.c });
+    if (anchor.current.v >= 0) anchor.current = legal({ v: moved(anchor.current.v), c: anchor.current.c });
+    if (e) { const v = places.get(e.row); if (v === undefined) lost.current = true; else { typing.current = { ...e, v }; at.current = anchor.current = { v, c: e.c }; } }
+    past.current = { rows, sort, view: live.view };
+  }
   if (past.current.rows !== rows || past.current.sort !== sort) {
     const was = past.current, n = was.rows.length, row = was.rows[at.current.v];
-    const near = Math.abs(count - n) <= 1 && was.sort?.column === sort?.column && was.sort?.down === sort?.down && (rows[0] === was.rows[0] || rows[count - 1] === was.rows[n - 1]);
-    past.current = { rows, sort };
+    const near = !live && Math.abs(count - n) <= 1 && was.sort?.column === sort?.column && was.sort?.down === sort?.down && (rows[0] === was.rows[0] || rows[count - 1] === was.rows[n - 1]);
+    past.current = { rows, sort, view: live?.view };
     if (near) { const v = row === undefined || rows[at.current.v] === row ? -1 : rows.indexOf(row); if (v >= 0) at.current = anchor.current = { v, c: at.current.c }; at.current = legal(at.current); anchor.current = legal(anchor.current); }
     else if (at.current.v >= 0) at.current = anchor.current = legal({ v: 0, c: at.current.c });
     if (!near) flash.current = -2; // other rows: they are read from the top
@@ -315,8 +345,17 @@ export function Grid(props: GridProps) {
       flash.current = -1;
       if (el && (el.scrollTop !== to.top || el.scrollLeft !== to.left)) { el.scrollTop = to.top; el.scrollLeft = to.left; tall.current = tallScroll(tall.current, el.scrollTop, box.current.h, real); box.current.left = el.scrollLeft; paint(0); }
     } else if (flash.current === -2) { flash.current = -1; scrollTo(0); }
+    if (shift.current) { const by = shift.current * rowH; shift.current = 0; scrollTo(tall.current.top + tall.current.off + by); paint(0); }
+    if (lost.current) { lost.current = false; const mine = document.activeElement === area.current; endEdit(true); if (mine) root.current?.focus({ preventScroll: true }); }
     if (adding.current && count > 0) { adding.current = false; root.current?.focus({ preventScroll: true }); go({ v: count - 1, c: 0 }); }
   }, [rows, sort, props.place]);
+  const told = useRef("null");
+  useEffect(() => {
+    const p = at.current, row = touched.current && p.v >= 0 ? now.current.rows[p.v] : undefined, spot = row === undefined ? null : { row, col: p.c, typing: !!typing.current }, key = JSON.stringify(spot);
+    if (!now.current.live?.onAt || key === told.current) return;
+    told.current = key;
+    now.current.live.onAt(spot);
+  });
   useLayoutEffect(() => {
     const ref = props.gridRef;
     if (!ref) return;
@@ -535,16 +574,18 @@ export function Grid(props: GridProps) {
   const off = tall.current.off, before = (edges[c1] ?? 0) - (pin ? first : 0), full = gut + wide + (props.onAddColumn ? PLUS + 6 : 14);
   const a = at.current, sel = range(), several = sel.v2 > sel.v1 || sel.c2 > sel.c1, e = typing.current;
 
+  const peersAt = new Map<number, GridPeer[]>();
+  for (const p of live?.peers ?? []) { const l = peersAt.get(p.row); if (l) l.push(p); else peersAt.set(p.row, [p]); }
   const old = held.current, next = new Map<number, Held>();
   for (let v = v1; v < v2; v++) {
     const row = rows[v];
     if (row === undefined) continue;
-    const inSel = touched.current && several && v >= sel.v1 && v <= sel.v2, on = touched.current && a.v === v ? a.c : -1, isLit = !!lit?.has(row), menu = !!props.onRows && on >= 0, top = HEAD + v * rowH - off;
-    const sig = [sheet, row, v, cols, pin, before, edges, top, on, inSel, inSel ? sel.c1 : 0, inSel ? sel.c2 : 0, isLit, pattern, rowH, full, flash.current === v];
+    const inSel = touched.current && several && v >= sel.v1 && v <= sel.v2, on = touched.current && a.v === v ? a.c : -1, isLit = !!lit?.has(row), menu = !!props.onRows && on >= 0, top = HEAD + v * rowH - off, no = noOf(row), peers = peersAt.get(row);
+    const sig = [sheet, row, v, cols, pin, before, edges, top, on, inSel, inSel ? sel.c1 : 0, inSel ? sel.c2 : 0, isLit, pattern, rowH, full, flash.current === v, no, peers ? peers.map((p) => `${p.col} ${p.hue} ${p.typing ? 1 : 0} ${p.name}`).join("\u0001") : ""];
     const slot = v % slots, kept = old.get(slot);
     const keep = kept && same(kept.sig, sig) ? kept : { sig, node: (
       <div key={slot} class={`tb-row${isLit ? " lit" : ""}${flash.current === v ? " found" : ""}`} role="row" aria-rowindex={v + 2} data-v={v} style={{ top, height: rowH, width: full }}>
-        <Row id={id} sheet={sheet} row={row} v={v} cols={cols} pin={pin} before={before} edges={edges} on={on} sel={inSel ? [sel.c1, sel.c2] : null} lit={isLit} pattern={pattern} menu={menu} />
+        <Row id={id} sheet={sheet} row={row} v={v} cols={cols} pin={pin} before={before} edges={edges} on={on} sel={inSel ? [sel.c1, sel.c2] : null} lit={isLit} pattern={pattern} menu={menu} no={no} peers={peers} />
       </div>
     ) as VNode };
     next.set(slot, keep);
@@ -602,13 +643,13 @@ export function Grid(props: GridProps) {
               </span>
             </div>
           )}
-          {props.onEdit && <textarea ref={area} class={`tb-field${e ? " open" : ""}${sheet.columns[a.c]?.kind === "number" ? " n" : ""}`} rows={1} tabIndex={-1} aria-hidden={e ? undefined : "true"} aria-label={`${sheet.columns[a.c]?.name ?? ""}, row ${(rows[a.v] ?? 0) + 1}`} spellcheck={false} autocomplete="off"
+          {props.onEdit && <textarea ref={area} class={`tb-field${e ? " open" : ""}${sheet.columns[a.c]?.kind === "number" ? " n" : ""}`} rows={1} tabIndex={-1} aria-hidden={e ? undefined : "true"} aria-label={`${sheet.columns[a.c]?.name ?? ""}, row ${noOf(rows[a.v] ?? 0)}`} spellcheck={false} autocomplete="off"
             style={{ left: edgeOf(a.c), top: HEAD + Math.max(0, a.v) * rowH - off }} onInput={grow} onBlur={() => endEdit(true)} />}
           {bubble && <span class={`tb-tip${bubble.v * rowH + HEAD * 2 + rowH > tall.current.top + off + box.current.h ? " up" : ""}`} aria-hidden="true" style={{ left: clamp(edgeOf(bubble.c), box.current.left + gut, Math.max(gut, box.current.left + (box.current.w || 900) - 268)), top: HEAD + bubble.v * rowH - off }}>{bubble.text}</span>}
         </div>
-        {!count && <p class="tb-none">{words?.trim() ? `No row holds “${words.trim().slice(0, 60)}”.` : sheet.rows ? "No rows to show." : "No rows yet."}</p>}
+        {!count && <p class="tb-none">{words?.trim() ? `No row holds “${words.trim().slice(0, 60)}”.` : (live?.total ?? sheet.rows) ? "No rows to show." : "No rows yet."}</p>}
       </div>
-      <CellReader sheet={sheet} rows={rows} at={touched.current && a.v >= 0 && count ? a : null} range={several && touched.current ? sel : null} open={reading.current}
+      <CellReader sheet={sheet} rows={rows} total={live?.total ?? sheet.rows} no={noOf(rows[a.v] ?? 0)} at={touched.current && a.v >= 0 && count ? a : null} range={several && touched.current ? sel : null} open={reading.current}
         formula={a.v >= 0 && rows[a.v] !== undefined ? formulaAt(sheet, rows[a.v] ?? 0, a.c) : null} onOpen={(open) => { reading.current = open; paint(0); root.current?.focus({ preventScroll: true }); }} />
       <span id={`${id}-how`} class="sr-only">{props.onEdit ? "Arrow keys move. Enter changes a cell, Space reads all of it, Shift and F10 open a menu. Press Escape and then Tab to leave the table." : "Arrow keys move, and Space reads all of a cell."}</span>
       <span class="sr-only" role="status">{bubble?.text}</span>
