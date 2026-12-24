@@ -19,6 +19,7 @@ import type { RunUndone, StepMade, StepUndo } from "./runHints";
 import type { RunUndoInput, RunUndoOutput } from "./runUndo";
 import { type When, waitWords } from "./when";
 import type { Missed, RunAgain } from "./whenAgain";
+import { checkLength } from "./longList";
 import type { TextListInput, TextListOutput } from "./textList";
 import type { TextJoinInput, TextJoinOutput, TextLinesInput, TextLinesOutput } from "./textParts";
 import { type AfterRef, afterWords } from "./chainWords";
@@ -307,7 +308,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", listRuns: "list-runs:", listRest: "list-rest:", waitingRun: "waiting-run:", waitingRuns: "waiting-runs", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },
@@ -666,6 +667,7 @@ export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {
     let v = typeof raw === "string" ? raw.trim() : raw === undefined || raw === null ? "" : String(raw);
     if (!v && i.default) v = i.default;
     if (!v && i.required) throw new Error(`${i.label} is required.`);
+    if (v && i.multiline && i.type === "path") checkLength(i.label, v);
     if (v && i.multiline && i.type !== "text") for (const line of v.split(/\r\n?|\n/)) if (line.trim()) resolveInputs({ inputs: [{ ...i, multiline: undefined }] } as unknown as Recipe, { [i.name]: line });
     if (v && i.type === "url" && !i.multiline && !/^https?:\/\/\S+$/i.test(v)) throw new Error(`${i.label} must be a web address (https://…).`);
     if (v && i.type === "choice" && i.options && !i.options.includes(v)) throw new Error(`${i.label} must be one of: ${i.options.join(", ")}.`);
@@ -1273,8 +1275,8 @@ export interface RunInput {
    * person or from Recipes itself; from anyone else it is ignored, so those steps are skipped.
    */
   confirmed?: number[];
-  /** The list this run is one of, from Recipes' own view (listRuns.ts). */
-  list?: ListPart;
+  /** The list this run is one of, from Recipes' own view (listRuns.ts). `again`: the person said to run this thing again, though it may have finished (listRest.ts). */
+  list?: ListPart & { again?: true };
   /** Go on from this kept run: what its steps tried of their lists is left out (eachRest.ts). From the person or Recipes' own view. */
   next?: string;
   /** The inputs, by name, that hold what teammates answered (teamAsks.ts): the agent is told that these are data. */

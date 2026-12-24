@@ -644,7 +644,7 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rlist-what { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
 .rlist-why { color: var(--muted); }
 .rlist-word { flex: none; color: var(--ink2); }
-.rlist-last { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); }
+.rlist-last { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .rlist-rows > li:is([data-state="waiting"], [data-state="left"]) .rlist-value { color: var(--muted); }
 .rlist-rows > [data-state="done"] :is(.rlist-mark, .rlist-word) { color: var(--ok-ink); }
 .rlist-rows > [data-state="partly"] :is(.rlist-mark, .rlist-word) { color: var(--warn-ink); }

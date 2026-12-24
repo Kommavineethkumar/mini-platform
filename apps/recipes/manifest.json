@@ -360,6 +360,10 @@
                 "type": "string",
                 "maxLength": 200,
                 "description": "What this run is for, by name"
+              },
+              "again": {
+                "type": "boolean",
+                "description": "The person said to run this thing again, though its last run may have finished"
               }
             },
             "required": [

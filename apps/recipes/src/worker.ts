@@ -151,6 +151,8 @@ import { setRest } from "@mini/sdk/openItems";
 import { HELD_NOTE, PAUSE_KEY, addHeld, heldOf, holds, isPaused, onceHeldWords, type PauseAll, pausedAs, pausedWidget, readPause, undoPauseAll, undoTurnOn, untilProblem, waitsToo, withHeld } from "./pauseAll";
 import { withWholeText } from "@mini/sdk/wholeText";
 import { LIST_OUTPUT_MAX, keepListRuns, readListPart } from "./listRuns";
+import { notInList, stopsInside } from "./runsAnother";
+import { LIST_RAN, begins, ended, mayRunAgain, nothingLeft } from "./listRest";
 import type { SidebarEntry } from "@mini/types";
 
 const kv = {
@@ -1176,6 +1178,8 @@ interface ExecOpts {
   fromTeam?: readonly RecipeInput[];
   /** The steps that ask first which the person said yes to for this run. Absent (a routine, an agent): every such step is skipped. */
   confirmed?: ReadonlySet<number>;
+  /** It is one run of a list: a step may not run a recipe that stops for the person (runsAnother.ts). */
+  inList?: boolean;
   /** The run it goes on from: a step that goes through a list leaves out what that one tried (eachRest.ts). */
   next?: RunRecord;
   /** Something happened and started it: what a step may use, the same quoted for the agent, and the answers taken from it. */
@@ -1430,11 +1434,16 @@ async function runSteps(ctx: WorkerCtx, recipe: Recipe, values: Record<string, s
     if (closed) hides = true;
     /** What is kept of what it gave (privateReads.ts): the steps after it still get all of it. */
     const keeps = (output: unknown) => (closed || (hides && own) ? countOnly(output) : output);
-    const doOnce = (vars: Record<string, unknown>) => {
+    const doOnce = async (vars: Record<string, unknown>) => {
       const given = fillInput(step.action, step.input ?? {}, vars) as Record<string, unknown>, filled = closed ? saidWho(given, mine === true) : given;
       const input = own ? filled : fitInput(filled, schemaOf(step.action, host), { raw: step.input, vars });
       // a run that a step asks for starts nothing that waits for it: this recipe could be one of those (chain.ts)
-      if (RUNS_ONE.has(step.action)) (input as Record<string, unknown>).alone = true;
+      if (RUNS_ONE.has(step.action)) {
+        const its = input as Record<string, unknown>, id = String(its.id ?? "");
+        its.alone = true;
+        const why = o.inList ? await stopsInside(step.action === "recipes.run.v1" ? id : (await kv.get<Routine>(ctx, KEY.routine + id))?.recipeId ?? "", (r) => findRecipe(ctx, r)) : undefined;
+        if (why) return { ok: false as const, error: new Error(notInList(why)), tries: 1 };
+      }
       return tryStep(() => (own ? own.run(input, ctx, o.tz) : ctx.invoke(step.action, input)), rule === "retry", deadline, () => stopAsked(ctx, o.stopKey));
     };
     if (step.each) {
@@ -1578,6 +1587,19 @@ async function remember(ctx: WorkerCtx, key: string, rec: RunRecord, outputMax?:
   });
 }
 
+/** A thing of a list begins its run: it is no longer among the rest (listRest.ts). One that began already does not run again, unless it failed or the person said so. */
+async function beginsInList(ctx: WorkerCtx, recipeId: string, part: { id: string; n: number }, again: boolean) {
+  let ran = false;
+  await changeKv<unknown>(ctx, KEY.listRest + recipeId, (now) => { const b = begins(now, part.id, part.n); ran = !!b?.ran; return b && !b.ran ? b.rest : undefined; });
+  if (ran && !again && !mayRunAgain((await kv.get<RunRecord[]>(ctx, KEY.listRuns + recipeId)) ?? [], part.id, part.n)) throw Object.assign(new Error(LIST_RAN), { code: "conflict" });
+}
+/** Its run is kept: nothing of it needs to be known any more. The last one takes the rest away. */
+async function endedInList(ctx: WorkerCtx, recipeId: string, part: { id: string; n: number }) {
+  let done = false;
+  await changeKv<unknown>(ctx, KEY.listRest + recipeId, (now) => { const rest = ended(now, part.id, part.n); done = nothingLeft(rest ?? now); return rest; });
+  if (done) await kv.del(ctx, KEY.listRest + recipeId);
+}
+
 async function notify(ctx: WorkerCtx, how: Routine["notify"], rec: RunRecord, label: string, news = false) {
   if (rec.status === "waiting") return tellWaiting(ctx, how, rec, label); // it needs the person, so "only when it needs me" says it too
   const ok = rec.status === "ok" || rec.status === "handoff";
@@ -1670,7 +1692,7 @@ export default withWholeText(defineWorker<RecipesActions>({
     const undo = keptAt !== undefined ? undoRecipeDeleted({ id, title: stored?.title ?? builtin?.title }, keptAt) : undefined;
     if (existed) await kv.del(ctx, KEY.recipe + id);
     await dropAnswers(ctx, id);
-    await kv.del(ctx, KEY.listRuns + id).catch((e) => ctx.log("list runs not dropped", errText(e)));
+    for (const key of [KEY.listRuns + id, KEY.listRest + id]) await kv.del(ctx, key).catch((e) => ctx.log("list runs not dropped", errText(e)));
     if (builtin) {
       if (!hidden.includes(id)) await kv.set(ctx, KEY.hidden, [...hidden, id]);
       await publishSidebar(ctx);
@@ -1731,17 +1753,18 @@ export default withWholeText(defineWorker<RecipesActions>({
     if (goesOn && !next) throw Object.assign(new Error("That run is no longer kept, so it can’t go on from there. Run the recipe with only the ones that are left."), { code: "not_found" });
     const fromTeam = fromTeamIn(recipe, input?.fromTeam, values);
     const then: Then | undefined = callerOf(ctx) === "you" && !ctx.task && input?.alone !== true ? { by: "you" } : undefined;
+    const part = mayConfirm ? readListPart(input?.list) : undefined;
+    if (part) await beginsInList(ctx, recipe.id, part, input?.list?.again === true);
     try {
-      const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", mine: personStarted(ctx, input?.alone), ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}) });
+      const out = await execute(ctx, recipe, values, { ...(next ? { next } : {}), ...(part ? { inList: true } : {}), headless: input?.headless === true && !agentic, tz: (await tzFor(ctx, input?.tzOffsetMinutes)).tz, allow: [], via: ctx.actor.kind === "agent" ? "agent" : "manual", mine: personStarted(ctx, input?.alone), ...(confirmed ? { confirmed } : {}), ...(then ? { then } : {}), ...(fromTeam.length ? { fromTeam, untrusted: true } : {}) });
       const started = then ? await startNext(nextDeps(ctx), out, recipe, values, then) : [];
       if (started.length) out.started = started;
-      const part = mayConfirm ? readListPart(input?.list) : undefined;
       if (part) out.list = part;
       await remember(ctx, KEY.recent, out);
       // Up to a hundred of them under one key: what each step gave is kept short. The run itself is over, so this never fails it.
-      if (part) await remember(ctx, KEY.listRuns + recipe.id, out, LIST_OUTPUT_MAX).catch((e) => ctx.log("list run not kept", errText(e)));
-      // Asked in Recipes itself, the question is on screen. From anywhere else the person is told, and only they can answer.
-      if (out.status === "waiting" && !(ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID)) await tellWaiting(ctx, "toast", out, recipe.title);
+      if (part) await remember(ctx, KEY.listRuns + recipe.id, out, LIST_OUTPUT_MAX).then(() => endedInList(ctx, recipe.id, part)).catch((e) => ctx.log("list run not kept", errText(e)));
+      // Asked in Recipes itself, the question is on screen. From anywhere else, a step of another recipe too, the person is told, and only they can answer.
+      if (out.status === "waiting" && !(input?.alone !== true && ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID)) await tellWaiting(ctx, "toast", out, recipe.title);
       if (out.status === "waiting" && agentic) return { ...out, note: "Only the person can answer this, in Recipes. The run goes on from there once they do. Don’t answer for them or run it again." };
       return out;
     } finally {
