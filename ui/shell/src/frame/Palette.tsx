@@ -135,7 +135,7 @@ import { ExampleDetail, TryHint } from "./palette/SheetBits";
 import { openViews } from "./palette/openNowLive";
 import { ActionsMenu, type RowAction } from "./picker/Actions";
 import { useHeldHeight } from "./palette/heldHeight";
-import { LayersContext, keyIs, moveBy, type Layers } from "./picker/keys";
+import { LayersContext, heldOn, keyIs, moveBy, type Layers } from "./picker/keys";
 import { kindWord, needsNoHeading } from "./picker/kind";
 import { LOOK_ID, isElsewhere, isElsewhereGroup, useElsewhere } from "./palette/elsewhere";
 import { WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
@@ -1550,9 +1550,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!a) return;
     // A slim row has no input schema, and `inputFn` may read it (botTriggerInput): wait for the host's full row first.
     if (fetched === null) {
-      const slim = a;
+      const slim = a, once = `full:${a.id}`;
+      if (pressing.current.has(once)) return; // pressed again while the list is on its way
+      pressing.current.add(once);
       try { a = (await (fullList.current ?? api.actions())).find((x) => x.appId === slim.appId && x.id === slim.id); }
       catch (e) { if (mounted.current) failToast(e); return; }
+      finally { pressing.current.delete(once); }
       if (!mounted.current) return;
       if (!a) { toast("No app provides that action.", { icon: "warn" }); return; }
     }
@@ -1604,8 +1607,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
   /** A slim row (no input schema) was picked before the host's full list arrived: wait for that list, then run its full row. */
   const runOnceFull = async (a: ActionInfo, opts: { fromList?: boolean }) => {
+    const once = `full:${a.id}`;
+    if (pressing.current.has(once)) return; // pressed again while the list is on its way
+    pressing.current.add(once);
     let row: ActionInfo | null;
     try { row = await fullAction(a, fullList.current); } catch (e) { if (mounted.current) failToast(e); return; }
+    finally { pressing.current.delete(once); }
     if (!mounted.current) return;
     if (!row) { toast("No app provides that action.", { icon: "warn" }); return; }
     const fs = schemaToFields(row.input);
@@ -2209,7 +2216,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (picks.key(e, field) || (picks.on && group.key(e))) return;
     if (callOn && isCopyCallKey(e, plat, showCalls && cur?.kind === "action", fieldSel)) { e.preventDefault(); if (!locked) copyCall(cur); return; }
     // SRC-15: ⌘⇧P (Ctrl+Shift+P elsewhere) pins or unpins the selected row; the menu key or Shift+F10 opens its menu.
-    if (pinsOn && isPinnable(cur) && cur && isPinKey(e, modPressed(e))) { e.preventDefault(); e.stopPropagation(); flipPin(cur); return; }
+    if (pinsOn && isPinnable(cur) && cur && isPinKey(e, modPressed(e))) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) flipPin(cur); return; }
     if (pinsOn && isPinnable(cur) && cur && isRowMenuKey(e)) {
       e.preventDefault(); e.stopPropagation();
       const r = document.getElementById(optionId(cur.id))?.getBoundingClientRect();
@@ -2227,7 +2234,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (reelOn && e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); roll(e.key === "ArrowUp" ? -1 : 1); return; }
     // ⌘1 to ⌘9 (lab on) pick a row; kept from the window's ⌘1 to ⌘3, which set the number of panes.
     const pick = barOn ? digitPick(e, modPressed(e)) : null;
-    if (pick !== null) { e.preventDefault(); e.stopPropagation(); runAt(pick); return; }
+    if (pick !== null) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) runAt(pick); return; }
     // ⌘Z (Ctrl+Z elsewhere) with nothing typed (lab on) picks the bar's one undo; with text typed it edits the field as ever.
     if (barOn && !q && isUndoKey(e, modPressed(e))) {
       const row = flat.find((x) => x.id.startsWith(UNDO_PREFIX));
@@ -2637,7 +2644,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         style={place ? { left: `${place.centre}px`, width: `${place.width}px`, "--pal-top": `${place.top}px` } : undefined}>
         {place && <span class="pal-bar-tail" aria-hidden="true" style={{ left: `${place.tail}px` }} />}
         <LayersContext.Provider value={layers}>{late && <late.Places places={stepped} host={host} push={push} pop={pop} />}</LayersContext.Provider>
-        <div class="pal-root" hidden={stepped.length > 0} onKeyDown={(e) => {
+        <div class="pal-root" hidden={stepped.length > 0} onKeyDownCapture={(e) => { if (heldOn(e)) { e.preventDefault(); e.stopPropagation(); } }} onKeyDown={(e) => {
           // From the detail's fields too: ⌘K is the row's actions here, not the key that closes the launcher.
           if (keyIs("Mod+K", e)) { e.preventDefault(); e.stopPropagation(); openRowActions(); }
         }}>

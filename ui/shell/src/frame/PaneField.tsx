@@ -2,6 +2,7 @@
 // path (frame/paneRun.ts), so the palette and the phone shell's fan (frame/PhoneShell.tsx) draw the same form.
 import { Checkbox } from "@mini/kit";
 import type { Field } from "../state/schema";
+import { composing } from "./picker/keys";
 
 export function FieldInput({ f, value, error, onChange, onEnter, inputRef, idPrefix = "pf_" }: { f: Field; value: string | boolean; error?: string; onChange: (v: string | boolean) => void; onEnter: () => void; inputRef?: (el: HTMLElement | null) => void; /** Ids stay unique when another form is on screen. */ idPrefix?: string }) {
   const id = `${idPrefix}${f.key}`;
@@ -20,7 +21,7 @@ export function FieldInput({ f, value, error, onChange, onEnter, inputRef, idPre
           style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", resize: "vertical", fontFamily: f.type === "json" ? "var(--mono)" : undefined, fontSize: f.type === "json" ? "var(--fs-sm)" : undefined }} />
       ) : (
         <input id={id} ref={inputRef as any} class="inp" type={f.type === "number" || f.type === "integer" ? "number" : f.format === "mini-day" ? "date" : f.format === "mini-time" ? "time" : "text"} step={f.type === "integer" ? 1 : "any"} min={f.min} max={f.max}
-          value={String(value)} aria-invalid={!!error} onInput={(e) => onChange((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }} />
+          value={String(value)} aria-invalid={!!error} onInput={(e) => onChange((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); if (!e.repeat) onEnter(); } }} />
       )}
       {error ? <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div> : f.type !== "boolean" && f.description && <div class="hint">{f.description}</div>}
     </div>
