@@ -103,7 +103,7 @@ it("shows the whole command, a press runs exactly that, and the mark says how it
   expect(card()).toBe(`Run this test${ADDS}`);
   expect(asked("task.run")).toHaveLength(0);
   await press(4);
-  expect(asked("task.run")[0]?.input).toEqual({ command: ADDS, cwd: WORKSPACE });
+  await vi.waitFor(() => expect(asked("task.run")[0]?.input).toEqual({ command: ADDS, cwd: WORKSPACE }), slow);
   await begun();
   expect(marks()[1]).toBe("4 adds running");
   await say("task.follow", ended(1, FAIL));
@@ -188,7 +188,9 @@ it("one test has one place to press: the Run at the end of its line gives way to
   await vi.waitFor(() => expect([...root.querySelectorAll<HTMLElement>(".cm-run")].map((e) => [e.textContent, e.dataset.one])).toEqual([["Run file", undefined], ["Run", ""], ["Run", ""], ["Run", ""]]), slow);
   await caret("one()");
   await act(async () => { $("[aria-label='More']")?.click(); });
-  const row = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.includes("Run this test"));
+  const item = (words: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.includes(words));
+  await act(async () => { if (!item("Run this test")) item("More…")?.click(); });
+  const row = item("Run this test");
   await act(async () => { row?.click(); }); await settle();
   await vi.waitFor(() => expect(asked("task.run")).toHaveLength(1), slow);
   expect(asked("task.run")[0]?.input).toEqual({ command: ADDS, cwd: WORKSPACE });

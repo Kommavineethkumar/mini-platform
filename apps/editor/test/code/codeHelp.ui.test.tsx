@@ -113,6 +113,7 @@ it("asks once before anything starts; not now stays quiet and can be taken back 
   await open("greet.ts"); await wait(100);
   expect(root.querySelector(".ed-code-ask")).toBeNull();
   await act(async () => { root.querySelector<HTMLElement>("[aria-label='More']")?.click(); });
+  if (!button("Turn on code help")) await press("More…");
   await press("Turn on code help");
   await press("Turn on");
   await vi.waitFor(() => expect(state()).toBe("Code help: ready"), slow);
