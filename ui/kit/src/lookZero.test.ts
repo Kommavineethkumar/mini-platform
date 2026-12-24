@@ -98,6 +98,8 @@ const ADDED_RULES: readonly string[] = [
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub){white-space: normal;align-items: flex-start;padding-block: var(--sp-1);}",
   ".mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) > :is(.mi-ic, .mi-k){min-height: calc(var(--fs-body) * var(--lh-tight, 1.25));display: flex;align-items: center;}",
   ".mini-menu-rows:has(.mi-stack) .mi .mi-sub{display: block;margin-left: 0;}",
+  // A dialog or sheet body that is a Tab stop so it can be scrolled draws its ring inside its edges (keyboard.css).
+  ".mini-dialog > .db:focus-visible, .mini-sheet > .db:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: -2px;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
