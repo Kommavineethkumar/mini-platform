@@ -20,6 +20,17 @@ The model can look back at the person's earlier chats with two of the Agent's ow
 
 They follow the same rule as the `@chat` chip (`core/chatBring.ts`): a bot, mail or task chat, the chat the run is in, and any chat with a run that may not share (a Room, a private tab, Incognito) is never searched, quoted or read, and the refusal is in plain words. What comes back is the person's and Mini's own words, handed over as untrusted data, so an earlier chat cannot give the model instructions. The code is `apps/agent/src/core/recall.ts`; the tests are `apps/agent/test/chat-recall.test.ts`.
 
+## What an answer rests on
+
+Under an answer, `Sources` shows what was read: web pages, PDFs and notes, as chips. A page opens in the Browser; a PDF chip says its page (`Ring buffers, p. 12`) and opens the Reader there. `+N more` opens the whole list in place, with `Read` apart from `Also came up`: pages the run opened without reading, found in a search, or that a page it read only linked to. When nothing was read the chips say `Looked at` instead. A run saved before this shows its sources as it did, with links sorted out where its steps can tell.
+
+- **What you attach counts.** A tab, a tab group, `This page`, a PDF from the Reader, a note, and anything another app hands over keep the way back to where they came from (`from`, a `SourceRef`, [sources.md](../design/sources.md)). The address goes to the model with the text, as data, so it can cite it; the attachment is the run's source, and its chip in your message opens the place again. A page picked from history is only its title and address, so it is no source until it is read. The Browser refuses a private tab as before, and `This page` keeps its address only when the Browser's own tab list, which never holds a private tab, names that tab.
+- **Keeping an answer.** `Save to Notes` (an answer's `⋯` menu, a report, all of it or the part you selected) writes the answer and then `## Sources`, a numbered list of what was read, at most 20. The `⋯` menu offers `Copy with sources` when there are any. A run that used a private tab sends none.
+- **Long pages in a report.** A report says `Saved page text` only when the step still holds the whole text. A page too long to keep says `Read, too long to save in full`; it used to say it was not confirmed, though it had been read.
+- **A note by its title.** Type `@` and two letters of a note's title, or `@note:` for the recent ones; `Add › Add context › A note…` starts it for you. Only titles are listed. The note is read when you pick it, by the same Notes action as the note beside the chat, under your rules; when Notes does not answer, it is not asked again until you open the list anew.
+
+The code is `apps/agent/src/core/sources.ts`, `src/ui/AnswerSources.tsx`, `src/ui/notesFromChat.ts` and `src/ui/noteMentions.ts`; the tests are `test/sources.test.ts`, `test/answer-sources.test.tsx`, `test/note-mentions.test.tsx` and `test/research-report.test.tsx`.
+
 ## Adding a skill from a file
 
 Drop a `SKILL.md`, or the folder it is in, on the message box or on the Skills sheet (⌘K, Browse skills), or press Add a skill in the sheet. Mini shows the skill's name and its whole text to read and change; nothing is saved, listed or run until Save skill. A name you already use asks before it replaces yours. Other files in the folder and other header lines (`allowed-tools`, `model`) are not taken, and the review says so. Skills are kept in your own skills folder on this computer, so an organisation's workspace or a remote session cannot save one.

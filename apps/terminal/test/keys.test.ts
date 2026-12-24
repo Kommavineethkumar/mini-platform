@@ -83,6 +83,8 @@ describe("tab, split and integration shortcuts", () => {
     expect(shortcutFor(k("T", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("newTab");
     expect(shortcutFor(k("E", { ctrlKey: true, shiftKey: true }), "win", false)).toBe("splitDown");
     expect(shortcutFor(k("Enter", { ctrlKey: true, shiftKey: true }), "win", false)).toBe("fillPane");
+    expect(shortcutFor(k("Z", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("reopenTab");
+    expect(shortcutFor(k("T", { metaKey: true, shiftKey: true }), "mac", false)).toBe("reopenTab");
     expect(shortcutFor(k("Enter", { metaKey: true, shiftKey: true }), "mac", false)).toBe("fillPane");
     expect(shortcutFor(k("Enter", { metaKey: true }), "mac", false)).toBeNull();
     expect(shortcutFor(k("PageDown", { ctrlKey: true }), "linux", false)).toBe("nextTab");
@@ -90,7 +92,7 @@ describe("tab, split and integration shortcuts", () => {
     expect(shortcutFor(k("ArrowRight", { altKey: true, shiftKey: true }), "linux", false)).toBe("focusRight");
     expect(shortcutFor(k("B", { ctrlKey: true, shiftKey: true }), "linux", false)).toBe("broadcast");
     // Plain Ctrl+letters still belong to the shell.
-    for (const key of ["t", "d", "w", "e", "b", "s", "p"]) expect(shortcutFor(k(key, { ctrlKey: true }), "linux", false)).toBeNull();
+    for (const key of ["t", "d", "w", "e", "b", "s", "p", "z"]) expect(shortcutFor(k(key, { ctrlKey: true }), "linux", false)).toBeNull();
     // Cmd+1 is a Mac-only chord.
     expect(shortcutFor(k("1", { ctrlKey: true, shiftKey: true }), "linux", false)).toBeNull();
   });
