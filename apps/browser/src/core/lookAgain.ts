@@ -17,7 +17,7 @@
 // Seen, change by change (core/lookAgainSeen.ts): the baseline moves forward only once every change has been seen (its row on
 // screen in the diff panel, or stepped to as a mark in the page). Until then `seen` holds the ids of the changes already seen, so
 // the chip on the next visit counts only what is left, and a seen change stays seen when the page is read again.
-import { formatShortcut, isApplePlatform } from "@mini/kit";
+import { formatShortcut, isApplePlatform } from "@mini/kit/src/platform";
 import { addSeen, allSeen, readSeenIds, seenAmong, unseenCount, unseenSuffix } from "./lookAgainSeen";
 
 /** The Reload control's name and tooltip when it looks again (the Browser's own bar, and the shell's band through `toolbar.state.reload`). */

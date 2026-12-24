@@ -4,8 +4,6 @@ import { keychainWord } from "../onboarding/recoveryModel";
 
 type Keystore = DataProtectionStatus["keystore"];
 
-/** The system's own key store, by its everyday name: GNOME and KDE have a keyring. */
-
 /** The host's `keystore.backend` ids (mini-seal osstore) in plain words. */
 export function storeName(backend: string): string {
   switch (backend) {

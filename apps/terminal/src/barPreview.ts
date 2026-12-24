@@ -3,7 +3,7 @@
 // Terminal's own actions, the shell asks Terminal to draw what it would do. Pure: worked out here from what the view already
 // holds (its sessions, tabs and profiles); nothing is typed, spawned, cleared, stored or sent. Return in the bar runs the
 // action as before, through the usual path.
-import { enterWord } from "@mini/kit";
+import { enterWord } from "@mini/kit/src/platform";
 import { MAX_PANES, panes, rects, split, type Rect, type Tab } from "./layout";
 import { DEFAULT_PROFILE, type Profile } from "./profiles";
 import type { SessionView } from "./sessions";

@@ -6,7 +6,7 @@
 // A kind whose job is to change prices or pay (coupon finders, cashback, crypto wallets) is matched to nothing on purpose, and the
 // panel says so. Pure: the live half is src/extHole.ts and the piece and its panel are ui/ExtHole.tsx.
 
-import { formatShortcut } from "@mini/kit";
+import { formatShortcut } from "@mini/kit/src/platform";
 
 /** Which store a listing is on. */
 export type Store = "chrome" | "firefox";
