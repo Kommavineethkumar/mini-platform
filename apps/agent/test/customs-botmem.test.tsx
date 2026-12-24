@@ -24,7 +24,7 @@ const inAtlas = { context: { room: ATLAS.id, roomName: ATLAS.name } };
 const inBirch = { context: { room: BIRCH.id, roomName: BIRCH.name } };
 const inHallway = { context: { room: HALLWAY } };
 const ATLAS_PRICE = "400 seats at 12% off, renews 1 June";
-const sent = (p: FakePlatform, from = 0) => JSON.stringify(p.requests.slice(from).map((r) => [r.system, r.messages]));
+const sent = (p: FakePlatform, from = 0) => JSON.stringify(p.requests.slice(from).map((r) => [r.system, r.messages, r.tail]));
 
 const doc = (keys: BotMemoryDoc["keys"], seen?: BotMemoryDoc["seen"]): BotMemoryDoc => ({ v: 2, keys, ...(seen ? { seen } : {}), updatedAt: 1 });
 

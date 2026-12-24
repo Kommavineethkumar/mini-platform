@@ -126,4 +126,4 @@ export class FakePlatform implements AgentPlatform {
 export const opts = (o: Partial<import("../src/core/types").RunOptions> = {}) => ({ mode: "full" as const, research: false, maxSteps: 25, model: "test-model", ...o });
 
 /** The loop's own tools (todo, ask_user, delegate) are always offered; tests about Mini actions look past them. */
-export const notOwn = (name: string) => !["todo", "ask_user", "delegate", "bash_background", "task_output", "task_wait", "task_kill", "agent_status", "agent_cancel", "agent_send", "agent_wait"].includes(name);
+export const notOwn = (name: string) => !["todo", "todo_update", "read_output", "ask_user", "delegate", "bash_background", "task_output", "task_wait", "task_kill", "agent_status", "agent_cancel", "agent_send", "agent_wait"].includes(name);

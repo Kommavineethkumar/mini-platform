@@ -109,7 +109,7 @@ describe("platform tools under progressive discovery", () => {
     const { activeActionIds } = initialActiveTools(offered, all, [], true);
     const catalog = progressiveCatalog(offered, activeActionIds, new Set());
     expect(catalog).toContain(`platform (${PLATFORM.length - 1})`);
-    expect(catalog).toContain("Call activate_tools");
+    expect(catalog).toMatch(/Call find_tools.*activate_tools/);
     expect(catalog.endsWith(PLATFORM_NAMESPACE_HINT)).toBe(true);
     expect(progressiveCatalog(offered, activeActionIds, new Set(["platform"]))).not.toContain(PLATFORM_NAMESPACE_HINT);
     expect(progressiveCatalog(APPS, new Set(), new Set())).not.toContain(PLATFORM_NAMESPACE_HINT);

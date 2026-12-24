@@ -184,11 +184,21 @@ export function transcript(messages: ModelMessage[], maxChars: number): string {
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
 
+/** The results the next `shrinkToolResults` will cut, whole, by the id of their call. */
+export function resultsToShrink(history: readonly ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES): { toolUseId: string; text: string }[] {
+  return history.slice(0, Math.max(0, history.length - keepRecent)).flatMap((m) => (typeof m.content === "string" ? [] : m.content.flatMap((b) => {
+    if (b.type !== "tool_result") return [];
+    const text = toolContentText(b.content);
+    return text.length > SHRUNK_RESULT_CHARS * 2 ? [{ toolUseId: b.toolUseId, text }] : [];
+  })));
+}
+
 /**
  * Replace old images and large tool results older than the last few messages by short stubs. Returns how many changed.
- * (Used when the current turn alone is large, so there is nothing older to summarise.)
+ * (Used when the current turn alone is large, so there is nothing older to summarise.) `kept` names where the whole of a
+ * result was put away first (tool call id → `out:` ref), so the stub says how to read it back.
  */
-export function shrinkToolResults(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES): number {
+export function shrinkToolResults(history: ModelMessage[], keepRecent = KEEP_RECENT_MESSAGES, kept?: ReadonlyMap<string, string>): number {
   let n = 0;
   const end = Math.max(0, history.length - keepRecent);
   for (let i = 0; i < end; i++) {
@@ -211,7 +221,8 @@ export function shrinkToolResults(history: ModelMessage[], keepRecent = KEEP_REC
       }
       if (b.type === "tool_result" && toolContentText(b.content).length > SHRUNK_RESULT_CHARS * 2) {
         const content = toolContentText(b.content);
-        b.content = `${content.slice(0, SHRUNK_RESULT_CHARS)}\n…[${content.length - SHRUNK_RESULT_CHARS} characters of older tool output removed to save context]`;
+        const ref = kept?.get(b.toolUseId);
+        b.content = `${content.slice(0, SHRUNK_RESULT_CHARS)}\n…[${content.length - SHRUNK_RESULT_CHARS} characters of older tool output removed to save context${ref ? `; to see them again call read_output({ ref: "${ref}", grep: "a word to look for" })` : ""}]`;
         n++;
       }
     }
@@ -244,6 +255,8 @@ export interface CompactOptions {
   files?: string[];
   /** The non-history parts of the request, for the meter's breakdown after compacting. */
   parts?: Omit<BreakdownParts, "history">;
+  /** Where results that are cut were put away whole, see `shrinkToolResults`. */
+  kept?: ReadonlyMap<string, string>;
   signal?: AbortSignal;
   now: number;
   newId: (prefix: string) => string;
@@ -499,7 +512,7 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
       conv.compactions = (conv.compactions ?? 0) + 1;
     }
   }
-  const shrunk = shrinkToolResults(conv.history);
+  const shrunk = shrinkToolResults(conv.history, undefined, o.kept);
   if (!replaced && !shrunk) {
     if (failure) throw failure;
     return undefined;

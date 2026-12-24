@@ -112,7 +112,7 @@ describe("looking for a way to draw among the Canvas app's own tools", () => {
     const list = async (liveBoard?: LiveBoardOptions) => {
       const p = platform([end]);
       await runTurn(p, { text: ASK, options: opts(liveBoard ? { liveBoard } : {}) });
-      return JSON.stringify(p.requests[0].messages);
+      return p.requests[0].system ?? "";
     };
     expect(await list(chat())).toMatch(/canvas \(1\).*only read.*board_open/);
     expect(await list({ mode: "ask", canvas: true })).toMatch(/canvas \(1\).*only read.*board_draw/);

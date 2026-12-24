@@ -20,7 +20,7 @@
 // options, narrowed here (see `crewRunOptions`, `crewPlatform`, `crewHooks`).
 import { evaluatePermissionRules } from "./permissions";
 import { stricterMode } from "./launch";
-import { ACTIVATE_TOOLS, READ_ONLY_VIRTUAL, READ_OUTPUT_TOOL, TODO_TOOL, TODO_UPDATE_TOOL } from "./virtual-names";
+import { ACTIVATE_TOOLS, FIND_TOOLS, READ_ONLY_VIRTUAL, READ_OUTPUT_TOOL, TODO_TOOL, TODO_UPDATE_TOOL } from "./virtual-names";
 import type { TurnInput, TurnResult } from "./loop";
 import type { ActionInfo, AgentHooks, AgentPlatform, PermissionRule, Run, RunOptions, WaitResult } from "./types";
 
@@ -327,7 +327,7 @@ export function boardColumns(board: Pick<CrewBoard, "cards">): Record<CardState,
  * The loop's own tools a colleague keeps: its checklist, reading a long output, loading a tool namespace, and the loop's
  * read-only lookups. Nothing that reaches past the run (no questions to the person, sub-agents, hand-offs, memory writes).
  */
-const OWN_TOOL_NAMES: ReadonlySet<string> = new Set([TODO_TOOL, TODO_UPDATE_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, ...READ_ONLY_VIRTUAL]);
+const OWN_TOOL_NAMES: ReadonlySet<string> = new Set([TODO_TOOL, TODO_UPDATE_TOOL, READ_OUTPUT_TOOL, ACTIVATE_TOOLS, FIND_TOOLS, ...READ_ONLY_VIRTUAL]);
 /** `agent.todo_update.v1` and `agent.todo.update.v1` both name the checklist: compare without the separators. */
 const flat = (s: string) => s.replace(/[._]/g, "");
 const OWN_TOOL_FLAT = new Set([...OWN_TOOL_NAMES].map(flat));
