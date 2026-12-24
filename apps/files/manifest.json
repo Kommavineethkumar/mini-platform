@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.files",
   "name": "Files",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Browse, search, preview, copy and move workspace files. Deleted items wait in Trash until you empty it. Create checkpoints before edits and rewind when you need to.",
   "icon": "icon.svg",
@@ -44,5 +44,35 @@
   "capabilities": [
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Browse, read and edit files inside the active workspace" },
     { "id": "storage.kv", "reason": "Keep your recent files and bounded file checkpoints on this device" }
+  ],
+  "settings": [
+    {
+      "key": "labsPreviews",
+      "type": "boolean",
+      "title": "Labs: See files, not just names",
+      "description": "Pictures show as pictures in the preview, Markdown is laid out as a page with its raw text one press away, and a folder that holds pictures can show them as a grid. Nothing in your files changes. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTables",
+      "type": "boolean",
+      "title": "Labs: Sort and add up a table",
+      "description": "A CSV or TSV file opens as a table you can work with: press a heading to sort, type to keep only the rows you want, and read the total, average, lowest and highest of each number column under it. The file itself never changes. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPick",
+      "type": "boolean",
+      "title": "Labs: Pick several files",
+      "description": "Pick several files and folders at once, with the tick box on a row, with ⌘ or Ctrl, Shift or Space, then move, copy, rename or move them all to Trash. It shows how far it is, can be stopped, and one Undo takes the whole job back. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSpace",
+      "type": "boolean",
+      "title": "Labs: Where the space goes",
+      "description": "Adds “What takes up space” to the More menu in Files. It looks through the folder on screen and shows its folders and files by size, the biggest files, and files kept more than once, each of which you can open or move to Trash. Off by default; also in Settings › Labs.",
+      "default": false
+    }
   ]
 }

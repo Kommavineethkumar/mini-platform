@@ -84,7 +84,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, empty 
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   // Nothing asked yet: one plain line under the heading says what will show here (only while idle, and only when the caller asks).
   if (s.history.length === 0) return empty && s.phase === "off"
-    ? <><div class="hist-head"><span class="cap">Recent</span></div><p class="hist-empty faint">Nothing yet. Tap the mic to ask something, and it shows up here.</p></>
+    ? <><div class="hist-head"><span class="cap">Recent</span></div><p class="hist-empty faint">Nothing yet. Tap the microphone to ask something, and it shows up here.</p></>
     : null;
   const openId = s.phase === "off" ? "" : historyId(s.n);
   const replay = async (reply: string) => {
