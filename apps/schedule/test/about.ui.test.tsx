@@ -113,3 +113,11 @@ it("offers it for no shared event, and not without Focus", async () => {
   expect(root.querySelector(".next")).toBeTruthy();
   expect(button("Start focus")).toBeUndefined();
 });
+
+it("stands beside Take notes on a personal schedule, where such a time may have notes too", async () => {
+  lab.actions = [{ id: "focus.task.time.v1" }, { id: "notes.meeting.find.v1" }, { id: "notes.meeting.start.v1" }];
+  Object.assign(lab.shared.scope, { kind: "personal" });
+  lab.shared.rows = [row("p1", { title: "Launch post", start: on(7, 9), end: on(7, 10), about })];
+  await start();
+  await vi.waitFor(() => expect([...root.querySelectorAll(".next .card-acts button")].map((b) => b.textContent?.trim())).toEqual(["Start focus", "Take notes"]));
+});
