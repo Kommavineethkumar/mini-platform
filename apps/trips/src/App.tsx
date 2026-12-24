@@ -173,7 +173,7 @@ export function App() {
   const open = (id: string, tab: Tab = "plan") => setPlace({ trip: id, tab });
   /** Keeps what a page said, in the trip it goes to. What is kept once is not kept again when a later one fails and the press is repeated. */
   const kept = useRef<{ n: number; trip?: { id: string; name: string }; made?: Undo; done: Map<number, { id: string; title: string; undo: Undo }>; }>({ n: 0, done: new Map() });
-  async function keepFromPage({ trip: to, items, watch }: Keep, n: number) {
+  async function keepFromPage({ trip: to, items, link, watch }: Keep, n: number) {
     if (kept.current.n !== n) kept.current = { n, done: new Map() };
     const k = kept.current;
     if ("id" in to) k.trip = { id: to.id, name: list?.trips.find((t) => t.id === to.id)?.name ?? "" };
@@ -187,6 +187,8 @@ export function App() {
     const done = [...k.done.values()], [one] = done, changed = items.length === 1 && !!items[0]?.item;
     // The bookings are kept whatever comes of this.
     const failed = watch && one ? await trips.call("trips.page.set.v1", { trip: at.id, item: one.id, url: watch }).then(() => "", explain) : "";
+    // A booking that was there keeps the page it has. Without its link a new one is as good, so nothing is said of that.
+    if (link) for (const { key, item } of items) { const b = k.done.get(key); if (b && !item && !(watch && !failed && b === one)) await trips.call("trips.page.set.v1", { trip: at.id, item: b.id, url: link, watch: false }).catch(() => {}); }
     settled({ trip: at.id, tab: "bookings" });
     open(at.id, "bookings");
     await reload();

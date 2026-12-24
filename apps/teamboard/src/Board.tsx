@@ -1061,6 +1061,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   useEffect(() => { if (roomAt && (!roomColumn || view !== "board")) setRoomAt(null); }, [roomAt, roomColumn, view]);
   // The list goes when the board turns view only, and the board's keys come back with it.
   useEffect(() => { if ((labs.view === "list" || labs.view === "round") && data && !can.write) labs.show(null); }, [labs.view, data, can.write]);
+  // So does the box for a new task, unless something is written in it that its writer may still want to copy.
+  useEffect(() => { if (adding !== null && data && !can.write && !quickAddDraft.current?.()) setAdding(null); }, [adding, data, can.write]);
   // The quick filters add up, Following, Requests and the two from Labs with them.
   const pick = (from: Task[]) => {
     const some = quick.length > 0, quieter = applyQuiet(from, applyQuick(from, quick, today, doneColumn), some, quietOnly);

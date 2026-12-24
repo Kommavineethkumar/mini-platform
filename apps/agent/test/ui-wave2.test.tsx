@@ -1434,7 +1434,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     const { c, data } = await setup();
     await seed(c, chat([user("m1", "Plan the trip"), runItem("i1", "r1"), user("m2", "Thanks"), runItem("i2", "r2")], [{ role: "user", content: "Plan the trip" }, assistant("…"), { role: "user", content: "Thanks" }, assistant("You're welcome.")], { lastRunId: "r2", lastStatus: "done" }), [run("r1", { status: "stopped", prompt: "Plan the trip", segments: [] }), run("r2", { prompt: "Thanks", segments: [{ type: "text", text: "You're welcome." }] })]);
     await show(c);
-    expect(root.querySelectorAll('button[aria-label="Retry: send this message again"]').length).toBe(1); // on the last reply only
+    expect(root.querySelectorAll('button[aria-label^="Ask again for a new answer"]').length).toBe(1); // on the last reply only
     await act(async () => { (root.querySelector(".halted-card button") as HTMLElement).click(); });
     await idle(c);
     const saved = data.get("conv:conv_1") as Conversation;
@@ -2170,6 +2170,15 @@ describe("the hero card of a new chat", () => {
     await act(() => btn("/review-pr")!.click());
     expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.value).toBe("/review-pr ");
     expect(btn("/compact")).toBeUndefined();
+  });
+
+  it("names a skill an app brought in plain words, after the starters", async () => {
+    const { c } = await setup({ actions: [action("notes.list.v1"), action("notes.create.v1", "local")] });
+    await act(() => c.set({ skills: [{ ...skill("build-full-app"), source: "app:dev.mini.platform" }, skill("standup")] }));
+    await show(c);
+    expect(chipTexts()).toEqual(["/standup", "Sum up my notes", "Make a note", "Make a plan", "What's going on here?", "Build full app"]);
+    await act(() => btn("Build full app")!.click());
+    expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.value).toBe("/build-full-app ");
   });
 
   it("shows starter chips in a workspace with no skills and no apps, and never more than six", async () => {

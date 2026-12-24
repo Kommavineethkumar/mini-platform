@@ -487,6 +487,8 @@ export function AppSettings(props: {
           </Section></div>
         )}
 
+        {/* What agents may do here, and under it what they may do without asking: one place for both. */}
+        <AgentUseSection app={{ id: a.id, name: m.name, actions: m.actions }} />
         {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} readAgain={agentsRead} />}
 
         <div data-app-section="data"><Section title="Data">
@@ -499,8 +501,8 @@ export function AppSettings(props: {
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
-        <AgentUseSection app={{ id: a.id, name: m.name, actions: m.actions }} />
-        {m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{capabilitySummary(m.capabilities)}</p></Section>}
+        {/* The map under Access says this and more. */}
+        {!labTouch.value && m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{capabilitySummary(m.capabilities)}</p></Section>}
         </>}
       </Body>
 

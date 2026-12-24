@@ -102,6 +102,7 @@ pub struct MessageReaders {
 #[derive(Debug, Clone)]
 pub struct CollabDraft {
     pub org_id: String,
+    /// Empty: the event does not say who acted.
     pub actor_id: String,
     pub workspace_id: String,
     /// Set for a project room.
@@ -121,7 +122,7 @@ impl CollabDraft {
                 None => Audience::Workspace(self.workspace_id.clone()),
             },
             at: now_ms(),
-            actor_id: Some(self.actor_id),
+            actor_id: (!self.actor_id.is_empty()).then_some(self.actor_id),
             target_kind: std::borrow::Cow::Borrowed("collab"),
             target_id: self.target_id,
             workspace_id: Some(self.workspace_id),
