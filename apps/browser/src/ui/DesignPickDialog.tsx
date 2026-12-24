@@ -144,7 +144,7 @@ function DraftDialog(props: { tabId: string }) {
           ))}
         </ul>
         {confirming && <p role="status" style={{ margin: 0 }}>Your notes will be discarded. Choose Discard notes to close, or keep editing.</p>}
-        <details>
+        <details class="dp-more">
           <summary>What the Agent will get</summary>
           <section aria-label="Draft message" style={{ marginTop: "var(--sp-2)" }}>
             <strong>Draft message</strong>

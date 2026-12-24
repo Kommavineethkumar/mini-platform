@@ -42,6 +42,8 @@ describe("addresses", () => {
 describe("conversations", () => {
   it("titles a channel, a DM by the other person, and mail by its subject", () => {
     expect(conversationTitle(conv({ kind: "channel", title: "design" }), names, me)).toBe("design");
+    expect(conversationTitle(conv({ kind: "channel", title: "comments:dev.mini.notes:Plans/q3.md" }), names, me)).toBe("Discussion in Notes");
+    expect(conversationTitle(conv({ kind: "channel", title: "canvas:room-1" }), names, me)).toBe("Canvas chat");
     expect(conversationTitle(conv({ kind: "dm", members: [me, "user:bea@other.example" as Address] }), names, me)).toBe("bea@other.example");
     expect(conversationTitle(conv({ kind: "mail", title: "Launch", last: { id: "x", seq: 1, from: me, at: 1, preview: "", subject: "Launch notes" } }), names, me)).toBe("Launch notes");
     expect(conversationTitle(conv({ kind: "mail" }), names, me)).toBe("(no subject)");

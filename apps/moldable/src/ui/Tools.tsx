@@ -78,8 +78,7 @@ export function Tools(p: SurfaceProps) {
             <li key={t.id} data-flip-key={t.id}>
               <div class="sf-tool-row">
                 <Toggle on={t.enabled} label={`${t.title} is on`} onChange={(on) => void session.setToolEnabled(t.id, on)} />
-                <button type="button" class="sf-tool-title" aria-current={t.id === tool?.id ? "true" : undefined} onClick={() => setSelectedId(t.id)}
-                  title={t.enabled ? `Tab order: ${session.views.list().find((d) => d.id === `tool:${t.id}`)?.priority ?? 0}` : undefined}>{t.title}</button>
+                <button type="button" class="sf-tool-title" aria-current={t.id === tool?.id ? "true" : undefined} onClick={() => setSelectedId(t.id)}>{t.title}</button>
                 {fresh.has(t.id) && <span class="sf-new">New</span>}
               </div>
               {!t.enabled && t.error && <p class="sf-error-text">View turned off after an error: {t.error}.</p>}
