@@ -7,6 +7,7 @@ import { team, until } from "../../../tools/e2e/two-people";
 import { unshared } from "./core/teamGroups";
 import { linkFor } from "./core/teamLinks";
 import { teamOffer, type TeamEntry } from "./core/teamPages";
+import type { Tab } from "./core/types";
 
 const APP = "dev.mini.browser";
 
@@ -23,8 +24,8 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     const m = await import("./teamPages");
     m.startTeamPages();
     await until(`${name}'s list`, () => (m.teamPagesStatus.value === "ready" ? true : undefined), 20_000);
-    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), n = await import("./teamSites"), l = await import("./teamLinks"), h = await import("./teamTakes"), w = await import("./teamWants"), state = await import("./state");
-    return { ...m, ...g, ...q, ...k, ...n, ...l, ...h, ...w, state, mini };
+    const g = await import("./teamGroups"), q = await import("./teamPassages"), k = await import("./teamPicks"), n = await import("./teamSites"), l = await import("./teamLinks"), h = await import("./teamTakes"), w = await import("./teamWants"), o = await import("./teamOld"), state = await import("./state");
+    return { ...m, ...g, ...q, ...k, ...n, ...l, ...h, ...w, ...o, state, mini };
   }
 
   it("carries a page, its reason and its readers from one to the other", async () => {
@@ -159,6 +160,35 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("two people and one reading list",
     expect(await ben.removeSiteNote(got.id)).toBeNull();
     await until("the note gone at Asha's", () => (asha.teamSites.value.length ? undefined : true), 20_000);
     for (const stop of stops) stop();
+  }, 120_000);
+
+  it("tells a teammate who opens an old page which one to use, and of two who mark it at once the second hears of it", async () => {
+    const asha = await store("Asha"), ben = await store("Ben"), vic = await store("Vic");
+    for (const p of [asha, ben, vic]) p.startTeamOld();
+    asha.askOldPage({ url: "https://me:pw@shop.example/prices?access_token=abc", title: "Prices" });
+    const ask = asha.teamOldAsk.value;
+    if (!ask) throw new Error("nothing to mark");
+    const newer = { url: "https://shop.example/prices-2027", title: "Prices 2027" };
+    expect(await asha.saveOldPage(ask.offer, "Last year’s prices", newer)).toBeNull();
+    const row = await until("the mark at Ben's", () => ben.teamOld.value[0], 20_000);
+    expect(row).toMatchObject({ url: "https://shop.example/prices", why: "Last year’s prices", to: newer, mine: false, by: { name: "Asha" } });
+    const tab = { url: "https://shop.example/prices" } as Tab;
+    expect(asha.oldNoteFor(tab)).toBeUndefined();
+    expect(ben.oldNoteFor(tab)?.id).toBe(row.id);
+    expect(ben.newerOf(row)).toEqual(newer);
+    // Vic may only look: told of it, and cannot say or take back anything.
+    const vics = await until("the mark at Vic's", () => vic.teamOld.value[0], 20_000);
+    expect(await vic.saveOldPage(ask.offer, "No", undefined, vics)).not.toBeNull();
+    expect(await vic.removeOldPage(vics.id)).not.toBeNull();
+    // Both change what they saw: one stands, the other is told.
+    const mine = asha.teamOld.value[0];
+    const got = await Promise.all([asha.saveOldPage(ask.offer, "Asha’s words", newer, mine), ben.saveOldPage(ask.offer, "Ben’s words", newer, row)]);
+    expect(got.filter((x) => x === null)).toHaveLength(1);
+    expect(got.find((x) => x !== null)).toContain("Somebody has just changed this");
+    const words = got[0] === null ? "Asha’s words" : "Ben’s words";
+    for (const p of [asha, ben]) await until("the same words", () => (p.teamOld.value[0]?.why === words ? true : undefined), 20_000);
+    expect(await ben.removeOldPage(row.id)).toBeNull();
+    await until("gone at Asha's", () => (asha.teamOld.value.length ? undefined : true), 20_000);
   }, 120_000);
 
   it("gives a short name one page for everybody, and of two at once the second hears that it is taken", async () => {
