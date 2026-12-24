@@ -1040,6 +1040,10 @@ The event `conversation.renamed` has `{conversation}` for everyone in it: it say
 
 The event `message.pinned` has `{conversation, message, seq}` for whoever may read that message: it says that the list changed, and the list is read with the `GET`. Taking a message back also unpins it, and says only `message.changed`.
 
+## Read one message
+
+`GET /orgs/{org}/conversations/{id}/messages/{message}` returns `{message}` as it reads now, for whoever may read it there: this is how Messages shows the words of a message that a link names. One that is not in that conversation, or is from before the caller joined it, is `404 not_found`, and a conversation the caller is not in answers as its other routes do. It moves no read mark.
+
 ## Correct or take back a message
 
 `PATCH /orgs/{org}/conversations/{id}/messages/{message} {body}` gives one's own message other words, and `DELETE` on the same path takes it back. Both return `{message}` as it reads now, in its place: `edited` (ms) on one that was corrected, `removed` (ms) on one taken back, whose `body` is then "This message was taken back." and whose subject, mentions, marks and inbox lines are gone. The same words again change nothing.
