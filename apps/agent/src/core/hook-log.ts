@@ -27,6 +27,8 @@ export interface HookLogEntry {
   outcome: HookOutcome;
   action?: string;
   text?: string;
+  /** How many times in a row a command of one run looked and had nothing to say. */
+  times?: number;
   conversationId?: string;
   runId?: string;
 }
@@ -44,7 +46,13 @@ export function logText(text: string | undefined): string | undefined {
   return line.length > MAX_TEXT ? `${line.slice(0, MAX_TEXT - 1)}…` : line;
 }
 
-export const withEntry = (log: unknown, entry: HookLogEntry): HookLogEntry[] => [entry, ...readHookLog(log)].slice(0, HOOK_LOG_MAX);
+/** The log with `entry` first. A command that looks at every step is one row per run, so it never pushes the rest out. */
+export function withEntry(log: unknown, entry: HookLogEntry): HookLogEntry[] {
+  const had = readHookLog(log);
+  const same = (e: HookLogEntry) => entry.outcome === "ran" && e.outcome === "ran" && !!e.runId && e.runId === entry.runId && e.hook === entry.hook && e.source === entry.source && e.event === entry.event;
+  const before = had.find(same);
+  return [before ? { ...entry, times: (before.times ?? 1) + 1 } : entry, ...had.filter((e) => e !== before)].slice(0, HOOK_LOG_MAX);
+}
 
 /** The log without a deleted chat's entries; undefined when it had none (nothing to write). */
 export function withoutChat(log: unknown, conversationId: string): HookLogEntry[] | undefined {

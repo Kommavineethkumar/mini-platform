@@ -62,7 +62,7 @@ function Entry({ c, s, e }: { c: Controller; s: UiState; e: HookLogEntry }) {
   return (
     <li class="hk-entry">
       <div style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
-        <div>{DID[e.outcome]}{step && `: ${step}`}</div>
+        <div>{e.outcome === "ran" && step ? "Looked at" : DID[e.outcome]}{step && `: ${step}`}{e.times && e.times > 1 ? ` (${e.times} steps)` : ""}</div>
         <div class="muted" style={small}>{by} · {ago(e.at)}{(e.outcome === "failed" || !e.ready) && e.text ? ` · ${e.text}` : ""}</div>
       </div>
       {chat && <Button size="sm" kind="ghost" label={`Open the chat ${chat.title}`} onClick={() => { c.hooks.close(); void c.open(chat.id); }}>Open chat</Button>}

@@ -252,6 +252,11 @@ describe("the log", () => {
     expect(readHookLog([null, { id: 1 }, { ...entry(1), outcome: "nope" }, entry(2)])).toHaveLength(1);
     expect(withoutChat([entry(1)], "other")).toBeUndefined();
   });
+  it("keeps one row a run for a command that only looks", () => {
+    const ran = (n: number, runId: string): HookLogEntry => ({ ...entry(n), outcome: "ran", runId });
+    const l = [ran(1, "a"), entry(2), ran(3, "a"), ran(4, "b"), ran(5, "a")].reduce<HookLogEntry[]>((all, e) => withEntry(all, e), []);
+    expect(l.map((e) => [e.id, e.times])).toEqual([["e5", 3], ["e4", undefined], ["e2", undefined]]);
+  });
   it("keeps one short line of a hook's words, and none that look like a secret", () => {
     expect(logText("a\n b")).toBe("a b");
     expect(logText("x".repeat(500))!.length).toBe(200);
