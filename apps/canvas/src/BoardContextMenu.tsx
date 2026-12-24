@@ -1,7 +1,8 @@
 // The menu a right-click opens on the board (Shift+F10 or the menu key from the keyboard): what can be done with the shapes
 // under the pointer, or with the empty board at that very point. Every row is also a key, a command or a toolbar button, so
 // nothing lives here alone; the rows only call back into the board. At most ten show (docs/dev/SIMPLE_FIRST.md); the ones
-// needed now and then take their place when "More…" is pressed, under small headings and in the same order every time.
+// needed now and then take their place when "More…" is pressed, under small headings and in the same order every time, at
+// most ten of them too: past that, the least used wait one press further, behind "Less used…".
 import { Fragment } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
@@ -29,6 +30,8 @@ export interface ContextRow {
   part?: MorePart;
   /** An open lock beside the words. */
   unlocks?: boolean;
+  /** It may wait behind "Less used…" when there are too many: it has a key, or is on the toolbar too. The lowest number goes first. */
+  seldom?: number;
   /** The row opens these in place of the menu's own, rather than doing anything itself. */
   choices?: readonly ContextRow[];
 }
@@ -72,6 +75,17 @@ export interface ContextActs {
   flag(flag: LayerFlag, on: boolean): void;
 }
 
+/** The most rows a view of the menu shows. */
+const MOST = 10;
+const LESS = "Less used…";
+/** These rows when they are few enough, else the ten at most that are left with the least used behind one row at the end. */
+function atMostTen(rows: ContextRow[]): ContextRow[] {
+  if (rows.length <= MOST) return rows;
+  const last = rows.filter((r) => r.seldom !== undefined && !r.choices).sort((a, b) => (a.seldom ?? 0) - (b.seldom ?? 0)).slice(0, rows.length - MOST + 1);
+  const away = new Set(last);
+  return [...rows.filter((r) => !away.has(r)), { label: LESS, run: () => {}, choices: rows.filter((r) => away.has(r)) }];
+}
+
 const editLabel = (doc: Doc, id: ShapeId): string => {
   const s = doc.get(id);
   return s?.kind === "frame" ? "Name this frame" : isConnector(s) ? "Edit label" : "Edit text";
@@ -91,13 +105,15 @@ export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
 export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; stand?: ContextRow | null; dates?: readonly ContextRow[]; /** "Open in Board" on a card of another app's thing (useThings.tsx): in the place of Edit text, as its words are its app's. */ open?: ContextRow | null; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
-  const link: ContextRow = { label: frame ? "Copy link to this frame" : "Copy link to selection", icon: "link", run: a.copyLink };
+  const link: ContextRow = { label: frame ? "Copy link to this frame" : "Copy link to selection", icon: "link", seldom: 5, run: a.copyLink };
   const task: ContextRow[] = a.addToTask ? [{ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, run: a.addToTask }] : [];
-  const zoom: ContextRow = { label: "Zoom to selection", icon: "eye", keys: "Shift+2", run: a.zoomToSelection };
-  const same: ContextRow[] = [
+  const zoom: ContextRow = { label: "Zoom to selection", icon: "eye", keys: "Shift+2", seldom: 1, run: a.zoomToSelection };
+  const ways: ContextRow[] = [
     ...(moreAlike(o.doc, o.order, o.selection, "kind") ? [{ label: alikeLabel(o.doc, o.selection), run: () => a.selectAlike("kind") }] : []),
     ...(moreAlike(o.doc, o.order, o.selection, "colour") ? [{ label: "Select all in this colour", run: () => a.selectAlike("colour") }] : []),
   ];
+  // One way is a row that says what it does; more than one share a row.
+  const same: ContextRow[] = ways.length > 1 ? [{ label: "Select alike…", run: () => {}, choices: ways }] : ways;
   // Locked, and picked in Layers: free again first, and until then nothing that would change it.
   if (!o.readOnly && o.selection.length > 0 && o.selection.every((id) => isLocked(o.doc.get(id)))) return { groups: [[{ ...unlockRow(a), keys: FLAG_KEYS.locked }], [copy, link], [...same, zoom]], more: [] };
   const made = o.task ? [o.task] : [];
@@ -105,7 +121,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const stand = o.stand ? [o.stand] : [];
   const opens = o.open ? [o.open] : [];
   if (o.readOnly) return { groups: [opens, [...made, ...time], [copy, link, ...task], [...same, zoom]], more: [] };
-  const around: ContextRow[] = o.selection.some((id) => isBox(o.doc.get(id))) ? [{ label: "Put in a new frame", icon: "plus", keys: "Mod+G", run: a.frame }] : [];
+  const around: ContextRow[] = o.selection.some((id) => isBox(o.doc.get(id))) ? [{ label: "Put in a new frame", icon: "plus", keys: "Mod+G", seldom: 4, run: a.frame }] : [];
   const off: ContextRow[] = frame ? [{ label: "Remove frame, keep shapes", icon: "minus", run: a.unframe }] : [];
   const kind = kindOf(o.doc, o.selection);
   const change: ContextRow[] = o.selection.some((id) => reshapable(o.doc.get(id))) ? [{
@@ -116,8 +132,8 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const sizes: ContextRow[] = worded.length ? [{ label: "Text size…", run: () => {}, choices: TEXT_SIZES.map(([s, label]) => ({ label, now: s === size, run: () => a.textSize(s) })) }] : [];
   const middle: ContextRow[] = labelOff(o.doc, o.selection) ? [{ label: "Put label in the middle", run: a.centreLabel }] : [];
   const steps: ContextRow[] = [
-    { label: "Bring forward", keys: "Shift+]", run: () => a.order("forward") },
-    { label: "Send backward", keys: "Shift+[", run: () => a.order("backward") },
+    { label: "Bring forward", keys: "Shift+]", seldom: 3, run: () => a.order("forward") },
+    { label: "Send backward", keys: "Shift+[", seldom: 2, run: () => a.order("backward") },
   ];
   // Of several, those not locked yet are locked, and those that are can be let go; the same for hiding.
   const some = (is: (s: ReturnType<Doc["get"]>) => boolean) => o.selection.some((id) => is(o.doc.get(id)));
@@ -125,16 +141,16 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     ...(some((s) => !isLocked(s)) ? [{ label: "Lock in place", icon: "lock", keys: FLAG_KEYS.locked, run: () => a.flag("locked", true) }] : []),
     // The key locks while any is free, so of several only Lock shows it.
     ...(some(isLocked) ? [unlockRow(a)] : []),
-    some((s) => !isHidden(s)) ? { label: "Hide", icon: "eyeoff", keys: FLAG_KEYS.hidden, run: () => a.flag("hidden", true) } : { label: "Show", icon: "eye", keys: FLAG_KEYS.hidden, run: () => a.flag("hidden", false) },
+    some((s) => !isHidden(s)) ? { label: "Hide", icon: "eyeoff", keys: FLAG_KEYS.hidden, seldom: 6, run: () => a.flag("hidden", true) } : { label: "Show", icon: "eye", keys: FLAG_KEYS.hidden, run: () => a.flag("hidden", false) },
   ];
   const under = (part: MorePart, ...rows: ContextRow[]): ContextRow[] => rows.map((r) => ({ ...r, part }));
-  const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, run: a.tidyUp }] : [];
-  return { more: [
+  const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, seldom: 7, run: a.tidyUp }] : [];
+  return { more: atMostTen([
     ...under("Arrange", ...steps, ...(frame ? tidy : []), ...around, ...off),
     ...under("Change", ...middle, ...change, ...sizes, ...flags),
     ...under("Find", ...same, zoom),
     ...under("Share and plan", ...stand, ...(o.task ? [link] : []), ...task, ...time, ...(o.dates ?? [])),
-  ], groups: [
+  ]), groups: [
     opens.length ? opens : only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : tidy,
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },
@@ -209,8 +225,8 @@ export function BoardContextMenu({ x, y, label, menu, onClose }: { x: number; y:
       <Popover x={x} y={y} width={240} onClose={onClose} label={label}>
         {back(MORE, () => setShowAll(false))}
         {parts.map((part) => (
-          <div key={part} role="group" aria-label={part}>
-            {part && <div class="sec" aria-hidden="true">{part}</div>}
+          <div key={part} role={part && "group"} aria-label={part}>
+            {part ? <div class="sec" aria-hidden="true">{part}</div> : <MenuSep />}
             {menu.more.filter((r) => r.part === part).map(item)}
           </div>
         ))}
