@@ -134,7 +134,7 @@ function ItemDialog({ item, shop, desk, basics, onClose }: { item: ItemOut; shop
     } catch (e) { setError(words(e)); setBusy(false); }
   }
   return (
-    <Dialog title={`Change ${item.name}`} width={380} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} onClick={() => void save()}>Save</BusyButton></>}>
+    <Dialog title={`Change ${item.name}`} width={380} typed={[name, amount, group]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} onClick={() => void save()}>Save</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Name" value={name} onInput={(v) => { setName(v.slice(0, THING_MAX)); setError(""); }} />
         <Field label="Amount" value={amount} placeholder="500 g" onInput={(v) => { setAmount(v.slice(0, 60)); setError(""); }} />
