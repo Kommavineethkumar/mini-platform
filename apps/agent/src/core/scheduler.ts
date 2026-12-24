@@ -48,6 +48,27 @@ export function nextRun(expression: string, after: number, timeZone?: string): n
   throw new Error("Cron has no occurrence in the next eight years");
 }
 
+const UNIT: Record<string, string> = { m: "minute", h: "hour", d: "day" };
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const everyN = (n: number, unit: string) => (n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`);
+
+/** How often a schedule runs, in words: "Every 30 minutes", "Every weekday at 08:30". Timing with no short name is "At set times". */
+export function scheduleSays(expression: string): string {
+  const interval = /^every\s+(\d+)\s*([mhd])$/i.exec(expression.trim());
+  if (interval) return everyN(Number(interval[1]), UNIT[(interval[2] ?? "").toLowerCase()] ?? "");
+  const [minute = "", hour = "", dom, month, dow = ""] = expression.trim().split(/\s+/);
+  const other = "At set times";
+  if (dom !== "*" || month !== "*") return other;
+  const fixed = (x: string) => /^\d+$/.test(x);
+  /** The step of a field that repeats evenly over the whole hour or day. */
+  const step = (x: string, whole: number) => { const n = x === "*" ? 1 : Number(/^\*\/(\d+)$/.exec(x)?.[1]); return n > 0 && whole % n === 0 ? n : undefined; };
+  if (dow === "*" && hour === "*") { const n = step(minute, 60); if (n) return n === 60 ? "Every hour" : everyN(n, "minute"); }
+  if (!fixed(minute)) return other;
+  if (!fixed(hour)) { const n = dow === "*" ? step(hour, 24) : undefined; return !n ? other : n === 24 ? "Every day" : everyN(n, "hour"); }
+  const day = dow === "*" ? "day" : dow === "1-5" ? "weekday" : fixed(dow) ? DAYS[Number(dow)] : undefined;
+  return day ? `Every ${day} at ${new Date(2000, 0, 1, Number(hour), Number(minute)).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : other;
+}
+
 export type ScheduleCommand = { kind: "list" } | { kind: "delete"; id: string } | { kind: "create"; expression: string; prompt: string };
 export function parseScheduleCommand(text: string): ScheduleCommand | undefined {
   const match = /^\/schedule(?:\s+([\s\S]*))?$/i.exec(text.trim());

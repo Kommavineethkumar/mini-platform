@@ -1,8 +1,44 @@
 import { describe, expect, it } from "vitest";
-import { auditAbout, auditWords, byDay, dayWords, healthWords, monthWords, osName, plainCount, plainSize, timeWords, whenWords } from "./adminWords";
+import { auditAbout, auditPackage, auditWords, byDay, dayWords, healthWords, monthWords, osName, plainCount, plainSize, timeWords, whenWords } from "./adminWords";
 import type { AuditRow } from "./types";
 
 const row = (o: Partial<AuditRow>): AuditRow => ({ id: "a1", actorKind: "user", action: "task.create", targetKind: "task", targetId: "tsk_01a2", detail: {}, at: 0, ...o });
+
+/** Every action name in crates/mini-portal's calls to `audit`, on 2026-12-24. */
+const RECORDED = `
+access.update access_review.close access_review.create access_review.decide access_review.remove agent.action.fixture.publish agent.action.fixture.rehearse
+agent.action.fixture.retire agent_request.create agent_request.decide agent_service.pilot_plan_decision agent_service.pilot_plan_shared agent_service.publish
+agent_service.rehearsal_decision agent_service.rehearsal_publish agent_service.retire agent_service.revise agent_service.stewardship.accept
+agent_service.stewardship.close agent_service.stewardship.decline agent_service.stewardship.offer appconfig.update auth.login auth.logout auth.password_changed
+auth.recovery_completed auth.recovery_issued auth.register auth.sessions_revoked board.columns board.template.apply board.template.create board.template.delete bot.delete
+bot.member.register bot.member.unregister bot.member.update bot.publish bot.update boundary_release.approve boundary_release.propose boundary_release.revise
+boundary_release.veto collab.room.delete compute.grant.put compute.grant.remove compute.job.cancel compute.job.finish compute.job.lease_expired compute.job.submit
+compute.pool.create compute.pool.status compute.runner.drain compute.runner.register conversation.create conversation.join conversation.members decision.approve
+decision.decline decision.registered decision.resolved decision.review decision.suggest deliverable.accept deliverable.agree deliverable.propose deliverable.reject
+deliverable.revise deliverable.submit deliverable.verification_propose deliverable.verification_review device.approve device.register device.revoke
+document_review.comment document_review.reply document_review.revise document_review.share escalation.acknowledged escalation.created escalation.owners_set
+escalation.primary_away escalation.rerouted evidence_grant.create evidence_grant.read evidence_grant.revoke federation.policy gateway.update
+gateway.usage_estimate_corrected gateway.usage_hold_charge_recorded gateway.usage_hold_released gateway.usage_review_closed handoff.accept handoff.cancel_prepare
+handoff.close_unconfirmed handoff.decline handoff.expire handoff.finish handoff.offer handoff.prepare handoff.refuse handoff.start handoff.withdraw health.policy
+health.restore_proof idp.grant idp.mappings idp.remove idp.revoke invite.accept invite.create invite.revoke joint_run.approve joint_run.attempt joint_run.cancel
+joint_run.capacity_blocked joint_run.decline joint_run.propose joint_run.reconcile kit.publish kit.retract knowledge.entry.read knowledge.repo.connect
+knowledge.repo.disconnect knowledge.update listing.approve listing.block listing.people listing.reject listing.request listing.withdraw member.add member.auto_join
+member.offboard member.remove member.reports member.restore member.role member.update milestone.create milestone.delete milestone.update org.create org.update
+package.block package.download package.unblock package.upload partner_share.create partner_share.open partner_share.open_refused partner_share.pilot partner_share.revoke
+playbook.publish playbook.retire playbook.successor.withdraw policy.draft policy.preview policy.publish portal.settings portfolio.create portfolio.dependency.add
+portfolio.goal.acceptance_hold portfolio.goal.acceptance_hold_released portfolio.goal.propose portfolio.goal.share portfolio.goal.team_decision portfolio.review
+portfolio.share portfolio.withdraw project.access_change project.access_request project.access_request.decide project.access_request.withdraw project.create
+project.delete project.export project.import project.members project.update project_check.publish project_update.create project_update.delete release_record.create
+release_record.decision release_record.freeze release_record.items release_record.signoff release_record.sync research_packet.correction_requested
+research_packet.correction_responded review_source.connect review_source.disconnect rollout.check rollout.create rollout.pause rollout.promote rollout.resume
+rollout.rollback rollout.stop skill.publish skill.retract snapshot.create snapshot.pin snapshot.revoke snapshot.unpin snapshot.update sso.update task.approval.decide
+task.approval.request task.assign task.assignedAgent.admit task.comment task.create task.delete task.dependency.add task.dependency.remove task.dispatch_paused
+task.dispatch_resumed task.move task.proposals.apply task.reaction task.review.complete task.review.coverage.accept task.review.coverage.access_ended
+task.review.coverage.decline task.review.coverage.offer task.review.coverage.withdraw task.review_link task.review_unlink task.update task.work template.create
+template.delete template.update user.operator webhook.create webhook.delete webhook.test webhook.update webhook_inbox.create webhook_inbox.delete work_order.accept
+work_order.assignment_transferred work_order.clarify work_order.decline work_order.deliver work_order.submit work_order.withdraw workspace.access_request
+workspace.access_request.decide workspace.access_request.withdraw workspace.create workspace.delete workspace.members workspace.update
+`.trim().split(/\s+/);
 
 describe("activity words", () => {
   it("says an action as a sentence and keeps an unknown one readable", () => {
@@ -10,14 +46,32 @@ describe("activity words", () => {
     expect(auditWords("board.template.apply")).toBe("Applied a board template");
     expect(auditWords("listing.reject")).toBe("Sent back an app listing");
     expect(auditWords("member.role")).toBe("Changed a role");
-    expect(auditWords("compute.job.lease_expired")).toBe("Compute job lease expired");
-    expect(auditWords("task.review.complete")).toBe("Task review complete");
+    expect(auditWords("auth.login")).toBe("Signed in");
+    expect(auditWords("compute.job.submit")).toBe("Submitted a compute job");
+    expect(auditWords("something.brand_new")).toBe("Something brand new");
+  });
+  it("has words of its own for everything the portal records", () => {
+    const spaced = (a: string) => a.replace(/[._]+/g, " ").toLowerCase();
+    expect(RECORDED.filter((a) => auditWords(a).toLowerCase() === spaced(a))).toEqual([]);
+    // Nothing of the recorded name shows through, and no two things are said the same way.
+    expect(RECORDED.filter((a) => /[._]/.test(auditWords(a)))).toEqual([]);
+    const said = new Map<string, string>();
+    for (const a of RECORDED) { expect(`${a}: ${said.get(auditWords(a)) ?? ""}`).toBe(`${a}: `); said.set(auditWords(a), a); }
   });
   it("names what it was about without an id", () => {
     expect(auditAbout(row({ detail: { title: "Board" } }))).toBe("Board");
     expect(auditAbout(row({ targetKind: "listing", detail: { packageId: "dev.a.b", version: "0.1.0" } }))).toBe("dev.a.b 0.1.0");
     expect(auditAbout(row({ targetKind: "listing", detail: { packageId: "dev.a.b", version: "0.1.0" } }), () => "Standup")).toBe("Standup 0.1.0");
     expect(auditAbout(row({ targetKind: "agent_request" }))).toBe("Agent request");
+  });
+  it("asks the catalog for the app of a package, a rollout or its settings, and leaves out one it does not know by name", () => {
+    const names = (id: string) => (id === "dev.a.b" ? "Standup" : id);
+    const about = (o: Partial<AuditRow>) => { const r = row(o); return [auditPackage(r), auditAbout(r, names)]; };
+    expect(about({ targetKind: "package", targetId: "dev.a.b", detail: { version: "0.2.0", note: null } })).toEqual(["dev.a.b", "Standup 0.2.0"]);
+    expect(about({ targetKind: "rollout", targetId: "rol_1", detail: { subject: { kind: "app", id: "dev.a.b" }, toVersion: "0.3.0" } })).toEqual(["dev.a.b", "Standup 0.3.0"]);
+    expect(about({ targetKind: "rollout", targetId: "rol_1", detail: { stage: "broad" } })).toEqual(["", "Rollout"]);
+    expect(about({ targetKind: "collab", targetId: "x/y", detail: { appId: "dev.a.b", room: "y" } })).toEqual(["dev.a.b", "Standup"]);
+    expect(about({ targetKind: "collab", targetId: "x/y", detail: { appId: "docs", room: "y" } })).toEqual(["docs", "Shared space"]);
   });
   it("names the person, workspace or project recorded by id alone", () => {
     const names: Record<string, string> = { "user:usr_1": "Sara Okafor", "workspace:ws_1": "Design" };

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago, textPx } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
+import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
 import { useSession, type Session } from "../session";
 import { bare, fmtDate, inviteWhen, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
@@ -44,10 +44,6 @@ export function Members() {
   // Under 600 px the columns would scroll sideways and hide the status and the actions: each row stacks instead.
   const [boxRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < 600;
-  const box = useRef<HTMLDivElement>(null);
-  const setBox = useCallback((el: HTMLDivElement | null) => { box.current = el; boxRef(el); }, [boxRef]);
-  // The page buttons follow the table when a row leaves it.
-  const underTable = { box, selector: ".portal-pager" };
   const org = bare(s.org.id);
   const manage = can(s.role, "members.manage");
   const [tab, setTab] = useState<Tab>(asTab(s.nav.params.tab));
@@ -166,15 +162,25 @@ export function Members() {
   const roleCell = (m: Member) => manage && m.status === "active" && m.userId !== s.me.user.id
     ? <Select ariaLabel={`Role for ${memberLabel(m)}`} width={118} value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
     : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span>;
+  const removeNow = async (m: Member) => {
+    if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from Removed people under More actions. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
+    await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
+  };
   // Offboard and Remove show on the row under the pointer or keyboard focus (always on touch and in narrow panes, portal.css).
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
     <span class="portal-rowacts">
       {m.status === "active" && canResetPasswords(s.role, s.isOperator) && <Button size="sm" onClick={() => setResetting(m)}>Reset password</Button>}
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
-      <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
-        if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from Removed people under More actions. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
-        await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
-      }} />
+      <IconButton icon="trash" label={`Remove ${m.name}`} onClick={() => void removeNow(m)} />
+    </span>);
+  /** A narrow row has room for one: Offboard, which moves the person's work on. The rest is in its menu. */
+  const narrowActions = (m: Member) => m.userId === s.me.user.id ? null : (
+    <span class="portal-rowacts mem-acts">
+      {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
+      <MoreMenu label={`More for ${m.name || m.email}`} items={[
+        ...(m.status === "active" && canResetPasswords(s.role, s.isOperator) ? [{ label: "Reset password", icon: "lock", onClick: () => setResetting(m) }] : []),
+        { label: "Remove now…", icon: "trash", danger: true, onClick: () => void removeNow(m) },
+      ]} />
     </span>);
   const daysLeftText = (m: Member) => m.daysLeft === undefined ? "" : m.daysLeft === 1 ? "1 day left" : `${m.daysLeft} days left`;
   const restoreButton = (m: Member) => <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
@@ -223,7 +229,7 @@ export function Members() {
           ...(tab === "removed" ? [{ value: "removed" as const, label: "Removed" }] : []),
           ...(tab === "reviews" ? [{ value: "reviews" as const, label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }] : [])]} />}
         {tab === "active" && <>
-          <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
+          <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" page />
           <Select ariaLabel="Role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
         </>}
       </div>
@@ -234,18 +240,18 @@ export function Members() {
         </dl></Arrive>
       )}
 
-      <Panel shows={tab} box={setBox} class={narrow ? "portal-stacked" : ""} style={{ minWidth: 0 }}>
+      <Panel shows={tab} box={boxRef} class={narrow ? "portal-stacked" : ""} style={{ minWidth: 0 }}>
       {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
         <Async res={list} isEmpty={() => rows.length === 0} empty={<EmptyState icon="users" title={q || role ? "Nobody matches" : "No members"} sub={q || role ? "Try a different search or role." : "Invite people to get started."} action={manage && !q && !role ? <Button onClick={() => setInviting(true)}>Invite people</Button> : undefined} />}>
           {() => (
-            <TableRows key="active" keys={rows.map((m) => m.userId)} under={underTable}><Table rows={rows} label="Members" columns={narrow ? [
+            <TableRows key="active" keys={rows.map((m) => m.userId)}><Table rows={rows} label="Members" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Joined", m.joinedAt)} />
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
                     {roleCell(m)}
                     <StatusPill status={m.status} />
-                    {actions(m)}
+                    {manage && narrowActions(m)}
                   </div>
                 </div>) },
             ] : [
@@ -260,7 +266,7 @@ export function Members() {
         <Async res={list} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="users" title="Nobody removed" sub={`People you remove stay here for 30 days. ${RESTORE_SCOPE}`} />}>
           {({ rows: rowsR }) => (<>
             <Note icon="info">{RESTORE_SCOPE}</Note>
-            <TableRows key="removed" keys={rowsR.map((m) => m.userId)} under={underTable}><Table rows={rowsR} label="Removed people" columns={narrow ? [
+            <TableRows key="removed" keys={rowsR.map((m) => m.userId)}><Table rows={rowsR} label="Removed people" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={personSub(m.email, "Removed", m.removedAt)} />

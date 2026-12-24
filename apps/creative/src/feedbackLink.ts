@@ -17,6 +17,8 @@
 //
 // Ask the session (1.3, `ask`; askLink.ts): Builder puts one question to the newest session from that app, as a card written by
 // no person. The cards people put right under it, or stack on it, come back as notes with `answers` (the question's opaque id).
+// So do the answers people give on that card itself (answers.ts): each one's words and when, never who, as for a card. An answer to
+// a question a person wrote stays in the session: Builder would read it without the question it is about.
 //
 // How the talk is going (1.6, `talk`; talkAgain.ts): Canvas asks, by the key of a "Talk it over", whether that talk's session was
 // started here and is still listed, and how many of its cards about a part are done. Counts only, read with presence off.
@@ -38,6 +40,7 @@ import {
   type MiniLink, type WorkFeedback, type WorkReviewLiveAsk, type WorkTalkAnswer, type WorkTalkLiveAnswer,
 } from "@mini/sdk";
 import { MAX_CHANGED_APP, roomOf, SESSION_ID, validItem, type Card, type Item, type SessionInfo } from "./model";
+import type { Answer } from "./answerItems";
 import { answersOf, askSession, questionId } from "./askLink";
 import { updateSession } from "./sessionInStep";
 import { checkBack, openRoomEntries, openRoomOf, roomSettled } from "./trail";
@@ -66,10 +69,17 @@ export function sessionNotes(session: string, entries: Iterable<{ id: string; va
   const answers = answersOf(list);
   const notes: FeedbackNote[] = [];
   for (const e of list) {
-    if (validItem(e.id, e.value) !== null || (e.value as Item).t !== "card") continue;
-    const c = e.value as Card;
+    if (validItem(e.id, e.value) !== null) continue;
+    const c = e.value as Item;
+    if (c.t === "answer") {
+      const q = answers.get(e.id);
+      if (q) notes.push({ id: feedbackNoteId("creative", session, e.id), text: c.text, at: c.at, ...(c.changed ? { answered: true } : {}), answers: questionId(session, q) });
+      continue;
+    }
+    if (c.t !== "card") continue;
     // What Creative itself wrote about the app ("What changed in …", a question from Builder) is not what people said about it.
-    if (c.fromApp) continue;
+    // An action brought in from last time went home from the session it was written in.
+    if (c.fromApp || c.last) continue;
     const q = answers.get(e.id);
     notes.push({
       id: feedbackNoteId("creative", session, e.id), text: c.text, at: c.at, ...(c.about ? { part: c.about.t } : {}),
@@ -140,11 +150,13 @@ async function sessionsAsked(project: string, pane: SessionFeedbackPane): Promis
   });
 }
 
-/** The card behind note `id` in `session`'s entries, matched as `sessionNotes` made it; null when it is not there. */
-export function findSessionCard(session: string, id: string, entries: Iterable<{ id: string; value: unknown }>): { id: string; card: Card } | null {
+/** The card (or the answer on a card) behind note `id` in `session`'s entries, matched as `sessionNotes` made it; null when it is not there. */
+export function findSessionCard(session: string, id: string, entries: Iterable<{ id: string; value: unknown }>): { id: string; card: Card | Answer } | null {
   for (const e of entries) {
-    if (validItem(e.id, e.value) !== null || (e.value as Item).t !== "card" || (e.value as Card).fromApp) continue;
-    if (feedbackNoteId("creative", session, e.id) === id) return { id: e.id, card: e.value as Card };
+    if (validItem(e.id, e.value) !== null) continue;
+    const v = e.value as Item;
+    if (v.t !== "answer" && (v.t !== "card" || v.fromApp)) continue;
+    if (feedbackNoteId("creative", session, e.id) === id) return { id: e.id, card: v };
   }
   return null;
 }

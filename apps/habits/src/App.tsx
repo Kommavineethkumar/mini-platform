@@ -1,0 +1,143 @@
+import { mini } from "@mini/sdk";
+import { Button, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { type DayView, type HabitView, pressed, tally } from "./core";
+import { localDay, longDate, parseDate } from "./days";
+import type { OnDay } from "./DayMarks";
+import type { Details } from "./edits";
+import { HabitForm } from "./HabitForm";
+import type { Command, OnCommand } from "./HabitMenu";
+import { HabitPage } from "./HabitPage";
+import { useDayDone, useFolding } from "./motion";
+import type { OnTick } from "./Tick";
+import { restShows, TodayPage } from "./TodayPage";
+import { explain, useHabits } from "./useHabits";
+
+type Page = { at: "today" } | { at: "stopped" } | { at: "habit"; id: string; back: "today" | "stopped" };
+/** Where the keyboard goes once the screen has been drawn again. */
+type Focus = "title" | { id: string; on: ".habit-open" | ".mini-ib[aria-haspopup]" };
+
+export function App() {
+  const { lists, version, error, clearError, load, send, run, change } = useHabits();
+  const [page, setPage] = useState<Page>({ at: "today" }), [form, setForm] = useState<"new" | HabitView | null>(null);
+  const [toasts, setToasts] = useState<StackToast[]>([]), [said, setSaid] = useState("");
+  const [restOpen, setRestOpen] = useState(false), [starting, setStarting] = useState(false);
+  const root = useRef<HTMLDivElement>(null), focus = useRef<Focus | null>(null), nextToast = useRef(0);
+  useKeepFocus(root);
+
+  const today = parseDate(lists?.date) ?? localDay(), all = lists ? [...lists.habits, ...lists.stopped] : [];
+  const open = page.at === "habit" ? all.find((h) => h.id === page.id) : undefined;
+  const day = tally(lists?.habits ?? []), state = day.text;
+
+  // Rows come, go and change place inside the column, which is always there. Another page, and the first habit of all, settles it.
+  const inFold = lists?.habits.filter((h) => !h.today.due) ?? [], inDay = lists?.habits.filter((h) => h.today.due) ?? [];
+  const seen = page.at === "habit" ? [] : page.at === "stopped" ? lists?.stopped ?? [] : restShows(restOpen, inDay) ? [...inDay, ...inFold] : inDay;
+  useListMotion(root, seen.map((h) => h.id), { view: page.at === "habit" ? page.id : page.at === "today" && !lists?.habits.length ? "none" : page.at, layout: String(inDay.length), ready: !!lists, still: useFolding(restOpen) });
+  useDayDone(root, day.done, day.total);
+
+  useEffect(() => { if (lists) mini.ui.setTitle("Habits", lists.habits.length ? state : undefined); }, [state, !lists, lists?.habits.length]);
+  useEffect(() => { if (lists && !lists.habits.length) setStarting(true); }, [lists?.habits.length]);
+  // The habit on screen was deleted, here or elsewhere.
+  useEffect(() => { if (lists && page.at === "habit" && !open) go({ at: page.back }); if (lists && page.at === "stopped" && !lists.stopped.length) go({ at: "today" }); }, [lists, page]);
+  // A widget, the launcher or a link asks for one habit.
+  useEffect(() => mini.on("params", (params) => { if (typeof params.habit === "string") setPage({ at: "habit", id: params.habit, back: "today" }); }), []);
+  useEffect(() => {
+    const to = focus.current;
+    if (!to) return;
+    const row = to === "title" ? null : root.current?.querySelector<HTMLElement>(`[data-habit="${CSS.escape(to.id)}"] ${to.on}`);
+    const el = row ?? root.current?.querySelector<HTMLElement>("h1");
+    if (el) { focus.current = null; el.focus({ preventScroll: el.tagName === "H1" }); }
+  });
+
+  function go(to: Page) {
+    clearError();
+    focus.current = to.at === "today" && page.at === "habit" ? { id: page.id, on: ".habit-open" } : "title";
+    setPage(to);
+    root.current?.parentElement?.scrollTo?.({ top: 0 });
+  }
+  function toast(text: string, undo: () => Promise<unknown>) {
+    const id = ++nextToast.current;
+    setToasts((l) => [...l, { id, text, icon: "check", duration: UNDO_WINDOW_MS, actions: [{ label: "Undo", run: async () => { setToasts((x) => x.filter((t) => t.id !== id)); await undo(); await load(); } }] }]);
+  }
+
+  const onTick: OnTick = (h, input, amount) => {
+    const now = pressed(h, amount), others = lists?.habits.map((x) => (x.id === h.id ? now : x)) ?? [];
+    setSaid(`${h.name}: ${now.today.state === "done" ? "done" : h.amount > 1 ? `${now.today.amount} of ${h.amount}` : "not done"}. ${tally(others).text}.`);
+    void change("habits.tick.v1", { id: h.id, date: lists?.date, ...input }, now);
+  };
+  const onDay: OnDay = async (h, day: DayView, to) => {
+    const at = { id: h.id, date: day.date };
+    const now = to === "skipped" ? await change("habits.skip.v1", at)
+      : await change("habits.tick.v1", { ...at, ...(to === "more" ? { add: 1 } : to === "less" ? { add: -1 } : { done: to === "done" }) });
+    if (now) setSaid(`${longDate(parseDate(day.date) ?? today, today)} changed.${now.run.text ? ` ${now.run.text}.` : ""}`);
+  };
+
+  const update = (h: HabitView, details: { paused?: boolean; stopped?: boolean }) => run("habits.update.v1", { id: h.id, ...details });
+  async function move(h: HabitView, by: -1 | 1) {
+    if (!lists) return;
+    const beside = lists.habits.filter((x) => x.today.due === h.today.due), other = beside[beside.indexOf(h) + by];
+    if (!other) return;
+    const ids = all.map((x) => (x.id === h.id ? other.id : x.id === other.id ? h.id : x.id));
+    focus.current = null;
+    if (await run("habits.order.v1", { ids })) { await load(); focus.current = { id: h.id, on: ".mini-ib[aria-haspopup]" }; setSaid(`${h.name} moved ${by < 0 ? "up" : "down"}.`); }
+  }
+  const commands: Record<Command, (h: HabitView) => unknown> = {
+    edit: (h) => setForm(h),
+    up: (h) => move(h, -1),
+    down: (h) => move(h, 1),
+    skip: async (h) => { if (await change("habits.skip.v1", { id: h.id, date: lists?.date })) setSaid(`${h.name} skipped today. Its run stays as it is.`); },
+    unskip: async (h) => { if (await change("habits.skip.v1", { id: h.id, date: lists?.date, skip: false })) setSaid(`${h.name} is back on today's list.`); },
+    pause: async (h) => { if (await update(h, { paused: true })) { await load(); toast(`${h.name} paused. Its run stays as it is.`, () => update(h, { paused: false })); } },
+    resume: async (h) => { if (await update(h, { paused: false })) { await load(); setSaid(`${h.name} started again.`); } },
+    stop: async (h) => { if (await update(h, { stopped: true })) { if (page.at === "habit") go({ at: "today" }); await load(); toast(`Stopped tracking ${h.name}. Its history is kept.`, () => update(h, { stopped: false })); } },
+    restart: async (h) => { if (await update(h, { stopped: false })) { await load(); setSaid(`${h.name} is tracked again.`); } },
+    delete: async (h) => { if (await run("habits.delete.v1", { id: h.id })) { if (page.at === "habit") go({ at: page.back }); await load(); toast(`${h.name} deleted.`, () => run("habits.restore.v1", { id: h.id })); } },
+  };
+  const onCommand: OnCommand = (h, command) => { void commands[command](h); };
+
+  async function skipRest(left: HabitView[]) {
+    const skipped = (await Promise.all(left.map((h) => change("habits.skip.v1", { id: h.id, date: lists?.date })))).filter((h) => h !== null);
+    if (skipped.length) toast(`Skipped ${skipped.length} for today. Your runs stay as they are.`, () => Promise.all(skipped.map((h) => run("habits.skip.v1", { id: h.id, date: lists?.date, skip: false }))));
+  }
+  async function save(details: Details): Promise<string> {
+    const at = form === "new" ? null : form;
+    try {
+      const { habit } = at ? await send("habits.update.v1", { id: at.id, ...details }) : await send("habits.add.v1", details);
+      await load();
+      setForm(null);
+      if (!at) focus.current = { id: habit.id, on: ".habit-open" };
+      setSaid(at ? `${habit.name} saved.` : `${habit.name} added.`);
+      return "";
+    } catch (e) { return explain(e); }
+  }
+  async function start(name: string) { const out = await run("habits.add.v1", { name }); if (out) { await load(); setSaid(`${name} added, every day.`); } }
+
+  return (
+    <>
+      <main class="habits" data-page-scroll="">
+        <div ref={root} class="column">
+          <ErrorNote error={error} />
+          {page.at === "habit" && open ? <HabitPage key={open.id} habit={open} version={version} today={today} onBack={() => go({ at: page.back })} onTick={onTick} onDay={onDay} onCommand={onCommand} />
+            : page.at === "stopped" && lists ? (
+              <>
+                <header class="head"><IconButton icon="left" label="Back" onClick={() => go({ at: "today" })} /><div class="head-text"><h1 class="t-head" tabIndex={-1}>Stopped habits</h1><p class="muted">Their history is kept.</p></div></header>
+                {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+                <ul class="rows" role="list">
+                  {lists.stopped.map((h) => (
+                    <li key={h.id} class="habit" data-habit={h.id} data-flip-key={h.id}>
+                      <button type="button" class="habit-open" onClick={() => go({ at: "habit", id: h.id, back: "stopped" })}><span class="habit-name">{h.name}</span><span class="sr-only">, </span><span class="habit-note">{h.note}</span></button>
+                      <Button label={`Start ${h.name} again`} onClick={() => onCommand(h, "restart")}>Start again</Button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={() => setForm("new")} onStarter={(name) => void start(name)} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })}
+              onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
+        </div>
+        <p class="sr-only" role="status">{said}</p>
+      </main>
+      {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} today={lists?.date ?? ""} save={save} onClose={() => { clearError(); setForm(null); }} />}
+      <ToastStack items={toasts} label="Habits" center pauseOnHover pauseWhenHidden onDismiss={(id) => setToasts((l) => l.filter((t) => t.id !== id))} />
+    </>
+  );
+}

@@ -41,7 +41,7 @@ import { NumbersMasked, shownMasked } from "./numbersShown";
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], interrupted: ["Interrupted", "neutral"], error: ["Failed", "danger"] };
 
-const empty = (text: string) => <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{text}</div>;
+const empty = (text: string) => <div class="muted ag-insp-empty" role="status" style={{ fontSize: "var(--fs-sm)" }}>{text}</div>;
 const head = (text: string) => <div class="cap">{text}</div>;
 
 const inspectorRunId = (s: UiState) =>
@@ -393,7 +393,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
       {net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} maskNumbers onOpenInEditor={isFile(diff.path) && !leavesNothing(diff.unified) ? (p, line) => openFileAt(c, p, line, undefined, chatKinFrom(conv, s.runs, run)) : undefined} />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)}
       {unavailablePaths.map(path => <div class="muted" key={path}>{shownMasked(path)}: Incomplete: snapshots unavailable.</div>)}
       {!net.diffs.length && !unavailablePaths.length && !net.checking && !net.retry && empty("No net changes in available snapshots.")}
-      <details><summary>Individual step diffs</summary>
+      <details class="ag-fold ag-step-diffs"><summary>Individual step diffs</summary>
       {head("This run's edits")}
       {diffs.map((st) => {
         const diff = st.diff;
@@ -416,7 +416,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
         );
       })}
       {others.length > 0 && (
-        <ul aria-label="Files this run made or replaced" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
+        <ul aria-label="Files this run made or replaced" style={{ listStyle: "none", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
           {others.map((f) => (
             <li style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
               <Icon name="file" size={12} />
@@ -516,7 +516,12 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
       {conv && (
         <div>
           {head("Project instructions")}
-          {(conv.projectContext?.files.length ?? 0) === 0 ? empty("No AGENTS.md or .mini/AGENT.md is loaded for this chat.") : (
+          {(conv.projectContext?.files.length ?? 0) === 0 ? (
+            <>
+              {empty("This chat has no project instructions.")}
+              <div class="muted" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-05)" }}>They come from a file named AGENTS.md or .mini/AGENT.md in the project’s folder.</div>
+            </>
+          ) : (
             <ul aria-label="Project instruction files" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 3 }}>
               {conv.projectContext!.files.map((f) => (
                 <li key={f.path} class="ag-ctx-file">
@@ -532,7 +537,7 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
       )}
       <div>
         {head("Pinned context")}
-        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-05) 0 var(--sp-15)" }}>Stays in front of the model even after older messages are summarized.</div>
+        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-1) 0 var(--sp-2)" }}>Stays in front of the model even after older messages are summarized.</div>
         {pins.length > 0 && (
           <ul class="ag-pin-list" aria-label="Pinned context" style={{ listStyle: "none", margin: "0 0 var(--sp-15)", padding: 0 }}>
             {pins.map((p) => (
@@ -553,12 +558,12 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
       </div>
       <div>
         {head("Permission rules")}
-        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-05) 0 var(--sp-15)" }}>Allow, ask or deny actions in this {conv?.bot ? "bot" : "chat"}. Mini's own rules still apply on top.</div>
+        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-1) 0 var(--sp-2)" }}>Which actions this {conv?.bot ? "bot" : "chat"} may do. Mini's own rules still apply on top.</div>
         {rules.length > 0 && (
           <ul class="ag-rule-list" aria-label="Permission rules" style={{ listStyle: "none", margin: "0 0 var(--sp-15)", padding: 0 }}>
             {rules.map((r) => (
               <li key={r.id}>
-                <Pill kind={r.decision === "allow" ? "ok" : r.decision === "deny" ? "danger" : "neutral"}>{r.decision}</Pill>
+                <Pill kind={r.decision === "allow" ? "ok" : r.decision === "deny" ? "danger" : "neutral"}>{DECISION_WORDS[r.decision]}</Pill>
                 <code style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: "var(--fs-meta)" }}>{r.actionPattern}{r.inputPrefix ? ` (${r.inputPrefix}…)` : ""}{r.host ? ` @ ${r.host}` : ""}</code>
                 <IconButton icon="x" size={12} label={`Remove rule ${r.decision} ${r.actionPattern}`} disabled={locked} onClick={() => void c.removePermissionRule(r.id).catch(fail)} />
               </li>
@@ -571,7 +576,7 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
             <ul class="ag-rule-list" aria-label="Workspace permission rules" style={{ listStyle: "none", margin: "0 0 var(--sp-15)", padding: 0 }}>
               {shared.map((r) => (
                 <li key={r.id}>
-                  <Pill kind={r.decision === "allow" ? "ok" : r.decision === "deny" ? "danger" : "neutral"}>{r.decision}</Pill>
+                  <Pill kind={r.decision === "allow" ? "ok" : r.decision === "deny" ? "danger" : "neutral"}>{DECISION_WORDS[r.decision]}</Pill>
                   <code style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: "var(--fs-meta)" }}>{r.actionPattern}{r.inputPrefix ? ` (${r.inputPrefix}…)` : ""}{r.host ? ` @ ${r.host}` : ""}</code>
                   <IconButton icon="x" size={12} label={`Remove workspace rule ${r.decision} ${r.actionPattern}`} disabled={locked} onClick={() => void c.removeWorkspaceRule(r.id).catch(fail)} />
                 </li>
@@ -588,9 +593,9 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
             <select class="inp" aria-label="Decision" value={decision} disabled={locked} onChange={(e) => setDecision(e.currentTarget.value as PermissionDecision)}>
               <option value="allow">Allow</option>
               <option value="ask">Ask</option>
-              <option value="deny">Deny</option>
+              <option value="deny">Don't allow</option>
             </select>
-            <input class="inp" aria-label="Action pattern" placeholder="notes.* or mail.send.v1" value={pattern} disabled={locked} onInput={(e) => setPattern(e.currentTarget.value)} style={{ flex: 1, minWidth: 80 }} />
+            <input class="inp" aria-label="Action pattern" placeholder="Action, like notes.*" title="One action by its name, such as mail.send.v1, or every action of an app, such as notes.*" value={pattern} disabled={locked} onInput={(e) => setPattern(e.currentTarget.value)} style={{ flex: 1, minWidth: 80 }} />
             <Button size="sm" type="submit" disabled={locked || !pattern.trim()}>Add rule</Button>
           </form>
         )}
@@ -708,7 +713,7 @@ function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation 
       ) : empty("No runs yet.")}
       {h?.circuitOpen && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{h.circuitReason ?? "It failed too many times in a row and no longer runs by itself."}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
-        <Button size="sm" icon="wand" onClick={() => c.openBotStudio(conv.id)}>Open Bot Studio</Button>
+        <Button size="sm" icon="wand" onClick={() => c.openBotStudio(conv.id)}>Open bot settings</Button>
         {h?.circuitOpen && <Button size="sm" disabled={s.session.running} onClick={() => void c.resetBotCircuitBreaker(conv.id).catch(fail)}>Let it run again</Button>}
       </div>
     </>
@@ -752,7 +757,7 @@ export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgr
     void refresh();
     return () => { stopped = true; clearTimeout(timer); };
   }, [run.id, running]);
-  return <section aria-label="Background tasks">{head("Background tasks")}{run.bgTasks?.map(task => <div key={task.taskId}>
+  return <section class="ag-bgtasks" aria-label="Background tasks">{head("Background tasks")}{run.bgTasks?.map(task => <div key={task.taskId}>
     <div><code>{task.command}</code> · {task.state}</div>
     <pre style={{ whiteSpace: "pre-wrap", maxHeight: 150, overflow: "auto" }}>{task.tail}</pre>
     {task.state === "running" && <Button size="sm" disabled={stopping.current.has(stopKey(task.taskId))} onClick={() => void stop(task.taskId)}>

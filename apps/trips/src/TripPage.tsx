@@ -1,0 +1,85 @@
+// One trip: its head, the three tabs, and the menu for the trip as a whole.
+import { IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Tabs, useSettle } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { BookingsTab } from "./BookingsTab";
+import { plural } from "./core";
+import { CopyPlan, DuplicateForm, SaveList, TripForm } from "./dialogs";
+import { PackingTab, untickAll } from "./PackingTab";
+import { dots } from "./parts";
+import { PlanTab } from "./PlanTab";
+import { attempt, trips, under, type Desk, type Tab } from "./shared";
+import type { TripOut } from "./worker";
+
+const MENU = 240;
+type Open = "edit" | "copy" | "duplicate" | "save";
+
+export function TripPage({ data, tab, desk, onTab, onBack, onOpen }: { data: TripOut; tab: Tab; desk: Desk; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void }) {
+  const { trip, packing } = data;
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [open, setOpen] = useState<Open | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [show, setShow] = useState<string | null>(null);
+  const title = useRef<HTMLHeadingElement>(null), panel = useRef<HTMLDivElement>(null);
+  useSettle(panel, tab, SETTLE_SM);
+  useEffect(() => title.current?.focus({ preventScroll: true }), []);
+
+  const pick = (run: () => void) => () => { setMenu(null); run(); };
+  const remove = () => attempt(desk, async () => {
+    const r = await trips.call("trips.delete.v1", { trip: trip.id });
+    onBack();
+    desk.tell(`Deleted: ${trip.name}`, r.undo);
+  });
+  const clear = () => attempt(desk, async () => {
+    const r = await trips.call("trips.remove.v1", { trip: trip.id, items: packing.groups.flatMap((g) => g.items.map((i) => i.id)) });
+    await desk.reload();
+    desk.tell("Emptied the packing list", r.undo);
+  });
+  return <>
+    <header class="tr-head tr-trip-head">
+      <IconButton icon="left" label="All trips" onClick={onBack} />
+      <div class="tr-grow">
+        <h1 ref={title} tabIndex={-1}>{trip.name}</h1>
+        <p class="muted">{dots(trip.when, trip.dates, trip.places)}</p>
+      </div>
+      <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => setMenu(under(e, MENU))} />
+    </header>
+    <Tabs label="Parts of the trip" value={tab} onChange={onTab} items={[{ value: "plan", label: "Plan" }, { value: "bookings", label: "Bookings" }, { value: "packing", label: "Packing" }]} />
+    <div ref={panel} role="tabpanel" aria-label={{ plan: "Plan", bookings: "Bookings", packing: "Packing" }[tab]}>
+      {tab === "plan" ? <PlanTab data={data} desk={desk} onDates={() => setOpen("edit")} onBooking={(id) => { setShow(id); onTab("bookings"); }} />
+        : tab === "bookings" ? <BookingsTab data={data} desk={desk} show={show} onShown={() => setShow(null)} />
+        : <PackingTab data={data} desk={desk} starting={starting} onStart={setStarting} />}
+    </div>
+    {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More" onClose={() => setMenu(null)}>
+      {tab === "packing" && packing.total > 0 && <>
+        <MenuItem icon="list" onClick={pick(() => setStarting(true))}>Add from a list…</MenuItem>
+        <MenuItem icon="bookmark" onClick={pick(() => setOpen("save"))}>Save as my list…</MenuItem>
+        {packing.packed > 0 && <MenuItem icon="refresh" onClick={pick(() => void untickAll(data, desk))}>Untick all</MenuItem>}
+        <MenuItem icon="x" onClick={pick(() => void clear())}>Empty the packing list</MenuItem>
+        <MenuSep />
+      </>}
+      <MenuItem icon="edit" onClick={pick(() => setOpen("edit"))}>Edit trip…</MenuItem>
+      <MenuItem icon="copy" onClick={pick(() => setOpen("copy"))}>Copy the plan…</MenuItem>
+      <MenuItem icon="layers" onClick={pick(() => setOpen("duplicate"))}>Duplicate trip…</MenuItem>
+      <MenuSep />
+      <MenuItem icon="trash" danger onClick={pick(() => void remove())}>Delete trip</MenuItem>
+    </Popover>}
+    {open === "edit" && <TripForm trip={trip} onClose={() => setOpen(null)} onSave={async (v) => {
+      const r = await trips.call("trips.update.v1", { trip: trip.id, ...v });
+      setOpen(null);
+      const now = await desk.reload(), out = now && r.trip.from ? now.outside.length : 0;
+      desk.tell(`Saved: ${r.trip.name}`, r.undo, out > data.outside.length ? `${plural(out, "thing")} on the plan ${out === 1 ? "is" : "are"} now outside these dates.` : undefined);
+    }} />}
+    {open === "copy" && <CopyPlan data={data} onClose={() => setOpen(null)} onCopied={() => { setOpen(null); desk.tell("Copied the plan"); }} />}
+    {open === "duplicate" && <DuplicateForm trip={trip} today={data.today} onClose={() => setOpen(null)} onSave={async (v) => {
+      const r = await trips.call("trips.duplicate.v1", { trip: trip.id, ...v });
+      setOpen(null);
+      onOpen(r.trip.id);
+      desk.tell(`Duplicated: ${r.trip.name}`, r.undo, r.trip.dates ?? "Without dates");
+    }} />}
+    {open === "save" && <SaveList trip={trip} count={packing.total} onClose={() => setOpen(null)} onSave={async (name) => {
+      const r = await trips.call("trips.packing.save.v1", { trip: trip.id, name });
+      setOpen(null);
+      desk.tell(`${r.replaced ? "Replaced" : "Saved"} the list “${r.list.name}”`, r.undo);
+    }} />}
+  </>;
+}

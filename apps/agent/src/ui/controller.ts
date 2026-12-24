@@ -28,8 +28,9 @@ const taskGraphs = () => import("../core/task-graph");
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
-import { indexedSearchKeys, isMiniError, type BesideView, type InitInfo, type Mini } from "@mini/sdk";
+import { indexedSearchKeys, isMiniError, type BesideView, type InitInfo, type Mini, type SourceRef } from "@mini/sdk";
 import { besideChipId, besideRows, noteChip } from "./besideChips";
+import { findNotes, noteChipId } from "./noteMentions";
 import { clearSelection, readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
@@ -42,6 +43,7 @@ import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell"
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
+import { pageFrom, pdfFrom } from "../core/sources";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
@@ -80,7 +82,7 @@ import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, tit
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
 import { readChatWithRuns } from "../core/recall";
-import { parseGoalCommand } from "../core/templates";
+import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, parseGoalCommand, savedPrompt, savedPromptOf } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { CHAT_PRESETS, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunOwnerView, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
@@ -244,6 +246,8 @@ const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits
 
 /** The name of the app's own host event (`app.event`) by which a pane tells the others a run started, ended or was steered. */
 /** A plain object (an action's answer, read without trusting its shape). */
+/** A PDF's words as a chip, with the way back to the PDF when its path is known. */
+const fileChip = (label: string, text: string, from: SourceRef | undefined): ContextAttachment => ({ kind: "file", label, text, untrusted: true, ...(from ? { from } : {}) });
 const isPlainRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** The error code a thrown error or a refused answer carries (`conflict`), if any. */
 const errorCodeOf = (v: unknown): unknown => {
@@ -1858,7 +1862,7 @@ export class Controller {
         const body = pdfAttachText(res.output, ATTACH_MAX_CHARS);
         if (!body) throw new Error("that PDF has no text to read");
         const name = fileNameOf(pdfPath) || "PDF";
-        this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === name)), { kind: "file", label: name, text: body, untrusted: true }] });
+        this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === name)), fileChip(name, body, pdfFrom(res.output, pdfPath))] });
         return;
       }
       if (src.kind === "image") {
@@ -1884,6 +1888,9 @@ export class Controller {
           ? fileNameOf(path) || path
           : src.label;
       const a: ContextAttachment = { kind: src.kind, label, text: text.slice(0, ATTACH_MAX_CHARS) };
+      const from = src.kind === "page" ? await this.listedPageFrom(res.output) : undefined;
+      if (!read.current()) return;
+      if (from) a.from = from;
       if (text.length > ATTACH_MAX_CHARS) this.cutAttachments.set(a, text.length);
       this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === a.kind && x.label === a.label)), a] });
     } catch (e) {
@@ -1916,7 +1923,7 @@ export class Controller {
         return;
       }
       const name = openPdfName(res.output);
-      this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === name)), { kind: "file", label: name, text: body, untrusted: true }] });
+      this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === name)), fileChip(name, body, pdfFrom(res.output))] });
     } catch (e) {
       // The host answers an app's own error (no PDF open, no text) as a failed call, which the SDK throws: its words are matched, never shown.
       error = openPdfError("failed", e instanceof Error ? e.message : undefined);
@@ -2004,9 +2011,35 @@ export class Controller {
   }
 
   /**
+   * Where "This page" is, kept only when the Browser lists that tab: it answers for its latest tab without saying whether that
+   * one is private, and its list never holds a private tab. Not listed, or no list: the page's text goes along as before, with
+   * no address.
+   */
+  private async listedPageFrom(output: unknown): Promise<SourceRef | undefined> {
+    const id = (output as { tabId?: unknown } | null)?.tabId;
+    const list = this.state.actions.filter((a) => /^browser\.tabs\.list\.v\d+$/.test(a.id) && a.sideEffect === "none").sort((a, b) => b.id.localeCompare(a.id))[0];
+    if (typeof id !== "string" || !list) return undefined;
+    try {
+      const res = await this.mini.invoke(list.id, {});
+      const tabs = res.status === "ok" ? (res.output as { tabs?: unknown } | null)?.tabs : undefined;
+      return Array.isArray(tabs) && tabs.some((t) => t?.id === id && t.private !== true) ? pageFrom(output) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The notes the "@" list can offer (noteMentions.ts); undefined when Notes did not answer. */
+  findNotes(q: string) { return findNotes(this, q); }
+
+  /** One note picked from the "@" list, read by its id into the same chip the note beside the chat gives. */
+  attachNote(id: string, title: string): Promise<void> {
+    return this.attachBesideNote({ kind: "note", itemId: "", noteId: id, title }, noteChipId(id));
+  }
+
+  /**
    * A tab's page as a chip: read by its id, wrapped as untrusted and cut like "This page", named by the page's title (then the
-   * row's) and carrying no address, so a page that moved on is still the one picked. A page that is not the tab asked for is
-   * never taken in its place.
+   * row's) and identified by its tab, so a page that moved on is still the one picked; where the page is goes along as its
+   * source (`from`). A page that is not the tab asked for is never taken in its place.
    */
   private tabChip(output: unknown, tab: { id: string; title: string }, words?: string): ContextAttachment {
     const out = output as Record<string, unknown> | string;
@@ -2014,6 +2047,8 @@ export class Controller {
     if (typeof out === "object" && typeof out?.tabId === "string" && out.tabId !== tab.id) throw new Error("the page came from another tab");
     const label = tabText(typeof out === "object" ? out?.title : undefined, 40) || tabText(tab.title, 40) || "Tab";
     const chip: ContextAttachment = { kind: "page", label, text: text.slice(0, ATTACH_MAX_CHARS), refId: tab.id };
+    const from = pageFrom(out, label);
+    if (from) chip.from = from;
     if (text.length > ATTACH_MAX_CHARS) this.cutAttachments.set(chip, text.length);
     return chip;
   }
@@ -2663,11 +2698,9 @@ export class Controller {
       ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
     });
     this.setups.follow(conv);
+    // A reply that could not be read says so where it stands, with a way to read it again (UnreadReply): nothing pops up for it.
     if (!historyUnreadable) this.cacheChat(id, conv, runs, fresh ? failedSend : undefined);
     if (skillContextChanged) void this.loadSkills();
-    if (historyUnreadable) {
-      try { this.mini.ui.toast("Some run history could not be read. Reopen this chat to try again."); } catch { /* outside the shell */ }
-    }
     this.rememberConv(id);
     void this.restoreReview(id);
     this.seenInSession.add(id);
@@ -3431,6 +3464,9 @@ export class Controller {
   projects(): string[] {
     return [...new Set(this.state.convs.map((c) => c.project).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b));
   }
+
+  /** Set by the full view while it shows a page other than the chat (Tasks, Bots…): brings the chat back. */
+  leavePage: (() => void) | undefined;
 
   startRename(id: string | undefined) {
     this.set({ renaming: id });
@@ -8652,6 +8688,16 @@ export class Controller {
     this.set({ templates });
   }
 
+  /** Keep a message to send again: it leads the "/" list under its first words. Resolves to its name there. */
+  async savePrompt(text: string): Promise<string> {
+    const kept = savedPromptOf(text, this.state.templates);
+    if (kept) return kept.name;
+    const taken = [...UI_SLASH_COMMANDS, ...BUILTIN_TEMPLATES, ...this.state.templates, ...(this.state.skills ?? [])].map((x) => x.name);
+    const prompt = savedPrompt(text, taken);
+    await this.saveTemplate(prompt);
+    return prompt.name;
+  }
+
   async deleteTemplate(id: string): Promise<void> {
     const templates = this.state.templates.filter((t) => t.id !== id);
     if (templates.length === this.state.templates.length) return;
@@ -9172,13 +9218,17 @@ export class Controller {
   }
 
   toggleInspector(open?: boolean, tab?: InspectorTab) {
+    // The details stand beside a chat: asked for on Tasks, Bots or another page, they bring the chat back with them.
+    const back = this.leavePage;
     // Asking for another tab of an open inspector shows that tab instead of closing it.
-    const next = open ?? (tab && tab !== this.state.inspectorTab ? true : !this.state.inspectorOpen);
+    const next = open ?? (back || tab && tab !== this.state.inspectorTab ? true : !this.state.inspectorOpen);
+    if (next) back?.();
     this.set({ inspectorOpen: next, ...(tab ? { inspectorTab: tab } : {}) });
   }
 
   /** Open the inspector on the Agents tab: the open run's sub-agents, or (with a focus) one of a run's opened in place. */
   openAgents(focus?: AgentFocus) {
+    this.leavePage?.();
     this.set({ inspectorOpen: true, inspectorTab: "agents", agentFocus: focus });
   }
 

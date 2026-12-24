@@ -1,7 +1,8 @@
 /* Today at a glance: the live hour card. */
 .now-card { padding: var(--sp-35) var(--sp-5); }
-.now-head { display: flex; align-items: baseline; gap: var(--sp-2); margin: 0 0 var(--sp-2); min-width: 0; }
+.now-head { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-2); min-width: 0; }
 .now-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-close { margin-inline-start: auto; }
 .now-label { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .now-card progress { display: block; width: 100%; }
 .now-meta { display: flex; justify-content: space-between; margin: var(--sp-1) 0 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

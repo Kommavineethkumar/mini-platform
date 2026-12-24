@@ -4,6 +4,9 @@ import { AgentBarDryRun } from "./BarDryRun";
 import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useListMotion, useScrollEdges, textPx, Waiting } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
+import { runWasPrivate } from "../core/run-card";
+import { keptSources } from "../core/sources";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
 import { folderRivals } from "../core/folder-collision";
@@ -18,10 +21,12 @@ import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
 import { BotWorking } from "./bots/Working";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
-import { inShell } from "./common";
+import { inShell, openView } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
+import { useAskAbout } from "./AskAbout";
 import { MessageMenu } from "./MessageMenu";
+import { makeRoutine } from "./routineFromChat";
 import { justSent, useSentMotion, useThreadSettle } from "./motion";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
@@ -97,6 +102,13 @@ function TurnVersions({ c, v, busy }: { c: Controller; v: TurnBranches; busy: bo
 
 /** Edits closed before they were sent, by chat and message. */
 const unsentEdits = keptWords<string>();
+/** What a sent message carried. One that says where it came from opens that place again. */
+function SentChip({ c, a }: { c: Controller; a: NonNullable<Extract<ConvItem, { kind: "user" }>["attachments"]>[number] }) {
+  const from = a.from;
+  return from
+    ? <Chip size="sm" icon={attIcon(a.kind)} title={`${sourceLabel(from)}\n${sourceOpenLabel(from)}`} onClick={() => openView(c, sourceView(from))}>{a.label}</Chip>
+    : <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>;
+}
 
 /** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
 const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running, replay, menu, forkBlocked }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean; /** Replay (labs): whether "Rewind to here" is locked; absent while the lab is off. */ replay?: boolean; /** The ⋯ menu (Copy, Fork from here) is offered. */ menu?: boolean; /** Why Fork from here waits, when it does. */ forkBlocked?: string }) {
@@ -195,7 +207,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
           <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} loading="lazy" />)}</div>
         )}
         {others.length > 0 && (
-          <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>
+          <div class="att">{others.map((a) => <SentChip c={c} a={a} />)}</div>
         )}
         <LongText text={it.text} />
       </div>
@@ -418,7 +430,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
         {kind === "menu" && (
           <>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => pinChat(c, cv.id, !cv.pinned))}><span class="l"><Icon name="pin" size={13} />{cv.pinned ? "Unpin" : "Pin to top"}</span></button>
-            <button type="button" role="menuitem" class="mrow" onClick={() => { onClose(); c.startRename(cv.id); }}><span class="l"><Icon name="edit" size={13} />Rename</span></button>
+            <button type="button" role="menuitem" class="mrow" title="Or press F2 on the chat, or double-click its name" onClick={() => { onClose(); c.startRename(cv.id); }}><span class="l"><Icon name="edit" size={13} />Rename</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => openNotesFromChat(c, cv))}><span class="l"><Icon name="note" size={13} />{NOTES_FROM_CHAT_LABEL}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => copyChatLink(c, cv.id))}><span class="l"><Icon name="link" size={13} />Copy link</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={done(() => exportChatFromList(c, cv))}><span class="l"><Icon name="download" size={13} />Export as Markdown</span></button>
@@ -464,7 +476,7 @@ function ChatNameEditor({ c, cv }: { c: Controller; cv: ConversationSummary }) {
   const composing = useRef(false);
   const active = useRef(true);
   // `autoFocus` alone does nothing in a page that already had a focus.
-  useLayoutEffect(() => { name.current?.focus(); return () => { active.current = false; }; }, []);
+  useLayoutEffect(() => { name.current?.focus(); name.current?.select(); return () => { active.current = false; }; }, []);
   const here = () => active.current && c.state.renaming === cv.id && c.mini.context?.workspace === workspace;
   const close = () => {
     if (!here()) return;
@@ -503,6 +515,13 @@ function ChatNameEditor({ c, cv }: { c: Controller; cv: ConversationSummary }) {
   );
 }
 
+/** "28 min", with its "ago" for a screen reader only: in a narrow list the chat's title needs the room more. */
+function ShortAgo({ at }: { at: number }) {
+  const full = ago(at);
+  const short = full.replace(/ ago$/, "");
+  return short === full ? <span>{full}</span> : <span title={full}>{short}<span class="visually-hidden"> ago</span></span>;
+}
+
 const ConvRow = memo(function ConvRow({ c, s, cv, onPicked, onArchived }: { c: Controller; s: UiState; cv: ConversationSummary; onPicked?: () => void; onArchived?: (cv: ConversationSummary) => void }) {
   const [menu, setMenu] = useState<RowMenuState>();
   const row = useRef<HTMLDivElement>(null);
@@ -520,7 +539,9 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked, onArchived }: { c: C
       {renaming ? (
         <ChatNameEditor c={c} cv={cv} />
       ) : (
-        <button type="button" class="conv-open" onClick={() => { void c.open(cv.id); onPicked?.(); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--sp-2)", border: 0, background: "transparent", padding: "0 0 0 var(--sp-2)", textAlign: "left" }}>
+        <button type="button" class="conv-open" aria-keyshortcuts="F2" onClick={() => { void c.open(cv.id); onPicked?.(); }}
+          onDblClick={() => c.startRename(cv.id)}
+          onKeyDown={(e) => { if (e.key === "F2" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); c.startRename(cv.id); } }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--sp-2)", border: 0, background: "transparent", paddingInlineStart: "var(--sp-2)", textAlign: "left" }}>
           {cv.bot ? <BotFace s={s} bot={cv} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
           <span class="t" title={cv.title}>{cv.title}</span>
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={10} /></span>}
@@ -528,7 +549,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked, onArchived }: { c: C
           {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${tidyPath(cv.worktree.path)} on ${cv.worktree.branch}`}><Icon name="folder" size={10} />{cv.worktree.branch.replace(/^mini\//, "")}</span>}
           {(cls || live === "error") && <span class={`ag-status-dot ${live === "error" ? "failed" : cls === "needs" ? "waiting" : "running"}`} aria-hidden="true" />}
           {unread && <span class="ubadge" role="img" aria-label="Unread: finished or needs you since you last looked" />}
-          <span class={`status ${cls}`}>{cls ? label : ago(cv.updatedAt)}</span>
+          <span class={`status ${cls}`}>{cls ? label : <ShortAgo at={cv.updatedAt} />}</span>
         </button>
       )}
       {!renaming && <span class="del"><IconButton icon="more" size={13} label={`Actions for chat ${cv.title}`} haspopup="menu" expanded={!!menu} onClick={() => setMenu({ id: cv.id, kind: "menu" })} /></span>}
@@ -997,6 +1018,12 @@ export function Chat({ c }: { c: Controller }) {
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
   const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots">("chat");
+  // Details asked for by a shortcut or the command bar on another page come back with the chat they belong to.
+  useEffect(() => {
+    if (page === "chat") return;
+    c.leavePage = () => setPage("chat");
+    return () => { c.leavePage = undefined; };
+  }, [c, page]);
   // The one bot sheet the chat owns: making a bot (blank, or from a template), or the settings of one bot, shown while
   // that bot's chat is open.
   const [studio, setStudio] = useState<{ make: string | undefined } | { settings: string } | null>(null);
@@ -1011,6 +1038,9 @@ export function Chat({ c }: { c: Controller }) {
   const closeCompare = useCallback(() => setCompare(null), []);
   const convId = s.conv?.id;
   useEffect(() => setPage("chat"), [convId]);
+  // The two panels off the top bar share one corner: another chat starts with neither open. A side question typed and not
+  // asked is there again when its own chat is.
+  useEffect(() => { setLookOpen(false); setAsideOpen(false); }, [convId]);
   // Replay's look at a set-aside branch belongs to the chat it was opened on: another chat puts it away.
   useEffect(() => { if (s.replayPeek && s.replayPeek.convId !== convId && typeof c.closeReplayPeek === "function") c.closeReplayPeek(); }, [convId]);
   useEffect(() => setCompare((cur) => (cur && cur.convId !== convId ? null : cur)), [convId]);
@@ -1063,11 +1093,14 @@ export function Chat({ c }: { c: Controller }) {
   // Pinch to shorten (labs, `labsZoom`): a pinch on the conversation shortens the finished replies and folds the steps.
   const zoom = useChatZoom(c, convId);
   const scroller = useCallback(() => scroll.current, []);
+  useAskAbout(c, scroller);
   const noModels = s.modelsLoaded && !s.models.length;
   // On a narrow screen the chat list is a drawer over the thread: picking a chat closes it.
   const drawer = !wide && listOpen;
   const closeDrawer = useCallback(() => { if (!wide) setShowList(false); }, [wide]);
   useDrawerKeys(drawer, closeDrawer);
+  // A name is changed in the list, so "Rename this chat" from the command bar brings a hidden list up.
+  useEffect(() => { if (s.renaming && !listOpen) setShowList(true); }, [s.renaming]);
   // A new chat is the hero: the full backdrop with the composer card in the middle of it. A thread keeps the forest as a
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
@@ -1145,7 +1178,7 @@ export function Chat({ c }: { c: Controller }) {
     ...(page === "chat" && conv && checkpoints ? [{ icon: "flag", label: "Checkpoints", on: !!s.checkpointsOpen, extra: true, onPick: () => c.toggleCheckpoints() }] : []),
     ...(currentRun ? [{ icon: "history", label: "Open run inspector", extra: true, onPick: () => openRun(c, currentRun.id) }] : []),
     ...(typeof c.toggleFollowRemote === "function" ? [{ icon: "sync", label: "Chats from other devices", on: s.followRemote !== false, extra: true, onPick: () => c.toggleFollowRemote() }] : []),
-    { icon: "gear", label: "Appearance", on: lookOpen, extra: true, onPick: () => setLookOpen((v) => !v) },
+    { icon: "gear", label: "Appearance", on: lookOpen, extra: true, onPick: () => { setAsideOpen(false); setLookOpen((v) => !v); } },
   ];
 
   return (
@@ -1202,7 +1235,8 @@ export function Chat({ c }: { c: Controller }) {
               </Button>
             ))}
           {v2 && <IconButton icon="search" label="Search" shortcut="Mod+K" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
-          {v2 && <IconButton icon="info" label="Details" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
+          {/* The details are the chat's and open beside it: on Tasks, Bots and the other pages the button had nothing to show. */}
+          {v2 && page === "chat" && <IconButton icon="info" label="Details" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
           <HeaderMore items={moreItems} color={onArt} attention={moreAttention} />
           {!hero && <IconButton icon="edit" label="New chat" shortcut="Mod+Shift+O" color={onArt} onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
@@ -1257,7 +1291,7 @@ export function Chat({ c }: { c: Controller }) {
                       onRevisePlan: (r, feedback) => r.plan ? c.revisePlan(conv.id, r.plan, feedback).catch(e => { fail(e); return false; }) : false,
                       onApplyFix: (_r, prompt) => c.applyReviewFix(prompt),
                     } : {})}
-                    {...(v2 ? { menu: (_r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" notes={{ id: conv.id, title: conv.title }} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
+                    {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" onRoutine={makeRoutine(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
                       {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running} />}
                   </div>

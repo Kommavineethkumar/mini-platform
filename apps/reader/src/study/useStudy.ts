@@ -62,13 +62,19 @@ export interface StudyDeps {
   tell(text: string): void;
   /** Say it to a screen reader too. */
   say(text: string): void;
+  /** Find these words from this page and light them: where the kept boxes do not apply, as in the reading view. */
+  seek?(quote: string, page: number, path: string): void;
 }
 
 export interface StudyApi {
   on: boolean;
+  /** Study's own switch, whatever else needs the excerpts. */
+  lab: boolean;
   /** This PDF can keep excerpts: it has a workspace path, and the workspace is known. */
   keeps: boolean;
   study: Study;
+  /** What is kept for this PDF has been read (`study` is empty until then). */
+  loaded: boolean;
   map: MapBranch[];
   open: boolean;
   setOpen(open: boolean): void;
@@ -82,6 +88,10 @@ export interface StudyApi {
   change(fn: (s: Study) => Study): void;
   /** Go to an excerpt's passage and light it. */
   go(id: string): void;
+  /** The same for a passage that is not in the study (a teammate's). */
+  goTo(e: Excerpt): void;
+  /** Where this PDF's study is kept, once it has been read; null before, or when it keeps none. */
+  storedAt: { key: string; workspace: string } | null;
   /** Open Canvas beside the Reader with this study's map. */
   mapInCanvas(): void;
   /** A hand-off from Canvas's "Open in Reader": go to this excerpt once the study of `path` is read. */
@@ -93,8 +103,9 @@ export interface StudyApi {
 /** How long a card keeps its arrival motion. */
 const FRESH_MS = 900;
 
-export function useStudy(deps: StudyDeps, s: { path: string; pages: number; generation: number; status: string; rotation: Rotation; outline: OutlineItem[]; title: string; name: string }): StudyApi {
-  const on = useStudyLab();
+/** `also`: another lab that is on needs the excerpts (Team highlights), whatever Study's own switch says. */
+export function useStudy(deps: StudyDeps, s: { path: string; pages: number; generation: number; status: string; rotation: Rotation; outline: OutlineItem[]; title: string; name: string }, also = false): StudyApi {
+  const lab = useStudyLab(), on = lab || also;
   const workspace = workspaceNow();
   const key = on && s.status === "ready" && s.path && workspace ? studyKey(workspace, s.path) : null;
   const [loaded, setLoaded] = useState<{ key: string; study: Study } | null>(null);
@@ -113,12 +124,10 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
   const sRef = useRef(s);
   sRef.current = s;
 
-  const go = useCallback((id: string) => {
-    const e = studyRef.current.excerpts.find((x) => x.id === id);
+  const goTo = useCallback((e: Excerpt) => {
     const d = depsRef.current, handle = d.pages.current;
-    if (!e) return;
-    setFocus(id);
-    if (d.view() !== "page" || !handle) { d.session.goto(e.page); return; }
+    setFocus(e.id);
+    if (d.view() !== "page" || !handle) { d.session.goto(e.page); d.seek?.(e.quote, e.page, sRef.current.path); return; }
     const lit = excerptLight(e, sRef.current.rotation);
     handle.scrollToPage(e.page, lit ? { y: Math.max(0, lit.y - 0.08) } : undefined);
     if (lit && handle.light) {
@@ -126,6 +135,10 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
       lightPlace(lit, handle.light, () => sRef.current.generation === generation);
     }
   }, []);
+  const go = useCallback((id: string) => {
+    const e = studyRef.current.excerpts.find((x) => x.id === id);
+    if (e) goTo(e);
+  }, [goTo]);
 
   // Read the study of the PDF that is open; nothing is read with the lab off.
   useEffect(() => {
@@ -157,12 +170,13 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
   const change = useCallback((fn: (st: Study) => Study) => {
     const k = kvApi(), at = keyRef.current, ws = workspaceNow();
     if (!k || !at || !ws) return;
+    const title = sRef.current.title || sRef.current.name;
     // Show it at once; write it on top of what is stored now, one write after another.
     setLoaded((l) => (l && l.key === at ? { key: at, study: fn(l.study) } : l));
     writes.current = writes.current.then(async () => {
       const stored = readStudy(await k.get(at, ws), sRef.current.pages);
       const next = fn(stored);
-      if (next !== stored) await k.set(at, writeStudy(next), ws);
+      if (next !== stored) await k.set(at, writeStudy(next, title), ws);
       if (keyRef.current === at) setLoaded({ key: at, study: next });
     }).catch(() => { depsRef.current.tell("Couldn't save this change to the study. Try again."); });
   }, []);
@@ -223,7 +237,10 @@ export function useStudy(deps: StudyDeps, s: { path: string; pages: number; gene
     };
   }, [key, study, rot, focus]);
 
+  const storedAt = useMemo(() => (key && workspace && ready ? { key, workspace } : null), [key, workspace, ready]);
+
   return {
-    on, keeps: !!key, study, map, open: on && open, setOpen, focus, setFocus, fresh, excerpt, change, go, mapInCanvas, arrive, scroller,
+    goTo, storedAt, lab,
+    on, keeps: !!key, study, loaded: ready, map, open: on && open, setOpen, focus, setFocus, fresh, excerpt, change, go, mapInCanvas, arrive, scroller,
   };
 }

@@ -1,7 +1,7 @@
 import { cardWish, openTabOfSite } from "./core/cardWish";
 import { cardEditAsked, siteCardsOn } from "./siteCards";
 import { control, owners, pages, takePageCommitted } from "./pages";
-import { activate, openTab, switchableTabs } from "./tabActions";
+import { activate, openTab, reopenClosedTab, switchableTabs } from "./tabActions";
 import { recentTabs } from "./core/recentTabs";
 import { dispatch, refreshTabs, tabs } from "./state";
 import { isWebUrl } from "./core/url";
@@ -14,6 +14,7 @@ import { elementView, validSelector } from "./elementView";
 import { rowOrder, tabIndexOf, tabPinnedOf } from "./core/tabPlace";
 import { openedByOfParams } from "./core/kinOpened";
 import { APP_ID } from "./widgets";
+import { passageQuote, tabShowing } from "./core/openQuote";
 
 /**
  * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again
@@ -121,6 +122,13 @@ async function applyFresh(url: string, opts: HandoffMeta) {
   if (!pages.value[mine.id]?.wvId) await takePageCommitted(mine.id);
 }
 
+/** Open a page at a passage: once the tab is up, its page is brought to the words. Not waited on: a page can take a while. */
+async function goToQuote(tabId: string | undefined, quote: string) {
+  if (!tabId || !quote) return;
+  // The page is up already: failing to look for the words must not hand the page over a second time.
+  try { void (await import("./passageOpen")).showPassage(tabId, quote); } catch { /* the page is shown without them */ }
+}
+
 async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta) {
   await refreshTabs();
   let params = given;
@@ -151,6 +159,11 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   if (typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url) && validSelector(params.popElement)) {
     return applyElementPop(params.url, params.popElement, opts);
   }
+  // The Open tabs widget's last line: open the Browser on the tab that was closed last, as Shift+Cmd+T does.
+  if (params.reopen === "last" && params.tabId === undefined && params.url === undefined) {
+    if (!opts.resume && !(await reopenClosedTab())) opts.say?.("There is no closed tab to bring back.");
+    return;
+  }
   // Open beside requests an independent start page even when another pane owns the active tab.
   if (params.fresh === true && params.tabId === undefined && params.url === undefined) {
     if (!opts.resume) await openTab("mini://newtab");
@@ -163,10 +176,13 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   const profile = params.historyProfile;
   if (profile !== undefined && profile !== null
     && !(typeof profile === "string" && profile.startsWith(STORE_PREFIX) && validKey(profile.slice(STORE_PREFIX.length)))) return;
+  // The words another app wants shown (`quote`, core/openQuote.ts). A later document of this view does not look for them again.
+  const quote = opts.resume ? "" : passageQuote(params);
   const tab = typeof params.tabId === "string"
     ? tabs.value.tabs.find((t) => t.id === params.tabId)
     : tabs.value.tabs.find((t) => t.url === params.url && !t.snoozedUntil && !t.private && !t.agent
-      && (profile === undefined || (t.profile ?? null) === profile));
+      && (profile === undefined || (t.profile ?? null) === profile))
+      ?? (quote ? tabShowing(params.url, tabs.value.tabs, profile) : undefined);
   if (!tab) {
     if (!opts.resume && params.moveTab === true && params.reportMissingMove === true && typeof params.tabId === "string" && params.tabId) {
       throw new Error("That tab is no longer available to move.");
@@ -175,8 +191,9 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
       // Kin (round two hundred and twenty-five): the row the params name as stamped by Mini (`kinFrom: { id, appId }`), such
       // as the Agent chat a cited page was found by, is kept on the new tab, so the tab joins that row's thread. Ids only.
       const openedBy = openedByOfParams(params, APP_ID);
-      if (profile === undefined) await (openedBy ? openTab(params.url, { openedBy }) : openTab(params.url));
-      else await openTab(params.url, { profile, ...(openedBy ? { openedBy } : {}) });
+      const id = profile === undefined ? await (openedBy ? openTab(params.url, { openedBy }) : openTab(params.url))
+        : await openTab(params.url, { profile, ...(openedBy ? { openedBy } : {}) });
+      await goToQuote(id, quote);
     }
     return;
   }
@@ -216,7 +233,7 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   }
   const routeToOwner = () => {
     if (!owner || owner === me || pages.value[tab.id]?.wvId || params.routedTo === owner) return false;
-    openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner, ...(params.reload === true ? { reload: true } : {}) }, instance: owner });
+    openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner, ...(params.reload === true ? { reload: true } : {}), ...(quote ? { quote } : {}) }, instance: owner });
     return true;
   };
   // Recent Pages forwards a URL and explicit visit profile. Do not select that other pane's tab here first.
@@ -232,9 +249,10 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   if (move || (owner && params.routedTo === owner && (owner === me || fallback)) || (!pages.value[tab.id]?.wvId && !owner)) {
     await takePageCommitted(tab.id);
     if (move) await placeInRow(tab.id, params, me);
-  } else if (routeToOwner()) return;
+  } else if (routeToOwner()) return; // the pane that shows the tab gets the words too
   // `reload: true` (a watched page's message, pageWatch.ts): the page changed since this tab was opened, so show it as it is now.
   if (params.reload === true && shown) await control(tab.id, "reload");
+  await goToQuote(tab.id, quote);
 }
 
 /**

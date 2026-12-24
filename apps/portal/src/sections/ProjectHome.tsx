@@ -18,6 +18,9 @@ import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData,
 import { openBoard } from "./Projects";
 import { DocumentReviews } from "./DocumentReviews";
 import { Rows } from "../moves";
+import { mayDecideTask, mayWriteTasks } from "../answerHere";
+import { meOf, useKeptRows, type Slots } from "./answerParts";
+import { TaskApproval } from "./TaskApproval";
 
 export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
   const s = useSession();
@@ -44,6 +47,9 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
   );
   const where = { workspaceId: row.workspaceId, projectId: row.projectId };
   const openTask = (t: OrgTask) => openBoard(s, { ...where, task: t.id });
+  // An approval is decided in its row (TaskApproval), by whoever may; the row stays until it is done.
+  const reviews = useKeptRows(useMemo(() => home.reviews.map(r => ({ ...r, key: r.task.id })), [home.reviews]));
+  const decides = reviews.rows.some(r => r.kind === "approval" || reviews.keeps(r.key)) && mayDecideTask(meOf(s), row.workspaceId, row.projectId);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -58,9 +64,11 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
       </Section>
 
       <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
-        {tasks === undefined ? <div class="muted">Review list unavailable.</div> : home.reviews.length === 0
+        {tasks === undefined ? <div class="muted">Review list unavailable.</div> : reviews.rows.length === 0
           ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Nothing is waiting for review in this project.</div>
-          : <ul class="portal-list" aria-label={`Reviews in ${row.name}`}>{home.reviews.map((r) => <ReviewRow key={r.task.id} r={r} onOpen={openTask} />)}</ul>}
+          : <ul class="portal-list" aria-label={`Reviews in ${row.name}`}>{reviews.rows.map((r) => decides && (r.kind === "approval" || reviews.keeps(r.key))
+            ? <TaskApproval key={r.key} taskId={r.key} since={r.task.updatedAt} canTell={mayWriteTasks(meOf(s), row.workspaceId, row.projectId)} keep={on => reviews.keep(r.key, on)} onDecided={() => {}}>{answer => <ReviewRow r={r} onOpen={openTask} answer={answer} />}</TaskApproval>
+            : <ReviewRow key={r.key} r={r} onOpen={openTask} />)}</ul>}
       </Section>
 
       {pid && <AcrossProjects key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.me.user.id, org, row.workspaceId, pid])}
@@ -166,10 +174,10 @@ function NextRow({ n, today, onOpen }: { n: NextItem; today: string; onOpen: (t:
   );
 }
 
-function ReviewRow({ r, onOpen }: { r: ReviewItem; onOpen: (t: OrgTask) => void }) {
+function ReviewRow({ r, onOpen, answer }: { r: ReviewItem; onOpen: (t: OrgTask) => void; answer?: Slots }) {
   const t = r.task;
   return (
-    <li class="portal-row">
+    <li class={`portal-row${answer ? " pt-answer-row" : ""}`}>
       <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={`Open ${t.title} in Team Board to review`}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
@@ -180,6 +188,7 @@ function ReviewRow({ r, onOpen }: { r: ReviewItem; onOpen: (t: OrgTask) => void 
         </span>
         {r.needsMe && <Pill kind="progress">Needs you</Pill>}
       </button>
+      {answer?.actions}{answer?.panel}
     </li>
   );
 }

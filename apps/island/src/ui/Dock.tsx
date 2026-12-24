@@ -125,15 +125,6 @@ export function Dock(p: DockProps) {
   const cardBox = useRef<HTMLDivElement>(null);
   const cardKeys = [...card.rows.map((a) => a.key), ...(card.hidden > 0 ? ["rest"] : [])];
   const cardLayout = [...openDetail].join("\u0001");
-  // Rows on their way up start under the edge of a card that is already shorter: when they all fit, it shows no scroll bar for that.
-  useLayoutEffect(() => {
-    const el = cardBox.current;
-    if (!el || !personActed() || el.scrollHeight > el.clientHeight + 1) return;
-    el.style.overflowY = "hidden";
-    const free = () => { el.style.overflowY = ""; };
-    const timer = setTimeout(free, 400);
-    return () => { clearTimeout(timer); free(); };
-  }, [cardKeys.join("\u0001"), cardLayout]);
   useListMotion(cardBox, cardKeys, { layout: cardLayout });
   // The entry the pill shows was dismissed or ended by a press: the next one settles in its place.
   const face = useRef<HTMLElement | null>(null);

@@ -70,7 +70,7 @@ async function view(instance: string, params: Record<string, unknown> = {}) {
       await settle();
     },
     async press(text: string) {
-      const b = [...document.querySelectorAll("button")].filter((x) => x.textContent === text).at(-1);
+      const b = [...document.querySelectorAll("button")].filter((x) => x.textContent === text || x.getAttribute("aria-label") === text).at(-1);
       if (!b) throw new Error(`no button ${text}`);
       await act(async () => { b.click(); });
       await settle();
@@ -118,7 +118,7 @@ describe("a recipe being written", () => {
 
   it("opens in a view started for it, and an edit goes on from what was kept", async () => {
     const a = await view("v1", { recipeId: OTHER });
-    await a.press("Edit");
+    await a.press("More for this recipe"); await a.press("Edit");
     await a.type("Title", "Watch it");
     expect(draftRow()).toMatchObject({ id: `draft:${OTHER}`, title: "Watch it" });
     await a.gone();
@@ -126,7 +126,7 @@ describe("a recipe being written", () => {
     expect(b.field("Title")?.value).toBe("Watch it");
     await b.gone();
     const c = await view("v3", { recipeId: OTHER });
-    await c.press("Edit");
+    await c.press("More for this recipe"); await c.press("Edit");
     expect(c.field("Title")?.value).toBe("Watch it");
     await c.press("Cancel"); // discards it
     expect(draftRow()).toBeUndefined();

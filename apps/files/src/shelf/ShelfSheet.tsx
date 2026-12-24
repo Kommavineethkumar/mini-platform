@@ -3,9 +3,13 @@ import { Banner, Button, Dialog, EmptyPanel, Field, Icon, IconButton, ProgressLi
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fileIcon, fileTone, formatBytes, relativeTime } from "../core";
 import { focusFell } from "../focus";
+import { AskDialog } from "./AskDialog";
+import { filterNeeds } from "./asks";
 import { Comments } from "./Comments";
+import { Needed, type NeededHost } from "./Needed";
 import { SharedView } from "./SharedView";
 import { useSaid } from "./said";
+import type { Asks } from "./useAsks";
 import { FILTER_FROM, filterRows, type Mark, type Person, plural, type SharedFile } from "./shelf";
 
 /** How the person's own file compares with the copy they share. */
@@ -36,6 +40,8 @@ export interface ShelfHost {
   draft: (path: string) => boolean;
   update: (file: SharedFile, onPart: (done: number, of: number) => void) => Promise<string>;
   stop: (file: SharedFile) => Promise<void>;
+  asks: Asks;
+  needed: NeededHost;
 }
 
 const Tile = ({ name }: { name: string }) => { const entry = { kind: "file", name }; return <span class={`shelf-icon tone-${fileTone(entry)}`} aria-hidden="true"><Icon name={fileIcon(entry)} size={16} /></span>; };
@@ -44,12 +50,17 @@ const MarkWord = ({ mark }: { mark: Mark }) => <span class="shelf-mark"><i aria-
 export function ShelfSheet({ host, first, query: asked = "", narrow, onClose }: { host: ShelfHost; /** The share to start at. */ first?: string; query?: string; narrow: boolean; onClose: () => void }) {
   const [pick, setPick] = useState<string | undefined>(first);
   const [query, setQuery] = useState(asked);
+  const [asking, setAsking] = useState(false);
   // What was picked, kept so its going away can be said instead of the pane just emptying.
   const last = useRef<SharedFile>();
   const now = Date.now();
-  const { rows } = host;
+  const { rows, asks } = host;
+  // Once there was a request the list stays, so taking back the last one still leaves its Undo.
+  const hadNeeds = useRef(false);
+  if (asks.needs.length) hadNeeds.current = true;
   const wantsFilter = rows.length >= FILTER_FROM || !!query;
   const shown = useMemo(() => filterRows(rows, query), [rows, query]);
+  const needs = useMemo(() => filterNeeds(asks.needs, query), [asks.needs, query]);
   const file = rows.find((r) => r.id === pick);
   if (file) last.current = file;
   const gone = !file && pick !== undefined && host.state !== "loading" && last.current?.id === pick ? last.current : undefined;
@@ -57,7 +68,11 @@ export function ShelfSheet({ host, first, query: asked = "", narrow, onClose }: 
   const pane = useRef<HTMLElement>(null);
   const jump = useRef<"pane" | "row">();
   useListMotion(list, shown.map((r) => r.id));
-  const said = useSaid(rows.map((r) => ({ id: r.id, words: r.by.id === host.me?.id ? "" : `${r.by.name} shared ${r.name}` })), host.state !== "loading");
+  const said = useSaid([
+    ...rows.map((r) => ({ id: r.id, words: r.by.id === host.me?.id ? "" : `${r.by.name} shared ${r.name}` })),
+    ...asks.needs.flatMap((n) => [{ id: n.ask.id, words: n.mine ? "" : `${n.ask.by.name} ${n.forMe ? "asks you" : "asked"} for a file: ${n.ask.what}` },
+      ...(n.mine ? n.files.map((f) => ({ id: `for-${f.id}`, words: `${f.by.name} shared ${f.name} for you` })) : [])]),
+  ], host.state !== "loading" && asks.state !== "loading");
 
   const choose = (id: string | undefined) => {
     // Narrow, the other side takes the whole sheet, so the keyboard goes with it.
@@ -83,19 +98,27 @@ export function ShelfSheet({ host, first, query: asked = "", narrow, onClose }: 
     next.focus();
   };
 
+  const askFor = host.readOnly || !host.me || asks.state !== "ready" ? undefined : { label: "Ask for a file…", icon: "plus", haspopup: "dialog" as const, onClick: () => setAsking(true) };
   const both = !narrow, detail = pick !== undefined && (file || gone);
   const sub = host.state === "loading" || host.state === "failed" || host.state === "removed" ? undefined : `${host.team}${rows.length ? ` · ${plural(rows.length, "file")}` : ""}`;
-  return <Sheet title="Shared files" sub={sub} width={1040} scrim onClose={onClose}>
+  // The dialog stands beside the sheet, not in it: inside, the kit gives the keyboard to its close button before its first field.
+  return <><Sheet title="Shared files" sub={sub} width={1040} scrim onClose={onClose}>
     <div class="sr-only" role="status">{said}</div>
     {host.state === "loading" ? <EmptyPanel kind="loading" title="Opening shared files" />
       : host.state === "failed" ? <EmptyPanel kind="error" title="Shared files can't be opened right now" body="Check your connection, then try again." action={{ label: "Try again", icon: "refresh", onClick: host.retry }} />
         : host.state === "removed" ? <EmptyPanel icon="lock" title="You no longer have access" body={`Ask someone in ${host.team} if you need to see its shared files.`} />
           : <div class={`shelf${both ? "" : " narrow"}`}>
             {host.state === "offline" && <Banner tone="warn" icon="cloudoff" role="status">You're offline. You can look at this list; sharing, updating and comments come back when you're connected.</Banner>}
-            {!rows.length && !gone ? <EmptyPanel icon="users" title="Nothing shared yet" body={host.readOnly ? `Files that people in ${host.team} share show up here.` : `Open a file, then pick “Share with ${host.team}” in its More menu. A copy shows up here for everyone in ${host.team}.`} />
+            {!rows.length && !gone && !asks.needs.length && !hadNeeds.current ? <EmptyPanel icon="users" title="Nothing shared yet" secondary={askFor} body={host.readOnly ? `Files that people in ${host.team} share show up here.` : `Open a file, then pick “Share with ${host.team}” in its More menu. A copy shows up here for everyone in ${host.team}.`} />
               : <div class="shelf-split">
                 {(both || !detail) && <div class="shelf-side">
-                  {wantsFilter && <Field ariaLabel="Filter shared files" icon="search" value={query} onInput={setQuery} placeholder="Filter by name, person or why" />}
+                  <div class="shelf-top">
+                    {wantsFilter && <Field ariaLabel="Filter shared files" icon="search" value={query} onInput={setQuery} placeholder="Filter by name, person or why" />}
+                    {askFor && <Button size="sm" kind="ghost" icon={askFor.icon} haspopup="dialog" onClick={askFor.onClick}>{askFor.label}</Button>}
+                  </div>
+                  {asks.state === "failed" && <p class="shelf-quiet">Requests can't be opened right now. <button type="button" class="shelf-link" onClick={asks.retry}>Try again</button></p>}
+                  <Needed host={host.needed} needs={needs} now={now} onOpen={(f) => choose(f.id)} />
+                  {needs.length > 0 && <h4 class="shelf-files">Files</h4>}
                   <ul ref={list} tabIndex={-1} class="shelf-rows" aria-label="Shared files" onKeyDown={step}>{shown.map((r) => {
                     const mark = host.mark(r);
                     return <li key={r.id} data-flip-key={r.id}><button type="button" class={`shelf-row${r.id === pick ? " picked" : ""}`} aria-current={r.id === pick ? "true" : undefined} onClick={() => choose(r.id)}>
@@ -108,16 +131,18 @@ export function ShelfSheet({ host, first, query: asked = "", narrow, onClose }: 
                       </span>
                     </button></li>;
                   })}</ul>
-                  {!shown.length && query && <p class="shelf-quiet" role="status">No shared file matches “{query.trim()}”.</p>}
+                  {!rows.length && <p class="shelf-quiet">Nothing shared yet.</p>}
+                  {!shown.length && !!rows.length && query && <p class="shelf-quiet" role="status">No shared file matches “{query.trim()}”.</p>}
                 </div>}
                 {(both || detail) && <section ref={pane} tabIndex={-1} class="shelf-pane" aria-label={file ? file.name : "Shared file"}>
                   {file ? <Detail key={file.id} host={host} file={file} now={now} back={narrow ? () => choose(undefined) : undefined} />
                     : gone ? <EmptyPanel fill icon="file" announce title="This file is no longer shared" body={`${gone.name} was taken off the list. Copies people saved stay with them.`} action={narrow ? { label: "Back to the list", icon: "left", onClick: () => choose(undefined) } : undefined} />
-                      : <EmptyPanel fill icon="reader" title="Choose a file to look at" body="Pick any file on the left." />}
+                      : rows.length ? <EmptyPanel fill icon="reader" title="Choose a file to look at" body="Pick any file on the left." /> : <EmptyPanel fill icon="users" title="Nothing shared yet" body="A file someone shares shows up here." />}
                 </section>}
               </div>}
           </div>}
-  </Sheet>;
+  </Sheet>
+  {asking && askFor && <AskDialog team={host.team} people={asks.people} online={asks.online} ask={asks.ask} words={host.needed.words} onClose={() => setAsking(false)} />}</>;
 }
 
 function Detail({ host, file, now, back }: { host: ShelfHost; file: SharedFile; now: number; back?: () => void }) {

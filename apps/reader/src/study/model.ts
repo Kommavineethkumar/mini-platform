@@ -5,15 +5,16 @@
 //
 // What is kept: the excerpts of one PDF, in the Reader's own storage on this device, one key per workspace and document
 // (`studyKey`), written only on the person's press (Excerpt, a note typed on a card, Under the one above, Remove). The words
-// are the person's own selection; the boxes are where those words sit on the page, as fractions of the page box. No action
-// reads or writes the key, so the Agent never sees what someone studies. Pure: no DOM, no host.
+// are the person's own selection; the boxes are where those words sit on the page, as fractions of the page box. One action
+// reads the key: `kept.items`, which answers the Notes app for the person and nobody else (keptExcerpts.ts), so the Agent never
+// sees what someone studies unless they send it (share.ts). Pure: no DOM, no host.
 import type { Rotation } from "../core";
 
 export const STUDY_PREFIX = "mini.reader.study.v1:";
 /** One key per workspace and PDF. A PDF picked from the computer has no path, and so keeps nothing. */
 export const studyKey = (workspace: string, path: string): string => `${STUDY_PREFIX}${encodeURIComponent(workspace)}:${encodeURIComponent(path)}`;
 
-export const STUDY_LIMITS = { excerpts: 400, quote: 1200, note: 2000, rects: 24, chapter: 160, title: 200, depth: 6 } as const;
+export const STUDY_LIMITS = { from: 60, excerpts: 400, quote: 1200, note: 2000, rects: 24, chapter: 160, title: 200, depth: 6 } as const;
 /** The colours a card can wear: the kit's hue names, in the order the swatch shows them. */
 export const HUES = ["amber", "green", "blue", "violet", "rose"] as const;
 export type Hue = (typeof HUES)[number];
@@ -40,6 +41,8 @@ export interface Excerpt {
   hue: Hue;
   /** When it was excerpted (ms). */
   at: number;
+  /** The teammate this is a copy of (Team highlights): their words, so it is never shared on. Absent on the person's own. */
+  from?: string;
 }
 
 export interface Study { excerpts: Excerpt[] }
@@ -78,7 +81,9 @@ function readExcerpt(v: unknown, pages: number): Excerpt | null {
   const quote = typeof r.quote === "string" ? cut(oneLine(r.quote), STUDY_LIMITS.quote) : "";
   if (!quote) return null;
   const rects = Array.isArray(r.rects) ? r.rects.slice(0, STUDY_LIMITS.rects).map(readBox).filter((b): b is Box => b !== null) : [];
+  const from = typeof r.from === "string" ? cut(oneLine(r.from), STUDY_LIMITS.from) : "";
   return {
+    ...(from ? { from } : {}),
     id: r.id, page: r.page as number, quote, rects,
     rot: ROTS.includes(r.rot as Rotation) ? (r.rot as Rotation) : 0,
     note: typeof r.note === "string" ? cut(noteText(r.note), STUDY_LIMITS.note) : "",
@@ -109,8 +114,13 @@ export function readStudy(stored: unknown, pages = 0): Study {
   return { excerpts: repairParents(out) };
 }
 
-/** As stored. */
-export const writeStudy = (s: Study): { v: 1; excerpts: Excerpt[] } => ({ v: 1, excerpts: s.excerpts });
+/** As stored. The PDF's title goes with its excerpts, so they can be named where the PDF is not open (All PDFs, Notes). */
+export const writeStudy = (s: Study, title = ""): { v: 1; excerpts: Excerpt[]; title?: string } => {
+  const t = cut(oneLine(title), STUDY_LIMITS.title);
+  return { v: 1, excerpts: s.excerpts, ...(t ? { title: t } : {}) };
+};
+/** The title kept with a PDF's excerpts, or "" (one kept before titles were). */
+export const readStudyTitle = (stored: unknown): string => { const t = rec(stored)?.title; return typeof t === "string" ? cut(oneLine(t), STUDY_LIMITS.title) : ""; };
 
 /** Parents that are gone, deeper than STUDY_LIMITS.depth, or in a loop read as none. */
 function repairParents(list: Excerpt[]): Excerpt[] {
@@ -130,7 +140,7 @@ function repairParents(list: Excerpt[]): Excerpt[] {
 
 // ---------------------------------------------------------------- changes (each returns a new Study, or the same one)
 
-export interface NewExcerpt { page: number; quote: string; rects: Box[]; rot: Rotation; chapter: string }
+export interface NewExcerpt { page: number; quote: string; rects: Box[]; rot: Rotation; chapter: string; note?: string; from?: string }
 
 /** Why an excerpt was not added, in words; or null. */
 export function cannotAdd(s: Study, n: NewExcerpt): string | null {
@@ -149,7 +159,8 @@ export function addExcerpt(s: Study, n: NewExcerpt, id: string, at: number, hue:
   if (cannotAdd(s, n) || sameExcerpt(s, n)) return s;
   const e: Excerpt = {
     id, page: n.page, quote: cut(oneLine(n.quote), STUDY_LIMITS.quote), rects: n.rects.slice(0, STUDY_LIMITS.rects).map((b) => readBox(b)).filter((b): b is Box => b !== null),
-    rot: n.rot, note: "", parent: null, chapter: cut(oneLine(n.chapter), STUDY_LIMITS.chapter), hue, at,
+    rot: n.rot, note: cut(noteText(n.note ?? ""), STUDY_LIMITS.note), parent: null, chapter: cut(oneLine(n.chapter), STUDY_LIMITS.chapter), hue, at,
+    ...(n.from ? { from: cut(oneLine(n.from), STUDY_LIMITS.from) } : {}),
   };
   return { excerpts: [...s.excerpts, e] };
 }

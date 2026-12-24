@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 const tabs = signal<any>({ tabs: [{ id: "a", url: "https://a.example/" }] });
 const owners = signal<any>({}), pages = signal<any>({});
+const reopenClosedTab = vi.fn(async (): Promise<unknown> => ({ url: "https://back.example/" }));
 const activate = vi.fn(), openTab = vi.fn(), takePage = vi.fn(), openBrowserView = vi.fn();
 const control = vi.fn();
 vi.mock("./pages", () => ({ control, owners, pages, takePageCommitted: takePage }));
 const refreshTabs = vi.fn(async () => {});
 vi.mock("./state", () => ({ tabs, refreshTabs }));
-vi.mock("./tabActions", () => ({ activate, openTab }));
+vi.mock("./tabActions", () => ({ activate, openTab, reopenClosedTab }));
 let currentInstance = "main";
 /** The view's ledger of applied hand-off ids: off (unreadable, as without app KV) unless a test turns it on. */
 const ledger = new Map<string, unknown>();
@@ -29,7 +30,7 @@ const { recordKey } = await import("./handoffClaim");
 const { elementView } = await import("./elementView");
 const siteCardsModule = await import("./siteCards");
 import type { Transition } from "./handoffClaim";
-import { recentPagesWidget } from "./widgets";
+import { recentPagesWidget, tabsWidget } from "./widgets";
 /** App KV for the move transaction: the owners map is the test's `owners`, records live here. */
 const records = new Map<string, unknown>();
 let kvDown = false;
@@ -57,6 +58,19 @@ it("reloads a page that is open already only when asked, as a watched page's mes
   owners.value = { a: { instance: "other", at: Date.now() } }; pages.value = {};
   await handleViewParams({ url: "https://a.example/", reload: true });
   expect(openBrowserView).toHaveBeenCalledWith(expect.objectContaining({ params: { tabId: "a", routedTo: "other", reload: true }, instance: "other" }));
+});
+it("reopens the last closed tab for the Open tabs widget, once, and says when there is none", async () => {
+  const link = tabsWidget({ tabs: [], activeId: null }, 1, true).footer.open.params;
+  const say = vi.fn();
+  await handleViewParams({ ...link }, { say });
+  expect(reopenClosedTab).toHaveBeenCalledOnce();
+  expect(say).not.toHaveBeenCalled();
+  await handleViewParams({ ...link }, { resume: true, say });
+  expect(reopenClosedTab).toHaveBeenCalledOnce();
+  reopenClosedTab.mockResolvedValueOnce(null);
+  await handleViewParams({ ...link }, { say });
+  expect(say).toHaveBeenCalledWith("There is no closed tab to bring back.");
+  expect(openTab).not.toHaveBeenCalled();
 });
 it("refuses an explicit move when a refreshed tab list no longer has its id", async () => {
   const before = tabs.peek();

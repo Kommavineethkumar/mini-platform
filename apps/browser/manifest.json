@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.23.0",
+  "version": "1.27.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2074,7 +2074,7 @@
     {
       "id": "browser.tabs.export.v1",
       "title": "Export tabs and bookmarks as Markdown",
-      "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Tabs that belong to a project are listed under the project's name. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much.",
+      "description": "Returns the open tabs and the saved bookmarks as one Markdown list, to paste into notes. Tabs that belong to a project are listed under the project's name. Private tabs, snoozed tabs and the agent's tabs are left out. If the list is too long it is cut, and `cut` and `message` say how much. `text` is the open tabs alone.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2096,6 +2096,14 @@
           },
           "cut": {
             "type": "number"
+          },
+          "count": {
+            "type": "number",
+            "description": "how many open tabs are listed"
+          },
+          "text": {
+            "type": "string",
+            "description": "the open tabs as Markdown links, by group"
           }
         }
       },
@@ -2404,7 +2412,7 @@
     {
       "id": "browser.history.search.v1",
       "title": "Search history",
-      "description": "Searches pages visited (private tabs are never recorded). Newest first. Give since and/or until (time in milliseconds) to look only at a window of time.",
+      "description": "Searches pages visited (private tabs are never recorded). Newest first. Give since and/or until (time in milliseconds) to look only at a window of time. `text` lists the pages found by day, each address once, without search results and sign-in pages.",
       "input": {
         "type": "object",
         "properties": {
@@ -2430,6 +2438,14 @@
             "items": {
               "type": "object"
             }
+          },
+          "count": {
+            "type": "number",
+            "description": "how many entries are returned"
+          },
+          "text": {
+            "type": "string",
+            "description": "the pages as Markdown links, by day; empty when there are none to list"
           }
         }
       },
@@ -2473,10 +2489,25 @@
     {
       "id": "browser.bookmarks.list.v1",
       "title": "List bookmarks",
-      "description": "Lists bookmarks and their folders. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
+      "description": "Lists bookmarks and their folders, all of them or only the newest, those added since a time or those in one folder. `text` is the same list as Markdown links by folder. A bookmark made in a private tab is listed only to the person, never to an agent or another app.",
       "input": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "sinceMs": {
+            "type": "number",
+            "description": "Only bookmarks added at or after this time, in milliseconds."
+          },
+          "folder": {
+            "type": "string",
+            "description": "Only bookmarks in the folder with this name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000,
+            "description": "At most this many, the newest ones."
+          }
+        }
       },
       "output": {
         "type": "object",
@@ -2486,6 +2517,13 @@
           },
           "bookmarks": {
             "type": "array"
+          },
+          "count": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string",
+            "description": "the bookmarks as Markdown links, by folder; empty when there are none"
           }
         }
       },
@@ -3499,7 +3537,8 @@
       "preview": {
         "kind": "list",
         "title": "Open tabs",
-        "subtitle": "7 tabs",
+        "value": 7,
+        "subtitle": "tabs",
         "items": [
           {
             "id": "t1",
@@ -3561,10 +3600,13 @@
           }
         ],
         "footer": {
-          "text": "3 more · 1 snoozed",
+          "text": "Reopen the last closed tab",
           "open": {
             "app": "dev.mini.browser",
-            "view": "main"
+            "view": "main",
+            "params": {
+              "reopen": "last"
+            }
           }
         },
         "glance": {
@@ -3596,6 +3638,8 @@
       "preview": {
         "kind": "list",
         "title": "Recent pages",
+        "value": 15,
+        "subtitle": "pages",
         "items": [
           {
             "title": "Release notes",
@@ -3642,14 +3686,14 @@
           }
         ],
         "footer": {
-          "text": "12 more · 8 bookmarks",
+          "text": "8 bookmarks",
           "open": {
             "app": "dev.mini.browser",
             "view": "main"
           }
         },
         "glance": {
-          "text": "Release notes",
+          "text": "15 recent pages",
           "icon": "history"
         }
       }
@@ -3685,7 +3729,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
+      "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
     },
     {
       "id": "host.webview",
@@ -3932,6 +3976,13 @@
       "type": "boolean",
       "title": "Labs: Practice copy",
       "description": "Build an action for a website, like creating a ticket, on a copy of the page's fields and buttons. Nothing you do on the copy reaches the site, and you say how the site might answer to see how it would go. Save it as a recipe when it does what you want. Private tabs are never read, and what you typed into the page is left out. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsMarkup",
+      "type": "boolean",
+      "title": "Labs: Mark up a page",
+      "description": "Take a picture of a page, what shows or all of it, and point at things with numbered arrows and boxes. What you say about each one stays text beside the picture. Cover what others should not see, then hand it to the Agent, a note, a task or Files. What is under a cover is never sent, and private tabs are never pictured. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

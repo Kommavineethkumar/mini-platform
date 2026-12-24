@@ -95,8 +95,8 @@ it("off, nothing is new: the menus, the footer, the page and a drop are as they 
   expect((await drag("drop", [fileOf()])).defaultPrevented).toBe(false);
   expect(sheet()).toBeNull();
   await detail();
-  expect(document.querySelector(".rc-foot")).toBeNull();
-  expect([...document.querySelectorAll(".mini-sheet .df button")].map((b) => b.textContent?.trim())).toEqual(["Edit", "Keep in Notes", "Make it a routine", "Run"]);
+  await press("More for this recipe");
+  expect([...document.querySelectorAll('[role="menu"][aria-label="More for this recipe"] [role="menuitem"]')].map((m) => m.textContent)).toEqual(["Edit", "Keep in Notes", "Copy steps"]);
 });
 
 it("a dropped file is only looked over; Add recipe keeps one new recipe, and nothing runs", async () => {
@@ -243,12 +243,14 @@ it("saving shows the filled in values, leaves them out when asked, and writes on
   expect(call).not.toHaveBeenCalled();
 });
 
-it("turned off while saving: the dialog and the menu go, the sheet stays", async () => {
+it("turned off while saving: the dialog and its row in More go, the sheet stays", async () => {
   await detail();
   await press("More for this recipe");
   await press("Save as a file…");
   await set({});
   expect(document.querySelector(".mini-dialog")).toBeNull();
-  expect(button("More for this recipe")).toBeUndefined();
+  await press("More for this recipe");
+  expect(button("Copy steps")).toBeDefined();
+  expect(button("Save as a file…")).toBeUndefined();
   expect(button("Run")).toBeDefined();
 });

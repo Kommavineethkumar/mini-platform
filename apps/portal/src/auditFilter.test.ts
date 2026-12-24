@@ -24,6 +24,8 @@ describe("what the Activity filters ask the portal for", () => {
     expect(matchesAction("invite.create", "invited")).toBe(true);
     expect(matchesAction("invite.create", "removed")).toBe(false);
     expect(matchesAction("invite.create", "")).toBe(true);
+    // "Auth login" is what the page said before it said "Signed in".
+    for (const words of ["Auth login", "signed in", "auth.login"]) expect(matchesAction("auth.login", words)).toBe(true);
   });
 });
 
@@ -35,6 +37,8 @@ describe("kinds of activity", () => {
     expect(auditGroup("agent_request.create")).toBe("agents");
     expect(auditGroup("auth.password_changed")).toBe("devices");
     expect(auditGroup("policy.publish")).toBe("settings");
+    expect(auditGroup("work_order.submit")).toBe("work");
+    expect(auditGroup("playbook.publish")).toBe("agents");
     // An action a newer portal records, or a word every object has, is still counted.
     expect(auditGroup("something.new")).toBe("other");
     expect(auditGroup("constructor")).toBe("other");

@@ -15,7 +15,12 @@ const GONE = "removed";
 const DATE_WORDS: Readonly<Record<string, string>> = {
   today: "Today’s date", yesterday: "Yesterday’s date", weekday: "Day of the week", now: "Date and time now",
   nowMs: "Time now, as a number", weekAgoMs: "A week ago, as a number",
+  tomorrow: "Tomorrow’s date", weekAgo: "The date a week ago", monthAgoMs: "A month ago, as a number",
+  dayStartMs: "Start of today, as a number", dayEndMs: "End of today, as a number", weekEndMs: "End of this week, as a number",
 };
+/** What a step that goes through a list has for each thing in it (stepEach.ts). */
+const itemWords = (head: string, rest: readonly string[]): string | undefined =>
+  head === "itemNumber" ? "Its number in the list" : head !== "item" ? undefined : rest.length ? `${rest.map((k, i) => (i ? valueWords(k).toLowerCase() : valueWords(k))).join(", ")} of each one` : "Each one in the list";
 /** The dates a field offers, the most useful first. */
 export const DATES = ["today", "yesterday", "weekday", "now"] as const;
 
@@ -43,9 +48,11 @@ export function pathWords(path: string, w: WordsFor): string {
     if (inside.join(".") === "text") return `Result of ${from}`;
     return `${inside.map((k, i) => (/^\d+$/.test(k) ? `number ${Number(k) + 1}` : i ? valueWords(k).toLowerCase() : valueWords(k))).join(", ")} from ${from}`;
   }
-  if (!rest.length && Object.hasOwn(DATE_WORDS, head)) return DATE_WORDS[head] ?? head;
   const name = head === "inputs" ? rest[0] ?? "" : head;
   const input = w.inputs.find((i) => i.name === name);
+  const each = input ? undefined : itemWords(head, rest);
+  if (each) return each;
+  if (!rest.length && Object.hasOwn(DATE_WORDS, head)) return DATE_WORDS[head] ?? head;
   return input ? inputWords(input) : `Not in this recipe: ${name}`;
 }
 
@@ -159,5 +166,5 @@ export function pathProblem(path: string, at: number, w: WordsFor): string | nul
   }
   if (head === "inputs" ? !rest[0] : Object.hasOwn(DATE_WORDS, head)) return null;
   const name = head === "inputs" ? rest[0] ?? "" : head;
-  return w.inputs.some((i) => i.name === name) ? null : `uses “${name}”, which is not one of this recipe’s inputs`;
+  return itemWords(head, rest) || w.inputs.some((i) => i.name === name) ? null : `uses “${name}”, which is not one of this recipe’s inputs`;
 }
