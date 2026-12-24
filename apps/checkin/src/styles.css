@@ -245,6 +245,8 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 
 /* One of your own check-ins open for a change, in its own card (EditCheckin.tsx). */
 .entry-edit { margin-top: var(--sp-3); }
+/* Where a deleted check-in was. */
+.entry-gone { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); padding-inline: var(--sp-4); font-size: var(--fs-sm); }
 /* What just happened to the form, with its one way back. */
 .kept-draft { margin: 0; font-size: var(--fs-sm); }
 /* A shared project's release checklist: each line's words, who signed it under them, and what you can do at the end of the row. */
