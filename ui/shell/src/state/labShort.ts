@@ -378,7 +378,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   widgetglance: "One key shows all your widgets over what you are doing, with their buttons working.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
-  fittasks: "Finds time in your week for each Board task you tick, before it is due.",
+  fittasks: "Finds time in your week for the Board tasks and dated to-dos you tick, before they are due.",
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
   bring: "Keeps notes, files and pages on an event, for you alone, and opens them all with one press.",
