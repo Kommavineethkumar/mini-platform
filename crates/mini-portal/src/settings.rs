@@ -115,7 +115,7 @@ fn fixed(what: &str, how: &str) -> MiniError {
         .with_detail(json!({"reason": "set_at_start"}))
 }
 
-fn save(tx: &mut dyn Tx, user: &User, live: &Live, patch: &SettingsPatch) -> MiniResult<()> {
+fn save(tx: &mut Tx<'_>, user: &User, live: &Live, patch: &SettingsPatch) -> MiniResult<()> {
     perm::require(tx, user, Perm::Operate, &Target::Portal)?;
     let mut changed = serde_json::Map::new();
     if let Some(url) = patch.public_url.as_ref().filter(|u| **u != live.public_url) {
