@@ -5,6 +5,8 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { cleanPrefs, cleanRotation, DEFAULT_PREFS, DOC_PREFIX, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation } from "./core";
 import { basename, requirePdfPath } from "./policy";
+import { readingScreen } from "./launcherScreen";
+import type { LauncherAnswer } from "@mini/types";
 import { EMPTY_LIST, keptAbout, keptList, listsLibrary, readsLibrary } from "./kept";
 import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 
@@ -15,6 +17,7 @@ export type ReaderActions = {
   "reader.prefs.get.v1": { input: undefined; output: { prefs: Prefs } };
   "reader.prefs.save.v1": { input: Partial<Prefs>; output: { prefs: Prefs } };
   "reader.widget.continue.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; subtitle?: string; updatedAt: number; private?: boolean; glance?: { text: string; icon: string }; items?: unknown[]; empty?: { text: string } } };
+  "reader.launcher.continue.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
   "reader.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
   "reader.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
 };
@@ -172,6 +175,11 @@ export default defineWorker<ReaderActions>({
       const prefs = cleanPrefs(input, cleanPrefs(stored, DEFAULT_PREFS));
       return { entries: { [PREFS_KEY]: prefs }, deleteKeys: [], result: { prefs } };
     }, "preferences");
+  },
+
+  /** "Continue reading a PDF" in Mini's launcher: the same recents, for the same callers. */
+  async "reader.launcher.continue.v1"(_input, ctx) {
+    return readingScreen(listsLibrary(ctx.actor as never, ctx.task) ? await library(ctx, MAX_RECENT) : []);
   },
 
   /** `kept.items` v1 (kept.ts): the recent PDFs, for the Notes app acting for the person and nobody else. */

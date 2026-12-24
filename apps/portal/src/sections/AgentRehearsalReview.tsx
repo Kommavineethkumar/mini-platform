@@ -657,7 +657,7 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
             <p class="muted">This Portal supports a decision without a feedback note.</p>}
           {choice === "request_changes" && opened.feedbackVersion === 1 && <label style={{ display: "grid", gap: "var(--sp-1)", marginBlock: "var(--sp-2)" }}>
             <span>Feedback (optional)</span>
-            <textarea rows={3} maxLength={1000} value={feedbackComposing ? undefined : feedback} disabled={busy}
+            <textarea rows={3} maxLength={1000} value={feedbackComposition.current?.value ?? feedback} disabled={busy}
               onCompositionStart={e => {
                 if (running.current || decisionDraft.current.choice !== "request_changes") return;
                 feedbackComposition.current = e.currentTarget;

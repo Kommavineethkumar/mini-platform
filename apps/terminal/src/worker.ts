@@ -5,6 +5,8 @@ import { parseInput, utf8Bytes } from "./input";
 import { parseRun, runTail } from "./run";
 import { agentSummary } from "./agents";
 import { sessionsWidget, toView } from "./sessions";
+import { sessionsScreen } from "./launcherScreen";
+import type { LauncherAnswer } from "@mini/types";
 
 /** What terminal.run reads from a session beyond the shared PtySession fields; the host sets these when shell integration is on. */
 type RunLook = PtySession & { commandRunning?: boolean; shellIntegration?: boolean; commandsEnded?: number; lastExitCode?: number };
@@ -14,6 +16,7 @@ export type TerminalActions = {
   "terminal.input.v1": { input: { sessionId: string; data: string; appendNewline?: boolean }; output: { ok: boolean; sessionId: string; bytes: number } };
   "terminal.run.v1": { input: { sessionId: string; command: string; waitSeconds?: number }; output: { ok: boolean; sessionId: string; finished: boolean; exitCode: number | null; output: string; truncated: boolean; shellIntegration: boolean; note?: string } };
   "terminal.widget.sessions.v1": { input: Record<string, never>; output: ReturnType<typeof sessionsWidget> };
+  "terminal.launcher.sessions.v1": { input: Record<string, never> | undefined; output: LauncherAnswer };
 };
 
 /** Whether to report coding agents: on unless the person turned recognition off. A host that hands over no settings counts as on. */
@@ -30,6 +33,11 @@ export default defineWorker<TerminalActions>({
   async "terminal.widget.sessions.v1"(_input, ctx) {
     const r = await ctx.cap<any>("host.pty", "list", {});
     return sessionsWidget(Array.isArray(r) ? r : r?.sessions ?? [], Date.now(), { agents: detects(ctx) });
+  },
+
+  async "terminal.launcher.sessions.v1"(_input, ctx) {
+    const r = await ctx.cap<PtySession[] | { sessions?: PtySession[] } | null>("host.pty", "list", {});
+    return sessionsScreen(Array.isArray(r) ? r : r?.sessions ?? [], { agents: detects(ctx) });
   },
 
   async "terminal.input.v1"(input, ctx) {

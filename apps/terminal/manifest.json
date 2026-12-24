@@ -47,6 +47,28 @@
       "handler": "worker"
     },
     {
+      "id": "terminal.launcher.sessions.v1",
+      "title": "Switch sessions in the launcher",
+      "description": "The terminal sessions as a screen of Mini's launcher. To read them, use terminal.sessions.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "terminal.output.v1",
       "title": "Read terminal output",
       "description": "The visible text and recent scrollback of a terminal session (the active one by default). Needs the Terminal view to be open.",
@@ -123,6 +145,41 @@
       "preview": { "kind": "text", "template": "Runs “{command}” in a terminal session and waits for it to finish" }
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "sessions",
+        "title": "Switch to a terminal session",
+        "subtitle": "Find a running shell and go to it",
+        "icon": "term",
+        "keywords": [
+          "shell",
+          "search sessions",
+          "console"
+        ],
+        "mode": "screen",
+        "action": "terminal.launcher.sessions.v1"
+      },
+      {
+        "id": "new",
+        "title": "Open a new terminal",
+        "icon": "plus",
+        "keywords": [
+          "shell",
+          "new session",
+          "console"
+        ],
+        "mode": "run",
+        "action": "terminal.start.v1",
+        "arguments": [
+          {
+            "name": "cwd",
+            "title": "Folder"
+          }
+        ]
+      }
+    ]
+  },
   "topbar": {
     "actions": [
       { "id": "clear", "title": "Clear", "icon": "x", "action": "terminal.clear.v1" }
