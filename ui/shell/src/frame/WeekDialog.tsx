@@ -32,11 +32,12 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const seen = goalsRead.value, writing = Object.keys(forms).length > 0;
   const again = async () => { const r = await readWeek(scope).catch(() => null); if (live.current && r) setRead(r); return r; };
-  // A teammate's recap comes in here too, but the lines hold still for whoever is choosing among them.
+  // A teammate's recap comes in here too, but the lines hold still for whoever is choosing among them. While they are read there is
+  // nothing to type in, and focus waits in the footer: it moves to the words once they are here.
   useEffect(() => {
     if (read && writing) return;
     setFailed(false);
-    readWeek(scope).then((r) => { if (live.current) setRead(r); }, () => { if (live.current) setFailed(true); });
+    readWeek(scope).then((r) => { if (!live.current) return; if (!read) go.current = "textarea,.week-said h3"; setRead(r); }, () => { if (live.current) setFailed(true); });
   }, [turn, seen]);
   useEffect(() => { const el = go.current ? box.current?.querySelector<HTMLElement>(go.current) : null; if (el) { go.current = ""; el.focus(); } });
 

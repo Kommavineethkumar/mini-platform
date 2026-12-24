@@ -46,6 +46,7 @@ import { HomeKept, KeepHere } from "./HomeKept";
 import { InProject, ProjectHello, ProjectStart } from "./HomeProject";
 import { ElsewhereLine, YourProjects } from "./HomeProjects";
 import { HomeSection, menuProps, type OnMenu } from "./HomeSection";
+import { InviteCard } from "./InviteCard";
 import { HomeShelf } from "./HomeShelf";
 import { WithTeam, useTeamNews } from "./HomeTeam";
 import { MiseCard } from "./MiseCard";
@@ -382,6 +383,7 @@ export function Home({ column, note }: { column: number; /** A line about this p
             <MiseCard />
             <NextThingCard />
             <StarterCard />
+            <InviteCard quiet={quiet === true} />
             <HomeAcross open={(appId, params) => openHere(column, appId, undefined, params)} />
             <KeepHere />
             {/* What is going on beside where to pick up, when there is both and the pane is wide enough (home.css). */}

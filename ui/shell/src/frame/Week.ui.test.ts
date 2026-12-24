@@ -85,6 +85,8 @@ describe("sharing a recap", () => {
   it("offers what the work says, and writes only what was chosen, once it is shared", async () => {
     goal("a", "Open the beta", ["t1", "t2"]);
     await show(); await open();
+    await flush(30);
+    expect(document.activeElement).toBe(words()); // the field to type in, not a button in the footer
     expect(dialog()?.textContent).toContain("Nobody sees it before you share it");
     expect([...must(dialog()).querySelectorAll("legend")].map((x) => x.textContent)).toEqual(["Goals", "Finished", "Still open"]);
     expect(dialog()?.textContent).not.toContain("Asha");

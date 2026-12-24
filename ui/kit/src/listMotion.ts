@@ -13,7 +13,7 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
-import { leaveRow, type RowPlace } from "./exit";
+import { leaveRow, sameLook, type RowPlace } from "./exit";
 import { begun, drawnOff, further, land, play, pushedSince, slide, slidesBegun, toMs } from "./flight";
 import { motionLevel } from "./motion";
 import { ASIDE, beside, FEW, isEl, landIfScrolled, placedElsewhere, places, type Place } from "./neighbours";
@@ -84,7 +84,7 @@ function measure(root: HTMLElement, selector: string, keys: readonly string[], n
   if (gone.length <= LIST_FEW) for (const [, row] of gone) {
     if (row.el.tagName === "TR") row.cells = [...row.el.children].map((c) => c.getBoundingClientRect().width);
     land(row.el);
-    row.look = row.el.cloneNode(true) as HTMLElement;
+    row.look = sameLook(row.el);
   }
   return out;
 }
@@ -245,7 +245,7 @@ function run(changes: readonly Change[], pushed: ReadonlyMap<HTMLElement, number
       const r = was.get(k) as Row;
       if (!seen(r.y, r.h)) continue;
       // What holds the row is slid as well: the copy goes with it, and must start where the row stood all the same.
-      ghosts.push(() => { const by = carried(r.parent?.isConnected ? r.parent : root, c); leaveRow(r.look ?? r.el, r.parent, { ...r, x: r.x - by.dx, y: r.y - by.dy }, root); });
+      ghosts.push(() => { const by = carried(r.parent?.isConnected ? r.parent : root, c, true); leaveRow(r.look ?? r.el, r.parent, { ...r, x: r.x - by.dx, y: r.y - by.dy }, root); });
     }
     if (full) for (const k of keys) {
       const now = after.get(k) as Row, old = was.get(k);
@@ -290,10 +290,13 @@ function run(changes: readonly Change[], pushed: ReadonlyMap<HTMLElement, number
   // What comes up from far below starts just under the window's edge: the rest of the way is not seen, only felt as speed.
   if (top !== Number.POSITIVE_INFINITY && top > vh) for (const s of rising) s.dy -= top - vh;
 
-  /** How much of the way of a thing in `el`, read with `c`, is the way of what holds it, which is slid itself. */
-  function carried(el: Element | null, c: Change): { dx: number; dy: number } {
+  /**
+   * How much of the way of a thing in `el`, read with `c`, is the way of what holds it, which is slid itself. `drawn`: only what is
+   * still to be slid counts, since the thing is put where it was seen, on a page that a fold has already set moving.
+   */
+  function carried(el: Element | null, c: Change, drawn = false): { dx: number; dy: number } {
     for (let n = el as HTMLElement | null; n && n !== document.body; n = n.parentElement) {
-      const s = shifts.get(n), other = s ? undefined : begun(n); // A fold set the other one moving (unfold.ts).
+      const s = shifts.get(n), other = s || drawn ? undefined : begun(n); // A fold set the other one moving (unfold.ts).
       if (!s && !other) continue;
       const stood = s?.of === c ? undefined : c.above.get(n);
       if (!stood) return (s ?? other) as Shift;
