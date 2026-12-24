@@ -31,6 +31,7 @@ import { askRow, editorRow, terminalRow } from "./handoff/rows";
 import { useRowMenu } from "./handoff/useRowMenu";
 import { runOnRows } from "./runOn";
 import { focusFell } from "./focus";
+import { tablesRow } from "./openInTables";
 import { useDraftKeep } from "./draftKeep";
 import { placeOfKey, shownPlace, stillThere, useOpenPlaces } from "./openPlaces";
 import { asPick, type ChangedRow } from "./changed/model";
@@ -1955,7 +1956,7 @@ export function App() {
         action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection, request, workspace) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
     }
     if (tablesLab && isTableFile(selection, preview)) return <TableView key={previewRequest.current} path={selection} preview={preview} copy={copyText} />;
-    if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary}>{preview.kind === "image" ? "Image previews are metadata only." : undefined}</EmptyPanel>;
+    if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary} action={tablesRow(selection).map((r) => ({ label: r.label, icon: r.icon, onClick: r.onSelect }))[0]}>{preview.kind === "image" ? "Image previews are metadata only." : undefined}</EmptyPanel>;
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
     if (preview.kind === "csv") return <section class="csv-wrap" aria-label="Table" tabIndex={0}><table>{preview.summary && <caption>{preview.summary}</caption>}<tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></section>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
@@ -2040,6 +2041,7 @@ export function App() {
     const compare = [...comparing.rows(file), ...shelf.rows(file)], unsaved = () => dirtyRef.current;
     // Where to go with the open file. Not for one left over from another workspace, or still being read.
     const go = foreign || !preview ? [] : [
+      ...tablesRow(file),
       // An HTML page is shown without its marks, so its lines here are not the file's.
       ...editorRow(file, preview, () => preview.kind === "html" && !edit ? undefined : changed.line() ?? lineInView(previewBody.current), unsaved),
       terminalRow(file, "file"),
