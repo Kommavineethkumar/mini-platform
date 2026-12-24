@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, motionLevel, useListMotion } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
 import { HOME_STARTERS, WORK_STARTERS, surprise } from "../core/examples";
@@ -11,6 +11,7 @@ import type { AppPicture } from "../core/pictures";
 import { groupWays, wayLabel, waysCount } from "../core/ways";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
+import { rowOf } from "../core/sideRows";
 import { copyText } from "./clipboard";
 import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
@@ -372,7 +373,11 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
   };
   const sorted = all && searchable ? orderApps(matchApps(all, query), order) : all;
   const list = sorted && openFirst(pinnedFirst(sorted, pins), openId);
-  const groups = list && (ways ? groupWays(list) : list.map((app) => ({ app, ways: [] as ProjectInfo[] })));
+  // In a project (labs): its apps first, under its name. A search looks through all of them in one list.
+  const project = useProjectHere();
+  const { inside, rest } = inProjectFirst(list ?? [], query.trim() ? null : project, (a) => rowOf(a.id));
+  const grouped = (part: readonly ProjectInfo[]) => (ways ? groupWays(part) : part.map((app) => ({ app, ways: [] as ProjectInfo[] })));
+  const mine = grouped(inside), groups = list && [...mine, ...grouped(rest)];
   const waysShown = (g: { app: ProjectInfo; ways: readonly ProjectInfo[] }) => g.ways.length > 0 && (family === undefined ? g.ways.some((w) => w.id === openId) : family === g.app.id);
   // Duplicate, Delete, Undo, a pin and another order are seen to happen: the card comes, goes or travels, and the others follow.
   const grid = useRef<HTMLUListElement>(null);
@@ -446,10 +451,12 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
         </p>
       ) : (
         <ul ref={grid} class={pictures ? "bd-apps-grid has-pics" : "bd-apps-grid"} onKeyDown={moveAmongApps}>
-          {groups.map(({ app: a, ways: copies }) => {
+          {groups.map(({ app: a, ways: copies }, i) => {
             const pic = pictures?.[a.id];
             const shown = waysShown({ app: a, ways: copies });
+            const part = !mine.length ? "" : i === 0 && project ? inProjectLabel(project) : i === mine.length ? "Other apps" : "";
             return [
+            part && <li key={`part-${i}`} class="bd-apps-part"><h3>{i === 0 && <i class="mini-project-dot" style={{ background: project?.color }} aria-hidden="true" />}{part}</h3></li>,
             <li key={a.id} data-flip-key={a.id} class={pic ? "bd-app has-pic" : "bd-app"} style={pic?.accent ? { "--app-accent": pic.accent } : undefined}>
               {/* The picture is only a look at the app: the Open button below stretches over it, so a press anywhere opens. */}
               {pic && (

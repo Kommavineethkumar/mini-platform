@@ -1,4 +1,4 @@
-import { inShell, type TrailEntry } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
+import { inShell, watchProjectHere, type TrailEntry } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
 import { h, render } from "preact";
 import { mini, workFeedbackSource, workHereSource, type MiniLink } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
@@ -34,6 +34,8 @@ const root = document.getElementById("app")!;
 
 // What it can touch (Labs): the shell says whether the lab is on; until then the composer keeps its list.
 try { watchTouch(mini); } catch { /* outside Mini there is no shell to hear from */ }
+// Projects (Labs): the project the person is in, for its apps first on Start (@mini/kit projectHere.ts).
+try { watchProjectHere(mini); } catch { /* the same */ }
 
 async function probe(): Promise<FsState> {
   try { await mini.fs.list("."); return "ready"; } catch (e) {

@@ -1,7 +1,7 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, motionLevel, rovingNext, Spinner, useFieldId, type CollabRoomState } from "@mini/kit";
+import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, motionLevel, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
 import { hopFrom } from "./hop";
 import { MiniApiError } from "@mini/sdk";
 import { dateText, defaultTitle, filterSessions, isKind, KIND_HINT, KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, SEARCH_FROM, sessionCount, timeLeft, type Kind, type Listed, type SessionList, type Opening, type SessionInfo } from "./model";
@@ -529,13 +529,18 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
     setOpened((prev) => new Set(prev).add(label));
   };
 
-  const section = (label: string, rows: Listed[], on = false) => {
+  // In a project (labs): its sessions come right after what is on now, and not again below. A search looks through all of them.
+  const project = useProjectHere();
+  const next = inProjectFirst(aheadSessions ? list.next.filter((r) => !aheadSessions.has(r.session)) : list.next, searching ? null : project, (r) => r.session);
+  const earlier = inProjectFirst(list.earlier, searching ? null : project, (r) => r.session);
+
+  const section = (label: string, rows: Listed[], on = false, color?: string) => {
     if (rows.length === 0) return null;
     const shown = opened.has(label) || (searching && found <= SEARCH_ALL) ? rows : rows.slice(0, ROW_CAP);
     const hidden = rows.length - shown.length;
     return (
       <section class="sessions" aria-label={label}>
-        <h2>{label}<span class="section-count" aria-hidden="true">{rows.length}</span></h2>
+        <h2>{color && <i class="mini-project-dot" style={{ background: color }} aria-hidden="true" />}{label}<span class="section-count" aria-hidden="true">{rows.length}</span></h2>
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
@@ -619,8 +624,9 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
       )}
       <div ref={lists} class="session-lists">
         {section("On now", list.now, true)}
-        {section("Coming up", aheadSessions ? list.next.filter((r) => !aheadSessions.has(r.session)) : list.next)}
-        {section("Earlier", list.earlier)}
+        {project && section(inProjectLabel(project), next.inside.concat(earlier.inside), false, project.color)}
+        {section("Coming up", next.rest)}
+        {section("Earlier", earlier.rest)}
       </div>
       {count > 0 && searching && found === 0 && (
         <div class="no-match">
