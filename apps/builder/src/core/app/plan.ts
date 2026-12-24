@@ -5,6 +5,7 @@
 import { notesText } from "../appnotes";
 import { MAX_CHANGE_PLAN_CHARS } from "./history";
 import { CHANGE_MARK, clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer } from "./planread";
+import { platformPromptLines } from "./platform";
 import { BUILD_PROMPT_TOKEN_BUDGET, estimateTokens, fitBrief, type PromptMessage, stripThinking } from "./prompt";
 
 export { clip, doneWhen, MAX_DONE_WHEN, type PlanPart, planForPeople, withAnswer };
@@ -100,8 +101,13 @@ HOW TO WORK (think it through silently; write only the change plan)
 1. Keep what the person said, exactly: every name, field, number and word. Answer in the language the person wrote in.
 2. Fit the change into the app that exists: reuse its data, its saved keys and its screen. Say what is added and what changes; everything else stays as it is.
 3. Fill in what they left out: fields and defaults, where the new control goes, what happens with empty input, zero, duplicates and deleting, and what data saved before the change looks like afterwards (old entries must keep working).
-4. Stay inside what Mini gives an app: one offline HTML file, localStorage under "app:" keys, mini.notify(text) while the app is open, inline SVG or canvas for charts. No internet, accounts, files, AI calls or work while the app is closed; swap in the closest thing the app can do and say so.
+4. Stay inside what Mini gives an app (below); swap in the closest thing it can do for the rest, and say so.
 5. Keep it small. Big rewrites are slow, so plan the one change asked for, done fully. Choose sensible defaults yourself; never leave a question open.
+
+WHAT MINI GIVES THE APP (nothing else exists for it)
+- One HTML file, plain JavaScript, charts and pictures as inline SVG or canvas.
+${platformPromptLines().join("\n")}
+- Not there: accounts, sign-in, several people or devices, APIs that need a key, links to websites, camera and microphone, running programs, work while the app is closed other than the reminders above.
 
 TOKEN BUDGET
 The editor's whole prompt (its instructions, the current file, the plan and your change plan) must fit in ${BUILD_PROMPT_TOKEN_BUDGET} tokens. Keep the change plan under 150 words; anything longer is cut from the end.
@@ -116,9 +122,12 @@ export function changeSystemPrompt(): string {
   return CHANGE_SYSTEM_PROMPT;
 }
 
-/** The planning turn before a large change: the plan the app was built from, then the change the person asked for. */
-export function changePlanMessages(brief: string, change: string, notes?: readonly string[]): PromptMessage[] {
-  const asked = `The change the person asked for:\n${change}${notesText(notes)}\n\nWrite the change plan.`;
+/**
+ * The planning turn before a large change: the plan the app was built from, then the change the person asked for. `catalog` is
+ * what the app may read from other apps (`catalogText`), when the change is about any of it.
+ */
+export function changePlanMessages(brief: string, change: string, notes?: readonly string[], catalog?: string): PromptMessage[] {
+  const asked = `The change the person asked for:\n${change}${notesText(notes)}${catalog ? `\n\n${catalog}` : ""}\n\nWrite the change plan.`;
   const intro = "The plan the app was built from:";
   const fitted = fitBrief(brief, estimateTokens(CHANGE_SYSTEM_PROMPT) + estimateTokens(intro) + estimateTokens(asked) + CHANGE_PLAN_MAX_TOKENS);
   return [

@@ -62,6 +62,8 @@ import { paneNameGestures } from "./useShellGestures";
 import { CableLayer } from "./CableLayer";
 import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from "./sidebar/dnd";
 import { CorePage } from "./CorePage";
+import { isOtherItem } from "../state/otherWorkspaceModel";
+import { OtherWorkspacePane } from "./OtherWorkspacePane";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { MENU_W as PANE_MENU_W, PaneMenu, ViewActions } from "./ViewActions";
 import { PaneLeash } from "./PaneLeash";
@@ -169,6 +171,7 @@ const pct = (n: number) => Math.max(0, Math.min(100, Math.round(n * 100)));
 // ---------------------------------------------------------------- body
 /** A view's body: a core page inline, an app view as the placeholder its frame-layer iframe is placed over. */
 export function ViewBody({ item }: { item: ViewItem }) {
+  if (isOtherItem(item)) return <OtherWorkspacePane item={item} />;
   if (item.appId === CORE) return <CorePage pageId={item.viewId} params={item.params} />;
   const app = appById.value.get(item.appId);
   if (!app) return <div class="frame-note"><Icon name="warn" size={20} /><div>This app is no longer installed.</div></div>;
