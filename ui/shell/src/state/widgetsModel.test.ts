@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { redactWidgetOutput, type CatalogEntry, type InstalledApp, type WidgetData, type WidgetInfo } from "@mini/types";
 import {
   addSidebarWidget, buttonAllowed, filterGallery, galleryWidgets, instanceKey, moveSidebarWidget, parseSidebarWidgets, prerequisite, removeSidebarWidget, SIDEBAR_WIDGETS_MAX,
-  addTopbarWidget, parseTopbarWidgets, setSidebarWidgetStyle, statusLine, targetsFor, teamLayoutRef, TOPBAR_WIDGETS_MAX, topbarChip, widgetsOfApp,
+  addTopbarWidget, oldWords, parseTopbarWidgets, setSidebarWidgetStyle, statusLine, targetsFor, teamLayoutRef, TOPBAR_WIDGETS_MAX, topbarChip, widgetsOfApp,
   ISLANDS_PREVIEW, ISLANDS_TITLE, RIVER_WIDGET_KEY, withLabPreviews,
 } from "./widgetsModel";
 
@@ -103,8 +103,22 @@ describe("states", () => {
     expect(statusLine({ status: "paused", updatedAt: null, throttled: true, reason: "Paused: used too much" }, now)).toMatchObject({ text: "Paused: used too much", action: "resume", actionLabel: "Resume" });
     expect(statusLine({ status: "off", updatedAt: null, throttled: false, reason: "disabled" }, now, "Notes")?.text).toBe("Notes is off.");
     expect(statusLine({ status: "off", updatedAt: null, throttled: false, reason: "not_installed" }, now, "Notes")).toMatchObject({ action: "install" });
-    expect(statusLine({ status: "error", updatedAt: null, throttled: false, error: "timed out" }, now)).toMatchObject({ tone: "danger", action: "retry" });
+    expect(statusLine({ status: "error", updatedAt: null, throttled: false, error: "timed out" }, now)).toMatchObject({ text: "Could not refresh", action: "retry" });
     expect(statusLine({ status: "ok", updatedAt: now, throttled: false }, now)).toBeNull();
+  });
+  it("one that could not be read says what went wrong in words a person reads, and how old what it shows is", () => {
+    const at = now - 14 * 60_000, line = (error: string | undefined, updatedAt: number | null = at) => statusLine({ status: "error", updatedAt, throttled: false, error }, now);
+    expect(line("The parcel service did not answer.")).toMatchObject({ tone: "warn", text: "Could not refresh: The parcel service did not answer. Updated 14 min ago.", brief: "14 min ago" });
+    for (const raw of ["Cannot read properties of undefined (reading 'rows')", "TypeError: x is not a function.", "timed out", "Unexpected token < in JSON at position 0", undefined])
+      expect(line(raw)?.text).toBe("Could not refresh. Updated 14 min ago.");
+    expect(line("Could not reach the portal: error sending request for url (https://x.example/): dns error")?.text).toBe("Could not reach the portal. Updated 14 min ago.");
+    expect(line("boom", null)).toMatchObject({ text: "Could not refresh", brief: "not refreshed" });
+    expect(statusLine({ status: "paused", updatedAt: at, throttled: true, reason: "Paused: used too much" }, now)).toMatchObject({ text: "Paused: used too much. Updated 14 min ago.", brief: "paused" });
+  });
+  it("a place with one short line says how old a widget's words are, while they are not of now", () => {
+    expect(oldWords({ status: "error", updatedAt: now - 3 * 3_600_000 }, now)).toBe("3 h ago");
+    expect(oldWords({ status: "stale", updatedAt: now - 14 * 60_000 }, now)).toBe("14 min ago");
+    expect([oldWords({ status: "ok", updatedAt: now - 3_600_000 }, now), oldWords({ status: "error", updatedAt: null }, now), oldWords({ status: "error", updatedAt: now - 5000 }, now), oldWords(undefined, now)]).toEqual(["", "", "", ""]);
   });
   it("lets a widget button call only an action its own app declares", () => {
     const a = { manifest: { actions: [{ id: "notes.open" }] } } as unknown as InstalledApp;

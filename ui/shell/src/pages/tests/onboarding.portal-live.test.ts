@@ -87,11 +87,10 @@ it.skipIf(!process.env.MINI_P85_SHELL_URL)(backAfterJoin
   try {
     expect((await read()).active).toEqual(current);
     await mount();
-    await click("Choose each step");
-    await click("Continue");
-    const orgMode = () => root.querySelector<HTMLButtonElement>('[data-mode="org"] button');
-    await vi.waitFor(() => expect(orgMode()).not.toBeNull());
-    await act(() => { orgMode()!.click(); });
+    const orgPath = () => root.querySelector<HTMLButtonElement>('[data-path="org"] [role="radio"]');
+    await vi.waitFor(() => expect(orgPath()).not.toBeNull());
+    await act(() => { orgPath()!.click(); });
+    await act(() => { root.querySelector<HTMLButtonElement>('[data-onb-continue="org"]')!.click(); });
     await click("Continue");
     const linkOnly = process.env.MINI_P85_LINK_ONLY === "1";
     const waitingFile = process.env.MINI_P85_APPROVAL_READY;
@@ -131,8 +130,8 @@ it.skipIf(!process.env.MINI_P85_SHELL_URL)(backAfterJoin
       expect(joinSignal?.aborted).toBe(true);
       releaseJoin();
       await pause();
-      expect(root.querySelector("h1")?.textContent).toBe("Working with a team?");
-      expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}")).toMatchObject({ step: "team" });
+      expect(root.querySelector("h1")?.textContent).toBe("Name your workspace");
+      expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}")).toMatchObject({ step: "workspace" });
       expect((await read()).active).toEqual(current);
       expect(writes).toEqual([]);
       expect(ruleReads).toHaveLength(beforeBack);
