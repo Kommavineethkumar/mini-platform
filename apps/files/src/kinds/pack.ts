@@ -10,6 +10,7 @@ const MAX_PARTS = 5000;
 const MB = 1024 * 1024;
 /** Unpacked, in all, over everything read while the file is open. */
 export const LIMITS = { part: 40 * MB, all: 90 * MB };
+export type Limits = typeof LIMITS;
 
 export const PACK_WORDS = {
   damaged: "This file is damaged, or is not what its name says.",
@@ -73,9 +74,23 @@ export function resolvePart(folder: string, target: string, has: (name: string) 
   return has(name) ? name : undefined;
 }
 
+/** `read` once for each `key`, and again only after it failed. */
+export const keeping = <K, T>(kept: Map<K, Promise<T>>, read: (key: K) => Promise<T>) => (key: K): Promise<T> => {
+  const had = kept.get(key);
+  if (had) return had;
+  const got = read(key);
+  kept.set(key, got);
+  got.catch(() => { if (kept.get(key) === got) kept.delete(key); });
+  return got;
+};
+/** A part that only adds to the page: a damaged one is left out, and one that could not be read now is no reason to say it is not there. */
+export const optional = <T>(run: Promise<T>): Promise<T | undefined> => run.catch((e: unknown) => { if (e instanceof PackError) return undefined; throw e; });
+
 export interface Rel { type: string; /** A part of this file. */ part?: string; /** An address outside it: shown, never followed. */ outside?: string }
 export interface Pack {
   has: (part: string) => boolean;
+  /** Its bytes, unpacked. */
+  size: (part: string) => number;
   /** The part's text, or nothing when it is not there. */
   text: (part: string) => Promise<string | undefined>;
   xml: (part: string) => Promise<Element | undefined>;
@@ -92,14 +107,19 @@ async function lockedInside(head: Uint8Array, read: ReadRange): Promise<boolean>
   return new TextDecoder("utf-16le").decode(list.subarray(0, list.length & ~1)).includes("EncryptedPackage");
 }
 
-export async function openPack(size: number, read: ReadRange): Promise<Pack> {
+export async function openPack(size: number, read: ReadRange, limits: Limits = LIMITS): Promise<Pack> {
   const head = size >= 512 ? await read(0, 512) : new Uint8Array();
   if (OLE.every((b, i) => head[i] === b)) throw new PackError(await lockedInside(head, read) ? "password" : "damaged");
+  // A read that failed says so itself: the file is not damaged because Mini could not get at it just then.
+  let lost: { why: unknown } | undefined;
   const inWords = <T,>(run: Promise<T>): Promise<T> => run.catch((e: unknown) => {
+    const read = lost;
+    lost = undefined;
+    if (read) throw read.why;
     if (!(e instanceof ZipProblem)) throw e;
     throw new PackError(e.message === PROBLEMS.locked ? "password" : e.message === PROBLEMS.many ? "tooMany" : e.message === PROBLEMS.swells ? "tooBig" : "damaged");
   });
-  const src: Source = { size, read }, zip = await inWords(readZip(src)), list = zip.entries;
+  const src: Source = { size, read: (offset, length) => read(offset, length).catch((why) => { lost = { why }; throw why; }) }, zip = await inWords(readZip(src)), list = zip.entries;
   if (list.length > MAX_PARTS) throw new PackError("tooMany");
   const entries = new Map<string, Entry>();
   for (const entry of list) {
@@ -113,18 +133,18 @@ export async function openPack(size: number, read: ReadRange): Promise<Pack> {
   const load = async (part: string): Promise<string | undefined> => {
     const entry = entries.get(part);
     if (!entry) return undefined;
+    if (used + entry.size > limits.all) throw new PackError("tooBig");
+    if (entry.size > limits.part && closedWhy(entry) !== PROBLEMS.locked) throw new PackError("tooBig");
     used += entry.size;
-    if (used > LIMITS.all) throw new PackError("tooBig");
-    if (entry.size > LIMITS.part && closedWhy(entry) !== PROBLEMS.locked) throw new PackError("tooBig");
-    const bytes = await inWords(wholeOf(src, zip, entry, LIMITS.part));
+    const bytes = await inWords(wholeOf(src, zip, entry, limits.part)).catch((e) => { used -= entry.size; throw e; });
     return new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8").decode(bytes);
   };
-  const text = (part: string) => { const got = kept.get(part) ?? load(part); kept.set(part, got); return got; };
+  const text = keeping(kept, load);
   const xml = async (part: string) => { const got = await text(part); return got === undefined ? undefined : parseXml(got); };
   const types = await text("[Content_Types].xml");
   if (types && /macroEnabled/i.test(types)) throw new PackError("macro");
   return {
-    has, text, xml,
+    has, text, xml, size: (part) => entries.get(part)?.size ?? 0,
     rels: async (part) => {
       const at = part.lastIndexOf("/"), folder = part.slice(0, Math.max(0, at)), found = new Map<string, Rel>();
       for (const r of kids(await xml(`${folder ? `${folder}/` : ""}_rels/${part.slice(at + 1)}.rels`), "Relationship")) {

@@ -288,6 +288,8 @@ export interface RenderOptions {
   lines?: boolean;
   /** With `lines`: a task's checkbox can be pressed, and this is told its source line and what it was pressed to. */
   onTick?: (line: number, checked: boolean, box: HTMLInputElement) => void;
+  /** What stands beside a code block (Copy and Put in Terminal on a shell's: commandsout/PreviewCommands.tsx); null for none. */
+  block?: (code: string, lang: string) => ComponentChildren;
 }
 
 /** Inside a link, whose press opens the link: a mark there is not pressed on its own. */
@@ -356,7 +358,10 @@ export function renderBlock(b: Block, o: RenderOptions = {}): VNode {
   switch (b.t) {
     case "heading": return el(`h${b.level}`, at, renderInline(b.children, o));
     case "para": return el("p", at, renderInline(b.children, o));
-    case "code": return el("pre", b.lang ? { "data-lang": b.lang, ...at } : at, el("code", null, marked(b.text, o)));
+    case "code": {
+      const pre = el("pre", b.lang ? { "data-lang": b.lang, ...at } : at, el("code", null, marked(b.text, o))), beside = o.block?.(b.text, b.lang);
+      return beside ? el("div", { class: "mk-shell" }, pre, beside) : pre;
+    }
     case "quote": return el("blockquote", at, b.children.map((c) => renderBlock(c, o)));
     case "rule": return el("hr", at);
     case "list": return el(b.ordered ? "ol" : "ul", b.ordered && b.start !== 1 ? { start: b.start, ...at } : at, b.items.map((it) => renderItem(it, o)));

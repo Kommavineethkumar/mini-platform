@@ -401,3 +401,21 @@ async fn timeout_kills_the_process_tree_on_windows() {
     }
     panic!("the grandchild ping is still running ({left} found)");
 }
+
+/// A held program that keeps running: it changes only its folder, and gets ports of its own for itself and what it starts.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_held_program_keeps_running_in_its_folder_with_its_own_ports() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = tmp.path().canonicalize().unwrap().join("ws");
+    std::fs::create_dir_all(ws.join("project")).unwrap();
+    let env = FakeEnv::new(tmp.path().join("p"), Some(ws.clone())); let cap = ProcessCap::default();
+    let code = "import os,socket\nfor p in [os.environ['PORT'],*os.environ['MINI_TRIAL_PORTS'].split(',')]: socket.create_server(('127.0.0.1',int(p)))\nopen('mine','w').write('x')\ntry: open('../other','w')\nexcept PermissionError: print('held',flush=True)";
+    let run = async |op: &str, args: Value| call_cap(&env, &cap, Some("a"), "w", op, args, json!({ "commands": ["python3"], "roots": ["${workspace}"] })).await.unwrap();
+    let started = run("confinedStart", json!({ "command": "python3", "args": ["-c", code], "cwd": "project" })).await;
+    assert!(started["port"].as_u64().unwrap() > 0);
+    let id = started["taskId"].clone();
+    assert_eq!(settled(&env, &cap, &id).await["exitCode"], 0);
+    assert!(run("read", json!({ "taskId": id })).await["data"].as_str().unwrap().contains("held"));
+    assert!(ws.join("project/mine").exists() && !ws.join("other").exists());
+}

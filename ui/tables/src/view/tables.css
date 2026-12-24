@@ -59,6 +59,16 @@
 .tb-sort:hover { background: var(--hover); }
 .tb-sort:active { background: var(--press); }
 /* The menu button stands on the heading's own ground, over the end of a long name only while it is wanted. */
+/* A heading that waits for a name, and the field a name is typed in. */
+.tb-head .tb-unnamed { font-weight: var(--fw-regular); color: var(--faint); }
+.tb-name { flex: 1; min-width: 0; align-self: stretch; margin: 1px; padding: 0 calc(var(--tb-pad) - 1px); border: 0; border-radius: var(--r-2xs); outline: none; background: var(--field); color: var(--ink); font: inherit; box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring); }
+.tb-head .n .tb-name { text-align: end; }
+.tb-addcol { flex: none; display: flex; align-items: center; justify-content: center; }
+.tb-addcol button { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: var(--r-sm); color: var(--muted); }
+.tb-addcol button:hover { background: var(--fill2); color: var(--ink); }
+/* The menu of the row the person is on, left of its number. */
+.tb-rows { position: absolute; left: 2px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); }
+.tb-rows:hover { background: var(--fill2); color: var(--ink); }
 .tb-menu { position: absolute; right: var(--sp-1); top: 50%; transform: translateY(-50%); width: 22px; height: 22px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-sm); opacity: 0; }
 .tb-head .n .tb-menu { right: auto; left: var(--sp-1); }
 .tb-head button.tb-menu { color: var(--muted); }

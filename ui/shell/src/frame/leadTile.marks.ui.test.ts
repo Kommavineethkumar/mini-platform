@@ -11,7 +11,7 @@ const LEADS: Record<PaletteKind, boolean> = {
   launch: true, app: true, view: true, setting: true, action: true, typed: true, verb: true, agent: true,
   calc: false, quicklink: false, clipboard: false, tiling: false, sysapp: false, system: false, tab: false, bookmark: false,
   history: false, recent: false, chat: false, note: false, file: false, task: false, recipe: false, bot: false, web: false,
-  event: false, document: false, notebook: false, capital: false, session: false, routine: false, folder: false, thing: false,
+  event: false, document: false, notebook: false, capital: false, session: false, routine: false, folder: false, shared: false, thing: false, live: false,
 };
 const KINDS = Object.keys(LEADS) as PaletteKind[];
 
