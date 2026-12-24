@@ -257,8 +257,8 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
     {pending && !saved && <div>
       <p>Check the exact report submission before sending another.</p>
       <Button disabled={busy} onClick={()=>check()}>Check exact submission</Button>
-      {absent && <><p>Dismissing clears only this device’s check. It does not cancel a delayed send.</p>
-        <Button disabled={busy} onClick={()=>check(true)}>Dismiss local submission check</Button></>}
+      {absent && <><p>This stops the check on this device. It does not cancel a delayed send.</p>
+        <Button disabled={busy} onClick={()=>check(true)}>Stop checking this submission</Button></>}
     </div>}
     {!ready && person && error && !busy &&
       <Button onClick={readInitial}>Retry delivery check</Button>}

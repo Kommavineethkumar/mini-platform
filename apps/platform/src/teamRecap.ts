@@ -12,6 +12,7 @@ import { discussionTitle } from "@mini/types/itemDiscussion";
 import { DID_ITS_DISCUSSION, DID_SHELF, didHandOver, parseActivity, type ActivityEntry } from "@mini/types/teamActivity";
 import { parseShelfEntry, type ShelfEntry } from "@mini/types/teamShelf";
 import { bounded, coded } from "./core";
+import { leftForYou, type LeftForYou } from "./teamCover";
 import { openQuestions, type AskedQuestion } from "./teamQuestion";
 import { askedPerson, decisionOf, kept, linkTo, orgPath, placeOf, portal, readRoom, shownMessage, TEAM_WORDS, words, type Place, type TeamDecision, type TeamMessage, type Untrusted } from "./team";
 
@@ -46,6 +47,8 @@ export interface TeamRecap {
   person?: string;
   /** Open questions of teammates the person has not answered yet, also from before `since`. Not there when one person was asked about. */
   questions?: AskedQuestion[];
+  /** What those who looked after the person's work while they were away wrote down for them. It stands until they say in Mini that they read it, so also from before `since`. */
+  leftForYou?: LeftForYou[];
   forYou: RecapForYou[]; discussions: RecapDiscussion[]; shelf: RecapKept[]; changes: RecapChange[]; tasks: RecapTask[];
   /** How many more there are of each than this answer holds. */
   more?: { questions?: number; forYou?: number; discussions?: number; changes?: number; tasks?: number };
@@ -213,7 +216,7 @@ export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: un
   const part = async <T>(what: string, read: Promise<T>): Promise<T | null> => {
     try { return await read; } catch (e) { failures.push(e); gaps.push(`${what} could not be read: ${(e as Error).message}`); return null; }
   };
-  const [shelfDoc, talkDoc, changeDoc, mine, board, changes, told, asks] = await Promise.all([
+  const [shelfDoc, talkDoc, changeDoc, mine, board, changes, told, asks, left] = await Promise.all([
     part("The team shelf", readRoom(ctx, at, "shelf")),
     part("The discussions", readRoom(ctx, at, "items")),
     part("What changed in the apps", readRoom(ctx, at, "activity")),
@@ -222,6 +225,7 @@ export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: un
     feed(ctx, at, since).catch(() => null),
     part("What was sent to the person", portal<{ notifications?: unknown }>(ctx, "GET", orgPath(at, "notifications"))),
     one ? null : part("Which questions wait for the person", openQuestions(ctx, at, "waiting", MAX.questions)),
+    one?.id === me ? null : part("What was kept for the person while they were away", leftForYou(ctx, at, one?.id ?? null)),
   ]);
   if (!shelfDoc && !talkDoc && !changeDoc && !board && !told) throw failures[0];
 
@@ -268,7 +272,7 @@ export async function recap(ctx: WorkerCtx, input: { since?: unknown; hours?: un
   const over = Object.fromEntries(Object.entries(more).filter(([, n]) => n > 0));
   return {
     place: { kind: at.kind, name: at.name }, since: iso(since), until: iso(now), ...(one ? { person: one.id === me ? "You" : one.name } : {}),
-    ...(asks?.questions.length ? { questions: asks.questions } : {}), forYou: forMe.slice(0, MAX.forYou), discussions, shelf, changes: changed.slice(0, MAX.changes), tasks: tasks.slice(0, MAX.tasks),
+    ...(asks?.questions.length ? { questions: asks.questions } : {}), ...(left?.length ? { leftForYou: left } : {}), forYou: forMe.slice(0, MAX.forYou), discussions, shelf, changes: changed.slice(0, MAX.changes), tasks: tasks.slice(0, MAX.tasks),
     ...(Object.keys(over).length ? { more: over } : {}), gaps, untrusted: TEAM_WORDS,
   };
 }

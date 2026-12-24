@@ -2266,6 +2266,8 @@ export interface InvokeExtra {
   idempotencyKey?: string;
   /** Tables (core/tableAsks.ts): this call is for the person's own message. Only the loop says so; the platform tells Tables. */
   askedByPerson?: true;
+  /** The person is in this chat and can answer: for an action that asks before every run (`asks: "every-time"`, CONTRACT § 4.2). */
+  attended?: boolean;
   /** A hook or a rule wants the person's yes for this very call: the host asks even where they allowed the action for good. */
   mustAsk?: true;
   /** Mini's own read of what this call is about to replace, not one the model asked for (core/shared-work.ts). Never sent to the host. */

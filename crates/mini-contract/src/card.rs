@@ -165,6 +165,18 @@ pub struct CardPreview {
     pub more: Option<u64>,
 }
 
+/// A short list on the card of a call that is asked every time (CONTRACT § 4.2): "Sends 10 requests" and their names, "To" and the
+/// servers. Words from the app's worker and the host, never the agent's.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardFacts {
+    pub title: String,
+    pub lines: Vec<String>,
+    /// How many more there are than `lines` names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<u64>,
+}
+
 /// The approval card (spec 5.2, `v: 1`), stored at `ApprovalRequest.detail.card`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -185,6 +197,12 @@ pub struct ApprovalCard {
     pub undo: UndoCell,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<CardPreview>,
+    /// What a call that is asked every time will do, in lists the person reads at a glance.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<CardFacts>,
+    /// Sentences under the lists: "3 of them change data: Create user, Update user and Delete user."
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fact_notes: Vec<String>,
     pub offers: Vec<Offer>,
     /// When set, only Don't allow exists (pay with no stated amount).
     #[serde(default, skip_serializing_if = "Option::is_none")]

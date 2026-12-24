@@ -52,4 +52,11 @@ describe("borrow a look", () => {
     expect(lender(d, [], id("a:2"))).toBeNull();
     expect(lender(d, [id("a:1")], null)).toBeNull();
   });
+
+  it("leaves a locked shape its look, in the preview too", () => {
+    const d = doc({ "a:1": rect({ fill: "ok", stroke: "ok" }), "a:2": rect({ locked: true }), "a:3": rect() });
+    const look = need(lookOf(d.get(id("a:1"))));
+    expect(borrowOps(d, [id("a:2"), id("a:3")], look).map((o) => o.id)).toEqual(["a:3"]);
+    expect([...borrowPreview(d, [id("a:2"), id("a:3")], look).keys()]).toEqual(["a:3"]);
+  });
 });
