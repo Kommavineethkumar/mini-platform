@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Recipe, appInfo, askSteps, deviceTzOffset, formatWhen, lastRan } from "../core";
 import { type RoutineRow, api, explain, handOff } from "./api";
+import { isQuestion } from "../question";
 import { useData } from "./parts";
 import { nextRunOf } from "../skip";
 import { whenWords } from "../when";
@@ -34,7 +35,7 @@ export function Sidebar() {
 
   const run = async (r: Recipe) => {
     if (!active.current || running.current.has(r.id)) return;
-    if (askSteps(r).length || r.inputs.some((i) => i.required && !i.default) || r.apps.some((a) => d.installed.size > 0 && !d.installed.has(a))) { openMain({ recipeId: r.id }); return; }
+    if (askSteps(r).length || r.steps.some(isQuestion) || r.inputs.some((i) => i.required && !i.default) || r.apps.some((a) => d.installed.size > 0 && !d.installed.has(a))) { openMain({ recipeId: r.id }); return; }
     const { account, workspace } = mini.context;
     const isCurrent = () => active.current && mini.context.account === account && mini.context.workspace === workspace;
     running.current.add(r.id);
