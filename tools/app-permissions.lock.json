@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.82.0",
+    "version": "1.83.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -336,6 +336,12 @@
       },
       "notify": {},
       "schedule": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.invoices": {
+    "version": "0.1.0",
+    "permissions": {
       "storage.kv": {}
     }
   },
@@ -731,7 +737,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.22.1",
+    "version": "0.22.2",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -766,6 +772,18 @@
       "notify": {},
       "shell.views": {},
       "speech": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.watchread": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.workouts": {
+    "version": "0.1.0",
+    "permissions": {
       "storage.kv": {}
     }
   }

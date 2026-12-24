@@ -71,6 +71,7 @@ try {
 | [Flashcards](app-actions/flashcards.md) | Learn words, names and facts with cards that come back when it is time. | 24 |
 | [Focus](app-actions/focus.md) | A calm focus timer. | 17 |
 | [Habits](app-actions/habits.md) | Keep a few things you want to do regularly, tick them when they are done, and see how it is going. | 17 |
+| [Invoices](app-actions/invoices.md) | Write an invoice in a minute, print it or save it as a PDF, and see who still has to pay. | 17 |
 | [Keep in touch](app-actions/keepintouch.md) | Remembers the people who matter to you: their birthdays, when you last talked, and the small things worth remembering. | 20 |
 | [Moldable](app-actions/moldable.md) | For people who write a little code: run a small script, look at what comes out as tables, lists and charts, add views of your own, keep findings in linked notebook pages, and check them with examples. | 6 |
 | [Notes](app-actions/notes.md) | Write notes, to-do lists and ideas. | 42 |
@@ -90,6 +91,8 @@ try {
 | [Trips](app-actions/trips.md) | The plan, the bookings and the packing list of each trip, together in one place. | 28 |
 | [Vault](app-actions/vault.md) | Keep logins, API keys and private notes locked on this computer, make strong passwords, and get your 2FA codes. | 1 |
 | [Voice](app-actions/voice.md) | Talk to Mini, and have it read to you. | 5 |
+| [Watch and read](app-actions/watchread.md) | One list for the films, series, books, podcasts and games people tell you about. | 12 |
+| [Workouts](app-actions/workouts.md) | Write down your sets, runs and other exercise in seconds, see what you did last time beside today, and look back at how each exercise is going. | 23 |
 
 ## Apps made in Builder
 
