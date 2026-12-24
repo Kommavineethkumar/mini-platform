@@ -73,7 +73,7 @@ import { FrontRows, RestRows, rowsOf, type MenuRow } from "./menuRows";
 import { CardWords, namedLink, shortLinks } from "./CardWords";
 import { topLine } from "./topLine";
 import { useHoldPress, WhoVoted } from "./WhoVoted";
-import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoBanner, useUndo } from "./undo";
+import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoNotice, useUndo } from "./undo";
 import { arranged, byPlace, gapAt, NO_PLACES, placeAt, placesAt, placeKey, placesOf, type Places } from "./places";
 import { cardsText, NO_PICKS, pickedCards, pickedSaid, pickedStay, pickedText, pickLane, pickNext, pickRange, togglePick, tooFewVotes, type Picks } from "./picked";
 import { PickedBar, type SendPicked } from "./PickedBar";
@@ -4712,7 +4712,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // The one line above the board (topLine.ts); the slim "not started" line says here that it is one of them.
   const [startLine, setStartLine] = useState(false);
   const above = topLine({
-    error: !!error, failed: notice?.tone === "error", undo: undoShown, draft: showDraft, offline, notice: !!notice,
+    error: !!error, failed: notice?.tone === "error", draft: showDraft, offline, notice: !!notice,
     catchUp: room !== null && !loading && catchUpShown, lastTime: !!last.offer, doneOnBoard: !!doneCards && !doneAway, start: startLine,
   });
   // What's happening (Labs, ActivityLine.tsx): Creative's own `labsActivity` setting, followed live. Off, nothing is followed,
@@ -5581,10 +5581,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
           change, so the board eases down for the first one and back after the last, and does not move between them.
           The room offers no retry, so an error has no Try again. */}
       {above === "error" ? <ErrorNote error={error} /> : above !== null && above !== "start" && (
-        <NoticeSlot class={above === "undo" ? "creative-undo-slot" : above === "offline" ? "creative-offline-slot" : above === "failed" || above === "notice" ? "creative-error-slot creative-said-slot" : "creative-error-slot"} inPlace={startLine}>
-          {above === "undo" && undoOffer ? (
-            <UndoBanner text={undoOffer.text} said={undoOffer.said} open={undoOffer.open} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />
-          ) : above === "draft" && draft ? (
+        <NoticeSlot class={above === "offline" ? "creative-offline-slot" : above === "failed" || above === "notice" ? "creative-error-slot creative-said-slot" : "creative-error-slot"} inPlace={startLine}>
+          {above === "draft" && draft ? (
             <Banner key={draft.id} class="creative-notice" tone="danger" role="alert" title={draft.reason}
               dismissLabel="Dismiss card draft" onDismiss={() => setDrafts(previous => previous.filter(d => d.id !== draft.id))}>
               <input class="inp" aria-label="Card draft" readOnly value={draft.text} />
@@ -5804,6 +5802,13 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
               <PeopleList session={live} focusLabel={focusLabel} doorway={doorway} />
             </aside>
           )}
+        </div>
+      )}
+      {/* What can be taken back lies over the foot of the board for its few seconds, so nothing moves under the hand of the person who
+          pressed. The place itself takes no room and stays, for the picture of a notice that is put away (slide.ts closeNotice). */}
+      {room && (
+        <div class="creative-undo-float">
+          {undoShown && !error && undoOffer && <UndoNotice text={undoOffer.text} said={undoOffer.said} open={undoOffer.open} onUndo={undoRemoval} onDismiss={dropUndo} hold={holdUndo} />}
         </div>
       )}
       {presentOn && pathOpen && canShow && (

@@ -72,6 +72,15 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    at the top of the screen while it is offered. So does what a press far down came to (a source that did not open, cards that
    are on the board already), which would else seem to do nothing. */
 .creative-app > .creative-said-slot, .creative-app > .creative-undo-slot { position: sticky; top: 0; z-index: 3; /* style-ok: local stacking, the notice stays over the cards it scrolls past */ background: var(--cover); }
+/* In a session it lies over the foot of the board and takes no room, so nothing moves under the hand that pressed. The place has no
+   height and holds the notice above its own line: at the end of the lanes where they fill the window, and in sight wherever the page
+   is where it scrolls as one (a pane, a phone, a short window). It gives way to the bar of picked cards and the thumb dock. */
+.creative-app .creative-undo-float { position: sticky; top: calc(var(--sp-12) * 2); bottom: var(--safe-bottom, 0px); z-index: 6; /* style-ok: above the cards and bars it floats over, below menus */ flex: none; height: 0; display: flex; align-items: flex-end; justify-content: center; padding-inline: var(--sp-3); pointer-events: none; }
+.creative-app .creative-undo-float > * { flex: 0 1 auto; min-width: 0; max-width: min(480px, 100%); margin-bottom: var(--sp-3); grid-template-rows: auto; animation: none; }
+.creative-app .creative-undo-float > .creative-undo-slot { pointer-events: auto; }
+.creative-app .creative-undo-float > * > * { margin: 0; background: var(--raised); box-shadow: var(--card-lift); }
+.creative-app .work:has(> :is(.picked-bar, .thumb-dock)) + .creative-undo-float > * { margin-bottom: calc(var(--sp-10) + var(--sp-8)); }
+@media (forced-colors: active) { .creative-app .creative-undo-float > * > * { outline: 1px solid CanvasText; outline-offset: -1px; } }
 /* The offline line has the same slot: its words are there from the first frame, and the board eases down for them. */
 .creative-offline { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-offline-slot { flex: none; display: grid; grid-template-rows: minmax(0, 1fr); animation: creative-slot-open var(--dur-enter) var(--ease, ease-out) backwards; }
@@ -91,6 +100,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-undo, :root[data-motion="reduced"] .creative-undo-slot, :root[data-motion="reduced"] .creative-offline, :root[data-motion="reduced"] .creative-offline-slot, :root[data-motion="reduced"] .creative-error-slot { animation: none; }
 :root[data-motion="reduced"] .creative-notice-exit { display: none; animation: none; }
 .creative-app .hint { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); text-wrap: pretty; }
+
+/* The live bar says the session's name too, right under the header that shows it: here it is left to the header (the bar keeps it as
+   its name for a screen reader). */
+.creative-app.session > .live-bar .live-bar-title { display: none; }
 
 /* ---------------------------------------------------------------- the list of sessions */
 .creative-app.home { overflow-y: auto; --home-measure: 112ch; }

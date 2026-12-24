@@ -99,13 +99,14 @@ const inField = (at: EventTarget | null): boolean => at instanceof HTMLElement &
 interface UndoProps { text: string; said?: boolean; open?: Removed<unknown>["open"]; onUndo: () => void; onDismiss: () => void; hold: (on: boolean) => void }
 
 /** The notice in a slot that opens to its height, so the screen below eases down to make room rather than jumping, and closes
- *  again as the notice fades when it is put away. A second removal only changes the words in place. */
+ *  again as the notice fades when it is put away. In a session the slot is in `.creative-undo-float` (styles.css), which lies over
+ *  the foot of the board, and nothing moves. A second removal only changes the words in place. */
 export function UndoNotice(props: UndoProps) {
   return <NoticeSlot class="creative-undo-slot"><UndoBanner {...props} /></NoticeSlot>;
 }
 
 /** The notice itself: the words, an Undo button and a way to put it away. While it shows, Ctrl+Z (Command+Z on a Mac) is its Undo. */
-export function UndoBanner({ text, onUndo, onDismiss, hold, said = false, open }: UndoProps) {
+function UndoBanner({ text, onUndo, onDismiss, hold, said = false, open }: UndoProps) {
   const undoNow = useRef(onUndo);
   undoNow.current = onUndo;
   useEffect(() => {
