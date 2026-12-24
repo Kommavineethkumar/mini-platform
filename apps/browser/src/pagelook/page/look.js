@@ -121,7 +121,7 @@
       }
     }
     const used = new Map();
-    for (const e of [...document.body.querySelectorAll("*")].slice(0, 1500)) { const s = getComputedStyle(e); for (const c of [s.color, s.backgroundColor]) if (seen(c)) used.set(c, (used.get(c) || 0) + 1); }
+    for (const e of [document.documentElement, document.body, ...document.body.querySelectorAll("*")].slice(0, 1500)) { const s = getComputedStyle(e); for (const c of [s.color, s.backgroundColor]) if (seen(c)) used.set(c, (used.get(c) || 0) + 1); }
     for (const [c] of [...used].sort((a, b) => b[1] - a[1])) if (out.size < 12 && ![...out.values()].some((o) => o.color === c)) out.set(c, { value: hex(c), color: c, name: hex(c) });
     probe.remove();
     return [...out.values()];
@@ -174,7 +174,7 @@
           card.append(grid);
         }
       } else {
-        const value = make("span", "min-width:40px;text-align:center;font-variant-numeric:tabular-nums", shown(el, row)), by = (dir) => () => { set(row, step(el, row, dir)); value.textContent = shown(el, row); place(); };
+        const value = make("span", "min-width:40px;text-align:center;font-variant-numeric:tabular-nums", shown(el, row)), by = (dir) => () => { set(row, step(el, row, dir)); value.textContent = shown(el, row); layer.mark(el.getBoundingClientRect(), true); };
         const less = button(`${row.label}: less`, "width:28px;height:28px;text-align:center;font-size:16px", by(-1)), more = button(`${row.label}: more`, "width:28px;height:28px;text-align:center;font-size:16px", by(1));
         less.textContent = "\u2212"; more.textContent = "+";
         line.append(less, value, more);
@@ -185,10 +185,12 @@
     foot.append(make("span", "flex:1;color:rgba(255,255,255,.72);font-size:12px", !rows.length ? "Its look isn't in a style sheet of yours" : same > 1 ? `Changes all ${same} like it` : ""));
     if (rows.length) { const k = button("Keep", "padding:7px 14px;background:#fff;color:#1f1f22;border-radius:999px;font-weight:600", () => keep()); k.textContent = "Keep"; foot.append(k); }
     card.append(foot);
-    place();
+    // It stays where it is while the part grows and shrinks beside it: the next press is in the same place.
+    if (!open.stands) place(); else { layer.mark(el.getBoundingClientRect(), true); card.style.top = `${Math.max(8, Math.min(innerHeight - card.offsetHeight - 8, parseFloat(card.style.top)))}px`; }
+    open.stands = true;
   };
   const show = (el) => {
-    const card = make("div", "position:fixed;width:264px;padding:8px 8px 8px 14px;border-radius:14px;background:#1f1f22;box-shadow:0 10px 40px rgba(0,0,0,.35);pointer-events:auto");
+    const card = make("div", "position:fixed;width:264px;user-select:none;-webkit-user-select:none;padding:8px 8px 8px 14px;border-radius:14px;background:#1f1f22;box-shadow:0 10px 40px rgba(0,0,0,.35);pointer-events:auto");
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-label", "Change how it looks");
     open = { el, card, rows: look(el), was: new Map(), set: new Map(), wide: null, colors: null };
