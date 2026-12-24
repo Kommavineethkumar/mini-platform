@@ -8,7 +8,7 @@ import {
   APP_KIT_ATTR,
   APP_KIT_CLASSES,
   APP_KIT_CSS,
-  APP_KIT_FRAME_CLASSES,
+  APP_KIT_FRAME_CLASSES, APP_KIT_PART_CLASSES,
   APP_KIT_LAYOUT_VARS,
   APP_KIT_VARS,
   appKitCss,
@@ -69,7 +69,7 @@ describe("the kit stylesheet", () => {
   });
 
   it("defines exactly the classes the prompt teaches, the ones the page structures use, and .wide for older apps", () => {
-    const expected = [...APP_KIT_CLASSES.map(([name]) => name), ...APP_KIT_FRAME_CLASSES, "wide"];
+    const expected = [...APP_KIT_CLASSES.map(([name]) => name), ...APP_KIT_FRAME_CLASSES, ...APP_KIT_PART_CLASSES, "wide"];
     expect(classesIn(APP_KIT_CSS).sort()).toEqual(expected.sort());
   });
 

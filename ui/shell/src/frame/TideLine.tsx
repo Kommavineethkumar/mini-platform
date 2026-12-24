@@ -31,13 +31,16 @@
 //
 // Native pages (drawn above the shell) and the line: the 2 px line itself never holds occlusion (a hold for as long as
 // anything is missed would keep the pages as pictures off macOS). The count slides along the bottom edge to the nearest
-// spot no native page covers. The open tray holds occlusion whenever it, or a count with nowhere clear to go, overlaps
+// spot no native page covers. The sidebar is never such a spot, because its bottom edge is its footer: when nothing else is
+// free, the footer makes room for the count between Settings and the account button (`tideRoom`), and it sits there. The icon
+// rail's footer is too narrow for that, so there the count stays centred, as with nowhere clear to go. The open tray holds occlusion whenever it, or a count with nowhere clear to go, overlaps
 // a native page, and stays invisible until the pages have made way. At rest, a covered count holds only where the
 // desktop lifts the shell over live pages and the reason is liftable (the seam's rules, state/seamsOcclusion.ts).
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
+import { effect } from "@preact/signals";
 import { Button, Icon } from "@mini/kit";
-import { activeWorkspaceId, appById, clearTide, dropTideItems, endTideActions, focusView, focusedId, keepTideItems, layout, livePending, maxPanes, openView, restoreTideItems, runTideAction, tide, tideActionLeft, withPane, type NoticeSource, type TideItem } from "../state/store";
+import { sidebarMode, sidebarSheet, sidebarWidth, activeWorkspaceId, appById, clearTide, dropTideItems, endTideActions, focusView, focusedId, keepTideItems, layout, livePending, maxPanes, openView, restoreTideItems, runTideAction, tide, tideActionLeft, withPane, type NoticeSource, type TideItem } from "../state/store";
 import { labTide } from "../state/labSignals";
 import { TideAsks, tideAsks, tideCountLabel, tideCountText } from "./tideAsks";
 import { columns, findItem, type ShellLayout } from "../state/layout";
@@ -45,6 +48,7 @@ import { openOnStage } from "../state/stageMode";
 import { focusFrontView } from "./focusReturn";
 import { LIFTABLE_REASONS, desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld, whenOcclusionReady } from "../state/occlusion";
 import { overlapsAny, seamHoldWanted, type Box } from "../state/seamsOcclusion";
+import { tideRoom } from "../state/tideRoom";
 import { visibleInterval } from "../state/visibleInterval";
 import "./tideLine.css";
 import { noticeSourceMark } from "./tideSource";
@@ -212,13 +216,32 @@ const boxOf = (el: Element | null | undefined): Box | null => {
 };
 const nativePages = (): Box[] => [...document.querySelectorAll("iframe[data-native]")].map(boxOf).filter((b): b is Box => !!b);
 
-/** Places the count clear of native pages and says what still overlaps one. Re-measured on open and close, when the
- *  count changes, on resize, and every 1.5 s (a pane's app can change under the line). */
+/** The sidebars on screen (docked, the rail, an open sheet). A closed sheet that stays mounted is inert, and is not one. */
+const sidebars = (): Element[] => [...document.querySelectorAll(".sidebar")].filter((el) => !el.closest("[inert]"));
+/** The free space between the footer's buttons (frame/Sidebar.tsx). The last sidebar is the one on top. */
+const footerRoom = (): Element | null => sidebars().at(-1)?.querySelector(".sb-foot-room") ?? null;
+/** What the count keeps clear on each side of it in the footer, in CSS px. */
+const FOOT_GAP = 4;
+
+/** Places the count clear of native pages and of the sidebar's own buttons, and says what still overlaps a native page.
+ *  Re-measured on open and close, when the count changes, on resize, when the sidebar changes, and every 1.5 s (a pane's app
+ *  can change under the line). `foot`: the count sits in the sidebar's footer, its middle this far from the window's bottom. */
 function usePlacement(root: { current: HTMLDivElement | null }, open: boolean, n: number) {
   const [x, setX] = useState<number | null>(null);
+  const [foot, setFoot] = useState<number | null>(null);
   const [over, setOver] = useState({ count: false, tray: false });
   useLayoutEffect(() => {
-    if (!n) return;
+    if (!n) { tideRoom.value = 0; return; }
+    let frame = 0;
+    // The footer's space also changes with what stands beside it (an organisation's name), so its size is followed.
+    let followed: Element | null = null;
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => later());
+    const follow = (el: Element | null) => {
+      if (el === followed) return;
+      sizes?.disconnect();
+      followed = el;
+      if (el) sizes?.observe(el);
+    };
     const check = () => {
       const el = root.current;
       if (!el) return;
@@ -226,20 +249,41 @@ function usePlacement(root: { current: HTMLDivElement | null }, open: boolean, n
       const count = boxOf(el.querySelector(".tide-count"));
       let covered = false;
       if (count && count.w > 0) {
-        const spot = pages.length ? clearSpot(window.innerWidth, count.w, count.y, count.y + count.h, pages) : window.innerWidth / 2;
-        covered = spot == null;
-        setX(spot == null || Math.abs(spot - window.innerWidth / 2) < 1 ? null : spot);
+        const mid = window.innerWidth / 2;
+        const bars = sidebars().map(boxOf).filter((b): b is Box => !!b && b.w > 0);
+        // In the footer the count is off the edge: the band it would take there is still the edge's.
+        const bottom = el.hasAttribute("data-foot") ? window.innerHeight : count.y + count.h;
+        const spot = clearSpot(window.innerWidth, count.w, bottom - count.h, bottom, [...pages, ...bars]);
+        const space = spot == null ? footerRoom() : null;
+        follow(space);
+        const room = boxOf(space);
+        // The footer makes the room on its next render, and the count is placed in it a frame later.
+        const asked = room ? Math.ceil(count.w) + 2 * FOOT_GAP : 0;
+        if (tideRoom.peek() !== asked) { tideRoom.value = asked; later(); }
+        const fits = !!room && room.w >= count.w;
+        covered = spot == null && !fits;
+        const at = fits ? room.x + room.w / 2 : spot;
+        setX(at == null || Math.abs(at - mid) < 1 ? null : at);
+        setFoot(fits ? window.innerHeight - (room.y + room.h / 2) : null);
       }
       const tray = boxOf(el.querySelector(".tide-tray"));
       const trayOver = !!tray && overlapsAny([tray], pages);
       setOver((o) => (o.count === covered && o.tray === trayOver ? o : { count: covered, tray: trayOver }));
     };
+    const later = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; check(); }); };
     check();
     window.addEventListener("resize", check);
+    // A sheet or a sidebar that slides in has its place only once it stops.
+    const settled = (e: Event) => { if (e.target instanceof Element && e.target.classList.contains("sidebar")) later(); };
+    document.addEventListener("animationend", settled);
+    document.addEventListener("transitionend", settled);
+    let first = true;
+    const unwatch = effect(() => { void sidebarWidth.value; void sidebarMode.value; void sidebarSheet.value; if (first) first = false; else later(); });
     const stop = visibleInterval(check, 1500);
-    return () => { window.removeEventListener("resize", check); stop(); };
+    return () => { if (frame) cancelAnimationFrame(frame); sizes?.disconnect(); unwatch(); window.removeEventListener("resize", check); document.removeEventListener("animationend", settled); document.removeEventListener("transitionend", settled); stop(); };
   }, [open, n]);
-  return { x, overPage: over.count || (open && over.tray) };
+  useEffect(() => () => { tideRoom.value = 0; }, []);
+  return { x, foot, overPage: over.count || (open && over.tray) };
 }
 
 /** Holds occlusion while the seam's rules say so (the open tray is its "ledger"); true while it does. */
@@ -273,7 +317,7 @@ export function TideLine() {
   const trayId = useId();
   const headId = useId();
   const asksHeadId = useId();
-  const { x, overPage } = usePlacement(root, open, n + w);
+  const { x, foot, overPage } = usePlacement(root, open, n + w);
   const held = useTideHold(open, overPage);
   /** The row being swiped and how far it has moved. */
   const [drag, setDrag] = useState<{ key: number; dx: number } | null>(null);
@@ -438,9 +482,9 @@ export function TideLine() {
     }
     setDrag({ key: w.key, dx: w.dx });
   };
-  const style = { "--tide-lv": tideHeight(n, w), ...(x != null ? { "--tide-x": `${Math.round(x)}px` } : {}) } as JSX.CSSProperties;
+  const style = { "--tide-lv": tideHeight(n, w), ...(x != null ? { "--tide-x": `${Math.round(x)}px` } : {}), ...(foot != null ? { "--tide-foot": `${Math.round(foot)}px` } : {}) } as JSX.CSSProperties;
   return (
-    <div ref={root} class={`tide${open ? " open" : ""}`} style={style} data-over-pages={held ? "" : undefined} data-tone={tone ?? undefined}
+    <div ref={root} class={`tide${open ? " open" : ""}`} style={style} data-over-pages={held ? "" : undefined} data-foot={foot != null ? "" : undefined} data-tone={tone ?? undefined}
       data-asks={w ? "" : undefined} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); close(true); } }}>
       <span class="tide-line" aria-hidden="true" />
       <button ref={count} type="button" class="tide-count" aria-expanded={open} aria-controls={open ? trayId : undefined}

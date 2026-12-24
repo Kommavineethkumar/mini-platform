@@ -66,12 +66,12 @@ pub fn next_step(reason: &str, scope: Option<&str>) -> Option<&'static str> {
     })
 }
 
-fn org_of(tx: &mut dyn Tx, org_key: &str) -> Option<String> {
+fn org_of(tx: &mut Tx<'_>, org_key: &str) -> Option<String> {
     find_org(tx, org_key).ok().map(|o| o.id)
 }
 
 /// Refuses a retry whose key already has a waiting or allowed request in this org for this user.
-pub fn check_duplicate(tx: &mut dyn Tx, org: &str, user: &str, key: Option<&str>) -> MiniResult<()> {
+pub fn check_duplicate(tx: &mut Tx<'_>, org: &str, user: &str, key: Option<&str>) -> MiniResult<()> {
     let Some(key) = key else { return Ok(()) };
     let now = now_ms();
     for (id, state, at, stored_reason) in tx.gateway_idempotency_candidates(org, user, key)? {
@@ -106,7 +106,7 @@ pub fn check_duplicate(tx: &mut dyn Tx, org: &str, user: &str, key: Option<&str>
 /// Records an admitted request as `waiting` under `id` (the `x-mini-request-id` the caller gets).
 /// `estimate` is the call's worst-case cost (its size plus the most output it may ask for), held as the row's cost while
 /// it waits so the budgets count it; settling replaces it with what was booked, and a failure clears it.
-pub fn admitted(tx: &mut dyn Tx, id: &str, route: &ProxyRoute, ask: &Ask, estimate: i64) -> MiniResult<()> {
+pub fn admitted(tx: &mut Tx<'_>, id: &str, route: &ProxyRoute, ask: &Ask, estimate: i64) -> MiniResult<()> {
     let now = now_ms();
     tx.gateway_request_insert(&GatewayRequestRow {
         id: id.to_string(),
@@ -127,7 +127,7 @@ pub fn admitted(tx: &mut dyn Tx, id: &str, route: &ProxyRoute, ask: &Ask, estima
 
 /// Records a refusal by rule (`denied_by_rule` or a duplicate). Refusals that are not about this org's rules (no such org,
 /// no access, a malformed request) are not the gateway's decisions and leave no row: an outsider cannot fill the log.
-pub fn declined(tx: &mut dyn Tx, id: &str, user: &User, ask: &Ask, err: &MiniError) -> MiniResult<()> {
+pub fn declined(tx: &mut Tx<'_>, id: &str, user: &User, ask: &Ask, err: &MiniError) -> MiniResult<()> {
     let reason = err.detail.as_ref().and_then(|d| d.get("reason")).and_then(Value::as_str);
     let rule = matches!(err.code, ErrorCode::DeniedByRule) || matches!(reason, Some("duplicate_request" | "already_answered"));
     let Some(org_id) = org_of(tx, &ask.org_key).filter(|_| rule) else { return Ok(()) };
@@ -172,7 +172,7 @@ pub fn explain(mut err: MiniError, id: &str) -> MiniError {
 
 /// Settles a waiting request as `allowed` with what was booked; `estimated` when the provider reported incomplete usage and the
 /// cost came from sizes.
-pub fn settled(tx: &mut dyn Tx, id: &str, u: &UsageTotals, estimated: bool, settled_at: i64, provider_reference: Option<&str>) -> MiniResult<bool> {
+pub fn settled(tx: &mut Tx<'_>, id: &str, u: &UsageTotals, estimated: bool, settled_at: i64, provider_reference: Option<&str>) -> MiniResult<bool> {
     let changed = tx.gateway_request_finish(id, "allowed", estimated.then_some("usage_estimated"), u, settled_at)?;
     if let Some(reference) = provider_reference.filter(|_| changed && estimated) {
         tx.gateway_note_usage_reference(id, reference)?;
@@ -181,12 +181,12 @@ pub fn settled(tx: &mut dyn Tx, id: &str, u: &UsageTotals, estimated: bool, sett
 }
 
 /// Ends a waiting request that the provider failed: nothing was booked.
-pub fn failed(tx: &mut dyn Tx, id: &str, reason: &str) -> MiniResult<()> {
+pub fn failed(tx: &mut Tx<'_>, id: &str, reason: &str) -> MiniResult<()> {
     tx.gateway_request_finish(id, "failed", Some(reason), &UsageTotals::default(), now_ms())?;
     Ok(())
 }
 
-fn row_json(tx: &mut dyn Tx, r: &GatewayRequestRow, with_user: bool, ws_name: Option<String>) -> MiniResult<Value> {
+fn row_json(tx: &mut Tx<'_>, r: &GatewayRequestRow, with_user: bool, ws_name: Option<String>) -> MiniResult<Value> {
     let waiting = r.state == "waiting";
     let mut v = json!({
         "id": r.id, "at": r.at, "updatedAt": r.updated_at, "state": r.state, "reason": r.reason, "scope": r.scope,
@@ -204,7 +204,7 @@ fn row_json(tx: &mut dyn Tx, r: &GatewayRequestRow, with_user: bool, ws_name: Op
     Ok(v)
 }
 
-fn workspace_label(tx: &mut dyn Tx, user: &User, admin: bool, ws_id: &str) -> MiniResult<Option<String>> {
+fn workspace_label(tx: &mut Tx<'_>, user: &User, admin: bool, ws_id: &str) -> MiniResult<Option<String>> {
     if ws_id.is_empty() {
         return Ok(None);
     }
@@ -218,7 +218,7 @@ fn workspace_label(tx: &mut dyn Tx, user: &User, admin: bool, ws_id: &str) -> Mi
 /// requests (a `user` other than themselves is refused); an org owner or admin sees everyone's, with who sent each, and the
 /// month's spend per member.
 /// Private review of the amount booked, not a provider usage receipt or a correction.
-pub fn estimate_review(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn estimate_review(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let r = tx.gateway_estimate_review(&org.id, id)?
@@ -243,7 +243,7 @@ pub struct EstimateCorrectionIn {
     after: GatewayEstimateAmounts,
 }
 
-pub fn estimate_correction_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn estimate_correction_receipt(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let receipt = tx.gateway_estimate_correction(&org.id, id)?
@@ -251,7 +251,7 @@ pub fn estimate_correction_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, 
     Ok(json!({"receipt":receipt}))
 }
 
-pub fn correct_estimate(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: EstimateCorrectionIn) -> MiniResult<Value> {
+pub fn correct_estimate(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: EstimateCorrectionIn) -> MiniResult<Value> {
     use super::gateway::{MAX_MICROS, MAX_TOKENS};
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
@@ -290,7 +290,7 @@ pub fn correct_estimate(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, i
 }
 
 /// An organization administrator can locate the provider-side request for this exact unresolved hold.
-pub fn usage_hold_review(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn usage_hold_review(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let review = tx.gateway_usage_hold_review(&org.id, id)?
@@ -320,7 +320,7 @@ fn closure_receipt(row: &GatewayUsageReviewClosure) -> Value {
     })
 }
 
-pub fn usage_review_closure_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, revision: i64) -> MiniResult<Value> {
+pub fn usage_review_closure_receipt(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, revision: i64) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let receipt = tx.gateway_usage_review_closure(&org.id, id, revision)?
@@ -328,7 +328,7 @@ pub fn usage_review_closure_receipt(tx: &mut dyn Tx, user: &User, org_key: &str,
     Ok(json!({"receipt":closure_receipt(&receipt)}))
 }
 
-pub fn close_usage_review(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, revision: i64, input: UsageReviewClosureIn) -> MiniResult<Value> {
+pub fn close_usage_review(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, revision: i64, input: UsageReviewClosureIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     if !input.confirmed_close_review || revision < 0 || input.held_micros < 0 {
@@ -380,7 +380,7 @@ fn release_receipt(row: &crate::model::GatewayUsageHoldRelease) -> Value {
     })
 }
 
-pub fn usage_hold_release_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn usage_hold_release_receipt(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let receipt = tx.gateway_usage_hold_release_receipt(&org.id, id)?
@@ -395,7 +395,7 @@ fn valid_case_ref(case: &str, provider_reference: &str) -> bool {
             suffix.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
 }
 
-pub fn release_usage_hold(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: UsageHoldReleaseIn) -> MiniResult<Value> {
+pub fn release_usage_hold(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: UsageHoldReleaseIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     if !input.confirmed_no_charge || input.reviewed_updated_at < 0 || input.held_micros < 0 ||
@@ -455,7 +455,7 @@ fn charge_receipt(row: &crate::model::GatewayUsageHoldCharge) -> Value {
     })
 }
 
-pub fn usage_hold_charge_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn usage_hold_charge_receipt(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let receipt = tx.gateway_usage_hold_charge_receipt(&org.id, id)?
@@ -463,7 +463,7 @@ pub fn usage_hold_charge_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, id
     Ok(json!({"receipt":charge_receipt(&receipt)}))
 }
 
-pub fn book_usage_hold(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: UsageHoldChargeIn) -> MiniResult<Value> {
+pub fn book_usage_hold(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: UsageHoldChargeIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     use super::gateway::{month_and_day, MAX_MICROS, MAX_TOKENS};
@@ -509,7 +509,7 @@ pub fn book_usage_hold(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, in
     Ok(json!({"receipt":charge_receipt(&charge), "changed":true}))
 }
 
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: &Value) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, q: &Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let admin = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
@@ -561,7 +561,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: &Value) -> MiniResul
 /// id. A member's reconcile only ever counts their own rows, so that cannot change it. An admin's counts every member's rows
 /// under the id; when more than one member has some, the answer is `several_members` with each member's share rather than a
 /// silent sum, and `userId` narrows it to one member.
-pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> MiniResult<Value> {
+pub fn reconcile(tx: &mut Tx<'_>, user: &User, org_key: &str, body: &Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::UseGateway, &Target::Org(org.id.clone()))?;
     let admin = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;

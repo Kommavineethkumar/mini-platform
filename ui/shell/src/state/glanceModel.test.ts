@@ -343,7 +343,29 @@ describe("the menu bar's ask, see, start parts", () => {
     expect(glanceAllows(m, { kind: "open", target: { recent: "k2" } })).toBe(true);
     expect(glanceAllows(m, { kind: "open", target: { work: "k2" } })).toBe(false);
     expect(glanceAllows(m, { kind: "open", target: "made" })).toBe(true);
+    expect(glanceAllows(m, { kind: "resume", key: "k2" })).toBe(false);
+    const here = { ...m, recent: [{ ...recent[0], here: true as const }] };
+    expect(glanceAllows(here, { kind: "resume", key: "k2" })).toBe(true);
+    expect(glanceAllows({ ...here, chat: { ...chat, busy: true } }, { kind: "resume", key: "k2" })).toBe(false);
     expect(glanceAllows(buildGlance(input()), { kind: "switch", name: "dnd", on: true })).toBe(false);
+  });
+
+  it("keeps what the window was left with, never the words while presenting, and nothing while locked", () => {
+    const keep = { text: "Buy oat milk", to: "notes" as const, view: "panel" as const };
+    expect(buildGlance(input({ keep })).keep).toEqual(keep);
+    expect(buildGlance(input({ audience: "presenting", keep })).keep).toEqual({ view: "panel" });
+    expect("keep" in buildGlance(input({ audience: "locked", keep }))).toBe(false);
+    expect(parseGlanceAct({ kind: "keep", keep: { text: " a ", to: "shell", view: "x" } })).toEqual({ kind: "keep", keep: { text: "a" } });
+    expect(parseGlanceAct({ kind: "keep" })).toBeNull();
+  });
+
+  it("times Do Not Disturb only, and only a few days ahead", () => {
+    const m = full("open"), dnd = (until: number) => glanceAllows(m, { kind: "switch", name: "dnd", on: true, until });
+    expect(dnd(Date.now() + 3_600_000)).toBe(true);
+    expect(dnd(Date.now() - 1)).toBe(false);
+    expect(dnd(Date.now() + 9 * 86_400_000)).toBe(false);
+    expect(parseGlanceAct({ kind: "switch", name: "presenting", on: true, until: 5 })).toBeNull();
+    expect(parseGlanceAct({ kind: "switch", name: "dnd", on: false, until: 5 })).toBeNull();
   });
 
   it("reads its presses strictly", () => {

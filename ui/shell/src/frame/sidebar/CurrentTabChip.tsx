@@ -1,9 +1,11 @@
 // A small chip at the edge of the sidebar list when the selected tab has scrolled out of view; pressing it scrolls back to that tab.
 // It sits beside the list, not in it: the list's fade-out mask would fade a chip placed inside.
 import type { RefObject } from "preact";
+import { useComputed } from "@preact/signals";
 import { useLayoutEffect, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { entries } from "../../state/sidebar";
+import { openRows } from "../../state/openApps";
+import { entries, folded } from "../../state/sidebar";
 import { glanceAudience } from "../../state/glanceSafeStore";
 import { keyOf } from "../../state/sidebarModel";
 import { currentTabWords, edgeOfRow, type Edge } from "../../state/currentTabEdge";
@@ -18,7 +20,7 @@ function selectedElement(list: HTMLElement, key: string): HTMLElement | null {
 }
 
 /** Which edge of the list the selected tab is out of, or null while it is (mostly) in view or not drawn. */
-function useCurrentTabEdge(list: RefObject<HTMLElement>, key: string | undefined, rail: boolean, rows: unknown): Edge | null {
+function useCurrentTabEdge(list: RefObject<HTMLElement>, key: string | undefined, rail: boolean, rows: unknown, places: unknown): Edge | null {
   const [edge, setEdge] = useState<Edge | null>(null);
   useLayoutEffect(() => {
     const nav = list.current;
@@ -31,15 +33,17 @@ function useCurrentTabEdge(list: RefObject<HTMLElement>, key: string | undefined
     }, { root: nav, threshold: THRESHOLDS });
     io.observe(el);
     return () => io.disconnect();
-  }, [list, key, rail, rows]);
+  }, [list, key, rail, rows, places]);
   return edge;
 }
 
 export function CurrentTabChip({ list, rail }: { list: RefObject<HTMLElement>; rail: boolean }) {
   const rows = entries.value;
+  // Opening, closing or folding an app draws its rows anew somewhere else in the list.
+  const places = useComputed(() => [openRows.value, folded.value]).value;
   const sel = rows.find((e) => e.kind === "tab" && e.selected);
   const key = sel ? keyOf(sel) : undefined;
-  const edge = useCurrentTabEdge(list, key, rail, rows);
+  const edge = useCurrentTabEdge(list, key, rail, rows, places);
   if (!sel || !key || !edge) return null;
   const words = currentTabWords(sel, glanceAudience.value);
   const show = () => {

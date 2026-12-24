@@ -14,7 +14,7 @@
 //
 // The shell tells this frame whether the lab is on (`labs.copycall {on}`, ui/shell/src/frame/callAgent.ts); until it does,
 // nothing shows. Pure apart from the small lab store and its hook.
-import { useEffect, useState } from "preact/hooks";
+import { createLabSwitch } from "@mini/kit";
 import { isSecretKey, looksSecret, shellWord } from "@mini/types/callLine";
 import { MAX_CALL_LINE, plainCallLine } from "./callType";
 
@@ -23,37 +23,11 @@ export const COPYCALL_COMMAND = "labs.copycall";
 /** The message the shell reads (the same type the Agent sends, `calls.open` in @mini/types). */
 export const CALLS_OPEN = "calls.open";
 
-let on = false;
-const subs = new Set<(v: boolean) => void>();
-
-/** Whether the shell said Copy as call is on. */
-export const copyCallOn = (): boolean => on;
-
-/** Set the lab's state (the shell's word; tests). */
-export function setCopyCall(v: boolean): void {
-  if (v === on) return;
-  on = v;
-  for (const f of subs) f(v);
-}
-
-/** Listen for the shell's word on the lab. Returns the unsubscribe. */
-export function watchCopyCall(m: { on(ev: "command", fn: (cmd: { name: string; args?: unknown }) => void): () => void }): () => void {
-  return m.on("command", (cmd) => {
-    if (cmd?.name !== COPYCALL_COMMAND) return;
-    setCopyCall((cmd.args as { on?: unknown } | undefined)?.on === true);
-  });
-}
-
-/** The lab's state in a component, redrawn when the shell changes it. */
-export function useCopyCall(): boolean {
-  const [v, set] = useState(on);
-  useEffect(() => {
-    set(on);
-    subs.add(set);
-    return () => { subs.delete(set); };
-  }, []);
-  return v;
-}
+const copyCallLab = createLabSwitch(COPYCALL_COMMAND);
+export const copyCallOn = copyCallLab.isOn;
+export const setCopyCall = copyCallLab.set;
+export const watchCopyCall = copyCallLab.watch;
+export const useCopyCall = copyCallLab.use;
 
 /** The line to open, and how many values in it were turned into placeholders because they read as secrets. */
 export interface OpenLine { line: string; hidden: number }
