@@ -2,6 +2,7 @@
 // does not offer it twice; it offers Copy as plain text instead), Save to Notes, Regenerate (the chat's last answer only; the answer it replaces is kept as a
 // version of the turn), Save as slides (an answer in sections or with a table), and Fork from here behind a small card that says what the new chat keeps.
 // Forking is the local copy it always was (core/branch.ts `forkConversation`): nothing is sent and the agent does not run.
+// Send to… (a finished answer) hands it, or the part selected in it, to an app the person picks (sendTo.ts).
 // There is no Delete: the Agent cannot take one message out of a chat (a branch or a fork keeps every turn).
 import { Button, Icon, IconButton } from "@mini/kit";
 import { createPortal } from "preact/compat";
@@ -13,6 +14,8 @@ import { toast, toastError } from "./common";
 import { copyText } from "./copy";
 import { answerTitle, saveAsSlides } from "./slides";
 import { SAVE_TO_NOTES_LABEL, openSaveToNotes, selectionIn } from "./notesFromChat";
+import { SEND_TO } from "@mini/sdk/sendTo";
+import { replySelection, sendAnswer } from "./sendTo";
 
 const MODE_WORD: Record<string, string> = { plan: "Plan mode", review: "Review mode" };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -106,7 +109,7 @@ export interface MessageMenuProps {
 }
 
 /** `at` is where a right-click opened it; from the button it hangs under the button. */
-type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string; at?: { x: number; y: number } };
+type MessageOverlay = { anchor: HTMLElement; kind: "menu" | "fork"; picked?: string; /** The part of the answer's own text that was selected (Send to…). */ part?: string; at?: { x: number; y: number } };
 
 /** What keeps its own right-click menu in a message: a link, a field, or a picture. */
 const OWN_MENU = "a[href], input, textarea, img, [contenteditable='true']";
@@ -213,6 +216,11 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegen
     const problem = openSaveToNotes(c, notes, text, picked);
     if (problem) toastError(c, problem);
   };
+  const toApp = () => {
+    const back = open?.anchor, part = open?.part;
+    close();
+    if (notes) void sendAnswer(c, notes, itemId, text, part, () => { if (back?.isConnected) back.focus({ preventScroll: true }); });
+  };
   // Only an answer in sections, or with a table, is worth slides; read when the menu opens, not on every redraw.
   const slides = useMemo(() => open?.kind === "menu" && what === "answer" && deckWorthy(text), [open?.kind, what, text]);
   const toSlides = async () => {
@@ -223,7 +231,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegen
   const label = `More actions for this ${what}`;
   return (
     <>
-      <span ref={button} class="ag-msg-more"><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...(notes ? { picked: selectionIn(a.closest("[data-item]")) } : {}) }); }} /></span>
+      <span ref={button} class="ag-msg-more"><IconButton icon="more" size={13} label={label} haspopup="menu" expanded={!!open} onClick={(e) => { const a = e.currentTarget as HTMLElement; setOpen(open ? null : { anchor: a, kind: "menu", ...(notes ? { picked: selectionIn(a.closest("[data-item]")), part: replySelection(a.closest("[data-item]")) } : {}) }); }} /></span>
       {open && createPortal(
         <div ref={ref} class={`rowmenu ag-msg-menu${open.kind === "fork" ? " wide" : ""}`} data-seam-item={open.kind === "menu" ? itemId : undefined} {...(open.kind === "menu" ? { role: "menu", "aria-label": label } : { role: "dialog", "aria-label": "Fork from here" })}>
           {open.kind === "menu" ? (
@@ -262,6 +270,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, onRegen
                 <span class="l"><Icon name="split" size={13} />Fork from here</span>
                 <span class="s">{forkBlocked ?? `New chat with the history up to this ${what}`}</span>
               </button>
+              {notes && text.trim() && (
+                <button type="button" role="menuitem" class="mrow" onClick={toApp}>
+                  <span class="l"><Icon name="send" size={13} />{SEND_TO}</span>
+                  {open.part ? <span class="s">Only the part you selected</span> : null}
+                </button>
+              )}
             </>
           ) : (
             <ForkCard key={itemId} c={c} itemId={itemId} onClose={close} current={() => currentOpen.current === open} />
