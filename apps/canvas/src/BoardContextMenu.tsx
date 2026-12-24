@@ -5,6 +5,7 @@
 import { Fragment } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MenuItem, MenuSep, Popover } from "@mini/kit";
+import { alikeLabel, moreAlike, type Alike } from "./alike";
 import { hintText } from "./CommandMenu";
 import { KIND_NAME } from "./kinds";
 import { isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
@@ -40,6 +41,8 @@ export interface ContextActs {
   /** Put a sticky note or a text box where the menu was opened, open for typing. */
   add(kind: "sticky" | "text"): void;
   selectAll(): void;
+  /** Pick everything on the board of the selection's kind, or in its colour. */
+  selectAlike(by: Alike): void;
   fit(): void;
   layouts(): void;
   commandMenu(): void;
@@ -54,12 +57,16 @@ const editLabel = (doc: Doc, id: ShapeId): string => {
 export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
 
 /** The rows for a selection; a view-only board keeps the ones that change nothing. */
-export function selectionRows(o: { doc: Doc; selection: readonly ShapeId[]; readOnly: boolean }, a: ContextActs): ContextMenu {
+export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
   const link: ContextRow = { label: frame ? "Copy link to this frame" : "Copy link to selection", icon: "link", run: a.copyLink };
   const zoom: ContextRow = { label: "Zoom to selection", icon: "eye", keys: "Shift+2", run: a.zoomToSelection };
-  if (o.readOnly) return { groups: [[copy, link], [zoom]], more: [] };
+  const same: ContextRow[] = [
+    ...(moreAlike(o.doc, o.order, o.selection, "kind") ? [{ label: alikeLabel(o.doc, o.selection), run: () => a.selectAlike("kind") }] : []),
+    ...(moreAlike(o.doc, o.order, o.selection, "colour") ? [{ label: "Select all in this colour", run: () => a.selectAlike("colour") }] : []),
+  ];
+  if (o.readOnly) return { groups: [[copy, link], [...same, zoom]], more: [] };
   const around: ContextRow[] = o.selection.some((id) => isBox(o.doc.get(id))) ? [{ label: "Put in a new frame", icon: "plus", keys: "Mod+G", run: a.frame }] : [];
   const off: ContextRow[] = frame ? [{ label: "Remove frame, keep shapes", icon: "minus", run: a.unframe }] : [];
   const kind = kindOf(o.doc, o.selection);
@@ -67,7 +74,7 @@ export function selectionRows(o: { doc: Doc; selection: readonly ShapeId[]; read
     label: "Change shape…", run: () => {},
     choices: RESHAPE_KINDS.map((k) => ({ label: KIND_NAME[k], shape: k, now: k === kind, run: () => a.reshape(k) })),
   }] : [];
-  return { more: [...change, ...around, ...off, zoom], groups: [
+  return { more: [...change, ...around, ...off, ...same, zoom], groups: [
     only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : [],
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },

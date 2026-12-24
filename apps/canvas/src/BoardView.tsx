@@ -61,6 +61,7 @@ import { revealLayerRow } from "./deleteNotice";
 import { NOTICE_EXIT_MS, PANE_EXIT_MS, leavingProps, useLeaving, useLeavingValue } from "./useLeaving";
 import { BoardOverview, type OverviewApi } from "./Overview";
 import { BoardContextMenu, boardRows, selectionRows, type ContextActs } from "./BoardContextMenu";
+import { alike } from "./alike";
 import type { ReshapeKind } from "./reshape";
 import type { BoardClipboard } from "./useBoardClipboard";
 import { ColourBar } from "./ColourBar";
@@ -756,7 +757,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     duplicate: p.pressMenu.duplicate, frame: p.pressMenu.frame, unframe: p.pressMenu.unframe, reshape: p.pressMenu.reshape, order: reorderSelection, remove: removeSelection,
     copyLink: () => (focus ? nav.copyLink([focus], "frame") : nav.copyLink(selection, "selection")),
     zoomToSelection: () => nav.goTo(selection), add: (kind) => p.pressMenu?.add(kind, menuUp.at),
-    selectAll: () => setSelection(order), fit, layouts: () => p.setLayoutPicker(true), commandMenu: nav.openMenu,
+    selectAll: () => setSelection(order), selectAlike: (by) => setSelection(alike(store.current.doc, order, selection, by)), fit, layouts: () => p.setLayoutPicker(true), commandMenu: nav.openMenu,
   } : null;
   const toggleCommenting = () => { setCommenting(!commenting); setComposeFor(null); };
   if (canAnnotate) moreRest.push({ label: "Comment for the Agent", icon: "agent", check: commenting, run: toggleCommenting });
@@ -1083,7 +1084,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {bottomNotice.value && <div key={bottomNotice.value.key} class={bottomNotice.value.cls} {...leavingProps(bottomNotice.leaving)}>{bottomNotice.value.node}</div>}
       <div class="sr-only" role="status" aria-live="polite">{own ? `${own.text}${own.n % 2 ? "" : "\u00a0"}` : said}</div>
       {menuUp && menuActs && <BoardContextMenu x={menuUp.x} y={menuUp.y} label={menuUp.on === "selection" ? "Selected shapes" : "Board"} onClose={() => setPressed(null)}
-        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, selection, readOnly }, menuActs) : boardRows({ count, readOnly }, menuActs)} />}
+        menu={menuUp.on === "selection" ? selectionRows({ doc: store.current.doc, order, selection, readOnly }, menuActs) : boardRows({ count, readOnly }, menuActs)} />}
       {nav.overlay}
       {mermaid.overlay}
       {past.overlay}

@@ -108,6 +108,7 @@ import { createQuoteLandings, parseSeamQuote, placeSeams, quoteCorner, quoteRefu
 import { createWordsFollow, landWords, wordsRefusal, wordsSwap, SEAM_SOURCE, SEAM_TAKE_MAX, SEAM_UPDATE, type WordsBoardNow, type WordsFollow } from "./seamWords";
 import { useMermaid } from "./mermaid";
 import { useDiagram } from "./diagram";
+import { alike, moreAlike, type Alike } from "./alike";
 import { frameAroundOps, unframeOps } from "./framing";
 import { canReshape, RESHAPE_KINDS, reshapable, reshapeOps, type ReshapeKind } from "./reshape";
 import { useBoardClipboard } from "./useBoardClipboard";
@@ -990,6 +991,16 @@ export function App() {
       commands.register({ id: "frame.around", label: "Put in a new frame", shortcut: "Mod+G", keywords: ["group", "frame", "section", "wrap", "surround"], enabled: (ctx) => can(ctx) && ctx.selection.some((id) => isBox(ctx.doc.get(id))), run: () => framed.current.on() }),
       commands.register({ id: "frame.off", label: "Remove frame, keep shapes", keywords: ["ungroup", "unframe", "take apart", "dissolve"], enabled: (ctx) => can(ctx) && ctx.selection.length === 1 && ctx.doc.get(ctx.selection[0] as ShapeId)?.kind === "frame", run: () => framed.current.off() }),
     ];
+    return () => { for (const u of undo) u(); };
+  }, []);
+  // Pick everything like the selection (alike.ts), on a board I can only read too: it changes the selection and nothing else.
+  useEffect(() => {
+    const like = (by: Alike, label: string, keywords: string[]) => commands.register({
+      id: `select.${by}`, label, keywords: ["select similar", "same", "every", ...keywords],
+      enabled: (ctx) => !ctx.presenting && ctx.selection.length > 0 && moreAlike(ctx.doc, [...ctx.doc.keys()], ctx.selection, by),
+      run: () => { const { doc, tree } = store.current; setSelection(alike(doc, drawnOrder(doc, tree), selRef.current, by)); },
+    });
+    const undo = [like("kind", "Select all of the same kind", ["type", "sticky notes"]), like("colour", "Select all in the same colour", ["color", "fill"])];
     return () => { for (const u of undo) u(); };
   }, []);
   /** Make the selected shapes another kind (reshape.ts), their words and place kept, as one undo step. */
