@@ -2,7 +2,8 @@
 // labs' strips, History, the text (write / split / preview), backlinks and the status bar. It holds no state of its own:
 // App.tsx owns the note, the save queue and the refs, and hands them down as `NoteEditorProps` (the editor only remembers
 // which note it last showed, so another note settles into place).
-import type { SourceRef, mini } from "@mini/sdk";
+import { mini } from "@mini/sdk";
+import type { SourceRef } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api";
@@ -35,10 +36,12 @@ import { useFolds } from "../parts/useFolds";
 import { useParts } from "../parts/useParts";
 import { useNotePictures } from "../pictures/useNotePictures";
 import { RelatedNotes } from "../related/RelatedNotes";
+import { sendNote } from "../sendTo";
 import { useFollowUp } from "../followup/useFollowUp";
 import { useBoardSend } from "../board/useBoardSend";
 import type { Todos } from "../todos/useTodos";
 import { TickedMenu, type useListAgain } from "../todos/TickedMenu";
+import { useAgainWeekly } from "../todos/againWeekly";
 import { tickedCount } from "../todos/listAgain";
 import { SourceBar } from "../sources/SourceBar";
 import { hasBody, noteBoard, putNoteOnBoard } from "../sources/board";
@@ -172,10 +175,21 @@ export function NoteEditor({
   }, [visit]);
   // Write, Split and Preview show the same text: changing between them keeps the line at the top. It is read here, while
   // the pane being left is still drawn, and put back once the new ones are.
-  const drawn = useRef<{ mode: Mode; visit: number; top: TopLine }>({ mode, visit, top: 0 });
-  if (drawn.current.mode !== mode) drawn.current = { mode, visit, top: drawn.current.visit === visit ? topLine(taRef.current, previewRef.current) : 0 };
-  else drawn.current.visit = visit;
-  useLayoutEffect(() => { if (drawn.current.top) scrollToTopLine(drawn.current.top, taRef.current, previewRef.current); }, [mode]);
+  // So do the caret and the keyboard: a pane that goes with either hands them to the one that comes.
+  const drawn = useRef<{ mode: Mode; visit: number; top: TopLine; keys?: boolean }>({ mode, visit, top: 0 });
+  const caret = useRef<{ visit: number; from: number; to: number }>();
+  if (drawn.current.mode !== mode) {
+    const ta = taRef.current, at = document.activeElement, same = drawn.current.visit === visit;
+    if (ta) caret.current = { visit, from: ta.selectionStart, to: ta.selectionEnd };
+    drawn.current = { mode, visit, top: same ? topLine(ta, previewRef.current) : 0, keys: !!at && (at === ta || at === previewRef.current) };
+  } else drawn.current.visit = visit;
+  useLayoutEffect(() => {
+    const ta = taRef.current, was = caret.current;
+    // The box is a new one after Preview, with its caret at the end.
+    if (ta && was?.visit === visit && document.activeElement !== ta) ta.setSelectionRange(was.from, was.to);
+    if (drawn.current.keys && (!document.activeElement || document.activeElement === document.body)) (ta ?? previewRef.current)?.focus({ preventScroll: true });
+    if (drawn.current.top) scrollToTopLine(drawn.current.top, ta, previewRef.current);
+  }, [mode]);
   useModeSettle(mode, taRef, previewRef);
   const saveWords = useSaveWords(key, save, failCard ? "" : checkSavedNote ? saveErr ?? "" : `Not saved: ${saveErr}`);
   const quickInsert = useLabSwitch("labsQuickInsert");
@@ -197,7 +211,17 @@ export function NoteEditor({
   // The two do not both fit beside the text: the outline is behind its button meanwhile.
   const outlineShown = gather.column && outline.shown ? { ...outline, shown: "button" as const } : outline;
   const templates = useTemplates({ refs: { selRef, taRef, workspace }, sel, current, draft, text: previewDraft, notes, personal: !room && !team, readOnly, blocked: locked || readOnly || !!conflict || !!previewing, writing: writable && showWrite && !previewing, visit: shown.current.visit, startFrom, onInput, menu: { startKind, onImport: files.pick } });
+  const again = useAgainWeekly({ noteId: sel.kind === "note" && current && writable && !conflict && !previewing ? sel.id : null, draft, shared: !!room || (team && !personalCopy), taRef });
   const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
+  const selected = () => { const ta = taRef.current; return showWrite && ta && ta.value === draft ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : ""; };
+  /** Send to…: the note is saved first, so that a new one can be opened again from where it was sent. */
+  const sendTo = async (words: string) => {
+    const text = draft, title = draftTitle, ws = workspace.current;
+    await flush();
+    if (ws !== mini.context?.workspace) { void mini.ui.toastError("This note belongs to another workspace, so it was not sent."); return; }
+    const now = selRef.current;
+    await sendNote({ id: now.kind === "note" && (sel.kind === "new" || (sel.kind === "note" && sel.id === now.id)) ? now.id : undefined, title, text }, words);
+  };
   return (
     <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
       {sel.kind === "trash" ? (
@@ -245,7 +269,7 @@ export function NoteEditor({
                 <Icon name="history" size={13} /><span class="hist-label">History</span>
               </button>
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined} onArrange={parts.start} />
+                surface={surface} copy={copy} files={files} find={find?.start} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={onAddToTask} onDelete={onDelete} changeKind={changeKind} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onBoard={boardSend.start} onRunRecipe={runRecipe} onSources={cited.start} onGather={gather.start} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined} onArrange={parts.start} selected={selected} sendTo={(words) => void sendTo(words)} />
               {followUp.sheet}
               {boardSend.sheet}
               {cited.sheet}
@@ -260,9 +284,10 @@ export function NoteEditor({
           {(actionItems.length > 0 || ticked) && (
             <div class="collaboration" data-mini-region="editor/collaboration" data-mini-region-label="Hand-off bar">
               {actionItems.length > 0 && <><span>{actionItems.length} open {actionItems.length === 1 ? "to-do" : "to-dos"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace} title="Opens the Agent with these to-dos written in its box. Nothing is sent until you send it.">Give to the Agent</Button></>}
-              {ticked && <TickedMenu key={ticked} noteId={ticked} text={draft} onChange={changeTicked} />}
+              {ticked && <TickedMenu key={ticked} noteId={ticked} text={draft} onChange={(id, before, after, said) => { changeTicked(id, before, after, said); again.changed(id, before, after); }} />}
             </div>
           )}
+          {again.line}
           {taskTitleCopy}
           {sharedChanges}
           <HistoryPanel history={history} workspace={workspace} />

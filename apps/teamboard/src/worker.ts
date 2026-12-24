@@ -14,7 +14,7 @@ import { readPortfolioSchedule, type PortfolioScheduleInput, type PortfolioSched
 import { installedGuard } from "./installedGuard";
 import { PLAN_LAB, boardLab } from "./labs";
 import { blockedFacts } from "./triage";
-import { listToday, picksOn, parseKept, todayKey } from "./todayPicks";
+import { carry, listToday, mayPick, picksOn, parseKept, readCarry, todayKey, writeKept } from "./todayPicks";
 import type { ListedToday } from "./todayPicks";
 import { dueSoonWidget, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { TaskWidget } from "./widgets";
@@ -63,11 +63,12 @@ export type Actions = {
   "teamboard.widget.mine.v1": { input: { limit?: number } | undefined; output: TaskWidget };
   "teamboard.widget.today.v1": { input: Record<string, never> | undefined; output: TaskWidget };
   "teamboard.today.list.v1": { input: Record<string, never> | undefined; output: { day: string; tasks: ListedToday[] } };
+  "teamboard.today.pick.v1": { input: { day: string; add?: string[]; remove?: string[] }; output: { day: string; added: string[]; removed: string[] } };
   "teamboard.import.preview.v1": { input: FileIn; output: PreviewOut };
   "teamboard.import.v1": { input: FileIn & { milestone?: boolean }; output: ImportOut };
   "teamboard.import.undo.v1": { input: { id: string }; output: { removed: number; kept: number; message: string } };
   "teamboard.export.v1": { input: { project?: string } | undefined; output: ExportOut };
-  "teamboard.launcher.tasks.v1": { input: { query?: string; mine?: boolean } | undefined; output: LauncherAnswer };
+  "teamboard.launcher.tasks.v1": { input: { query?: string; mine?: boolean; filter?: string } | undefined; output: LauncherAnswer };
 };
 
 /** A field as the fields action describes it: names and option labels, which is what `fields` accepts. */
@@ -353,11 +354,22 @@ export default defineWorker<Actions>({
     return todays(ctx);
   },
 
+  /** What the person carries over from the Dashboard's evening card. Who asks is settled before anything is read; the board itself is not touched. */
+  async "teamboard.today.pick.v1"(input, ctx) {
+    mayPick(ctx.actor, ctx.task);
+    const today = dayString(new Date()), ask = readCarry(input, today);
+    if (!boardLab(ctx.settings, PLAN_LAB)) throw Object.assign(new Error("Plan today is off. Turn it on in Settings › Labs."), { code: "conflict" });
+    let was = new Set<string>();
+    const kept = await writeKept(workerStore(ctx), todayKey(ctx.context as Ctx), today, (k) => { was = new Set(picksOn(k, ask.day).map((p) => p.id)); return carry(k, ask); });
+    const now = new Set(picksOn(kept, ask.day).map((p) => p.id));
+    return { day: ask.day, added: ask.add.filter((id) => now.has(id) && !was.has(id)), removed: ask.remove.filter((id) => was.has(id) && !now.has(id)) };
+  },
+
   /** "Search tasks" and "My open tasks" in Mini's launcher. Both sorts of board filter by `q` themselves. */
   async "teamboard.launcher.tasks.v1"(input, ctx) {
     const query = typeof input?.query === "string" ? input.query.trim() : "";
     const mine = input?.mine === true;
-    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine && !isPersonal(ctx) ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx) });
+    return tasksScreen(await need(ctx).board({ ...(query ? { q: query } : {}), ...(mine && !isPersonal(ctx) ? { assignee: "me" } : {}) }), { query, mine, personal: isPersonal(ctx), ...(typeof input?.filter === "string" ? { filter: input.filter } : {}) });
   },
 
   async "teamboard.tasks.list.v1"(input, ctx) {

@@ -20,7 +20,7 @@ export function todayWidget(due: readonly HabitView[], t: Tally, today: string, 
     return {
       id: h.id, title: h.name, ...(sub && !skipped ? { subtitle: sub } : {}), ...(done ? { badge: "Done", tint: "ok" as const } : skipped ? { badge: "Skipped" } : {}),
       open: { app: APP, view: "main", params: { habit: h.id } },
-      ...(isOver(h) ? {} : { action: tickButton(h, today) }),
+      ...(isOver(h) ? {} : { action: tickButton(h, today) }), more: [otherButton(h, today)],
     };
   });
   const left = t.total - t.done;
@@ -35,7 +35,19 @@ function tickButton(h: HabitView, today: string): NonNullable<WidgetItem["action
   const id = "habits.tick.v1", on = { id: h.id, date: today };
   return h.amount > 1
     ? { id, input: { ...on, add: 1 }, label: "Add 1", done: "One added", undo: { id, input: { ...on, add: -1 } } }
-    : { id, input: { ...on, done: true }, label: "Tick", icon: "check", done: "Marked done", undo: { id, input: { ...on, done: false } } };
+    : { id, input: { ...on, done: true }, label: "Mark done", icon: "check", done: "Marked done", undo: { id, input: { ...on, done: false } } };
+}
+
+/** The row's other thing: a day to leave out, or a way back from a tick or a skip that was a mistake. */
+function otherButton(h: HabitView, today: string): NonNullable<WidgetItem["action"]> {
+  const on = { id: h.id, date: today };
+  const skip = (label: string, set: boolean, done: string) => ({ id: "habits.skip.v1", label, icon: set ? "right" : "history", input: { ...on, skip: set }, done, undo: { id: "habits.skip.v1", input: { ...on, skip: !set } } });
+  if (h.today.state === "skipped") return skip("Do not skip today", false, "Back for today");
+  if (h.today.state !== "done") return skip("Skip today", true, "Skipped today");
+  const id = "habits.tick.v1";
+  return h.amount > 1
+    ? { id, label: "Take one away", icon: "minus", input: { ...on, add: -1 }, done: "One taken away", undo: { id, input: { ...on, add: 1 } } }
+    : { id, label: "Not done after all", icon: "history", input: { ...on, done: false }, done: "Marked not done", undo: { id, input: { ...on, done: true } } };
 }
 
 function rowFor(h: HabitView, today: string): LauncherItem {
@@ -51,6 +63,12 @@ function rowFor(h: HabitView, today: string): LauncherItem {
       { do: "open", title: "Open in Habits", icon: "window", view: "main", params: { habit: h.id } },
     ],
   };
+}
+
+/** For the launcher's search: Return opens the habit, since a name typed in passing should tick nothing. */
+export function findScreen(habits: readonly HabitView[], today: string): LauncherAnswer {
+  const items = habits.map((h) => rowFor(h, today)).map((r) => ({ ...r, actions: [...(r.actions ?? [])].sort((a, b) => Number(b.do === "open") - Number(a.do === "open")) }));
+  return { screen: "list", placeholder: "Find a habit", items, empty: { title: "No habits yet", text: "Use Add a habit to start one." } };
 }
 
 /** In the person's own order, so a row stays where it is when it is ticked and the list is asked for again. */
