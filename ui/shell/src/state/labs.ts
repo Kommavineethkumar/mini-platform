@@ -233,6 +233,7 @@ export type LabId =
   | "fanout"
   | "fanoutcreative"
   | "togetherbuilder"
+  | "appsends"
   | "molt"
   | "trailcanvas"
   | "trailcreative"
@@ -3169,6 +3170,16 @@ export const LABS: readonly Lab[] = [
     where: "Builder: beside Send in the chat",
     switch: { kind: "app", app: BUILDER_APP, key: "labsAskAbout" },
     comesWith: "nocode",
+  },
+  // Apps that add to your other apps (docs/design/builder-app-sends.md): Builder's model is told about `mini.send`, with which an app
+  // hands a task, a note or an event to another app through this shell's own chooser. Off: a new app cannot have it, and one that
+  // has it already keeps it (apps/builder/src/core/app/sends.ts).
+  {
+    id: "appsends",
+    name: "Apps that add to your other apps",
+    sentence: "In Builder, ask for an app whose buttons add a task to Board or save a note in Notes. Each time you press one, Mini shows what is sent and which app takes it, and nothing is added until you confirm. An event opens in Schedule, filled in, for you to save. An app that has such a button keeps it when you turn this off.",
+    where: "Builder: ask for it, like \"a button that adds this to my tasks\"",
+    switch: { kind: "app", app: BUILDER_APP, key: "labsSends" },
   },
   // Every size at once (docs/design/builder-sizes.md): Builder's Device size switch gains All, which shows the app at phone,
   // tablet and wide side by side, says under each whether it fits, and offers a fix. Off: no All (apps/builder/src/core/sizes.ts).
