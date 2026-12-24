@@ -19737,8 +19737,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.93.0",
-    "sha256": "864e719ee7ced2d506df13c0511f77ebf1c2532695e969032a1aa91e5bfaf305",
-    "size": 1820215,
+    "sha256": "b300cb0f6ee5cb5c810c9f63f4559568c2e6eb2ba5d82982c800caced3bddacd",
+    "size": 1820495,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -22932,6 +22932,9 @@
             "properties": {
               "woken": {
                 "type": "number"
+              },
+              "nothingToDo": {
+                "type": "boolean"
               }
             }
           },
@@ -23945,6 +23948,9 @@
               },
               "waiting": {
                 "type": "number"
+              },
+              "nothingToDo": {
+                "type": "boolean"
               }
             }
           },
