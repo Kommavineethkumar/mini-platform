@@ -23,7 +23,10 @@
 /* Find an action: a pill search like the rest of the web's, with a "/" key hint and a quiet count under it. */
 .sc-find .inp { border-radius: var(--r-round); }
 .sc-slash { display: inline-flex; padding-right: var(--sp-05); color: var(--faint); pointer-events: none; }
-.sc-count { padding: var(--sp-1) var(--sp-05) 0; font-size: var(--fs-micro); min-height: calc(var(--fs-micro) * 1.4); }
-.sc-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: 0 0 var(--sp-15); }
-.sc-count-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.sc-count-row .btn { margin-top: var(--sp-05); }
+.sc-count { flex: 1; min-width: 0; font-size: var(--fs-sm); }
+.sc-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* The filters, how many are listed and Copy share one line, from the list's left edge to its right edge. */
+.sc-count-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); min-height: var(--row); }
+.sc-count-row > .btn { margin: 0 calc(-1 * var(--sp-2)) 0 auto; }
+.set-group > .sc-where { border-top: 0; }
+.sc-where > ul { margin: 0; padding: 0 0 var(--sp-2) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }

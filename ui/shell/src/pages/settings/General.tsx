@@ -47,7 +47,7 @@ export function General(props: PageProps) {
   const moreSet = layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0);
   return (
     <>
-      <SectionHead title="General" sub="Where Mini opens and how it is laid out" />
+      <SectionHead title="General" sub="Where Mini opens and how it is laid out." />
       {loading ? <Loading rows={3} /> : (
         <SettingGroup>
           <Setting id="start-page" title="Start page"
@@ -57,7 +57,7 @@ export function General(props: PageProps) {
             control={startLocked
               ? <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-body)", color: "var(--muted)" }}><Icon name="lock" size={13} /><span>{lockedLine}</span></span>
               : <Select width={240} value={start} onChange={(v) => void saveStart(v)} options={startChoices} />} />
-          <Setting id="reopen-windows" title="Reopen windows and tabs" control={
+          <Setting id="reopen-windows" title="Reopen windows and tabs" sub="Bring back what was open when you last closed Mini." control={
             <Toggle label="Reopen windows and tabs" on={cs.get("general.reopenWindowsAndTabs", true)} disabled={act.busy}
               onChange={(on) => void act.run(() => cs.save("general.reopenWindowsAndTabs", on))} />} />
           {labMoving.value && (

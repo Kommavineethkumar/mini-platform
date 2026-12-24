@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ROW_IDS, SECTION_KEYWORDS, searchSettings, stepIndex } from "./search";
+import { markRange, ROW_IDS, SECTION_KEYWORDS, searchSettings, stepIndex } from "./search";
 
 const SECTIONS = [
   { value: "appearance", label: "Appearance", icon: "eye" },
@@ -181,5 +181,18 @@ describe("the tips switch covers the first-week steps", () => {
     for (const q of ["first week", "suggested steps", "command bar suggestions"]) {
       expect(searchSettings(all, q)[0], q).toMatchObject({ value: "general", row: "tips" });
     }
+  });
+});
+
+describe("what a result shows", () => {
+  it("marks the letters typed, at the start of a word when there is one", () => {
+    expect(markRange("Reopen windows and tabs", "tab")).toEqual([19, 22]);
+    expect(markRange("Tab layout", "TAB ")).toEqual([0, 3]);
+    expect(markRange("Tablet stab", "tab")).toEqual([0, 3]);
+    expect(markRange("Theme", "tmh")).toBeNull();
+    expect(markRange("Theme", " ")).toBeNull();
+  });
+  it("names a layout by the name it has now when an old name found it", () => {
+    expect(searchSettings([{ value: "appearance", label: "Look", icon: "eye" }], "Tab Zero")[0]).toMatchObject({ match: "To do layout", row: "sidebar-layout" });
   });
 });

@@ -1,9 +1,9 @@
 // Settings › Labs: one switch per idea from the Mini design hub, in two groups. "Part of Mini now" holds the ones that
 // already work fully and start on; "Experiments" holds the rest, which start off. The list and the switches live in
-// state/labs.ts; this page only shows them.
+// state/labs.ts; this page only shows them, the experiments under the part of Mini or the app each belongs to (state/labPlaces.ts).
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Toggle } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, Field, Icon, Kbd, Toggle } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { quietDays } from "../../state/labUse";
 import { LABS, labNeeds, labOn, labWaitsOn, setLab, type Lab, type LabId } from "../../state/labs";
@@ -11,6 +11,7 @@ import { apps, boot, readSetting } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
+import { AppIcon } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { saveSetting } from "./core";
 import { SeamsThisSession } from "./LabSeams";
@@ -19,6 +20,9 @@ import { FledgeApps } from "./LabFledge";
 import { StainHealth } from "./LabStain";
 import { StainKeptOpener } from "./StainKept";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { groupsFor, labMatches, labWords } from "./labWords";
+import { useSlashFind } from "./slashFind";
+import "./labs.css";
 
 /** The labs that are on for everyone until turned off, then the rest, each in the hub's order. */
 export function labGroups(labs: readonly Lab[] = LABS): { shipped: Lab[]; experiments: Lab[] } {
@@ -79,6 +83,16 @@ export function Labs(props: PageProps) {
   // Labs to turn on once their app's update lands, by app id, with when it was asked (an older update does not count).
   const afterUpdate = useRef(new Map<string, { lab: Lab; at: number }>());
 
+  // The list is long, so it can be narrowed: by words (name, what it does, where it shows) and to the labs that are on.
+  // `keep` holds the labs that were on when "On" was pressed: turning one off there leaves its row in place to turn back on.
+  const [q, setQ] = useState("");
+  const [keep, setKeep] = useState<ReadonlySet<LabId> | null>(null);
+  const findBox = useRef<HTMLDivElement>(null);
+  useSlashFind(findBox);
+  // A link or a search result that names a lab must find its row, whatever the list was narrowed to.
+  const jumpTo = props.params?.row ? String(props.params.row) : "";
+  useEffect(() => { if (jumpTo) { setQ(""); setKeep(null); } }, [jumpTo]);
+
   const flip = async (lab: Lab, on: boolean) => {
     const queue = pending.current;
     if (queue.has(lab)) return;
@@ -91,7 +105,7 @@ export function Labs(props: PageProps) {
         if (item.switch.kind === "app" && labNeeds(item, availableApps())) continue;
         await setLab(item, next, saveSetting);
         await load.reload();
-        props.toast(next ? `${item.name} is on. Look in ${item.where}.` : `${item.name} is off.`);
+        props.toast(next ? `${item.name} is on. Look in ${labWords(item.where)}.` : `${item.name} is off.`);
         setStale((prev) => ({ ...prev, [item.id]: undefined }));
       } catch (e) {
         if (item.switch.kind === "app" && appTooOld(e)) {
@@ -150,7 +164,7 @@ export function Labs(props: PageProps) {
     const updating = !!owner && updatingApps.value.has(owner);
     const sub = (
       <>
-        {state} Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
+        {state} Where: {labWords(lab.where)}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
         {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
         {failed[lab.id] && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed[lab.id]}</span>}
         {owner && (
@@ -163,7 +177,7 @@ export function Labs(props: PageProps) {
     );
     return (
       <Fragment key={lab.id}>
-        <Setting id={labRowId(lab.id)} title={lab.name} sub={sub} help={lab.sentence}
+        <Setting id={labRowId(lab.id)} title={lab.name} sub={sub} help={labWords(lab.sentence)}
           control={<Toggle label={lab.name} on={on} disabled={!!needs || value === undefined} onChange={(next) => void flip(lab, next)} />} />
         {lab.id === "stain" && on && <StainHealth />}
         {lab.id === "stain" && on && <StainKeptOpener />}
@@ -173,19 +187,53 @@ export function Labs(props: PageProps) {
       </Fragment>
     );
   };
-  const { shipped, experiments } = labGroups();
+  const isOn = (l: Lab) => load.data?.[l.id] === true;
+  const onNow = LABS.filter(isOn);
+  const listed = LABS.filter((l) => labMatches(l, q) && (!keep || keep.has(l.id) || isOn(l)));
+  const { shipped, experiments } = labGroups(listed);
+  const narrowed = !!q.trim() || !!keep;
+  const showAll = () => { setQ(""); setKeep(null); findBox.current?.querySelector("input")?.focus(); };
 
   return (
     <>
-      <SectionHead title="Labs" sub="New ideas from the design hub. You can turn any of them on or off at any time." />
+      <SectionHead title="Labs" sub="New ideas to try. You can turn any of them on or off at any time." />
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the box only hears Escape from the search field inside it; the field is the control */}
+      <div class="lab-find" ref={findBox} data-setting="find-lab"
+        onKeyDown={(e) => { if (e.key === "Escape" && q && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setQ(""); } }}>
+        <div class="lab-find-f">
+          <Field ariaLabel="Find a lab" placeholder="Find a lab" icon="search" value={q} onInput={setQ}
+            trailing={q ? undefined : <span class="sc-slash" title="Press / to find a lab" aria-hidden="true"><Kbd>/</Kbd></span>} />
+        </div>
+        <ChipGroup label="Show" class="lab-chips">
+          <Chip pressed={!keep} count={LABS.length} onClick={() => setKeep(null)}>All</Chip>
+          <Chip pressed={!!keep} count={onNow.length} disabled={!load.data} onClick={() => setKeep(new Set(onNow.map((l) => l.id)))}>On</Chip>
+        </ChipGroup>
+        <span class="sr-only" role="status" aria-live="polite">{narrowed ? `${listed.length} of ${LABS.length} labs` : ""}</span>
+      </div>
       {shipped.length > 0 && (
         <SettingGroup id="labs" title="Part of Mini now" sub="These are on for everyone. You can turn any of them off.">
           {shipped.map(row)}
         </SettingGroup>
       )}
-      <SettingGroup id="labs-experiments" title="Experiments" sub="These are off until you turn them on.">
-        {experiments.map(row)}
-      </SettingGroup>
+      {experiments.length > 0 && (
+        <SettingGroup id="labs-experiments" title="Experiments" sub="These are off until you turn them on.">
+          {groupsFor(experiments, q).map((g) => (
+            <section key={g.place} class="lab-group" aria-label={g.name}>
+              <h4 class="lab-gt">
+                {g.appId ? <AppIcon appId={g.appId} name={g.name} size={18} /> : <Icon name={g.icon ?? "grid"} size={15} />}
+                {g.name} <span class="num">{g.labs.length}</span>
+              </h4>
+              {g.labs.map(row)}
+            </section>
+          ))}
+        </SettingGroup>
+      )}
+      {!listed.length && (
+        <SettingGroup>
+          <EmptyPanel size="compact" icon="search" title={q.trim() ? <>No lab matches "{q.trim()}"{keep ? " among the ones that are on" : ""}.</> : "No lab is on."}
+            body={q.trim() ? "Try another word, such as sidebar, agent or board." : "Turn one on from the full list."} secondary={{ label: "Show all labs", onClick: showAll }} />
+        </SettingGroup>
+      )}
     </>
   );
 }

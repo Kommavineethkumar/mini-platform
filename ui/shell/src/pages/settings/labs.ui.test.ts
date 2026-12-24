@@ -9,6 +9,7 @@ import { LABS, PORTAL_APP, SYSMON_APP, TERMINAL_APP, resetLabsForTest, type LabI
 import { apps, boot } from "../../state/store";
 import { recentUpdates, refreshUpdates, startUpdate, updateOffers } from "../../state/updates";
 import { Labs, labGroups, labRowId } from "./Labs";
+import { groupLabs, groupsFor, labMatches, labWords } from "./labWords";
 
 // The update flow itself (review dialog, probation, molt) has its own tests; here it only has to land or not.
 vi.mock("../../state/updates", async (real) => ({
@@ -63,9 +64,55 @@ describe("Settings › Labs", () => {
     expect(shipped.map((l) => l.id)).toEqual(LABS.filter((l) => l.defaultOn).map((l) => l.id));
     expect(shipped.length + experiments.length).toBe(LABS.length);
     expect(ids(shippedGroup)).toEqual(shipped.map((l) => labRowId(l.id)));
-    expect(ids(must(groups[1], "the experiments group"))).toEqual(experiments.map((l) => labRowId(l.id)));
+    expect(ids(must(groups[1], "the experiments group"))).toEqual(groupLabs(experiments).flatMap((g) => g.labs).map((l) => labRowId(l.id)));
     // A lab in the first group is still a switch that turns off.
     expect(toggle(must(shipped[0], "a shipped lab").id).disabled).toBe(false);
+  });
+
+  it("puts the experiments under the part of Mini or the app each belongs to, each lab once", async () => {
+    await mount();
+    const groups = [...root.querySelectorAll<HTMLElement>('[data-setting="labs-experiments"] .lab-group')];
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(groupLabs(labGroups().experiments).map((g) => g.name));
+    expect(groupLabs(LABS).flatMap((g) => g.labs)).toHaveLength(LABS.length);
+    expect(groupLabs(LABS).some((g) => g.name === "Other")).toBe(false);
+  });
+
+  it("finds a lab by its words, shows only the ones that are on, and says when nothing matches", async () => {
+    core = { labs: { hyper: true } };
+    await mount();
+    const field = () => must(root.querySelector<HTMLInputElement>('input[aria-label="Find a lab"]'), "the search field");
+    const type = async (v: string) => { act(() => { field().value = v; field().dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+    const rows = () => [...root.querySelectorAll<HTMLElement>('[data-setting^="lab-"]')].map((r) => r.dataset.setting);
+    const press = async (label: string) => { act(() => must([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim().startsWith(label)), label).click()); await settle(); };
+    await type("hyper key");
+    expect(rows()).toContain("lab-hyper");
+    expect(rows().length).toBeLessThan(LABS.length);
+    await type("zebra crossing");
+    expect(rows()).toEqual([]);
+    expect(root.textContent).toContain('No lab matches "zebra crossing".');
+    await press("Show all labs");
+    expect(rows()).toHaveLength(LABS.length);
+    await press("On");
+    expect(rows()).toContain("lab-hyper");
+    expect(rows()).not.toContain("lab-cairn");
+    // Turned off there, the row stays, so it can be turned back on.
+    act(() => toggle("hyper").click());
+    await settle();
+    expect(toggle("hyper").getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("writes keys as this keyboard has them, once each", () => {
+    expect(labWords("Command bar (⌘K)", "linux")).toBe("Command bar (Ctrl+K)");
+    expect(labWords("Command bar (⌘K)", "mac")).toBe("Command bar (⌘K)");
+    expect(labWords('Palette: "Zoom out to the desk", or ⌘⇧D (Ctrl+Shift+D)', "windows")).toBe('Palette: "Zoom out to the desk", or Ctrl+Shift+D');
+    expect(labWords("hold Option (Alt) on a page", "mac")).toBe("hold Option on a page");
+    for (const l of LABS) for (const p of ["linux", "windows"] as const) {
+      const words = labWords(`${l.sentence} ${l.where}`, p);
+      expect(words, l.id).not.toMatch(/[⌘⌥⇧⌃]/);
+      expect(words, l.id).not.toMatch(/\bthis Mac\b/);
+    }
+    expect(labMatches(labOf("hyper"), "caps lock", "linux")).toBe(true);
+    expect(groupsFor(LABS, "agent")[0]?.name).toBe("Agent");
   });
 
   it("gives every lab a row with its name, where it lives, a named switch and its sentence one press away", async () => {
@@ -74,7 +121,7 @@ describe("Settings › Labs", () => {
     for (const lab of LABS) {
       const r = row(lab.id);
       expect(r.querySelector(".ti")?.textContent, lab.id).toContain(lab.name);
-      expect(r.querySelector(".su")?.textContent, lab.id).toContain(`Where: ${lab.where}.`);
+      expect(r.querySelector(".su")?.textContent, lab.id).toContain(`Where: ${labWords(lab.where)}.`);
       expect(toggle(lab.id).getAttribute("aria-label"), lab.id).toBe(lab.name);
     }
     const pond = labOf("pond");
