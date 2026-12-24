@@ -7,6 +7,7 @@ import { shareWords } from "../../core/team/jobs";
 import type { SharedChat } from "../../core/team/shared";
 import { type Tip, TIP_CHARS } from "../../core/team/tips";
 import { useRoom } from "../motion";
+import { NoLonger, stillShared } from "./Parts";
 import type { TeamHost } from "./useTeamChats";
 
 /** Past this a suggestion is cut until it is asked for in full. */
@@ -18,19 +19,20 @@ export function SuggestDialog({ host, chat, onDone, onClose }: { host: TeamHost;
   const [error, setError] = useState("");
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
+  const there = stillShared(host, chat), live = there && host.tipsLive;
   const go = async () => {
-    if (sending || !text.trim() || !host.tipsLive) return;
+    if (sending || !text.trim() || !live) return;
     setError("");
     setSending(true);
     try { await host.suggest(chat, text); if (alive.current) onDone(); }
     catch (e) { if (alive.current) { setError(shareWords(e)); setSending(false); } }
   };
   return <Dialog title="Suggest a message" sub={chat.title} width={520} onClose={onClose}
-    footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={sending || !text.trim() || !host.tipsLive} onClick={() => void go()}>{sending ? "Suggesting…" : "Suggest"}</Button></>}>
+    footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={sending || !text.trim() || !live} onClick={() => void go()}>{sending ? "Suggesting…" : "Suggest"}</Button></>}>
     <div class="tc-share">
       <TextArea label="Message" rows={5} value={text} disabled={sending} onInput={(v) => setText(v.slice(0, TIP_CHARS))} placeholder="What should the agent do or answer next?" />
       <p class="tc-says">{chat.by.name} is told in their inbox, and decides whether to send it to their agent. Everyone in {host.team} can read it.</p>
-      {!host.tipsLive && !sending && <p class="tc-note" role="status">Connecting to {host.team}…</p>}
+      {!there ? <NoLonger /> : !live && !sending && <p class="tc-note" role="status">Connecting to {host.team}…</p>}
       {error && <Banner tone="danger" role="alert">{error}</Banner>}
     </div>
   </Dialog>;

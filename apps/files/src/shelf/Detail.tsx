@@ -41,7 +41,7 @@ type Busy = "save" | "undo" | "update" | "stop" | "replace";
 /** What can be taken back: a copy that was saved, or one that was replaced. */
 type Done = { words: string } & ({ saved: Saved } | { replaced: Replaced });
 
-export function Detail({ host, file, groups, told, now, back }: { host: ShelfHost; file: SharedFile; groups: Groups; /** The person was told that teammates see what they open. */ told: boolean; now: number; back?: () => void }) {
+export function Detail({ host, file, groups, told, now, back, onTyped }: { host: ShelfHost; file: SharedFile; groups: Groups; /** The person was told that teammates see what they open. */ told: boolean; now: number; back?: () => void; /** A comment that is typed and not sent. */ onTyped: (text: string) => void }) {
   const [opened, setOpened] = useState<Opened>({ kind: "reading" });
   const [turn, setTurn] = useState(0);
   const [own, setOwn] = useState<OwnState>();
@@ -229,7 +229,7 @@ export function Detail({ host, file, groups, told, now, back }: { host: ShelfHos
             : opened.kind === "reading" ? <Waiting class="shelf-wait" role="status"><Spinner /><p>Opening the copy…</p></Waiting>
               : <EmptyPanel size="compact" kind="error" title="This copy can't be opened" body={opened.message} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn((n) => n + 1) }} />}</div>}
     </div>
-    <Comments key={file.id} file={file} scopeKey={host.scopeKey} me={host.me} mayWrite={{ role: !host.readOnly, online }} talk={talk} now={now} />
+    <Comments key={file.id} file={file} scopeKey={host.scopeKey} me={host.me} mayWrite={{ role: !host.readOnly, online }} talk={talk} now={now} onTyped={onTyped} />
     {asking === "stop" && <Dialog title="Stop sharing this file?" sub={file.name} onClose={() => setAsking(undefined)}
       footer={<><Button onClick={() => setAsking(undefined)}>Cancel</Button><Button kind="danger" disabled={!online} onClick={() => { setAsking(undefined); void run("stop", async () => { await host.stop(file); groups.forget(file.id); }); }}>Stop sharing</Button></>}>
       <p class="shelf-says">{mine ? "Teammates can no longer open this copy, and its comments go with it. Copies they already saved stay with them. Your own file stays where it is."

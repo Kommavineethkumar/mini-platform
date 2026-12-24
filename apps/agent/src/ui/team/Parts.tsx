@@ -1,6 +1,6 @@
 // Under a line of a shared chat's checklist: who does it. A teammate takes it on, starts it in a chat of their own, and says when it
 // is done, which reaches the chat's owner as a suggestion. The owner can ask one of them for it, who takes it on or says they can't. docs/design/agent-shared-chats.md
-import { ago, Banner, Button, Dialog, EmptyPanel, LinkButton, Select, Spinner, TextArea } from "@mini/kit";
+import { ago, Banner, Button, Dialog, EmptyPanel, Icon, LinkButton, Select, Spinner, TextArea } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { shareWords } from "../../core/team/jobs";
 import type { Part } from "../../core/team/parts";
@@ -11,11 +11,10 @@ import type { TeamHost } from "./useTeamChats";
 /** As much as fits in a suggestion beside the line itself. */
 const NOTE_CHARS = 1500;
 
-interface PartLineProps { host: TeamHost; chat: SharedChat; item: StandItem; mine: boolean; now: number; onStart: (text: string) => void; onError: (message: string) => void }
+interface PartLineProps { host: TeamHost; chat: SharedChat; item: StandItem; mine: boolean; now: number; onStart: (text: string) => void; /** Asks what came of it, to tell the owner. */ onDone: (part: Part, text: string) => void; onError: (message: string) => void }
 
-export function PartLine({ host, chat, item, mine, now, onStart, onError }: PartLineProps) {
+export function PartLine({ host, chat, item, mine, now, onStart, onDone, onError }: PartLineProps) {
   const [busy, setBusy] = useState(false);
-  const [telling, setTelling] = useState(false);
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLSpanElement>(null), moved = useRef(false);
   const part = host.part(chat, item.text), own = !!part && part.by.id === host.me?.id, off = busy || !host.partsLive;
@@ -49,20 +48,24 @@ export function PartLine({ host, chat, item, mine, now, onStart, onError }: Part
     <span class="tc-mark"><i aria-hidden="true" />{part.is === "done" ? `${who} did this` : `${who} ${own ? "are" : "is"} on this`}</span><small>{at}</small>
     {own && part.is === "on" && <>
       <LinkButton size="sm" onClick={() => onStart(item.text)}>Start in my own chat</LinkButton>
-      <LinkButton size="sm" disabled={off || !host.tipsLive} onClick={() => setTelling(true)}>It's done…</LinkButton>
+      <LinkButton size="sm" disabled={off || !host.tipsLive} onClick={() => onDone(part, item.text)}>It's done…</LinkButton>
     </>}
     {(own || mine) && !host.readOnly && <LinkButton size="sm" disabled={off} onClick={() => void act(() => host.give(part))}>{own ? part.is === "done" ? "Not done yet" : "Give back" : "Clear"}</LinkButton>}
-    {telling && <DoneDialog host={host} chat={chat} part={part} text={item.text} onClose={() => setTelling(false)} />}
   </span>;
 }
 
-function DoneDialog({ host, chat, part, text, onClose }: { host: TeamHost; chat: SharedChat; part: Part; text: string; onClose: () => void }) {
+/** Whether a chat something is written for is still shared. Words that can't go any more stay where they are, to be copied. */
+export const stillShared = (host: TeamHost, chat: SharedChat): boolean => host.rows.some((r) => r.id === chat.id);
+export const NoLonger = () => <p class="tc-note" role="alert"><Icon name="info" size={14} /><span>This chat is no longer shared, so this can't be sent. Copy it if you want to keep it.</span></p>;
+
+/** It stands on the page and not under the line: that can go while someone writes here. */
+export function DoneDialog({ host, chat, part, text, onClose }: { host: TeamHost; chat: SharedChat; part: Part; text: string; onClose: () => void }) {
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
-  const live = host.partsLive && host.tipsLive;
+  const there = stillShared(host, chat), live = there && host.partsLive && host.tipsLive;
   const go = async () => {
     if (sending || !live) return;
     setError("");
@@ -75,7 +78,7 @@ function DoneDialog({ host, chat, part, text, onClose }: { host: TeamHost; chat:
     <div class="tc-share">
       <TextArea label="What came of it (optional)" rows={4} value={note} disabled={sending} onInput={(v) => setNote(v.slice(0, NOTE_CHARS))} placeholder="What did you find or decide?" />
       <p class="tc-says">{chat.by.name} is told in their inbox, and can put this in their own chat, so their agent knows. Everyone in {host.team} can read it.</p>
-      {!live && !sending && <p class="tc-note" role="status">Connecting to {host.team}…</p>}
+      {!there ? <NoLonger /> : !live && !sending && <p class="tc-note" role="status">Connecting to {host.team}…</p>}
       {error && <Banner tone="danger" role="alert">{error}</Banner>}
     </div>
   </Dialog>;

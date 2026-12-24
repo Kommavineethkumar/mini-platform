@@ -92,7 +92,8 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
 - **Following a chat**: a teammate who can write turns on **Tell me when this is updated** on a chat that someone else shared. When its
   sharer then changes what is in it, the messages or the checklist, the follower finds "Asha mentioned you in chats Ben follows" in Mini's
   inbox, also while their Agent is closed. A new name or note alone tells nobody. The switch says that people in the workspace can see who
-  follows, and the sharer's dialog names the followers before the press that tells them. The notice is read once the chat was opened.
+  follows, and the sharer's dialog names the followers before the press that tells them. An update tells the first 20
+  who asked, and both the dialog and the switch say so when there are more. The notice is read once the chat was opened.
 - **Someone whose Agent is closed** finds it in Mini's inbox when a teammate suggests a message for their chat, finishes a part of its checklist,
   can't take on a part they were asked for, says an answer in it isn't right, or answers their question: "Ben mentioned you in chats shared by Asha". A press opens that chat or
   question. The dialog says so before the press that sends it. It is read in the inbox once it is dealt with in the Agent.

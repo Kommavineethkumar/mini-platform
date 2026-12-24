@@ -10,11 +10,12 @@ import { useRoom } from "./rooms";
 import { checkComment, cleanComment, type Comment, COMMENT_MAX, commentRows, MAX_COMMENTS, newToken, type Person, plural, talkRoom, type SharedFile } from "./shelf";
 import { useSaid } from "./said";
 
-export function Comments({ file, scopeKey, me, mayWrite, talk, now }: { file: SharedFile; scopeKey: string; me: Person | undefined; /** The list itself can be changed now: not read-only, and online. */ mayWrite: { role: boolean; online: boolean }; /** Whether Mini has a discussion for this file (gather.ts). */ talk: Gather["talk"]; now: number }) {
+export function Comments({ file, scopeKey, me, mayWrite, talk, now, onTyped }: { file: SharedFile; scopeKey: string; me: Person | undefined; /** The list itself can be changed now: not read-only, and online. */ mayWrite: { role: boolean; online: boolean }; /** Whether Mini has a discussion for this file (gather.ts). */ talk: Gather["talk"]; now: number; /** What is typed and not sent, for when the file goes. */ onTyped: (text: string) => void }) {
   const { room, failed, retry } = useRoom(talkRoom(file.id), scopeKey, checkComment);
   const live = useCollabRoom(room);
   const rows = useMemo(() => commentRows(live.entries), [live.entries]);
   const [text, setText] = useState("");
+  useLayoutEffect(() => onTyped(text), [text]);
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLFormElement>(null);
   useFocusBack(busy, () => box.current?.querySelector("textarea")); // Add comment stays off until there are words again

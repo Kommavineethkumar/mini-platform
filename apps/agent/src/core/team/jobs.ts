@@ -115,12 +115,19 @@ async function noted(desk: Desk, id: string, mine: Mine, copy: string) {
   await desk.device.forget(copyRoom(copy)).catch(() => {});
 }
 
+/** One chat is shared once: this person may have shared it in another window since the dialog here opened. */
+async function notYet(desk: Desk, chat: string): Promise<void> {
+  const mine = await desk.device.read("mine").catch(() => ({}) as Record<string, Mine>);
+  if (chatRows(desk.list.entries() as Row[], nowOf(desk)).some((r) => r.by.id === desk.me.id && mine[r.id]?.chat === chat)) throw new ShareProblem("You shared this chat already, in another window. Close this and open it again to update what is shared.");
+}
 export async function shareChat(desk: Desk, parcel: Parcel): Promise<SharedChat> {
   must(desk);
+  await notYet(desk, parcel.mine.chat);
   const { bytes, facts } = await pack(parcel), copy = await send(desk, bytes);
   const id = newToken(), at = nowOf(desk);
   const value: SharedChat = { v: 1, id, title: parcel.title, ...(parcel.note ? { note: parcel.note } : {}), by: { id: desk.me.id, name: desk.me.name }, at, updatedAt: at, ...(parcel.until ? { until: parcel.until } : {}), version: 1, ...facts, copy };
   try {
+    await notYet(desk, parcel.mine.chat);
     must(desk);
     if (checkChat(id, value) !== null) throw new ShareProblem("This chat can't be shared.");
     await add(desk.list, id, value);
@@ -353,6 +360,7 @@ export async function finishPart(desk: Desk, room: ListRoom, tips: ListRoom, par
   must(desk, room);
   const row = partAt(room, part.id);
   if (!row || row.by !== desk.me.id) throw new ShareProblem("You no longer have this part.");
+  if ((row.value as Part).is === "done") throw new ShareProblem("You said already that this is done.");
   const tip = await suggest(desk, tips, part.id.slice(0, part.id.indexOf("-")), `“${text}” is done.${note.trim() ? `\n\n${note.trim()}` : ""}`);
   const value: Part = { v: 1, id: part.id, by: { id: desk.me.id, name: desk.me.name }, at: nowOf(desk), is: "done" };
   try { await change(desk, { op: "set", id: part.id, value, ifSeq: row.seq ?? 0 }, room); }

@@ -115,6 +115,19 @@ it("tells the owner when it is done, once, and stays theirs when that can't be t
   expect(b.seen(chat.id)?.is).toBe("on");
 });
 
+it("tells the owner once when it is said to be done in two windows", async () => {
+  const a = await seat(amy), b = await seat(ben), again = await seat(ben), chat = await shared(a);
+  await calm();
+  await takePart(b.desk, b.parts, chat.id, HALL);
+  await calm();
+  const part = again.seen(chat.id) as Part;
+  await finishPart(b.desk, b.parts, b.tips, part, HALL, "The small one.");
+  await calm();
+  await expect(finishPart(again.desk, again.parts, again.tips, part, HALL, "")).rejects.toThrow("You said already that this is done.");
+  await calm();
+  expect(a.tips.entries()).toHaveLength(1);
+});
+
 it("tells which line of the owner's own checklist someone is on, by the words the team has", () => {
   const part = (name: string, is: Helper["is"]) => ({ name, is }), asked: string[] = [];
   const at = (chat: string, text: string) => { asked.push(text); return text === HALL ? part("Ben", chat === "two" ? "on" : "done") : text === "Tell Mia" ? part("Vic", "done") : undefined; };

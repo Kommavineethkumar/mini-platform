@@ -248,6 +248,18 @@ describe("words typed while others are on their way", () => {
     await until(() => expect(written()).toEqual(["First", "and a second thing"]));
     expect(box("Your comment")).toBeNull();
   });
+  it("keeps a reply that was being written when the comment is deleted, to copy or to put away", async () => {
+    const id = wrote("w:ws-a", "plan.txt", 2, "Look here"), other = wrote("w:ws-a", "plan.txt", 3, "And here");
+    await mount(); await open("plan.txt"); await openFirst();
+    await typeAt(box("Your reply"), "Yes, but why?");
+    sharedOf("w:ws-a").entries.delete(`t.${id}`); await arrive();
+    expect(threads().map((t) => t.dataset.thread)).toEqual([other]);
+    const left = () => panel()?.querySelector(".ed-cm-left");
+    expect(text(left())).toBe("Not sentYour reply to a comment that was deleted.Yes, but why?Put awayCopy");
+    await press(button("Put away", left() ?? undefined));
+    expect(left()).toBeNull();
+    expect(room().sent.filter((x) => x.id?.startsWith("r."))).toEqual([]);
+  });
   it("keeps them in a reply and in an edit", async () => {
     wrote("w:ws-a", "plan.txt", 2, "Look here");
     await mount(); await open("plan.txt"); await openFirst();
@@ -268,6 +280,8 @@ describe("words typed while others are on their way", () => {
     await press(button("Save"));
     await until(() => expect(written()).toEqual(["Look here", "Yes please, today"]));
     expect(box("Edit your words")).toBeNull();
+    // What is typed stays while the app is open, so it is taken out for the tests after this.
+    await typeAt(box("Your reply"), "");
   });
 });
 
