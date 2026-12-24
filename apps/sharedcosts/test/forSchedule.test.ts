@@ -36,7 +36,7 @@ it("gives the day a group settles up by until nobody owes anything, and once it 
   await run("cost.add", { group, what: "Dinner", amount: 100, paidBy: "Ana", for: ["Ana", "Ben"], date: "2026-12-18" });
   const out = await dates("2026-12-01", "2027-02-28");
   expect(out.dates).toEqual([{ id: `${group}/settle`, title: "Settle up, Goa", day: "2026-12-31", detail: "There is still something to pay", open: { view: "main", params: { group } } }]);
-  expect(parseDatesList(out).dates).toHaveLength(1);
+  expect(parseDatesList(out)?.dates).toHaveLength(1);
   await settle("2026-12-19");
   expect((await dates("2026-12-01", "2027-02-28")).dates).toMatchObject([{ day: "2026-12-20", detail: "Was due 19 December" }]);
   await run("payment.add", { group, from: "Ben", to: "Ana", amount: 50 });
