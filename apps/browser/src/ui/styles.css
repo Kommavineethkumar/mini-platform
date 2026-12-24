@@ -537,7 +537,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .qtile.starter { position: relative; padding: 0; }
 
 /* Start page: one centred column, a faint mark, the field as the hero, one row to pick up, and empty space. */
-.int-start { max-width: 640px; margin: 0 auto; padding: 0 var(--sp-5); min-height: 100%; display: flex; flex-direction: column; box-sizing: border-box; }
+/* The page itself stays as wide as the pane, so its scroll bar stands at the pane's edge and the wheel works beside the column. */
+.int-start { padding: 0 max(var(--sp-5), calc(50% - 320px + var(--sp-5))); min-height: 100%; display: flex; flex-direction: column; box-sizing: border-box; }
 .start { flex: 1; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; padding-top: clamp(40px, 20vh, 168px); padding-bottom: var(--sp-8); }
 .start-rise { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-5); animation: start-rise var(--dur-base, 240ms) var(--ease) both; }
 @keyframes start-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
