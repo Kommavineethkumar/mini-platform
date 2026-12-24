@@ -1,5 +1,5 @@
 // A6 Recipes: gallery with categories, recipe detail (inputs, run), editor, routines with next run and history.
-import { Badge, Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useListMotion, useRovingGrid, useSettle, SETTLE_SM } from "@mini/kit";
+import { Badge, Button, Card, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Segmented, Skeleton, Tabs, Toggle, inShell, useListMotion, useRovingGrid, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Mode, type Recipe, CATEGORIES, KEY, appInfo, isHeartbeat, describeSchedule, deviceTzOffset, deviceZone, formatWhen, isZoned, runFailure } from "../core";
@@ -307,7 +307,7 @@ export function App() {
               {ideas && <Ideas recipes={d.recipes} actions={d.actions} ready={d.catalogue === "checked"} hidden={!!q.trim() || cat !== "all"}
                 onMake={(draft, idea) => setPanel({ kind: "edit", key: newDraftKey(), draft, idea })} />}
               {d.recipes === null ? (
-                <div class="rc-grid" aria-busy="true" aria-label="Loading recipes">{[0, 1, 2, 3].map((i) => <Card key={i}><Skeleton width="40%" height={12} /><div style={{ height: 10 }} /><Skeleton height={9} /><div style={{ height: 6 }} /><Skeleton width="70%" height={9} /></Card>)}</div>
+                <Waiting class="rc-grid" aria-busy="true" aria-label="Loading recipes">{[0, 1, 2, 3].map((i) => <Card key={i}><Skeleton width="40%" height={12} /><div style={{ height: 10 }} /><Skeleton height={9} /><div style={{ height: 6 }} /><Skeleton width="70%" height={9} /></Card>)}</Waiting>
               ) : shown.length === 0 ? (
                 <Empty icon={q ? "search" : "wand"} title={q ? "No matches" : cat === "mine" ? "No recipes of your own yet" : "Nothing here"}
                   sub={q ? `No recipe${cat === "all" ? "" : " in this category"} mentions “${q.trim()}”.` : "Make one from a task you repeat: give it inputs, steps and a prompt."}

@@ -7,7 +7,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState } from "@mini/kit";
+import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Kbd, Skeleton, type CollabRoomState, Waiting } from "@mini/kit";
 import { scopeName, type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
@@ -161,7 +161,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
   return (
     <>
       {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
-        <div class="skel skel-rows" role="status" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
+        <Waiting class="skel skel-rows" role="status" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</Waiting>
       ) : inTrash && shown.length === 0 ? (
         <Empty icon="trash" title="Trash is empty" sub="Deleted notes wait here until you restore them or delete them for good." />
       ) : !inTrash && room?.status === "offline" && notes?.length === 0 && !error && !listError ? (

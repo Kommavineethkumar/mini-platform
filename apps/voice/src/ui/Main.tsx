@@ -21,7 +21,7 @@ import { useVoice, type VoiceView } from "./useVoice";
 import { CallClock, ClosingCountdown, HistoryList, ListenTimer } from "./LiveBits";
 import { MAIN_AGENT, type CallWith } from "../core/call";
 import { COPY_LABEL, COPIED, COPY_FAILED, copyWords, keepView } from "../core/liveBits";
-import { errorCard, path } from "../core/errors";
+import { errorCard, path, said } from "../core/errors";
 
 /** "Keep in Notes": Notes' sheet with what was heard, as a transcript; nothing is saved until the person presses Save there. */
 const keepInNotes = (heard: string) => {
@@ -75,7 +75,7 @@ function LazyDebrief() {
     let live = true;
     void loadDebrief().then(
       (m) => { if (live) setMod(m); },
-      (e: unknown) => { if (live) setErr(e instanceof Error ? e.message : String(e)); },
+      () => { if (live) { debriefModPromise = null; setErr("Team debrief did not open. Go back to Talk to Mini, then try it again."); } },
     );
     return () => { live = false; };
   }, []);
@@ -155,7 +155,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
         // "Keep my last 5 transcripts" turned off: what was kept goes at once (the session view does the same when it hears it).
         if (patch.keepRecent === false && !saved.current.keepRecent) void host.forgetRecent();
       }
-      catch (e) { setSaveErr((e as Error)?.message ?? "Could not save that."); }
+      catch (e) { setSaveErr(said(e)); }
       finally { pending.current = pending.current.filter((p) => p !== patch); showSettings(); }
     });
     return saves.current.then(() => kept);
@@ -457,6 +457,8 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   const [inputs, setInputs] = useState<InputDevice[]>([]);
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
   const [speakerList, setSpeakerList] = useState<Speaker[]>([]);
+  /** The speech models were read: until then nothing says there is none, and nothing opens because of it. */
+  const [looked, setLooked] = useState(false);
   const tts = host.platform.tts;
   const speaker = chooseSpeaker(cfg, speakerList, host.browserVoice);
   const canSpeak = !!tts && speaker.engine !== "none";
@@ -474,7 +476,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   const tryingNow = useRef(false);
   tryingNow.current = trying;
   useEffect(() => () => { if (tryingNow.current) tts?.cancel(); }, []);
-  const loadSpeech = () => host.speech().then((c) => { setProviders(c.listeners); setSpeakerList(c.speakers); }).catch(() => { setProviders([]); setSpeakerList([]); });
+  const loadSpeech = () => host.speech().then((c) => { setProviders(c.listeners); setSpeakerList(c.speakers); }).catch(() => { setProviders([]); setSpeakerList([]); }).then(() => setLooked(true));
   const installing = !!packs && anyInstalling(packs);
   const installedCount = packs ? packs.items.filter((p) => p.state === "installed").length : 0;
   // While something downloads, ask again every second for its progress (paused while hidden).
@@ -487,7 +489,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   useEffect(() => { void loadSpeech(); }, [installedCount]);
   const packDo = (op: "install" | "cancel" | "remove", id: string) => {
     setPackErr(null);
-    void host.pack(op, id).then(setPacks).catch((e: unknown) => setPackErr(e instanceof Error && e.message ? e.message : "That did not work. Try again."));
+    void host.pack(op, id).then(setPacks).catch((e: unknown) => setPackErr(said(e)));
   };
   useEffect(() => {
     void listInputs().then(setInputs);
@@ -518,7 +520,7 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
   const showDevice = inputs.length > 1 || cfg.inputDevice !== "" || focus === "device";
   const speaking = !!tts && (cfg.speakReplies || cfg.speakProvider !== "");
   const autoOpen = focus === "device"
-    || focus === "packs" || (providers.length === 0 && !!packs && installable(packs))
+    || focus === "packs" || (looked && providers.length === 0 && !!packs && installable(packs))
     || installing || !!packs?.items.some((p) => p.state === "failed") || !!packErr
     || FOLDED.some((k) => cfg[k] !== DEFAULTS[k]);
   const [moreOpen, setMoreOpen] = useState(autoOpen);
@@ -544,13 +546,13 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
             control={<ShortcutRecorder value={cfg.shortcut} onChange={(shortcut) => save({ shortcut })} />} />
           {!sc.supported && <p class="muted vnote">{sc.reason || "System-wide shortcuts do not work in this session."} The shortcut works while Mini is the active window.</p>}
         </div>
-        <div data-voice-row="provider">
+        <div class="vwide" data-voice-row="provider">
           <SettingRow title="Speech recognition"
-            sub={providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton>{packs && installable(packs) ? " or download one under More voice options." : ""}</> : <>Currently using {chooseEngine(cfg, providers, !!host.platform.webSpeech).label}. Audio goes only to the provider you pick.</>}
+            sub={!looked ? "Audio goes only to the provider you pick." : providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton>{packs && installable(packs) ? " or download one under More voice options." : ""}</> : <>Currently using {chooseEngine(cfg, providers, !!host.platform.webSpeech).label}. Audio goes only to the provider you pick.</>}
             control={<Select label="Speech recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
         </div>
-        <SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} />
-        <SettingRow title="Speak replies" sub={canSpeak ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
+        <div class="vwide"><SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} /></div>
+        <SettingRow title="Speak replies" sub={canSpeak || !looked ? "Read Mini's answers and confirmations aloud." : <>This device has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={canSpeak && cfg.speakReplies} label="Speak replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
         <SettingRow title="Keep my last 5 transcripts" sub="The words of your last 5 requests, when you said them and which bot they went to, for the Voice widget. They stay in Mini and no recording is kept. Turning this off deletes them." control={<Toggle on={cfg.keepRecent} label="Keep my last 5 transcripts" onChange={(x) => save({ keepRecent: x })} />} />
         <Disclosure class="vmore" title="More voice options" sub="Listening, speaking and speech on this device" open={moreOpen} onToggle={setMoreOpen}>
           <h3 class="packs-h vgroup-h">Listening</h3>
@@ -559,17 +561,17 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
           <SettingRow title="Send after I stop talking" sub="Send what you said after two seconds of silence." control={<Toggle on={cfg.autoSend} label="Send after I stop talking" onChange={(x) => save({ autoSend: x })} />} />
           <SettingRow title="Ignore noise and echo" sub="Learn the room's noise and skip Mini's own voice, so a fan or the speakers do not count as you talking." control={<Toggle on={cfg.noiseGate} label="Ignore noise and echo" onChange={(x) => save({ noiseGate: x })} />} />
           {showDevice && (
-            <div data-voice-row="device">
+            <div class="vwide" data-voice-row="device">
               <SettingRow title="Input device" sub="Microphone to record from." control={<Select label="Input device" width={190} value={cfg.inputDevice} options={deviceOptions} onChange={(x) => save({ inputDevice: x })} />} />
             </div>
           )}
           {speaking && (
             <>
               <h3 class="packs-h vgroup-h">Speaking</h3>
-              <SettingRow first title="Speak with"
+              <div class="vwide"><SettingRow first title="Speak with"
                 sub={ownVoice ? <>Replies are sent as text to {speaker.label} and come back as audio.</> : host.browserVoice ? "The voice built into this device works offline. A provider with a text-to-speech model can speak instead." : "The provider that reads replies aloud."}
-                control={<Select label="Speak with" width={210} value={cfg.speakProvider} options={speakerOptions} disabled={!tts} onChange={(x) => save({ speakProvider: x })} />} />
-              {!ownVoice && <SettingRow title="Voice" sub="Used for spoken replies." control={<Select label="Voice" width={190} value={cfg.voice} options={voiceOptions} disabled={!canSpeak} onChange={(x) => save({ voice: x })} />} />}
+                control={<Select label="Speak with" width={210} value={cfg.speakProvider} options={speakerOptions} disabled={!tts} onChange={(x) => save({ speakProvider: x })} />} /></div>
+              {!ownVoice && <div class="vwide"><SettingRow title="Voice" sub="Used for spoken replies." control={<Select label="Voice" width={190} value={cfg.voice} options={voiceOptions} disabled={!canSpeak} onChange={(x) => save({ voice: x })} />} /></div>}
               <SettingRow title="Speaking rate" sub="1× is normal speed." control={
                 <div class="rate">
                   <Select label="Speaking rate" width={110} value={String(RATES.includes(cfg.rate) ? cfg.rate : 1)} options={RATES.map((r) => ({ value: String(r), label: `${r}×` }))} disabled={!canSpeak} onChange={(x) => save({ rate: Number(x) })} />

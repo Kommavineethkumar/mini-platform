@@ -7,7 +7,7 @@
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole, and the tidy setting itself (Apply, Propose or Off, flow AGT-28), which writes the same
 // `memoryDream` setting as the Agent's settings page.
-import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, TextArea, Toggle, ago, textPx } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, TextArea, Toggle, ago, textPx, useListMotion } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { roomWords } from "../core/memory/rooms";
 import { broughtWords } from "../core/memory/customs";
@@ -120,7 +120,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
     ...(m.personWide && !it.origin.org && !m.ctx.org && it.scope !== "person" ? [{ value: "person" as const, label: "Everywhere" }] : []),
   ];
   return (
-    <li ref={rowRef} class={`mem-item ${it.status}${held ? " held" : ""}${focused ? " focus" : ""}`} aria-current={focused ? "true" : undefined}>
+    <li ref={rowRef} data-flip-key={it.id} class={`mem-item ${it.status}${held ? " held" : ""}${focused ? " focus" : ""}`} aria-current={focused ? "true" : undefined}>
       <div class="mem-main">
         {edit === undefined ? (
           <div class="mem-text">{it.text}</div>
@@ -393,6 +393,17 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     setTab(focusTab(focusItem));
     setKind("all");
   }, [focusItem?.id]);
+  const items = m.open && available ? m.items : [];
+  const proposed = items.filter((i) => i.status === "proposed");
+  const live = items.filter((i) => i.status === "active" && i.type !== "episode");
+  const shown = matchNotebook(kind === "all" ? live : live.filter((i) => i.type === kind), find);
+  const tasks = items.filter((i) => i.type === "episode" && i.status !== "proposed");
+  const faded = items.filter((i) => i.status === "dormant" || i.status === "superseded");
+  const groups: ScopeKind[] = ["person", "workspace", "project", "chat"];
+  // An item forgotten, added or moved to another scope: its row goes, comes or travels. Another view or kind is another list.
+  const listed = tab === "suggested" ? proposed : tab === "tasks" ? tasks : tab === "faded" ? faded : tab === "items" ? shown : [];
+  const listRef = useRef<HTMLDivElement>(null);
+  useListMotion(listRef, groups.flatMap((g) => listed.filter((i) => i.scope === g).map((i) => i.id)), { view: `${tab}|${kind}|${find}` });
   if (!m.open) return null;
   const cfg = readSettings(c.mini.settings);
   const off = !cfg.memory;
@@ -410,12 +421,6 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         ? { can: true, line: `The agent suggests tidy-ups ${often} and waits for your yes under Suggested.` }
         : { can: true, line: `The agent tidies its notes ${often}: it merges repeats and drops what is stale. Each tidy can be undone.` };
   const canImport = available && !off && !offHere && !m.hereFailed;
-  const items = available ? m.items : [];
-  const proposed = items.filter((i) => i.status === "proposed");
-  const live = items.filter((i) => i.status === "active" && i.type !== "episode");
-  const shown = matchNotebook(kind === "all" ? live : live.filter((i) => i.type === kind), find);
-  const tasks = items.filter((i) => i.type === "episode" && i.status !== "proposed");
-  const faded = items.filter((i) => i.status === "dormant" || i.status === "superseded");
   // Customs (labs): in a Room, what is typed here is kept in that Room, so the field says so.
   const sheetRoom = typeof c.sheetRoom === "function" ? c.sheetRoom() : undefined;
   const addHint = sheetRoom ? `One short line, kept in ${sheetRoom.name ?? "this room"}. Passwords and keys are refused.` : "One short line. Passwords and keys are refused.";
@@ -441,17 +446,16 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
     ...(m.ctx.project ? [{ value: "project" as const, label: "This project" }] : []),
     ...(m.ctx.chatId ? [{ value: "chat" as const, label: "This chat only" }] : []),
   ];
-  const groups: ScopeKind[] = ["person", "workspace", "project", "chat"];
   const list = (items: MemoryItem[], label: string, empty: { title: string; sub: string }) =>
     items.length === 0 ? (
       <Empty icon="note" title={empty.title} sub={empty.sub} />
     ) : (
-      <div aria-label={label}>
+      <div ref={listRef} aria-label={label}>
         {groups.map((g) => {
           const part = items.filter((i) => i.scope === g);
           return part.length ? (
             <section key={g}>
-              <div class="menu-head" style={{ padding: "var(--sp-2) 0 var(--sp-05)" }}>{scopeWords(g)} · {part.length}</div>
+              <div data-flip-key={`head:${g}`} class="menu-head" style={{ padding: "var(--sp-2) 0 var(--sp-05)" }}>{scopeWords(g)} · {part.length}</div>
               <ul class="mem-list">{part.map((i) => <Row key={i.id} c={c} s={s} it={i} />)}</ul>
             </section>
           ) : null;

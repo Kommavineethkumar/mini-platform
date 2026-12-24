@@ -1383,10 +1383,11 @@ export function App() {
     setFinding((was) => (was ? { ...was, ask: was.ask + 1 } : { query: "", at: null, ask: 0 }));
   };
   useFindKey(() => findAct.current.open(), (t) => findOnRef.current && (!t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t) || !!t.closest?.(".find-bar")));
-  // What the board draws while finding: the matches lit, the rest stepped back, easing in and (once closed) back out.
+  // What the board draws while finding: the matches lit, the rest stepped back, easing in and (once closed, or
+  // when nothing matches: there is no match to stand out, so the board stays as it is) back out.
   useEffect(() => {
     const was = findLook.current;
-    if (finding && findOn && finding.query.trim()) {
+    if (finding && findOn && findHits.length) {
       const ids = new Set(findHits.map((m) => m.id));
       if (was && !was.leaving && was.current === finding.at && sameIds(was.matches, ids)) return;
       findLook.current = { matches: ids, current: finding.at, since: was && !was.leaving ? was.since : performance.now(), leaving: false };

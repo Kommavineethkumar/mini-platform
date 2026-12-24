@@ -26,7 +26,7 @@ import { api } from "../../api/client";
 import { CapabilityMap } from "../common/CapabilityMap";
 import { capabilityInfo } from "../common/capabilities";
 import { clock, humanizeId } from "../common/format";
-import { useAction, useLoad } from "../common/hooks";
+import { useAction, useLoad, useRowMotion } from "../common/hooks";
 import {
   TOUCH_UNDO_MS, USE_WINDOW_DAYS, acrossApps, agentUse, acrossSummary, andList, holdText, holderUndoable, revokeFromMap, tileName, touchAreas, undoRefusal,
   type AcrossApp, type AgentUse, type Holder, type MapRevoke, type RevokeApi,
@@ -286,18 +286,20 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
  * each with its Undo, which puts back exactly what that press took. The picked tile's own revokes are in its list instead.
  */
 function PutBacks(props: { kept: readonly Recent[]; takenOf?: (appId: string, cap: string) => Taken | undefined; onUndo: (x: Recent) => void }) {
+  const list = useRef<HTMLUListElement>(null);
+  useRowMotion(list, props.kept.map((x) => `${x.appId}-${x.cap}`));
   if (!props.kept.length) return null;
   return (
     <section class="cmap-says" aria-label="Revoked in the last 10 minutes" data-testid="touch-put-backs">
       <div class="cmap-says-h" aria-hidden="true">Revoked in the last 10 minutes</div>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
-      <ul role="list">
+      <ul role="list" ref={list}>
         {props.kept.map((x) => {
           const name = tileName(x.cap);
           // Round one hundred and three: whether the app heard it, from the window's record (touchTaken.ts).
           const t = props.takenOf?.(x.appId, x.cap);
           return (
-            <li key={`${x.appId}-${x.cap}`} data-testid="touch-put-back" data-app={x.appId} data-cap={x.cap} style={{ alignItems: "center" }}>
+            <li key={`${x.appId}-${x.cap}`} data-flip-key={`${x.appId}-${x.cap}`} data-testid="touch-put-back" data-app={x.appId} data-cap={x.cap} style={{ alignItems: "center" }}>
               <span class="cmap-says-text" style={{ flex: 1 }}>
                 <span><span style={{ fontWeight: "var(--fw-semibold)" }}>{x.name}</span>{` can no longer reach ${name}.`}</span>
                 <span class="cmap-says-notes">{[putBackRowText(x.until).replace(/^Revoked\. /, ""), t ? takenToldText(t) : ""].filter(Boolean).join(" ")}</span>
@@ -385,6 +387,9 @@ function Picked(props: {
   const taken = (props.taken ?? []).filter((t) => !props.holders.some((h) => h.appId === t.appId));
   const takenOnly = taken.filter((t) => !gone.some((x) => x.appId === t.appId));
   // An app revoked a moment ago has its own row with Undo; it joins "not allowed now" once that row and its record go.
+  // Revoke moves an app down to where its Undo is, and Undo brings it back up; another tile is another list.
+  const list = useRef<HTMLUListElement>(null);
+  useRowMotion(list, [...props.holders, ...gone, ...takenOnly].map((x) => x.appId), { view: props.id });
   const refused = props.refused.filter((r) => !gone.some((x) => x.appId === r.appId) && !taken.some((t) => t.appId === r.appId));
   return (
     <section class="cmap-says" aria-labelledby={hid} data-testid="touch-picked" data-cap={props.id}>
@@ -394,9 +399,9 @@ function Picked(props: {
       </div>
       <div class="muted" style={{ fontSize: "var(--fs-meta)", marginBottom: "var(--sp-1)" }}>{sentence}.</div>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
-      <ul role="list">
+      <ul role="list" ref={list}>
         {props.holders.map((h) => (
-          <li key={h.appId} data-testid="touch-holder" data-app={h.appId} style={{ alignItems: "center" }}>
+          <li key={h.appId} data-flip-key={h.appId} data-testid="touch-holder" data-app={h.appId} style={{ alignItems: "center" }}>
             <span class="cmap-says-text" style={{ flex: 1 }}>
               <span style={{ fontWeight: "var(--fw-semibold)" }}>{h.name}</span>
               <span class="cmap-says-notes">{holdText(h)}</span>
@@ -411,7 +416,7 @@ function Picked(props: {
         {gone.map((x) => {
           const t = taken.find((y) => y.appId === x.appId);
           return (
-            <li key={`gone-${x.appId}`} data-testid="touch-revoked" data-app={x.appId} style={{ alignItems: "center" }}>
+            <li key={`gone-${x.appId}`} data-flip-key={x.appId} data-testid="touch-revoked" data-app={x.appId} style={{ alignItems: "center" }}>
               <span class="cmap-says-text muted" style={{ flex: 1 }}>
                 <span>{x.name}</span>
                 <span class="cmap-says-notes">{[x.r.undoable ? putBackRowText(x.until) : "Revoked. There is no undo here.", t ? takenToldText(t) : ""].filter(Boolean).join(" ")}</span>
@@ -421,7 +426,7 @@ function Picked(props: {
           );
         })}
         {takenOnly.map((t) => (
-          <li key={`taken-${t.appId}`} data-testid="touch-taken" data-app={t.appId} style={{ alignItems: "center" }}>
+          <li key={`taken-${t.appId}`} data-flip-key={t.appId} data-testid="touch-taken" data-app={t.appId} style={{ alignItems: "center" }}>
             <span class="cmap-says-text muted" style={{ flex: 1 }}>
               <span>{t.appName}</span>
               <span class="cmap-says-notes">{takenText(t)}</span>
@@ -451,14 +456,16 @@ function AgentList(props: {
   onRevoke?: (h: AgentHold) => void; onUndo?: (x: RecentAgent) => void; onOpenLine?: (lineId: string) => void;
 }) {
   const gone = props.recent.filter((x) => !props.agents.some((h) => h.line.id === x.hold.line.id));
+  const list = useRef<HTMLUListElement>(null);
+  useRowMotion(list, [...props.agents.map((h) => h.line.id), ...gone.map((x) => x.hold.line.id)], { view: props.name });
   if (!props.agents.length && !gone.length) return null;
   return (
     <div data-testid="touch-agents" style={{ marginTop: "var(--sp-2)" }}>
       <div class="cmap-says-h">Agents allowed without asking</div>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
-      <ul role="list">
+      <ul role="list" ref={list}>
         {props.agents.map((h) => (
-          <li key={h.line.id} data-testid="touch-agent" data-line={h.line.id} style={{ alignItems: "center" }}>
+          <li key={h.line.id} data-flip-key={h.line.id} data-testid="touch-agent" data-line={h.line.id} style={{ alignItems: "center" }}>
             <span class="cmap-says-text" style={{ flex: 1 }}>
               <span style={{ fontWeight: "var(--fw-semibold)" }}>{h.name}</span>
               <span class="cmap-says-notes">{[holdWhat(h), holdNotes(h), unusedNote(h, Date.now(), props.use)].filter(Boolean).join(" ")}</span>
@@ -472,7 +479,7 @@ function AgentList(props: {
           </li>
         ))}
         {gone.map((x) => (
-          <li key={`gone-${x.hold.line.id}`} data-testid="touch-agent-revoked" data-line={x.hold.line.id} style={{ alignItems: "center" }}>
+          <li key={`gone-${x.hold.line.id}`} data-flip-key={x.hold.line.id} data-testid="touch-agent-revoked" data-line={x.hold.line.id} style={{ alignItems: "center" }}>
             <span class="cmap-says-text muted" style={{ flex: 1 }}>
               <span>{x.hold.name}</span>
               <span class="cmap-says-notes">Revoked. It will ask before it uses {props.name} again.</span>

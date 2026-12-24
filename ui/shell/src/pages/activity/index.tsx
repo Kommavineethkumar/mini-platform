@@ -23,7 +23,7 @@ import { openLedgerLinkOr } from "../../frame/PaneTouch";
 import { activityCall, callOrigin, type KnownAction } from "./calls";
 import { SaidWhenSettled } from "../common/said";
 import { clock, dayHeading, fullTime, plural } from "../common/format";
-import { useLoad, useVisiblePoll, useWatch } from "../common/hooks";
+import { useLoad, useSettleSm, useVisiblePoll, useWatch } from "../common/hooks";
 import { activityTick } from "../../state";
 import { AppIcon, Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -188,6 +188,9 @@ export function ActivityPage(props: PageProps) {
   // Round two hundred and ninety-two: a new search or filter shows its first rows at once and the rest ahead of scroll, as the first
   // open does, instead of drawing at once every row the table had grown to (clearing a search with 1,000 loaded drew about 900).
   const filterKey = `${actor}\0${app}\0${range}\0${q}`;
+  // Another person, app or time picked settles the list into place; typing in the search and new events do not move it.
+  const table = useRef<HTMLDivElement>(null);
+  useSettleSm(table, `${actor}\0${app}\0${range}`);
 
   const doExport = () => {
     const { name, body } = exportPayload(rows, names);
@@ -239,7 +242,7 @@ export function ActivityPage(props: PageProps) {
           : <ErrorNote error={events.error} />)}
         {events.error && !events.data ? <ErrorState error={events.error} cause={events.cause} onRetry={events.reload} title="Mini cannot load activity" safe="Nothing was changed. Mini was only reading the activity log." />
           : events.loading && !events.data ? <Loading rows={6} />
-          : <Table<ActivityEvent> label="Events" rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={hasMoreOlder} onEndReached={loadOlder} resetKey={filterKey}
+          : <div ref={table} style={{ minWidth: 0 }}><Table<ActivityEvent> label="Events" rows={rows} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={hasMoreOlder} onEndReached={loadOlder} resetKey={filterKey}
               empty={<Empty icon="chart" title={all.length ? "No events match" : "No activity yet"} sub={all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
                 { key: "t", title: "Time", width: 110, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
@@ -265,7 +268,7 @@ export function ActivityPage(props: PageProps) {
                   const refused = premended ? whyFailed(e)?.pill : undefined;
                   return refused ? <Pill kind="warn">{refused}</Pill> : <Pill kind={r.kind}>{r.text}</Pill>;
                 }} /> },
-              ]} />}
+              ]} /></div>}
       </Body>
 
       {selected && (
