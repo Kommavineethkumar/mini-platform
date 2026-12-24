@@ -67,7 +67,8 @@ function Panel({ front, privately }: { front: string | undefined; privately: boo
     if (left.length < MIN_PAGES) setTable(false);
   };
   if (table) {
-    const list = chosen.flatMap((id) => { const c = choices.find((x) => x.tab.id === id); return c ? [c.tab] : []; });
+    // In the order of the tabs, however they were ticked or opened.
+    const list = choices.filter((c) => chosen.includes(c.tab.id)).map((c) => c.tab);
     return <Table tabs={list} reads={reads} work={work} note={note} onNote={setNote} onTakeOut={takeOut} onChoose={() => { setNote(""); setTable(false); }} />;
   }
   return <Choose choices={choices} chosen={ticked ? chosen : null} reads={reads} work={work} front={front} privately={privately} note={note}
@@ -88,13 +89,18 @@ function Choose({ choices, chosen, reads, work, front, privately, note, onTick, 
   useEffect(() => {
     if (chosen) (list.current?.querySelector<HTMLElement>("input:checked") ?? list.current?.querySelector<HTMLElement>("input:not(:disabled), button"))?.focus({ preventScroll: true });
   }, [chosen === null]);
-  const tick = (id: string, on: boolean) => onTick(on ? [...now.current.filter((x) => x !== id), id].slice(0, MAX_PAGES) : now.current.filter((x) => x !== id));
+  const tick = (id: string, on: boolean) => {
+    const others = now.current.filter((x) => x !== id);
+    // Kept here at once: several pages may finish opening before the next drawing.
+    now.current = on ? [...others, id].slice(0, MAX_PAGES) : others;
+    onTick(now.current);
+  };
   const openIt = async (id: string) => {
     await work.open(id);
     if (work.reads.peek().get(id)?.state === "ready" && now.current.length < MAX_PAGES) tick(id, true);
   };
   // The button is gone once it is pressed, so the first ticked tab takes the focus.
-  const like = asleepLike(choices.filter((c) => !reads.has(c.tab.id)), front, MAX_PAGES - ids.length);
+  const like = asleepLike(choices.filter((c) => c.tab.id === front || !reads.has(c.tab.id)), front, MAX_PAGES - ids.length);
   const openLike = async () => { if (like) { list.current?.querySelector<HTMLElement>("input:checked")?.focus({ preventScroll: true }); await Promise.all(like.ids.map(openIt)); } };
   const says = note || (chosen === null ? "Looking at your open pages…" : full ? `That is ${MAX_PAGES} pages, the most at once.` : ids.length < MIN_PAGES ? "Tick at least two pages." : "");
   return (

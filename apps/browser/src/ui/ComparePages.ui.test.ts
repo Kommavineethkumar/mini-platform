@@ -117,6 +117,16 @@ it("opens a tab that is asleep without leaving the one in front, and adds it", a
   expect(table()[1]).toEqual(["Price", "£49.50", "£39", "£29"]);
 });
 
+it("opens the sleeping pages of the front one's group in one press", async () => {
+  await start([tab("tarn", "Tarn", { group: "g" }), tab("fell", "Fell", { group: "g", sleeping: true }), tab("moor", "Moor", { group: "g", sleeping: true }), tab("news", "News", { sleeping: true })], "tarn");
+  await openFromMenu();
+  ensurePage.mockImplementation(async (t) => { load(t.id); });
+  await press(button("Open the other 2 in this group to compare"));
+  await settle(120);
+  expect(list()).toEqual([["Tarn", true], ["Fell", true], ["Moor", true], ["News", undefined]]);
+  expect(button("Open the other 2 in this group to compare")).toBeUndefined();
+});
+
 it("goes to a page, takes one out, and goes back to the ticks when only one is left", async () => {
   await start([tab("tarn", "Tarn"), tab("fell", "Fell"), tab("moor", "Moor")], "tarn");
   await openFromMenu();
@@ -132,8 +142,8 @@ it("goes to a page, takes one out, and goes back to the ticks when only one is l
   expect(button("Compare")?.disabled).toBe(true);
   await press(must(dialog()).querySelector<HTMLInputElement>("input:not(:checked)"));
   await press(button("Compare 2 pages"));
-  expect(table()[0]).toEqual(["Page", "Fell kettle", "Tarn kettle"]);
-  await press(must(dialog()).querySelector<HTMLElement>(".cmp-go"));
+  expect(table()[0]).toEqual(["Page", "Tarn kettle", "Fell kettle"]);
+  await press(must(dialog()).querySelectorAll<HTMLElement>(".cmp-go")[1]);
   expect(dialog()).toBeNull();
   expect(tabs.peek().activeId).toBe("fell");
 });

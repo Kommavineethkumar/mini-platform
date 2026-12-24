@@ -18,7 +18,7 @@
 .cmp-bar { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); padding-inline: var(--sp-5); }
 .cmp-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; border-top: var(--bw) solid var(--hair); }
 .cmp-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.cmp-scroll > table { --cmp-side: 168px; --cmp-col: 176px; width: 100%; min-width: calc(var(--cmp-side) + var(--cmp-n) * var(--cmp-col)); table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--fs-body); line-height: var(--lh); }
+.cmp-scroll > table { --cmp-side: 152px; --cmp-col: 160px; width: 100%; min-width: calc(var(--cmp-side) + var(--cmp-n) * var(--cmp-col)); table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--fs-body); line-height: var(--lh); }
 .cmp-scroll :is(th, td) { padding: var(--sp-25) var(--sp-3); border-bottom: var(--bw) solid var(--hair); text-align: start; vertical-align: top; font-weight: var(--fw-regular); overflow-wrap: anywhere; }
 .cmp-scroll tr > :first-child { width: var(--cmp-side); position: sticky; inset-inline-start: 0; z-index: 1; padding-inline-start: var(--sp-5); background: var(--sheet); }
 .cmp-scroll thead th { position: sticky; top: 0; z-index: 2; background: var(--sheet); }
