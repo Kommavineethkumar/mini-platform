@@ -38,7 +38,7 @@
 .tc-stands small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .tc-stands li.stuck small { color: var(--warn-ink); }
 .tc-stands li.done { color: var(--muted); }
-.tc-part { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding-left: calc(var(--sp-35) + var(--sp-2)); font-size: var(--fs-sm); }
+.tc-part { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding-left: calc(14px + var(--sp-2)); font-size: var(--fs-sm); } /* style-ok: starts where the words after the 14px box do */
 .tc-part.tc-open { flex: none; padding: 0; }
 .tc-stands .tc-part small { display: inline; color: var(--muted); }
 .tc-box { box-sizing: border-box; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; margin-top: var(--sp-05); border: var(--bw-md) solid var(--hair3); border-radius: var(--r-round); }
