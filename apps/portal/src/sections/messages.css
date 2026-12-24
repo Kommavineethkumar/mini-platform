@@ -225,3 +225,12 @@ button.msg-card:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 :root[data-pointer="coarse"] .msg-add { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .msg-add { transition: none; } }
 :root[data-motion="reduced"] .msg-add, :root[data-motion-off] .msg-add { transition: none; }
+
+/* An answer to one message (AnswerTo.tsx): what it answers over its words, and over the box while it is written. One line each. */
+.msg-quote { display: flex; align-items: center; gap: var(--sp-15); width: fit-content; max-width: 100%; box-sizing: border-box; margin: 0; padding: 0 var(--sp-15); border: 0; border-left: 2px solid var(--hair3); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-meta); line-height: 1.6; text-align: left; cursor: pointer; }
+.msg-quote b, .msg-answering b { font-weight: var(--fw-semibold); }
+.msg-quote:hover { background: var(--hover); color: var(--ink); }
+.msg-quote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.msg-item[data-mine] .msg-quote { margin-left: auto; }
+.msg-answering { display: flex; align-items: center; gap: var(--sp-15); padding-left: var(--sp-2); border-left: 2px solid var(--accent-fill); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.msg-answering > .ell { flex: 1; min-width: 0; }
