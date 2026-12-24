@@ -43,6 +43,9 @@
   border-radius: var(--c-btn-r, var(--pt-btn-radius));
   font-weight: var(--pt-btn-weight);
 }
+/* That border is the button's one edge: the kit's ring stays off it. */
+.portal-page .btn:not(.sm, .lg, .mini-linkbtn, .primary, .danger, .ghost) { box-shadow: var(--c-btn-sh, none); }
+.portal-page .btn:not(.sm, .lg, .mini-linkbtn, .primary, .danger, .ghost):hover:not(:disabled) { border-color: var(--hair3); box-shadow: var(--c-btn-hov-sh, none); }
 .portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm, .lg, .mini-linkbtn) { border-color: transparent; }
 .portal-page .chip, .adm-queue .chip { border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x, var(--sp-25)); }
 /* Table heads speak in sentence case at the small step: not mono, not uppercase, not tracked out. */
@@ -109,6 +112,11 @@
 .portal-cell { min-width: 0; padding: var(--sp-15) 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .portal-cell > b { display: block; font-weight: var(--fw-semibold); }
 .portal-cell > .muted { display: block; font-size: var(--fs-meta); }
+/* What the other columns said, under the name in a narrow pane (fitTable.tsx). */
+.portal-fit { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); }
+.portal-fit > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); }
+.portal-fit > div + div { margin-top: var(--sp-05); }
+.portal-fit dd { margin: 0; min-width: 0; }
 .portal-reveal { display: contents; }
 /* A count that may pop when it changes needs a box to scale. */
 .portal-count { display: inline-block; }
@@ -788,6 +796,7 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 /* Policies: a high-risk rule is a sentence with its two buttons at the end. */
 .portal-rules { margin-top: var(--sp-2); }
 .portal-rule-words { flex: 1; min-width: 0; font-size: var(--fs-body); overflow-wrap: anywhere; }
+.portal-rule-nobody { display: block; margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--warn-ink); }
 .portal-rule-pair { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .portal-rule-pair > * { flex: 1 1 10rem; min-width: 0; }
 .portal-rule-says { margin: 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--wash); font-size: var(--fs-body); overflow-wrap: anywhere; }

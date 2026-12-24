@@ -1,5 +1,6 @@
 // A chat or one run as Markdown. Pure (what it imports at run time is pure too), so the view
 // (ui/export.ts), the command palette and the worker action `agent.chat.export.v1` all write the same text.
+import { speaker } from "./brought";
 import { redactSecrets } from "./memory/safety";
 import { shownSources, sourceMarkdown } from "./sources";
 import type { Conversation, Run, Step } from "./types";
@@ -131,6 +132,7 @@ export function chatMarkdown(a: Conversation | { conv?: Conversation; runs: RunM
   const parts = [`# ${title}`];
   const day = o.date ? chatExportDate(conv, o.tzOffsetMinutes) : "";
   if (day) parts.push(`_${day}_`);
+  for (const t of conv.brought?.turns ?? []) parts.push(`## ${conv.brought ? speaker(conv.brought, t.who) : "You"}\n\n${closeOpenFence(t.text)}`);
   for (const it of conv.items) {
     if (it.kind === "user") {
       // An attachment is named, never included: its contents (an image, a file's text) stay in the chat.

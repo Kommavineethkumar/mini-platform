@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
-import { apps, focusedId, layout, sidebarCollapsed, sidebarSheet, winW } from "../state/store";
+import { apps, focusedId, layout, peerWindows, sidebarCollapsed, sidebarSheet, winW } from "../state/store";
 import { presenting } from "../state/audience";
 import { statusItems, type ShownStatus } from "../state/status";
 import { savedLayouts, type SavedLayout } from "../state/savedLayouts";
@@ -68,9 +68,8 @@ describe("the top bar at rest", () => {
     const panes = b.querySelector<HTMLElement>('.tb-layouts .ib[aria-label="2 panes"]');
     reachable(panes, "Panes");
     expect(must(panes, "panes").closest("[data-rest]")?.getAttribute("data-rest")).toBe("hover");
-    const edit = b.querySelector<HTMLElement>(".tb-edit");
-    reachable(edit, "Edit layout");
-    expect(must(edit, "edit").closest("[data-rest]")?.getAttribute("data-rest")).toBe("hover");
+    // Simple first: Edit layout is in the layout menu, so the band leaves it out until it is needed.
+    expect(b.querySelector(".tb-edit")).toBeNull();
     reachable(b.querySelector('.tb-view button[aria-label="View options"]'), "View options");
     reachable(b.querySelector('[data-tbact="more"]'), "More actions");
     reachable(b.querySelector('[data-testid="topbar-controls"]'), "Controls");
@@ -122,20 +121,28 @@ describe("the top bar at rest", () => {
     expect(currentStops()).toEqual([more]);
   });
 
-  it("shows the pane count and Edit layout without hover while they are in use", () => {
+  it("shows Edit layout in the band where the layout buttons are not", () => {
+    act(() => { winW.value = 700; });
+    mount();
+    reachable(band().querySelector(".tb-edit"), "Edit layout");
+  });
+
+  it("shows the pane count without hover while it is in use", () => {
     layout.value = { mode: 2, items: [{ id: "v1", appId: APP, viewId: "main", slot: "pane" }, { id: "v2", appId: "dev.test.timer", viewId: "main", slot: "pane" }] } as never;
     mount();
     const panes = must(band().querySelector<HTMLElement>('.tb-layouts .ib[aria-label="1 pane"]'), "1 pane");
     expect(panes.closest("[data-rest]")).toBeNull();
   });
 
-  it("has Panes and Edit layout rows at the top of the Layout picker", () => {
+  it("has Panes at the top of the Layout picker and Edit layout behind More…", () => {
     mount();
     act(() => must(band().querySelector<HTMLButtonElement>(".lp-btn"), "Layout picker").click());
     const picker = must(document.querySelector<HTMLElement>('[role="menu"][aria-label="Arrange and saved layouts"]'), "picker");
     expect(picker.querySelectorAll(".lp-panes .ib")).toHaveLength(3);
-    const rows = [...picker.querySelectorAll<HTMLElement>('[role="menuitem"].mi')];
-    expect(rows[0]?.textContent).toContain("Edit layout");
+    const rows = () => [...picker.querySelectorAll<HTMLElement>('[role="menuitem"].mi')];
+    expect(rows().some((r) => r.textContent?.includes("Edit layout"))).toBe(false);
+    act(() => must(rows().find((r) => r.textContent?.includes("More…")), "More…").click());
+    expect(rows().some((r) => r.textContent?.includes("Edit layout"))).toBe(true);
   });
 });
 
@@ -159,11 +166,12 @@ describe("saved layouts in the Layout picker", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Apply Layout 6");
   });
 
-  it("shows a short list whole: one row behind More… would save nothing", () => {
-    savedLayouts.value = [1, 2, 3, 4, 5, 6].map(saved);
+  it("shows a short list whole; More… adds only the ways to arrange", () => {
+    savedLayouts.value = [1, 2, 3, 4, 5].map(saved);
     const p = openPicker();
-    expect(names(p)).toHaveLength(6);
-    expect(more(p)).toBeUndefined();
+    expect(names(p)).toHaveLength(5);
+    act(() => must(more(p), "More…").click());
+    expect(names(p)).toHaveLength(5);
   });
 });
 
@@ -204,12 +212,18 @@ describe("Controls", () => {
     expect(c().querySelector(".tb-ctl-dot")).not.toBeNull();
   });
 
-  it("names the windows row in plain words", () => {
+  it("has a windows row only when another window is open, in plain words", () => {
     mount();
+    const controls = () => act(() => must(band().querySelector<HTMLButtonElement>('[data-testid="topbar-controls"]'), "Controls").click());
+    controls();
+    expect(must(document.querySelector('[role="menu"][aria-label="Controls"]'), "Controls menu").textContent).not.toContain("Windows…");
+    controls();
+    act(() => { peerWindows.value = [{ windowId: "win_2", title: "Agent", views: [], focusedAt: 0 }] as never; });
     act(() => must(band().querySelector<HTMLButtonElement>('[data-testid="topbar-controls"]'), "Controls").click());
     const menu = must(document.querySelector<HTMLElement>('[role="menu"][aria-label="Controls"]'), "Controls menu");
     expect(menu.textContent).toContain("Windows…");
-    expect(menu.textContent).toContain("Other windows and runtimes");
-    expect(menu.textContent).not.toContain("Windows and runtimes");
+    expect(menu.textContent).toContain("1 other window is open");
+    expect(menu.textContent).not.toContain("runtimes");
+    act(() => { peerWindows.value = []; });
   });
 });

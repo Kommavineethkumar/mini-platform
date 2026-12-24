@@ -55,7 +55,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     try {
       const list = await api.orgTasks({ assignee: "me" });
       if (!current()) return;
-      if (!Array.isArray(list)) throw new Error("Team Board received an incomplete assigned-task list.");
+      if (!Array.isArray(list)) throw new Error("Board received an incomplete assigned-task list.");
       scope.confirmed = list;
       setTasks(list);
       setError(null);
@@ -132,7 +132,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       if (typeof created?.id !== "string" || !created.id.trim() || previousIds.has(created.id) ||
           created.title !== expectedTitle || created.assignee !== assignee || created.workspaceId !== bare(ctx.workspace) ||
           created.projectId !== (bare(ctx.project) || null)) {
-        throw new Error("Team Board could not confirm this new task. Your draft is still here. Refresh My tasks before trying again.");
+        throw new Error("Board could not confirm this new task. Your draft is still here. Refresh My tasks before trying again.");
       }
       setText(current => current === draft ? "" : current);
       mini.ui.toast(hereName ? `Task added in ${hereName}.` : "Task added.");
@@ -169,7 +169,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     const current = matches?.length === 1 ? matches[0] : undefined;
     if (!current || current.done || bare(current.scope.workspace.id) !== bare(shown.scope.workspace.id) ||
         bare(current.scope.project?.id) !== bare(shown.scope.project?.id)) {
-      mini.ui.toastError("Team Board could not confirm that assignment. Refresh My tasks and try again.");
+      mini.ui.toastError("Board could not confirm that assignment. Refresh My tasks and try again.");
       return;
     }
     openTask(current);
@@ -184,7 +184,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
     const rows = scope.confirmed?.filter(task => task.id === id);
     const task = rows?.length === 1 ? rows[0] : undefined;
     if (!workspace || !task || task.done || task.workspaceId !== workspace || bare(task.scope.workspace.id) !== workspace) {
-      mini.ui.toastError("Team Board could not confirm that assignment. Refresh My tasks and try again.");
+      mini.ui.toastError("Board could not confirm that assignment. Refresh My tasks and try again.");
       return false;
     }
     return openTask(task);

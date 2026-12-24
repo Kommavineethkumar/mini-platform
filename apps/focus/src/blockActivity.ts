@@ -25,13 +25,13 @@ const MINUTE = 60_000;
 export function blockCall(m: Moment, now: number, workspace?: string): Record<string, unknown> {
   const id = BLOCK_ACTIVITY;
   // The workspace the block is in: a press after a switch is refused instead of changing the other timer, as on the widget.
-  const button = (what: string, label: string) => ({ id: what, label, action: RUNS[what], ...(workspace ? { input: { expectedWorkspace: workspace } } : {}) });
+  const button = (what: string, label: string, done?: string) => ({ id: what, label, action: RUNS[what], ...(done ? { done } : {}), ...(workspace ? { input: { expectedWorkspace: workspace } } : {}) });
   if (m.state === "gone") return { op: "end", id, dismissAfterMs: 0 };
   if (m.state === "done") return { op: "end", id, final: { title: "Focus block complete", ...(m.minutes >= 1 ? { subtitle: `${m.minutes} min` } : {}), icon: "check", tint: "ok" }, dismissAfterMs: 10_000 };
   const fields: Record<string, unknown> = m.state === "running"
     ? {
         title: "Focus", subtitle: "Counting down to the end of the block", icon: "clock", startedAt: now, endsAt: m.endsAt, staleAt: m.endsAt + 2 * MINUTE,
-        actions: [button(PAUSE, "Pause"), ...(m.durationMin + MORE_MIN <= BLOCK_MAX ? [button(MORE, `Add ${MORE_MIN} min`)] : [])],
+        actions: [button(PAUSE, "Pause"), ...(m.durationMin + MORE_MIN <= BLOCK_MAX ? [button(MORE, `Add ${MORE_MIN} min`, `${MORE_MIN} minutes added`)] : [])],
       }
     : { title: "Focus is paused", subtitle: `${minutesLeft(m.remainingMs)} min left`, icon: "pause", compact: { text: "Paused" }, actions: [button(RESUME, "Resume")] };
   if (m.fresh) return { op: "start", id, kind: "timer", ...fields };

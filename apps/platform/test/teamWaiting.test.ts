@@ -62,6 +62,21 @@ it("keeps to the people of a meeting, tells a guest from a teammate, and says wh
   expect(p.sent).toEqual([]);
 });
 
+it("tells whose work the person looks after, with what is due before they are back", async () => {
+  const cover = { id: "u_asha", name: "Asha", note: "The demo is on Friday" }, back = new Date(NOW + 5 * 24 * H).setHours(0, 0, 0, 0);
+  const p = fakePortal({
+    given: [], mine: [], theirs: { u_ben: [mine("later", ASHA, NOW, { due: day(5) }), mine("second", ASHA, NOW, { due: day(4) }), mine("first", ASHA, NOW, { due: day(-1), projectId: "p1" }), mine("none", ASHA, NOW), mine("done", ASHA, NOW, { due: day(1), done: true }), mine("else", ASHA, NOW, { due: day(1), workspaceId: "w9" })] },
+    status: [["u_ben", { v: 1, text: "Away", at: 1, until: back, day: day(5), cover }], ["u_vic", { v: 1, text: "Out", at: 1, until: back, cover: { id: "u_ben", name: "Ben" } }], ["u_sam", { v: 1, text: "Gone", at: 1, until: NOW - H, cover }]],
+  });
+  const r = await waiting(p);
+  expect(r.covering).toEqual([{ for: "Ben", says: "Away", until: day(5), note: "The demo is on Friday", tasks: [expect.objectContaining({ task: "first", due: day(-1), late: true, where: "Launch", link: expect.stringContaining("task%3Afirst") }), expect.objectContaining({ task: "second", due: day(4) })] }]);
+  expect(await waiting(p, { limit: 1 })).toMatchObject({ covering: [{ tasks: [{ task: "first" }] }], more: { "covering.Ben": 1 } });
+  expect(await waiting(p, { person: "Vic" })).not.toHaveProperty("covering");
+  // That part is not everything: without it, the rest is still told.
+  const q = fakePortal({ given: [], mine: [], refuse: { "core/status": { status: 503, code: "unavailable", message: "Not now." } } });
+  expect(await waiting(q)).toMatchObject({ gaps: [expect.stringMatching(/looks after could not be read: Not now/)] });
+});
+
 it("says what is with the person, and keeps to one teammate when asked", async () => {
   const p = fakePortal({
     given: [given("g1", BEN, NOW - H), given("g2", VIC, NOW - H)],

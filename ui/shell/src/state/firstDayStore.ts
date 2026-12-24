@@ -114,6 +114,20 @@ const write = async (scope: CollabScope, op: { op: "set"; id: string; value: unk
   const r = path ? await req<{ applied?: { seq: number }[] } | null>("POST", path, { session, ops: [op] }) : null;
   return r?.applied?.[0]?.seq ?? null;
 };
+/** Put one event in the place's Schedule, and take it back while nobody has changed it. Throws `NotDone` with the reason. */
+export async function putEvent(scope: CollabScope, value: unknown): Promise<{ id: string; seq: number }> {
+  const id = crypto.randomUUID(), seq = await write(scope, { op: "set", id, value, ifSeq: 0 }).catch((e: unknown) => { throw new NotDone(whyNot(e, scope)); });
+  if (seq === null) throw new NotDone("Schedule did not take the event.");
+  return { id, seq };
+}
+/** False when somebody has changed it since. */
+export const dropEvent = async (scope: CollabScope, event: { id: string; seq: number }): Promise<boolean> =>
+  (await write(scope, { op: "del", id: event.id, ifSeq: event.seq })) !== null || !(await readTeamRoom(scope, STARTER_APPS.event.id, "schedule")).some((e) => e.id === event.id);
+/** What stands in the way of a time: the place's events and the busy times people share there. */
+export const readTimes = async (scope: CollabScope): Promise<{ events: CoreEntry[]; busy: CoreEntry[] }> => {
+  const [events, busy] = await Promise.all([readTeamRoom(scope, STARTER_APPS.event.id, "schedule"), readTeamRoom(scope, STARTER_APPS.event.id, "schedule-busy").catch(() => [])]);
+  return { events, busy };
+};
 const nobody = { assignee: null, assigneeLabel: null };
 
 /** Give the task, set the event and leave the hello. Throws `NotDone` with the reason, and then nothing is left of it. */
@@ -126,11 +140,7 @@ export async function giveFirstDay(scope: CollabScope, to: Member, pick: { task?
         .catch((e) => { throw e instanceof HostError && e.status === 409 ? new NotDone(`Somebody took “${title}” a moment ago. Choose another task.`) : e; });
       given.task = { id, title, updatedAt: r?.task?.updatedAt ?? 0 };
     }
-    if (pick.event) {
-      const id = crypto.randomUUID(), seq = await write(scope, { op: "set", id, value: pick.event, ifSeq: 0 });
-      if (seq === null) throw new NotDone("Schedule did not take the event.");
-      given.event = { id, seq };
-    }
+    if (pick.event) given.event = await putEvent(scope, pick.event);
     const doc = (await readCoreRoom(scope, "starters"))?.entries ?? [], id = helloId(to.userId, me.id), was = doc.find((e) => e.id === id);
     const value = helloValue({ to: to.userId, byName: me.name, at, words: cleanWords(pick.words), task: given.task ? { id: given.task.id, title: given.task.title } : null, event: given.event?.id ?? null });
     // What was left long ago goes with it, so the room does not fill up.

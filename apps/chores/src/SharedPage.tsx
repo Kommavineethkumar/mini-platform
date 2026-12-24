@@ -6,13 +6,13 @@ import { menuAt, type MenuAt } from "./ChoreMenu";
 import { capital, dateText, fullDate } from "./days";
 import { useSettled } from "./motion";
 import { useRowStops } from "./rowStops";
-import { doneWhen, helping, mayThank, namesText, turnText, type SharedChore, type SharedDone } from "./shared";
+import { doneWhen, helping, mayThank, namesText, onItFor, turnText, type SharedChore, type SharedDone } from "./shared";
 import type { Back, Shared } from "./useShared";
 
 const SHOWN = 12;
 
-export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNote, onMenu, onEntry, onTell, onTick }: {
-  c: SharedChore; shared: Shared; today: string; onDone: () => void; onDoneOn: () => void; onAskHand: () => void; onNote: () => void; onMenu: (at: MenuAt) => void; onEntry: (e: SharedDone) => void;
+export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNote, onOnIt, onMenu, onEntry, onTell, onTick }: {
+  c: SharedChore; shared: Shared; today: string; onDone: () => void; onDoneOn: () => void; onAskHand: () => void; onNote: () => void; onOnIt: (what: "on-it" | "not-on-it") => void; onMenu: (at: MenuAt) => void; onEntry: (e: SharedDone) => void;
   /** Makes a change and says it with a way back. */
   onTell: (text: string, work: () => Promise<Back>) => void;
   onTick: (part: string, yes: boolean) => void;
@@ -21,7 +21,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
   const [passing, setPassing] = useState<{ x: number; y: number } | null>(null);
   const page = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
-  const { row, line, turn, passedBy, asks, helps } = c, { me, mayWrite } = shared, name = row.name;
+  const { row, line, turn, passedBy, asks, helps, on } = c, { me, mayWrite } = shared, name = row.name;
   const inLine = line.some((p) => p.id === me.id), mine = turn?.id === me.id, others = line.filter((p) => p.id !== me.id && !c.back.has(p.id));
   const doneByMe = c.history.some((h) => h.mine && h.day === today);
   const lastBy = (id: string) => c.history.find((h) => h.by?.id === id || h.with?.some((p) => p.id === id))?.day;
@@ -31,7 +31,9 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
     ["Place", row.place ?? ""],
   ].filter(([, v]) => v);
   const iAsk = asks?.by.id === me.id, iHelp = !!helps && mine, word = asks?.note ?? helps?.note;
-  const whose = asks || helps ? turnText(c, me.id) : !turn || line.length < 2 ? "" : mine ? (passedBy ? `Your turn, passed on by ${passedBy.name}` : "Your turn") : `${turn.name}'s turn${passedBy ? `, passed on by ${passedBy.id === me.id ? "you" : passedBy.name}` : ""}`;
+  const whose = on || asks || helps ? turnText(c, me.id) : !turn || line.length < 2 ? "" : mine ? (passedBy ? `Your turn, passed on by ${passedBy.name}` : "Your turn") : `${turn.name}'s turn${passedBy ? `, passed on by ${passedBy.id === me.id ? "you" : passedBy.name}` : ""}`;
+  // For one that is not due for long the menu has it, so the ways to look back stay on the page.
+  const onIt = row.status === "later" && !on ? undefined : onItFor(c, me.id);
   const state = useRef<HTMLParagraphElement>(null), takers = useRef<HTMLOListElement>(null), times = useRef<HTMLElement>(null);
   const shown = all ? c.history : c.history.slice(0, SHOWN), keyOf = (h: SharedDone) => `${h.day}:${h.by?.id ?? ""}`;
   useSettled(state, `${row.when} ${whose}`);
@@ -44,9 +46,8 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
       {mayWrite && <div class="ch-acts">
         <Button icon={doneByMe ? "check" : undefined} disabled={doneByMe} onClick={onDone}>{doneByMe ? "Done today" : row.doneToday ? "I did it too" : "Done"}</Button>
         {/* Whoever just did it is the one who knows what the next person should. */}
-        {doneByMe ? <Button haspopup="dialog" onClick={onNote}>{c.notes.some((n) => n.by.id === me.id) ? "Edit note" : "Leave a note"}</Button> : <Button haspopup="dialog" onClick={onDoneOn}>Done on another day</Button>}
+        {doneByMe ? <Button haspopup="dialog" onClick={onNote}>{c.notes.some((n) => n.by.id === me.id) ? "Edit note" : "Leave a note"}</Button> : onIt ? <Button onClick={() => onOnIt(onIt)}>{onIt === "on-it" ? "I’m on it" : "I’m not on it"}</Button> : <Button haspopup="dialog" onClick={onDoneOn}>Done on another day</Button>}
         <Button haspopup="menu" onClick={(e) => onMenu(menuAt(e, row, "not-now"))}>Not now</Button>
-        <span class="ch-grow" />
         <IconButton icon="more" label={`More for ${name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
       </div>}
       {(word || (mayWrite && (asks || iHelp))) && <div class="ch-hand">

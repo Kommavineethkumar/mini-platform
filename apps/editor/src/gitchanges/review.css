@@ -3,6 +3,8 @@
 .ed .col:has(> .rv) > :not(.rv) { visibility: hidden; }
 .ed .rv { container-type: inline-size; position: absolute; inset: 0; z-index: 30; /* style-ok: over the column it covers, under the menus */ display: flex; flex-direction: column; min-height: 0; background: var(--ground); }
 .ed .rv-bar { flex: none; display: flex; align-items: center; gap: var(--sp-15); min-height: calc(36px * var(--text-scale)); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+/* What changed in the file is the second line of the same header: one line, under both. */
+.ed .rv-bar:has(+ .rv-what) { border-bottom: 0; }
 .ed .rv-bar h2 { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--sp-15); margin: 0; color: var(--ink); font-size: inherit; font-weight: var(--fw-medium); }
 .ed .rv :is(h2, .rv-note, .rv-end) > svg { flex: none; }
 .ed .rv-bar h2 .n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

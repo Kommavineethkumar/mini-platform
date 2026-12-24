@@ -34,6 +34,8 @@ export interface WidgetChosen {
   text?: string;
   /** The `id` of an option whose chosen thing is not there any more: the data is what the default shows, and the card says so. */
   gone?: string;
+  /** The `id` of an option that has to be chosen before there is anything to show ("One note"). The card then has a button that opens the sheet. */
+  ask?: string;
 }
 
 export const WIDGET_OPTIONS_MAX = 4;
@@ -111,6 +113,13 @@ export function withWidgetOption(options: readonly WidgetOption[], input: Record
     if (v !== widgetOptionDefault(o)) out[o.id] = v;
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+/** What an answer of `from` says when it has nothing to offer: what makes there be something ("Add a label to a task in Board…"). */
+export const WIDGET_NONE_MAX = 160;
+export function readWidgetNone(output: unknown): string | undefined {
+  const s = isObj(output) && typeof output.none === "string" ? output.none.replace(/\s+/g, " ").trim() : "";
+  return s && chars(s) <= WIDGET_NONE_MAX ? s : undefined;
 }
 
 /** The choices of an answer of `from`, leniently: what is not a choice, a repeat or past the hundredth is left out, long words are cut. */
