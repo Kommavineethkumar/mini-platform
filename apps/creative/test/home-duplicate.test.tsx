@@ -47,7 +47,8 @@ it("starts a new one with the same kind, voting rules and card order, without ca
   expect(titles()).toContain("Copy of Planning");
   const copy = rows[1];
   expect(copy?.value).toEqual({ title: "Copy of Planning", kind: "review", by: rico, at: expect.any(Number) });
-  expect(fx.opened).toEqual([roomOf("s1"), roomOf(copy?.id ?? "")]);
+  // The list reads rooms too, for what waits in them; the copy's is opened to write its rules.
+  expect(fx.opened).toEqual(expect.arrayContaining([roomOf("s1"), roomOf(copy?.id ?? "")]));
   expect(made.update).toHaveBeenCalledExactlyOnceWith("rules", expect.objectContaining({ votes: 3, hidden: true, by: rico }));
   expect(localStorage.getItem(orderKey(copy?.id ?? ""))).toBe("votes");
   expect(from.close).toHaveBeenCalled();
@@ -58,10 +59,11 @@ it("starts a new one with the same kind, voting rules and card order, without ca
 });
 
 it("writes no rules where the first has none of its own, and says so when they could not be read", async () => {
-  fx.rooms.set(roomOf("s1"), sessionRoom());
+  const made = sessionRoom();
+  fx.rooms.set(roomOf("s1"), sessionRoom()).set("*", made);
   await show();
   await duplicate("Planning");
-  expect(fx.opened).toEqual([roomOf("s1")]);
+  expect(made.update).not.toHaveBeenCalled();
   expect(root.querySelector(".creative-notice:not(.creative-undo)")).toBeNull();
   fx.rooms.clear();
   await duplicate("Copy of Planning");

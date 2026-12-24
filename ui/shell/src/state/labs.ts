@@ -482,7 +482,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "gaps",
     name: "Even gaps",
-    sentence: "While you move a shape in a row or a column, it snaps where the space beside it matches the spaces already there, and shows their size.",
+    sentence: "While you move a shape, see how far it is from the nearest ones. In a row or a column it settles where the spaces are equal, and marks them. On unless you turn it off.",
     where: "Canvas, moving shapes",
     switch: { kind: "app", app: CANVAS_APP, key: "labsGaps" },
   },
@@ -610,7 +610,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "tidyup",
     name: "Line up",
-    sentence: "Tidy a loose selection into a neat grid in one step, then switch to colour columns or most votes first.",
+    sentence: "After Tidy up, a small note offers colour columns or most votes first, or puts everything back.",
     where: "Canvas, Arrange",
     switch: { kind: "app", app: CANVAS_APP, key: "labsLineUp" },
   },

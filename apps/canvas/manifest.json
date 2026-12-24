@@ -566,7 +566,7 @@
       "key": "labsLineUp",
       "type": "boolean",
       "title": "Labs: Line up",
-      "description": "Tidy a loose selection into a neat grid in one step: select notes or shapes and choose Line up in the Arrange menu or press Alt+G. The note that follows switches to colour columns or, while a dot vote's votes are shown, most dots first, and Put back returns them. Each is one undo step. Off by default; also in Settings › Labs.",
+      "description": "After you tidy up a selection (Tidy up in the Arrange menu, or Alt+G), a small note switches it to colour columns or, while a dot vote's votes are shown, most dots first, and Put back returns everything. Each is one undo step. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
