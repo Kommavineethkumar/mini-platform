@@ -55,7 +55,7 @@ const todoRow = (t: Todo): Obj => ({ v: 1, text: t.text, day: t.day ?? "", by: t
 export type Part = PlanItem | Booking | Bring | DateIdea | Todo;
 const rowFor = (id: string, v: Part): Obj => (id.startsWith("p.") ? planRow(v as PlanItem) : id.startsWith("b.") ? bookingRow(v as Booking) : id.startsWith("d.") ? datesRow(v as DateIdea) : id.startsWith("j.") ? todoRow(v as Todo) : bringRow(v as Bring));
 
-function readHead(id: string, v: unknown): Trip | null {
+export function readHead(id: string, v: unknown): Trip | null {
   if (!isObj(v)) return null;
   const [from, to] = list(v.dates);
   return readTrip({ id, name: line(v.name, NAME_MAX), from, to, when: line(v.when, NAME_MAX), places: line(v.places, LINE_MAX), note: cut(v.note, NOTE_MAX) });

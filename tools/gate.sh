@@ -122,6 +122,7 @@ if [ -n "${GATE_STEPS_OVERRIDE:-}" ]; then
 else
   add check-case "node tools/check-case.mjs"
   add chromium-age "node tools/chromium-pack.mjs check"
+  add keyboard-reach "node tools/keyboard-reach.mjs"
   # The no-history mode: the full mode needs the merge-base, which a shallow clone does not have (tools/check-look-adoption.mjs).
   add check-look-adoption "node tools/check-look-adoption.mjs --structure"
   add typecheck "pnpm typecheck"

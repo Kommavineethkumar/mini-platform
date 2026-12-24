@@ -78,8 +78,7 @@ it("discovers each permitted MCP connection separately and only loads the reques
   ] });
   await runTurn(p, { text: "Find release tickets", options: opts({ mode: "read" }) });
   const catalog = p.requests[0].system;
-  expect(catalog).toContain("mcp.tickets (1)");
-  expect(catalog).toContain("mcp.calendar (1)");
+  expect(catalog).toMatch(/Installed apps you can use:.*MCP · calendar, MCP · tickets/);
   expect(JSON.stringify(p.requests)).not.toContain("writeonly");
   expect(p.requests[1].tools?.filter(s => s.name.startsWith("mcp__")).map(s => s.name)).toEqual(["mcp__tickets__search"]);
   expect(p.invocations.map(i => i.action)).toEqual(["mcp.tickets.search"]);

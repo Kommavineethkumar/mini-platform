@@ -285,7 +285,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   focusgoal: "Set hours to focus this week, and see calmly what it takes from here.",
   // Board
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
-  whohasroom: "See how open tasks are spread, and hand a task nobody has to someone.",
+  whohasroom: "See what each person has open and when they are away or busy, then hand over a task.",
   quietcards: "Marks the started cards that nobody has touched for a few days.",
   sinceyou: "Says what changed on a board since you last had it open.",
   tasksfromlist: "Turns pasted lines into tasks, after you check them.",
