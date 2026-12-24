@@ -49,7 +49,7 @@ export const ICON_CHOICES: readonly string[] = [
   "check", "tasks", "clipboard", "list", "kanban", "cal", "clock", "alarm", "timer", "note", "book", "folder",
   "users", "user", "hire", "badge", "deal", "support", "chat", "mail", "phone", "announce", "bell", "flag",
   "chart", "pie", "growth", "target", "money", "wallet", "card", "receipt", "calculator", "bank", "scales", "tag",
-  "cart", "shop", "box", "parcel", "warehouse", "truck", "car", "plane", "place", "globe", "map", "home",
+  "cart", "shop", "box", "warehouse", "truck", "car", "plane", "place", "globe", "map", "home",
   "office", "factory", "tools", "key", "lock", "shield", "laptop", "server", "db", "code", "cloud", "zap",
   "idea", "rocket", "star", "trophy", "gift", "ticket", "heart", "health", "pill", "fitness", "pet", "plant",
   "food", "coffee", "cake", "bed", "school", "language", "science", "puzzle", "palette", "image", "camera", "music",

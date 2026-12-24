@@ -7,6 +7,8 @@ import { reviveApp, undo } from "../src/core/app/history";
 import type { PromptMessage } from "../src/core/app/prompt";
 import { artIn } from "../src/core/draw/pictureArt";
 import { readIcon } from "../src/core/draw/iconArt";
+import { faceOf } from "../src/core/appIcon";
+import { lookOf, movedTo, named } from "../src/core/naming";
 import { draftToManifest } from "../src/core/generate";
 import { installPackage } from "../src/core/package";
 import type { Draft } from "../src/core/types";
@@ -124,6 +126,18 @@ describe("a change", () => {
     expect(s.asked.icon[0][1].content).toMatch(/a small cactus in a pot[\s\S]*@@HUE 150/);
     expect(next.draft.app && undo(next.draft.app).header.drawn?.hue).toBe(150);
     expect(next.draft.app?.html).toBe(draft.app?.html);
+  });
+  it("puts a new drawing in the place of a symbol chosen before, and a symbol asked for by name in the place of a drawing", async () => {
+    const draft = { ...(await made()), icon: { glyph: "heart" } };
+    const drawn = (await turn({ ...studio({ write: ["@@DRAW icon: a cactus"], icon: [icon(90)] }), draft, ask: "draw me a cactus icon" })).draft;
+    expect([drawn.icon, faceOf(drawn).drawn?.hue]).toEqual([undefined, 90]);
+    expect(drawn.app && movedTo(drawn, undo(drawn.app)).icon).toEqual({ glyph: "heart" });
+    const again = (await turn({ ...studio({ write: ["@@ICON star"] }), draft: drawn, ask: "use a plain star as the icon" })).draft;
+    expect([again.icon, faceOf(again).drawn, faceOf(again).glyph]).toEqual([{ glyph: "star" }, undefined, "star"]);
+    expect(again.app && faceOf(movedTo(again, undo(again.app))).drawn?.hue).toBe(90);
+    expect(lookOf(drawn)).not.toBe(lookOf(again));
+    const back = await named(again, { name: again.name });
+    expect([back.app?.turns.at(-1)?.ask, faceOf(back).drawn?.hue]).toEqual(["Use the icon Mini drew", 90]);
   });
   it("draws a picture again when asked", async () => {
     const draft = await made(), s = studio({ write: ["@@DRAW art-empty: a watering can"], picture: [scene("mid")] });

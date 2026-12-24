@@ -37,7 +37,7 @@ export type FormatCode = "no-html" | "truncated" | "bad-header" | "no-blocks";
 
 export type ParsedReply =
   | { kind: "full"; say?: string; header: AppHeader; html: string; fixes: string[]; useProblems?: string[] }
-  | { kind: "edits"; say?: string; blocks: EditBlock[]; uses?: AppUse[]; useProblems?: string[]; draws?: DrawAsk[] }
+  | { kind: "edits"; say?: string; blocks: EditBlock[]; uses?: AppUse[]; useProblems?: string[]; name?: string; icon?: string; draws?: DrawAsk[] }
   | { kind: "error"; code: FormatCode; detail: string };
 
 /** Names small models reach for that the kit spells differently. */
@@ -91,13 +91,17 @@ export function parseReply(reply: string): ParsedReply {
   // `@@DRAW icon: a fox`: Mini draws it (draw/draw.ts); the reply holds no shapes. It may be the whole reply.
   const draws: DrawAsk[] = [];
   text = text.replace(/^[ \t]*@@DRAW\b[ \t]*#?(icon|art-[a-z][a-z0-9-]{0,30})[ \t]*[:,-]?[ \t]*(.*)$\n?/gim, (_, what: string, wish: string) => { draws.push({ what: what.toLowerCase(), wish: cap(wish.trim(), DRAW_MAX) }); return ""; });
+  const naming = namingLines(text);
+  text = naming.rest;
+  const named = naming.name !== undefined || naming.icon !== undefined;
 
   const docStart = documentStart(text);
   const search = SEARCH_ANYWHERE.exec(text);
-  if (search && (docStart < 0 || search.index < docStart)) {
-    const parsed = parseBlocks(text);
+  // A new name or icon can be the whole change: code changes the title and the heading itself.
+  if ((search && (docStart < 0 || search.index < docStart)) || (named && docStart < 0)) {
+    const parsed = search ? parseBlocks(text) : { blocks: [] };
     if ("code" in parsed) return { kind: "error", ...parsed };
-    return { kind: "edits", ...(say ? { say } : {}), ...(draws.length ? { draws } : {}), blocks: parsed.blocks, ...(line ? { uses: line.uses } : {}), ...(line?.problems.length ? { useProblems: line.problems } : {}) };
+    return { kind: "edits", ...(say ? { say } : {}), ...(naming.name !== undefined ? { name: naming.name } : {}), ...(naming.icon !== undefined ? { icon: naming.icon } : {}), ...(draws.length ? { draws } : {}), blocks: parsed.blocks, ...(line ? { uses: line.uses } : {}), ...(line?.problems.length ? { useProblems: line.problems } : {}) };
   }
 
   if (docStart < 0 && draws.length) return { kind: "edits", ...(say ? { say } : {}), draws, blocks: [] };
@@ -117,6 +121,28 @@ export function parseReply(reply: string): ParsedReply {
   const useProblems = [...declared.problems, ...(moved.length ? uses.problems : [])];
   if (uses.uses.length) header.uses = uses.uses;
   return { kind: "full", ...(say ? { say } : {}), header, html, fixes, ...(useProblems.length ? { useProblems } : {}) };
+}
+
+/**
+ * `@@NAME New name` and `@@ICON cal`: how a change renames the app or gives it another icon, since an edit never carries the header.
+ * Read only above the first edit block, so a line of the app that looks like one is left alone. A name that is empty, or an icon
+ * nobody draws, counts as no line at all. `rest` is the reply without the lines.
+ */
+export function namingLines(reply: string): { name?: string; icon?: string; rest: string } {
+  const at = SEARCH_ANYWHERE.exec(reply)?.index ?? reply.length;
+  const doc = documentStart(reply);
+  const end = doc >= 0 ? Math.min(at, doc) : at;
+  let top = reply.slice(0, end);
+  const take = (line: RegExp): string | undefined => {
+    const m = line.exec(top);
+    if (!m) return undefined;
+    top = top.slice(0, m.index) + top.slice(m.index + m[0].length + 1);
+    return m[1].trim().replace(/^["'“”`]+|["'“”`]+$/g, "").trim();
+  };
+  const name = capWords(take(/^[ \t]*@@NAME\b[ \t]*(.*)$/m) ?? "", NAME_MAX);
+  const asked = (take(/^[ \t]*@@ICON\b[ \t]*(.*)$/m) ?? "").toLowerCase();
+  const icon = Object.hasOwn(ICON_ALIASES, asked) ? ICON_ALIASES[asked] : asked;
+  return { ...(name ? { name } : {}), ...(isGlyph(icon) ? { icon } : {}), rest: top + reply.slice(end) };
 }
 
 /** The list on an `@@USES` line. Text that is not a JSON list is a problem the model can fix. */

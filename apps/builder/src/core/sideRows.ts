@@ -3,7 +3,7 @@
 // of the app it has open, and rows that are new, changed or gone in the kept list. So no view undoes what another just said.
 // Pure: no DOM, no host.
 import type { SidebarEntry } from "@mini/sdk";
-import { faceFrom, faceUrl } from "./appIcon";
+import { type AppMark, faceFrom, faceUrl } from "./appIcon";
 import type { ProjectInfo } from "./persist";
 
 /** Rows kept in the sidebar: the apps changed last. The rest are under Your apps. */
@@ -25,6 +25,8 @@ export interface ThisView {
   /** The app it has open, and its name as it is now; none on Start. */
   project?: string;
   name?: string;
+  /** Its icon as it is now, which the kept list may not have yet. */
+  mark?: AppMark;
   /** A build runs here. */
   building: boolean;
   /** The build waits for Allow or Not now. */
@@ -53,8 +55,9 @@ export function rowChanges(have: readonly SidebarEntry[], projects: readonly Pro
     const state = mine ? { active: true, ...(view.building ? { loading: true } : {}), ...(view.asks || view.news ? { unread: true } : {}) } : theirs ? old?.state ?? {} : {};
     const subtitle = mine ? (view.asks ? "Needs your answer" : view.building ? "Building" : undefined) : theirs ? old?.subtitle : undefined;
     const title = titled(mine ? view.name ?? p.name : p.name || (theirs ? old?.title : undefined));
+    const mark = (mine ? view.mark : undefined) ?? p.mark;
     const row: Row = {
-      id, kind: "item", title, ...(p.mark ? { icon: faceUrl(faceFrom({ id: p.id, name: title, mark: p.mark })) } : {}), ...(subtitle ? { subtitle } : {}), state,
+      id, kind: "item", title, ...(mark ? { icon: faceUrl(faceFrom({ id: p.id, name: title, mark })) } : {}), ...(subtitle ? { subtitle } : {}), state,
       lastActiveAt: mine && view.building ? now : Math.max(p.updatedAt, theirs ? old?.lastActiveAt ?? 0 : 0),
       // Mini keeps an owner it is not given, so letting go of a row is said out loud.
       ownerInstance: mine ? view.me : theirs ? old?.ownerInstance ?? "" : "",

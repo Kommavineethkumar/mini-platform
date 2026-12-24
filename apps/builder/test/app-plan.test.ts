@@ -153,7 +153,7 @@ describe("the brief is kept with the app", () => {
     const changed = await runTurn(turn(edit.model, { draft: made.draft, ask: BIG_CHANGE, review: true, clarify: true }).req);
     expect(changed.status).toBe("done");
     expect(edit.calls).toHaveLength(1);
-    expect(edit.calls[0].messages).toEqual(editMessages({ header: made.draft.app!.header, turns: [{ ask: "A tally counter" }] }, made.draft.app!.html, BIG_CHANGE));
+    expect(edit.calls[0].messages).toEqual(editMessages({ header: { ...made.draft.app!.header, name: made.draft.name }, turns: [{ ask: "A tally counter" }] }, made.draft.app!.html, BIG_CHANGE));
   });
 
   it("keeps an edit prompt inside the budget: the brief is cut, then dropped, as the file grows", () => {

@@ -197,6 +197,13 @@ describe("barPlacement", () => {
     expect(p.tail).toBeGreaterThan(320);
     expect(barPlacement({ left: 0, top: 790, width: 800, height: 10 }, win)!.top).toBe(800 - 260);
   });
+  it("grows with a wide pane and with larger text, and never past the pane", () => {
+    const wide = { w: 2600, h: 1300 };
+    const at = (width: number, scale?: number) => barPlacement({ left: 0, top: 40, width, height: 1200 }, wide, scale)?.width;
+    expect([at(900), at(1200), at(2300)]).toEqual([640, 744, 860]);
+    expect(at(1200, 1.25)).toBe(930);
+    expect(at(700, 1.5)).toBe(700 - 24);
+  });
   it("falls back to centred (null) without a pane or for a narrow one", () => {
     expect(barPlacement(null, win)).toBeNull();
     expect(barPlacement({ left: 0, top: 0, width: BAR_MIN_PANE - 1, height: 500 }, win)).toBeNull();

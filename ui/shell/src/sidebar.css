@@ -439,7 +439,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .upd-btn[data-state="busy"] { opacity: .6; cursor: progress; }
 .upd-btn[data-state="busy"] svg { animation: upd-spin 1s linear infinite; }
 .upd-corner { position: absolute; right: -3px; top: -3px; box-shadow: 0 0 0 1.5px var(--sb-ring, var(--bg)); }
-.upd-tip { position: fixed; z-index: var(--z-tooltip); transform: translateX(-50%); max-width: 260px; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--upd-tip, #1d1e24); color: var(--on-upd-tip, #fff); font-size: var(--fs-meta); line-height: 1.35; pointer-events: none; box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
+.upd-tip { position: fixed; left: 0; top: 0; z-index: var(--z-tooltip); transform: translateX(-50%); width: max-content; max-width: min(260px, calc(100vw - 16px)); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--upd-tip, #1d1e24); color: var(--on-upd-tip, #fff); font-size: var(--fs-meta); line-height: 1.35; pointer-events: none; box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow); }
 .upd-tip[data-state="error"] { background: var(--danger-ink, #7a1d16); color: var(--on-ink, #fff); }
 :root[data-motion="reduced"] .upd-btn[data-state="busy"] svg { animation: none; }
 @keyframes upd-spin { to { transform: rotate(360deg); } }

@@ -178,7 +178,7 @@ describe("polish (build plan phase P)", () => {
 
   it("closes the More and Publish menus on Escape", async () => {
     const r = await mount(h(Header, {
-      name: "Tally", onRename: () => {}, canUndo: false, canRedo: false, onUndo: () => {}, onRedo: () => {},
+      name: "Tally", onName: () => {}, canUndo: false, canRedo: false, onUndo: () => {}, onRedo: () => {},
       scope: { visual: false, bot: false, org: false }, onOpen: () => {},
       publish: h(PublishMenu, { draft: draftOf("focus"), busy: false, check: () => new Promise<SmokeResult>(() => {}), keep: () => {}, onFix: () => {} }),
     }));
