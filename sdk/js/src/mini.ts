@@ -1332,7 +1332,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
     kv: kvApi,
     fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb)),
-    /** `host.git`: status, diffs, branches, worktrees, staging and commits inside the granted folders. */
+    /** `host.git`: status, diffs, history, blame, branches, worktrees, staging, commits, conflicts and remotes inside the granted folders. */
     git: makeGit({ ...callerBase }),
     net: makeNet({ ...callerBase }),
     model: makeModel({ ...callerBase }),

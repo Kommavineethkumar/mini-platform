@@ -1623,13 +1623,13 @@ async fn platform_tools_reach_git_only_inside_the_workspace_and_no_files_outside
         assert!(!real["capabilities"].as_array().unwrap().iter().any(|c| c["id"] == wide), "apps/platform declares {wide}: add its refusal tests here first");
     }
 
-    let (t, app, _ws, outside) = platform_host().await;
+    let (t, app, ws, outside) = platform_host().await;
     let (st, r) = t.post("/api/v1/cap/host.git/status", &app, json!({})).await;
     assert_eq!(st, 200, "{r}");
     assert!(r["files"].as_array().is_some_and(|f| f.iter().any(|f| f["path"] == "notes.txt")), "{r}");
     for repo in [outside.to_str().unwrap(), "/", "..", "../outside", "linked", "${home}"] {
-        for op in ["status", "log", "diff", "commit"] {
-            let (st, e) = t.post(&format!("/api/v1/cap/host.git/{op}"), &app, json!({ "repo": repo, "message": "x", "all": true })).await;
+        for op in ["status", "log", "diff", "commit", "show", "commitInfo", "blame", "conflicts", "mergeState", "switchBranch", "stash", "fetch", "pull", "pushBranch", "resolve", "mergeAbort", "mergeContinue"] {
+            let (st, e) = t.post(&format!("/api/v1/cap/host.git/{op}"), &app, json!({ "repo": repo, "message": "x", "all": true, "path": "secret.txt", "rev": "HEAD", "branch": "x", "action": "list" })).await;
             assert_eq!((st, code(&e)), (403, "forbidden"), "{op} in {repo:?}: {e}");
             assert!(!e.to_string().contains("secret.txt"), "{op} in {repo:?} read outside the workspace: {e}");
         }
@@ -1640,6 +1640,23 @@ async fn platform_tools_reach_git_only_inside_the_workspace_and_no_files_outside
             assert!(matches!((st, code(&e)), (403, "forbidden") | (400, "invalid_input")), "{op} {paths}: {st} {e}");
         }
     }
+    // The ops that name one file, given the same three ways out.
+    for path in ["../outside/secret.txt", outside.join("secret.txt").to_str().unwrap(), "linked/secret.txt"] {
+        for op in ["show", "blame", "conflicts", "resolve"] {
+            let (st, e) = t.post(&format!("/api/v1/cap/host.git/{op}"), &app, if op == "show" { json!({ "path": path, "index": true }) } else { json!({ "path": path }) }).await;
+            assert!(matches!((st, code(&e)), (403, "forbidden") | (400, "invalid_input")), "{op} {path}: {st} {e}");
+            assert!(!e.to_string().contains("not yours"), "{op} {path}: {e}");
+        }
+    }
+    // A remote that is a folder outside is out of reach as well, for reading and for writing.
+    for (args, ok) in [(&["remote", "add", "origin", outside.to_str().unwrap()][..], true), (&["config", "user.name", "T"][..], true), (&["config", "user.email", "t@example.com"][..], true), (&["add", "notes.txt"][..], true), (&["commit", "-qm", "first"][..], true)] {
+        assert_eq!(std::process::Command::new("git").arg("-C").arg(&ws).args(args).status().unwrap().success(), ok, "{args:?}");
+    }
+    for op in ["fetch", "pushBranch"] {
+        let (st, e) = t.post(&format!("/api/v1/cap/host.git/{op}"), &app, json!({})).await;
+        assert_eq!((st, code(&e)), (403, "forbidden"), "{op}: {e}");
+    }
+    assert!(std::fs::read_dir(outside.join(".git/refs/heads")).unwrap().next().is_none(), "nothing was pushed outside the workspace");
     assert!(!outside.join(".git/COMMIT_EDITMSG").exists(), "nothing was committed outside the workspace");
     // Files are not this app's to read: the capability is not in its manifest, so no grant can exist for it.
     let (st, e) = t.post("/api/v1/cap/host.fs/read", &app, json!({ "path": outside.join("secret.txt") })).await;

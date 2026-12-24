@@ -1,7 +1,7 @@
 // "Send research packet…": pick pages (open tabs and saved bookmarks), say where they go, read exactly what will be sent and what
 // was left out, then send a new project-scoped research packet. Nothing is sent before the person presses Send.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Field, Select } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Select, useListMotion } from "@mini/kit";
 import { packetShare, PACKET_MAX_ENTRIES, type PacketCandidate, type ResearchPacket } from "../core/share";
 import { isManagedPacketId, lookupPacket, lookupPacketPreparation, requestPacketPreparation, projectChoices, publishPacket, sendPacket, type PacketAddress, type PreparedPacketReservation, type ProjectChoice, type Sent } from "../portalShare";
 import { mini } from "../mini";
@@ -12,7 +12,6 @@ import { beginDraftPreparation, discardDraftPreparation, draftPreparationMatches
 import { bookmarks, tabs } from "../state";
 import { copyAndToast, copyText, useOcclusion } from "../tabActions";
 import { PacketSendChecks } from "./PacketSendChecks";
-import { useRowMotion } from "./rowMotion";
 
 type Row = PacketCandidate & { id: string; source: "tab" | "bookmark" | "saved" };
 type PickedPage = Pick<Row, "id" | "url" | "title" | "note" | "private" | "excerpt">;
@@ -696,7 +695,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
 
   const pagesBox = useRef<HTMLFieldSetElement>(null);
   // Ticking a page opens a line for its note: the pages under it move down to make room, and back.
-  useRowMotion(pagesBox, rows.filter((r) => r.url).map(pageKey), { layout: picked.map(pageKey).join("\u0001") });
+  useListMotion(pagesBox, rows.filter((r) => r.url).map(pageKey), { layout: picked.map(pageKey).join("\u0001") });
   if (checking) return (
     <Dialog title="Check packet send" sub={checkedProject ? `Check what Portal saved for “${checkedProject}”.` : "Check what Portal saved for the previous send."}
       width={480} footer={<><Button onClick={onClose} disabled={busy}>Close</Button><Button kind="primary" disabled={busy} onClick={() => void checkSend()}>{busy ? "Checking…" : "Check Portal"}</Button></>}>

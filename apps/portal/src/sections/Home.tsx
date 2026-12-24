@@ -21,6 +21,7 @@ import { openBoard } from "./Projects";
 import { PolicyYouCanRead, usePolicyReadSwitch } from "./PolicyRead";
 import { FloorOnHome } from "./Floor";
 import { Fold } from "../fold";
+import { GaveOut } from "./GaveOut";
 
 /** Who Home greets: the first name, or the whole name when the first word is the organisation's ("Acme Admin" in Acme), so it never reads as greeting the company. */
 export function greetName(name: string | undefined, email: string | undefined, orgName: string): string {
@@ -214,6 +215,8 @@ function HomeContent({ needs }: InboxLayoutProps) {
           )}
         </Async>
       </Section>
+
+      <GaveOut today={today} />
 
       <Section title="Your workspaces and projects" sub={wsList.length ? `${wsList.length}` : undefined}>
         {wsList.length === 0 ? <EmptyState icon="layers" title="No workspaces yet" sub="You have not been added to a workspace. Ask an admin to add you from Members or Workspaces." /> : (

@@ -760,7 +760,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
             let roots = c.constraints.get("roots").map(|v| v.to_string()).unwrap_or_else(|| "[]".into());
             // The same words as the shell's install review (ui/shell/src/pages/common/capabilities.ts).
             if mode == "rw" {
-                format!("See and change (stage, commit, worktrees) git repositories in {roots}")
+                format!("See and change (stage, commit, worktrees, fetch and push) git repositories in {roots}")
             } else {
                 format!("See (status, diffs, history) git repositories in {roots}")
             }

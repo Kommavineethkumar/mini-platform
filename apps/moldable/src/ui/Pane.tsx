@@ -17,7 +17,7 @@ const MAX_TABS = 5;
 
 /** The remembered tab for this type of object, else the first view a person wrote, else Table for a list of records, else Raw. */
 export function defaultView(views: ViewDef[], remembered: string | undefined): ViewDef | undefined {
-  return views.find((v) => v.title === remembered) ?? views.find((v) => v.origin === "tool") ?? views.find((v) => v.id === TABLE_ID) ?? views.find((v) => v.id === RAW_ID) ?? views[0];
+  return views.find((v) => v.title === remembered) ?? views.find((v) => v.origin === "tool") ?? views.find((v) => v.id === "builtin:drawing") ?? views.find((v) => v.id === TABLE_ID) ?? views.find((v) => v.id === RAW_ID) ?? views[0];
 }
 
 interface Props {
