@@ -97,7 +97,7 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
   }, [all]);
   // A session that ended or went takes its repeat along; one with an agent in it is remembered for that command.
   useEffect(() => {
-    for (const v of d.sessions) { const n = v.agent && !v.ended ? d.live(v.id)?.last.entry?.n : undefined; if (n !== undefined) agentIn.set(v.id, n); }
+    for (const v of d.sessions) { const n = v.agent && !v.ended ? d.live(v.id)?.last?.entry?.n : undefined; if (n !== undefined) agentIn.set(v.id, n); }
     for (const id of all.ids()) { const v = d.sessions.find((x) => x.id === id); if (!v || v.ended) all.stop(id); }
   }, [d.sessions, all, agentIn]);
 
@@ -109,7 +109,7 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
 
   /** Why the last command of this session can't repeat, or null. */
   const refusal = (id: string): string | null => {
-    const { live, sessions, os } = now.current, s = live(id), v = sessions.find((x) => x.id === id), e = s?.last.entry ?? null;
+    const { live, sessions, os } = now.current, s = live(id), v = sessions.find((x) => x.id === id), e = s?.last?.entry ?? null;
     if (!s || s.ended) return "No terminal session is open";
     return whyNot(e, { cwd: s.cwd || (v?.cwd ?? ""), screen: s.last.usedScreen, agent: !!v?.agent || (!!e && agentIn.get(id) === e.n), os });
   };
@@ -164,7 +164,7 @@ export function useRepeat(d: RepeatDeps): RepeatLab {
       if (!on || !id) return null;
       const r = all.get(id), s = d.live(id);
       if (r) return <MenuItem icon="stop" sub={`${words(r, s)} repeats now`} onClick={() => { close(); press(id); }}>Stop running this when files are saved</MenuItem>;
-      const e = s?.last.entry;
+      const e = s?.last?.entry;
       if (!e || refusal(id)) return null;
       const command = shortCommand(e);
       return <MenuItem icon="refresh" sub={`${s?.covering ? maskedText(command) : command}, until you stop it`} onClick={() => { close(); press(id); }}>Run this again when files are saved</MenuItem>;
