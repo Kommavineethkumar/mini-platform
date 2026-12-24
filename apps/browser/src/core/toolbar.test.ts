@@ -220,8 +220,9 @@ describe("toolbarMenu", () => {
     expect(groups.every((g) => g.kind === "title" && !!g.label && !!g.icon)).toBe(true);
     // With the page items at rest (New tab, Read page later, Send to…, Downloads) this is the budget; the rest are called rare.
     expect(toolbarItems(base).filter((x) => x.default === "menu" && !x.rare).map((x) => x.id)).toEqual(["menu:newTab", "readLater", "menu:share", "downloads"]);
-    const single = m.filter((x) => !x.kind && !groupOf(base, x.id));
-    expect(single.length).toBeLessThanOrEqual(10);
+    // Rows that stand by themselves behind More…: few enough to take in before the groups.
+    const single = m.slice(6).filter((x) => !x.kind && !groupOf(base, x.id));
+    expect(single.length).toBeLessThanOrEqual(8);
   });
   it("never makes a group of one row: it stands by itself, and gets its group once there is a second", () => {
     expect(groupOf(base, "page:notePage")).toBeUndefined();

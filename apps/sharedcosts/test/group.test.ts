@@ -5,7 +5,7 @@ import { addDays } from "../src/days";
 import { balancesOf, type Cost, effectsOf, type Entry, find, type Group, nameProblem, NO_SUMS, readEntry, readGroup, readMonth, settleDay, splitNames, type Split, sumsOf, worthOf } from "../src/group";
 import { plainMoney } from "../src/money";
 import { settle } from "../src/split";
-import { beyondWords, costSentence, forWords, otherWords, type Say, settleWords } from "../src/words";
+import { beyondWords, budgetWords, costSentence, forWords, otherWords, type Say, settleWords, wentOver } from "../src/words";
 
 const TODAY = "2026-12-20";
 const say: Say = (n, code) => plainMoney(n, code);
@@ -290,5 +290,22 @@ describe("what was stored", () => {
   it("gives a group with its people, or none", () => {
     for (const bad of [null, [], {}, { ...G, currency: "XX" }, { ...G, people: [] }, { ...G, name: " " }]) expect(readGroup(bad)).toBeNull();
     expect(readGroup({ ...G, months: ["2026-12", "junk", "2026-12"], sums: null, people: [...G.people, { id: "me", name: "Twice", me: true }, null] })).toMatchObject({ months: ["2026-12"], people: G.people, sums: NO_SUMS });
+  });
+});
+
+describe("a budget", () => {
+  it("is said in words, and in the text to take away", () => {
+    const say = (m: number): string => `₹${m / 100}`;
+    expect([0, 3_200_000, 5_000_000, 5_200_000].map((spent) => budgetWords(spent, 5_000_000, "INR", say))).toEqual(["The budget is ₹50000", "₹32000 of the ₹50000 budget spent, ₹18000 left", "All of the ₹50000 budget is spent", "₹2000 over the ₹50000 budget"]);
+    const g = { ...G, budget: 30_000 };
+    expect(summary({ ...g, sums: sumsOf(g, [cost({ amount: 200 })]) }, [cost({ amount: 200 })], true, "Vin", TODAY)).toContain("in all:\n");
+  });
+  it("is said to be over only by the change that did it", () => {
+    const at = (left: number) => ({ left, text: `${-left} over` });
+    expect([wentOver(undefined, undefined), wentOver(at(5), at(0)), wentOver(at(0), at(-5)), wentOver(at(-5), at(-9)), wentOver(at(-5), at(2))]).toEqual(["", "", " That is 5 over.", "", ""]);
+  });
+  it("is read only when it is an amount", () => {
+    expect(readGroup({ ...G, budget: 500 })).toMatchObject({ budget: 500 });
+    for (const budget of [0, -5, 1.5, "500", null]) expect(readGroup({ ...G, budget })).toEqual(readGroup(G));
   });
 });

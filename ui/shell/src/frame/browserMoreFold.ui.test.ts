@@ -238,3 +238,19 @@ it("keeps what the app says about groups and rare items through the shell's chec
   expect(s.menu.map((e) => e.fold)).toEqual([true, undefined, undefined]);
   expect(s.items.map((e) => e.rare)).toEqual([true, undefined]);
 });
+
+it("a row that asks something next hands the keyboard to the app's frame; a row that is done leaves it on More", async () => {
+  const menu: ToolbarMenuEntry[] = [{ id: "menu:addToCollection", label: "Add to collection…" }, { id: "menu:copyLink", label: "Copy link" }];
+  mount(h("div", null, h(BandRight, { view: viewOf({ items: [], menu }), fit: null, hidden: false, pane: null }), h("iframe", { title: "Browser", "data-item": "b1" })));
+  const more = must(document.querySelector<HTMLElement>('[data-testid="band-more"]')), frame = must(document.querySelector("iframe"));
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+  more.focus();
+  act(() => { more.click(); });
+  pressRow("More", "Copy link");
+  await settle();
+  expect(document.activeElement).toBe(more);
+  act(() => { more.click(); });
+  pressRow("More", "Add to collection…");
+  await settle();
+  expect(document.activeElement).toBe(frame);
+});

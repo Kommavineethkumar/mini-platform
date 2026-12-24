@@ -5,6 +5,7 @@
 import { mini } from "@mini/sdk";
 import { blocksFromHtml, blocksText, countWords } from "../core/blocks";
 import { articleFromPage } from "../core/extract";
+import { blocksToKeep, playsBlocks } from "../core/plays";
 import { KEYS, LIMITS, type Actions, type Block, type Post, type SavedPage, type Site } from "../core/types";
 import { keepable } from "./pictures";
 
@@ -192,7 +193,9 @@ export function offlineKeeper(opts: OfflineOptions = {}): OfflineKeeper {
     const { body } = await call("articles.post.get.v1", { siteId: site.id, id: post.id });
     let blocks = body?.html ? blocksFromHtml(body.html, post.url || site.home) : [];
     let byline = post.author;
-    if (post.partial || body?.cut || !blocks.length) {
+    // The page of a video is a player with the site around it: what its site sent is kept, and nothing else can be.
+    if (post.plays) blocks = blocksToKeep(playsBlocks(post.plays, blocks), post.url);
+    else if (post.partial || body?.cut || !blocks.length) {
       try {
         const whole = await wholePost(post.url);
         if (post.bare || countWords(blocksText(whole.blocks)) > countWords(blocksText(blocks))) { blocks = whole.blocks; byline ||= whole.byline; }

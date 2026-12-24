@@ -15,13 +15,13 @@ different rows: packs of pages and a site's layout were only in one of them.
 **At rest**, the same ten in both More menus, on a web page: New tab, New private tab, History, Bookmarks, Downloads, Zoom, Find in
 page, Send to…, Read page later, More….
 
-**Behind More…**, first a few rows that stand by themselves (Close tab, Reader mode, How Mini browses, Profile, Pin this place, Read later, Copy link,
+**Behind More…**, first a few rows that stand by themselves (Close tab, Reader mode, How Mini browses, Profile, Pin this place, Read later, Collections, Copy link,
 Reopen closed tab, Print), then the groups:
 
 | Group | What a person looks for there |
 | --- | --- |
 | Agent and recipes | Ask about this page, point out a part, select a part, run a recipe, make an app from it, practice copy, agent storage |
-| Save from this page | Save to Notes, take a picture, save what's on it, get a table, save its files, make a how-to guide |
+| Save from this page | Save to Notes, add to a collection, take a picture, save what's on it, get a table, save its files, make a how-to guide |
 | Read and listen | Read aloud, Translate page, Dark page |
 | Share with others | Teammate, team reading list, short link, site note, live walkthrough, packs of pages |
 | More for this page | System browser, pop out a part, your details, this site's search, follow, live cards, where you used it, layout |

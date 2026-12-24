@@ -2,9 +2,11 @@
 import { addName, BusyButton, Button, DateField, Dialog, ErrorNote, Field, PickContact, Select, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { currencyOptions } from "./CostForm";
+import { currencyOf } from "./currencies";
 import { addDays, dayInWords, isDay } from "./days";
 import { andWords, NAME_MAX, splitNames } from "./group";
-import { costs, type Desk, type GroupFull, messageOf } from "./shared";
+import { decimalsToShow, example, readAmount } from "./money";
+import { costs, type Desk, type GroupFull, messageOf, minorOf } from "./shared";
 import { countWord } from "./words";
 
 const FRESH = "";
@@ -87,6 +89,39 @@ export function DayDialog({ desk, group: g, onSave, onClose }: { desk: Desk; gro
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(day); }}>
         <ErrorNote id="day-says" error={error} />
         <DateField label="Day" value={day} invalid={!!error} describedBy="day-says" onInput={(v) => { setError(null); setDay(v); }} />
+        <button type="submit" hidden>Save</button>
+      </form>
+    </Dialog>
+  );
+}
+
+/** What the group wants to spend in all. */
+export function BudgetDialog({ desk, group: g, onSave, onClose }: { desk: Desk; group: GroupFull; /** 0 for no budget. */ onSave: (budget: string | number) => Promise<void>; onClose: () => void }) {
+  const now = g.budget?.amount, had = useRef(now), [amount, setAmount] = useState(now === undefined ? "" : now.toFixed(decimalsToShow(minorOf(now, g.currency), g.currency))), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const whole = readAmount(amount, g.currency);
+  async function save(to: string | number): Promise<void> {
+    if (typeof to === "string" && !to.trim()) { setError("Type the budget."); return; }
+    // As with the day to settle up by.
+    if (now !== had.current) {
+      had.current = now;
+      setError(`${now === undefined ? "Someone else just took the budget away." : `Someone else just set another budget: ${desk.say(minorOf(now, g.currency), g.currency)}.`} Press again to go ahead with yours.`);
+      return;
+    }
+    setBusy(true);
+    try { await onSave(to); } catch (e) { setError(messageOf(e)); setBusy(false); }
+  }
+  return (
+    <Dialog title="Budget" sub={`What ${g.shared ? "the group wants" : "you want"} to spend in all. ${g.shared ? "Everyone in it sees" : "You see"} how much is left.`} width={400} typed={[amount]} onClose={onClose} footer={
+      <>
+        {now !== undefined && <Button kind="ghost" class="to-start" disabled={busy} onClick={() => void save(0)}>No budget</Button>}
+        <Button onClick={onClose}>Cancel</Button>
+        <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save(amount)}>Save</BusyButton>
+      </>
+    }>
+      <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(amount); }}>
+        <ErrorNote id="budget-says" error={error} />
+        <Field label={`Budget (${currencyOf(g.currency).symbol})`} value={amount} placeholder={example(g.currency)} invalid={!!error} describedBy="budget-says" onInput={(v) => { setError(null); setAmount(v); }}
+          hint={"minor" in whole && /[.,'\s]|\d{4}/.test(amount.trim()) ? desk.say(whole.minor, g.currency) : undefined} />
         <button type="submit" hidden>Save</button>
       </form>
     </Dialog>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Person } from "@mini/sdk/conversations";
-import { MAX_TEXT, OLD_MS, clearable, countWords, drawn, forMe, inOrder, nameOf, piecesOf, problemWith, roomLeft, spaceOf, threadsOf, toSend, type Entry, type ThreadValue } from "../src/comments/model";
+import { MAX_TEXT, OLD_MS, ONLY_SUGGESTED, clearable, countWords, draftOf, drawn, forMe, inOrder, nameOf, piecesOf, problemWith, reworded, roomLeft, spaceOf, threadsOf, toSend, type Entry, type ThreadValue } from "../src/comments/model";
 
 const T = "0011223344556677", U = "8899aabbccddeeff", R = "aaaaaaaaaaaaaaaa";
 const asha = { id: "usr_asha", name: "Asha" }, priya = { id: "usr_priya", name: "Priya" };
@@ -61,6 +61,32 @@ describe("naming a teammate", () => {
     expect(toSend({ text: " Ask @Priya, please ", picked: [p("usr_priya", "Priya")] })).toEqual({ text: "Ask @{user:usr_priya}, please", to: [priya] });
     expect(toSend({ text: "Ask Priya", picked: [p("usr_priya", "Priya")] })).toEqual({ text: "Ask Priya" });
     expect(toSend({ text: "Ask @Priya", picked: [] })).toEqual({ text: "Ask @Priya" });
+  });
+  it("puts words back in the box as they were written, and says whom a change names for the first time", () => {
+    const was = thread({ text: "Ask @{user:usr_priya} today", to: [priya] }), d = draftOf({ text: was.text, to: [priya] });
+    expect(d).toEqual({ text: "Ask @Priya today", picked: [p("usr_priya", "Priya")] });
+    expect(reworded(was, d, 900, 5000)).toBeNull();
+    expect(reworded(was, { ...d, text: " " }, 900, 5000)).toBeNull();
+    expect(reworded(was, { ...d, text: "Ask @Priya now" }, 900, 5000)).toEqual({ ...was, text: "Ask @{user:usr_priya} now", at: 900, edited: 5000 });
+    const more = reworded(was, { text: "Ask @Priya or @Ben", picked: [...d.picked, p("usr_ben", "Ben")] }, 900, 5000);
+    expect(more).toMatchObject({ edited: 5000, added: [{ id: "usr_ben", name: "Ben" }] });
+    if (!more) throw new Error();
+    // Changed again: before it was sent Ben has not heard yet, after it he has.
+    const last = { text: "@Priya or @Ben?", picked: [p("usr_priya", "Priya"), p("usr_ben", "Ben")] };
+    expect(reworded(more, last, 900, 6000, true)?.added).toEqual([{ id: "usr_ben", name: "Ben" }]);
+    expect(reworded(more, last, 900, 6000)?.added).toBeUndefined();
+    // Words nobody has read yet are not edited ones.
+    expect(reworded(was, { ...d, text: "Ask @Priya now" }, 900, 5000, true)?.edited).toBeUndefined();
+    expect(reworded(thread({ text: "Shorter", suggest: "x" }), { text: "", picked: [] }, 900, 5000)?.text).toBe(ONLY_SUGGESTED);
+  });
+  it("changed words keep their place, and nobody can put them later than they were sent", () => {
+    const first = entry(`t.${T}`, thread({ text: "Now", at: 1000, edited: 9000 }), 9000), r = entry(`r.${T}.${R}`, reply(T, "Yes"), 3000);
+    expect(threadsOf([first, r], "usr_asha")[0]).toMatchObject({ at: 1000, first: { at: 1000, edited: 9000 } });
+    expect(threadsOf([entry(`t.${T}`, thread({ at: 99_000, edited: 9000 }), 9000)], "usr_asha")[0]?.at).toBe(9000);
+    expect(problemWith(`t.${T}`, thread({ edited: 5 }))).toBeNull();
+    expect(problemWith(`t.${T}`, { ...thread(), edited: "now" })).not.toBeNull();
+    expect(problemWith(`t.${T}`, thread({ edited: 5, added: [{ id: "", name: "x" }] }))).not.toBeNull();
+    expect(threadsOf([entry(`t.${T}`, thread({ text: "Not mine", edited: 9000 }), 9000, "usr_priya")], "usr_asha")).toEqual([]);
   });
   it("counts what is sent, not only what shows", () => {
     expect(roomLeft({ text: "@Priya", picked: [p("usr_priya", "Priya")] })).toBe(MAX_TEXT - "@{user:usr_priya}".length);
