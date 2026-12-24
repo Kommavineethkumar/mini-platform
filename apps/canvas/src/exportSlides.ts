@@ -5,6 +5,7 @@
 // Pure: a document and frame ids in, a `Deck` out (`@mini/deck` writes the file).
 //
 // ADDING A SHAPE KIND: give it a shape in `SLIDE_SHAPES`. A kind with no entry is left out of the slide; it never throws.
+import { isSourceLine } from "./fromLine";
 import { flat, WIDE, type BoxShape as SlideShape, type Deck, type Item, type Rect, type Slide } from "@mini/deck";
 import type { ExportScope } from "./exportScope";
 import { descendants, isBox, isConnector, textOf, type BoxKind, type BoxShape, type Doc, type ShapeId, type Tree } from "./model";
@@ -80,7 +81,7 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
     const words = s.kind === "frame" ? "" : s.text ?? "";
     items.push({
       kind: "box", shape, ...r, turn, ...(fill ? { fill } : {}), ...(line ? { line, lineWidth: k } : {}),
-      ...(words ? { text: { paragraphs: words, size: pt, color: pal.ink, ...(s.kind === "text" ? {} : { align: "center" as const, anchor: "middle" as const, inset: labelPad(s.w) * k }) } } : {}),
+      ...(words ? { text: { paragraphs: words, size: pt, color: isSourceLine(s) ? pal.muted : pal.ink, ...(s.kind === "text" ? {} : { align: "center" as const, anchor: "middle" as const, inset: labelPad(s.w) * k }) } } : {}),
     });
     if (s.kind === "frame" && !turn) {
       const label = FRAME_LABEL.size * k;

@@ -4,17 +4,18 @@
 // "Document Merge Interaction" by Divyansh, seen on vibrant.design.
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, Button, ErrorNote, Icon, motionLevel } from "@mini/kit";
+import { Button, ErrorNote, Icon, motionLevel } from "@mini/kit";
 import { emailKey, phoneKey } from "../core/keys";
 import { differs, mergeOf, pairKey } from "../core/same";
 import type { Contact, Draft, SamePair, SameReason } from "../types";
 import { explain } from "../client";
+import { Face } from "./Photo";
 import { cardsSaid, detailCount, detailsSaid, type Fact, factsOf, shownName } from "./words";
 
 type Side = "keep" | "drop";
 type Choice = Partial<Record<string, Side>>;
 const WHY: Record<SameReason, string> = { email: "Same email", phone: "Same phone number", name: "Same name" };
-const FIELD: Record<string, string> = { name: "Name", nickname: "Nickname", role: "Role", company: "Company", birthday: "Birthday" };
+const FIELD: Record<string, string> = { name: "Name", nickname: "Nickname", role: "Role", company: "Company", birthday: "Birthday", zone: "Time zone" };
 /** Rows of a sheet before "and 2 more". */
 const ROWS = 6;
 
@@ -116,7 +117,7 @@ export function SamePeople({ pairs, people, onMerge, onApart, onDone, back }: {
       </Tray>
       {error && <ErrorNote error={error} />}
       <div class="pp-same-bar">
-        <Avatar name={shownName(result)} size={28} />
+        <Face name={shownName(result)} size={28} photo={result.photo} />
         <div class="pp-same-sum"><span class="pp-same-name"><bdi>{shownName(result)}</bdi></span><span class="pp-quiet num">{joined ? `1 card, ${detailsSaid(detailCount(result))}` : `${cardsSaid(2)}, ${detailsSaid(detailCount(result))}`}</span></div>
         <Button kind="primary" onClick={() => void merge()}>{joined ? "Merged" : "Merge"}</Button>
       </div>
@@ -156,7 +157,7 @@ function Sheet({ c, side, both, pair, splits, choice, locked, onChoose }: { c: C
   return (
     <section class="pp-sheet" data-side={side} aria-label={`${side === "keep" ? "First" : "Second"} card, ${name}`}>
       <div class="pp-sheet-top">
-        <Avatar name={name} size={36} />
+        <Face name={name} size={36} photo={c.photo} />
         {split("name") ? pickable("name", name, "pp-sheet-name", <bdi>{name}</bdi>) : <span class="pp-sheet-name" data-lit={pair.reason === "name" ? "" : undefined}><bdi>{name}</bdi></span>}
       </div>
       <ul class="pp-sheet-facts">
@@ -172,7 +173,7 @@ function Sheet({ c, side, both, pair, splits, choice, locked, onChoose }: { c: C
   );
 }
 
-const SheetTop = ({ c }: { c: Draft }) => <div class="pp-sheet-top"><Avatar name={shownName(c)} size={36} /><span class="pp-sheet-name"><bdi>{shownName(c)}</bdi></span></div>;
+const SheetTop = ({ c }: { c: Draft }) => <div class="pp-sheet-top"><Face name={shownName(c)} size={36} photo={c.photo} /><span class="pp-sheet-name"><bdi>{shownName(c)}</bdi></span></div>;
 const SheetFacts = ({ facts, most }: { facts: Fact[]; most: number }) => (
   <ul class="pp-sheet-facts">
     {facts.slice(0, most).map((f, i) => <li key={i}><span class="pp-label">{f.label}</span><bdi class="pp-value">{f.value}</bdi></li>)}

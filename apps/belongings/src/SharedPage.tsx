@@ -2,7 +2,7 @@
 import { Button, IconButton, MenuItem, MenuSep, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { dateText, fullDate } from "./days";
-import { askWhom, type AskRow, type Had, has, looksAfter, mayHand, mayTake, type Row, stateText } from "./equipment";
+import { askWhom, type AskRow, booked, type Booking, faultText, type Had, has, looksAfter, mayBook, mayHand, mayTake, mayUnbook, type Row, spanText, stateText } from "./equipment";
 import type { Equipment } from "./useEquipment";
 
 const MENU = 230;
@@ -12,34 +12,40 @@ export interface SharedPageProps {
   /** It is on this person's own list too. */
   onOwn?: () => void;
   onTake: (row: Row) => void; onBack: (row: Row) => void; onDay: (row: Row) => void; onAsk: (row: Row) => void; onUnask: (row: Row) => void;
+  onBook: (row: Row) => void; onUnbook: (row: Row, b: Booking) => void;
   onHand: (row: Row, to: AskRow) => void; onNotNow: (row: Row, to: AskRow) => void; onEdit: (row: Row) => void; onStop: (row: Row) => void;
+  onBroken: (row: Row) => void; onWorks: (row: Row) => void;
 }
 
-export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, onAsk, onUnask, onHand, onNotNow, onEdit, onStop }: SharedPageProps) {
+export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, onAsk, onUnask, onBook, onUnbook, onHand, onNotNow, onEdit, onStop, onBroken, onWorks }: SharedPageProps) {
   const { me, can, team } = shared, { item } = row, holder = item.holder, iHave = has(item, me);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const page = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   const pick = (what: (row: Row) => void) => () => { setMenu(null); what(row); };
-  const keeper = looksAfter(item, me), asked = row.mine && !row.mine.no;
+  const keeper = looksAfter(item, me), fixes = !!item.fault && (keeper || item.fault.id === me.id), asked = row.mine && !row.mine.no;
   const others = row.asks.filter((a) => a.id !== me.id), decides = mayHand(item, me);
   const facts = [
     ["Kept in", item.place], ["Looked after by", item.owner.id === me.id ? "You" : item.owner.name],
     ["To take it", item.ask ? (item.owner.id === me.id ? "People ask you first" : `Ask ${item.owner.name} first`) : "Anyone takes it when it is free"],
   ].filter(([, v]) => v);
   const whom = askWhom(item), past = item.had ?? [], hadKey = (h: Had) => `${h.id} ${h.since} ${h.until}`;
-  useListMotion(page, [...others.map((a) => a.key), ...past.map(hadKey)]);
+  const days = booked(item, today), books = can && mayBook(item, me), dayKey = (b: Booking) => `${b.id} ${b.from}`;
+  useListMotion(page, [...others.map((a) => a.key), ...days.map(dayKey), ...past.map(hadKey)]);
   return (
     <div ref={page} class="bl-page">
-      <p class="bl-state" data-first>{stateText(item, me, today)}</p>
+      <div class="bl-top" data-first>{row.picture && <span class="bl-picked"><img src={row.picture} alt={item.name} /></span>}
+        <div><p class="bl-state" data-first>{stateText(item, me, today)}</p>
+          {item.fault && <p class="bl-state">{faultText(item, me, today)}</p>}</div></div>
       {row.mine?.no ? <p class="bl-state">{`${row.mine.no} said not now. You can ask again.`}</p>
-        : asked && !mayTake(item, me) && <p class="bl-state">{`You asked for it. ${whom.id === me.id ? "" : `${whom.name} sees that here.`}`}</p>}
+        : asked && !mayTake(item, me, today) && <p class="bl-state">{`You asked for it. ${whom.id === me.id ? "" : `${whom.name} sees that here.`}`}</p>}
       {can && <div class="bl-acts">
-        {iHave ? <><Button icon="check" onClick={() => onBack(row)}>It's back</Button><Button haspopup="dialog" onClick={() => onDay(row)}>{holder?.back ? "Change the day" : "Say when it's back"}</Button></>
-          : mayTake(item, me) ? <Button onClick={() => onTake(row)}>Take it</Button>
+        {fixes && <Button icon="check" onClick={() => onWorks(row)}>It works again</Button>}
+        {iHave ? <><Button {...(fixes ? {} : { icon: "check" as const })} onClick={() => onBack(row)}>It's back</Button><Button haspopup="dialog" onClick={() => onDay(row)}>{holder?.back ? "Change the day" : "Say when it's back"}</Button></>
+          : mayTake(item, me, today) ? <Button onClick={() => onTake(row)}>Take it</Button>
           : asked ? <Button onClick={() => onUnask(row)}>I don't need it any more</Button>
           : <Button haspopup="dialog" onClick={() => onAsk(row)}>{row.mine?.no ? "Ask again" : "Ask for it"}</Button>}
-        {(keeper || onOwn) && <IconButton icon="more" label={`More for ${item.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />}
+        {(keeper || onOwn || !fixes) && <IconButton icon="more" label={`More for ${item.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />}
       </div>}
       {others.length > 0 && <section>
         <h3 class="bl-group">Asked for by</h3>
@@ -48,6 +54,14 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
           {can && decides && <span class="bl-acts"><Button size="sm" label={`Hand it to ${a.name}`} onClick={() => onHand(row, a)}>Hand it over</Button><Button size="sm" kind="ghost" label={`Not now, ${a.name}`} onClick={() => onNotNow(row, a)}>Not now</Button></span>}
         </li>)}</ul>
         {decides && holder && !iHave && <p class="hint">{`${holder.name} still has it. Hand it over once it has changed hands.`}</p>}
+      </section>}
+      {(books || days.length > 0) && <section>
+        <h3 class="bl-group">Booked days</h3>
+        {days.length > 0 ? <ul class="bl-past">{days.map((b) => <li key={dayKey(b)} data-flip-key={dayKey(b)} class="bl-booked">
+          <span class="bl-ask"><b>{spanText(b, today)}</b><span>{b.id === me.id ? "You" : b.name}</span></span>
+          {can && mayUnbook(item, b, me) && <IconButton icon="x" label={b.id === me.id ? `I don't need it ${spanText(b, today)}` : `Take away ${b.name}, ${spanText(b, today)}`} onClick={() => onUnbook(row, b)} />}
+        </li>)}</ul> : <p class="muted">Nobody has booked it.</p>}
+        {books && <div class="bl-acts bl-book"><Button size="sm" haspopup="dialog" onClick={() => onBook(row)}>Book days</Button></div>}
       </section>}
       <dl class="bl-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       {item.about && <section><h3 class="bl-group">Good to know</h3><p class="bl-notes">{item.about}</p></section>}
@@ -59,6 +73,7 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${item.name}`} onClose={() => setMenu(null)}>
         {keeper && holder && !iHave && <><MenuItem icon="check" onClick={pick(onBack)}>{`${holder.name} brought it back`}</MenuItem><MenuSep /></>}
         {onOwn && <MenuItem icon="box" onClick={() => { setMenu(null); onOwn(); }}>Open it in My things</MenuItem>}
+        {item.fault ? !fixes && <MenuItem icon="check" onClick={pick(onWorks)}>It works again</MenuItem> : <MenuItem icon="warn" onClick={pick(onBroken)}>Say it does not work…</MenuItem>}
         {keeper && <><MenuItem icon="edit" onClick={pick(onEdit)}>{`Change what ${team} sees…`}</MenuItem><MenuItem icon="x" danger onClick={pick(onStop)}>Stop sharing</MenuItem></>}
       </Popover>}
     </div>

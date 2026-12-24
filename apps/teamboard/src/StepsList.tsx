@@ -3,7 +3,7 @@
 // the notes; the notes box below shows the same lines.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Icon, IconButton, MenuItem, MenuSep, Popover, modPressed, useFocusScope } from "@mini/kit";
+import { formatShortcut, Button, Checkbox, Icon, IconButton, MenuItem, MenuSep, Popover, modPressed, useFocusScope } from "@mini/kit";
 import type { Task } from "./core";
 import type { BoardApi } from "./portal";
 import { saveStep, tooLong } from "./stepSave";
@@ -297,9 +297,9 @@ export function StepsList({ steps, notes, canEdit, disabled, hold, moveOn }: {
       {all && moveOn && <p class="steps-on"><span>Every step is done.</span><Button size="sm" disabled={disabled} onClick={moveOn.go}>Move to {moveOn.name}</Button></p>}
       <span class="sr-only" role="status">{steps.said}</span>
       {menu && openRow >= 0 && writable && <Popover x={menu.x} y={menu.y} width={200} label={`${quoteStep(list[openRow]?.text ?? "")}`} onClose={closeMenu}>
-        <MenuItem icon="edit" onClick={() => { closeMenu(); setRenaming(menu.key); }}>Rename</MenuItem>
-        {near.up >= 0 && <MenuItem icon="up" onClick={() => { closeMenu(); move(openRow, near.up, "more"); }}>Move up</MenuItem>}
-        {near.down >= 0 && <MenuItem icon="down" onClick={() => { closeMenu(); move(openRow, near.down, "more"); }}>Move down</MenuItem>}
+        <MenuItem icon="edit" shortcut="F2" onClick={() => { closeMenu(); setRenaming(menu.key); }}>Rename</MenuItem>
+        {near.up >= 0 && <MenuItem icon="up" shortcut={formatShortcut("Alt+ArrowUp")} onClick={() => { closeMenu(); move(openRow, near.up, "more"); }}>Move up</MenuItem>}
+        {near.down >= 0 && <MenuItem icon="down" shortcut={formatShortcut("Alt+ArrowDown")} onClick={() => { closeMenu(); move(openRow, near.down, "more"); }}>Move down</MenuItem>}
         <MenuSep />
         <MenuItem icon="trash" danger onClick={() => { closeMenu(); remove(openRow); }}>Delete</MenuItem>
       </Popover>}

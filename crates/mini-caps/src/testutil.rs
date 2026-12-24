@@ -17,6 +17,12 @@ pub struct FakeEnv {
     pub kv: Mutex<HashMap<String, BTreeMap<String, Value>>>,
     pub secrets: Mutex<HashMap<(String, String), String>>,
     pub cap_calls: Mutex<Vec<CapRecord>>,
+    /// Own-network addresses the person says yes to, and every one they were asked about.
+    pub local_yes: Mutex<Vec<(String, u16)>>,
+    pub local_asked: Mutex<Vec<LocalReach>>,
+    /// The saved secret the host lends once the person said yes, and every send it was asked about.
+    pub lends: Mutex<Option<LentSecret>>,
+    pub sends_asked: Mutex<Vec<SecretSend>>,
     _tmp: Option<tempfile::TempDir>,
 }
 
@@ -30,6 +36,10 @@ impl FakeEnv {
             kv: Mutex::default(),
             secrets: Mutex::default(),
             cap_calls: Mutex::default(),
+            local_yes: Mutex::default(),
+            local_asked: Mutex::default(),
+            lends: Mutex::default(),
+            sends_asked: Mutex::default(),
             _tmp: None,
         })
     }
@@ -45,6 +55,10 @@ impl FakeEnv {
             kv: Mutex::default(),
             secrets: Mutex::default(),
             cap_calls: Mutex::default(),
+            local_yes: Mutex::default(),
+            local_asked: Mutex::default(),
+            lends: Mutex::default(),
+            sends_asked: Mutex::default(),
             _tmp: Some(tmp),
         })
     }
@@ -150,6 +164,16 @@ impl HostEnv for FakeEnv {
             .get(&(item_id.to_string(), field.to_string()))
             .cloned()
             .ok_or_else(|| MiniError::not_found("no such secret"))
+    }
+    fn allow_local_reach(&self, ask: LocalReach) -> BoxFuture<'static, MiniResult<()>> {
+        let yes = self.local_yes.lock().unwrap().contains(&(ask.host.clone(), ask.port));
+        self.local_asked.lock().unwrap().push(ask);
+        Box::pin(async move { if yes { Ok(()) } else { Err(MiniError::new(ErrorCode::RequestDenied, "The request was denied.")) } })
+    }
+    fn secret_for_request(&self, ask: SecretSend) -> BoxFuture<'static, MiniResult<LentSecret>> {
+        let lent = self.lends.lock().unwrap().clone();
+        self.sends_asked.lock().unwrap().push(ask);
+        Box::pin(async move { lent.ok_or_else(|| MiniError::new(ErrorCode::RequestDenied, "The request was denied.")) })
     }
     fn invoke(
         &self,

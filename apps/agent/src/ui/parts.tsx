@@ -2,7 +2,7 @@ import { costNote, costTip } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Banner, Button, Condensed, Empty, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, textPx, useZoomLevel } from "@mini/kit";
+import { Banner, Button, Condensed, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, textPx, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
 import { createContext, type ComponentChildren, type JSX, type RefObject } from "preact";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -12,17 +12,20 @@ import type { FanoutChild, Mode, Run, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { SurfaceCard } from "./SurfaceCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
-import { dur, kTokens, openModelSettings, openRun, openView } from "./common";
+import { dur, kTokens, openRun, openView } from "./common";
+import { withoutBlock } from "../core/compare";
 import { plainFailure } from "../core/failureWords";
 import { mcpFailureWords } from "../core/mcpStepWords";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChatAnswerShare } from "./ChatAnswerShare";
+import { ReplyWithTable, tableNamesSources } from "./CompareCard";
 import { ResearchReport } from "./ResearchReport";
 import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview, isAttachmentRejection } from "../core/resilience";
 import { Sources } from "./AnswerSources";
+import { RecipeOffers } from "./RecipeOffer";
 import { CrewCard, leadRunOf } from "./CrewCard";
 import { AgentFace } from "./agents/AgentFace";
 import { AGENT_STATE_WORD, agentName, agentStateWord, failReason, fanoutChildId, fanoutLine, plainLine, roleName, withoutEngineIds } from "./agents/family";
@@ -666,7 +669,7 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>
       {hallway
-        ? <span class="muted">{background ? BACKGROUND_WALL : "The hallway reads only what belongs to no room."}</span>
+        ? <span class="muted">{background ? BACKGROUND_WALL : "A run outside your rooms reads only what belongs to no room."}</span>
         : notes
         ? null
         : st?.state === "brought" || (results && admitted)
@@ -979,7 +982,8 @@ export function StepsBlock({ steps, groups, run, c, compact, root }: { steps: St
   const tally = fan ? fanHeadTally(fan.children ?? []) : "";
   const failed = fan ? 0 : steps.filter((s) => s.status === "error").length;
   // Folded while the run works, the head is the live line: the step at work, with the one spinner in the chevron's place.
-  const running = live && !open ? [...steps].reverse().find((s) => s.status === "running") : undefined;
+  // Not in a run that stopped part-way: a step it left at work spun on under "Interrupted".
+  const running = live && !open && !ended ? [...steps].reverse().find((s) => s.status === "running") : undefined;
   // Round two hundred and thirty-six: the thread's steps show a card or routing number masked, as the Inspector and the run
   // inspector do (`NumbersMasked`): the head's live line, every row's title, line and error, its input, output and diff,
   // and the full output viewer it opens. The steps, what they send and what is stored are unchanged.
@@ -1339,9 +1343,9 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           <Reasoning key={i} text={g.text} ms={g.ms} live={live && run.status === "running" && i === groups.length - 1} />
         ) : g.kind === "text" ? (
           <div class="msg-agent" key={i}>{live
-            ? <FlowingReply text={g.text} writing={run.status === "running" && i === groups.length - 1} />
+            ? <FlowingReply text={run.comparing ? withoutBlock(g.text, true) : g.text} writing={run.status === "running" && i === groups.length - 1} />
             // A finished reply shortens with the chat's pinch (labs, `labsZoom`); a running one never does.
-            : <ZoomedReply text={g.text} />}</div>
+            : <ReplyWithTable run={run} text={run.comparing ? withoutBlock(g.text, false) : g.text} c={c} words={(t) => <ZoomedReply text={t} />} />}</div>
         ) : (
           <>
             <HeldStepsBlock key={i} steps={g.steps} groups={g.groups} run={run} c={c} compact={compact} asking={!!waiting && g.steps.includes(waiting)} below={heldIn(g.steps)} now={now} />
@@ -1352,6 +1356,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
           </>
         ),
       )}
+      <RecipeOffers run={run} c={c} />
       {!compact && run.plan && (
         <PlanCard key={run.plan.id} plan={run.plan} busy={live} onApprovePlan={onApprovePlan && ((mode) => onApprovePlan(run, mode))} onRevisePlan={onRevisePlan && ((feedback) => onRevisePlan(run, feedback))} />
       )}
@@ -1388,7 +1393,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {run.status === "stopped" && <StoppedCard run={run} c={c} acts={acts} canContinue={canContinue} retry={retry} />}
       {live && run.paused && <HaltedCard run={run} masked view="latest" {...pausedControls(run, c)} />}
       {/* The sources sit directly under the reply, above the footer; a research report carries its own, below. */}
-      {!compact && !isResearchReport(run, reply) && <Sources key={run.id} sources={run.sources} steps={run.steps} c={c} />}
+      {!compact && !isResearchReport(run, reply) && !tableNamesSources(run) && <Sources key={run.id} sources={run.sources} steps={run.steps} c={c} />}
       {!compact && !live && <Noticed run={run} c={c} />}
       {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
@@ -1397,16 +1402,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
   );
 }
 
-export function NoModels({ c }: { c: Controller }) {
-  return (
-    <Empty
-      icon="cpu"
-      title={<h2 style={{ font: "inherit", margin: 0 }}>Choose a model to start</h2>}
-      sub="The agent talks to a model you set up in Settings › Models. Keys stay in Mini's vault and never reach the agent."
-      action={<Button kind="primary" icon="gear" onClick={() => openModelSettings(c)}>Open Settings › Models</Button>}
-    />
-  );
-}
+export { NoModels } from "./NoModel";
 
 /** A finished reply: as it is, or shortened when the chat is pinched (only inside a ZoomRegion with the lab on). */
 function ZoomedReply({ text }: { text: string }) {

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.builder",
   "name": "Builder",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, describe what you want and review the draft, edit the code beside a live preview with a widget tile, and export a folder that builds.",
   "icon": "icon.svg",
@@ -218,7 +218,7 @@
         "kind": "list",
         "title": "Drafts",
         "value": 3,
-        "subtitle": "drafts",
+        "subtitle": "apps started",
         "private": true,
         "glance": {
           "text": "3 drafts",

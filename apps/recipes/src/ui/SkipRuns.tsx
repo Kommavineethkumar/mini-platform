@@ -3,15 +3,16 @@
 import { Button, DateField, Dialog, Radio } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { deviceTzOffset, deviceZone, formatWhen } from "../core";
+import { deviceTzOffset, deviceZone, formatWhen, midLine } from "../core";
 import { type Clock, type SkipChoice, type SkipId, SKIP_MAX_DAYS, dateUntil, dayField, runAt, skipChoices } from "../skip";
 import { type RoutineRow, api, explain } from "./api";
+import { useFocusBack } from "./focus";
 
 const LABEL: Record<SkipChoice["id"], string> = { next: "The next run only", today: "The rest of today", week: "For a week" };
 
 /** "Runs again Mon 28 Dec 09:00", as the row shows its times. */
 const again = (r: RoutineRow, back: number | undefined, clock: Clock, now: number) =>
-  back === undefined ? "Then it goes back to its own schedule" : `Runs again ${formatWhen(back, clock.tz, now, r.schedule.timeZone)}`;
+  back === undefined ? "Then it goes back to its own schedule" : `Runs again ${midLine(formatWhen(back, clock.tz, now, r.schedule.timeZone))}`;
 
 export function SkipRuns({ routine: r, onClose, onSkipped }: { routine: RoutineRow; onClose: () => void; onSkipped: () => void }) {
   const clock = useMemo<Clock>(() => ({ zone: deviceZone(), tz: deviceTzOffset() }), []);
@@ -20,6 +21,7 @@ export function SkipRuns({ routine: r, onClose, onSkipped }: { routine: RoutineR
   const [picked, setPicked] = useState<SkipId>(choices[0]?.id ?? "date");
   const [day, setDay] = useState(() => dayField(clock, now, 7));
   const [busy, setBusy] = useState(false);
+  useFocusBack(busy);
   const saving = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
