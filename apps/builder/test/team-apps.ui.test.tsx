@@ -183,6 +183,42 @@ describe("showing an app to the team", () => {
     await until("the shelf again", () => line().includes("2 comments"));
     expect(line()).not.toContain("new");
   });
+  it("tells the team what is new with a version, from what the maker asked for", async () => {
+    const { team, asha, draft } = await shown();
+    await press(asha.button("Show it", document));
+    await until("the app to be shown", () => dialog()?.textContent?.includes("The team has version 2"));
+    expect([...document.querySelectorAll("label")].some((l) => l.textContent?.includes("What is new"))).toBe(false);
+    const ben = await builder(team, "ub", "Ben");
+    await ben.start(draftOf("focus"));
+    await until("the shelf", () => ben.root.querySelector(".bd-team-shelf"));
+    await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
+    await until("the app", () => ben.root.querySelector("iframe"));
+    // Asha goes on in a later sitting, and shows what came of it.
+    const kept = await asha.store.project(draft.projectId ?? "");
+    await asha.store.save(withApp(kept, await commit(kept.app, { html: page("Three"), ask: "Make the title bigger.", status: "done", at: 3 })));
+    act(() => { render(null, asha.root); });
+    await asha.start(await asha.store.project(draft.projectId ?? ""));
+    await until("the row for it", async () => {
+      await press(asha.button("More"));
+      const row = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.trim() === "What the team says");
+      if (row) await press(row); else await press(asha.button("More"));
+      return row;
+    });
+    await until("the dialog", dialog);
+    const box = dialog()?.querySelector("textarea");
+    expect(box?.labels?.[0]?.textContent).toContain("What is new in version 3?");
+    expect(box?.value).toBe("Make the title bigger");
+    await type(box, "The title is easier to read");
+    await press(asha.button("Show version 3", document));
+    await until("it to be with the team", () => dialog()?.textContent?.includes("The team has version 3"));
+    expect(dialog()?.querySelector("textarea")).toBeNull();
+
+    await until("the word of it", () => ben.root.textContent?.includes("Version 3 is here.The title is easier to read"));
+    expect(ben.root.querySelector("iframe")?.getAttribute("srcdoc")).toContain("<h1>Two</h1>");
+    await press(ben.button("Show it"));
+    await until("the new version", () => ben.root.querySelector("iframe")?.getAttribute("srcdoc")?.includes("<h1>Three</h1>"));
+    expect(ben.root.querySelector(".bd-team-question")?.textContent).toBe("New in version 3 The title is easier to read");
+  });
   it("asks a teammate for an answer, and tells the maker before publishing", async () => {
     const { team, asha } = await shown();
     await press(asha.button("Show it", document));
