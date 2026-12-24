@@ -3,10 +3,10 @@
 // With the lab off the shell sends nothing (or `{ on: false }`) and none of this shows.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { afterSteps, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer } from "@mini/types/oneSurface";
+import { SURFACE_MISSING_MS, afterLong, afterSteps, surfaceHeard, surfaceLong, surfaceMissing, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer } from "@mini/types/oneSurface";
 import { api, explain } from "../api";
 import { titleOf, type NoteView } from "../core";
-import { type BOARD_APP, CANVAS_APP, NOTES_WHERE, TOO_LONG, separateWords, surfaceRefusal, takeRefusal, takenWords, tooLongForSticky } from "../surface";
+import { type BOARD_APP, CANVAS_APP, NOTES_WHERE, TOO_LONG_TO_PUT, separateWords, surfaceRefusal, takeRefusal, takenWords, tooLongForSticky } from "../surface";
 import type { Announce, NotesRefs, Sel } from "../ui/types";
 
 export function useSurface(
@@ -53,7 +53,7 @@ export function useSurface(
     if (!sf) return;
     const off = sf.onState((st) => {
       if (!st.on) placementEpoch.current++;
-      setSurf(st);
+      setSurf((cur) => surfaceHeard(cur, st));
     });
     const offTake = sf.onTake(async (t) => {
       // Notes that are still loading get a moment; anything else that stands in the way is said, never worked around.
@@ -79,25 +79,48 @@ export function useSurface(
     const open = selRef.current;
     // In step now: that text is what both sides last agreed on.
     for (const o of surf.objects) for (const h of o.here) if (h.scope === ws && notes.find((n) => n.id === h.item)?.text === o.text) surfSync.current.base.set(o.id, o.text);
-    const steps = surfaceSteps(surf.objects, ws, (id) => notes.find((n) => n.id === id)?.text, {
+    const textOf = (id: string) => notes.find((n) => n.id === id)?.text;
+    // A note that grew past what a sticky holds (or fits again): the other places are told, so they can say why they are behind.
+    const told = surfaceLong(surf.objects, ws, textOf);
+    for (const t of told) sf.long(t.id, t.long);
+    const steps = surfaceSteps(surf.objects, ws, textOf, {
       ...surfSync.current,
       hold: (id) => open.kind === "note" && open.id === id && (pending.current !== null || saving.current),
     });
-    if (!steps.length) return;
+    if (!steps.length && !told.length) return;
     const { base, applying } = surfSync.current;
     for (const st of steps) {
       if (st.kind === "push") { base.set(st.id, st.text); sf.edit(st.id, st.text); continue; }
       if (st.kind === "seen") { base.set(st.id, notes.find((n) => n.id === st.item)?.text ?? ""); sf.seen(st.id, st.rev); continue; }
-      base.set(st.id, st.text); applying.set(st.item, st.text);
+      applying.set(st.item, st.text);
       void follow(st, ws);
     }
-    setSurf((cur) => afterSteps(cur, steps));
+    // The note has not seen a newer text until it is saved here; a save that fails must not send the older words back as an edit.
+    setSurf((cur) => afterLong(afterSteps(cur, steps.filter((st) => st.kind !== "apply")), told));
+  }, [surf, notes, surfaceWs, team]);
+  // A linked note that is not among the notes any more (an agent moved it to Trash, or it went while Notes was closed): its link
+  // ends, so the canvas and the board stop saying "Also on: Notes". Read again first: this window's list may be behind.
+  useEffect(() => {
+    if (!surf.on || !notes || store.current !== api || team) return;
+    const ws = surfaceWs;
+    if (!surfaceMissing(surf.objects, ws, (id) => notes.some((n) => n.id === id)).length) return;
+    const timer = setTimeout(() => {
+      void store.current.list().then((now) => {
+        if (store.current !== api || ws !== workspace.current || ws !== mini.context?.workspace) return;
+        for (const o of surfaceMissing(surfRef.current.objects, ws, (id) => now.some((n) => n.id === id))) {
+          for (const h of o.here) if (h.scope === ws) unlinkTrashed(ws, h.item);
+        }
+      }, () => { /* not read now: nothing is taken as deleted */ });
+    }, SURFACE_MISSING_MS);
+    return () => clearTimeout(timer);
   }, [surf, notes, surfaceWs, team]);
   async function follow(st: Extract<SurfaceStep, { kind: "apply" }>, ws: string) {
     const { applying } = surfSync.current;
     try {
       const n = await store.current.update(st.item, { text: st.text }, ws);
+      surfSync.current.base.set(st.id, st.text);
       if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      setSurf((cur) => (cur.objects.some((o) => o.id === st.id && o.rev === st.rev) ? afterSteps(cur, [st]) : cur));
       upsert(n);
       const open = selRef.current;
       if (open.kind === "note" && open.id === st.item && pending.current === null) setDraft(n.text);
@@ -118,12 +141,16 @@ export function useSurface(
     if (!await flush() || epoch !== placementEpoch.current || !surfRef.current.on ||
         nav !== navigation.current || surfaceWs !== workspace.current || surfaceWs !== mini.context?.workspace) return;
     const text = draftRef.current;
-    if (tooLongForSticky(text)) { announce(TOO_LONG); mini.ui.toast(TOO_LONG); return; }
+    if (tooLongForSticky(text)) { announce(TOO_LONG_TO_PUT); mini.ui.toastError(TOO_LONG_TO_PUT); return; }
     // a note that is already linked keeps what it last agreed on with the object; only a new link starts over
     if (!surfaceOf(surfRef.current, surfaceWs, open.id)) surfSync.current.base.delete(open.id);
     if (sf.put({ scope: surfaceWs, item: open.id, where: NOTES_WHERE, params: { noteId: open.id } }, text, to)) {
       announce(to === CANVAS_APP ? "Putting this note on a canvas. It stays one note: edit it in either place." : "Putting this note on a board. Pick its column on the Team board. It stays one note: edit it in any place.");
     }
+  };
+  /** The person keeps one of the versions kept from two places (0 the one shown now); the others go. */
+  const keepVersion = (pick: number) => {
+    if (openLink && surfaceApi()?.choose(openLink.id, openLink.rev, pick)) announce("Kept. The other places show it too.");
   };
   /** "Also on…": the places this note can be put, as the shell offers them, at the button that opened it. */
   const [alsoMenu, setAlsoMenu] = useState<{ x: number; y: number } | null>(null);
@@ -134,6 +161,6 @@ export function useSurface(
     setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => o.id !== link.id) }));
     mini.ui.toast(said); announce(said);
   };
-  return { surf, surfaceApi, unlinkTrashed, stillOn, surfaceNow, openLink, putOnOther, alsoMenu, setAlsoMenu, separateCopy };
+  return { surf, surfaceApi, unlinkTrashed, stillOn, surfaceNow, openLink, putOnOther, alsoMenu, setAlsoMenu, separateCopy, keepVersion, flush };
 }
 export type Surface = ReturnType<typeof useSurface>;

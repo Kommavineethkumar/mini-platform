@@ -42,7 +42,7 @@ export function ToolPreview({ tool, session, inspect, talk }: { tool: Tool; sess
         ? <Select label="Preview with" value={name} options={names.map((n) => ({ value: n, label: n }))} onChange={setName} hint="Shows the saved view." />
         : <p class="sf-muted">Shows {name} from Play.</p>}
       {shown && ("error" in shown ? <p role="alert" class="sf-error">This view failed: {shown.error}.</p> : <ViewHost spec={shown.spec} onInspect={inspect} />)}
-      {talk && <MoldTalk tool={tool} session={session} spec={shown && "spec" in shown ? shown.spec : undefined} />}
+      {talk && <MoldTalk tool={tool} session={session} spec={shown && "spec" in shown ? shown.spec : undefined} plain={shown && "spec" in shown ? session.plainOf(shown.spec) : undefined} />}
     </section>
   );
 }
