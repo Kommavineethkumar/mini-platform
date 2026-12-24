@@ -40,6 +40,7 @@ import { clearSelection, readSelection, writeSelection } from "./restore";
 import { editKept, estimateTokens, keptLines, shouldCompact } from "../core/compact";
 import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
+import { goesOnByItself } from "../core/after-restart";
 import { lacksAccount, spelledAs, workspaceIn } from "../core/workspaceId";
 import { worksElsewhere } from "../core/worksIn";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
@@ -97,6 +98,7 @@ import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, tit
 import { editTranscript } from "../core/reviewed-edit";
 import { BRING_WORDS, bringChat } from "../core/chatBring";
 import { CATCH_UP, CATCH_UP_CHARS, carryChat } from "../core/team/carry";
+import type { Checks } from "../core/team/checks";
 import type { SharedChat, SharedCopy } from "../core/team/shared";
 import { readChatWithRuns } from "../core/recall";
 import { dropAnswer, dropChatAnswers, keepAnswer, keptWords, readKeptAnswers, type KeptAnswer } from "../core/kept-answers";
@@ -1345,6 +1347,7 @@ export class Controller {
       await this.open(id);
     }
     this.startLiveSync();
+    void this.goOnAfterCut(this.cutOff.splice(0));
     await bgBoot;
   }
 
@@ -1355,7 +1358,7 @@ export class Controller {
    * The chat that was in front in this workspace, if it is still listed. A saved one that is gone (deleted meanwhile)
    * opens nothing and is forgotten, so the list shows with no error. Only call with a successfully read list:
    * an unreadable list is not evidence that the chosen chat is gone. Without a saved one the newest chat opens.
-   * Only ever opens it for reading: nothing is sent and no run is resumed (an unfinished run shows as interrupted).
+   * Only ever opens it for reading: nothing is sent (a job that Mini closed on goes on apart from this, `goOnAfterCut`).
    */
   private async restoredConv(convs: ConversationSummary[]): Promise<string | undefined> {
     const workspace = this.selWorkspace, nav = this.navSeq;
@@ -4066,13 +4069,13 @@ export class Controller {
       for (const list of this.failedFirst.values()) {
         const i = list.findIndex((r) => r.id === id);
         if (i < 0) continue;
-        if (changed) list[i] = { ...list[i]!, id: renew() };
+        if (changed) list[i] = { ...list[i], id: renew() };
         else list.splice(i, 1);
       }
       for (const list of this.pendingSends.values()) {
         const i = list.findIndex((p) => p.rec.id === id);
         if (i < 0) continue;
-        if (changed) list[i] = { ...list[i]!, rec: { ...list[i]!.rec, id: renew() } };
+        if (changed) list[i] = { ...list[i], rec: { ...list[i].rec, id: renew() } };
         else list.splice(i, 1);
       }
     }
@@ -8074,13 +8077,13 @@ export class Controller {
     const list = conv?.branches ?? [];
     if (!conv || list.length < 2) return false;
     const at = Math.max(0, list.findIndex((b) => b.id === (conv.activeBranchId ?? MAIN_BRANCH_ID)));
-    return this.switchChatBranch(list[(at + d + list.length) % list.length]!.id);
+    return this.switchChatBranch(list[(at + d + list.length) % list.length].id);
   }
 
   /** Act, then Plan, then Review, and round again. */
   cycleInteractionMode() {
     const at = INTERACTION_MODES.indexOf(this.state.interactionMode ?? "act");
-    this.setInteractionMode(INTERACTION_MODES[(at + 1) % INTERACTION_MODES.length]!);
+    this.setInteractionMode(INTERACTION_MODES[(at + 1) % INTERACTION_MODES.length]);
   }
 
   /** What the open thread can be compared with (Compare branches): other branches, its source chat, chats forked from it. */
@@ -8289,9 +8292,9 @@ export class Controller {
       await putGroupBack({
         p: this.byPress(), together, task: `together:${stepId}`,
         ctx: conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined,
-        load: (i) => keptChange(this.store.kv, together.changes[i]!, next.steps, files),
+        load: (i) => keptChange(this.store.kv, together.changes[i], next.steps, files),
         onBack: (i) => {
-          const change = together.changes[i]!;
+          const change = together.changes[i];
           back.push(change);
           const step = next.steps.find((x) => x.id === change.stepId);
           if (step) step.takenBack = true;
@@ -9502,25 +9505,25 @@ export class Controller {
    * Go on with a chat a teammate shared: a chip with its words on a new chat of this person's own (or the new one that is open),
    * with this person's own model, mode and permissions. Nothing is sent until they write. Untrusted, like any page.
    */
-  async continueShared(chat: SharedChat, copy: SharedCopy, /** One of this person's own chats to put it in, in place of a new one. */ into?: string): Promise<void> {
+  async continueShared(chat: SharedChat, copy: SharedCopy, /** One of this person's own chats to put it in, in place of a new one. */ into?: string, /** What teammates said about its answers. */ checks?: Checks): Promise<void> {
     if (this.disposed) return;
     if (into === undefined) { if (this.openId()) this.newChat(); }
     else {
       if (this.openId() !== into) await this.open(into);
       if (this.disposed || this.openId() !== into) return;
     }
-    const { chip, cutFrom } = carryChat(chat, copy, ATTACH_MAX_CHARS);
+    const { chip, cutFrom } = carryChat(chat, copy, ATTACH_MAX_CHARS, checks);
     if (cutFrom) this.cutAttachments.set(chip, cutFrom);
     this.set({ attachments: [...this.state.attachments.filter((a) => !(a.kind === "chat" && a.refId === chip.refId)), chip] });
   }
 
   /** Several shared chats in one new chat, with the question about them in its message box. Nothing is sent until the person sends it. */
-  catchUp(chats: readonly { chat: SharedChat; copy: SharedCopy }[]): void {
+  catchUp(chats: readonly { chat: SharedChat; copy: SharedCopy; checks?: Checks }[]): void {
     if (this.disposed || !chats.length) return;
     if (this.openId()) this.newChat();
     const max = Math.min(ATTACH_MAX_CHARS, Math.floor(CATCH_UP_CHARS / chats.length));
-    const chips = chats.map(({ chat, copy }) => {
-      const { chip, cutFrom } = carryChat(chat, copy, max);
+    const chips = chats.map(({ chat, copy, checks }) => {
+      const { chip, cutFrom } = carryChat(chat, copy, max, checks);
       if (cutFrom) this.cutAttachments.set(chip, cutFrom);
       return chip;
     }), refs = new Set(chips.map((c) => c.refId));
@@ -10538,7 +10541,7 @@ export class Controller {
     const workspace = this.selWorkspace;
     const active = () => !this.disposed && this.selWorkspace === workspace;
     const previousRuns = this.state.runs;
-    const runs = await findInterruptedRuns(this.store).catch((): Run[] => []);
+    const runs = await findInterruptedRuns(this.store, Date.now(), this.openSince).catch((): Run[] => []);
     if (!runs.length || !active()) return;
     const previousList = this.state.convs;
     const convs = await this.store.listConversations().catch(() => undefined);
@@ -10559,6 +10562,26 @@ export class Controller {
     }
     this.tasksChanged();
     this.announce();
+    if (this.state.ready) void this.goOnAfterCut(runs);
+    else this.cutOff.push(...runs);
+  }
+
+  /** When this view was opened: an owner that wrote since may only be waking up (core/resume.ts `AWAKE_MS`). */
+  private readonly openSince = Date.now();
+  /** Jobs found cut off before the chats were loaded. */
+  private cutOff: Run[] = [];
+
+  /** The person's own jobs that Mini closed on go on from where they stopped. The view that found one takes it; others stay with Resume. */
+  private async goOnAfterCut(runs: readonly Run[]): Promise<void> {
+    if (!this.ownerView || !readSettings(this.mini.settings).afterRestart) return;
+    for (const { id, conversationId } of runs) {
+      const [run, conv] = await Promise.all([this.store.getRun(id), this.store.getConversation(conversationId)]).catch(() => []);
+      if (this.disposed || !run || !goesOnByItself(run, conv, Date.now())) continue;
+      let session = this.sessionMap.get(conversationId);
+      if (!session) this.sessionMap.set(conversationId, (session = this.makeSession(conversationId)));
+      // Not here after all (another view was first, or a question stayed open): it stands in its chat with Resume.
+      void session.resumeInterrupted(id, true).catch(() => this.refreshList()).catch(() => undefined);
+    }
   }
 
   async resumeInterrupted(runId: string): Promise<void | "unconfirmed"> {
@@ -11562,7 +11585,7 @@ export class Controller {
         changed ||= moved;
         if (!moved && s.lastRunId && this.state.runs[s.lastRunId]) {
           // Only the live run's own record may have progressed; fetch just that 1 run instead of reloading the entire chat.
-          const runId = s.lastRunId, prev = this.state.runs[runId]!;
+          const runId = s.lastRunId, prev = this.state.runs[runId];
           const nav = this.navSeq, scope = this.graphContextKey();
           const freshRun = await this.store.getRun(runId).catch(() => undefined);
           if (freshRun?.id === runId && freshRun.conversationId === cur.id && !this.disposed &&

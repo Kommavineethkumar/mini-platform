@@ -101,12 +101,16 @@ export function ScreenPictureFrame({ doc, width }: { doc?: string; width: number
 
 const docOf = (pictures: readonly ScreenPicture[], name: string) => pictures.find((p) => p.name === name)?.doc;
 
+const STARTS = "Writes the start of it in the box. You finish and send it.";
+
 /** How wide a picture in the list is, in CSS pixels. */
 const RAIL_WIDTH = 124;
 
 /** The screens down the side of the working screen: a picture and a name each, the open one marked. Pressing one opens it. */
-export function ScreenRail({ names, at, pictures, onOpen, onAdd }: {
+export function ScreenRail({ names, at, pictures, onOpen, onAdd, byHand = false }: {
   names: readonly string[]; at: number; pictures: readonly ScreenPicture[]; onOpen: (name: string) => void; onAdd: () => void;
+  /** Adding one opens the panel beside the app; otherwise it starts an ask. */
+  byHand?: boolean;
 }) {
   const list = useRovingGrid<HTMLUListElement>(names.length, { columns: 1 });
   return (
@@ -122,7 +126,7 @@ export function ScreenRail({ names, at, pictures, onOpen, onAdd }: {
           </li>
         ))}
       </ul>
-      <Button size="sm" kind="ghost" icon="plus" onClick={onAdd} title="Writes the start of it in the box. You finish and send it.">Add a screen</Button>
+      <Button size="sm" kind="ghost" icon="plus" onClick={onAdd} title={byHand ? "Pick what it shows" : STARTS}>Add a screen</Button>
     </nav>
   );
 }
@@ -154,11 +158,13 @@ const MAP_COLUMNS = 3;
  * The map: every screen of the app on one board, each with what it is for. Pressing one opens it; Change starts an ask about it
  * in the box. A line joins two screens whose records belong together (a contact and its company), and only those.
  */
-export function ScreenMap({ screens, at, pictures, links, keeps, onOpen, onChange, onAdd, onKeep, byHand = false }: {
+export function ScreenMap({ screens, at, pictures, links, keeps, onOpen, onChange, onAdd, onKeep, byHand = false, screensByHand = false }: {
   screens: readonly MapScreen[]; at: number; pictures: readonly ScreenPicture[]; links: readonly ScreenLink[]; keeps: readonly Kept[];
   onOpen: (name: string) => void; onChange: (name: string) => void; onAdd: () => void; onKeep: (list: string) => void;
   /** Pressing a list opens its fields; otherwise it starts an ask. */
   byHand?: boolean;
+  /** Changing a screen, or adding one, opens the panel beside the app; otherwise it starts an ask. */
+  screensByHand?: boolean;
 }) {
   const board = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -206,7 +212,7 @@ export function ScreenMap({ screens, at, pictures, links, keeps, onOpen, onChang
                 </button>
                 <span class="bd-map-foot">
                   <span class="bd-map-text"><b class="ell">{s.name}</b>{s.about && <span class="bd-map-about muted">{s.about}</span>}</span>
-                  <Button size="sm" tabIndex={grid.tabIndex(i)} onClick={() => onChange(s.name)} label={`Change ${s.name}`} title="Writes the start of it in the box. You finish and send it.">Change</Button>
+                  <Button size="sm" tabIndex={grid.tabIndex(i)} onClick={() => onChange(s.name)} label={`Change ${s.name}`} title={screensByHand ? "Its name, its place and what it shows" : STARTS}>Change</Button>
                 </span>
               </li>
             ))}

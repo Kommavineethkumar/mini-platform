@@ -113,6 +113,33 @@ describe("setting a watch up", () => {
   });
 });
 
+describe("new posts", () => {
+  const blog = (inner: string) => ({ body: `<html><head><title>Harbour Notes</title></head><body><main><h1>Blog</h1>${inner}</main></body></html>` });
+  const letters = [3, 2, 1].map((n) => `<article><h2><a href="/blog/letter-${n}-from-the-harbour">Letter ${n} from the harbour</a></h2><p>A few first lines about the boats that came in and the weather over the bay.</p></article>`).join("");
+  it("are offered on a page that lists posts, with the newest one it goes by", async () => {
+    host.now.state.site = blog(letters);
+    await open({ url: "https://notes.example/blog", title: "Harbour Notes" });
+    await press("When there are new posts");
+    expect(text()).toContain("Mini tells you of new posts here from now on. The newest is:");
+    expect(document.querySelector(".wd-q")?.textContent).toBe("Letter 3 from the harbour");
+    expect(host.now.did("try")).toHaveLength(1);
+    await press("Watch page");
+    expect(watched.value).toMatchObject([{ rule: { kind: "posts" }, tell: "summary", once: false }]);
+    expect(host.now.did("create")).toMatchObject([{ ask: "When there are new posts", tell: "summary" }]);
+  });
+  it("are not offered elsewhere, and asked for there the form looks once and says that there are none", async () => {
+    await open();
+    expect(text()).not.toContain("When there are new posts");
+    await type("when there are new jobs");
+    await settle(400);
+    expect(text()).toContain("Mini finds no list of posts on this page, and no feed.");
+    expect(button("Watch page").disabled).toBe(true);
+    expect(host.now.did("try")).toHaveLength(2);
+    await press("When anything changes");
+    expect(button("Watch page").disabled).toBe(false);
+  });
+});
+
 describe("a page Mini can't watch", () => {
   it.each([
     ["needs a sign-in", { status: 401, body: "" }, "This page needs a sign-in, and Mini checks pages without yours.", true],

@@ -2,7 +2,7 @@
 // Workspace kits (state/workspaceKit.ts): exporting a saved recipe as a kit, planning what applying it does, and diffing versions.
 import { describe, expect, it } from "vitest";
 import type { ShellLayout, ViewItem } from "./layout";
-import { BROWSER_APP, captureLayout, type BundleEnv, type SavedLayout } from "./savedLayouts";
+import { BROWSER_APP, captureLayout, type SavedLayout } from "./savedLayouts";
 import { compareVersions, diffKits, exportKit, kitUrl, planKit, type KitBody, type KitEnv } from "./workspaceKit";
 
 const v = (id: string, appId: string, slot: ViewItem["slot"] = "pane", extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot, ...extra });

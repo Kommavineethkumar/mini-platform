@@ -36,6 +36,27 @@ describe("the manifest", () => {
   });
 });
 
+it("takes along one person, one note or one field it cannot read, also through deleting and bringing back", async () => {
+  const { id } = await add("Ravi", { note: "Children: Meera" }), part = `cards:${id.slice(-1)}`, page = `page:${id}`;
+  const person = { id: `odd${id.slice(-1)}`, fullName: "Priya" }, note = { id: "n_odd", rich: ["Allergic to nuts"] }, birthday = { month: 3, day: 9 }, gifts = { ideas: ["Tea"] };
+  const shard = host.kv.get(part) as { people: object[] }, kept = host.kv.get(page) as { notes: object[] };
+  host.kv.set(part, { v: 1, people: [person, ...shard.people.map((c) => ({ ...c, birthday }))] });
+  host.kv.set(page, { ...kept, notes: [note, ...kept.notes], gifts, instagram: "@ravi" });
+  await run("keepintouch.note.add.v1", { id, text: "Likes tea" });
+  await expect(run("keepintouch.gift.add.v1", { id, idea: "Scarf" })).rejects.toThrow("What you wrote about Ravi could not be read. Nothing was changed");
+  for (let i = 0; i < 2; i++) {
+    expect((host.kv.get(part) as { people: unknown[] }).people).toContainEqual(person);
+    expect((host.kv.get(part) as { people: unknown[] }).people).toContainEqual(expect.objectContaining({ name: "Ravi", birthday }));
+    expect(host.kv.get(page)).toMatchObject({ gifts, instagram: "@ravi" });
+    expect((host.kv.get(page) as { notes: unknown[] }).notes).toContainEqual(note);
+    expect((await get(id)).notes.map((n) => n.text)).toEqual(["Children: Meera", "Likes tea"]);
+    if (i) break;
+    await run("keepintouch.person.delete.v1", { ids: [id] });
+    expect((host.kv.get(part) as { people: unknown[] }).people).toEqual([person]);
+    await run("keepintouch.person.restore.v1", { ids: [id] });
+  }
+});
+
 it("leaves people and pages it cannot read as they are, and says so", async () => {
   const { id } = await add("Ravi", { note: "Children: Meera" }), page = [...host.kv.keys()].find((k) => k.endsWith(id)) ?? "", kept = { v: 2, lines: ["Children: Meera"] };
   host.kv.set(page, structuredClone(kept));
@@ -150,6 +171,9 @@ describe("promises", () => {
     await undo(gone.undo);
     expect((await get(id)).promises.map((p) => p.text)).toEqual(["Send all the photos", "Lend the tent", "Fix the bike", "Go skiing"]);
     expect((await run("keepintouch.people.search.v1", { query: "tent" })).people).toMatchObject([{ name: "Ravi", found: "Lend the tent" }]);
+    await run("keepintouch.talked.v1", { id, date: "2026-11-02", note: "The allotment is his now" });
+    await run("keepintouch.talked.v1", { id, date: "2026-12-02", note: "Allotment has a shed" });
+    expect((await run("keepintouch.people.search.v1", { query: "allotment" })).people).toMatchObject([{ name: "Ravi", found: "Allotment has a shed" }]);
     await undo((await run("keepintouch.person.delete.v1", { id })).undo);
     expect(await owed()).toHaveLength(3);
   });

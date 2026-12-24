@@ -2,7 +2,7 @@
 // to plan one) and "This week" (hours closed each day). Pure: the worker reads the records and hands them here. Times are the
 // device's own, as in the Today view.
 import type { WidgetAction, WidgetData, WidgetItem } from "@mini/types";
-import { categories, filterBacklog, type Row, weeklyAnalytics } from "./core";
+import { categories, filterBacklog, type Row, weeklyAnalytics, USUAL_CATEGORY } from "./core";
 import { currentHour, dayOf, hourStart } from "./todayGlanceModel";
 
 const APP_ID = "dev.mini.capital";
@@ -35,7 +35,7 @@ export function nextHourWidget(hours: Row[], backlog: Row[], now: number): Widge
   const start = nextStart(liveStart, now);
   // The category the form would start with, or the one last used.
   const used = [...hours].sort((a, b) => `${String(b.date)} ${String(b.startTime)}`.localeCompare(`${String(a.date)} ${String(a.startTime)}`)).find((h) => (categories as readonly unknown[]).includes(h.category))?.category;
-  const plan = start && { ...start, category: used ?? categories[0], workMode: "human" };
+  const plan = start && { ...start, category: used ?? USUAL_CATEGORY, workMode: "human", once: true };
   // Nothing on the plan: what is on the backlog and fits in an hour is one press away.
   const fits = live || ahead.length || !plan ? [] : filterBacklog(backlog, "60", "All").slice(0, 3);
   // Every hour of today is closed and none is ahead: the day is done, which is not the same as a day with nothing on it.
@@ -66,7 +66,7 @@ export function nextHourWidget(hours: Row[], backlog: Row[], now: number): Widge
 export function weekWidget(hours: Row[], now: number): WidgetData {
   const title = "This week", w = weeklyAnalytics(hours, dayOf(new Date(now)));
   const footer = { text: "Open Capital", open: open({ section: "7-day patterns" }) };
-  if (!w.count) return { kind: "empty", title, updatedAt: now, private: true, empty: { text: "No hours closed in the last seven days. Tick one off in Next hour and it counts here." }, footer, glance: { text: "No hours yet", icon: "clock" } };
+  if (!w.count) return { kind: "empty", title, updatedAt: now, private: true, empty: { text: "No hours closed in the last 7 days. Tick one off in Next hour." }, footer, glance: { text: "No hours yet", icon: "clock" } };
   const high = w.days.reduce((n, d) => n + d.leverage, 0);
   const day = (date: string) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(`${date}T00:00:00Z`).getUTCDay()] ?? date;
   return {

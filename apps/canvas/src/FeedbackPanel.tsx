@@ -4,7 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, MiniApiError, mini, type Kv } from "@mini/sdk";
-import { Button, Chip, Dialog, EmptyState, ErrorNote, frameHidden, IconButton, Pill, Spinner, useListMotion, LinkButton, type CollabRoomState } from "@mini/kit";
+import { Avatar, Button, Chip, Dialog, EmptyState, ErrorNote, frameHidden, IconButton, Pill, Spinner, useListMotion, LinkButton, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
   MAX_COMMENT, isThreadId, newReply, newThread, noteId, resolution, roomHas, textProblem,
@@ -779,7 +779,7 @@ function ThreadItem(p: {
   // Ask the board (Trail, Labs; AskedMark.tsx): a question from Builder has no author; its header says so instead of a name.
   const name = (a: Author | undefined) => (!a ? ASKED_BY : a.id === p.me.id ? "You" : a.name || "Someone");
   const asked = useQuestionArrival(v.value.fromApp);
-  const who = (a: Author) => <span class="chat-who">{name(a)}{isBotAuthor(a) && <> <Pill kind="neutral">{isMyBot(a, p.me) ? "Your bot" : "Bot"}</Pill></>}</span>;
+  const who = (a: Author) => <><Avatar name={a.name || "?"} size={22} /><span class="chat-who">{name(a)}{isBotAuthor(a) && <> <Pill kind="neutral">{isMyBot(a, p.me) ? "Your bot" : "Bot"}</Pill></>}</span></>;
   return (
     <li ref={row} tabIndex={-1} data-flip-key={v.id} class="fb-thread" {...asked} data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
       {(p.overview || v.orphan) && (
@@ -788,7 +788,7 @@ function ThreadItem(p: {
         </div>
       )}
       <div class="chat-msg">
-        <div class="chat-meta">{v.value.author ? who(v.value.author) : <QuestionFrom />}<time dateTime={new Date(v.value.created).toISOString()}>{when(v.value.created)}</time></div>
+        <div class="chat-meta fb-by">{v.value.author ? who(v.value.author) : <QuestionFrom />}<time dateTime={new Date(v.value.created).toISOString()}>{when(v.value.created)}</time></div>
         {p.pinned && <p class="fb-on">On {p.pinned}</p>}
         <p class="chat-body">{v.value.text}</p>
       </div>
@@ -798,7 +798,7 @@ function ThreadItem(p: {
         <ol class="fb-replies" aria-label={v.replies.length === 1 ? "1 reply" : `${v.replies.length} replies`}>
           {v.replies.map((r) => (
             <li key={r.id} class="chat-msg">
-              <div class="chat-meta">{who(r.value.author)}<time dateTime={new Date(r.value.created).toISOString()}>{when(r.value.created)}</time></div>
+              <div class="chat-meta fb-by">{who(r.value.author)}<time dateTime={new Date(r.value.created).toISOString()}>{when(r.value.created)}</time></div>
               <p class="chat-body">{r.value.text}</p>
             </li>
           ))}

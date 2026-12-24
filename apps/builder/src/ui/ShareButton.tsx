@@ -27,6 +27,8 @@ export interface ShareButtonProps {
   /** Write this in the chat box. Nothing is sent. */
   onAsk?: (ask: string) => void;
   hex?: () => string;
+  /** Filled in with what a press on Share does, for the other places that offer it (the Publish panel). */
+  go?: { current: (() => void) | null };
 }
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -94,6 +96,8 @@ export function ShareButton(p: ShareButtonProps) {
       if (run.current === ctl && !ctl.signal.aborted) setWorking(false);
     }
   };
+
+  if (p.go) p.go.current = () => { if (!p.busy) void start(); };
 
   return (
     <>

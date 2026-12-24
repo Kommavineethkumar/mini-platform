@@ -15,6 +15,17 @@ describe("reading a confirmation", () => {
 > Arrival 11:10 Pisa (PSA)
 > Free changes until 10 May 2027. Paid on 3 May 2027.`)).toEqual({ type: "flight", title: "Flight EX 1675", from: "2027-05-14", fromTime: "10:15", toTime: "11:10", code: "HX7K2P", notes: [] });
   });
+  it("reads where a flight goes when the airports stand behind their towns", () => {
+    const at = (way: string) => readBooking(`Booking reference: K7QX2M\n${way}\nFlight EX 456\n14 May 2027\nDeparture 10:30  Arrival 12:05`).title;
+    expect(at("Chennai (MAA) to Goa (GOX)")).toBe("Flight EX 456, Chennai to Goa");
+    expect(at("New York (JFK) - Rome (FCO)")).toBe("Flight EX 456, New York to Rome");
+    expect(at("Chennai to Goa in two hours")).toBe("Flight EX 456");
+  });
+  it("reads an address that stands under the name of a stay, and nothing else that stands there", () => {
+    const under = (line: string) => readBooking(`Your booking is confirmed!\nHotel Belvedere\n${line}\nCheck-in Friday 14 May 2027 (from 15:00)\nCheck-out Monday 17 May 2027`);
+    expect(under("Calangute - Baga Road, Baga, Goa 403516, India")).toMatchObject({ title: "Hotel Belvedere", place: "Calangute - Baga Road, Baga, Goa 403516, India" });
+    for (const other of ["Free WiFi, breakfast, pool", "2 rooms, 7 nights", "Friday, 14 May 2027, 15:00, two rooms", "Questions, changes, more: help@hotel.example 24", "Phone: +39 055 123 4567"]) expect(under(other).place, other).toBeUndefined();
+  });
   it("reads a stay with its address and phone number", () => {
     expect(readBooking(`Your booking at Hotel Giotto is confirmed.
 Confirmation number: 3456.789.012
@@ -35,6 +46,23 @@ Free cancellation until 12 May 2027`)).toEqual({ type: "stay", title: "Hotel Gio
     const s = readBooking("Flight BA 23 departs May 14, 2027 11:30 PM from Rome to London, arrives 1:10 AM. Duration 2:40, GMT+01:00.");
     expect(s).toMatchObject({ title: "Flight BA 23, Rome to London", from: "2027-05-14", fromTime: "23:30", toTime: "01:10" });
     expect(s.notes).toEqual(["The end is earlier than the start. If it ends on another day, fill in that day."]);
+  });
+});
+
+describe("days and times written as a stretch", () => {
+  it("reads both days when the month or the year is said once", () => {
+    const days = (text: string, near = {}) => { const { from, to, notes } = readBooking(`Hotel Roma\n${text}`, near); return [from, to, notes.length]; };
+    for (const near of [{}, { from: "2026-12-26", to: "2027-01-05" }]) {
+      for (const t of ["Dec 28 - 30, 2026", "Dec 28-30 2026", "December 28th to 30th, 2026", "28 - 30 Dec 2026", "Mon, Dec 28 to Wed, Dec 30, 2026", "28 Dec - 30 Dec 2026"]) expect(days(t, near), t).toEqual(["2026-12-28", "2026-12-30", 0]);
+      for (const t of ["Dec 28 – Jan 3, 2027", "28 Dec - 3 Jan 2027"]) expect(days(t, near), t).toEqual(["2026-12-28", "2027-01-03", 0]);
+    }
+    expect(days("Dec 28, 2026 - 30 guests")).toEqual(["2026-12-28", undefined, 0]);
+    expect(days("Dec 28 - 30 guests", { from: "2026-12-26", to: "2027-01-05" })).toEqual(["2026-12-28", undefined, 1]);
+  });
+  it("gives an “am” or “pm” at the end to both times", () => {
+    const times = (text: string) => { const { fromTime, toTime } = readBooking(`Tour\n28 Dec 2026 ${text}`); return [fromTime, toTime]; };
+    expect(["1:00 - 3:00 pm", "1:30 to 3pm", "9 - 11 am", "11:30 - 1 pm", "11 - 1 pm", "9:00-11:00", "Gate 4 - 11:30 am"].map(times))
+      .toEqual([["13:00", "15:00"], ["13:30", "15:00"], ["09:00", "11:00"], ["11:30", "13:00"], ["11:00", "13:00"], ["09:00", "11:00"], ["11:30", undefined]]);
   });
 });
 

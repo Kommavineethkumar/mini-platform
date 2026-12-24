@@ -104,10 +104,10 @@ export function rowsFromText(before: string | undefined, after: string): DiffRow
   const from = Math.max(0, head - CONTEXT);
   const tailShown = Math.min(tail, CONTEXT);
   rows.push({ kind: "hunk", text: `@@ -${from + 1},${b.length - tail + tailShown - from} +${from + 1},${a.length - tail + tailShown - from} @@` });
-  for (let i = from; i < head; i++) rows.push({ kind: "ctx", text: a[i]!, oldNo: i + 1, newNo: i + 1 });
-  for (let i = head; i < b.length - tail; i++) rows.push({ kind: "del", text: b[i]!, oldNo: i + 1 });
-  for (let i = head; i < a.length - tail; i++) rows.push({ kind: "add", text: a[i]!, newNo: i + 1 });
-  for (let i = 0; i < tailShown; i++) rows.push({ kind: "ctx", text: a[a.length - tail + i]!, oldNo: b.length - tail + i + 1, newNo: a.length - tail + i + 1 });
+  for (let i = from; i < head; i++) rows.push({ kind: "ctx", text: a[i], oldNo: i + 1, newNo: i + 1 });
+  for (let i = head; i < b.length - tail; i++) rows.push({ kind: "del", text: b[i], oldNo: i + 1 });
+  for (let i = head; i < a.length - tail; i++) rows.push({ kind: "add", text: a[i], newNo: i + 1 });
+  for (let i = 0; i < tailShown; i++) rows.push({ kind: "ctx", text: a[a.length - tail + i], oldNo: b.length - tail + i + 1, newNo: a.length - tail + i + 1 });
   return rows;
 }
 
@@ -206,7 +206,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
         {diff.isNew && <Pill kind="ok">New</Pill>}
         <span class="diff-add" style={{ ...stat, color: "var(--ok-ink)" }}><span aria-hidden="true">+{additions}</span><span class="visually-hidden">{additions} added</span></span>
         <span class="diff-del" style={{ ...stat, color: "var(--danger-ink)" }}><span aria-hidden="true">−{deletions}</span><span class="visually-hidden">{deletions} removed</span></span>
-        {canOpen && openFromHead && <IconButton icon="code" size={14} label={`Open ${name} in Editor`} onClick={() => onOpenInEditor!(diff.path, rows.find((r) => r.kind === "add" || r.kind === "ctx")?.newNo)} />}
+        {canOpen && openFromHead && <IconButton icon="code" size={14} label={`Open ${name} in Editor`} onClick={() => onOpenInEditor(diff.path, rows.find((r) => r.kind === "add" || r.kind === "ctx")?.newNo)} />}
         {copy && <IconSwapButton icon="copy" activeIcon="check" label={diff.unified?.trim() ? "Copy diff" : "Copy new text"} activeLabel="Copied" size={14} onClick={() => copyText(copy)} />}
       </div>
       {rows.length === 0 ? (
@@ -225,7 +225,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
                       <span class="diff-hunk-bar"><span class="diff-hunk-text">{r.text}</span>
                       {r.kind === "hunk" && onStageHunk && <button type="button" class="diff-hunk-act" onClick={() => onStageHunk(r.text)}>{hunkAction}</button>}
                       {canOpen && r.kind === "hunk" && hunkLine(r.text) !== undefined && (
-                        <button type="button" class="diff-hunk-open" style={hunkOpen} aria-label={`Open ${name} in Editor at line ${hunkLine(r.text)}`} title={`Open in Editor at line ${hunkLine(r.text)}`} onClick={() => onOpenInEditor!(diff.path, hunkLine(r.text))}>
+                        <button type="button" class="diff-hunk-open" style={hunkOpen} aria-label={`Open ${name} in Editor at line ${hunkLine(r.text)}`} title={`Open in Editor at line ${hunkLine(r.text)}`} onClick={() => onOpenInEditor(diff.path, hunkLine(r.text))}>
                           <Icon name="code" size={12} />
                         </button>
                       )}</span>

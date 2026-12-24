@@ -1,3 +1,4 @@
+import { definitionDigest } from "@mini/sdk/runs";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { categories, parseBackup, weeklyAnalytics, type Row } from "./core";
 import { dayOf } from "./todayGlanceModel";
@@ -89,6 +90,14 @@ function backupStore(c: WorkerCtx, workspace: unknown): Store {
   };
 }
 const isRow = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v) && typeof (v as Row).id === "string";
+/**
+ * An hour planned from a card (`once`). Its id is made of what was pressed, so two presses at the same moment write one record; and it
+ * is there already when the same is planned within the hour, as a card drawn a minute later starts a minute later.
+ */
+function plannedOnce(date: string, startTime: string, intention: string): { id: string; same: (h: Row) => boolean } {
+  const minute = (t: unknown) => { const [h, m] = String(t).split(":").map(Number); return (h ?? NaN) * 60 + (m ?? NaN); }, id = `once-${date}-${startTime.replace(":", "")}-${definitionDigest(intention)}`;
+  return { id, same: (h) => h.id === id || (h.date === date && h.status === "planned" && h.intention === intention && Math.abs(minute(h.startTime) - minute(startTime)) < 60) };
+}
 /** One that cannot be read is left out, so it never hides the rest. */
 const present = (rows: Iterable<unknown>): Row[] => [...rows].filter(isRow);
 function newId(): string { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; }
@@ -105,9 +114,9 @@ function canReturn(kind: "hour" | "item", row: Row): boolean {
 const changedBack = (kind: "hour" | "item", before: Row, after: Row, workspace: unknown) => (canReturn(kind, before) ? undoChanged(kind, before, after, workspace) : null);
 /** The workspace a way back is bound to: the one the change was made in. */
 const here = (input: Input, ctx: WorkerCtx) => input.expectedWorkspace ?? ctx.context.workspace;
-async function insert(ctx: WorkerCtx, c: Collection, input: Input, values: Input) {
+async function insert(ctx: WorkerCtx, c: Collection, input: Input, values: Input, id = newId()) {
   guard(input, ctx);
-  const row = { ...values, id: newId(), createdAt: now(), updatedAt: now() };
+  const row = { ...values, id, createdAt: now(), updatedAt: now() };
   await set(ctx, c, row, input.expectedWorkspace);
   return row;
 }
@@ -172,7 +181,11 @@ export default defineWorker<Actions>({
   async "capital.hour.plan.v1"(i, c) {
     const date = required(i, "date"), startTime = required(i, "startTime");
     checkWhen(date, startTime);
-    const hour = await insert(c, "hours", i, {date, startTime, intention: required(i, "intention"), category: oneOf(i, "category", categories), workMode: oneOf(i, "workMode", modes), expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status: "planned"});
+    const intention = required(i, "intention"), once = i.once === true ? plannedOnce(date, startTime, intention) : undefined;
+    // Pressed twice on one card, or on two that show the same: the hour is there, and there is nothing of this press to take back.
+    const there = once && (await all(c, "hours")).find(once.same);
+    if (there) return {hour: there, undo: null};
+    const hour = await insert(c, "hours", i, {date, startTime, intention, category: oneOf(i, "category", categories), workMode: oneOf(i, "workMode", modes), expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status: "planned"}, once?.id);
     return withUndo({hour}, undoMade("hour", hour, here(i, c)));
   },
   /** Rename a planned hour, or move it. What is left out stays. An hour that is done keeps what was recorded. */

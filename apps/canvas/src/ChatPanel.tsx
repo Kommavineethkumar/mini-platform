@@ -411,7 +411,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage, readingVisible =
         if (nextChoice) setActive(nextChoice.address);
         return;
       }
-      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); if (index >= 0) pick(choices[index]!, reviewed); return; }
+      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); if (index >= 0) pick(choices[index], reviewed); return; }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
     }
     if (reviewed && currentActive.current !== null && !e.shiftKey && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); return; }

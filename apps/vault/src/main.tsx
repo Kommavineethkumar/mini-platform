@@ -4,7 +4,7 @@ import { mini, type VaultItemMeta } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { alphabets, countFilterChips, entropy, filterItems, loginName, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, kindIcon, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { alphabets, countFilterChips, entropy, filterItems, loginName, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, itemLine, kindIcon, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
@@ -32,6 +32,8 @@ type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item
 type NewKind = "login" | "api_key" | "note";
 type FormState = { name: string; site: string; username: string; password: string; totpSecret: string; notes: string; provider: string; key: string; text: string; /** Of a secure note that starts from a form (noteForms.ts). */ fields: NoteValues };
 type LiveCode = { code: string; period: number; secondsRemaining: number; expiresAt: number; hideAt: number };
+/** Moved by a key, so the ring shows: WebKit leaves it out when a script moves the focus. */
+const BY_KEY = { focusVisible: true } as FocusOptions;
 const blankForm = (): FormState => ({ name: "", site: "", username: "", password: "", totpSecret: "", notes: "", provider: "", key: "", text: "", fields: {} });
 const holdsTyped = ({ fields, ...rest }: FormState): boolean => [...Object.values(rest), ...Object.values(fields)].some(value => value !== "");
 const appItems = (items: VaultItemMeta[]): Item[] => items.map(item => ({
@@ -338,8 +340,8 @@ export function App() {
     return () => clearTimeout(timer);
   }, [form.password, passwordTyped]);
   const easy = passwordTyped && newKind === "login" ? easyBecause(form.password, form) : null;
-  // Escape in a form that holds typed values asks once more before it drops them.
-  const [escapeAgain, setEscapeAgain] = useState(false);
+  // A form that holds typed values asks before it drops them: once more for Escape, and in words for a press that would close it.
+  const [asked, setAsked] = useState<{ by: "escape" } | { by: "press"; then: () => void } | null>(null);
   // The import, export and tidy up cards. One thing is open at a time: a card, or the new item form.
   const [panel, setPanel] = useState<"import" | "export" | "tidy" | null>(null);
   const [tidyPlace, setTidyPlace] = useState<TidyPlace>(tidyStart);
@@ -781,7 +783,7 @@ export function App() {
 
   function startCreate() { if (changeStays()) return; fromTidy.current = undefined; setForm(blankForm()); setFormError(""); setPasswordTyped(false); setDetailsOpen(false); setNewKind("login"); setNoteStart("blank"); setPanel(null); setDetail(null); setSiteError(false); setFormOpen(true); }
   /** False when a password change in progress asks to be finished first. */
-  function openPanel(next: "import" | "export" | "tidy"): boolean { if (changeStays()) return false; fromTidy.current = undefined; closeForm(); setDetail(null); setPanel(next); return true; }
+  function openPanel(next: "import" | "export" | "tidy"): boolean { if (changeStays() || formStays(() => { closeForm(); openPanel(next); })) return false; fromTidy.current = undefined; closeForm(); setDetail(null); setPanel(next); return true; }
   function closePanel() { setPanel(null); setBrought(null); }
   /** Something is typed in the new item form, or an import runs: neither is thrown away for a file or a link. */
   const atWork = () => importing.current || savePending.current || holdsTyped(currentForm.current);
@@ -815,11 +817,22 @@ export function App() {
     remove: id => waitingOn(mini.vault.delete(id)),
     removed: async ids => { for (const id of ids) reuse.current?.forget(id); await refresh(); },
   };
-  function closeForm() { setFormOpen(false); setForm(blankForm()); setEscapeAgain(false); }
+  function closeForm() { setFormOpen(false); setForm(blankForm()); setAsked(null); }
+  /** True when the new item form holds something typed: it stays, and asks before it goes on to `then`. */
+  function formStays(then: () => void): boolean {
+    if (!holdsTyped(currentForm.current)) return false;
+    setAsked({ by: "press", then });
+    // The question opens on its safe answer, once the More menu has closed and handed focus back.
+    // Its ring shows after a press too: it says which answer Enter gives.
+    setTimeout(() => library.current?.querySelector<HTMLElement>(".keep-writing")?.focus(BY_KEY), 0);
+    return true;
+  }
+  function keepWriting() { setAsked(null); focusOn(".create-card form input, .create-card form textarea"); }
   function onFormEscape(e: KeyboardEvent) {
     // Escape that ends an input method's composition is not a wish to close the form.
     if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
-    if (!escapeAgain && holdsTyped(currentForm.current)) setEscapeAgain(true);
+    if (asked?.by === "press") keepWriting();
+    else if (!asked && holdsTyped(currentForm.current)) setAsked({ by: "escape" });
     else closeForm();
   }
 
@@ -888,9 +901,20 @@ export function App() {
     if (to === null) return;
     e.preventDefault();
     // Past the rows drawn so far (End, or down from the last of them): drawn first, then given the keyboard.
-    if (to < drawnItems.length) { drawn()[to]?.focus(); return; }
+    if (to < drawnItems.length) { drawn()[to]?.focus(BY_KEY); return; }
     rows.ensureShown(to + 1);
-    setTimeout(() => drawn()[to]?.focus(), 0);
+    setTimeout(() => drawn()[to]?.focus(BY_KEY), 0);
+  }
+
+  /** From the search on to what it found: Down goes to the first item, Enter opens it, Escape empties the box. */
+  function onSearchKey(e: KeyboardEvent) {
+    if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); return; }
+    const first = e.key === "ArrowDown" || (e.key === "Enter" && query.trim()) ? listRef.current?.querySelector<HTMLElement>("[data-flip-key] .item") : null;
+    if (!first) return;
+    e.preventDefault();
+    first.focus(BY_KEY);
+    if (e.key === "Enter") first.click();
   }
 
   function openMenu(e: MouseEvent) {
@@ -1011,7 +1035,7 @@ export function App() {
             <Icon name="search" size={14} />
             <span class="sr-only">Search vault</span>
             <input ref={searchRef} type="search" placeholder="Search items…" value={query} onInput={e => setQuery(e.currentTarget.value)}
-              onKeyDown={e => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
+              onKeyDown={onSearchKey} />
             {!query && <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>}
           </label>
           {chips.length > 1 && <ChipGroup label="Filter vault items">
@@ -1024,10 +1048,10 @@ export function App() {
 
         {tidying && <Tidy groups={toTidy} place={tidyPlace} onPlace={setTidyPlace} onPress={tidyPress} onLeave={leaveRow} onDelete={holdItem} openSettings={openVaultSettings} onClose={() => setPanel(null)} />}
 
-        {formOpen && <section class="create-card" aria-labelledby="create-title" onKeyDown={onFormEscape} onInput={() => setEscapeAgain(false)}>
+        {formOpen && <section class="create-card" aria-labelledby="create-title" onKeyDown={onFormEscape} onInput={() => setAsked(null)}>
           <div class="card-head">
             <h2 id="create-title">New item</h2>
-            <IconButton icon="x" label="Close new item form" onClick={closeForm} />
+            <IconButton icon="x" label="Close new item form" onClick={() => { if (!formStays(closeForm)) closeForm(); }} />
           </div>
           <div class="segments kind-picker" role="group" aria-label="Item type">
             {([["login", "Login"], ["api_key", "API key"], ["note", "Secure note"]] as [NewKind, string][]).map(([kind, label]) => (
@@ -1058,7 +1082,12 @@ export function App() {
               onForm={next => { setNoteStart(next); setFormError(""); }} onValue={(key, value) => setForm(current => ({ ...current, fields: { ...current.fields, [key]: value } }))}
               onText={text => setForm(current => ({ ...current, text }))} onName={name => setForm(current => ({ ...current, name }))} />}
             {formError && <p class="error" role="alert">{formError}</p>}
-            {escapeAgain && <p class="transfer-note" role="status">Press Esc again to drop what you typed.</p>}
+            {asked?.by === "escape" && <p class="transfer-note" role="status">Press Esc again to drop what you typed.</p>}
+            {asked?.by === "press" && <fieldset class="held-delete form-ask" aria-label="What you typed is not saved">
+              <span class="held-text" role="status">What you typed is not saved.</span>
+              <Button size="sm" kind="danger" onClick={asked.then}>Discard it</Button>
+              <Button size="sm" kind="ghost" class="keep-writing" onClick={keepWriting}>Keep writing</Button>
+            </fieldset>}
             <div class="form-actions">
               <Button kind="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save item"}</Button>
             </div>
@@ -1074,7 +1103,7 @@ export function App() {
                 <span class="item-text">
                   <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {item.kind === "login" && `${kindLabel(item.kind)}, `}</span>}
                   {/* The small picture is not enough to tell a note from a login of the same name. */}
-                  <small>{item.kind !== "login" && <span class="item-kind">{kindLabel(item.kind)}{(item.site || item.username) && " · "}</span>}{item.site ? siteLabel(item.site) : item.username || (item.kind === "login" ? kindLabel(item.kind) : "")}</small>
+                  <small>{item.kind !== "login" && <span class="item-kind">{kindLabel(item.kind)}{(item.site || item.username) && " · "}</span>}{itemLine(item)}</small>
                 </span>
                 {(reused.has(item.id) || item.hasTotp) && <span class="item-marks">
                   {reused.has(item.id) && <Chip size="sm" tone="warn" icon="warn">Reused password</Chip>}

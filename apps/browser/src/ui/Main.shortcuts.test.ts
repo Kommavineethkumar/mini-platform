@@ -57,8 +57,9 @@ it("keeps the Personal profile off a calm bar, and Mod+Alt+P opens the profile p
     await act(async () => { render(h(Main, {}), root); await new Promise((r) => setTimeout(r, 50)); });
     // Personal is the usual profile, so the chip only shows for another one; More and the shortcut still reach the panel.
     expect(root.querySelector(".br-bar .id-chip")).toBeNull();
-    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "π", code: "KeyP", altKey: true, metaKey: true })); await new Promise((r) => setTimeout(r, 50)); });
-    expect(document.querySelector('[role="listbox"][aria-label="Profile for new tabs"]')).not.toBeNull();
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "π", code: "KeyP", altKey: true, metaKey: true })); });
+    // The panel is held back until the page has made way for it, which takes longer on a busy computer.
+    await vi.waitFor(() => expect(document.querySelector('[role="listbox"][aria-label="Profile for new tabs"]')).not.toBeNull(), { timeout: 4000 });
   } finally { render(null, root); root.remove(); }
 });
 
@@ -127,7 +128,7 @@ it.each([
     if (visible && surface === "keyboard") {
       await openMore();
       await act(() => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((el) => el.textContent?.includes("More…"))?.click());
-      await openMenuGroup("Snoozed (1)");
+      await openMenuGroup("Comes back by itself (1)");
       const wake = document.querySelector<HTMLElement>(`[data-snoozed-tab="${old}"]`)?.closest("button");
       if (!wake) throw new Error("Missing explicit Snoozed-tab row");
       await act(() => wake.click());

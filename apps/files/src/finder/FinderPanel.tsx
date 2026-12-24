@@ -7,7 +7,8 @@ import { api, explain } from "../api";
 import { followFolder } from "../followFolder";
 import { openBytes } from "../kinds/read";
 import { pathSafety, WORKSPACE } from "../policy";
-import { firstDayOf, midnight, spanWords, type Clock } from "./dates";
+import { homeDates, homeWeek } from "@mini/types/region";
+import { midnight, spanWords, type Clock } from "./dates";
 import { addKept, KEPT_KEY, MAX_KEPT, MAX_NAME, nameFor, noFilters, oddKept, queryOf, readKept, sameSearch, summaryOf, type Asked, type Kept } from "./kept";
 import { officeText, textOf } from "./inside";
 import { createLook, lookedWords, type Look } from "./look";
@@ -44,7 +45,7 @@ const makeLook = (here: () => void, workspace: string | undefined): Look => crea
   office: async ({ path, size }) => { here(); return officeText(path, size, openBytes(path, workspace).range); },
   breathe: () => new Promise((done) => setTimeout(done, 0)),
 });
-const clockNow = (): Clock => { const locale = navigator.language || undefined; return { now: Date.now(), firstDay: firstDayOf(locale), locale }; };
+const clockNow = (): Clock => ({ now: Date.now(), firstDay: homeWeek().first, locale: homeDates() || undefined });
 const placeName = (path: string) => path ? path.slice(path.lastIndexOf("/") + 1) : "Workspace";
 
 type Menu = { at: "kind" | "when" | "dates-before" | "dates-between" | "size" | "in" | "sort" | "keep"; x: number; y: number };

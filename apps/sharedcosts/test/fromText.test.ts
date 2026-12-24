@@ -33,6 +33,10 @@ describe("a line about a cost", () => {
   });
 });
 
+it("leaves the amount empty where a k after it says thousands, near or a space away", () => {
+  for (const t of ["Rent 50k", "Rent 50 k", "50 k rent", "Deposit ₹2.5 k"]) expect(read(t), t).not.toHaveProperty("amount");
+  expect(read("Dinner 40 kebab house")).toMatchObject({ amount: "40" });
+});
 it("names a cost without the word that belongs to its amount", () => { expect(read("Deposit ₹2 lakh for the flat")).toEqual({ what: "Deposit for the flat", amount: "200000", currency: "INR" }); });
 
 describe("a receipt", () => {

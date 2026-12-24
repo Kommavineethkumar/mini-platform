@@ -1,5 +1,5 @@
 // Bringing in a list of things: choose the file, see what would be added and what is left out and why, then one button.
-import { BringFiles, BringPreview, type BroughtFile, LastImport, refusalWords, useGiven } from "@mini/bring";
+import { BringFiles, BringPreview, type BroughtFile, LastImport, refusalWords, TABLE_ACCEPT, useGiven } from "@mini/bring";
 import { BusyButton, Button, Dialog, Disclosure, ErrorNote, Segmented, Select } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { belongings, explain } from "./api";
@@ -84,14 +84,14 @@ export function ImportDialog({ rows, brought, today, currency, onSay, reload, on
   const priced = add.some((t) => t.given.price), placed = add.some((t) => t.given.place);
   const said = read && (read.noDay || read.noPrice) ? [read.noDay ? `${read.noDay} ${read.noDay === 1 ? "day" : "days"}` : "", read.noPrice ? `${read.noPrice} ${read.noPrice === 1 ? "price" : "prices"}` : ""].filter(Boolean).join(" and ") : "";
   return (
-    <Dialog title="Import a list" width={540} onClose={onClose} sub="A CSV file from a spreadsheet or another app, or a file that Belongings exported. You see what it would add before anything changes." footer={
+    <Dialog title="Import a list" width={540} onClose={onClose} sub="A CSV or .xlsx file from a spreadsheet or another app, or a file that Belongings exported. You see what it would add before anything changes." footer={
       <>
         <Button onClick={onClose}>{read && !adds ? "Close" : "Cancel"}</Button>
         {adds > 0 && <BusyButton kind="primary" busy={!!busy} busyLabel={busy} onClick={() => void run()}>{`Add ${things(adds)}`}</BusyButton>}
       </>
     }>
       <div class="bring-form">
-        <BringFiles label="List of things" accept=".csv,.tsv,.txt,.zip,text/csv" disabled={!!busy} buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []}
+        <BringFiles label="List of things" accept={`${TABLE_ACCEPT},.zip`} disabled={!!busy} buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []}
           hint={file ? undefined : "One thing in each row, with a row of column names on top."} onFiles={(f) => void choose(f)} />
         <ErrorNote error={error || problem} />
         {open && !open.own && (

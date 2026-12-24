@@ -80,7 +80,7 @@ describe("Mini Relay controls", () => {
   it("saves before starting and lets a starting tunnel be stopped", async () => {
     await mount(); await click("Turn on remote access");
     expect(api.saveRelay).toHaveBeenCalledWith(current.config);
-    expect(vi.mocked(api.saveRelay).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.startRelay).mock.invocationCallOrder[0]!);
+    expect(vi.mocked(api.saveRelay).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.startRelay).mock.invocationCallOrder[0]);
     expect(root.textContent).toContain("Starting…");
     expect(kinds().every((b) => !b.disabled)).toBe(true);
     await click("Turn off");
@@ -551,10 +551,10 @@ describe("Relay contract", () => {
     vi.stubGlobal("fetch", fetcher);
     await api.relay(); await api.saveRelay(snapshot().config); await api.startRelay(); await api.stopRelay(); await api.testRelay(); await api.pairRelay("read-only"); await api.relaySessions(); await api.revokeRelaySession("device/a"); await api.testRelayWarp();
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["", "", "/start", "/stop", "/test", "/pair", "/sessions", "/sessions/device%2Fa", "/warp/test"].map((suffix) => `https://mini.example.com/api/v1/relay${suffix}`));
-    expect(JSON.parse(fetcher.mock.calls[5]![1].body)).toEqual({ scope: "read-only" });
-    expect(fetcher.mock.calls[7]![1].method).toBe("DELETE");
-    expect(fetcher.mock.calls[8]![1].method).toBe("POST");
-    expect(JSON.parse(fetcher.mock.calls[8]![1].body)).toEqual({});
+    expect(JSON.parse(fetcher.mock.calls[5][1].body)).toEqual({ scope: "read-only" });
+    expect(fetcher.mock.calls[7][1].method).toBe("DELETE");
+    expect(fetcher.mock.calls[8][1].method).toBe("POST");
+    expect(JSON.parse(fetcher.mock.calls[8][1].body)).toEqual({});
     for (const [, options] of fetcher.mock.calls) expect(options.headers.Authorization).toBe("Bearer shell-test-token");
   });
   it("finds Relay settings by DNS and Cloudflare", () => {

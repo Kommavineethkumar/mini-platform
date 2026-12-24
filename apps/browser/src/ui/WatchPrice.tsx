@@ -45,9 +45,9 @@ export function PriceTrail({ points, until, target }: { points: readonly PricePo
             <path d={path(chart.steps)} />
             {chart.steps.some((s) => s.out) && <path class="out" d={chart.steps.filter((s) => s.out).map((s) => `M${s.x1} ${s.y}H${s.x2}`).join("")} />}
             {at && <path class="at" d={`M${at.x1} ${at.y}H${at.x2}`} />}
-            <path class="ring" d={`M100 ${last.y}h0`} />
-            <path class="dot" d={`M100 ${last.y}h0`} />
           </svg>
+          {/* Not in the drawing, which is stretched to the room there is: WebKit stretched a round dot in it to a diamond. */}
+          <span class="now" style={{ top: `${last.y}%` }} />
           {chart.target !== undefined && <span class="goal" style={{ top: `${chart.target}%` }} data-under={chart.target < 30 ? "" : undefined}>Your target</span>}
         </div>
         {/* The same in words, for whoever does not see the line. */}

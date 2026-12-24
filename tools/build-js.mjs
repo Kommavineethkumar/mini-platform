@@ -24,6 +24,7 @@ import {
 import { availableParallelism } from "node:os";
 import { delimiter, dirname, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CHANGES, appVersion } from "./app-version.mjs";
 import { checkCase } from "./check-case.mjs";
 import { packAll } from "./pack-apps.mjs";
 import { getSharedCacheRoot } from "./worktree-pool.mjs";
@@ -48,6 +49,8 @@ const GLOBAL_INPUTS = [
   "node_modules/.pnpm/lock.yaml",
   "tools/build-js.mjs",
   "tools/build-esbuild.mjs",
+  "tools/esbuild-barrels.mjs",
+  "tools/esbuild-parts.mjs",
 ];
 const REQUIRED_OUTPUT = { "sdk/js": "layout-edit.iife.js", "ui/shell": "index.html" };
 
@@ -177,7 +180,7 @@ function discoverAndHashInputs(root, prevStats, nextStats, dirtyFlag) {
     for (const [depName, spec] of Object.entries(pkg.rawDeps)) {
       if (String(spec).startsWith("workspace:") && byName.has(depName)) deps.add(byName.get(depName).relDir);
     }
-    const skip = pkg.group === "apps" ? new Set([...SKIP_DIRS, "listing"]) : SKIP_DIRS;
+    const skip = pkg.group === "apps" ? new Set([...SKIP_DIRS, "listing", CHANGES]) : SKIP_DIRS;
     const tree = hashTree(pkg.dir, root, skip, prevStats, nextStats, pkg.relDir, (refs) => {
       for (const candidate of refs) {
         if (candidate.startsWith("assets/")) assets.add(candidate);
@@ -657,7 +660,7 @@ export async function buildJs({
     if (!byRelDir.has(relDir)) delete cache.packages[relDir];
   }
 
-  const packerHash = hashFiles(root, ["tools/pack-apps.mjs", "tools/listing.mjs"], prevStats, nextStats, dirtyFlag);
+  const packerHash = hashFiles(root, ["tools/pack-apps.mjs", "tools/app-version.mjs", "tools/listing.mjs"], prevStats, nextStats, dirtyFlag);
   const appsDir = join(root, "apps");
   const activeApps = pkgs.filter((p) => p.group === "apps" && existsSync(join(p.dir, "dist/manifest.json")));
 
@@ -671,7 +674,7 @@ export async function buildJs({
     const distHash = outputHashes.get(app.relDir) ?? hashTree(join(app.dir, "dist"), root, new Set(), prevStats, nextStats, app.relDir, null, dirtyFlag);
     const listingHash = hashTree(join(app.dir, "listing"), root, new Set(), prevStats, nextStats, app.relDir, null, dirtyFlag) ?? "none";
     const packLevel = process.env.MINI_PACK_LEVEL ?? "9";
-    const packInputHash = createHash("sha256").update(`${packerHash}\0${packLevel}\0${distHash}\0${listingHash}\0`).digest("hex");
+    const packInputHash = createHash("sha256").update(`${packerHash}\0${packLevel}\0${distHash}\0${listingHash}\0${appVersion(app.dir, manifest)}\0`).digest("hex");
     nextPackInputs.set(app.folder, { id: manifest.id, inputHash: packInputHash });
 
     const pkgPath = join(packagesDir, `${manifest.id}.minipkg`);

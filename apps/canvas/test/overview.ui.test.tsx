@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { boardCommands, registerAll, type BoardActions } from "../src/boardCommands";
 import { createRegistry, type CommandContext } from "../src/commands";
-import { type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
+import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import {
   BoardOverview, centredOn, contentBeyond, overviewInks, overviewMap, OVERVIEW_H, OVERVIEW_KEY, OVERVIEW_NARROW, OVERVIEW_NARROW_QUERY, OVERVIEW_W, readOverviewOn, toMini, toWorld, useOverview,
   viewRect, type OverviewApi, type OverviewHost,

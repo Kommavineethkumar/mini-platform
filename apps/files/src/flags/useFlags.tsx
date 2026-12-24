@@ -3,8 +3,9 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { homeDates, homeWeek } from "@mini/types/region";
 import { Button, Popover } from "@mini/kit";
-import { firstDayOf, midnight } from "../finder/dates";
+import { midnight } from "../finder/dates";
 import { useLabSwitch } from "../labSwitch";
 import { lazyPanel } from "../lazyPanel";
 import type { MoreRow } from "../MoreMenu";
@@ -60,7 +61,7 @@ export interface Flags {
 }
 
 interface Asking { items: FlagItem[]; at: { x: number; y: number; up: boolean }; done?: () => void; workspace: string | undefined }
-const localeNow = () => navigator.language || undefined;
+const localeNow = () => homeDates() || undefined;
 /** The time, read again as a new day begins: "tomorrow" becomes "today" while Files is open. */
 function useClock(on: boolean): Clock {
   const [now, setNow] = useState(() => Date.now());
@@ -72,7 +73,7 @@ function useClock(on: boolean): Clock {
     document.addEventListener("visibilitychange", again);
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", again); };
   }, [on, now]);
-  return useMemo(() => ({ now, firstDay: firstDayOf(localeNow()), locale: localeNow() }), [now]);
+  return useMemo(() => ({ now, firstDay: homeWeek().first, locale: localeNow() }), [now]);
 }
 const batch: Batch = (checks, entries, deleteKeys, expectedWorkspace) => mini.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries, deleteKeys, ...(expectedWorkspace ? { expectedWorkspace } : {}) }).then((r) => r?.swapped, () => undefined);
 const NOTHING: ReadonlyMap<string, Mark> = new Map();

@@ -20,7 +20,7 @@ const disk: Disk = {
   list: async () => [],
   create: (p, b) => run("create", p, () => { if (files.has(p)) throw fail("conflict"); files.set(p, { bytes: b.slice(), mtime: ++clock }); }),
   append: (p, b) => run("append", p, () => { const f = must(p), out = new Uint8Array(f.bytes.length + b.length); out.set(f.bytes); out.set(b, f.bytes.length); f.bytes = out; f.mtime = ++clock; }),
-  rename: (a, b, over) => run("rename", a, () => { const f = must(a); if (files.has(b) && !over) throw fail("conflict"); files.delete(a); files.set(b, f); }),
+  rename: (a, b, over, was) => run("rename", a, () => { const f = must(a), at = files.get(b); if (at && !over) throw fail("conflict"); if (was && (at?.bytes.length !== was.size || at?.mtime !== was.mtime)) throw Object.assign(fail("conflict"), { detail: { reason: "changed" } }); files.delete(a); files.set(b, f); }),
   remove: (p) => run("remove", p, () => { must(p); files.delete(p); }),
 };
 const bytes = (n: number, seed = 1) => Uint8Array.from({ length: n }, (_, i) => (i * seed) & 255);
@@ -58,6 +58,13 @@ describe("saving over a file", () => {
   it("looks again right before the last step, and lets a save by another app win", async () => {
     fault = (op) => { if (op === "create") files.set("in/a.csv", { bytes: bytes(100, 5), mtime: ++clock }); };
     expect(await save()).toMatchObject({ ok: false, why: "changed" });
+    expect([...files.keys()]).toEqual(["in/a.csv"]);
+    expect(eq(files.get("in/a.csv")?.bytes, bytes(100, 5))).toBe(true);
+  });
+
+  it("lets a save win that comes between its last look and the last step: the host looks once more", async () => {
+    fault = (op) => { if (op === "rename") files.set("in/a.csv", { bytes: bytes(100, 5), mtime: ++clock }); };
+    expect(await save()).toMatchObject({ ok: false, why: "changed", untouched: true });
     expect([...files.keys()]).toEqual(["in/a.csv"]);
     expect(eq(files.get("in/a.csv")?.bytes, bytes(100, 5))).toBe(true);
   });

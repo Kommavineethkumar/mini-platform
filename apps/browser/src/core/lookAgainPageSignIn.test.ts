@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs): a sign-in on the page's own form. The rule (a box that held text, then the page moving on by itself or the
+// Look again: a sign-in on the page's own form. The rule (a box that held text, then the page moving on by itself or the
 // box going away), and the script that asks the page, run against a real DOM: only a number comes back, never what was typed.
 import { afterEach, describe, expect, it } from "vitest";
 import { PASSWORD_STATE_SCRIPT, PASSWORD_WALK_DEPTH, leave, observe, passwordStateScript, readPasswordState } from "./lookAgainPageSignIn";

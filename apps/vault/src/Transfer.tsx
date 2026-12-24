@@ -65,8 +65,8 @@ export interface ImportUndo {
   /** The list on screen and the reused-password marks follow. */
   removed: (ids: string[]) => Promise<void>;
 }
-/** The record is written while an import runs, so a window that closes half way still leaves a way back. */
-const SAVE_EVERY = 50;
+/** The record is written after the first item and then at most this often, so a window that closes half way still leaves a way back. */
+const SAVE_EVERY_MS = 1000;
 
 const kindsWord = (words: string[]): string => words.join(" and ").replace(/^./, (c) => c.toUpperCase());
 
@@ -140,10 +140,16 @@ export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create,
     if (current.current.step !== "review") return;
     setStage({ step: "running", done: 0, of: plan.logins.length + plan.notes.length });
     const record = newImport(formatLabel(plan.format));
+    let keptAt = Number.NEGATIVE_INFINITY, keeping: Promise<void> = Promise.resolve(), writing = false;
     const { created, ...outcome } = await runImport(plan, create, (done, of) => setStage({ step: "running", done, of }), (made, kind) => {
       addMade(record, made, kind);
-      if (record.items.length % SAVE_EVERY === 0) void undo.save(record);
+      if (writing || Date.now() - keptAt < SAVE_EVERY_MS) return;
+      keptAt = Date.now();
+      writing = true;
+      keeping = undo.save(record).finally(() => { writing = false; });
     });
+    // One write at a time: an earlier one that is slow must not land on top of the whole record.
+    await keeping;
     if (record.items.length) { await undo.save(record); keepLast(record); }
     let reused = 0;
     try { reused = await onAdded(created); } catch { /* the list is read again on the next refresh */ }

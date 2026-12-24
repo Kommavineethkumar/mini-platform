@@ -1,6 +1,6 @@
-// Look again (Labs, browse.html#look-again): the page-text snapshot store (first step) and the diff (second step).
+// Look again (browse.html#look-again): the page-text snapshot store (first step) and the diff (second step).
 //
-// With the Browser's Labs switch `labsLookAgain` on, the Browser keeps the Reader-extracted text of the pages you visit on this
+// With the Browser's setting `labsLookAgain` on, the Browser keeps the Reader-extracted text of the pages you visit on this
 // device for 30 days: per page (normalised address, per profile) the latest text and the one before it, so the next step can
 // show what changed. Private tabs, agent tabs, pages that are not http(s), pages that look like a sign-in and sites on the
 // never-store list (built in: mail, sign-in, banking and health hosts; plus the person's own "Never keep this site") are never
@@ -17,6 +17,8 @@
 // Seen, change by change (core/lookAgainSeen.ts): the baseline moves forward only once every change has been seen (its row on
 // screen in the diff panel, or stepped to as a mark in the page). Until then `seen` holds the ids of the changes already seen, so
 // the chip on the next visit counts only what is left, and a seen change stays seen when the page is read again.
+import { plainDigits } from "./letters";
+import { CHROME_AFTER_ELSE, CHROME_BEFORE_ELSE, CLOCK_ELSE, COUNTED_ELSE, MONTHS_ELSE, PAID_ELSE, RELATIVE_ELSE, WEEKDAYS_ELSE, WRITTEN_ELSE } from "./timeWords";
 import { altName, modChord } from "./keyNames";
 import { addSeen, allSeen, readSeenIds, seenAmong, unseenCount, unseenSuffix } from "./lookAgainSeen";
 
@@ -426,13 +428,17 @@ export function diffParagraphs(before: string[], after: string[]): Step[] {
   return [...before.slice(0, start).map((text) => ({ kind: "same" as const, text })), ...mid, ...after.slice(endA).map((text) => ({ kind: "same" as const, text }))];
 }
 
+/** The lists as pages write them: letters and their marks as one, where there is one. */
+const nfc = (s: string): string => s.normalize("NFC");
 const MONTHS = "jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december";
 const WEEKDAYS = "mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday|sun|sunday";
 const RELATIVE = "today|yesterday|tomorrow|now|ago|sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours|day|days|week|weeks|month|months|year|years|yr|yrs";
 const CLOCK_WORDS = "am|pm|utc|gmt";
-const wordRe = (alts: string, flags: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${alts})\\.?(?![\\p{L}\\p{N}])`, flags);
-const TIME_WORD = wordRe(`${MONTHS}|${WEEKDAYS}|${RELATIVE}|${CLOCK_WORDS}`, "giu");
-const DATE_WORD = wordRe(`${MONTHS}|${WEEKDAYS}|${RELATIVE}`, "iu");
+/** Whole words. The vowel signs of Hindi, Tamil and their like belong to the word before them. */
+const wordRe = (alts: string, flags: string) => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${alts})\\.?(?![\\p{L}\\p{M}\\p{N}])`, flags);
+const DAYS_ELSE = nfc(`${MONTHS_ELSE}|${WEEKDAYS_ELSE}|${RELATIVE_ELSE}`);
+const TIME_WORD = wordRe(`${MONTHS}|${WEEKDAYS}|${RELATIVE}|${CLOCK_WORDS}|${DAYS_ELSE}|${nfc(CLOCK_ELSE)}`, "giu");
+const DATE_WORD = wordRe(`${MONTHS}|${WEEKDAYS}|${RELATIVE}|${DAYS_ELSE}`, "iu");
 const NUMBER = /\d+(?:[.,:/-]\d+)*(?:st|nd|rd|th)?/gi;
 /** Stands in for a figure while a paragraph is masked: a private-use character page text does not use. */
 const MASK = "";
@@ -443,7 +449,8 @@ interface Slot { start: number; end: number; text: string }
 interface Figures { slots: Slot[]; literals: string[] }
 
 /** A paragraph split into its figures (numbers, dates, times and time words, runs of them joined) and the text between them. */
-function figuresOf(p: string): Figures {
+function figuresOf(raw: string): Figures {
+  const p = plainDigits(raw);
   const mask = (s: string, re: RegExp) => s.replace(re, (m) => MASK.repeat(m.length));
   const masked = mask(mask(p, NUMBER), TIME_WORD);
   const slots: Slot[] = [], literals: string[] = [];
@@ -474,21 +481,26 @@ export function wordCount(paragraph: string): number {
 }
 
 // What a changed figure is, read from the text right around it.
-const CURRENCY_SIGN = "[$€£¥₹₩₽₺₪฿₫₱₦₴₸₲₡¢]";
-const CURRENCY_CODE = "(?:usd|eur|gbp|jpy|chf|cad|aud|nzd|sek|nok|dkk|isk|pln|czk|huf|ron|inr|cny|rmb|hkd|sgd|twd|zar|brl|mxn|ars|clp|krw|rub|aed|sar|ils|thb|idr|myr|vnd|ngn|kes|rs\\.?|kr\\.?|zł|lei)";
+const CURRENCY_SIGN = "[$€£¥₹₩₽₺₪฿₫₱₦₴₸₲₡¢৳₨]";
+const CURRENCY_CODE = "(?:usd|eur|gbp|jpy|chf|cad|aud|nzd|sek|nok|dkk|isk|pln|czk|huf|ron|inr|cny|rmb|hkd|sgd|twd|zar|brl|mxn|ars|clp|krw|rub|aed|sar|ils|thb|idr|myr|vnd|ngn|kes|rs\\.?|kr\\.?|zł|lei|रु\\.?|रू\\.?|रुपये|रुपए|रुपयांना|ரூ\\.?|ரூபாய்|రూ\\.?|రూపాయలు|টাকা|રૂ\\.?|રૂપિયા|ರೂ\\.?|ರೂಪಾಯಿ|രൂ\\.?|രൂപ|ਰੁਪਏ|روپے)";
 const MONEY_BEFORE = new RegExp(`(?:${CURRENCY_SIGN}|(?<!\\p{L})${CURRENCY_CODE})\\s?$`, "iu");
 const MONEY_AFTER = new RegExp(`^\\s?(?:${CURRENCY_SIGN}|${CURRENCY_CODE}(?!\\p{L}))`, "iu");
 const PERCENT_AFTER = /^\s?(?:%|‰|percent(?!\p{L})|per cent(?!\p{L})|pct(?!\p{L})|percentage points?(?!\p{L}))/iu;
 const COUNTER_WORD = "views?|viewers?|likes?|liked|loves?|comments?|replies|reply|shares?|shared|retweets?|reposts?|reactions?|votes?|upvotes?|downvotes?|points?|followers?|following|subscribers?|online|watching|stars?|forks?|watchers?|reads?|plays?|listens?|downloads?|clicks?|visits?|visitors?|readers?|answers?|claps?|kudos|hearts?|times";
-const COUNTER_AFTER = new RegExp(`^\\s?[kmb]?\\+?\\s*(?:${COUNTER_WORD})(?!\\p{L})`, "iu");
-const COUNTER_BEFORE = new RegExp(`(?<!\\p{L})(?:${COUNTER_WORD})(?:\\s+by)?\\s*[:(\\[]?\\s*$`, "iu");
+const COUNTERS = `${COUNTER_WORD}|${nfc(COUNTED_ELSE)}`, NOT_LETTER = "(?![\\p{L}\\p{M}])", BEFORE_WORD = "(?<![\\p{L}\\p{M}])";
+const COUNTER_AFTER = new RegExp(`^\\s?[kmb]?\\+?\\s*(?:${COUNTERS})${NOT_LETTER}`, "iu");
+const COUNTER_BEFORE = new RegExp(`${BEFORE_WORD}(?:${COUNTERS})(?:\\s+by)?\\s*[:(\\[]?\\s*$`, "iu");
 /** Page chrome: "2 of 5", "340 results", "Cart (3)", "[12]", "© 2026". */
 const CHROME_AFTER = /^\s?(?:of\s+\d|results?(?!\p{L})|items?(?!\p{L})|unread(?!\p{L})|notifications?(?!\p{L})|messages?(?!\p{L})|alerts?(?!\p{L})|pages?(?!\p{L})|in\s+(?:your\s+)?(?:cart|basket|bag)(?!\p{L})|[)\]])/iu;
 const CHROME_BEFORE = /(?:(?<!\p{L})(?:page|showing|results?|step|slide|photo|image|item|cart|basket|bag|inbox|notifications?|unread|copyright|version|v)\s*[:(\[#]?\s*|©\s*|\(c\)\s*|[([#]|\bv)$/iu;
+const CHROME_AFTER_WORD = new RegExp(`^\\s?(?:${nfc(CHROME_AFTER_ELSE)})${NOT_LETTER}`, "iu"), CHROME_BEFORE_WORD = new RegExp(`${BEFORE_WORD}(?:${nfc(CHROME_BEFORE_ELSE)})\\s*[:(\\[#]?\\s*$`, "iu");
 const NUMERIC_DATE = /\d{1,4}[./-]\d{1,2}[./-]\d{1,4}|\d(?:st|nd|rd|th)(?!\p{L})/iu;
-const CLOCK = /\d{1,2}:\d{2}|(?<![\p{L}\p{N}])(?:am|pm|utc|gmt)(?![\p{L}\p{N}])/iu;
+const CLOCK = new RegExp(`\\d{1,2}:\\d{2}|\\d\\s?h\\d{2}|${wordRe(`am|pm|utc|gmt|${nfc(CLOCK_ELSE)}`, "iu").source}`, "iu");
+/** "3 de enero": the day stands apart from its month. */
+const OF_MONTH = new RegExp(`^\\s+(?:de|del|di|d['’])\\s*(?:${nfc(MONTHS_ELSE)})(?![\\p{L}\\p{M}])`, "iu");
 const YEAR = /^(?:19|20)\d{2}$/;
 /** Words that say the paragraph is about when something happened, so a clock time in it is a timestamp. */
+const WRITTEN = wordRe(nfc(WRITTEN_ELSE), "iu"), PAID = wordRe(nfc(PAID_ELSE), "iu");
 const TIMESTAMP_CUE = /(?<!\p{L})(?:updated|posted|published|edited|modified|last|as of|ago|refreshed|generated|retrieved|accessed|created|sent|uploaded|live|streamed|asked|answered|joined|seen|commented|replied)(?!\p{L})|©/iu;
 /** Words near a figure that make it a price, fare or other amount. */
 const PRICE_WORD = /(?<!\p{L})(?:prices?|priced|pricing|fares?|costs?|fees?|rent|rental|deposit|total|subtotal|tax|vat|charges?|tariffs?|tickets?|salary|wages?|budget|discount|sale|pay|paid|refund|bills?|tuition|premium|rates?|bid|interest|apr|per\s+\p{L}+|a\s+(?:month|week|night|day|year|person|head))(?!\p{L})/iu;
@@ -501,12 +513,13 @@ type Verdict = "real" | "noise" | "maybe";
 function judge(b: Slot, after: string, a: Slot, cue: boolean): Verdict {
   const left = after.slice(Math.max(0, a.start - WINDOW), a.start), right = after.slice(a.end, a.end + WINDOW);
   if (MONEY_BEFORE.test(left) || MONEY_AFTER.test(right) || PERCENT_AFTER.test(right)) return "real";
-  if (COUNTER_AFTER.test(right) || COUNTER_BEFORE.test(left) || CHROME_AFTER.test(right) || CHROME_BEFORE.test(left)) return "noise";
+  if (COUNTER_AFTER.test(right) || COUNTER_BEFORE.test(left) || CHROME_AFTER.test(right) || CHROME_BEFORE.test(left) || CHROME_AFTER_WORD.test(right) || CHROME_BEFORE_WORD.test(left)) return "noise";
   const texts = [a.text, b.text];
   if (texts.some((t) => DATE_WORD.test(t) || NUMERIC_DATE.test(t))) return "noise";
+  if (OF_MONTH.test(right)) return "noise";
   if (texts.some((t) => CLOCK.test(t))) return cue ? "noise" : "maybe";
   if (texts.every((t) => YEAR.test(t.trim()))) return "noise";
-  if (PRICE_WORD.test(left) || PRICE_WORD.test(right)) return "real";
+  if (PRICE_WORD.test(left) || PRICE_WORD.test(right) || PAID.test(left) || PAID.test(right)) return "real";
   return "maybe";
 }
 
@@ -544,8 +557,8 @@ export function figureChange(before: string, after: string): ChangedEntry | unde
   const b = figuresOf(before), a = figuresOf(after);
   if (b.slots.length !== a.slots.length) return undefined;
   const fold = (t: string) => t.replace(/\s+/g, " ").trim();
-  const cue = TIMESTAMP_CUE.test(after);
-  const verdicts = a.slots.map((s, i) => (fold(s.text) === fold(b.slots[i].text) ? "same" : judge(b.slots[i], after, s, cue)));
+  const cue = TIMESTAMP_CUE.test(after) || WRITTEN.test(after), digits = plainDigits(after);
+  const verdicts = a.slots.map((s, i) => (fold(s.text) === fold(b.slots[i].text) ? "same" : judge(b.slots[i], digits, s, cue)));
   const real = verdicts.map((v) => v === "real");
   if (!real.some(Boolean)) {
     const maybe = verdicts.flatMap((v, i) => (v === "maybe" ? [i] : []));

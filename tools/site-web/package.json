@@ -2,8 +2,9 @@
   "name": "@mini/site-web",
   "private": true,
   "type": "module",
-  "description": "Static homepage for Mini (Firebase Hosting). Not a pnpm workspace member: no dependencies, no build. No hosting site is chosen yet: add \"site\" to firebase.json before the first deploy.",
+  "description": "Static homepage for Mini (Firebase Hosting). Not a pnpm workspace member: no dependencies. `build` copies public/ to dist/ with each app's version on the homepage, and a deploy runs it. No hosting site is chosen yet: add \"site\" to firebase.json before the first deploy.",
   "scripts": {
+    "build": "node scripts/build.mjs",
     "sync": "node scripts/sync-assets.mjs",
     "check": "node scripts/check.mjs",
     "demo-clip": "node scripts/demo-clip.mjs",

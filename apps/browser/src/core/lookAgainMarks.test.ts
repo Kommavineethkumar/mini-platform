@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs), marks in the page: the pure rules and the page script, run here against a page in happy-dom.
+// Look again, marks in the page: the pure rules and the page script, run here against a page in happy-dom.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MARK_ATTR, MARK_NAME, MAX_MARKS, clearMarksScript, markablePassages, marksScript, passageGist, readMarksResult, stepIndex, stepLine,

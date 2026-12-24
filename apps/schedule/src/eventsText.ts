@@ -13,6 +13,9 @@ export function dayWords(stamp: string): string {
 const time = (stamp: string) => stamp.slice(11, 16);
 const line = (e: AgentEvent) => `- ${time(e.start)}–${e.end.slice(0, 10) === e.start.slice(0, 10) ? "" : `${dayWords(e.end)} `}${time(e.end)} ${e.title}`;
 
+/** Said when this computer has no copy of the team's schedule, so that an empty list is not read as a free week. */
+const NOT_OPENED = "This team's schedule has not been opened on this computer yet, so what the team shares is not in this list. Open Schedule once to get it.";
+
 export function withText(list: EventList): EventList & { count: number; text: string } {
   const days: string[] = [];
   let day = "";
@@ -23,5 +26,6 @@ export function withText(list: EventList): EventList & { count: number; text: st
   const { from, to } = list;
   const span = !from || !to ? "" : from === to ? ` on ${dayWords(from)}` : ` from ${dayWords(from)} to ${dayWords(to)}`;
   const text = list.problem ?? (days.length ? days.join("\n\n") : `Nothing on your schedule${span}.`);
-  return { ...list, count: list.events.length, text: list.truncated || list.incomplete ? `${text}\n\nThere is more on your schedule than is listed here.` : text };
+  const more = list.truncated || list.incomplete ? "\n\nThere is more on your schedule than is listed here." : "";
+  return { ...list, count: list.events.length, text: `${text}${more}${list.unopened ? `\n\n${NOT_OPENED}` : list.asOf ? `\n\nWhat the team shares is from ${dayWords(list.asOf)}, when Schedule was last open on this computer.` : ""}` };
 }

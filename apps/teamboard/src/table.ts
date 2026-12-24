@@ -5,7 +5,7 @@ import type { Column, Ctx, FieldDef, Milestone, Person, Task } from "./core";
 export type ViewMode = "board" | "table" | "timeline";
 export const VIEW_ORDER: ViewMode[] = ["board", "table", "timeline"];
 /** The view `v` switches to: board, table, timeline, and round again. */
-export const nextView = (v: ViewMode): ViewMode => VIEW_ORDER[(VIEW_ORDER.indexOf(v) + 1) % VIEW_ORDER.length]!;
+export const nextView = (v: ViewMode): ViewMode => VIEW_ORDER[(VIEW_ORDER.indexOf(v) + 1) % VIEW_ORDER.length];
 export type SortDir = "asc" | "desc";
 /** `title`, `column`, `assignee`, `due`, `milestone`, or `field:<field id>`. */
 export interface Sort { key: string; dir: SortDir }

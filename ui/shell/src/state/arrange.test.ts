@@ -41,7 +41,7 @@ describe("grips", () => {
   it("moves by a fine step", () => {
     const { ops, s } = setup(two());
     expect(ops.run({ kind: "resize", grip: 0, step: "fine", dir: -1 }, "a1").announce).toBe("a 48 percent, b 52 percent.");
-    expect(columns(s.layout)[0]!.size).toBe(600 - FINE_STEP);
+    expect(columns(s.layout)[0].size).toBe(600 - FINE_STEP);
   });
   it("jumps to a chosen snap point and restores what it had", () => {
     const { ops } = setup(two());
