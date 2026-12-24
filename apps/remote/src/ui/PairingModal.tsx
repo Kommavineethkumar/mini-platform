@@ -240,7 +240,7 @@ export function PairingModal({ ctl, onClose, waiting }: { ctl: RemoteCtl; onClos
                 <ul>
                   {p.devices.map((d) => (
                     <li key={d.id} class="dev-row">
-                      <Icon name="phone" size={14} />
+                      <Icon name="mobile" size={14} />
                       <span class="dev-text"><strong>{d.name}</strong><span class="muted">{d.via === "relay" ? "Another network" : "Same network"} · seen {agoWithin(d.lastSeenAt)}{endOf(d)}</span></span>
                       <Button size="sm" kind="danger" label={`Revoke ${d.name}`} onClick={() => void act(`revoke:${d.id}`, () => api.revoke(d.id))} disabled={!!busy}>Revoke</Button>
                     </li>
