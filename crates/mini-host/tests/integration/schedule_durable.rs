@@ -29,6 +29,9 @@ fn list(env: &Arc<dyn HostEnv>, key: &str) -> Vec<Value> {
     env.kv_get(NS, key).ok().flatten().and_then(|v| v.as_array().cloned()).unwrap_or_default()
 }
 fn push(env: &Arc<dyn HostEnv>, key: &str, v: Value) {
+    // Runs of two schedules can end together: one at a time, or the later write would drop the other's record.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut l = list(env, key);
     l.push(v);
     env.kv_set(NS, key, &Value::Array(l)).unwrap();

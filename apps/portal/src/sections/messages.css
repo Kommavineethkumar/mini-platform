@@ -291,7 +291,3 @@ button.msg-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .msg-item[data-mine] .msg-quote { margin-left: auto; }
 .msg-answering { display: flex; align-items: center; gap: var(--sp-15); padding-left: var(--sp-2); border-left: 2px solid var(--accent-fill); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .msg-answering > .ell { flex: 1; min-width: 0; }
-
-/* The shadow's own edge is not strengthened by More contrast: there the list of names (.msg-people) gets a border too. */
-:root[data-contrast="more"] .msg-people { border: 1px solid var(--hair2); }
-@media (prefers-contrast: more) { .msg-people { border: 1px solid var(--hair2); } }

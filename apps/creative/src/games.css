@@ -239,7 +239,8 @@
   .creative-app .champ-confetti { display: none; }
 }
 @media (forced-colors: active) {
-  .creative-app .game-stage, .creative-app .face-card, .creative-app .bracket-slot, .creative-app .seat-card { border: 1px solid CanvasText; }
+  .creative-app .game-stage, .creative-app .face-card, .creative-app .bracket-slot, .creative-app .seat-card, .game-sheet .game-mode, .creative-app .champ-card { border: 1px solid CanvasText; }
+  .game-sheet .game-mode.on { outline: 2px solid Highlight; outline-offset: -2px; }
   .creative-app .face-card.mine, .creative-app .face-card.won, .creative-app .bracket-slot.now { outline: 2px solid Highlight; }
   .creative-app .tug-a, .creative-app .pick-dot, .creative-app .build-face { background: Highlight; color: HighlightText; }
 }
