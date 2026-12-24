@@ -1,13 +1,18 @@
 // Add a habit, or change one: a name and how often. The amount and the start date are for those who need them.
-import { Button, BusyButton, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Radio, Segmented, useListMotion } from "@mini/kit";
+import { Button, BusyButton, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Radio, Segmented, Select, useListMotion } from "@mini/kit";
 import { Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { type Every, type HabitView, NAME_MAX, UNIT_MAX } from "./core";
+import { type Every, type HabitView, NAME_MAX, type Ticker, UNIT_MAX } from "./core";
 import { DAY_IDS, type DayId, shortWeekday, weekdayName } from "./days";
 import { cleanName, type Details } from "./edits";
+import { useTickers } from "./useFollow";
 import { explain } from "./useHabits";
 
 const EVERY: { value: Every; label: string }[] = [{ value: "day", label: "Every day" }, { value: "days", label: "On chosen days" }, { value: "week", label: "A number of times a week" }];
+const TICKS: Record<Ticker, { label: string; field: string; placeholder: string; counts: string }> = {
+  flashcards: { label: "When I answer cards in Flashcards", field: "Only decks with this in their name", placeholder: "Any deck", counts: "the cards you answer" },
+  focus: { label: "When I finish a focus block", field: "Only blocks with this in their name", placeholder: "Any block", counts: "the minutes you focused" },
+};
 const TIMES = ["1", "2", "3", "4", "5", "6", "7"].map((n) => ({ value: n, label: n }));
 
 /** `save` answers what went wrong, or nothing when it is saved. */
@@ -15,6 +20,8 @@ export function HabitForm({ habit, today, save, onClose }: { habit?: HabitView; 
   const [name, setName] = useState(habit?.name ?? ""), [every, setEvery] = useState<Every>(habit?.every ?? "day");
   const [days, setDays] = useState<DayId[]>(habit?.days.length ? habit.days : ["mon", "wed", "fri"]), [times, setTimes] = useState(String(habit?.times || 3));
   const [amount, setAmount] = useState<number | null>(habit?.amount ?? 1), [unit, setUnit] = useState(habit?.unit ?? ""), [from, setFrom] = useState(habit?.from ?? today);
+  const there = useTickers(), had = habit?.ticksWith?.app, tickers = (Object.keys(TICKS) as Ticker[]).filter((t) => t === had || there.includes(t));
+  const [ticker, setTicker] = useState<Ticker | "none">(had ?? "none"), [only, setOnly] = useState(habit?.ticksWith?.name ?? "");
   const [nameError, setNameError] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null), often = useRef<HTMLFieldSetElement>(null);
   // What a choice asks for next comes in under it, and the rest of the form makes room.
@@ -26,7 +33,7 @@ export function HabitForm({ habit, today, save, onClose }: { habit?: HabitView; 
     try { cleanName(name); } catch (e) { setNameError(explain(e)); form.current?.querySelector("input")?.focus(); return; }
     if (every === "days" && !days.length) { setError("Choose at least one day of the week."); return; }
     setBusy(true);
-    const wrong = await save({ name, every, ...(every === "days" ? { days } : {}), ...(every === "week" ? { times: Number(times) } : {}), amount: amount ?? 1, unit, from });
+    const wrong = await save({ name, every, ...(every === "days" ? { days } : {}), ...(every === "week" ? { times: Number(times) } : {}), amount: amount ?? 1, unit, from, ...(ticker !== "none" ? { ticksWith: { app: ticker, name: only } } : had ? { ticksWith: { app: ticker } } : {}) });
     if (wrong) { setBusy(false); setError(wrong); }
   }
   const flip = (d: DayId) => setDays((was) => (was.includes(d) ? was.filter((x) => x !== d) : [...was, d]));
@@ -48,13 +55,15 @@ export function HabitForm({ habit, today, save, onClose }: { habit?: HabitView; 
             </Fragment>
           ))}
         </fieldset>
-        <Disclosure title="More details" defaultOpen={!!habit && (habit.amount > 1 || !!habit.unit || habit.from > today)}>
+        <Disclosure title="More details" defaultOpen={!!habit && (habit.amount > 1 || !!habit.unit || habit.from > today || !!had)}>
           <div class="more-fields">
             <div class="pair">
               <NumberField label="Amount for a day" value={amount} min={1} max={999} steppers onInput={setAmount} />
               <Field label="What you count" value={unit} placeholder="glasses" onInput={(v) => setUnit([...v].slice(0, UNIT_MAX).join(""))} />
             </div>
-            <p class="hint">With an amount above 1, each press adds one until the day is done.</p>
+            <p class="hint">With an amount above 1, each press adds one. “Enter an amount” in its menu takes any number at once.</p>
+            {tickers.length > 0 && <Select label="Tick it for me" value={ticker} options={[{ value: "none", label: "No, I tick it myself" }, ...tickers.map((t) => ({ value: t, label: TICKS[t].label }))]} onChange={setTicker} hint={ticker === "none" ? undefined : `Habits looks when you open it, and before the evening reminder.${(amount ?? 1) > 1 ? ` The amount counts ${TICKS[ticker].counts}.` : ""}`} />}
+            {ticker !== "none" && <Field label={TICKS[ticker].field} value={only} placeholder={TICKS[ticker].placeholder} onInput={(v) => setOnly([...v].slice(0, NAME_MAX).join(""))} />}
             <DateField label="From" value={from} onInput={setFrom} required />
           </div>
         </Disclosure>

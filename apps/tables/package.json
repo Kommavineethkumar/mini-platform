@@ -1,0 +1,27 @@
+{
+  "name": "@mini-app/tables",
+  "version": "0.4.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@mini/kit": "workspace:*",
+    "@mini/sdk": "workspace:*",
+    "@mini/tables": "workspace:*",
+    "@mini/types": "workspace:*",
+    "preact": "10.29.8"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "2.10.6",
+    "happy-dom": "^21.0.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "vitest": "3.2.7"
+  }
+}

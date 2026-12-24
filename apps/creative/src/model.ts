@@ -5,6 +5,8 @@
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
+import { cardTaskId, cardTaskProblem, CARD_TASK_PREFIX, type CardTask } from "./cardTaskItems";
+import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { ROUND_ID, roundProblem, type Round } from "./round";
 import { isTogetherKind, togetherIdProblem, togetherProblem, type TogetherItem } from "./together";
@@ -242,7 +244,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | LastMark;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | LastMark;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -292,6 +294,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "stackname") return isText(x.card, LIMITS.id) && isText(x.name, STACK_NAME_MAX) ? null : `Give the stack a name of up to ${STACK_NAME_MAX} characters.`;
   // An answer on a card (answers.ts).
   if (x.t === "answer") return x.changed === undefined || x.changed === null || isChangedMark(x.changed) ? answerProblem(x) : "The answer's Builder mark cannot be read.";
+  // The task a card became (cardTasks.ts).
+  if (x.t === "task") return cardTaskProblem(x);
   // Writing round (Labs; round.ts): when it starts and ends, and who started it.
   if (x.t === "round") return roundProblem(x);
   // Session helper (Labs; helperItems.ts): the helper being in the session, and its notes. Both name the person they came from.
@@ -408,6 +412,9 @@ export const validEntry = (id: string, value: unknown): string | null => {
   if (together !== null) return together;
   // An answer lives at the one place its writer has on that card.
   if ((value as { t?: unknown }).t === "answer" && !answerInPlace(id, value as Answer)) return "An answer has its own place on its card.";
+  // A card's task lives at the one place that card has for it, and that place holds nothing else.
+  if (((value as { t?: unknown }).t === "task") !== id.startsWith(CARD_TASK_PREFIX)) return id.startsWith(CARD_TASK_PREFIX) ? "This place holds the task a card became." : "A card's task has its own place in a session.";
+  if ((value as { t?: unknown }).t === "task" && id !== cardTaskId((value as CardTask).card)) return "A card's task has its own place in a session.";
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -517,7 +524,8 @@ export const sessionCount = (list: SessionList): number => list.now.length + lis
 
 export const voteId = (card: string, person: string): string => `v:${card}:${person}`;
 
-export interface CardView { id: string; card: Card; votes: number; mine: boolean; voters: string[] }
+/** `place`: where people put the card by hand among its lane's cards (places.ts); absent, it goes by when it was written. */
+export interface CardView { id: string; card: Card; votes: number; mine: boolean; voters: string[]; place?: number }
 export interface LaneView { lane: Lane; cards: CardView[] }
 export interface Board { lanes: LaneView[]; cards: number; votes: number }
 
@@ -530,7 +538,7 @@ function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]
   if (idx) return idx;
   idx = new Map();
   for (const e of entries) {
-    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer") {
+    if (e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task") {
       let list = idx.get(e.value.card);
       if (!list) {
         list = [];
@@ -630,7 +638,7 @@ export function labelCounts(board: Board): Record<Label, number> {
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.taken?.session ?? "", c.votes, c.mine ? 1 : 0, ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.taken?.session ?? "", c.votes, c.mine ? 1 : 0, c.place ?? "", ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
@@ -749,7 +757,7 @@ export const budgetText = (n: number): string => n === 0 ? "No vote limit" : n =
 export function veil(board: Board): Board {
   const lanes = board.lanes.map((l): LaneView => ({
     lane: l.lane,
-    cards: l.cards.map((c) => ({ id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [] })),
+    cards: l.cards.map((c) => ({ id: c.id, card: c.card, votes: 0, mine: c.mine, voters: [], ...(c.place !== undefined ? { place: c.place } : {}) })),
   }));
   return { lanes, cards: board.cards, votes: 0 };
 }
@@ -770,11 +778,11 @@ export function removalOf(entries: Iterable<Entry<Item>>, card: string): { op: "
   const ops: { op: "del"; id: string }[] = [{ op: "del", id: card }];
   if (Array.isArray(entries)) {
     const votes = indexVotesByCard(entries).get(card);
-    // Its votes, its answers, its reactions and its place in a stack (Labs) go with it, and come back with its Undo.
+    // Its votes, its answers, the link to its task, its reactions and its place in a stack (Labs) go with it, and come back with its Undo.
     if (votes) for (const id of votes) ops.push({ op: "del", id });
     return ops;
   }
-  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer") && e.value.card === card) ops.push({ op: "del", id: e.id });
+  for (const e of entries) if ((e.value.t === "vote" || e.value.t === "react" || e.value.t === "stack" || e.value.t === "stackname" || e.value.t === "answer" || e.value.t === "task") && e.value.card === card) ops.push({ op: "del", id: e.id });
   return ops;
 }
 
@@ -792,6 +800,10 @@ export interface RecapCard { id: string; text: string; lane: string; votes: numb
 /** What people answered on a card, a line each ("Ben: Yes, both sizes"): answers.ts `answerLines`. */
 export type AnswersFor = (card: string) => readonly string[];
 export const NO_ANSWERS: AnswersFor = () => [];
+/** What the Board said of a card's task (taskOutcome.ts). A card with one is something to do, so an outline gives it a box. */
+export interface TaskMark { done: boolean; holder?: string; /** The Board's column. */ column: string }
+export type TasksFor = (card: string) => TaskMark | undefined;
+export const NO_TASKS: TasksFor = () => undefined;
 /** How many cards each lane of the recap names before it says how many more there are. */
 export const RECAP_LANE_CARDS = 5;
 export interface Recap {
@@ -807,7 +819,7 @@ export interface Recap {
 }
 
 /** What a session came to, at a glance: cards per lane, the cards with the most votes, and the total. */
-const byVotesThenWritten = (a: CardView, b: CardView) => b.votes - a.votes || a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const byVotesThenPlace = (a: CardView, b: CardView) => b.votes - a.votes || byPlace(a, b);
 const recapCard = (c: CardView, lane: string, answers = NO_ANSWERS): RecapCard => {
   const origin = cardOrigin(c.card), said = answers(c.id);
   return {
@@ -821,7 +833,7 @@ export function recapOf(board: Board, max = RECAP_TOP, perLane = RECAP_LANE_CARD
   const groups: Recap["groups"] = [];
   const lanes = board.lanes.map(({ lane, cards }) => {
     for (const c of cards) if (c.votes > 0) all.push({ ...recapCard(c, lane.title), at: c.card.at });
-    const sorted = [...cards].sort(byVotesThenWritten);
+    const sorted = [...cards].sort(byVotesThenPlace);
     const shown = sorted.slice(0, Math.max(0, perLane));
     groups.push({ id: lane.id, title: lane.title, cards: shown.map((c) => recapCard(c, lane.title, answers)), more: sorted.length - shown.length });
     return { id: lane.id, title: lane.title, cards: cards.length };
@@ -857,35 +869,39 @@ export function recapDay(at: number, locale?: string): string {
  * The recap as a clean Markdown outline, to paste into a note or a message: the title, the kind and the day, then each
  * lane with its cards and their votes. Within a lane the cards go by votes, so what the room chose reads first.
  */
-export function recapText(title: string, kind: Kind, board: Board, day: string, answers = NO_ANSWERS): string {
+export function recapText(title: string, kind: Kind, board: Board, day: string, answers = NO_ANSWERS, tasks = NO_TASKS): string {
   const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards"].filter((s) => s !== "").join(" · ");
   const out = [`# ${oneLine(title, LIMITS.title)}`, "", head];
-  for (const { lane, cards } of board.lanes) {
-    out.push("", ...laneLines(lane, cards, answers));
-  }
+  // A lane with nothing in it is left out: a heading over nothing says little in a note.
+  for (const { lane, cards } of board.lanes) if (cards.length > 0) out.push("", ...laneLines(lane, cards, answers, tasks));
   return `${out.join("\n")}\n`;
 }
 
+/** A card that says what someone will do: any card in a meeting's Actions, or one labelled Action in a lane that is not done with. */
+export const isTask = (lane: Lane, card: Card): boolean => lane.id === "actions" || (card.label === "action" && lane.id !== "done");
+
 /** One lane of the outline: its heading, then its cards, most votes first, each with its label and votes, and under it what
- *  people answered. */
-function laneLines(lane: Lane, cards: readonly CardView[], answers = NO_ANSWERS): string[] {
-  const head = [`## ${lane.title}`, ""];
-  if (cards.length === 0) return [...head, "No cards."];
-  return [...head, ...mostVotesFirst(cards).flatMap((c) => [cardLine(c), ...answers(c.id).map((a) => `  - ${a}`)])];
+ *  people answered. An action is written as a task with an empty box, which Notes and most editors tick; one the Board has done, ticked. */
+function laneLines(lane: Lane, cards: readonly CardView[], answers = NO_ANSWERS, tasks = NO_TASKS): string[] {
+  return [`## ${lane.title}`, "", ...mostVotesFirst(cards).flatMap((c) => [cardLine(c, isTask(lane, c.card), tasks(c.id)), ...answers(c.id).map((a) => `  - ${a}`)])];
 }
 
-export const mostVotesFirst = (cards: readonly CardView[]): CardView[] => [...cards].sort(byVotesThenWritten);
-/** One card of an outline: its label, its words on one line, and its votes when it has any. */
-export function cardLine(c: CardView): string {
-  const label = isLabel(c.card.label) ? `${LABEL_TEXT[c.card.label]}: ` : "";
-  return `- ${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}`;
+export const mostVotesFirst = (cards: readonly CardView[]): CardView[] => [...cards].sort(byVotesThenPlace);
+/** One card of an outline: its label, its words on one line, and its votes when it has any. `task`: with an empty box, which
+ *  says what the Action label would. `mark`: its task on the Board, which gives it a box in any lane. */
+export function cardLine(c: CardView, task = false, mark?: TaskMark): string {
+  const box = task || !!mark, label = isLabel(c.card.label) && !(box && c.card.label === "action") ? `${LABEL_TEXT[c.card.label]}: ` : "";
+  return `- ${box ? taskBox(mark) : ""}${label}${c.card.text.replace(/\s+/g, " ").trim()}${c.votes > 0 ? ` (${voteCount(c.votes)})` : ""}${heldBy(mark)}`;
 }
+/** The box of an action, ticked once its task is done, and who has the task until then: " (Ben, Doing)". */
+export const taskBox = (mark?: TaskMark): string => (mark?.done ? "[x] " : "[ ] ");
+export const heldBy = (mark?: TaskMark): string => (mark?.holder && !mark.done ? ` (${[mark.holder, mark.column].filter(Boolean).map((x) => oneLine(x)).join(", ")})` : "");
 
 /** One lane alone, as it reads in the whole outline: a meeting's actions to paste into a message. Null when the lane is not
  *  on this board or has no cards. */
-export function laneText(board: Board, lane: string, answers = NO_ANSWERS): string | null {
+export function laneText(board: Board, lane: string, answers = NO_ANSWERS, tasks = NO_TASKS): string | null {
   const view = board.lanes.find((l) => l.lane.id === lane);
-  return view && view.cards.length > 0 ? `${laneLines(view.lane, view.cards, answers).join("\n")}\n` : null;
+  return view && view.cards.length > 0 ? `${laneLines(view.lane, view.cards, answers, tasks).join("\n")}\n` : null;
 }
 
 /**

@@ -12,9 +12,11 @@
     "test:browser": "node ../editor/test/run-browser.mjs test/ui.browser.cjs test/workspace.browser.cjs test/navigation.browser.cjs test/stale-list.browser.cjs test/deep-link.browser.cjs"
   },
   "dependencies": {
+    "@mini/bring": "workspace:*",
     "@mini/deck": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",
+    "@mini/tables": "workspace:*",
     "@mini/types": "workspace:*",
     "preact": "10.29.8"
   },

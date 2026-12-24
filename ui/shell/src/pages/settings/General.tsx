@@ -1,5 +1,6 @@
 // General: where Mini opens, how it lays out, the window (start in the strip), quicklinks, running in the background, first-run
 // tips, the welcome tour. (Look and feel: Appearance.)
+import { useState } from "preact/hooks";
 import { ErrorNote, Icon, Select, Toggle, formatShortcut, Button } from "@mini/kit";
 import { contexts, apps as installedApps, launchable } from "../../state";
 import { lockedStartLine, startLabel as labelOfStart, startOptions } from "../../state/startPage";
@@ -14,10 +15,13 @@ import { palettePins } from "../../frame/palette/pins";
 import { launcherSettings } from "../../state/launcherSettings";
 import { parseQuicklinks } from "../../state/quicklinks";
 import { Background } from "./Background";
+import { ChangedSettings } from "./ChangedSettings";
 import { QuicklinksEditor } from "./Quicklinks";
 import { LinkApps } from "./LinkApps";
+import { TipsSoFar } from "./TipsSoFar";
 import { labBar, labMoving, labSeasons } from "../../state/labSignals";
 import { YourLauncher, launcherSummary } from "./YourLauncher";
+import { foundWords } from "../../state/foundWords";
 import { seasonWhyNow } from "../../state/seasonsStore";
 import { setTipsOff, tipsOff } from "../../state/firstHints";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit } from "../../state/layoutEdit";
@@ -27,6 +31,8 @@ import { startTour } from "../../state/welcomeTour";
 export function General(props: PageProps) {
   const cs = useCoreSettings();
   const act = useAction();
+  // Goes up when something was put back from Changed from default: the rows that read the host then read it again.
+  const [putBack, setPutBack] = useState(0);
   const apps = launchable.value;
   const startChoices = startOptions(apps.map((a) => ({ id: a.id, name: a.manifest.name })));
   // The host's default ("home") and apps that are gone behave like "restore" (see state/store.ts), so show that.
@@ -45,7 +51,7 @@ export function General(props: PageProps) {
   const mode = LAYOUT_MODES.find((m) => m.id === layoutMode.value);
   const keys = `${formatShortcut("Mod+K")} and ${formatShortcut("Mod+\\")} still reach everything.`;
   const loading = cs.loading && !cs.data;
-  const moreSet = layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0) || launcherSummary({ ...launcherSettings.value, pins: [] }) !== "";
+  const moreSet = layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0) || launcherSummary({ ...launcherSettings.value, pins: [] }, foundWords.value.length) !== "";
   return (
     <>
       <SectionHead title="General" sub="Where Mini opens and how it is laid out." />
@@ -57,7 +63,7 @@ export function General(props: PageProps) {
               : "What Mini shows when it opens."}
             control={startLocked
               ? <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-body)", color: "var(--muted)" }}><Icon name="lock" size={13} /><span>{lockedLine}</span></span>
-              : <Select width={240} value={start} onChange={(v) => void saveStart(v)} options={startChoices} />} />
+              : <Select width={220} value={start} onChange={(v) => void saveStart(v)} options={startChoices} />} />
           <Setting id="reopen-windows" title="Reopen windows and tabs" sub="Bring back what was open when you last closed Mini." control={
             <Toggle label="Reopen windows and tabs" on={cs.get("general.reopenWindowsAndTabs", true)} disabled={act.busy}
               onChange={(on) => void act.run(() => cs.save("general.reopenWindowsAndTabs", on))} />} />
@@ -72,10 +78,12 @@ export function General(props: PageProps) {
           {/* Flow BRW-24: which app a link sent from another app opens in, per kind of link, as chosen in the link chooser. */}
           <LinkApps get={cs.get} save={(k, v) => act.run(() => cs.save(k, v))} busy={act.busy} />
           {/* Worded positively so on means tips show; the stored value stays `tipsOff` (and the id "tips"), so it is inverted here. */}
-          <Setting id="tips" title="Show tips" sub="Tips show a key the first time you use the sidebar, a split or search, and the command bar suggests a step or two in your first week."
+          <Setting id="tips" title="Show tips" sub="A key or a next step, the first time it is useful."
+            help="A tip can show a key, or do something for you in one press, when it can help: one a day at most. In your first week the command bar also suggests a step or two."
             control={<Toggle label="Show tips" on={!tipsOff.value} onChange={(v) => setTipsOff(!v)} />} />
+          <TipsSoFar />
           {/* Flow ONB-15: the tour over the shell as it is, not first-time setup again (that stays in the palette as "Welcome to Mini"). */}
-          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, palette and agent, in first run's steps. Nothing is changed or reinstalled."
+          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, palette and agent. Nothing is changed."
             control={<Button onClick={() => startTour()}>Replay tour</Button>} />
         </SettingGroup>
       )}
@@ -88,7 +96,8 @@ export function General(props: PageProps) {
               onChange={(on) => void act.run(() => cs.save(START_IN_STRIP_KEY, on))} />} />
         </SettingGroup>
       )}
-      <Background toast={props.toast} />
+      <Background key={putBack} toast={props.toast} />
+      {!loading && <ChangedSettings navigate={props.navigate} onChanged={() => { void cs.reload(); setPutBack((n) => n + 1); }} />}
       {/* Simple first: the rows most people never change. Open by itself once one of them is in use (a layout mode other than
           Workspace, an edited layout, a quicklink, a pin, a change to the launcher); search and links open it too (focusSetting). */}
       {!loading && (
@@ -96,7 +105,7 @@ export function General(props: PageProps) {
           <SettingGroup title="Layout">
             <Setting id="layout-mode" title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows everything." : `${mode?.hint ?? mode?.label}.`}
             help={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${keys}` : `${mode?.hint}. ${keys}`}
-            control={<Select<LayoutMode> ariaLabel="Layout mode" width={180} value={layoutMode.value} onChange={setLayoutMode}
+            control={<Select<LayoutMode> ariaLabel="Layout mode" width={220} value={layoutMode.value} onChange={setLayoutMode}
               options={LAYOUT_MODES.filter((m) => m.id === "shell" || m.id === layoutMode.value || surfaceAppFor(m.id, installedApps.value)).map((m) => ({ value: m.id, label: m.label }))} />} />
             <Setting id="my-layout" title="My layout" sub={!hasSavedEdits.value ? "Change spacing, sizes, order and what shows, anywhere in Mini." : layoutEditSaved.value.enabled ? "On: your edited layout is in use." : "Off: Mini uses its original layout. Your edits are kept."}
             help={`Press ${formatShortcut("Mod+Shift+E")} anywhere, or the layout button in the top bar.`}

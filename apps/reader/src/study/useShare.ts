@@ -1,19 +1,26 @@
-// Sending excerpts on (share.ts builds what is sent): Notes' capture sheet, the Agent, or the clipboard, each on the person's
+// Sending excerpts on (share.ts builds what is sent): Notes' capture sheet, the Agent, a board in Canvas, an app the person picks, or the clipboard, each on the person's
 // press, and one quiet line when something did not go.
 import { useMemo, useRef } from "preact/hooks";
-import { mini } from "@mini/sdk";
-import { agentAsk, countOf, excerptMarkdown, excerptWords, excerptsMarkdown, notesCapture, type ShareDoc } from "./share";
+import { boardHandoff, boardLeftOut, mini, putOnBoard } from "@mini/sdk";
+import { agentAsk, boardInput, countOf, excerptMarkdown, excerptWords, excerptsMarkdown, notesCapture, type ShareDoc } from "./share";
 import type { Excerpt } from "./model";
+import { sendTo } from "@mini/sdk/sendTo";
+import { excerptsRequest } from "../sendTo";
 
 export interface ShareDeps {
   tell(text: string): void;
   /** A line that stays until it is put away. */
   problem(text: string): void;
+  /** The address on the web a PDF came from, when known (home/useHome.ts). */
+  webOf?(path: string): string | undefined;
 }
 export interface ShareApi {
   toNotes(docs: readonly ShareDoc[]): void;
   ask(docs: readonly ShareDoc[]): void;
+  toBoard(docs: readonly ShareDoc[]): void;
   copy(docs: readonly ShareDoc[]): void;
+  /** "Send to…": the same words, to an app the person picks. */
+  send(docs: readonly ShareDoc[]): void;
   /** One card, with its PDF and page. */
   copyOne(title: string, e: Excerpt): void;
 }
@@ -26,20 +33,21 @@ export function useShare(deps: ShareDeps): ShareApi {
   const now = useRef(deps);
   now.current = deps;
   return useMemo(() => {
-    let asking = false;
+    let asking = false, boarding = false;
     const put = async (text: string, done: string) => {
       try { await navigator.clipboard.writeText(text); now.current.tell(done); } catch { now.current.problem(NO_CLIPBOARD); }
     };
     const stayed = (left: number) => { if (left) now.current.tell(`This set is too long to send at once. ${excerptWords(left)} at the end ${left === 1 ? "was" : "were"} left out.`); };
+    const withWeb = (docs: readonly ShareDoc[]): ShareDoc[] => docs.map((d) => { const web = now.current.webOf?.(d.path); return web ? { ...d, web } : d; });
     return {
       toNotes(docs) {
-        const note = notesCapture(docs);
+        const note = notesCapture(withWeb(docs));
         if (!note) return;
         try { mini.ui.openView(note.target); } catch { now.current.problem(NO_NOTES); return; }
         stayed(note.left);
       },
       async ask(docs) {
-        const q = agentAsk(docs);
+        const q = agentAsk(withWeb(docs));
         if (!q || asking) return;
         asking = true;
         try {
@@ -50,7 +58,18 @@ export function useShare(deps: ShareDeps): ShareApi {
         } catch { now.current.problem(UNSURE); }
         finally { asking = false; }
       },
+      async toBoard(docs) {
+        const input = boardInput(docs), put = input && boardHandoff(input);
+        if (!put || boarding) return;
+        boarding = true;
+        try {
+          const sent = await putOnBoard(mini, put);
+          if (!sent.ok) now.current.problem(sent.message);
+          else if (put.left) now.current.tell(boardLeftOut(put.left));
+        } finally { boarding = false; }
+      },
       copy(docs) { const n = countOf(docs); if (n) void put(excerptsMarkdown(docs), `${excerptWords(n)} copied`); },
+      send(docs) { const req = excerptsRequest(docs); if (req) void sendTo(mini, req); },
       copyOne(title, e) { void put(excerptMarkdown(title, e), "Excerpt copied with its source"); },
     };
   }, []);

@@ -16,8 +16,9 @@ const screen = async (ctx: unknown, input?: unknown) => {
 };
 
 describe("Notes in the launcher", () => {
-  it("declares a search and a quick note", () => {
-    expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([["search", "screen", "notes.launcher.search.v1"], ["jot", "run", "notes.create.v1"]]);
+  it("declares a search, a quick note, and (labs, hidden until it is shown) a question that is only filled in", () => {
+    expect(launcherCommandsOf(manifest).map((c) => [c.id, c.mode, c.action])).toEqual([["search", "screen", "notes.launcher.search.v1"], ["jot", "run", "notes.create.v1"], ["ask", "open", undefined]]);
+    expect(launcherCommandsOf(manifest).find((c) => c.id === "ask")).toMatchObject({ view: "main", default: false, arguments: [{ name: "ask", required: true }] });
   });
 
   it("lists the notes, pinned first, and finds by word", async () => {
@@ -27,10 +28,16 @@ describe("Notes in the launcher", () => {
     const all = await screen(ctx);
     expect(all.items.map((i) => [i.title, i.icon])).toEqual([["Plan", "pin"], ["Groceries", "note"]]);
     expect(all.items[1]!.tags).toEqual([{ text: "#food" }]);
+    expect(all.items[1]!.detail!.markdown).toBe("Groceries\nmilk and #food");
     const found = await screen(ctx, { query: "milk" });
     expect(found.items.map((i) => i.title)).toEqual(["Groceries"]);
     expect(found.items[0]!.actions!.map((a) => a.title)).toEqual(["Open note", "Copy text", "Type it where I was", "Pin note", "Move to Trash"]);
     expect((await screen(ctx, { query: "zebra" })).empty.title).toBe("No notes match");
+  });
+
+  it("offers a way in while there are none", async () => {
+    const s = await screen(fakeCtx().ctx);
+    expect(s.empty).toMatchObject({ title: "No notes yet", action: { do: "open", view: "main" } });
   });
 
   it("stays a screen Mini can draw whole with a full page of long notes in any script", async () => {

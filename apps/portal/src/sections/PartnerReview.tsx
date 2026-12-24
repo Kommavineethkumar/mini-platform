@@ -3,7 +3,7 @@
 // recipient's portal, opening a reference read-only. The origin checks every open; nothing is kept here.
 import type { ComponentChildren } from "preact";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, KV, Pill, Section, TextArea, Toggle, ago, textPx } from "@mini/kit";
+import { Button, Dialog, Field, KV, Pill, Section, TextArea, Toggle, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, ErrorState, Note, confirmDialog, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
@@ -174,7 +174,7 @@ function PreviewBody({ p }: { p: SharePreview }) {
         ]} />
       </Section>
       <Section title="Stays here">
-        <ul style={{ margin: 0, paddingLeft: 18, fontSize: textPx(12.5) }}>{p.staysHome.map((x) => <li key={x}>{x}</li>)}</ul>
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--pt-fs-sm)" }}>{p.staysHome.map((x) => <li key={x}>{x}</li>)}</ul>
       </Section>
       <Note icon="warn"><b>What cannot be recalled.</b> {p.cannotRecall}</Note>
     </div>
@@ -284,7 +284,7 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
 }
 
 const shareRecordDate = new Intl.DateTimeFormat(undefined, {
-  month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit",
+  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
 });
 function shareRecordedAt(at: number): string {
   const date = new Date(at);

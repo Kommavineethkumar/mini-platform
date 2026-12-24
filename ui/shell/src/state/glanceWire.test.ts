@@ -218,3 +218,51 @@ describe("the menu bar's box and switches", () => {
     expect(await performGlanceAct(m, { kind: "stop", key: "k" }, e, "menubar")).toEqual({ ok: false, message: "No longer available" });
   });
 });
+
+describe("a talk in the menu bar window", () => {
+  const talk = { phase: "listening" as const };
+  const on = (over = {}) => model(0, { voice: true, ask: ["agent"], ...over } as never);
+  it("begins where Mini can answer and listen, and never twice or over an answer", async () => {
+    const e = env({ talk: vi.fn(async () => {}) }), start = { kind: "talk", op: "start" };
+    expect((await performGlanceAct(on(), start, e, "menubar")).ok).toBe(true);
+    for (const m of [on({ voice: false }), on({ ask: ["notes"] }), on({ talk }), on({ audience: "locked" }), on({ audience: "presenting" }), on({ chat: { at: 1, busy: true, turns: [] } })]) {
+      expect((await performGlanceAct(m, start, e, "menubar")).ok).toBe(false);
+    }
+    expect((await performGlanceAct(on(), { ...start, bot: "nobody" }, e, "menubar")).ok).toBe(false);
+    expect(e.talk).toHaveBeenCalledOnce();
+  });
+  it("is the menu bar window's own, and takes sound only for the recording it asked for", async () => {
+    const e = env({ talk: vi.fn(async () => {}), mic: vi.fn() }), m = on({ talk, mic: { id: "m1" } });
+    const level = (id: string) => ({ kind: "mic", id, said: { op: "level", v: .2 } });
+    expect((await performGlanceAct(m, level("m1"), e, "menubar")).ok).toBe(true);
+    expect((await performGlanceAct(m, level("m2"), e, "menubar")).ok).toBe(false);
+    expect((await performGlanceAct(m, level("m1"), e, "island")).ok).toBe(false);
+    expect((await performGlanceAct(m, { kind: "talk", op: "end" }, e, "island")).ok).toBe(false);
+    expect(e.mic).toHaveBeenCalledOnce();
+  });
+  it("reaches the window at once", () => {
+    vi.useFakeTimers();
+    const send = vi.fn(), p = createGlancePublisher(send);
+    p.offer(on({ talk }), true);
+    expect(send).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(GLANCE_PUBLISH_MS * 2);
+    expect(send).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+});
+
+describe("a widget's row that opens in place", () => {
+  const w = { appId: "app", widget: "w" };
+  const m = model(0, { widgets: [{ ...w, title: "W", text: "1" }], unfolds: ["app/w"], unfolded: { ...w, appName: "App", rows: [{ key: "r", title: "Row", button: { id: "a.done.v1", label: "Done" } }], actions: [], add: { id: "a.add.v1", label: "Add" } } });
+
+  it("opens, ticks and takes a line in the menu bar window, and nothing of it from the notch island", async () => {
+    const acts = [{ kind: "unfold", ...w, on: false }, { kind: "widget", ...w, id: "a.done.v1", label: "Done", row: "r" }, { kind: "widgetAdd", ...w, id: "a.add.v1", text: "Milk" }];
+    const e = env({ pressWidget: vi.fn(async () => {}), unfold: vi.fn(), addToWidget: vi.fn(async () => {}) });
+    for (const act of acts) expect((await performGlanceAct(m, act, e, "island")).ok, act.kind).toBe(false);
+    for (const f of [e.unfold, e.pressWidget, e.addToWidget]) expect(f).not.toHaveBeenCalled();
+    for (const act of acts) expect(await performGlanceAct(m, act, e, "menubar"), act.kind).toEqual({ ok: true });
+    expect(e.unfold).toHaveBeenCalledExactlyOnceWith("app", "w", false);
+    expect(e.pressWidget).toHaveBeenCalledExactlyOnceWith("app", "w", { id: "a.done.v1", label: "Done", row: "r" });
+    expect(e.addToWidget).toHaveBeenCalledExactlyOnceWith("app", "w", "a.add.v1", "Milk");
+  });
+});

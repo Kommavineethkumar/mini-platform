@@ -1,13 +1,17 @@
-import { useRef } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { MenuItem, MenuSep } from "@mini/kit";
+import { SEND_TO } from "@mini/sdk/sendTo";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
 import { KEPT_ABOUT_LABEL, openKeptAbout } from "../keptAbout";
+import { FOLLOW_SITE_LABEL, articleMenuOpened, canFollow, followSite } from "../articles";
 import { tabs } from "../state";
 import { siteKey, tabGetsLayout } from "../siteLayout";
 import { editSite, revertSite, siteEditCount } from "../siteLayoutLive";
 import { copyPassage, type PassageCopy } from "../copyPassage";
 import { readerSelectedText } from "../readerSelection";
+import { canAskTeamPage } from "../teamPages";
+import { POINT_OUT_LABEL, askTeamPassage } from "../teamPassages";
 import { SELECTION_SHORTCUTS, offersShortcuts, runSelectionShortcut } from "../selectionLasso";
 
 /**
@@ -35,10 +39,14 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): bo
  * `at`: where a right-click menu opened (frame pixels), so the Lasso card's answer to Summarize / Translate / Explain sits beside it.
  * Those three show only on a right-click with selected text (flow BRW-21).
  * `part`: the right-click menu shows the daily rows at rest (asking the agent) and the rest behind its "More…"; "all" (the
- * default) is every row at once, as the Browser's own menu shows them.
+ * default) is every row at once, as the Browser's own menu shows them. `onTranslate`: Translate a page (Labs) may be offered here.
+ * `sendAtRest`: the right-click menu has room for the selection's "Send to…" at rest; else it waits behind "More…". The Browser's own
+ * menu has "Send to…" for the page, so there the row says "Send selection to…".
  */
-export function PageActions({ tabId, selection: given, source, at, part = "all", onDone }: { tabId: string; selection?: string; source?: PageActionSource; at?: { x: number; y: number }; part?: "daily" | "rest" | "all"; onDone(): boolean | void }) {
+export function PageActions({ tabId, selection: given, source, at, part = "all", sendAtRest = false, onTranslate, onDone }: { tabId: string; selection?: string; source?: PageActionSource; at?: { x: number; y: number }; part?: "daily" | "rest" | "all"; sendAtRest?: boolean; onTranslate?(): void; onDone(): boolean | void }) {
   const used = useRef(false);
+  useEffect(() => { void articleMenuOpened(tabId); }, [tabId]);
+  const follow = canFollow(tabs.value.tabs.find((t) => t.id === tabId));
   // With Reader open the words are the ones selected there, not in the page behind it; read once, as the menu opens.
   const inReader = useRef(given === undefined ? readerSelectedText() : undefined);
   const selection = given ?? inReader.current;
@@ -61,12 +69,17 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
   const copyWords = (what: PassageCopy) => { if (claim()) void copyPassage(tabId, what, selection, reviewed); };
   const askPage = <MenuItem icon="agent" onClick={() => run("askPage")}>Ask the agent about this page</MenuItem>;
   const askSelection = <MenuItem icon="agent" onClick={() => run("askSelection")}>Ask the agent about the selection</MenuItem>;
-  if (part === "daily") return <>{askPage}{!!selection && askSelection}</>;
+  // Never on a private tab, whose words no other app gets.
+  const sendSelection = <MenuItem icon="send" sub="The words you selected" onClick={() => run("sendSelection")}>{SEND_TO}</MenuItem>;
+  const isPrivate = !!tabs.value.tabs.find((t) => t.id === tabId)?.private;
+  if (part === "daily") return <>{askPage}{!!selection && askSelection}{!!selection && sendAtRest && !isPrivate && sendSelection}</>;
   // The right-click menu offers selection rows only with a selection; the Browser's own menu (no selection known) keeps them.
   const selectionRows = part === "rest" ? !!selection : selection === undefined || !!selection;
   return <>
     {part === "all" && askPage}
+    {onTranslate && part === "rest" && <MenuItem icon="globe" onClick={() => { if (claim()) onTranslate(); }}>Translate page</MenuItem>}
     <MenuItem icon="file" onClick={() => run("notePage")}>Save page to Notes</MenuItem>
+    {follow && <MenuItem icon="plus" onClick={() => { if (claim()) void followSite(tabId, reviewed); }}>{FOLLOW_SITE_LABEL}</MenuItem>}
     <MenuItem icon="play" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>
     <MenuItem icon="note" onClick={() => { if (claim()) openKeptAbout(tabId); }}>{KEPT_ABOUT_LABEL}</MenuItem>
     {selectionRows && <>
@@ -75,8 +88,11 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
         <MenuItem key={sc.action} icon={sc.icon} onClick={() => { if (claim()) runSelectionShortcut(sc.action, selection, tabs.value.tabs.find((t) => t.id === tabId), at); }}>{sc.label}</MenuItem>
       ))}
       <MenuItem icon="file" onClick={() => run("noteSelection")}>Save selection to Notes</MenuItem>
+      {part === "rest" && !sendAtRest && !isPrivate && sendSelection}
+      {part === "all" && !isPrivate && <MenuItem icon="send" onClick={() => run("sendSelection")}>Send selection to…</MenuItem>}
       <MenuItem icon="copy" onClick={() => copyWords("source")}>Copy with source</MenuItem>
       <MenuItem icon="link" onClick={() => copyWords("link")}>Copy link to this passage</MenuItem>
+      {canAskTeamPage(tabs.value.tabs.find((t) => t.id === tabId)) && <MenuItem icon="users" onClick={() => { if (claim()) void askTeamPassage(tabId, selection, reviewed); }}>{POINT_OUT_LABEL}</MenuItem>}
       <MenuItem icon="code" onClick={() => run("editor")}>Open selection in Editor</MenuItem>
       {(!selection || selection.length <= 2000) && <MenuItem icon="speaker" onClick={() => run("speak")}>Read selection aloud</MenuItem>}
     </>}

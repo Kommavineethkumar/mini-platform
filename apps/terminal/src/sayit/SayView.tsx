@@ -51,6 +51,8 @@ export function SayView({ pane }: { pane: Pane }) {
   const send = async (text: string) => {
     if (!ready) return;
     setNote(null);
+    // Try again goes, and Change it is off, while it asks: the field has the keyboard, so Escape and the next words still work.
+    if (box.current?.contains(document.activeElement)) input.current?.focus({ preventScroll: true });
     setStep({ at: "asking", words: text });
     try {
       const answer = await ask(ready.model, sayRequest(text, pane.place(), sofar ?? undefined), REPLY_TOKENS);

@@ -1,10 +1,11 @@
 // A project's shared home (Prompt 21): what the team is working on, what needs me and where the
-// evidence is. Every row is a view over existing records — the project's board tasks and the
-// snapshots shared to it — and opens in the app that owns it: tasks and reviews in Team Board on
-// the card, evidence in Shared. Personal boards, chats and files never reach this view: the tasks
-// are the project's own and the server only lists snapshots the caller may see in this project.
+// evidence is. Every row is a view over existing records — the project's board tasks, what the team
+// keeps or discusses here (TeamItems.tsx), what people did lately (ProjectChanges.tsx) and the snapshots shared to it — and opens in the app that
+// owns it: tasks and reviews in Team Board on the card, evidence in Shared. Personal boards, chats and
+// files never reach this view: the tasks and the team's items are the project's own and the server
+// only lists snapshots the caller may see in this project.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Pill, Section, Select, Tile, ago, textPx } from "@mini/kit";
+import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
@@ -21,8 +22,10 @@ import { Rows } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
 import { meOf, useKeptRows, type Slots } from "./answerParts";
 import { TaskApproval } from "./TaskApproval";
+import { ProjectChanges } from "./ProjectChanges";
+import { ProjectItems } from "./TeamItems";
 
-export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
+export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onTab: (tab: "updates" | "milestones") => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const pid = row.projectId ? bare(row.projectId) : "";
@@ -59,17 +62,21 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
 
       <Section title="Next up" sub={more(home.nextTotal)} right={<Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
-          ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No open tasks outside review. Add the next piece of work on the project board.</div>
+          ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No open tasks outside review. Add the next piece of work on the project board.</div>
           : <ul class="portal-list" aria-label={`Next tasks in ${row.name}`}>{home.next.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={openTask} />)}</ul>}
       </Section>
 
+      <ProjectItems row={row} />
+
       <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
         {tasks === undefined ? <div class="muted">Review list unavailable.</div> : reviews.rows.length === 0
-          ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Nothing is waiting for review in this project.</div>
+          ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Nothing is waiting for review in this project.</div>
           : <ul class="portal-list" aria-label={`Reviews in ${row.name}`}>{reviews.rows.map((r) => decides && (r.kind === "approval" || reviews.keeps(r.key))
             ? <TaskApproval key={r.key} taskId={r.key} since={r.task.updatedAt} canTell={mayWriteTasks(meOf(s), row.workspaceId, row.projectId)} keep={on => reviews.keep(r.key, on)} onDecided={() => {}}>{answer => <ReviewRow r={r} onOpen={openTask} answer={answer} />}</TaskApproval>
             : <ReviewRow key={r.key} r={r} onOpen={openTask} />)}</ul>}
       </Section>
+
+      <ProjectChanges row={row} tasks={tasks} shared={evidence.items} onTab={onTab} />
 
       {pid && <AcrossProjects key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.me.user.id, org, row.workspaceId, pid])}
         account={s.account} org={org} project={pid} projectName={row.name} />}
@@ -204,7 +211,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
   pinsWritable.current = pinsKnown && list !== null;
   useLayoutEffect(() => () => { pinsWritable.current = false; }, []);
   const choose = (id: string) => { currentPick.current = id; setPick(id); };
-  if (list === null) return <div class="muted" style={{ fontSize: textPx(12.5) }}>Shared items are not available on this portal.</div>;
+  if (list === null) return <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Shared items are not available on this portal.</div>;
   const mayPin = (m: SnapshotMeta) => pinsKnown && canPin(m, s.me.user.id, row.manages);
   const candidates = pinsKnown ? pinCandidates(ofProject(list, row.projectId ?? "")).filter(mayPin) : [];
   const validPick = candidates.some(item => item.id === pick);
@@ -231,7 +238,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
       {pinned.length === 0
         ? checking ? <p role="status" class="muted">Checking pinned evidence…</p>
           : unavailable ? null
-          : <div class="muted" style={{ fontSize: textPx(12.5) }}>{list.length === 0
+          : <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{list.length === 0
             ? "Nothing has been shared to this project yet. Share a board, run, note or report to the project from its app."
             : "Nothing pinned yet. Pin the few items a teammate should read first."}</div>
         : (

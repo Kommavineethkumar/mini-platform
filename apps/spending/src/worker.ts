@@ -3,7 +3,7 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
-  type CurrencyOut, currencyOut, type EntryOut, entryOut, type MonthOut, monthOut, monthScreen, monthWidget, nameOf, previousMonth, savedWords, sayIn,
+  type CurrencyOut, currencyOut, type EntryOut, entryOut, type MonthOut, monthOut, findScreen, monthScreen, monthWidget, nameOf, previousMonth, savedWords, sayIn,
 } from "./answers";
 import {
   type Book, type Category, CATEGORIES_MAX, categoryName, type Entry, findCategory, MONTH_MAX, NAME_MAX, newCategory, NOTE_MAX, OTHER, sameName, sum, visible, withCurrency, withNew,
@@ -12,15 +12,22 @@ import { type FileRead, readFile, toCsv } from "./csv";
 import { currencyOf, isCurrency } from "./currencies";
 import { dayOf, isDay, isMonth, monthOf, monthTitle } from "./days";
 import { oneLine, readEntry, WHAT_MAX } from "./entryText";
-import { guessCategory, type Learned, learn } from "./guess";
+import { chosenBefore, guessCategory, type Learned, learn } from "./guess";
 import { addWords, entriesWord, knownWords, leftWords, markOf, monthsOf, planImport } from "./importPlan";
 import { type Cash, fromDecimal, MAX_WHOLE, plainMoney, toDecimal } from "./money";
 import { matcher } from "./month";
-import { change, type Draft, eachMonth, listMonths, look, read, refuse, whereIs } from "./store";
+import { change, type Draft, eachMonth, listMonths, look, lookFor, read, refuse } from "./store";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 export interface Saved { entry: EntryOut; message: string; undo: Undo }
+
+/** `already`: another app wrote it here before with the same key, so nothing was added and there is nothing to take back. */
+export interface Added extends Omit<Saved, "undo"> { undo?: Undo; already?: true }
+/** An entry as the app that wrote it sees it. `changed`: the person made it their own since. */
+export interface LinkedOut { key: string; id: string; date: string; amount: number; what: string; changed: boolean }
+/** changed and removed: done; kept: the person changed the entry since, so it stays as they left it; gone: it is not here any more. */
+export type LinkedResult = "changed" | "removed" | "kept" | "gone";
 
 export interface EntryFields { amount?: number; what?: string; category?: string; date?: string; moneyBack?: boolean; note?: string }
 export interface CategorySetup { id: string; name: string; hidden: boolean; limit: number | null }
@@ -52,12 +59,14 @@ export interface PreviewOut {
 }
 
 export type Actions = {
-  "spending.add.v1": { input: { text?: string } & EntryFields; output: Saved };
+  "spending.add.v1": { input: { text?: string; key?: string; currency?: string } & EntryFields; output: Added };
   "spending.month.v1": { input: { month?: string; limit?: number }; output: MonthOut };
   "spending.search.v1": { input: { query: string; limit?: number }; output: { entries: EntryOut[]; count: number; total: number; currency: string; more: number } };
   "spending.update.v1": { input: { id: string } & EntryFields; output: Saved };
   "spending.delete.v1": { input: { id: string }; output: Saved };
   "spending.restore.v1": { input: { id: string }; output: { entry: EntryOut; message: string } };
+  "spending.linked.v1": { input: { prefix?: string }; output: { currency: string; entries: LinkedOut[] } };
+  "spending.linked.update.v1": { input: { key: string; currency?: string; amount?: number; what?: string; date?: string; remove?: boolean }; output: { result: LinkedResult } };
   "spending.setup.v1": { input: Record<string, never>; output: SetupOut };
   "spending.limit.set.v1": { input: { limit: number | null; category?: string }; output: { limit: number | null; category?: string; message: string } };
   "spending.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut } };
@@ -67,6 +76,7 @@ export type Actions = {
   "spending.import.v1": { input: FileInput & { name?: string }; output: { id: string; added: number; alreadyHere: number; leftOut: number; months: string[]; message: string; undo?: Undo } };
   "spending.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
   "spending.launcher.month.v1": { input: Record<string, never>; output: LauncherAnswer };
+  "spending.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "spending.widget.month.v1": { input: Record<string, never>; output: WidgetData };
 };
 
@@ -107,10 +117,10 @@ function textOf(v: unknown, field: string, max: number): string {
   return t;
 }
 
-/** An entry's category by name. Its present one may be hidden; a new one may not. */
-function categoryOf(v: unknown, book: Book, present?: string): string {
+/** A category by name. A hidden one is not for new entries, but one that was written before may have it, or go back to it. */
+function categoryOf(v: unknown, book: Book, hiddenToo = false): string {
   const found = typeof v === "string" ? findCategory(book, v) : undefined;
-  if (found && (!found.hidden || found.id === present)) return found.id;
+  if (found && (!found.hidden || hiddenToo)) return found.id;
   throw refuse(`There is no category “${String(v)}”. Use one of these: ${visible(book).map((c) => c.name).join(", ")}.`);
 }
 
@@ -119,12 +129,12 @@ async function learned(ctx: WorkerCtx, months?: readonly string[]): Promise<Lear
   return learn([...(await read(ctx, recent)).months.values()].flat());
 }
 
-/** The fields of an entry, checked, over what it was before. */
-function applyFields(e: Entry, input: EntryFields, book: Book): Entry {
+/** The fields of an entry, checked, over what it is. `before`: it was written before, so a hidden category is no reason to refuse. */
+function applyFields(e: Entry, input: EntryFields, book: Book, before = false): Entry {
   const next: Entry = { ...e };
   if (input.amount !== undefined) next.amount = amountOf(input.amount, book.cash);
   if (input.what !== undefined) next.what = textOf(input.what, "what", WHAT_MAX);
-  if (input.category !== undefined) next.cat = categoryOf(input.category, book, e.cat);
+  if (input.category !== undefined) next.cat = categoryOf(input.category, book, before);
   if (input.date !== undefined) {
     if (!isDay(input.date)) throw refuse(DAY_HELP);
     next.date = input.date;
@@ -138,13 +148,28 @@ const saying = (verb: string, e: EntryOut, minor: number, book: Book): string =>
 
 /** Finds the entry, changes it, and answers with what `work` makes of it. */
 async function onEntry<T>(ctx: WorkerCtx, id: string, more: readonly string[], work: (d: Draft, e: Entry) => T): Promise<T> {
-  const month = await whereIs(ctx, id);
-  if (!month) throw refuse("That entry is not here any more.", "not_found");
-  return change(ctx, [month, ...more], (d) => {
-    const e = d.find(id);
+  const fits = (e: Entry): boolean => e.id === id, found = await lookFor(ctx, fits);
+  if (!found) throw refuse("That entry is not here any more.", "not_found");
+  return change(ctx, [monthOf(found.date), ...more], (d) => {
+    const e = d.find(fits);
     if (!e) throw refuse("That entry is not here any more.", "not_found");
     return work(d, e);
   });
+}
+
+const KEY_MAX = 120;
+/** The app that calls, and its name for an entry. */
+function linkOf(ctx: WorkerCtx, key: unknown): { app: string; key: string } {
+  if (ctx.actor.kind !== "app") throw refuse("Only an app that writes entries here for the person gives a key. Leave it out.", "forbidden");
+  if (typeof key !== "string" || !key || key.length > KEY_MAX) throw refuse(`key is the app's own name for the entry, up to ${KEY_MAX} characters.`);
+  return { app: ctx.actor.appId, key };
+}
+const isLink = (by: { app: string; key: string }) => (e: Entry): boolean => e.by?.app === by.app && e.by.key === by.key;
+/** Whether the person changed the day, the amount or the words since the app wrote them. A new category or note is no reason to leave it alone. */
+const isTheirs = (e: Entry, cash: Cash): boolean => e.by !== undefined && markOf(e, cash) !== e.by.mark;
+/** An amount in another currency is refused: the numbers would be added up as if they were the same. */
+function sameCurrency(given: unknown, book: Book): void {
+  if (given !== undefined && given !== book.cash.code) throw refuse(`Amounts in Spending are in ${currencyOf(book.cash.code).name}, so one in another currency cannot be added.`, "conflict");
 }
 
 function fileOf(input: FileInput | undefined, cash: Cash): FileRead {
@@ -163,12 +188,25 @@ export default defineWorker<Actions>({
     const typed = input?.text === undefined ? null : readEntry(input.text, book.cash, today());
     if (typed && !typed.ok) throw refuse(typed.help);
     if (!typed && input?.amount === undefined) throw refuse("Give text like “12.50 lunch”, or an amount.");
+    const by = input.key === undefined ? null : linkOf(ctx, input.key);
     const what = input.what === undefined ? typed?.what ?? "" : textOf(input.what, "what", WHAT_MAX);
-    const fromWords = input.category === undefined ? guessCategory(what, await learned(ctx), book.categories) : undefined;
-    const start: Entry = { id: newId("e"), date: typed?.date ?? today(), amount: typed?.minor ?? 0, what, cat: fromWords ?? OTHER, at: Date.now() };
+    let { category } = input, cat = OTHER;
+    // Another app does not know the person's categories: the one they chose for the same words before comes first, and one that
+    // is renamed away or hidden is no reason to refuse.
+    if (by || category === undefined) {
+      const words = await learned(ctx), given = category === undefined ? undefined : findCategory(book, category);
+      cat = (by && chosenBefore(what, words, book.categories)) ?? (given && !given.hidden ? given.id : guessCategory(what, words, book.categories));
+      category = undefined;
+    }
+    const start: Entry = { id: newId("e"), date: typed?.date ?? today(), amount: typed?.minor ?? 0, what, cat, at: Date.now() };
     const month = monthOf(input.date !== undefined && isDay(input.date) ? input.date : start.date);
-    return change(ctx, [month], (d) => {
-      const e = applyFields(start, input, d.book);
+    const known = by && await lookFor(ctx, isLink(by));
+    return change(ctx, known ? [month, monthOf(known.date)] : [month], (d) => {
+      sameCurrency(input.currency, d.book);
+      const there = by && d.find(isLink(by));
+      if (there) { const entry = entryOut(there, d.book); return { entry, message: `${nameOf(entry)} is in Spending already.`, already: true as const }; }
+      const e = applyFields(start, { moneyBack: typed?.back, ...input, category }, d.book);
+      if (by) e.by = { ...by, mark: markOf(e, d.book.cash) };
       d.put(e);
       const entry = entryOut(e, d.book);
       return { entry, message: saying("Added", entry, e.amount, d.book), undo: { action: "spending.delete.v1", input: { id: e.id }, title: `Take back ${nameOf(entry)}` } };
@@ -201,7 +239,7 @@ export default defineWorker<Actions>({
     const id = needId(input?.id);
     const move = input.date !== undefined && isDay(input.date) ? [monthOf(input.date)] : [];
     return onEntry(ctx, id, move, (d, was) => {
-      const e = applyFields(was, input, d.book);
+      const e = applyFields(was, input, d.book, true);
       // An imported entry that was edited is the person's own: undoing the import leaves it. What its row said is kept, so the
       // same file does not bring it in again.
       if (was.from) { delete e.from; e.src = was.src ?? markOf(was, d.book.cash); }
@@ -228,12 +266,42 @@ export default defineWorker<Actions>({
     const months = await look(ctx, (d) => d.trash.filter((t) => t.entry.id === id).map((t) => monthOf(t.entry.date)));
     const gone = refuse("That entry can no longer be brought back.", "not_found");
     if (!months.length) throw gone;
-    return change(ctx, months, (d) => {
-      const e = d.fromTrash(id);
+    // The app that wrote it may have written it again since: then it is here, and a second one would count twice.
+    const by = await look(ctx, (d) => d.trash.find((t) => t.entry.id === id)?.entry.by), again = by && await lookFor(ctx, isLink(by));
+    return change(ctx, again ? [...months, monthOf(again.date)] : months, (d) => {
+      const e = d.fromTrash(id), there = e?.by && d.find(isLink(e.by));
       if (!e) throw gone;
+      if (there) { const entry = entryOut(there, d.book); return { entry, message: `${nameOf(entry)} is in Spending already.` }; }
       d.put(e);
       const entry = entryOut(e, d.book);
       return { entry, message: saying("Brought back", entry, e.amount, d.book) };
+    });
+  },
+
+  async "spending.linked.v1"(input, ctx) {
+    if (ctx.actor.kind !== "app") throw refuse("This is for an app that writes entries here. spending.search.v1 finds any entry.", "forbidden");
+    const { book } = await read(ctx), app = ctx.actor.appId, prefix = input?.prefix, entries: LinkedOut[] = [];
+    if (typeof prefix !== "string") return { currency: book.cash.code, entries };
+    await eachMonth(ctx, (_month, list) => {
+      for (const e of list) if (e.by?.app === app && e.by.key.startsWith(prefix)) entries.push({ key: e.by.key, id: e.id, date: e.date, amount: toDecimal(e.amount, book.cash), what: e.what, changed: isTheirs(e, book.cash) });
+    });
+    return { currency: book.cash.code, entries };
+  },
+
+  async "spending.linked.update.v1"(input, ctx) {
+    const by = linkOf(ctx, input?.key), found = await lookFor(ctx, isLink(by));
+    if (!found) return { result: "gone" };
+    const { amount, what, date } = input, move = date !== undefined && isDay(date) ? [monthOf(date)] : [];
+    return change(ctx, [monthOf(found.date), ...move], (d): { result: LinkedResult } => {
+      const was = d.find(isLink(by));
+      if (!was) return { result: "gone" };
+      if (isTheirs(was, d.book.cash)) return { result: "kept" };
+      if (input.remove === true) { d.take(was); d.bin(was); return { result: "removed" }; }
+      sameCurrency(input.currency, d.book);
+      const e = applyFields(was, { amount, what, date }, d.book);
+      d.take(was);
+      d.put({ ...e, by: { ...by, mark: markOf(e, d.book.cash) } });
+      return { result: "changed" };
     });
   },
 
@@ -368,6 +436,13 @@ export default defineWorker<Actions>({
     const now = today(), month = monthOf(now);
     const { book, months } = await read(ctx, [month]);
     return monthScreen(months.get(month) ?? [], book, now);
+  },
+
+  async "spending.launcher.find.v1"(input, ctx) {
+    const query = typeof input?.query === "string" ? input.query.slice(0, 200).trim() : "", { book } = await read(ctx);
+    const found: Entry[] = [], fits = matcher(query, book);
+    if (query) await eachMonth(ctx, (_month, entries) => { found.push(...entries.filter(fits).slice(0, SEARCH_LIMIT - found.length)); return found.length >= SEARCH_LIMIT; });
+    return findScreen(found, book, today());
   },
 
   async "spending.widget.month.v1"(_input, ctx) {

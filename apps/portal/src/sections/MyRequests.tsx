@@ -11,9 +11,10 @@ import { canOpenSection } from "../perms";
 import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
 import { scopeLabel, usePackageNames } from "./common";
 import { RunHandoffs } from "./RunHandoffs";
+import { useWaiting } from "../waiting";
 import { MyAiSpend } from "./MyAiSpend";
 import { Fold } from "../fold";
-import { SUBMISSION_FILTERS, filterSubmissions, submissionCounts, type SubmissionFilter } from "../submissionfilter";
+import { AGENT_STATUS, SUBMISSION_STATUS, statusChoices, statusPicked, type StatusChoice } from "../submissionfilter";
 import { answered, Arrive, Panel, Rows, TableRows } from "../moves";
 
 export function MyRequests() {
@@ -24,9 +25,14 @@ export function MyRequests() {
 function ScopedMyRequests() {
   const s = useSession();
   const org = bare(s.org.id);
-  const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">(s.nav.params.tab === "agent" ? "agent" : "all");
-  useEffect(() => { if (s.nav.params.tab === "agent") setTab("agent"); }, [s.nav]);
-  const [filter, setFilter] = useState<SubmissionFilter>("all");
+  const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">(s.nav.params.tab === "agent" || s.nav.params.tab === "handoffs" ? s.nav.params.tab : "all");
+  useEffect(() => { if (s.nav.params.tab === "agent" || s.nav.params.tab === "handoffs") setTab(s.nav.params.tab); }, [s.nav]);
+  // One pick for every list here: looking at what still waits stays that way from one kind to the next.
+  const [status, setStatus] = useState("");
+  // In a narrow pane the tabs scroll: one opened by a link is brought into sight.
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (tab === "handoffs") tabs.current?.querySelector('[aria-checked="true"], [aria-pressed="true"], [aria-selected="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [tab]);
+  const offered = useWaiting().offers.waiting.length;
   const [withdrawalChecks, setWithdrawalChecks] = useState<Record<string, string>>({});
   const rememberWithdrawal = (key: string, notice: string) => setWithdrawalChecks(current => ({ ...current, [key]: notice }));
   const subs = useResource(async () => (await api.orgListings(org)).filter((l) => l.requestedBy === s.me.user.id).sort((a, b) => b.requestedAt - a.requestedAt), [org]);
@@ -55,7 +61,7 @@ function ScopedMyRequests() {
   return (
     <Page>
       <PageHead title="Requests" sub={waiting ? `${waitingComplete ? "" : "At least "}${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."} />
-      <div class="portal-subtabs"><Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} /></div>
+      <div ref={tabs} class="portal-subtabs"><Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: offered ? `Run handoffs (${offered})` : "Run handoffs" }]} /></div>
       <MyAiSpend org={org} />
       <Panel shows={tab}>
       {tab === "all" ? (
@@ -72,7 +78,7 @@ function ScopedMyRequests() {
               {unavailable.length > 0 && <Banner tone="warn">
                 Could not load {unavailable.join(", ")}. <Button size="sm" disabled={loading} onClick={() => void reloadAll()}>Retry request lists</Button>
               </Banner>}
-              {rows.length > 0 ? <AllRequests rows={rows} account={s.account} org={org} accessReady={!!accessFresh} withdrawalChecks={withdrawalChecks} rememberWithdrawal={rememberWithdrawal} onChanged={reloadAll} />
+              {rows.length > 0 ? <AllRequests rows={rows} account={s.account} org={org} accessReady={!!accessFresh} withdrawalChecks={withdrawalChecks} rememberWithdrawal={rememberWithdrawal} status={status} setStatus={setStatus} onChanged={reloadAll} />
                 : loading ? <p role="status">Loading request lists…</p>
                 : unavailable.length === 0 ? <EmptyState icon="send" title="No workspace, app or device requests"
                   sub={agentRequests?.length ? "Your Agent requests are listed in the Agent requests tab."
@@ -83,11 +89,9 @@ function ScopedMyRequests() {
         </Async>
       ) : tab === "submissions" ? (
         <Async res={subs} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="upload" title="No submissions" sub="Apps you publish to a project, workspace or the organisation wait here for an approver." />}>
-          {(all) => { const counts = submissionCounts(all); const chips = SUBMISSION_FILTERS.filter((f) => f.value !== "all" && counts[f.value] > 0).length > 1; const rows = filterSubmissions(all, chips ? filter : "all"); return (<>
-            {chips && <ChipGroup label="Status">
-              {SUBMISSION_FILTERS.map((f) => <Chip key={f.value} pressed={filter === f.value} onClick={() => setFilter(f.value)}>{f.label} {counts[f.value]}</Chip>)}
-            </ChipGroup>}
-            <TableRows keys={rows.map((l) => l.id)} view={filter}><Table label="My submissions" rows={rows} empty={<EmptyState icon="upload" title="Nothing here" sub="No submission has this status." />} columns={[
+          {(all) => { const choices = statusChoices(all.map((l) => l.status), SUBMISSION_STATUS), picked = statusPicked(status, choices); const rows = picked ? all.filter((l) => l.status === picked) : all; return (<>
+            <StatusChips choices={choices} value={picked} total={all.length} onChange={setStatus} />
+            <TableRows keys={rows.map((l) => l.id)} view={picked}><Table label="My submissions" rows={rows} columns={[
               { key: "app", title: "App", render: (l) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b> },
               { key: "v", title: "Version", width: 90, render: (l) => <span class="mono">{l.version}</span> },
               { key: "scope", title: "For", render: (l) => scopeLabel(s, l.scopeKind, l.scopeId) },
@@ -104,20 +108,30 @@ function ScopedMyRequests() {
         <RunHandoffs key={JSON.stringify([s.account, org])} account={s.account} org={org} />
       ) : (
         <Async res={agent} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="agent" title="No agent requests" sub="When your agent needs an admin's approval, the request is routed there and shows up here." />}>
-          {(rows) => (
-            <Table label="Agent requests" rows={rows} columns={[
+          {(all) => { const choices = statusChoices(all.map((r) => r.status), AGENT_STATUS), picked = statusPicked(status, choices); return (<>
+            <StatusChips choices={choices} value={picked} total={all.length} onChange={setStatus} />
+            <Table label="Agent requests" rows={picked ? all.filter((r) => r.status === picked) : all} columns={[
               { key: "what", title: "Request", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.summary}</b> },
               { key: "risk", title: "Risk", width: 90, render: (r) => <RiskPill risk={r.risk} /> },
               { key: "status", title: "Status", width: 120, render: (r) => r.status === "pending" ? <Pill kind="warn" dot>Waiting</Pill> : <StatusPill status={r.status} /> },
               { key: "note", title: "Note from admin", render: (r) => <span class="muted">{r.note ?? ""}</span> },
               { key: "at", title: "Sent", width: 100, render: (r) => <span class="muted">{ago(r.createdAt)}</span> },
             ]} />
-          )}
+          </>); }}
         </Async>
       )}
       </Panel>
     </Page>
   );
+}
+
+/** All, then each status that has something, with counts; nothing while there is nothing to choose between. */
+function StatusChips({ choices, value, total, onChange }: { choices: StatusChoice[]; value: string; total: number; onChange: (v: string) => void }) {
+  if (choices.length < 2) return null;
+  return <ChipGroup label="Status">
+    <Chip pressed={value === ""} count={total} onClick={() => onChange("")}>All</Chip>
+    {choices.map((c) => <Chip key={c.value} pressed={value === c.value} count={c.n} onClick={() => onChange(c.value)}>{c.label}</Chip>)}
+  </ChipGroup>;
 }
 
 async function finishListingWithdrawal(account: string, id: string, signal: AbortSignal, done: string, onChanged: () => Promise<void>) {
@@ -150,18 +164,21 @@ function SubmissionWithdraw({ account, id, name, onChanged }: { account: string;
 }
 
 /** Everything the person asked, newest first; choosing one shows what is known about it and what they can do. */
-function AllRequests({ rows, account, org, accessReady, withdrawalChecks, rememberWithdrawal, onChanged }: { rows: MyRequest[]; account: string; org: string; accessReady: boolean; withdrawalChecks: Record<string, string>; rememberWithdrawal: (key: string, notice: string) => void; onChanged: () => Promise<void> }) {
+function AllRequests({ rows, account, org, accessReady, withdrawalChecks, rememberWithdrawal, status, setStatus, onChanged }: { rows: MyRequest[]; status: string; setStatus: (v: string) => void; account: string; org: string; accessReady: boolean; withdrawalChecks: Record<string, string>; rememberWithdrawal: (key: string, notice: string) => void; onChanged: () => Promise<void> }) {
   const [open, setOpen] = useState<string | null>(null);
-  const chosen = rows.find((r) => r.key === open);
-  const checkKey = chosen?.withdraw?.kind === "workspace" ? workspaceCheckKey(chosen.withdraw.workspaceId, chosen.withdraw.id) : "";
   const entries = rows.map((r) => {
     const w = r.withdraw;
     const receipt = r.state === "pending" && w?.kind === "workspace"
       ? requestReceiptState(withdrawalChecks[workspaceCheckKey(w.workspaceId, w.id)]) : undefined;
     return { r, state: receipt ?? r.state };
   });
-  const waiting = entries.filter((e) => e.state === "pending");
-  const closed = entries.filter((e) => e.state !== "pending");
+  const choices = statusChoices(entries.map((e) => e.state), STATE_LABEL), picked = statusPicked(status, choices);
+  const shown = picked ? entries.filter((e) => e.state === picked) : entries;
+  const chosen = shown.find((e) => e.r.key === open)?.r;
+  const checkKey = chosen?.withdraw?.kind === "workspace" ? workspaceCheckKey(chosen.withdraw.workspaceId, chosen.withdraw.id) : "";
+  // With a status picked, that is the whole list; without one, what is over folds away under what still waits.
+  const waiting = picked ? shown : entries.filter((e) => e.state === "pending");
+  const closed = picked ? [] : entries.filter((e) => e.state !== "pending");
   const line = ({ r, state }: typeof entries[number]) => (
     <li key={r.key}>
       <ListRow icon={KIND_ICON[r.kind]} title={r.title} sub={[KIND_LABEL[r.kind], r.askedAt ? ago(r.askedAt) : ""].filter(Boolean).join(" · ")}
@@ -170,7 +187,8 @@ function AllRequests({ rows, account, org, accessReady, withdrawalChecks, rememb
     </li>
   );
   return (<>
-    <Rows as="section" rows="li" keys={[...waiting, ...closed].map((e) => e.r.key)} aria-label="My requests">
+    <StatusChips choices={choices} value={picked} total={entries.length} onChange={setStatus} />
+    <Rows as="section" rows="li" view={picked} keys={[...waiting, ...closed].map((e) => e.r.key)} aria-label="My requests">
       {waiting.length > 0 && <ul class="portal-list gap">{waiting.map(line)}</ul>}
       {closed.length > 0 && <Fold id="requests-closed" title="Closed requests" sub={plural(closed.length, "request")} autoOpen={waiting.length === 0 || closed.some((e) => e.r.key === open)}>
         <ul class="portal-list gap">{closed.map(line)}</ul>

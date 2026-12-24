@@ -26,6 +26,8 @@ type Q = Query<HashMap<String, String>>;
 /// Largest JSON body of `POST /api/v1/cap/{capability}/{op}`: `model/transcribe` accepts 25 MB of audio, which is
 /// about 33.4 MB of base64, plus the rest of the JSON.
 pub const CAP_BODY_LIMIT: usize = 36 * 1024 * 1024;
+/// An action's input: room for a whole address book (People, 5,000 cards) in one import, so that one Undo takes all of it back.
+const ACTION_BODY_LIMIT: usize = 8 * 1024 * 1024;
 
 /// Largest JSON body of `POST /api/v1/apps/install` and `POST /api/v1/packages/publish`: the shell sends a dropped
 /// package of up to `apps::MAX_PACKAGE_BYTES` as base64, which is a third larger, plus the rest of the JSON.
@@ -138,7 +140,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/intents/deliver", post(deliver_intent).layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)))
         .route("/fs/blob", get(crate::blob::get).head(crate::blob::get))
         .route("/actions", get(list_actions))
-        .route("/actions/invoke", post(invoke))
+        .route("/actions/invoke", post(invoke).layer(axum::extract::DefaultBodyLimit::max(ACTION_BODY_LIMIT)))
         .route("/actions/ui-result", post(ui_result))
         .route("/grants", get(list_grants))
         .route("/grants/{id}", delete(delete_grant))
@@ -1389,6 +1391,16 @@ fn cached_catalog_response(headers: &axum::http::HeaderMap, entry: &crate::state
     builder.body(axum::body::Body::from(entry.raw.clone())).unwrap()
 }
 
+/// Takes the `input` and `output` schemas off a catalogue entry's actions. They are over half of the list's bytes and grow with
+/// every app, and only a call needs them: an installed app's are in `GET /apps` and `GET /actions`.
+fn without_action_schemas(entry: &mut Value) {
+    let Some(actions) = entry.get_mut("manifest").and_then(|m| m.get_mut("actions")).and_then(Value::as_array_mut) else { return };
+    for action in actions.iter_mut().filter_map(Value::as_object_mut) {
+        action.remove("input");
+        action.remove("output");
+    }
+}
+
 async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, Query(q): Q) -> ApiResult<Response> {
     c.need_sc()?;
     let ctx = ctx_from_query(&s, &q)?;
@@ -1450,6 +1462,7 @@ async fn catalog(State(s): State<S>, c: Caller, headers: axum::http::HeaderMap, 
                 .any(|k| v[*k].as_str().map(|x| x.to_lowercase().contains(&t)).unwrap_or(false))
         });
     }
+    out.iter_mut().for_each(without_action_schemas);
     let payload = match unchecked {
         Some(unchecked) => json!({"entries": out, "uncheckedUpdates": unchecked}),
         None => Value::Array(out),

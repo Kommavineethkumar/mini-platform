@@ -8,7 +8,7 @@
 import { DEBRIEF_TAKEN, HELD_LINE, MIC_CAP, nextTaken, type AccessWord, type MicTaken } from "../accessTaken";
 import { explainMic } from "../core/errors";
 import {
-  addLine, buildDraft, buildPreview, draftAgain, editLine, renameTerm, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, setTaskFor, setTitle,
+  addLine, buildDraft, buildPreview, debriefMarkdown, draftAgain, editLine, renameTerm, setExcerptRemoved, setKeepTranscript, setProject, setTaskAssignee, setTaskFor, setTitle,
   type Draft, type Member, type Preview, type PreviewItem, type Project,
 } from "../core/debrief";
 import type { HandoffContent } from "../core/teamHandoff";
@@ -79,11 +79,8 @@ export function explainPublish(e: unknown): DebriefError {
 
 const initial = (canTranscribeHere: boolean, taken: MicTaken | null = null): DebriefState => ({ phase: "idle", error: null, recordingSince: null, draft: null, projectPending: false, preview: null, sent: 0, published: null, canTranscribeHere, taken });
 
-/** The day on the person's own calendar ("2026-12-24"): the UTC one is still yesterday for hours after midnight in India. */
-export function localDay(at: number): string {
-  const d = new Date(at), two = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-}
+/** The day on the person's own calendar, as they write it ("24 December 2026"): the UTC one is still yesterday for hours after midnight in India. */
+export const localDay = (at: number, locale?: string): string => new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" });
 
 export const teamProject = (t: Pick<ShareTeam, "key" | "name">): Project => ({ id: t.key, name: t.name, team: true });
 
@@ -302,6 +299,15 @@ export class DebriefSession {
   }
 
   // ---------------------------------------------------------------- preview and share
+
+  /** The draft as text for "Send to…", or null when it may not leave yet: the same reasons as the preview, said in the same place. */
+  forSending(): { title: string; text: string } | null {
+    const d = this.s.draft;
+    if (!d || this.s.phase !== "draft") return null;
+    const { blocked: [why], ...out } = debriefMarkdown(d);
+    this.set({ error: why ? { kind: "blocked", message: why } : null });
+    return why ? null : out;
+  }
 
   /** Show exactly what would reach the project. Nothing is sent. */
   showPreview(): boolean {

@@ -3,14 +3,14 @@
 // for whoever turned it off. This file holds the preview's state and draws it; its words are ../previewWords.ts.
 import { Button, Icon, IconButton, Spinner } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Recipe, deviceTzOffset, resolveInputs } from "../core";
 import { type PracticeFate, type PracticeResult, type PracticeStep, practise, sameInputs } from "../practice";
 import { previewLine, whatFound, wouldWrite } from "../previewWords";
 import { Mixed } from "../readable";
 import { afterError } from "../stepFail";
 import { type ActionInfo, api, explain } from "./api";
-import { bringIntoView } from "./focus";
+import { bringIntoView, focusFell } from "./focus";
 import { ReadableValue } from "./Readable";
 import { useLab } from "./useLab";
 
@@ -83,7 +83,7 @@ export function usePractice(recipe: Recipe, values: Record<string, string>, read
     setPractice({ ...as, steps: [], result: null, error: null });
     const mine = () => going.current === c;
     practise(recipe, given, {
-      now: Date.now(), tz: deviceTzOffset(), signal: c.signal, explain, ...(failRules ? { failRules: afterError } : {}),
+      now: Date.now(), tz: deviceTzOffset(), signal: c.signal, explain, failRules: (onFail, e) => afterError(onFail, e, failRules),
       list: async () => { as.actions = await api.actions(); return as.actions; },
       // As this app, through the host's own checks: the same call the worker makes for this step in a real run.
       call: (action, input, signal) => mini.call(action, input, { signal }),
@@ -100,12 +100,19 @@ export function usePractice(recipe: Recipe, values: Record<string, string>, read
 }
 
 export function PracticeButton({ p, disabled }: { p: PracticeApi; disabled: boolean }) {
+  // Closing the preview takes its Close button away: the keyboard comes back here, where the preview was started.
+  const box = useRef<HTMLSpanElement>(null);
+  const shown = p.practice !== null, was = useRef(shown);
+  useLayoutEffect(() => {
+    if (was.current && !shown && focusFell()) box.current?.querySelector("button")?.focus({ preventScroll: true });
+    was.current = shown;
+  }, [shown]);
   // One button for both, so the keyboard stays where it is when the preview starts and ends.
   return (
-    <Button icon={p.running ? "stop" : "eye"} onClick={p.running ? p.stop : p.start} disabled={!p.running && disabled}
+    <span ref={box} style={{ display: "contents" }}><Button icon={p.running ? "stop" : "eye"} onClick={p.running ? p.stop : p.start} disabled={!p.running && disabled}
       title={p.running ? "Stop the preview" : "See what each step would do. It only reads, and changes nothing"}>
       {p.running ? "Stop" : "Preview"}
-    </Button>
+    </Button></span>
   );
 }
 
@@ -138,8 +145,8 @@ function Would({ input, names }: { input: unknown; names?: Readonly<Record<strin
 }
 
 /** What a step found, as it reads; the whole answer is with its details. */
-function Found({ output }: { output: unknown }) {
-  const f = whatFound(output);
+function Found({ output, asked }: { output: unknown; asked?: unknown }) {
+  const f = whatFound(output, asked);
   if (f.list) return f.list.length ? <><div class="pr-cap">Found {f.list.length.toLocaleString("en-US")}</div><ReadableValue value={f.list} /></> : <span class="rc-sub">Found nothing.</span>;
   if (f.text === undefined && isEmpty(f.facts)) return <><div class="pr-cap">What it found</div><ReadableValue value={output} /></>;
   return <>
@@ -152,7 +159,8 @@ function Found({ output }: { output: unknown }) {
 /** Why a step that would change something was left alone is plain from its row; what follows that says how often it would run. */
 const howOften = (why: string) => why.split(/(?<=\.)\s+/).slice(1).join(" ");
 
-function StepRow({ s, n, names }: { s: PracticeStep; n: number; names?: Readonly<Record<string, string>> }) {
+/** `fold`: what it found waits with its details, so that what would be written is not far down. */
+function StepRow({ s, n, names, fold }: { s: PracticeStep; n: number; fold: boolean; names?: Readonly<Record<string, string>> }) {
   const fate = FATE[s.fate];
   const why = s.fate === "stopped" ? "" : s.why;
   const quiet = PLAIN.has(s.fate) || (s.fate === "read" && s.before === undefined);
@@ -166,10 +174,11 @@ function StepRow({ s, n, names }: { s: PracticeStep; n: number; names?: Readonly
       </div>
       {!quiet && why ? <div class="rc-sub">{why}</div> : s.fate === "held" && howOften(why) ? <div class="rc-sub">{howOften(why)}</div> : null}
       {SENDS.has(s.fate) && !isEmpty(s.input) && <div class="pr-body"><Would input={s.input} names={names} /></div>}
-      {s.fate === "read" && <div class="pr-body"><Found output={s.output} /></div>}
+      {s.fate === "read" && !fold && <div class="pr-body"><Found output={s.output} asked={s.input} /></div>}
       {details && (
-        <details class="rc-more"><summary>Details</summary>
+        <details class="rc-more"><summary>{fold && s.fate === "read" ? "What it found" : "Details"}</summary>
           <div class="pr-body">
+            {fold && s.fate === "read" && <Found output={s.output} asked={s.input} />}
             {quiet && why && <div class="rc-sub">{why}</div>}
             <div class="rc-sub rv-text">{s.action}</div>
             {s.fate === "read" && !isEmpty(s.output) && <><div class="pr-cap">Everything it found</div><ReadableValue value={s.output} /></>}
@@ -202,7 +211,7 @@ export function PracticePanel({ p, names }: { p: PracticeApi; names?: Readonly<R
         {!p.running && <IconButton icon="x" size={13} label="Close the preview" onClick={p.clear} />}
       </div>
       {p.stale && <div class="pr-stale" role="status">Something changed since this preview started, so it is out of date. {p.running ? "Stop it, then press Preview again." : "Press Preview to see how it goes now."}</div>}
-      {steps.length > 0 && <ol class="pr-steps">{steps.map((s, i) => <StepRow key={i} s={s} n={i + 1} names={names} />)}</ol>}
+      {steps.length > 0 && <ol class="pr-steps">{steps.map((s, i) => <StepRow key={i} s={s} n={i + 1} names={names} fold={steps.filter((x) => x.fate === "read").length > 2} />)}</ol>}
       {agent && (
         <div class="pr-step" data-fate="agent">
           <div class="pr-head"><Icon name="agent" size={12} /><span class="pr-name">Mini’s agent</span><span class="pr-fate">{agent.reached ? "Not asked yet" : "Not reached"}</span></div>

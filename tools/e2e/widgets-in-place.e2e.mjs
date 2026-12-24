@@ -1,7 +1,7 @@
 // Widgets that act in place, on the real host with the real packages: every widget of every app is read as the shell reads it, and
 // each button, tick box, box and undo it offers names an action its app declares. Then the everyday ones are pressed as the person:
 // a task added, ticked and put back; a note and a to-do written; a focus block started, paused, given more time and finished; an
-// hour planned and closed; a check-in posted. No browser is needed. KEEP=1 leaves the host up (its address is printed) to look at.
+// hour planned and closed; a check-in posted; a task, a to-do, a chore and a habit put off from their rows and brought back. No browser is needed. KEEP=1 leaves the host up (its address is printed) to look at.
 // Run: node tools/e2e/widgets-in-place.e2e.mjs --binary target/debug/mini
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -46,7 +46,7 @@ try {
     await check(`${m.name}: ${w.title}`, async () => {
       const own = new Set(m.actions.map((a) => a.id));
       for (const d of [await read(m.id, w.id), w.preview]) {
-        for (const a of [d.add, d.empty?.action, ...(d.actions ?? []), ...(d.items ?? []).map((i) => i.action)].filter(Boolean)) {
+        for (const a of [d.add, d.empty?.action, ...(d.actions ?? []), ...(d.items ?? []).flatMap((i) => [i.action, ...(i.more ?? [])])].filter(Boolean)) {
           assert.ok(own.has(a.id), `${a.id} is not one of the app's actions`);
           if (a.undo) assert.ok(own.has(a.undo.id), `${a.undo.id} is not one of the app's actions`);
         }
@@ -100,6 +100,50 @@ try {
   await check("Builder: describe an app, and it waits as a draft", async () => {
     await type(await read("dev.mini.builder", "drafts"), "A list of books I lent out");
     assert.ok((await read("dev.mini.builder", "drafts")).items?.length);
+  });
+  await check("Habits: add one, tick it, put it back", async () => {
+    const today = () => read("dev.mini.habits", "today");
+    const first = await today();
+    await type(first, "Stretch");
+    const row = titled(await today(), "Stretch");
+    assert.ok(row?.action, JSON.stringify(row));
+    await press(row.action);
+    if (row.action.undo) await press(row.action.undo);
+    assert.ok(titled(await today(), "Stretch")?.action);
+  });
+  await check("Not now: a row's other things to do, each pressed and taken back", async () => {
+    const entry = (row, label) => { const a = row?.more?.find((x) => x.label === label); assert.ok(a, `no "${label}" among ${JSON.stringify(row?.more?.map((x) => x.label))}`); return a; };
+    /** Press it, look at what the row says then, and undo it: with the button's own undo, else with the one the action answered. */
+    const thereAndBack = async (app, widget, title, label, then) => {
+      const row = async () => titled(await read(app, widget), title), was = await row();
+      const a = entry(was, label), out = await press(a);
+      then(await row());
+      await press(a.undo ?? { id: out.undo.action, input: out.undo.input });
+      const now = await row();
+      assert.deepEqual([now.title, now.subtitle, now.badge], [was.title, was.subtitle, was.badge]);
+    };
+    await thereAndBack("dev.mini.teamboard", "my-open", "Send the invoice", "Due tomorrow", (r) => assert.match(r.subtitle, /^Due tomorrow/));
+    await thereAndBack("dev.mini.teamboard", "my-open", "Send the invoice", "Start", (r) => assert.equal(r.subtitle, "Doing"));
+    const day = (n) => { const d = new Date(Date.now() + n * 86_400_000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    await type(await read("dev.mini.notes", "todos"), `Pay the plumber ${day(-3)}`);
+    await thereAndBack("dev.mini.notes", "todos", "Pay the plumber", "Move to tomorrow", (r) => assert.match(r.subtitle, /^Due tomorrow/));
+    await press({ id: "chores.add.v1", input: { name: "Water the plants", rhythm: "1 week", lastDone: day(-9) } });
+    await thereAndBack("dev.mini.chores", "due", "Water the plants", "Put off a day", (r) => assert.match(r.subtitle, /^Put off to/));
+    await thereAndBack("dev.mini.habits", "today", "Stretch", "Skip today", (r) => assert.equal(r.badge, "Skipped"));
+  });
+  await check("Cookbook: write a shopping line, tick it off, put it back", async () => {
+    const list = () => read("dev.mini.cookbook", "shopping");
+    await type(await list(), "Tomatoes");
+    const row = titled(await list(), "Tomatoes");
+    await press(row.action);
+    assert.equal(titled(await list(), "Tomatoes"), undefined);
+    await press(row.action.undo);
+    assert.ok(titled(await list(), "Tomatoes"));
+  });
+  await check("Spending: type an amount and what it was for", async () => {
+    const month = () => read("dev.mini.spending", "month");
+    await type(await month(), "12.50 lunch");
+    assert.notEqual((await month()).kind, "empty");
   });
   if (process.env.KEEP) { console.log(`up ${host.url}`); await new Promise(() => {}); }
 } finally { if (!process.env.KEEP) await host.close(); }

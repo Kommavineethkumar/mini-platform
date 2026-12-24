@@ -1,14 +1,15 @@
 // A cost, new or to change. While the person types, the line at the bottom says what it comes to: the form runs the same
 // function as the worker, so what it says is what will be kept.
-import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, LinkButton, Segmented, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, LinkButton, Segmented, Select, TextArea, useKeepFocus } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
-import { type CostFields, costFrom, type Place, shareRest } from "./costs";
+import { type CostFields, costFrom, personIn, type Place, shareRest } from "./costs";
 import { CURRENCIES, currencyOf } from "./currencies";
 import { type Cost, effectsOf, NOTE_MAX, type Split, worthOf } from "./group";
 import { decimalsToShow, digitsOf, example } from "./money";
 import { Reveal } from "./motion";
 import { type Desk, type EntryOut, type GroupFull, messageOf, minorOf, personCalled, within } from "./shared";
-import { costSentence } from "./words";
+import type { CostStart } from "./trip";
+import { costSentence, questionWords } from "./words";
 
 const SPLIT_NAMES: { value: Split; label: string }[] = [{ value: "equally", label: "Equally" }, { value: "parts", label: "Parts" }, { value: "amounts", label: "Amounts" }, { value: "percent", label: "Percent" }];
 const SEVERAL = "";
@@ -16,15 +17,17 @@ export const currencyOptions = [...CURRENCIES].sort((a, b) => a.name.localeCompa
 const write = (amount: number, code: string): string => amount.toFixed(decimalsToShow(minorOf(amount, code), code));
 type Typed = Record<string, string>;
 
-export function CostForm({ desk, group: g, entry, onSave, onDelete, onClose }: {
-  desk: Desk; group: GroupFull; entry?: EntryOut;
+export function CostForm({ desk, group: g, entry, start, onSave, onDelete, onClose }: {
+  desk: Desk; group: GroupFull; entry?: EntryOut; /** What another app filled in for a new one. */ start?: CostStart;
   onSave: (fields: CostFields) => Promise<void>; onDelete?: () => void; onClose: () => void;
 }) {
   const home = g.currency, group = useMemo(() => within(g), [g]);
   const idOf = (name: string | undefined): string | undefined => personCalled(g, name)?.id;
   const typedOf = (list: readonly { person: string; amount: number }[]): Typed => Object.fromEntries(list.map((s) => [idOf(s.person) ?? "", write(s.amount, entry?.currency ?? home)]));
-  const [what, setWhat] = useState(entry?.what ?? ""), [amount, setAmount] = useState(entry ? write(entry.amount, entry.currency) : ""), [date, setDate] = useState(entry?.date ?? desk.today);
-  const [payer, setPayer] = useState(() => (entry ? (entry.paid?.length === 1 ? idOf(entry.paid[0]?.person) : SEVERAL) : idOf(g.lastPayer ?? undefined)) ?? group.people.find((p) => p.me)?.id ?? SEVERAL);
+  const [what, setWhat] = useState(entry?.what ?? start?.what ?? ""), [amount, setAmount] = useState(entry ? write(entry.amount, entry.currency) : ""), [date, setDate] = useState(entry?.date ?? start?.date ?? desk.today);
+  // A name that is not in the group, or could be two people, leaves the choice as it always starts.
+  const startPayer = (): string | undefined => { const p = start?.paidBy ? personIn(group.people, start.paidBy) : ""; return typeof p === "string" ? undefined : p.id; };
+  const [payer, setPayer] = useState(() => (entry ? (entry.paid?.length === 1 ? idOf(entry.paid[0]?.person) : SEVERAL) : startPayer() ?? idOf(g.lastPayer ?? undefined)) ?? group.people.find((p) => p.me)?.id ?? SEVERAL);
   const [paid, setPaid] = useState<Typed>(() => (entry?.paid && entry.paid.length > 1 ? typedOf(entry.paid) : {}));
   const [split, setSplit] = useState<Split>(entry?.split ?? "equally");
   const [among, setAmong] = useState<ReadonlySet<string>>(() => new Set(entry?.split === "equally" ? entry.shares?.map((s) => idOf(s.person) ?? "") : group.people.map((p) => p.id)));
@@ -37,6 +40,8 @@ export function CostForm({ desk, group: g, entry, onSave, onDelete, onClose }: {
   const [note, setNote] = useState(entry?.note ?? "");
   const [problem, setProblem] = useState<{ at: Place | "all"; help: string } | null>(null), [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  // "Everyone" and "Share the rest equally" go once they are pressed.
+  useKeepFocus(form);
 
   const listed = (t: Typed): { person: string; value: string }[] => group.people.map((p) => ({ person: p.id, value: t[p.id] ?? "" }));
   const fields: CostFields = {
@@ -80,10 +85,11 @@ export function CostForm({ desk, group: g, entry, onSave, onDelete, onClose }: {
     }>
       <form ref={form} class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {problem?.at === "all" && <ErrorNote error={problem.help} />}
+        {entry?.question && <p class="asks" data-open={entry.question.kept ? undefined : ""}>{`${questionWords(entry.question)}.${entry.question.kept ? "" : " Once you save, that is answered."}`}</p>}
         <div data-at="what"><Field label="What for" value={what} placeholder="Dinner" onInput={(v) => change(() => setWhat(v))} {...marks("what")} /></div>
         <div class="pair">
           <div data-at="amount"><Field label={`Amount (${symbol})`} value={amount} placeholder={example(currency)} onInput={(v) => change(() => setAmount(v))} {...marks("amount")}
-            hint={cost && currency !== home ? `That is ${desk.say(worthOf(cost, home), home)}` : undefined} /></div>
+            hint={cost && currency !== home ? `That is ${desk.say(worthOf(cost, home), home)}` : whole && /[.,'\s]/.test(amount.trim()) ? desk.say(whole, currency) : undefined} /></div>
           <div data-at="date"><DateField label="Day" value={date} onInput={(v) => change(() => setDate(v))} {...marks("date")} /></div>
         </div>
         <fieldset class="part-field" data-at="paid">

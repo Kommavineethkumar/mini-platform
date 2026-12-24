@@ -2,7 +2,9 @@ import type { PageBridge } from "@mini/sdk/team-records";
 import type { MiniTeamGlobal } from "@mini/sdk/team-records.global";
 import type { RecordStore } from "./app/records";
 import type { OpenAnswer } from "./app/links";
+import type { SendAnswer } from "./app/sends";
 import type { AppHost } from "./app/runtime";
+import type { CallHow } from "./app/saving";
 import type { VisualBlock } from "./visual";
 import type { visualRuntime } from "./visualRuntime";
 
@@ -15,7 +17,9 @@ export interface InstalledHost {
   /** An action (`/api/v1/actions/invoke`): the visual studio's connected blocks. */
   call(action: string, input: unknown): Promise<unknown>;
   /** A capability (`/api/v1/cap/{capability}/{op}`): what an html app's storage shim uses (build plan §1.8, E12). */
-  cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>;
+  cap(capability: string, op: string, args: Record<string, unknown>, how?: CallHow): Promise<unknown>;
+  /** Tells what Mini says about this page: it closes it in a moment ("leaving"), or it can be reached, again or with a new token ("back"). */
+  page(fn: (what: "leaving" | "back") => void): void;
   /** Moves one of this app's own daily triggers (`/api/v1/running/{app}/time`); null puts its own time back. */
   moveTime(app: string, trigger: string, at: string | null): Promise<unknown>;
   /** Calls `fn` with the keys of this app's storage that changed, by whom ever; null when some may have been missed. */
@@ -25,6 +29,11 @@ export interface InstalledHost {
    * has. `choose: true` makes the shell show its dialog every time, so nothing opens without the person's press there.
    */
   open(url: string): Promise<OpenAnswer>;
+  /**
+   * Asks the shell to hand a task, a note or an event to the app the person picks (app/sends.ts): the same `intent.send`, and
+   * always `choose: true`, so neither one app that takes it nor an "Always use this" from before adds anything unasked.
+   */
+  send(intent: string, data: Record<string, unknown>): Promise<SendAnswer>;
   /** After the handshake (or its 5 s timeout): the origin of the Mini that sent it, or null outside Mini. */
   origin(): Promise<string | null>;
   /**
@@ -79,7 +88,12 @@ export function installedHost(): InstalledHost {
     "host.event": [],
     "events.status": [],
   };
-  const asked = new Map<string, (answer: OpenAnswer) => void>();
+  const pageHeard: Array<(what: "leaving" | "back") => void> = [];
+  const tellPage = (what: "leaving" | "back") => {
+    for (const fn of pageHeard) fn(what);
+  };
+  addEventListener("online", () => tellPage("back"));
+  const asked = new Map<string, (answer: SendAnswer) => void>();
   let asks = 0;
   let resolveReady: () => void = () => {};
   const ready = new Promise<void>((resolve) => {
@@ -151,10 +165,11 @@ export function installedHost(): InstalledHost {
   };
   const hello = () => parent.postMessage({ mini: 1, type: "hello", bundle: 1 }, "*");
   const retry = setInterval(hello, 150);
+  // On its own in a browser nobody answers. In a frame Mini may be slow, and a page that gave up on it would keep nothing.
   const timeout = setTimeout(() => {
     clearInterval(retry);
     resolveReady();
-  }, 5000);
+  }, parent === window ? 5000 : 60_000);
   addEventListener(
     "message",
     (event) => {
@@ -203,24 +218,29 @@ export function installedHost(): InstalledHost {
       }
       if (data.type === "token" && init && "token" in data && typeof data.token === "string" && data.token.length >= 8)
         init.token = data.token;
+      if (data.type === "token" || (data.type === "events.status" && "connected" in data && data.connected === true)) tellPage("back");
+      if (data.type === "lifecycle" && "state" in data && data.state === "discarding") tellPage("leaving");
       if (data.type === "context" && init && "context" in data)
         init.context = data.context;
       if (data.type === "collab.scope" && init && "scope" in data) init.collab = data.scope;
       if (init && typeof data.type === "string" && Object.hasOwn(heard, data.type)) for (const cb of heard[data.type]!) cb(data as Record<string, unknown>);
       if (data.type === "intent.result" && "re" in data && typeof data.re === "string") {
-        const r = data as { re: string; ok?: unknown; status?: unknown; error?: { message?: unknown } };
+        const r = data as { re: string; ok?: unknown; status?: unknown; handler?: unknown; error?: { message?: unknown } };
         const done = asked.get(r.re);
         asked.delete(r.re);
         const message = r.error?.message;
-        done?.({ ok: r.ok === true, status: typeof r.status === "string" ? r.status : "error", ...(typeof message === "string" ? { message } : {}) });
+        done?.({ ok: r.ok === true, status: typeof r.status === "string" ? r.status : "error", ...(typeof r.handler === "string" ? { handler: r.handler } : {}), ...(typeof message === "string" ? { message } : {}) });
       }
     },
     true,
   );
   hello();
-  const post = async (path: string, body: unknown, outside: string) => {
+  const post = async (path: string, body: unknown, outside: string, how: CallHow = {}) => {
     await ready;
-    if (!init) throw Error(outside);
+    if (!init) throw Object.assign(Error(outside), { outside: true });
+    // A call that hangs (a network that went away, a computer that slept) is given up, so that it can be made again.
+    const stop = how.ms ? new AbortController() : null;
+    const late = stop ? setTimeout(() => stop.abort(), how.ms) : undefined;
     const response = await send(init.hostUrl + path, {
       method: "POST",
       headers: {
@@ -228,7 +248,9 @@ export function installedHost(): InstalledHost {
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
-    });
+      ...(stop ? { signal: stop.signal } : {}),
+      ...(how.keepalive ? { keepalive: true } : {}),
+    }).finally(() => clearTimeout(late));
     const data: unknown = await response.json().catch(() => null);
     const message =
       data &&
@@ -239,7 +261,24 @@ export function installedHost(): InstalledHost {
       "message" in data.error
         ? String(data.error.message)
         : null;
-    return { ok: response.ok, data, message };
+    return { ok: response.ok, status: response.status, data, message };
+  };
+  const intent = async (name: string, data: Record<string, unknown>, outside: string, silent: string) => {
+    await ready;
+    if (!init) throw Error(outside);
+    const id = `ask-${++asks}`;
+    return new Promise<SendAnswer>((resolve) => {
+      // The person may leave the dialog waiting; the SDK gives an intent the same ten minutes.
+      const late = setTimeout(() => {
+        asked.delete(id);
+        resolve({ ok: false, status: "error", message: silent });
+      }, 600_000);
+      asked.set(id, (answer) => {
+        clearTimeout(late);
+        resolve(answer);
+      });
+      parent.postMessage({ mini: 1, type: "intent.send", id, intent: name, data, choose: true }, "*");
+    });
   };
   return {
     call: async (action, input) => {
@@ -252,15 +291,17 @@ export function installedHost(): InstalledHost {
         throw Error(message ?? "Waiting for approval in Mini.");
       return "output" in data ? data.output : null;
     },
-    cap: async (capability, op, args) => {
-      const { ok, data, message } = await post(
+    cap: async (capability, op, args, how) => {
+      const { ok, status, data, message } = await post(
         `/api/v1/cap/${encodeURIComponent(capability)}/${encodeURIComponent(op)}`,
         args,
         "Open this app inside Mini to use this.",
+        how,
       );
-      if (!ok) throw Error(message ?? `Mini refused ${capability} ${op}.`);
+      if (!ok) throw Object.assign(Error(message ?? `Mini refused ${capability} ${op}.`), { status });
       return data;
     },
+    page: (fn) => void pageHeard.push(fn),
     moveTime: async (app, trigger, at) => {
       const { ok, data, message } = await post(`/api/v1/running/${encodeURIComponent(app)}/time`, { trigger, at }, "Open this app inside Mini to change its times.");
       if (!ok) throw Error(message ?? "Mini could not change it.");
@@ -299,23 +340,8 @@ export function installedHost(): InstalledHost {
       };
       void ready.then(open);
     },
-    open: async (url) => {
-      await ready;
-      if (!init) throw Error("Open this app inside Mini to open websites.");
-      const id = `open-${++asks}`;
-      return new Promise<OpenAnswer>((resolve) => {
-        // The person may leave the dialog waiting; the SDK gives an intent the same ten minutes.
-        const late = setTimeout(() => {
-          asked.delete(id);
-          resolve({ ok: false, status: "error", message: "Mini did not answer. Try again." });
-        }, 600_000);
-        asked.set(id, (answer) => {
-          clearTimeout(late);
-          resolve(answer);
-        });
-        parent.postMessage({ mini: 1, type: "intent.send", id, intent: "open.url", data: { url }, choose: true }, "*");
-      });
-    },
+    open: (url) => intent("open.url", { url }, "Open this app inside Mini to open websites.", "Mini did not answer. Try again."),
+    send: (name, data) => intent(name, data, "Open this app inside Mini to send things to other apps.", "Mini did not answer. Look in the other app before you send it again."),
     origin: async () => {
       await ready;
       return init ? new URL(init.hostUrl).origin : null;
@@ -382,9 +408,10 @@ export function installedRuntime(
  * list of other apps' actions the manifest names (`mini.use`); absent or empty, the app is not given `mini.use` at all.
  * `caps.jobsOf` is the app's id when it has scheduled jobs, whose times the person may move. `caps.uses` names the declared capabilities (core/app/uses.ts) beyond those: `mini.fs` and `mini.activity` exist only
  * for a use the manifest declares, and the host checks the declaration, the grant and the constraints on every call.
- * `caps.open` lets `mini.open` (app/links.ts) ask the shell to open a web address.
+ * `caps.open` lets `mini.open` (app/links.ts) ask the shell to open a web address, and `caps.send` lets `mini.send`
+ * (app/sends.ts) ask it to hand a task, a note or an event to another app.
  */
-export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; open?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }) {
+export function installedAppRuntime(connect: typeof installedHost, caps: { kv: boolean; notify: boolean; watch?: boolean; open?: boolean; send?: boolean; team?: string; jobsOf?: string; reach?: { sites: string[]; ask: boolean; live: boolean }; use?: readonly string[]; uses?: readonly string[] }) {
   const mb = (window as Window & { __mb?: { kv(host: AppHost, opts: { notify: boolean; reach?: unknown; use?: boolean; uses?: string[] }): unknown } }).__mb;
 
   if (!mb) return;
@@ -408,7 +435,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
   };
   mb.kv(
     {
-      cap: async (capability, op, args) => {
+      cap: async (capability, op, args, how) => {
         await fence();
         if (capability === "storage.kv" && !caps.kv) return op === "getPrefix" ? { entries: [] } : {};
         // `mini.use` (core/app/crossApp.ts): only the actions the manifest names go to Mini, over the actions route,
@@ -418,8 +445,9 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
           if (op !== "invoke" || !caps.use?.includes(action)) throw Error("This app may not use that.");
           return { output: await host.call(action, args.input) };
         }
-        return host.cap(capability, op, args);
+        return host.cap(capability, op, args, how);
       },
+      page: host.page,
       ...(caps.team
         ? {
             // Records a workspace shares: `__mbTeam` is Mini's own script, put in this page before the app's (package.ts).
@@ -435,6 +463,7 @@ export function installedAppRuntime(connect: typeof installedHost, caps: { kv: b
       ...(caps.watch ? { watch } : {}),
       ...(caps.jobsOf ? { moveTime: (trigger: string, at: string | null) => fence().then(() => host.moveTime(caps.jobsOf ?? "", trigger, at)) } : {}),
       ...(caps.open ? { open: (url: string) => host.open(url) } : {}),
+      ...(caps.send ? { send: (intent: string, data: Record<string, unknown>) => host.send(intent, data) } : {}),
     },
     // `mini.fetch` and `mini.ask` (app/reach.ts) go through the same fenced route; the host checks the manifest's sites again.
     { notify: caps.notify, reach: caps.reach, use: !!caps.use?.length, uses: caps.uses ? [...caps.uses] : [] },

@@ -2,7 +2,7 @@
 // where everyone is now, with a ribbon of the minutes they missed, Replay to watch them back in a few seconds and Take me
 // there to join in. It reads the room and the live session on this device and writes nothing back.
 import type { JSX, RefObject } from "preact";
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton, motionLevel, peerHue, peerInitials, type CollabPeerLike } from "@mini/kit";
 import { mini, type LiveSession } from "@mini/sdk";
 import { lastSeen } from "./catchUp";
@@ -10,6 +10,8 @@ import {
   AWAY_MS, CATCH_ME_UP_LABEL, catchMeUpLab, IDLE_MS, lateSince, playheadText, replayPlan, ribbonAt, storyOf,
   type Coming, type LiveFacts, type Mode, type Story,
 } from "./catchMeUp";
+import { onDevice } from "./kept";
+import { focusLost } from "./keepFocus";
 import { hashOf } from "./lightUp";
 import type { Board, Entry, Item } from "./model";
 import type { Round } from "./round";
@@ -20,10 +22,11 @@ const ARRIVED = (scope: string, session: string) => `creative.arrived.${scope}.$
 /** Whether this person has been in the session on this device before (either catch-up lab remembers it). */
 function arrivedBefore(scope: string, session: string): boolean {
   if (lastSeen(scope, session) !== null) return true;
-  try { return localStorage.getItem(ARRIVED(scope, session)) !== null; } catch { return true; /* no storage: never call anyone late */ }
+  // Not known (what was kept could not be read): never call anyone late.
+  return !onDevice.known || onDevice.getItem(ARRIVED(scope, session)) !== null;
 }
 function rememberArrived(scope: string, session: string): void {
-  try { localStorage.setItem(ARRIVED(scope, session), String(Date.now())); } catch { /* no storage */ }
+  onDevice.setItem(ARRIVED(scope, session), String(Date.now()));
 }
 
 /** The lab's switch, followed live. */
@@ -189,7 +192,16 @@ export function CatchMeUp(props: CatchMeUpProps) {
   const [said, setSaid] = useState("");
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const stopReplay = useCallback(() => { for (const t of timers.current) clearTimeout(t); timers.current = []; setPlay(null); }, []);
-  const close = useCallback(() => { stopReplay(); setOpen(null); setCaughtUp(false); }, [stopReplay]);
+  // Closed from inside it, the keyboard goes back to where it was before it came in, else to the board.
+  const panel = useRef<HTMLElement>(null), before = useRef<HTMLElement | null>(null), handOn = useRef(false);
+  const close = useCallback(() => { handOn.current = !!panel.current?.contains(document.activeElement); stopReplay(); setOpen(null); setCaughtUp(false); }, [stopReplay]);
+  useLayoutEffect(() => {
+    if (open || !handOn.current) return;
+    handOn.current = false;
+    if (!focusLost()) return;
+    const lanes = lanesRef.current, was = before.current;
+    (was?.isConnected ? was : lanes?.querySelector<HTMLElement>('section.lane:not([hidden]) .card[tabindex="0"]') ?? lanes?.querySelector<HTMLElement>("section.lane:not([hidden]) .lane-add textarea"))?.focus();
+  }, [open]);
   useEffect(() => () => { for (const t of timers.current) clearTimeout(t); }, []);
   useEffect(() => { setCaughtUp(false); stopReplay(); }, [open, stopReplay]);
 
@@ -257,7 +269,8 @@ export function CatchMeUp(props: CatchMeUpProps) {
   const card = (id: string | null) => (id ? board.lanes.flatMap((l) => l.cards).find((c) => c.id === id)?.card : undefined);
   const playing = play !== null;
   return (
-    <section class={`catchme${playing ? " playing" : ""}${caughtUp ? " caught" : ""}`} data-mode={story.mode} aria-label={CATCH_ME_UP_LABEL} onKeyDown={onKey}>
+    <section class={`catchme${playing ? " playing" : ""}${caughtUp ? " caught" : ""}`} data-mode={story.mode} aria-label={CATCH_ME_UP_LABEL} onKeyDown={onKey} ref={panel}
+      onFocusIn={(e) => { const from = e.relatedTarget; if (from instanceof HTMLElement && !panel.current?.contains(from)) before.current = from; }}>
       <span class="sr-only" role="status">{said}</span>
       <div class="catchme-head">
         {faces.length > 0 && (

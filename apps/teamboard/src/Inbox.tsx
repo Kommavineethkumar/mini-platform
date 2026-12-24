@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini } from "@mini/sdk";
 import type { ConversationHandle } from "@mini/sdk";
 import { AutoChunkSentinel, Avatar, Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Sheet, Spinner, TextArea, inShell, useListMotion } from "@mini/kit";
+import { viaName } from "@mini/types/appNames";
 import { addressParts, botAddress, noticeText, userAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
@@ -19,7 +20,7 @@ import type { Ctx } from "./core";
 import { apiFor, viewClient } from "./api";
 import { loadBots } from "./bots";
 import { ConversationMark, MailHistoryTime, Words, exactMailTime, when } from "./inboxParts";
-import { boardDesk } from "./inboxBots";
+import { boardAdd, boardDesk } from "./inboxBots";
 import { INBOX_LAB, boardLab } from "./labs";
 import { BriefItems, Days, Facts, HeldStrip, LaterButton, MailMark, RECENT, TriageFirst, TriageMenu, TriageSum, TriageTabs, TriageUndo, TurnChip, answerBody, lastWords, lineKey, shortWhen, triageEmpty, useKeep, type Keeper, GivingStrip, useBots, type BotLines,
   triageRows, useBriefThread, useHeldSend, useTriage, useTriageKeys, type Aside, type Attention, type Line, type Turn } from "@mini/briefs";
@@ -463,7 +464,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const triage = useTriage({ on: brief, convs, recents, names, me, scope: `${id.account}/${id.org}/${me}`, workspace: ctx.workspace,
     onLost: () => mini.ui.toast("This device could not keep that. It lasts only until the Inbox closes.") });
   // Labs: a line of the open conversation made into a task or an event, when the reader presses for it.
-  const keep = useKeep(brief && !!openId, `${id.account}/${id.org}/${me}`, ctx.workspace, openId ?? "", (words) => mini.ui.toast(words));
+  const keep = useKeep(brief && !!openId, `${id.account}/${id.org}/${me}`, ctx.workspace, openId ?? "", (words) => mini.ui.toast(words), boardAdd(ctx));
   // Labs: lines given to a bot, as tasks on the board; the board keeps the work.
   const desk = useMemo(() => (brief ? boardDesk(ctx, id.self.id) : null), [brief, ctx.account, ctx.org, ctx.workspace, ctx.project, id.self.id]);
   const bots = useBots({ on: brief, desk, wroteAt: triage.wroteAt, scope: `${id.account}/${id.org}/${me}`, workspace: ctx.workspace, say: (words) => mini.ui.toast(words) });
@@ -629,7 +630,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
           ? <TriageSum t={triage} />
           : <span class="grow" />}
         <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
-        <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>
+        {!nothingYet && <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>}
       </div>
       <search class="tb-in-tools" hidden={nothingYet && !q}>
         <div class="tb-in-search-row">
@@ -1042,7 +1043,7 @@ function Row({ m, me, names, kind, failed, follows, onDm }: { follows: boolean; 
       <div class={follows ? "tb-in-meta sr-only" : "tb-in-meta"}>
         <span class="tb-in-who">{who}</span>
         {host && !mine && <span class="tb-in-host" title="On another portal">@{host}</span>}
-        {!m.pending && m.via && <span class="tb-in-via">via {m.via}</span>}
+        {!m.pending && m.via && <span class="tb-in-via" title={m.via}>via {viaName(m.via)}</span>}
         {m.pending
           ? <span class="tb-in-state" role="status">{failed ? <><Icon name="warn" size={12} /> Not sent: {failed}</> : <><Icon name="clock" size={12} /> Waiting to send</>}</span>
           : kind === "mail" ? <MailHistoryTime at={m.at} /> : <time class="num muted" dateTime={new Date(m.at).toISOString()}>{when(m.at)}</time>}

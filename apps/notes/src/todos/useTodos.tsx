@@ -27,11 +27,13 @@ export interface Todos {
   page: ComponentChildren;
   /** Tick (or untick) one to-do through Notes' own save; answers why not in words, or null. Works with the switch off too. */
   tick: (todo: Todo, done: boolean) => Promise<string | null>;
+  /** Another page takes the editor's place. */
+  close: () => void;
 }
 
 export function useTodos(
   { selRef, draftRef, taRef, previewRef, workspace, store, readOnlyRef, pending }: NotesRefs,
-  { sel, notes, blocked, compact, readOnly, roomRef, upsert, setDraft, openNote, leaveNote }: {
+  { sel, notes, blocked, compact, readOnly, roomRef, upsert, setDraft, openNote, leaveNote, onOpen }: {
     sel: Sel; notes: NoteView[] | null; compact: boolean; readOnly: boolean;
     /** Trash or another app's source is in view. */
     blocked: boolean;
@@ -40,6 +42,8 @@ export function useTodos(
     openNote: (id: string, byId?: boolean) => Promise<boolean>;
     /** Save and close the open note; false when it could not be saved and stays open. */
     leaveNote: () => Promise<boolean>;
+    /** The page opens: another one in the editor's place goes. */
+    onOpen?: () => void;
   },
 ): Todos {
   const on = useLabSwitch(TODOS_LAB);
@@ -108,7 +112,7 @@ export function useTodos(
         return null;
       } catch (e) {
         // Someone wrote the note between the read and the save: read it again, once, and find the line by its words.
-        const raced = (e as { code?: string })?.code === "collab_conflict" || String((e as Error)?.message).includes(CHANGED_SINCE);
+        const raced = (e as { collabCode?: string })?.collabCode === "collab_conflict" || String((e as Error)?.message).includes(CHANGED_SINCE);
         if (raced && attempt === 0 && here()) continue;
         return raced ? `${name} is being changed right now. Try again in a moment.` : explain(e);
       }
@@ -130,12 +134,12 @@ export function useTodos(
   const toggle = async () => {
     if (shown) { setOpen(null); return; }
     if (selRef.current.kind !== "none" && !await leaveNote()) return;
-    setQuery(""); setOpen({});
+    setQuery(""); onOpen?.(); setOpen({});
   };
-  if (!on) return { shown: false, row: null, page: null, tick };
+  if (!on) return { shown: false, row: null, page: null, tick, close: () => {} };
   const where = roomRef.current ? `room:${roomRef.current.scope.key}:${roomRef.current.name}` : `ws:${workspace.current}`;
   return {
-    shown, tick,
+    shown, tick, close: () => setOpen(null),
     row: notes && (
       <div class="todo-way" data-mini-region="note-list/todos" data-mini-region-label="To-dos">
         <button ref={row} type="button" class="rail-row" aria-pressed={shown} onClick={() => void toggle()}>

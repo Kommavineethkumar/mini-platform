@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.spending",
   "name": "Spending",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -48,7 +48,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 400,
-            "description": "An amount, what it was for, and perhaps a day at the end: 12.50 lunch yesterday."
+            "description": "An amount, what it was for, and perhaps a day at the end: 12.50 lunch yesterday. With the word refund it is money back."
           },
           "amount": {
             "type": "number",
@@ -75,6 +75,18 @@
           "note": {
             "type": "string",
             "maxLength": 500
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3,
+            "description": "ISO 4217 code of the amount, when the caller cannot be sure: refused when Spending keeps another currency."
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Only for another app that writes entries by itself: its own name for this entry. The same key from the same app is written once; later calls give back the entry that is there. The category is then a suggestion: one the person chose for the same words comes first."
           }
         }
       },
@@ -110,6 +122,10 @@
               },
               "note": {
                 "type": "string"
+              },
+              "addedBy": {
+                "type": "string",
+                "description": "The app that wrote it for the person, like Bills."
               }
             },
             "required": [
@@ -144,12 +160,15 @@
               "title"
             ],
             "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          },
+          "already": {
+            "type": "boolean",
+            "description": "True when an entry with this key was here, so nothing was added."
           }
         },
         "required": [
           "entry",
-          "message",
-          "undo"
+          "message"
         ]
       },
       "sideEffect": "local",
@@ -306,6 +325,10 @@
                 },
                 "note": {
                   "type": "string"
+                },
+                "addedBy": {
+                  "type": "string",
+                  "description": "The app that wrote it for the person, like Bills."
                 }
               },
               "required": [
@@ -322,6 +345,10 @@
           "more": {
             "type": "integer",
             "description": "Entries left out by limit."
+          },
+          "text": {
+            "type": "string",
+            "description": "The total, how it compares and each category in words, to keep in a note. No single entries. Empty for a month without any"
           }
         },
         "required": [
@@ -335,7 +362,8 @@
           "compared",
           "byCategory",
           "entries",
-          "more"
+          "more",
+          "text"
         ]
       },
       "sideEffect": "none",
@@ -398,6 +426,10 @@
                 },
                 "note": {
                   "type": "string"
+                },
+                "addedBy": {
+                  "type": "string",
+                  "description": "The app that wrote it for the person, like Bills."
                 }
               },
               "required": [
@@ -508,6 +540,10 @@
               },
               "note": {
                 "type": "string"
+              },
+              "addedBy": {
+                "type": "string",
+                "description": "The app that wrote it for the person, like Bills."
               }
             },
             "required": [
@@ -604,6 +640,10 @@
               },
               "note": {
                 "type": "string"
+              },
+              "addedBy": {
+                "type": "string",
+                "description": "The app that wrote it for the person, like Bills."
               }
             },
             "required": [
@@ -700,6 +740,10 @@
               },
               "note": {
                 "type": "string"
+              },
+              "addedBy": {
+                "type": "string",
+                "description": "The app that wrote it for the person, like Bills."
               }
             },
             "required": [
@@ -726,6 +770,135 @@
       "preview": {
         "kind": "text",
         "template": "Brings back the entry that was deleted"
+      }
+    },
+    {
+      "id": "spending.linked.v1",
+      "title": "See what an app wrote here",
+      "description": "For an app that writes entries with a key: the currency amounts are in and, with prefix, the entries it wrote itself. It never sees any other entry.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "The entries whose key starts with this; an empty text for all of them. Left out, only the currency is read."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code."
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "number"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "changed": {
+                  "type": "boolean",
+                  "description": "The person changed its day, amount or words since: the app leaves it alone."
+                }
+              },
+              "required": [
+                "key",
+                "id",
+                "date",
+                "amount",
+                "what",
+                "changed"
+              ]
+            }
+          }
+        },
+        "required": [
+          "currency",
+          "entries"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.linked.update.v1",
+      "title": "Change what an app wrote here",
+      "description": "For an app that writes entries with a key: changes or removes the entry it wrote with that key. An entry the person changed since stays as they left it. A removed one can be brought back for 7 days.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "currency": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 3,
+            "description": "ISO 4217 code of the amount."
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0
+          },
+          "what": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "date": {
+            "type": "string",
+            "description": "Like 2026-12-03."
+          },
+          "remove": {
+            "type": "boolean",
+            "description": "True: takes the entry out."
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "changed",
+              "removed",
+              "kept",
+              "gone"
+            ],
+            "description": "kept: the person changed the entry, so it stays as it is; gone: there is no such entry any more"
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes an entry this app wrote, unless you changed it since"
       }
     },
     {
@@ -1165,6 +1338,10 @@
                 },
                 "note": {
                   "type": "string"
+                },
+                "addedBy": {
+                  "type": "string",
+                  "description": "The app that wrote it for the person, like Bills."
                 }
               },
               "required": [
@@ -1394,9 +1571,40 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "spending.launcher.find.v1",
+      "title": "Find spending in the launcher",
+      "description": "Entries that have the words, as a screen of Mini's launcher. To read them, use spending.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ],
+        "additionalProperties": true
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "launcher": {
+    "search": {
+      "action": "spending.launcher.find.v1"
+    },
     "commands": [
       {
         "id": "add",
@@ -1439,7 +1647,7 @@
   "widgets": [
     {
       "id": "month",
-      "title": "This month's spending",
+      "title": "Spent this month",
       "description": "The month's total, what is left of your limit and the largest categories",
       "action": "spending.widget.month.v1",
       "sizes": [
@@ -1467,6 +1675,13 @@
         "caption": "$760 left of $2,000, about $63 a day",
         "footer": {
           "text": "Food $420 · Home $380 · Transport $160"
+        },
+        "add": {
+          "id": "spending.add.v1",
+          "label": "Add spending",
+          "field": "text",
+          "placeholder": "12.50 lunch",
+          "done": "Written down"
         }
       }
     }

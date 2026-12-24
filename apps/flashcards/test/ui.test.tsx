@@ -11,6 +11,7 @@ const VIEW = { actor: { kind: "app" as const, appId: "dev.mini.flashcards" } };
 const h = vi.hoisted(() => ({
   host: null as unknown as TestHost, titles: [] as string[], settings: {} as Record<string, unknown>, params: {} as Record<string, unknown>,
   listeners: new Map<string, Set<(e: unknown) => void>>(), refuse: null as string | null, copied: "",
+  sent: [] as unknown[], handoff: undefined as unknown, reply: { ok: true, status: "opened" } as unknown,
 }));
 vi.mock("@mini/sdk", () => {
   const call = async (action: string, input: unknown) => {
@@ -20,7 +21,8 @@ vi.mock("@mini/sdk", () => {
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
     call, typed: () => ({ call }), on, get settings() { return h.settings; },
-    onViewParams: (fn: (p: unknown) => void) => { fn(h.params); return on("params", fn); },
+    onViewParams: (fn: (p: unknown, handoff?: unknown) => void) => { fn(h.params, h.handoff); return on("params", fn); },
+    intents: { send: async (o: unknown) => { h.sent.push(o); return h.reply; } },
     updateSettings: async (patch: object) => { h.settings = { ...h.settings, ...patch }; return h.settings; },
     ui: { setTitle: (_name: string, state: string) => h.titles.push(state) },
   } };
@@ -38,7 +40,7 @@ const add = (deck: string, words: string[], extra = {}) => h.host.run(worker, "f
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: START }); restore = h.host.clock.install();
-  Object.assign(h, { titles: [], settings: {}, params: {}, refuse: null, copied: "" }); h.listeners.clear();
+  Object.assign(h, { titles: [], settings: {}, params: {}, refuse: null, copied: "", sent: [], handoff: undefined, reply: { ok: true, status: "opened" } }); h.listeners.clear();
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { h.copied = t; } } });
 });
 afterEach(async () => { await act(async () => { render(null, root); }); restore(); });
@@ -125,8 +127,11 @@ describe("pasting a list", () => {
     await press("Add 5 cards");
     expect(document.querySelector("h1")?.textContent).toBe("Spanish");
     expect(await deck("Spanish")).toHaveLength(6);
+    expect(text()).toContain("1 line could not be read and is still under Paste a list.");
     await press("Undo");
     expect(await deck("Spanish")).toHaveLength(1);
+    await press("More"); await press("Paste a list");
+    expect((find("Your list, one card on each line") as HTMLTextAreaElement).value).toBe("Lesson 4");
   });
   it("keeps what was pasted when the person looks at a deck and comes back", async () => {
     await add("Spanish", ["uno"]);
@@ -223,6 +228,30 @@ describe("reviewing", () => {
     h.refuse = null; await key("4");
     expect(document.querySelector("h1")?.textContent).toBe("1 card reviewed");
   });
+  it("goes through every card on wish, and leaves their days alone", async () => {
+    await add("Spanish", ["uno", "dos", "tres"]);
+    h.settings = { newPerDay: 1 };
+    await open(); await press(/^Spanish/); await press("More"); await press("Go through all cards");
+    const before = await deck("Spanish");
+    expect(text()).toContain("1 of 3");
+    await press("Show answer"); await key("1"); // comes again at the end
+    await press("Show answer"); await press("I knew it2"); await press("Show answer"); await key("2");
+    expect(text()).toContain("1 to see again");
+    await key("u"); expect(has("I knew it2")).toBe(true); await key("2");
+    await press("Show answer"); await key("2");
+    expect(document.querySelector("h1")?.textContent).toBe("You went through 3 cards");
+    expect(text()).toContain("1 card needed another look. This did not change when your cards come back.");
+    expect(await deck("Spanish")).toEqual(before);
+    await press("Done");
+    expect(document.querySelector("h1")?.textContent).toBe("Spanish");
+  });
+  it("offers to go through all cards when nothing is left to learn or review", async () => {
+    await add("Spanish", ["uno"]);
+    await open(); await press(/^Spanish/); await press("Review 1 card"); await press("Show answer"); await key("4"); await press("Done");
+    expect(text()).toContain("Nothing to review now");
+    await press("Go through all cards");
+    expect(text()).toContain("1 of 1");
+  });
   it("learns more new cards the same day", async () => {
     await add("Spanish", Array.from({ length: 14 }, (_, i) => `w${i}`));
     h.settings = { newPerDay: 2 };
@@ -312,5 +341,69 @@ describe("what changes elsewhere", () => {
     await open(); await press("More"); await press("New cards a day: 10");
     await write("New cards a day, in each deck", "4"); await press("Save");
     expect(h.settings).toEqual({ newPerDay: 4 }); expect(has("Review 4 cards")).toBe(true);
+  });
+});
+
+describe("handed over by another app", () => {
+  const given = (words: string) => ({ intent: "share.text", from: "dev.mini.browser", data: { text: words } });
+  const value = (name: string) => (find(name) as HTMLInputElement).value;
+  it("a text goes on the back, in the deck used last, and nothing is added until the person does", async () => {
+    await add("Biology", ["cell"]); h.host.clock.advance(1000); await add("Zoology", ["bee"]); h.host.clock.advance(1000); await add("Biology", ["gene"]);
+    await open(given("Makes energy for the cell."));
+    expect(value("Back")).toBe("Makes energy for the cell."); expect(focused()).toBe("Front"); expect(text()).toContain("The text you sent is on the back.");
+    expect((find("Deck") as HTMLSelectElement).selectedOptions[0]?.textContent ?? nameOf(find("Deck"))).toContain("Biology");
+    await write("Front", "Mitochondrion"); await press("Add card");
+    expect(text()).toContain("Added just now: 1 card"); expect(text()).not.toContain("The text you sent");
+    const found = await h.host.run<{ cards: object[] }>(worker, "flashcards.cards.search.v1", { query: "Mitochondrion" });
+    expect(found.cards).toMatchObject([{ deckName: "Biology", back: "Makes energy for the cell." }]);
+  });
+  it("a list opens where a list is pasted, with its cards in sight", async () => {
+    await open(given("das Brot - bread\nder Käse - cheese"));
+    expect(text()).toContain("2 cards to add."); expect(value("Your list, one card on each line")).toContain("das Brot");
+  });
+  it("says that a long text must be cut down", async () => {
+    await open(given("x".repeat(1500)));
+    expect(text()).toContain("It is long for a card: keep the part to learn, up to 1,000 characters.");
+  });
+  it("asks before it takes the place of a card that is half written", async () => {
+    await open(); await press("Make a deck"); await write("Front", "uno");
+    await emit("params", given("Makes energy."));
+    expect(text()).toContain("Use the new text?"); await press("Keep mine");
+    expect(value("Front")).toBe("uno");
+    await emit("params", given("Makes energy.")); await press("Use the new text");
+    expect([value("Front"), value("Back")]).toEqual(["", "Makes energy."]);
+    // Nothing was typed since, so the next text comes without a question.
+    await emit("params", given("Water moves through a membrane."));
+    expect(value("Back")).toBe("Water moves through a membrane.");
+  });
+  it("opens as usual with something else, and once only when its pane is drawn again", async () => {
+    await open(given(" "));
+    expect(document.querySelector("h1")?.textContent).toBe("Make your first deck");
+    await act(async () => { render(null, root); }); h.handoff = { resume: true };
+    await open(given("Makes energy."));
+    expect(document.querySelector("h1")?.textContent).toBe("Make your first deck");
+  });
+});
+
+describe("asking the Agent", () => {
+  const ASK = "Ask the Agent to make cards from your notes";
+  it("says so when the Agent is not installed", async () => {
+    h.reply = { ok: false, status: "none" };
+    await open(); await press(ASK);
+    expect(text()).toContain("The Agent is not installed. You can add it from the Library.");
+  });
+  it("opens the Agent with the question filled in, and says when it could not", async () => {
+    await open(); await press(ASK);
+    expect(h.sent).toEqual([{ intent: "ask.agent", data: { prompt: expect.stringContaining("Read my notes about …") } }]);
+    h.reply = { ok: false, status: "denied", error: { message: "Mini did not allow it." } }; await press(ASK);
+    expect(text()).toContain("Mini did not allow it.");
+  });
+  it("names the deck when it is one without cards", async () => {
+    await add("Spanish", ["uno"]);
+    const { decks } = await h.host.run<{ decks: { id: string }[] }>(worker, "flashcards.decks.list.v1", {});
+    const { cards } = await h.host.run<{ cards: { id: string }[] }>(worker, "flashcards.deck.get.v1", { deck: "Spanish" });
+    await h.host.run(worker, "flashcards.cards.delete.v1", { deck: "Spanish", cards: cards.map((c) => c.id) });
+    await open({ deck: decks[0]?.id }); await press(ASK);
+    expect(JSON.stringify(h.sent)).toContain("in the deck “Spanish”");
   });
 });

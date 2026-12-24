@@ -48,7 +48,7 @@ export function openTidy(loose: readonly SbEntry[], piles: readonly Pile[]) {
   const proposal = proposeTidy(loose);
   tidyReview.value = { proposal, edits: NO_EDITS, loose, piles, existing, busy: false };
   const n = proposal.stacks.length;
-  announce(n ? `Tidy proposes ${n} ${n === 1 ? "group" : "groups"}. Review them before grouping.` : "No loose tabs share a site or words in their titles.");
+  announce(n ? `Tidy proposes ${n} ${n === 1 ? "group" : "groups"}. Review them before grouping.` : "No ungrouped tabs share a site or words in their titles.");
 }
 
 export function closeTidy() { tidyReview.value = null; }
@@ -128,7 +128,7 @@ export async function undoTidy(moved: readonly TidyMoved[]): Promise<boolean> {
       back += batch.length;
     }
     const stay = kept ? ` ${kept} moved since ${kept === 1 ? "stays" : "stay"} where ${kept === 1 ? "it is" : "they are"}.` : "";
-    const words = `Undone · ${back} loose ${back === 1 ? "tab" : "tabs"} again.${stay}`;
+    const words = `Undone · ${back} ungrouped ${back === 1 ? "tab" : "tabs"} again.${stay}`;
     announce(words);
     toast(words, { icon: "check" });
     return back > 0;

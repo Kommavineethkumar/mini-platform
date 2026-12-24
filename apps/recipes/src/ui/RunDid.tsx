@@ -6,7 +6,7 @@ import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RunRecord } from "../core";
-import { type DidStep, type Listing, type RunDid as Did, canUndo, didLine, didOf, readLine, undoDeleting, undoPlan, undoneText, withUndone } from "../runDid";
+import { type DidStep, type Listing, type RunDid as Did, canUndo, didLine, didOf, readLine, undoBack, undoDeleting, undoPlan, undoStays, undoneText, withUndone } from "../runDid";
 import { api, explain } from "./api";
 import { focusFell } from "./focus";
 
@@ -60,6 +60,7 @@ export function RunDid({ run: given, actions, onUndone }: RunDidProps) {
   if (!did || (!did.changed.length && !did.read.length)) return null;
   const back = canUndo(did);
   const deleting = undoDeleting(did);
+  const stays = undoStays(did);
   const again = !!run.undone?.steps.length;
   const undo = async (confirmed: number[]) => {
     if (going.current) return;
@@ -67,7 +68,7 @@ export function RunDid({ run: given, actions, onUndone }: RunDidProps) {
     setAsking(false); setBusy(true); setError(null); setSaid(null);
     try {
       const r = await api.undoRun(run, back.map((c) => c.step), confirmed);
-      if (live.current) { setMine(withUndone(run, r.undone, r.left, Date.now())); setSaid(undoneText(run, r.undone, r.left)); }
+      if (live.current) { setMine(withUndone(run, r.undone, r.left, Date.now())); setSaid(undoneText({ ...run, started: undefined }, r.undone, r.left)); /* what followed is said beside it already */ }
       await onUndone?.();
     } catch (e) { if (live.current) setError(explain(e)); }
     finally { going.current = false; if (live.current) setBusy(false); }
@@ -83,10 +84,12 @@ export function RunDid({ run: given, actions, onUndone }: RunDidProps) {
       )}
       {back.length > 0 && !asking && (
         <div class="rdid-undo">
-          <Button size="sm" icon="history" describedBy={plan} busy={busy} disabled={busy} onClick={() => (deleting.length ? setAsking(true) : void undo([]))}>{busy ? "Undoing…" : again ? "Undo the rest" : "Undo this run"}</Button>
-          <span class="rc-sub rdid-plan" id={plan}>{undoPlan(did)}</span>
+          <Button size="sm" icon="history" describedBy={`${plan}${stays ? ` ${plan}-stays` : ""}`} busy={busy} disabled={busy} onClick={() => (deleting.length ? setAsking(true) : void undo([]))}>{busy ? "Undoing…" : again ? "Undo the rest" : "Undo this run"}</Button>
+          <span class="rc-sub rdid-plan" id={plan}>{undoBack(did)}</span>
         </div>
       )}
+      {/* What no undo takes back is said with the button, without one, and after the undo. */}
+      {stays && !asking && <div class="rc-sub rdid-stays" id={`${plan}-stays`}>{!back.length && !again && "This run can’t be undone. "}{stays}</div>}
       {asking && (
         <fieldset ref={question} tabIndex={-1} class="rc-ask">
           <legend class="lbl">{again ? "Undo the rest?" : "Undo this run?"}</legend>

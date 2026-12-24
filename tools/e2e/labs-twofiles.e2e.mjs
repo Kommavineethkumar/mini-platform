@@ -114,7 +114,7 @@ try {
     const first = () => frame.evaluate(() => ["host", "page"].map((k) => { const s = document.querySelector(k === "host" ? ".cm-host .cm-scroller" : ".two-page .cm-scroller"), y = s.getBoundingClientRect().top + 1; return [...s.querySelectorAll(".cm-line")].find((l) => l.getBoundingClientRect().bottom > y)?.textContent; }));
     const before = await first();
     await frame.click('.two-page button:text-is("Swap")');
-    await frame.waitForSelector('.tab[aria-selected="true"][title="src/rota.ts"]');
+    await frame.waitForSelector('.tab[data-on="true"][title="src/rota.ts"]');
     await frame.waitForSelector(".two-page .two-unsaved");
     assert.match(await frame.locator(".two-page .cm-content").textContent(), /one person, earliest first/);
     await page.waitForTimeout(250);

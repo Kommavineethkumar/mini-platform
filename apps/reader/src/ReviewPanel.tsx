@@ -4,15 +4,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, EmptyPanel, Icon, LinkButton, linkButtonClass, PresenceStack, useListMotion } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
-import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionMeta, type RevisionPages, type ReplyReceipt } from "./review";
+import { anchorFor, explainReview, MAX_SHARE_BYTES, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionMeta, type RevisionPages, type ReplyReceipt } from "./review";
 import { draftKey, reviewDraftStore, samePassage, type Draft, type DraftKv } from "./reviewDrafts";
 import { PeopleHere } from "./live/PeopleHere";
 import { useSeen, useSteady } from "./live/panelHooks";
 import { noteKey, replyKeyOf } from "./live/people";
 import type { FollowPerson } from "./live/useFollowPerson";
 import type { LiveReview } from "./live/useLiveReview";
+import { type Discussion, discussWords } from "./live/useSharedReview";
+import { lazyPanel } from "./lazyPanel";
 import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
 import { matchesReply, matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
+
+const Looks = lazyPanel(() => import("./looks/Looks").then((m) => m.Looks));
+const NextOpen = lazyPanel(() => import("./looks/Looks").then((m) => m.NextOpen));
 
 export interface ActiveReview {
   view: ReviewView;
@@ -66,6 +71,10 @@ export interface ReviewPanelProps {
   live?: { review: LiveReview; follow: FollowPerson; pages: number; go(page: number): void };
   /** Review notes on the page (Labs): each comment's mark, and the comment whose mark was chosen. */
   marks?: ReviewMarks | null;
+  /** Who has looked at this review (Labs; looks/). Only while the review's project is in front. */
+  looks?: boolean;
+  /** Mini's discussion of this review. A comment here is always about a page or a passage; what is about the whole document goes there. */
+  discussion?: Discussion;
 }
 
 type OpenDraft = Draft & { savedId?: string };
@@ -786,7 +795,9 @@ function ReviewPane(p: ReviewPanelProps) {
             })} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
             savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
             busy={busy} />
-          : p.local ? <Share key={JSON.stringify([p.client.account, p.draftWorkspace])} {...p} local={p.local} client={p.client} busy={busy} run={run} />
+          // Before the wait for its text and before the form: nobody fills anything in for a PDF that cannot be sent.
+          : p.local && (!p.local.bytes || p.local.bytes.length > MAX_SHARE_BYTES) ? <TooLarge bytes={p.local.bytes?.length} />
+          : p.local?.bytes ? <Share key={JSON.stringify([p.client.account, p.draftWorkspace])} {...p} local={p.local} bytes={p.local.bytes} client={p.client} busy={busy} run={run} />
           : <EmptyPanel size="compact" icon={null} title="Open a PDF to share it for review, or open a review link." />}
         {commentReadFailed && <div>
           <p class="note-status" role="status">Mini couldn't read the drafts saved on this device.</p>
@@ -896,6 +907,18 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
       linkedRow.current.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   };
+  const [openNote, setOpenNote] = useState<string>();
+  const atOpen = view.comments.find((n) => n.id === openNote);
+  const top = useRef<HTMLParagraphElement>(null);
+  const rowOf = (id: string) => [...top.current?.closest(".side-body")?.querySelectorAll<HTMLElement>("li[data-note]") ?? []].find((el) => el.dataset.note === id);
+  /** Its page when it is on this revision, and its row here. The keyboard stays where it is unless `focus`. */
+  const showNote = (note: Note, focus = false) => {
+    setOpenNote(note.id);
+    if (note.revision === revision) p.onGoto(note);
+    const row = rowOf(note.id);
+    row?.scrollIntoView({ block: "center", inline: "nearest" });
+    if (focus) row?.querySelector<HTMLElement>(".note-go")?.focus({ preventScroll: true });
+  };
   const passage = draft ? draft.passage : anchorFor(pageText?.text ?? "", p.selection());
   const edit = (body: string) => {
     const previous = currentDraft.current;
@@ -913,7 +936,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
   };
   return (
     <>
-      <p class="rev-line">Revision {revision} of {latest} · {p.meta.fileName}</p>
+      <p class="rev-line" ref={top}>Revision {revision} of {latest} · {p.meta.fileName}</p>
       {p.linkedNote && (linked
         ? <LinkButton size="inline" onClick={showLinkedNote}>Show linked note</LinkButton>
         : <p class="note-status" role="status">Reader couldn’t confirm the linked note in this review.</p>)}
@@ -921,6 +944,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
         <p class="rev-newer" role="note">A newer revision exists. Notes stay on the revision they were written on.{" "}
           <LinkButton size="inline" onClick={() => p.onOpen({ reviewId: view.review.id, revision: latest, page: 1 })}>Open revision {latest}</LinkButton></p>
       )}
+      {p.looks && p.client && <Looks client={p.client} view={view} revision={revision} onNote={(n) => showNote(n, true)} />}
       {(p.active.inexact || !p.active.textLayer) && <Fallback page={p.page} text={pageText} reason={p.active.inexact?.reason ?? "no_text"} />}
       <form class="note-form" onSubmit={(e) => { e.preventDefault(); if (!p.compositionIn(e.currentTarget)) void add(); }}>
         <label for="note-body">Comment on {passage ? "the selected passage" : `page ${draft?.ref.page ?? p.page}`}</label>
@@ -946,14 +970,16 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
             if (body.trim()) void p.keep?.(current, body);
           }}>Keep draft on device</LinkButton>}
       </form>
+      {p.discussion && <p class="whole-doc"><LinkButton size="inline" onClick={p.discussion.open}>{discussWords(p.discussion)}</LinkButton></p>}
+      {p.looks && <NextOpen view={view} revision={revision} current={atOpen} onNote={showNote} />}
       <h3 class="notes-h">On this revision{mine.length ? ` (${mine.length})` : ""}</h3>
-      <NoteList notes={mine} {...p} linked={linked} linkedRow={linkedRow} />
-      {older.length > 0 && <><h3 class="notes-h">On other revisions ({older.length})</h3><NoteList notes={older} {...p} /></>}
+      <NoteList notes={mine} {...p} openNote={openNote} linked={linked} linkedRow={linkedRow} />
+      {older.length > 0 && <><h3 class="notes-h">On other revisions ({older.length})</h3><NoteList notes={older} {...p} openNote={openNote} /></>}
     </>
   );
 }
 
-function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; linked?: Note; linkedRow?: { current: HTMLLIElement | null }; busy: boolean; reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined }) {
+function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; openNote?: string; linked?: Note; linkedRow?: { current: HTMLLIElement | null }; busy: boolean; reply: (n: Note, body: string) => void; replyMessage: (id: string) => string | undefined }) {
   // A comment the person adds arrives in its place, and the ones under it make room; so do they for a reply.
   const list = useRef<HTMLUListElement>(null);
   const fresh = p.live?.review.fresh;
@@ -968,7 +994,7 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; linked?: 
         const matchingPage = p.matchingPage?.forNote(n);
         const mark = p.marks?.index.of(n.id);
         return (
-          <li key={n.id} data-flip-key={n.id} data-note={n.id} data-shown={mark && mark.key === p.marks?.current ? "" : undefined} class={n.outdated ? "note old" : "note"} ref={n === p.linked ? p.linkedRow : undefined}
+          <li key={n.id} data-flip-key={n.id} data-note={n.id} data-shown={(mark && mark.key === p.marks?.current) || n.id === p.openNote ? "" : undefined} class={n.outdated ? "note old" : "note"} ref={n === p.linked ? p.linkedRow : undefined}
             aria-current={n === p.linked ? "true" : undefined}>
             {n === p.linked && <strong class="note-status">Linked review note</strong>}
             <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}${mark ? `, mark ${mark.n}` : ""}`}>
@@ -1028,7 +1054,18 @@ export function Fallback({ page, text, reason }: { page: number; text?: { text: 
   );
 }
 
-function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["local"]>; client: ReviewClient; busy: boolean; run: (fn: () => Promise<void>) => Promise<void> }) {
+/** One revision has a limit, set by the organisation's Portal. `bytes` is left out for a PDF so large that Reader does not hold all of it. */
+function TooLarge({ bytes }: { bytes?: number }) {
+  return (
+    <div class="share too-large" role="note">
+      <p><b>This PDF is too large to share for review.</b></p>
+      <p>{bytes ? `It is ${bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`}, and the limit is` : "The limit is"} {MAX_SHARE_BYTES / 1024} KB for each revision. You can still read it here.</p>
+      <p class="note-status">To share it, make a smaller copy (with fewer pages, or smaller pictures) and open that in Reader.</p>
+    </div>
+  );
+}
+
+function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["local"]>; bytes: Uint8Array; client: ReviewClient; busy: boolean; run: (fn: () => Promise<void>) => Promise<void> }) {
   const [projects, setProjects] = useState<ProjectChoice[] | null>(null);
   const [projectsFailed, setProjectsFailed] = useState(false);
   const [projectsAttempt, setProjectsAttempt] = useState(0);
@@ -1081,8 +1118,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
     setListAttempt(value => value + 1);
   };
   if (!p.local.textReady) return <EmptyPanel size="compact" icon={null} announce title="Reading the PDF's text first, so teammates can quote it…" />;
-  if (!p.local.bytes) return <EmptyPanel size="compact" icon={null} title="This PDF was read in slices because it is large, so it cannot be shared for review." />;
-  const bytes = p.local.bytes;
+  const { bytes } = p;
   const plan = sharePlan(p.local.name, bytes.length, p.local.texts);
   const existing = reviews.find((r) => r.id === target);
   const canShare = !p.busy && !plan.tooBig && !!project && !!currentList?.reviews && (target === "new" ? !!title.trim() : !!existing);
@@ -1134,8 +1170,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
         onCompositionEnd={e => { editTitle(e.currentTarget.value); composingTitle.current = false; }}
         onInput={e => editTitle(e.currentTarget.value)} /></>}
       <p class="note-status">Sends this one file and its text. Only people in the project can open it.</p>
-      {/* The full list folds away; it opens itself when the file is too big, so the reason sits beside the alert. */}
-      <details class="leaves" aria-label="What leaves this device" open={plan.tooBig || undefined}>
+      <details class="leaves" aria-label="What leaves this device">
         <summary>What leaves this device</summary>
         <ul>
           <li>This one file, named <b>{plan.fileName}</b> ({Math.ceil(plan.bytes / 1024)} KB). Not its folder, and no other file.</li>
@@ -1143,7 +1178,6 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
           <li>Only people who can see the chosen project can open it.</li>
         </ul>
       </details>
-      {plan.tooBig && <p class="err-line" role="alert">This PDF is too large to share for review (the limit is 256 KB).</p>}
       <button type="submit" class="btn primary" disabled={!canShare}>Share for review</button>
     </form>
   );

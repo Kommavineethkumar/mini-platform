@@ -21,9 +21,17 @@ export interface Labs {
   noteTodos: boolean;
   /** "Fit my tasks into the week" (fitTasks.ts). */
   fitTasks: boolean;
+  /** "Repeat a week" (repeatWeek.ts). */
+  repeatWeek: boolean;
+  /** "Dates from your apps" (appDates.ts). */
+  appDates: boolean;
+  /** "Where the week went" (weekWent.ts). */
+  weekWent: boolean;
+  /** "Have things ready for a meeting" (bring.ts). */
+  bring: boolean;
 }
 
-export const NO_LABS: Labs = { findTime: false, holdFocus: false, secondClock: false, typeEvent: false, dayLoad: false, endEarly: false, shareFree: false, everyonesDay: false, noteTodos: false, fitTasks: false };
+export const NO_LABS: Labs = { findTime: false, holdFocus: false, secondClock: false, typeEvent: false, dayLoad: false, endEarly: false, shareFree: false, everyonesDay: false, noteTodos: false, fitTasks: false, repeatWeek: false, appDates: false, weekWent: false, bring: false };
 
 export function labsOf(settings: unknown): Labs {
   const s = typeof settings === "object" && settings !== null ? (settings as Record<string, unknown>) : {};
@@ -31,5 +39,6 @@ export function labsOf(settings: unknown): Labs {
     findTime: s.labsFindTime === true, holdFocus: s.labsHoldFocus === true, secondClock: s.labsSecondClock === true,
     typeEvent: s.labsTypeEvent === true, dayLoad: s.labsDayLoad === true, endEarly: s.labsEndEarly === true,
     shareFree: s.labsShareFree === true, everyonesDay: s.labsEveryonesDay === true, noteTodos: s.labsNoteTodos === true, fitTasks: s.labsFitTasks === true,
+    repeatWeek: s.labsRepeatWeek === true, appDates: s.labsAppDates === true, weekWent: s.labsWeekWent === true, bring: s.labsBring === true,
   };
 }

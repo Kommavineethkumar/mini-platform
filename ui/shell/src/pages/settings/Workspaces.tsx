@@ -72,7 +72,7 @@ export function Workspaces(props: PageProps) {
         )}
       </SettingGroup>
       {teams.length > 0 && (
-        <SettingGroup id="team-folders" title={`Team folders on ${host}`} sub="Files, Editor and Terminal start in the folder you choose. Teammates each choose their own, so pick a shared drive or a repository to work on the same files.">
+        <SettingGroup id="team-folders" title={`Team folders on ${host}`} sub="Files, Editor and Terminal start in the folder you choose. To work on the same files, pick a shared drive or a repository.">
           <LongList rows={teams} idOf={(w) => w.id} words={(w) => `${w.name} ${w.org} ${w.folder ?? ""}`} noun={["team workspace", "team workspaces"]} stays={(w) => w.id === t.active.workspace}>{(w) => (
             <div class="set-row set-row-inline" data-setting={`team-folder-${w.id}`}>
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="folder" size={16} /></span>
@@ -110,7 +110,7 @@ export function WorkspaceEditDialog() {
   if (!e || !ws) return null;
   return e.kind === "remove"
     ? <RemoveWorkspaceDialog ws={ws} only={local.length <= 1 && local[0]?.id === ws.id} onClose={close} toast={shellToast} onRemoved={close} />
-    : <WorkspaceDialog ws={ws} names={local.map((w) => w.name)} onClose={close} onSaved={(msg) => { close(); shellToast(msg); void refreshContexts(); }} />;
+    : <WorkspaceDialog ws={ws} pickFolder={e.kind === "folder"} names={local.map((w) => w.name)} onClose={close} onSaved={(msg) => { close(); shellToast(msg); void refreshContexts(); }} />;
 }
 
 function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Local; pickFolder?: boolean; names: string[]; onClose: () => void; onSaved: (msg: string) => void }) {

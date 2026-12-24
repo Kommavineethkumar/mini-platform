@@ -1,25 +1,36 @@
 // What is on screen: the list of trips, or one trip on one of its tabs. Every change goes through the worker's actions; App says what
-// was done and holds the way back.
+// was done and holds the way back. In a team it also holds the rooms of the trips that are shared there.
 import { mini } from "@mini/sdk";
-import { EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, type StackToast } from "@mini/kit";
+import { EmptyPanel, ErrorNote, MenuItem, Popover, Skeleton, ToastStack, useDelayed, useKeepFocus, type StackToast } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { PasteBooking } from "./BookingForm";
+import { isAhead, type TripRow } from "./core";
 import { DeletedTrips, TripForm } from "./dialogs";
 import { useScreenSettles } from "./motion";
-import { attempt, explain, trips, under, useTrips, type Desk, type Place, type Tab } from "./shared";
+import { clock, RemindDialog, useReminder } from "./RemindDialog";
+import { attempt, explain, showing, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
 import { TripPage } from "./TripPage";
 import { TripsPage } from "./TripsPage";
+import { useTeam } from "./useTeam";
 
 const TITLE = "Trips";
 /** Long enough to read and to take back; the stack waits while it is pointed at or has the keyboard. */
 const TOAST_MS = 8000;
-const MENU = 180;
-const TABS: readonly unknown[] = ["plan", "bookings", "packing"] satisfies Tab[];
+const MENU = 250;
+/** A teammate's changes often come several at once: they are read once. */
+const GATHER_MS = 60;
+/** As much of a text from another app as a booking is read from (paste.ts). */
+const TEXT_MAX = 50_000;
+const TABS: readonly unknown[] = ["plan", "bookings", "packing", "costs"] satisfies Tab[];
 
 export function App() {
   const [place, setPlace] = useState<Place | null>(null);
   const [adding, setAdding] = useState<{ name?: string } | null>(null);
   const [deleted, setDeleted] = useState(false);
+  /** Text another app sent, for a booking, and which of them it is. */
+  const [arrived, setArrived] = useState<{ text: string; n: number; /** Added for it just now. */ to?: TripRow } | null>(null);
+  const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]);
   const page = useRef<HTMLElement>(null), toastId = useRef(0), came = useRef<string | null>(null);
@@ -27,16 +38,31 @@ export function App() {
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
   const say = (t: Omit<StackToast, "id" | "duration">) => { const id = ++toastId.current; setToasts((all) => [...all, { ...t, id, duration: TOAST_MS }]); return id; };
   const fail = useCallback((e: unknown) => { say({ text: typeof e === "string" ? e : explain(e), kind: "warn" }); }, []);
-  const { list, trip, error, reload } = useTrips(place?.trip ?? null, () => { setPlace(null); fail("That trip is not there any more."); });
+  const again = useRef<() => void>(() => {});
+  const team = useTeam(() => again.current(), (text) => { say({ text, kind: "warn" }); });
+  // A trip that a team no longer shares says so itself.
+  const { list, trip, error, reload } = useTrips(place?.trip ?? null, () => !team || team.personal, (was) => { setPlace(null); if (!was?.trip.shared) fail("That trip is not there any more."); });
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    again.current = () => { clearTimeout(timer); timer = setTimeout(() => void reload(), GATHER_MS); };
+    return () => { clearTimeout(timer); again.current = () => {}; };
+  }, [reload]);
+  const named = trip?.trip.shared ? trip.trip : null, id = place?.trip ?? "";
+  // The room of a shared trip stays open while the trip is on screen. Asked for each time: it opens again with the view.
+  useEffect(() => team?.show(named?.id ?? null));
+  const sharing: Sharing | null = team && !team.personal ? {
+    place: team.place, canWrite: team.canWrite, offline: team.offline, canStop: team.canStop(id),
+    share: (codes) => team.share(id, codes), stop: () => team.stop(id), going: (yes) => team.going(id, yes),
+  } : null;
 
   const desk: Desk = {
-    fail, reload,
+    fail, reload, fixed: !!named && !sharing?.canWrite,
     tell: (text, undo, sub) => {
       const id: number = say({ text, ...(sub ? { sub } : {}), ...(undo ? { actions: [{ label: "Undo", run: async () => {
         drop(id);
         // The undone thing may be the trip on screen: a copy that goes away again.
         const leaving = undo.action === "trips.delete.v1" && undo.input.trip === place?.trip;
-        try { await mini.call(undo.action, undo.input); if (leaving) setPlace(null); await reload(); } catch (e) { fail(e); }
+        try { await trips.call(undo.action as "trips.remove.v1", undo.input as { items: string[] }, { undo: true }); if (leaving) setPlace(null); await reload(); } catch (e) { fail(e); }
       } }] } : {}) });
     },
   };
@@ -44,8 +70,24 @@ export function App() {
   useEffect(() => mini.onViewParams((p) => {
     if (typeof p.trip === "string") setPlace({ trip: p.trip, tab: TABS.includes(p.tab) ? (p.tab as Tab) : "plan" });
   }), []);
+  // A teammate's link to a trip, and which one is on screen for Mini to offer to others. A trip that is not shared is never named.
+  const linked = useRef<(id: string) => void>(() => {});
+  linked.current = (to) => void (async () => {
+    const there = list?.trips.some((t) => t.id === to) || (team ? await team.has(to) : false);
+    if (there) { await reload(); setPlace({ trip: to, tab: "plan" }); }
+    else fail(there === null ? "You are offline, so the trip could not be opened. Try again later." : "That trip is not shared with you here, or not any more.");
+  })();
+  useEffect(() => mini.shared?.onOpen((to) => linked.current(to)), []);
+  useEffect(() => showing(named ? { key: named.id, title: named.name } : null), [named?.id, named?.name]);
+  // "Add to a trip", from text in another app. It is read here only once the person presses, and saved only by them.
+  useEffect(() => mini.on("intent", ({ intent, data }) => {
+    const text = intent === "share.text" ? (data as { text?: unknown } | null)?.text : undefined;
+    if (typeof text === "string" && text.trim()) setArrived((was) => ({ text: text.slice(0, TEXT_MAX), n: (was?.n ?? 0) + 1 }));
+  }), []);
+  /** The pane keeps what it was opened with, so the text would come again with every start of Mini. */
+  const settled = (params: Record<string, unknown>) => { setArrived(null); mini.ui.openView({ view: mini.view.id, slot: mini.view.slot, params }); };
   useEffect(() => {
-    const row = trip?.trip ?? (list?.trips[0]?.status === "past" ? undefined : list?.trips[0]);
+    const row = trip?.trip ?? (isAhead(list?.trips[0]) ? list?.trips[0] : undefined);
     if (list) mini.ui.setTitle(TITLE, row ? `${row.name}: ${row.when}` : undefined);
   }, [list, trip]);
   const waiting = !list || (place && !trip);
@@ -53,6 +95,7 @@ export function App() {
   const column = useRef<HTMLDivElement>(null), drawn = useRef<ComponentChildren>(null), at = useRef({ screen: "", tab: "" }), slow = useDelayed(!!waiting);
   if (!waiting) at.current = { screen: place?.trip ?? (list.trips.length ? "trips" : "none"), tab: place?.tab ?? "" };
   const { screen, tab } = at.current;
+  useKeepFocus(column);
   useScreenSettles(column, screen);
   // Each page and each tab starts at its top.
   useEffect(() => page.current?.scrollTo?.(0, 0), [screen, tab]);
@@ -64,8 +107,10 @@ export function App() {
     if (id) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"] button`)?.focus());
   }, [place?.trip]);
 
+  // Where a booking can go: not to a trip that can only be looked at.
+  const mine = (list?.trips ?? []).filter((t) => !t.shared || sharing?.canWrite), into = arrived?.to ?? mine.find(isAhead);
   const open = (id: string, tab: Tab = "plan") => setPlace({ trip: id, tab });
-  if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
+  if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} sharing={sharing} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
     : <><ErrorNote error={error} /><TripsPage list={list} column={column} onOpen={open} onAdd={(name) => setAdding({ ...(name ? { name } : {}) })} onMore={(e) => setMenu(under(e, MENU))} /></>;
   return (
     <main ref={page} class="mini-root trips" data-page-scroll>
@@ -76,7 +121,8 @@ export function App() {
           : drawn.current}
       </div>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label="More" onClose={() => setMenu(null)}>
-        <MenuItem icon="trash" onClick={() => { setMenu(null); setDeleted(true); }}>Deleted trips…</MenuItem>
+        {!!list?.trips.length && <MenuItem icon="bell" check={reminder.on} onClick={() => { setMenu(null); setReminding(true); }}>Remind me in the morning</MenuItem>}
+        {!!list?.deleted.length && <MenuItem icon="trash" onClick={() => { setMenu(null); setDeleted(true); }}>Deleted trips…</MenuItem>}
       </Popover>}
       {adding && <TripForm name={adding.name} onClose={() => setAdding(null)} onSave={async (v) => {
         const r = await trips.call("trips.add.v1", v);
@@ -84,6 +130,16 @@ export function App() {
         open(r.trip.id);
         desk.tell(`Added: ${r.trip.name}`, r.undo);
       }} />}
+      {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); say({ text: next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off" }); }} />}
+      {arrived && list && (into
+        ? <PasteBooking key={arrived.n} trip={into} trips={mine} text={arrived.text} onClose={() => settled({})} onSave={async (v, to) => {
+          const r = await trips.call("trips.booking.add.v1", { trip: to.id, ...v });
+          settled({ trip: to.id, tab: "bookings" });
+          open(to.id, "bookings");
+          await reload();
+          desk.tell(`Added to ${to.name}: ${r.booking.title}`, r.undo, r.booking.when);
+        }} />
+        : <TripForm key={arrived.n} sub="No trip is coming up. Add the one this text is for, and the text comes next." onClose={() => settled({})} onSave={async (v) => { const { trip: to } = await trips.call("trips.add.v1", v); await reload(); setArrived({ ...arrived, to }); }} />)}
       {deleted && list && <DeletedTrips deleted={list.deleted} onClose={() => setDeleted(false)} onRestore={(id) => attempt(desk, async () => {
         const r = await trips.call("trips.restore.v1", { id });
         setDeleted(false);

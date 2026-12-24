@@ -47,8 +47,9 @@ import { runBotSandboxTest } from "./core/bot-test";
 import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
 import { boardForgetter } from "./core/liveboard/forget";
 import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
-import { nowOf } from "./core/liveboard/now";
-import { helperRun, leaveTune, parseTune } from "./core/liveboard/tune";
+import { nowOf, nowAfter } from "./core/liveboard/now";
+import { helperRun, leaveTune, parseTune, tuneChat } from "./core/liveboard/tune";
+import { forkAtMoment, listMoments, type MomentRow } from "./core/liveboard/moments";
 import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
 import { liveBoardOptions } from "./core/liveboard/view";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
@@ -101,7 +102,7 @@ import {
 import { SKILL_NAME, asSkillBody, asSkills, skillContext, sourceLabel } from "./core/skills";
 import { keptAbout, keptItem, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptItemInput, type KeptListInput } from "./core/kept";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, childRunIds, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
-import { asModels, parseModelKey, windowFor } from "./platform/common";
+import { asModels, modelFor, parseModelKey } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { buildPrintout } from "./core/run-health-printout";
 import { THRESHOLDS } from "./core/run-health";
@@ -680,7 +681,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   // Customs (labs): where this run is kept. Only from the run that handed it on or the Agent's own record, never an input.
   const keptIn = o.room ?? (await companionEntryRoom(platform.store, bot, o.payload, !o.trust));
   // The model's window decides when to compact; a host that cannot say leaves it unknown (no auto-compaction).
-  const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+  const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
   // A headless run can be paused, resumed, steered and stopped from outside: it looks for requests at each step (see HeadlessControl).
   const ac = new AbortController();
   let watched = "";
@@ -743,7 +744,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
-      ...boardOptions(cfg),
+      ...boardOptions(cfg, { asks: ctx.actor?.kind === "user", model: used?.id }),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, bot?.botMaxSteps ? stepCap : Math.min(100, cfg.maxSteps)),
       thinking: bot?.botThinking ?? cfg.thinking,
@@ -989,7 +990,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
     : bot ? roleFromBot(bot) : undefined;
   const model = typeof input.model === "string" && input.model ? input.model : bot?.botModel || roleSpec?.model || cfg.model || undefined;
   const { provider, model: modelId } = parseModelKey(model);
-  const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+  const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
   // The bot's own mode caps the caller's (a bot without one reads only, as its own turns do); a role can only make it stricter.
   const mode = stricterMode(effectiveMode(cfg.mode, input.mode, bot), roleSpec?.mode);
   const parentRun = typeof ctx.task === "string" && ctx.task ? ctx.task : "";
@@ -1015,7 +1016,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       research: roleSpec?.research ?? false,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
-      ...boardOptions(cfg),
+      ...boardOptions(cfg, { model: used?.id }),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, Math.min(25, stepCap)),
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
@@ -1666,10 +1667,13 @@ function wakeOptions(ctx: WorkerCtx, cfg: { labsWakeLater: boolean }): Pick<RunO
   return cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: () => syncSchedulesAfter(ctx, new AgentStore(createWorkerPlatform(ctx).store)) } : {};
 }
 
-/** Labs (Live board): a headless run draws on a board when the lab is on, by the saved "when a task gets a board" setting. */
-function boardOptions(cfg: Parameters<typeof liveBoardOptions>[0]): Pick<RunOptions, "liveBoard"> {
-  const liveBoard = liveBoardOptions(cfg);
-  return liveBoard ? { liveBoard } : {};
+/**
+ * Labs (Live board): a headless run draws on a board when the lab is on, by the saved "when a task gets a board" setting. `asks`: the
+ * person sent it themselves (Mini's message box, the command bar), so asking for a drawing in it is enough.
+ */
+function boardOptions(cfg: Parameters<typeof liveBoardOptions>[0], { asks = false, model }: { asks?: boolean; model?: string } = {}): Pick<RunOptions, "liveBoard"> {
+  const liveBoard = liveBoardOptions(cfg, { asks });
+  return liveBoard ? { liveBoard: { ...liveBoard, ...(model ? { model } : {}) } } : {};
 }
 
 /** Start rechecks the current gate. The row stays until the bot claim has saved a run or the firing is refused. */
@@ -1752,7 +1756,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
   const cfg = readSettings(ctx.settings);
   const model = bot.botTriageModel ?? bot.botModel ?? cfg.model ?? undefined;
   const { provider, model: modelId } = parseModelKey(model);
-  const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+  const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
   const stepCap = bot.botMaxSteps ? clampInt(bot.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
   const fallbackModel = trimmed(bot.botFallbackModel, BOT_LIMITS.model) ?? (cfg.fallbackModel || undefined);
   const r = await runTurn(platform, {
@@ -1771,7 +1775,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
-      ...boardOptions(cfg),
+      ...boardOptions(cfg, { model: used?.id }),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: bot.botThinking ?? cfg.thinking,
@@ -2505,7 +2509,7 @@ export default {
     const cfg = readSettings(ctx.settings);
     const model = trimmed(input.model, BOT_LIMITS.model) ?? conv.botTriageModel ?? conv.botModel ?? cfg.model ?? undefined;
     const { provider, model: modelId } = parseModelKey(model);
-    const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
+    const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
     const stepCap = conv.botMaxSteps ? clampInt(conv.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
     const fallbackModel = trimmed(conv.botFallbackModel, BOT_LIMITS.model) ?? (cfg.fallbackModel || undefined);
     const baseOpts: Partial<RunOptions> = {
@@ -2516,7 +2520,7 @@ export default {
       research: cfg.research,
       labsStain: cfg.labsStain,
       ...wakeOptions(ctx, cfg),
-      ...boardOptions(cfg),
+      ...boardOptions(cfg, { model: used?.id }),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: conv.botThinking ?? cfg.thinking,
@@ -2672,8 +2676,13 @@ export default {
     if (!conversationId) throw invalid("conversationId is required");
     if (input.itemId !== undefined && (typeof input.itemId !== "string" || !input.itemId || input.itemId.length > 200)) throw invalid("itemId must be an item id of the chat");
     if (input.title !== undefined && (typeof input.title !== "string" || input.title.length > 120)) throw invalid("title must be at most 120 characters");
-    const store = new AgentStore(createWorkerPlatform(ctx).store);
-    const r = await forkConversation(store, conversationId, { itemId: input.itemId, title: input.title, newId });
+    const { moment } = input;
+    if (moment !== undefined && (input.itemId !== undefined || typeof moment?.task !== "string" || typeof moment.id !== "string" || moment.task.length > 200 || moment.id.length > 200)) throw invalid("moment is {task, id}, without itemId");
+    if (moment && !readSettings(ctx.settings).labsLiveBoard) throw invalid("Turn on Live board in Labs to go on from a moment of a board.");
+    const kv = createWorkerPlatform(ctx).store, store = new AgentStore(kv);
+    const r = moment
+      ? await forkAtMoment(store, kv, conversationId, { task: moment.task, moment: moment.id }, { ...(input.title ? { title: input.title } : {}), now: Date.now(), newId })
+      : await forkConversation(store, conversationId, { itemId: input.itemId, title: input.title, newId });
     if (!r.ok) {
       if (r.reason === "not_found") throw notFound("That chat does not exist.", { conversation: conversationId });
       if (r.reason === "item_not_found") throw notFound("That chat has no such item.", { conversation: conversationId, item: input.itemId });
@@ -2876,7 +2885,12 @@ export default {
     if ("error" in ask) throw invalid(ask.error);
     if (!readSettings(ctx.settings).labsLiveBoard) return { taken: false, reason: "off" };
     const found = await findRun(ctx, task);
-    if ("result" in found) return { taken: false, runId: task, reason: found.result.reason };
+    if ("result" in found) {
+      // A stop point or a limit set after a task has ended is for the next one in its chat: look at the plan first, then say go.
+      const chats = new AgentStore(createWorkerPlatform(ctx).store), run = ask.gate || ask.spendAt !== undefined ? await chats.getRun(task) : undefined;
+      const kept = run && !run.parentRunId ? await chats.modifyConversation(run.conversationId, (conv) => { if (conv.lastRunId !== task) return false; conv.tune = tuneChat(conv.tune, ask); }) : undefined;
+      return kept?.lastRunId === task ? { taken: true, runId: task, id, next: true } : { taken: false, runId: task, reason: found.result.reason };
+    }
     const store = createWorkerPlatform(ctx).store, child = ask.away ? helperRun(found.run, ask.away) : undefined;
     await leaveTune(store, found.run.id, ask);
     // A helper at work hears its own stop: the run that started it may be between steps for a while.
@@ -2904,6 +2918,16 @@ export default {
     const found = await findRun(ctx, task);
     if ("result" in found) return { seen: [...new Set(edits.map((e) => e.id))] };
     return { seen: await deliverEdits(createWorkerPlatform(ctx).store, found.run.id, edits, input.link) };
+  },
+
+  /** Live board (Labs): what the runs of a chat were doing when, so that its board's history can say it and another way can be tried from there. */
+  async "agent.run.moments.v1"(input: { conversationId?: string }, ctx: WorkerCtx): Promise<{ moments: MomentRow[] }> {
+    if (!(ctx.actor?.kind === "user" || (ctx.actor?.kind === "app" && ctx.actor.appId === CANVAS_APP_ID))) throw Object.assign(new Error("Only the person can look back at this, on the board or in the Agent."), { code: "denied" });
+    const conversationId = trimmed(input?.conversationId, 200);
+    if (!conversationId) throw invalid("conversationId is required");
+    if (!readSettings(ctx.settings).labsLiveBoard) return { moments: [] };
+    const kv = createWorkerPlatform(ctx).store, conv = await new AgentStore(kv).getConversation(conversationId);
+    return { moments: conv ? await listMoments(kv, conv) : [] };
   },
 
   /** One run: its status and the plain text of its answer (CR V1: Voice speaks it). */
@@ -2956,8 +2980,13 @@ export default {
       // The run on the phone (labs.runcard): its title, plan step titles and progress only (core/run-card.ts).
       ...(input?.card === true ? { card: runCard(run) } : {}),
       // A chat's board that was closed when the run paused or asked (liveboard/now.ts). A question is the person's: their own window and Canvas only.
-      ...(input?.now === true && (ctx.actor?.kind === "user" || (ctx.actor?.kind === "app" && ctx.actor.appId === CANVAS_APP_ID)) ? { now: nowOf(run) } : {}),
+      ...(input?.now === true && (ctx.actor?.kind === "user" || (ctx.actor?.kind === "app" && ctx.actor.appId === CANVAS_APP_ID)) ? { now: over ? nowAfter(run, (await store.getConversation(run.conversationId))?.tune) : nowOf(run) } : {}),
     };
+  },
+
+  /** Yes or no, so another app can offer what works now (the Dashboard's first card). Nothing about which model or whose key. */
+  async "agent.ready.v1"(_input: unknown, ctx: WorkerCtx) {
+    return { model: asModels(await ctx.cap("model", "models", {})).length > 0 };
   },
 
   async "agent.runs.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {

@@ -339,7 +339,7 @@ it("with Team today hidden the dates stay, and a first one is added under Edit",
 it("on a dashboard the organization set they show, are added and hidden from the bar's More, and come back from there for a viewer too", async () => {
   await mount();
   await now(() => { must(store).fixed.value = true; });
-  await press("More"); expect(items()).toEqual(["Put up a notice…", "Add a date for the team…"]);
+  await press("More"); expect(items()).toEqual(["Put up a notice…", "Ask the team…", "Add a date for the team…", "Add a goal for the team…"]);
   await item("Add a date for the team…"); await type("title", "Retro"); await type("day", "2026-01-24"); await press("Add");
   expect(says()).toEqual(["in 10 days: Retro"]);
   await press("More for Coming up"); await item("Hide Coming up");

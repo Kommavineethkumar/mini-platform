@@ -16,7 +16,7 @@ export interface OnLatest { revision: number; state: "current" | "same_page" | "
 export interface Cites { revision: number; contentHash: string; page: number; quote: string | null; text: string }
 export interface Reply { id: string; body: string; author: { id: string; name: string }; createdAt: number; cites: Cites }
 export interface Note { id: string; revision: number; contentHash: string; anchor: Anchor; body: string; author: { id: string; name: string }; createdAt: number; outdated: boolean; onLatest: OnLatest; cites: Cites; reference: ReviewRef; replies: Reply[] }
-export interface ReviewView { review: { id: string; title: string; orgId?: string; workspaceId?: string; projectId: string; latestRevision: number; canRevise: boolean }; revisions: RevisionMeta[]; comments: Note[]; commentReceipts?: number; replyReceipts?: number }
+export interface ReviewView { review: { id: string; title: string; orgId?: string; workspaceId?: string; projectId: string; latestRevision: number; canRevise: boolean; createdBy?: { id: string; name: string } }; revisions: RevisionMeta[]; comments: Note[]; commentReceipts?: number; replyReceipts?: number }
 export interface CommentReceipt { requestId: string; commentId: string; revision: number; contentHash: string; page: number }
 export interface ReplyReceipt extends CommentReceipt { replyId: string }
 export interface RevisionPages { revision: RevisionMeta; textLayer: boolean; pages: { page: number; text: string; hasText: boolean }[]; pdf?: string }
@@ -152,7 +152,9 @@ export function noteStatus(n: Pick<Note, "revision" | "anchor" | "onLatest">, la
 
 export class ReviewClient {
   constructor(private api: PortalApi, readonly account: string) {}
-  list = (projectId: string) => this.api.request<{ reviews: { id: string; title: string; latestRevision: number; comments: number; onOlderRevisions: number }[] }>(this.account, "GET", `/projects/${enc(projectId)}/document-reviews`);
+  list = (projectId: string) => this.api.request<{ reviews: { id: string; title: string; latestRevision: number; comments: number; onOlderRevisions: number; createdBy?: { id: string; name: string } }[] }>(this.account, "GET", `/projects/${enc(projectId)}/document-reviews`);
+  /** The members the Portal lists for a project, a workspace or an organisation. */
+  members = (of: "projects" | "workspaces" | "orgs", id: string) => this.api.request<unknown>(this.account, "GET", `/${of}/${enc(id)}/members`);
   view = (id: string) => this.api.request<ReviewView>(this.account, "GET", `/document-reviews/${enc(id)}`);
   revision = (id: string, n: number, pdf = false) => this.api.request<RevisionPages>(this.account, "GET", `/document-reviews/${enc(id)}/revisions/${n}${pdf ? "?pdf=1" : ""}`);
   share = (projectId: string, title: string, body: ReturnType<typeof uploadBody>) => this.api.request<ReviewView>(this.account, "POST", `/projects/${enc(projectId)}/document-reviews`, { title, ...body });

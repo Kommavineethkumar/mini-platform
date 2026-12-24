@@ -54,7 +54,7 @@ const alertText = () => root.querySelector('.signs [role="alert"], main > [role=
 const pill = () => must([...root.querySelectorAll("h2")].find(h => h.textContent === "Readiness")?.nextElementSibling, "pill").textContent;
 const addField = () => must(root.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]'), "add field");
 const focused = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
-const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
 it("says who signed and what still waits, and readiness goes by that list and says so", async () => {
   line("a", "QA pass"); line("b", "Docs");
@@ -122,6 +122,23 @@ it("changing a line’s words stops the sign-offs given for the old ones, and ev
   expect(words("a")).toEqual(["QA and load test", `Asha Rao signed when it read “QA pass”, ${time(NOW - HOUR)}`, "The words have changed since, so it needs a new sign-off"]);
   expect(pill()).toBe("Not ready");
   expect(focused()).toBe("More for “QA and load test”");
+});
+
+it("saves new words pressed while my last press on the line is still on its way, once", async () => {
+  line("a", "QA pass"); said("a", "me1", "QA pass");
+  await gates();
+  let arrive = () => {};
+  const usually = must(room.remove.getMockImplementation(), "remove");
+  room.remove.mockImplementationOnce(async (...a: Parameters<typeof usually>) => { await new Promise<void>(ok => { arrive = ok; }); return usually(...a); });
+  await click("Take back your word on “QA pass”");
+  await pick("QA pass", "Change the words");
+  await write(field(row("a")), "Load test");
+  await click("Save"); await click("Save");
+  expect(room.update).not.toHaveBeenCalled();
+  await act(async () => { arrive(); });
+  await settle();
+  expect(room.update).toHaveBeenCalledTimes(1);
+  expect(words("a")[0]).toBe("Load test");
 });
 
 it("does not write over somebody who changed the line first", async () => {
@@ -319,7 +336,7 @@ it("has a team workspace’s list without a project, and none of it in a persona
 
 it("opens its room only on Release gates, and closes it on leaving them or the project", async () => {
   await mount(App);
-  expect(opened).toEqual(["replies", "round", "blockers"]);
+  expect(opened).toEqual(["replies", "round", "blockers", "days", "questions"]);
   await gates();
   expect(opened).toContain("signoffs");
   await send("context", { ...LOCAL });

@@ -3,11 +3,12 @@ import { FsEntry, mini } from "@mini/sdk";
 import { isSystemClutter } from "@mini/kit/src/nativePath";
 import { platformKind } from "@mini/kit/src/platform";
 import { IGNORE_DIRS, join, toHostPath } from "./paths";
+import { noteSaved } from "./saved";
 
 export const fsx = {
   list: (rel: string) => mini.fs.list(toHostPath(rel)),
   read: (rel: string) => mini.fs.read(toHostPath(rel)),
-  write: (rel: string, text: string, createDirs = false) => mini.fs.write(toHostPath(rel), text, createDirs ? { createDirs: true } : undefined),
+  write: async (rel: string, text: string, createDirs = false) => { await mini.fs.write(toHostPath(rel), text, createDirs ? { createDirs: true } : undefined); noteSaved(rel); },
   create: (rel: string) => mini.cap("host.fs", "create", { path: toHostPath(rel), content: "", createDirs: true }),
   stat: (rel: string) => mini.fs.stat(toHostPath(rel)),
 };
@@ -20,17 +21,21 @@ export function sortEntries(entries: FsEntry[]): FsEntry[] {
   return entries.filter((e) => e.name !== ".git" && !clutter(e.name)).sort((a, b) => (a.kind === "dir" ? 0 : 1) - (b.kind === "dir" ? 0 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
+/** Folders read at the same time. */
+const AT_ONCE = 8;
+
 /** Walk the workspace for quick open. Bounded: depth, file count and ignored folders. */
 export async function indexFiles(isCurrent: () => boolean, limit = 8000, maxDepth = 10): Promise<{ files: string[]; truncated: boolean }> {
   const files: string[] = [];
   let truncated = false;
   const queue: [string, number][] = [["", 0]];
   while (queue.length && isCurrent()) {
-    const [dir, depth] = queue.shift()!;
-    let entries: FsEntry[];
-    try { entries = await fsx.list(dir); } catch (error) { if (!dir) throw error; continue; }
+    // Several folders are read at once and taken in their order, so the files are the same as one by one. The workspace's own
+    // folder says when nothing can be read; any other that can't be is left out.
+    const some = queue.splice(0, AT_ONCE);
+    const read = await Promise.all(some.map(([dir]) => fsx.list(dir).catch((error: unknown) => { if (!dir) throw error; return null; })));
     if (!isCurrent()) break;
-    for (const e of entries) {
+    for (const [k, [dir, depth]] of some.entries()) for (const e of read[k] ?? []) {
       if (files.length >= limit) { truncated = true; return { files, truncated }; }
       if (e.kind === "dir") { if (!IGNORE_DIRS.has(e.name) && depth < maxDepth) queue.push([join(dir, e.name), depth + 1]); }
       else if (e.kind === "file" && !clutter(e.name)) files.push(join(dir, e.name));
