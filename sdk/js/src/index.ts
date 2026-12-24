@@ -31,7 +31,7 @@ export { captureRectOf, CAPTURE_COMMAND, type CaptureAreaHandler, type CaptureAr
 export { GLASS_MAX_PANELS, type GlassPanel, type MiniGlass } from "./glass";
 export { cleanPartMap, partAt, partsIn, type MiniPoint, type PointPart, type PointPartDef, type AppSettingsSection } from "./pointParts";
 export { makeBar, type BarFillAnswer, type BarFillHandler, type BarFillRequest, type BarFillValue, type BarPreviewDrawn, type BarPreviewHandler, type BarPreviewRequest, type BarPreviewValue, type MiniBar } from "./barPreview";
-export type { MiniPages, PagesAnswer, PagesInto, PagesTaken, TakenPage } from "./pages";
+export type { MiniPages, PagesAnswer, PagesInto, PagesTaken, RowsInto, TakenPage, TakenRow, TakenRowKind } from "./pages";
 export { SHARED_KEY_MAX, SHARED_PARAM, SHARED_TITLE_MAX, type MiniShared, type SharedInfo, type SharedItem, type ShownItem } from "./shared";
 export { PAD_BUTTONS_MAX, PAD_NOTES_MAX, type MiniPhone, type PhonePad, type PhonePadButton } from "./phone";
 export { PLACES_HIDE } from "./places";

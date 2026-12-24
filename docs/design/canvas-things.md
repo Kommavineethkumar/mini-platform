@@ -1,7 +1,8 @@
 # Cards from your other apps, on a Canvas board
 
 A task from Board, a note, an event from Schedule or a file, placed on a board as a live card (Labs, `labsThings`, off by default).
-The card shows how the thing is now, opens the real thing, and says in words when it is gone or cannot be read.
+The card shows how the thing is now, opens the real thing, and says in words when it is gone or cannot be read. Anything else an app
+lists in Mini's sidebar (a chat, a board, a folder, a session) can stand there too, as a card that only opens it: an `item`.
 
 ## What is stored
 
@@ -13,6 +14,7 @@ One optional field, `thing`, on an ordinary rectangle (`apps/canvas/src/things.t
 | `note` | `id` | Notes, `{ noteId }` |
 | `event` | `id`, `day` (`YYYY-MM-DD`) | Schedule, `{ eventId, day }`, on the day it is on now |
 | `file` | `path` (in the workspace) | Files, `{ path }`; Tables for .csv, .tsv and .xlsx, and Reader for .pdf, where that app is installed |
+| `item` | `app` (its id), `id` (its row's id there), maybe `shared: true` | that app, by what is in the table under "From a row to a card"; with `shared`, `id` is the key of a team's shared item and `mini.shared.openItem` opens it |
 
 Every kind has `title`, the title as it was when it was put there (one line, 200 characters), and may have
 `place: { workspace, project? }`, where it is from. The shape's `text` holds the same title, so an older build draws a plain box with it.
@@ -32,6 +34,7 @@ Every kind has `title`, the title as it was when it was put there (one line, 200
 * **The Agent gets the stored title and nothing more.** Its picture of the board (`boardPicture`), its text of the board and the words
   sent with "Ask the Agent about this" are made from the board alone. Pass `ThingsNow` only to what the person sees or saves
   themselves: the board on screen and their own export.
+* **An item goes by the rule for a note**: never on a board other people can open, whatever app it is from.
 * **Off, no other app is asked anything.** Cards already on a board still show their title and still open.
 
 ## How it is read
@@ -64,6 +67,53 @@ Every kind has `title`, the title as it was when it was put there (one line, 200
 The picker puts them left to right and then down (`cardGrid`, `nextPlace`), in one to three columns by the width of the view, passing
 over any place where a shape is already. The space between two is room for the button. The board moves when one would land out of
 sight. When nothing was typed, Files lists the files opened last, else the newest of the workspace folder and of eight folders in it.
+
+## Ways in
+
+Besides the picker (`thingsIn.ts`, `useThings.tsx`). Each is one step of Undo, and what lands is selected.
+
+* **A row of Mini's sidebar**, dragged onto the board or put there from its menu ("Add to the open board"). App frames see no drag, so
+  the shell draws "Add to this board" and hands over the row's app, id, kind and title on the drop alone (CONTRACT § 5, "Pages dropped
+  on a view"). The board says what it takes (`rowsWanted`): any app's rows on the person's own board, only Board's on a shared one,
+  none with the switch off. The board on screen is not offered to itself. It lands where it was let go; from the menu, in a free place
+  in sight. A Browser tab stays what it was: a link card.
+* **A link to an item** (`mini://open?app=…&item=…&ws=…`, sdk/types/itemLink.ts), which Mini copies from a pane's menu for a team's
+  task, note, board and the like. Pasted alone, or several one to a line, each becomes its card (`linkedThings`); a link of another
+  workspace, or among other words, stays text. A link says no title, so a task's is asked of the Board, a team board's is known here,
+  and the rest start as "A note in Notes". A team's note is an item, since `notes.get.v1` reads only the person's own. A link to a
+  frame or to a chat is not read here yet.
+* **"Put on a board" in another app**: a hand-off with `thing` (sdk `boardHandoff`) lands as that one card, with "Use sticky notes" in
+  the notice to have its words in its place. With the switch off, on a shared board and in an older Canvas the words land as ever.
+
+**Tasks are asked about first** (`settleThings`). A team's sidebar lists the tasks of every project here. One that is not on this
+place's Board is, on the person's own board, an item that Board opens in its own project; a shared board does not take it and says so.
+
+## From a row to a card
+
+`thingOfRow({ appId, id, kind, title, url? })` (`things.ts`) is the one function for a row of any app, and for a thing of a project,
+which is kept in the same words (`ProjectItem`, `ui/shell/src/state/projects.ts`). It answers a `Thing` without a `place`: whoever puts it down adds
+where it is from. **Null** is no thing: a Browser tab or anything with `url` (make a link card, `linkCards`), a run, and rows that only
+repeat something (`found:`, `pty:`, `closed:`). For several, `thingCards(things)` lays them out.
+
+| App | Its row's id | Becomes | Opens |
+|---|---|---|---|
+| Board | `<task>`, `open:<task>` | `task` | the task |
+| Notes | `<note>` | `note` | the note |
+| Files | `open:<path>`; a folder `open:<path>/` | `file`; a folder is an `item` | the file; `{ folder }` |
+| Tables | `open:<path>` | `file` | the file, in Tables |
+| Reader | `open:<path>`, a pinned PDF `<path>` | `file` | the PDF, in Reader |
+| Editor | `<path>` | `file` | the file, in Files (or Tables, Reader), not in the Editor |
+| Agent | `<chat>` | `item` | `{ conversationId }` |
+| Canvas | `canvas.copy.…`, `canvas.team.…`; the place's own board: its scope's key | `item` | `{ board }`; `{}` |
+| Creative | `<session>` | `item` | `{ session }`: by its own list, so the card never renames one |
+| Builder | `app:<project>` | `item` | `{ project }` |
+| Recipes | `recipe:<id>`, `draft:<key>` | `item` | `{ recipeId }`, `{ draft }` |
+| Terminal | `<session>` | `item` | `{ sessionId }`, while it runs |
+| Moldable | `page:<id>`, `file:<path>`, `play` | `item` | `{ page }`, `{ file }`, `{ play: true }` |
+| Any other, and Notes' "All notes" | anything | `item` | the app alone: Mini knows no way to the thing |
+
+Schedule lists no rows. `apps/canvas/test/thingRows.test.ts` holds the table to each app's own code: change a row's id or a view param
+there and it fails here. To let another app's rows open, add it to `APP_ROWS` with the params its first view reads.
 
 ## Adding a kind
 

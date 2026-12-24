@@ -1,6 +1,7 @@
 // "Put on a board" in a note's More menu (docs/design/cross-app-flow.md, "Put on a board from research apps"): the note taken apart into
 // stickies in Canvas, a group for each heading. A quote goes with the page or PDF it came from; anything else can open the note
-// again. This is a copy of the words: "Also on…" (Labs, One surface) is what keeps a whole note the same in two places.
+// again. This is a copy of the words: "Also on…" (Labs, One surface) is what keeps a whole note the same in two places. The note itself
+// is named too (`thing`), so a Canvas with "Cards from your other apps" on puts it down as one live card, on the person's own board.
 import { boardHandoff, boardLeftOut, boardQuote, boardSections, mini, parseSource, putOnBoard, type BoardNote, type BoardPutInput, type SourceRef } from "@mini/sdk";
 import { atQuote, citesOf, readSource, sourceAtLine } from "./parse";
 
@@ -40,7 +41,7 @@ export function noteBoard(text: string, title: string, id?: string): BoardPutInp
       return { text: i.text, from: (i.from === i.to && i.kind !== "code" && named(lines[i.from] ?? "", /^sources$/i.test(s.title))) || note };
     }),
   })).filter((g) => g.items.length > 0);
-  return groups.length ? { from: "notes", title, groups } : null;
+  return groups.length ? { from: "notes", title, groups, ...(id ? { thing: { kind: "note", id, title } } : {}) } : null;
 }
 
 let sending = false;

@@ -146,7 +146,7 @@ import { useBoardHistory, type BoardHistory } from "./useBoardHistory";
 import { WayBar } from "./WayBar";
 import { DELETE_NOTICE_MS, deletedText, hiddenText } from "./deleteNotice";
 import {
-  APP_NAME, APPS_PATH, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, readBoardArrival, readSeen, sentRefusal,
+  APP_NAME, APPS_PATH, AS_NOTES, CARD_SUB, HANDOFF_SEEN_KEY, type BoardArrival, addSeen, arrivalCard, arrivalOps, arrivalRefusal, arrivalSentence, arrivalSize, handoffId, hasWords, readBoardArrival, readSeen, sentRefusal,
   openApp, selectionOutline, SENDER_ICON, sendTo, sourceLine, toBuilder, toCreative, type Back, type CanvasBack, type SenderKey,
 } from "./handoff";
 import { ADD_BOARD_LABEL, ADD_WORK_LABEL, BOARD_APP, ONLY_HERE, addWork, boardTitle, onlyHere, planWork } from "./addWork";
@@ -169,7 +169,7 @@ import { readSentBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentS
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
 import { useBoardTasks } from "./MakeTask";
 import { sharedPlace, splitThings, thingOf, wentPlain } from "./things";
-import { useThings } from "./useThings";
+import { useThings, type Things } from "./useThings";
 import type { ThingsNow } from "./thingDraw";
 import { useMeetingBoard } from "./MeetingBoard";
 import { meetingView } from "./meetingFrames";
@@ -1954,13 +1954,15 @@ export function App() {
       { id: "chat", label: "Chat", available: chat.status !== "off", open: chatOpen, show: () => setChatOpen(true) },
     ],
   });
+  /** The cards of other apps' things (useThings, below), for what is above it. */
+  const thingsHere = useRef<Things | null>(null);
   // Copy, cut and paste (useBoardClipboard.ts): Mod+C, Mod+X and Mod+V on the board, their commands, and the calls the menus make.
   const clipboard = useBoardClipboard({
     ready: !!room && roomBoard === copyBoard && rs.status !== "loading" && !past.open && !nav.presenting, readOnly, idle: () => mode.current.kind === "idle",
     selection: () => selRef.current, layout: () => store.current, stage: () => stageRef.current,
     owns: (t) => !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t),
     viewport: () => vpRef.current, nextId, fits, commit: (ops) => commit(ops), setSelection, remove: () => removeSelection(),
-    held: () => sources.current?.held ?? new Map(), addLinks: (data, at, aimed) => { const links = pastedLinks(data); return !!links && putLinks(links, at, !aimed); },
+    held: () => sources.current?.held ?? new Map(), addLinks: (data, at, aimed) => { if (thingsHere.current?.paste(data.getData("text/plain"), at)) return true; const links = pastedLinks(data); return !!links && putLinks(links, at, !aimed); },
     addWords: (words, size, at) => { create("text", placedRect(at, size, [...store.current.doc.keys()].flatMap((id) => store.current.rectOf(id) ?? [])), words); },
     measure: (text) => measureFor(fontOf(canvasRef.current))(text),
     copyTarget: readableCopyTarget, pasteTarget, tell: sayEdit, say: sayDone,
@@ -2175,13 +2177,15 @@ export function App() {
   };
   // Cards of other apps' things (useThings.tsx): what each is now, the button under one, and the picker that adds more.
   const things = useThings({
-    scope: room && roomBoard === copyBoard && rs.status !== "loading" ? room.scope : undefined, doc: store.current.doc, selection, readOnly, hidden: nav.presenting || past.open || !!editing,
+    scope: room && roomBoard === copyBoard && rs.status !== "loading" ? room.scope : undefined, board: copyBoard, doc: store.current.doc, selection, readOnly, hidden: nav.presenting || past.open || !!editing,
     layer: sourcePinsRef, place: () => placePins(moved()), now: thingsNow, invalidate, say: sayDone,
     view: () => { const s = stageRef.current, v = vpRef.current; return s?.clientWidth && s.clientHeight ? { x: v.x, y: v.y, w: s.clientWidth / v.zoom, h: s.clientHeight / v.zoom } : null; },
     near: (r) => store.current.seen(r).map((id) => ({ shape: store.current.doc.get(id), box: store.current.bounds(id) })),
     reveal: (r) => showBox(r),
     put: (made, at, words) => { const n = store.current.doc.size; putDown(made, at, words); return store.current.doc.size > n; },
+    boardName: (board) => (board === CANVAS_ROOM ? room && `${room.scope.label.project ?? room.scope.label.workspace} board` : teamBoards.find(board)?.title) || undefined,
   });
+  thingsHere.current = things;
   // Where a shape came from (shapeSource.ts, useShapeSources.tsx): one quiet button under the one selected shape opens it again.
   sources.current = useShapeSources({
     kv, board: boardKey(room), shared: team, doc: store.current.doc, selection, taken: new Set([...studyHere.map((w) => w.shape), ...selection.filter(things.has)]), hidden: nav.presenting || past.open || !!editing,
@@ -2325,20 +2329,22 @@ export function App() {
   };
   const arrivalReady = useRef<() => boolean>(() => false);
   arrivalReady.current = () => room !== null && room === roomRef.current && edits.current !== null;
-  const arrivalPut = useRef<(h: BoardArrival, seen: string[], k: Kv | undefined, trail: TrailStop[] | null, cards: string[][] | null) => void>(() => {});
-  arrivalPut.current = (h, seen, k, trail, cards) => {
+  const arrivalPut = useRef<(h: BoardArrival, seen: string[], k: Kv | undefined, trail: TrailStop[] | null, cards: string[][] | null, instead?: ShapeId) => void>(() => {});
+  /** `instead`: the card this already put down, which its words now take the place of, as one step of Undo. */
+  arrivalPut.current = (h, seen, k, trail, cards, instead) => {
+    const card = h.thing && !instead ? things.sent(h.thing) : null;
     const r = roomRef.current && roomRef.current.status !== "loading" && roomRef.current.status !== "closed" ? roomRef.current : null;
     const no = arrivalRefusal({
       status: r ? r.status : "none", readOnly: !r || r.readOnly, past: past.isOpen(), presenting: nav.presenting,
-      fits: capacity(store.current.doc.size + arrivalSize(h) - 1).state !== "full",
+      fits: capacity(store.current.doc.size + (card ? 1 : arrivalSize(h)) - 1).state !== "full",
     }, h.from);
     if (no || !r) { setToast(no ?? "The board is not open."); return; }
     if (mode.current.kind === "editingText" && editing) finishText(editing, draft);
     if (mode.current.kind !== "idle") { setToast(`Finish what you are doing on the board, then try again from ${APP_NAME[h.from]}.`); return; }
     const layout = store.current, { doc, tree } = layout;
-    const beside = boundsOfAll(layout, (tree.children.get("root") ?? []).filter((id) => layout.bounds(id)));
-    const placed = arrivalOps(h, { doc, tree, beside, anchor: viewMiddle(), nextId, source: sourceLine(h.from, Date.now()) });
-    if (!commit(placed.ops)) { setToast(`The board did not take what ${APP_NAME[h.from]} sent.`); return; }
+    const beside = boundsOfAll(layout, (tree.children.get("root") ?? []).filter((id) => id !== instead && layout.bounds(id)));
+    const to = { doc, tree, beside, anchor: viewMiddle(), nextId, source: sourceLine(h.from, Date.now()) }, placed = card ? arrivalCard(card, to) : arrivalOps(h, to);
+    if (!commit(instead && doc.has(instead) ? [{ op: "delete", id: instead }, ...placed.ops] : placed.ops)) { setToast(`The board did not take what ${APP_NAME[h.from]} sent.`); return; }
     // The commit's own change keeps the notice; the next change (an edit, the board's Undo) takes it away.
     arriveLanding.current = true;
     void k?.set(HANDOFF_SEEN_KEY, addSeen(seen, h.id)).catch(() => { /* this pane still remembers it */ });
@@ -2359,9 +2365,9 @@ export function App() {
     }
     showArrival(placed);
     const text = `From ${APP_NAME[h.from]}: ${h.title}`;
-    const sub = arrivalSentence(placed.frames, placed.notes, placed.parts);
+    const sub = card ? CARD_SUB : arrivalSentence(placed.frames, placed.notes, placed.parts), [landedCard] = placed.top;
     setDeleted(null);
-    setLanded({ text, sub, from: h.from, ...(h.back ? { back: h.back } : {}), at: Date.now(), ...(trail && trail.length > 1 ? { trail, title: h.title } : {}) });
+    setLanded({ text, sub, from: h.from, ...(card && landedCard && hasWords(h) ? { open: { label: AS_NOTES, act: () => arrivalPut.current(h, seen, k, null, null, landedCard) } } : {}), ...(h.back ? { back: h.back } : {}), at: Date.now(), ...(trail && trail.length > 1 ? { trail, title: h.title } : {}) });
     if (trailRef.current && (h.from === "creative" || h.from === "builder")) setBoardArrival(boardArrived(h.id, h.from, h.title, placed.top));
     say(`${text}. ${sub}`);
   };
@@ -2957,6 +2963,7 @@ export function App() {
     open: !!room && roomBoard === copyBoard && rs.status !== "loading",
     state: () => ({ readOnly, past: past.open, presenting: !!nav.presenting, busy: mode.current.kind !== "idle" }),
     put: ({ pages, at }) => { putLinks(pages, pastePoint(stageRef.current, vpRef.current, at ?? null), false); },
+    rows: things.rows, putRows: (rows, at) => things.takeRows(rows, at ? pastePoint(stageRef.current, vpRef.current, at) : null),
   });
   const boardTalk = useBoardAsk({
     on: boardTalkOn && !filmView.node && !!room && roomBoard === copyBoard && rs.status !== "loading" && !readOnly && !nav.presenting && !past.open && !cardOpen,

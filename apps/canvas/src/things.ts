@@ -1,12 +1,16 @@
-// Things of other apps on a board (docs/design/canvas-things.md): a task, a note, an event or a file as a live card. The shape is an
-// ordinary rectangle with one more field, `thing`: which thing it is, and its title as it was when it was put there. The shape's
-// `text` holds the same title, so an older build draws a plain box with it.
+// Things of other apps on a board (docs/design/canvas-things.md): a task, a note, an event or a file as a live card, and anything else
+// an app lists in Mini's sidebar (a chat, a board, a folder) as a card that only opens it. The shape is an ordinary rectangle with one
+// more field, `thing`: which thing it is, and its title as it was when it was put there. The shape's `text` holds the same title, so
+// an older build draws a plain box with it.
 //
 // How the thing is now is never written to the board: thingReads.ts asks its app, useThings.tsx keeps the answer in memory and
 // thingDraw.ts draws it. This file is the rest, and pure: the field and its strict reader, one table of the kinds, what may go on a
 // board other people can open, and the words for each state.
+import { sentAppIcon, sentAppName } from "@mini/kit";
 import { parseSource } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
+import { appWords } from "@mini/types/itemDiscussion";
+import { isAppId } from "@mini/types/pageDrop";
 import type { CopiedShapes } from "./boardClipboard";
 import { between } from "./fractional";
 import { isBox, type BoxShape, type DocOp, type Rect, type Shape, type ShapeId } from "./model";
@@ -19,8 +23,17 @@ export interface NoteThing extends Titled { kind: "note"; id: string }
 /** One time of an event: a repeating one has the same id on each of its days. */
 export interface EventThing extends Titled { kind: "event"; id: string; /** `YYYY-MM-DD`, local. */ day: string }
 export interface FileThing extends Titled { kind: "file"; path: string }
-export type Thing = TaskThing | NoteThing | EventThing | FileThing;
-export type ThingKind = Thing["kind"];
+/** The kinds that are read again to say how they are now (thingReads.ts). */
+export type LiveThing = TaskThing | NoteThing | EventThing | FileThing;
+export type ThingKind = LiveThing["kind"];
+/** Anything else an app lists: a card with its title and its app that opens it. Nothing is asked about it. */
+export interface ItemThing extends Titled {
+  kind: "item"; /** The app's id. */ app: string;
+  /** Its row's id in that app; with `shared`, the key the app gives a team's shared item (CONTRACT § 5, "Shared items"). */
+  id: string; shared?: true;
+}
+export type Thing = LiveThing | ItemThing;
+export const isLive = (t: Thing): t is LiveThing => t.kind !== "item";
 
 export const TITLE_MAX = 200;
 const ID_MAX = 200;
@@ -66,7 +79,7 @@ const opener = (path: string, offered: Offered) => { const o = openerFor(path); 
 /** The pictures Files knows (apps/files/src/core.ts `isImage`). */
 const PICTURE = /\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i;
 
-/** Every kind there is. Another kind is a row here and a reader in thingReads.ts; a build without the row draws the plain box. */
+/** Every live kind there is. Another kind is a row here and a reader in thingReads.ts; a build without the row draws the plain box. */
 export const THINGS: { readonly [K in ThingKind]: KindRow<Extract<Thing, { kind: K }>> } = {
   task: { word: "Task", app: "dev.mini.teamboard", appName: "Board", icon: "kanban", shared: true, read: byId, ref: (t) => t.id, open: (t) => main("dev.mini.teamboard", { task: t.id }), gone: "No longer in Board" },
   note: { word: "Note", app: "dev.mini.notes", appName: "Notes", icon: "note", shared: false, read: byId, ref: (t) => t.id, open: (t) => main("dev.mini.notes", { noteId: t.id }), gone: "No longer in Notes" },
@@ -83,18 +96,77 @@ export const THINGS: { readonly [K in ThingKind]: KindRow<Extract<Thing, { kind:
   },
 };
 export const THING_KINDS = Object.keys(THINGS) as readonly ThingKind[];
-/** The kind's row, for a thing of any kind. */
-const rowOf = (t: Thing) => THINGS[t.kind] as unknown as KindRow<Thing>;
+
+/** What an app calls the things it lists, and the params its first view opens one with, by the id of its row; null: only the app opens. */
+interface AppRows { word: string; icon?: string; params(id: string): { word?: string; icon?: string; params: Record<string, unknown> } | null }
+const after = (id: string, prefix: string): string | null => (id.startsWith(prefix) && id.length > prefix.length ? id.slice(prefix.length) : null);
+const named = (word: string, param: string, prefix = ""): AppRows => ({ word, params: (id) => { const of = after(id, prefix); return of ? { params: { [param]: of } } : null; } });
+/**
+ * The rows of Mini's own apps that are no live kind, by how each app writes and reads them (`thingRows.test.ts` holds them to the apps'
+ * own code). An app that is not here, or a row it does not know, opens the app.
+ */
+const APP_ROWS: Readonly<Record<string, AppRows>> = {
+  "dev.mini.agent": named("Chat", "conversationId"),
+  "dev.mini.builder": named("App", "project", "app:"),
+  // The place's own board is named by its scope, and is the one Canvas opens with no board asked for.
+  "dev.mini.canvas": { word: "Board", params: (id) => ({ params: id.startsWith("canvas.") ? { board: id } : {} }) },
+  "dev.mini.creative": named("Session", "session"),
+  "dev.mini.files": { word: "Folder", params: (id) => { const path = after(id, "open:")?.replace(/\/+$/, ""); return path && isPath(path) ? { params: { folder: path } } : null; } },
+  "dev.mini.moldable": { word: "Page", icon: "code", params: (id) => {
+    const page = after(id, "page:"), file = after(id, "file:");
+    return page ? { params: { page } } : file ? { word: "File", params: { file } } : id === "play" ? { word: "Playground", params: { play: true } } : null;
+  } },
+  "dev.mini.recipes": { word: "Recipe", params: (id) => { const recipeId = after(id, "recipe:"), draft = after(id, "draft:"); return recipeId ? { params: { recipeId } } : draft ? { word: "Draft", params: { draft } } : null; } },
+  "dev.mini.terminal": named("Session", "sessionId"),
+};
+const rowIn = (t: ItemThing) => {
+  const rows = Object.hasOwn(APP_ROWS, t.app) ? APP_ROWS[t.app] : undefined, live = THING_KINDS.find((k) => THINGS[k].app === t.app);
+  return { word: rows?.word ?? (live ? THINGS[live].word : "Item"), icon: rows?.icon, ...(t.shared ? null : rows?.params(t.id)) };
+};
+/** Any kind's row, for one thing: an item's is made from the app it is in. */
+function rowOf(t: Thing): KindRow<Thing> {
+  if (isLive(t)) return THINGS[t.kind] as unknown as KindRow<Thing>;
+  const { word, icon, params } = { params: undefined, ...rowIn(t) }, appName = sentAppName(t.app) ?? appWords(t.app);
+  return {
+    word, app: t.app, appName, icon: icon ?? (sentAppName(t.app) ? sentAppIcon(t.app) : "grid"), shared: false, read: () => null, ref: () => JSON.stringify([t.app, t.id, t.shared === true]),
+    open: () => main(t.app, t.shared ? { sharedItem: t.id } : params ?? {}), gone: `No longer in ${appName}`,
+  };
+}
+/** What a thing is called and the app it is in, as people see them, and that app's id. */
+export const thingWords = (t: Thing): Pick<KindRow<Thing>, "word" | "app" | "appName"> => rowOf(t);
+const readItem = (raw: Record<string, unknown>): Pick<ItemThing, "app" | "id" | "shared"> | null =>
+  (isAppId(raw.app) && line(raw.id, ID_MAX) && (raw.shared === undefined || raw.shared === true) ? { app: raw.app, id: raw.id, ...(raw.shared ? { shared: true as const } : {}) } : null);
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** A thing as it was stored, or null: a kind this build does not know, or any field that does not read. Unknown keys are left out. */
 export function readThing(raw: unknown): Thing | null {
-  if (!isObj(raw) || typeof raw.kind !== "string" || !Object.hasOwn(THINGS, raw.kind) || !line(raw.title, TITLE_MAX)) return null;
-  const own = THINGS[raw.kind as ThingKind].read(raw), { place } = raw;
+  if (!isObj(raw) || typeof raw.kind !== "string" || (raw.kind !== "item" && !Object.hasOwn(THINGS, raw.kind)) || !line(raw.title, TITLE_MAX)) return null;
+  const own = raw.kind === "item" ? readItem(raw) : THINGS[raw.kind as ThingKind].read(raw), { place } = raw;
   if (!own || (place !== undefined && !(isObj(place) && line(place.workspace, ID_MAX) && (place.project === undefined || line(place.project, ID_MAX))))) return null;
   const at = place as ThingPlace | undefined;
   return { kind: raw.kind, title: raw.title, ...own, ...(at ? { place: { workspace: at.workspace, ...(at.project ? { project: at.project } : {}) } } : {}) } as Thing;
+}
+
+/** A row of Mini's sidebar, or a thing of a project, in the words both have for it. */
+export interface RowLike { appId: string; id: string; kind: string; title: string; /** A page's address: such a row is a link card, not a thing. */ url?: string }
+/** Rows that only repeat something else: a run is its chat's, and these stand for a link, a shell Mini found, or a tab that was closed. */
+const REPEATS = /^(?:found|pty|closed|run):/;
+/**
+ * The card a row becomes, for a row of any app: a live kind where its id names one, else an item that opens it, or the app when that
+ * is all another app may open. Null for a row that is no thing: a Browser tab (linkCards.ts makes its card), a run, one that repeats
+ * another. What it gives has no `place`: whoever puts it down says where it is from.
+ */
+export function thingOfRow({ appId, id, kind, title, url }: RowLike): Thing | null {
+  if (url !== undefined || kind === "tab" || kind === "run" || REPEATS.test(id)) return null;
+  const words = oneTitle(title), open = after(id, "open:"), file = (path: string | null) => (isPath(path) && !path.endsWith("/") ? readThing({ kind: "file", path, title: words }) : null);
+  const live = appId === THINGS.task.app ? readThing({ kind: "task", id: open ?? id, title: words })
+    // "All notes", the last row, is no note.
+    : appId === THINGS.note.app && id !== "all-notes" ? readThing({ kind: "note", id, title: words })
+    : appId === THINGS.file.app || appId === "dev.mini.tables" ? file(open)
+    : appId === "dev.mini.reader" ? file(open ?? id)
+    : appId === "dev.mini.editor" ? file(id) : null;
+  return live ?? readThing({ kind: "item", app: appId, id, title: words });
 }
 
 const seen = new WeakMap<object, Thing | null>();
@@ -103,16 +175,16 @@ export function thingOf(s: Shape | undefined, shared: boolean): Thing | null {
   if (!isBox(s) || s.kind !== "rect" || !isObj(s.thing)) return null;
   let t = seen.get(s.thing);
   if (t === undefined) { t = readThing(s.thing); seen.set(s.thing, t); }
-  return t && (!shared || THINGS[t.kind].shared) ? t : null;
+  return t && (!shared || rowOf(t).shared) ? t : null;
 }
 /** The same thing twice on a board is read once. */
 export const thingKey = (t: Thing): string => JSON.stringify([t.kind, rowOf(t).ref(t), t.place?.workspace ?? "", t.place?.project ?? ""]);
 export const openThing = (t: Thing, offered: Offered): ThingView => rowOf(t).open(t, offered);
 /** The app it opens in, by name: its own, or Tables or Reader for a file they read. Null for such a file while it is not known what is installed. */
 export const opensIn = (t: Thing, offered: Offered): string | null =>
-  t.kind !== "file" ? THINGS[t.kind].appName : !offered && openerFor(t.path) ? null : opener(t.path, offered)?.name ?? THINGS.file.appName;
+  t.kind !== "file" ? rowOf(t).appName : !offered && openerFor(t.path) ? null : opener(t.path, offered)?.name ?? THINGS.file.appName;
 /** The thing's icon in the kit: its app's, and for a file one by its ending: a table, a PDF, a picture or a plain file. */
-export const thingIcon = (t: Thing): string => (t.kind !== "file" ? THINGS[t.kind].icon : openerFor(t.path)?.icon ?? (PICTURE.test(t.path) ? "image" : THINGS.file.icon));
+export const thingIcon = (t: Thing): string => (t.kind !== "file" ? rowOf(t).icon : openerFor(t.path)?.icon ?? (PICTURE.test(t.path) ? "image" : THINGS.file.icon));
 
 // ------------------------------------------------------------------ where a thing may be
 
@@ -130,7 +202,7 @@ export const whereFrom = (t: Thing, here: ThingPlace): Where =>
  * comes back when there was nothing to change.
  */
 export function splitThings(ops: DocOp[], shared: ThingPlace | null): DocOp[] {
-  const stays = (raw: unknown): boolean => { const t = readThing(raw); return !!t && (!shared || (THINGS[t.kind].shared && whereFrom(t, shared) === "here")); };
+  const stays = (raw: unknown): boolean => { const t = readThing(raw); return !!t && (!shared || (rowOf(t).shared && whereFrom(t, shared) === "here")); };
   let touched = false;
   const out = ops.flatMap((op): DocOp[] => {
     const fields = (op.op === "delete" ? {} : op.op === "create" ? op.shape : op.patch) as Partial<BoxShape>;
@@ -147,9 +219,9 @@ export function splitThings(ops: DocOp[], shared: ThingPlace | null): DocOp[] {
 
 /** Why cards that were pasted on a board other people can open went down as plain boxes, or null when none did. */
 export function wentPlain(shapes: Iterable<Shape>, shared: ThingPlace | null): string | null {
-  const lost = !shared ? [] : [...shapes].flatMap((s) => { const t = thingOf(s, false); return t && !(THINGS[t.kind].shared && whereFrom(t, shared) === "here") ? [t] : []; });
+  const lost = !shared ? [] : [...shapes].flatMap((s) => { const t = thingOf(s, false); return t && !(rowOf(t).shared && whereFrom(t, shared) === "here") ? [t] : []; });
   if (!lost.length) return null;
-  const why = lost.some((t) => !THINGS[t.kind].shared) ? "Only tasks can stay live on a shared board" : "Only tasks from this board's own Board can stay live here";
+  const why = lost.some((t) => !rowOf(t).shared) ? "Only tasks can stay live on a shared board" : "Only tasks from this board's own Board can stay live here";
   return `${why}, so ${lost.length === 1 ? "this was added as a plain box" : "these were added as plain boxes"}.`;
 }
 
@@ -241,7 +313,9 @@ export const nextState = (was: ThingState | undefined, now: ThingState): ThingSt
 /** What a card shows: its title, the muted words under it, and at its foot the app it opens in with its icon, and a pill or when it was edited. */
 export interface ThingFace { title: string; line: string; /** What `line` starts with that is late. */ late?: string; icon: string; app: string; pill?: { text: string; done: boolean }; when?: string; gone: boolean }
 export function thingFace(t: Thing, state: ThingState = WAITING, offered: Offered = null): ThingFace {
-  const known = state.is === "known" ? state : state.is === "waiting" ? undefined : state.was, base = { title: known?.title || t.title, icon: thingIcon(t), app: opensIn(t, offered) ?? THINGS[t.kind].word };
+  const known = state.is === "known" ? state : state.is === "waiting" ? undefined : state.was, base = { title: known?.title || t.title, icon: thingIcon(t), app: opensIn(t, offered) ?? rowOf(t).word };
+  // Nothing is asked about an item, so its muted words say what it is.
+  if (!isLive(t)) return { ...base, line: rowOf(t).word, gone: false };
   // What is gone, or whose app is off, opens nowhere else: the foot names the app the words are about.
   if (state.is === "gone") return { ...base, app: THINGS[t.kind].appName, line: THINGS[t.kind].gone, gone: true };
   if (state.is === "unread") return { ...base, ...(state.off ? { app: THINGS[t.kind].appName } : {}), line: state.why, gone: false };
@@ -256,7 +330,7 @@ export function thingFace(t: Thing, state: ThingState = WAITING, offered: Offere
  * the board, which is all that ever goes to the Agent or into a copy.
  */
 export function thingName(t: Thing, state: ThingState = WAITING, most = TITLE_MAX): string {
-  const row = THINGS[t.kind], face = thingFace(t, state), chars = [...face.title];
+  const row = rowOf(t), face = isLive(t) ? thingFace(t, state) : { ...thingFace(t), line: "" }, chars = [...face.title];
   const title = chars.length > most ? `${chars.slice(0, most).join("").trimEnd()}…` : face.title;
   const small = (s: string) => s.charAt(0).toLowerCase() + s.slice(1), inApp = `in ${row.appName}`, said = face.line.startsWith(row.appName) ? face.line : small(face.line);
   return `${row.word}: ${[title, ...(state.is === "gone" || state.is === "unread" ? [said] : [...(face.pill ? [face.pill.text] : []), ...(face.late ? [small(face.late)] : []), ...(face.when ? [small(face.when)] : []), inApp])].join(", ")}`;

@@ -20,7 +20,7 @@ import { parsePointFocusedMessage, parsePointHoldMessage, parsePointPartMessage,
 import { parseBarFillShown, type BarFillShownMessage } from "@mini/types/barFill";
 import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/barPreview";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
-import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
+import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@mini/types/pageDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
 import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseShownItem, type SharedAsk, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
@@ -69,7 +69,7 @@ export type AppMessage =
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
   | { type: "shared.open"; app: string; key: string; context?: Context }
   /** What this view shows takes Browser tabs dropped on it, as a board, a note or a chat, or nothing (state/pageTakers.ts). */
-  | { type: "pages.into"; into: PagesInto | null }
+  | { type: "pages.into"; into: PagesInto | null; /** The sidebar's other rows it takes too. */ rows?: RowsInto }
   /** What the paired phone shows while this view presents, or null (state/phonePadStore.ts). */
   | { type: "phone.show"; pad: PhonePad | null }
   | { type: "island"; state: string; text: string; progress?: unknown }
@@ -409,8 +409,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return item || d.item === null ? { type: "shared.show", item } : null;
     }
     case "pages.into": {
-      const into = parsePagesInto(d.into);
-      return into || d.into === null ? { type: "pages.into", into } : null;
+      const into = parsePagesInto(d.into), rows = into ? parseRowsInto(d.rows) : null;
+      return into || d.into === null ? { type: "pages.into", into, ...(rows ? { rows } : {}) } : null;
     }
     case "phone.show": {
       const pad = d.pad === null ? null : parsePhonePad(d.pad);
