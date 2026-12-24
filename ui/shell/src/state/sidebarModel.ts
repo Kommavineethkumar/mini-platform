@@ -18,11 +18,11 @@ import { floatWaiting, floatWaitingEntries, waitsOnYou } from "./agentRow";
 export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "sites" | "journal" | "tape";
 /** `aka`: the words a layout was called before, kept so a search for the old name still finds it. */
 export const LAYOUTS: { id: SidebarLayout; label: string; hint: string; aka?: readonly string[] }[] = [
-  { id: "thread", label: "Classic", hint: "Today's stacks on a timeline; Day, Stacks or Tabs in one tap", aka: ["Thread + Lens", "Lens"] },
+  { id: "thread", label: "Classic", hint: "Today's groups on a timeline; Day, Groups or Tabs in one tap", aka: ["Thread + Lens", "Lens"] },
   { id: "rooms", label: "Rooms", hint: "Your pane arrangements as tiny screens; one click puts a whole room back" },
   { id: "browser", label: "Browser", hint: "Favourites, tabs and folders, then your apps' sections" },
   { id: "day", label: "Day", hint: "Today on a timeline, with snoozed items under Later" },
-  { id: "stacks", label: "Stacks", hint: "One pile on screen, the rest waiting with thumbnails" },
+  { id: "stacks", label: "Groups", hint: "One group open, the others below it with small pictures", aka: ["Stacks"] },
   { id: "zero", label: "To do", hint: "Open and snoozed items in an inbox", aka: ["Tab Zero"] },
   { id: "sites", label: "Sites", hint: "Browse tabs by site" },
 ];
@@ -770,9 +770,9 @@ export function tidyPrompt(loose: readonly SbEntry[], piles: readonly Pile[]): s
   const lines = loose.slice(0, 60).map((t) => `- ${t.title}${t.url ? ` (${t.url})` : ""} [tab id ${t.id}]`);
   const existing = piles.filter((p) => p.id.startsWith("g:")).map((p) => `"${p.title}"`);
   return [
-    `Tidy my loose browser tabs into piles by task. There ${loose.length === 1 ? "is 1 loose tab" : `are ${loose.length} loose tabs`}:`,
+    `Tidy my loose browser tabs into groups by task. There ${loose.length === 1 ? "is 1 loose tab" : `are ${loose.length} loose tabs`}:`,
     ...lines,
-    existing.length ? `Existing piles: ${existing.join(", ")}. Put a tab into one of these when it fits; otherwise make a new pile with a short name.` : "Make a few piles with short names.",
+    existing.length ? `Existing groups: ${existing.join(", ")}. Put a tab into one of these when it fits; otherwise make a new group with a short name.` : "Make a few groups with short names.",
     "Use the Browser's actions to group the tabs. Do not close any tab.",
   ].join("\n");
 }

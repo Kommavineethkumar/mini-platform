@@ -328,8 +328,8 @@ describe("a Kin palette row run when it is no longer offered", () => {
     focusedId.value = "a";
     const cases: [string, string][] = [
       ["rooms.kin", "Nothing related to what is in front to show here."],
-      ["rooms.kinStack", "No tabs related to what is in front can be stacked here."],
-      ["rooms.kinLoose", "No loose tabs from one thread to stack here."],
+      ["rooms.kinStack", "No tabs related to what is in front can be grouped here."],
+      ["rooms.kinLoose", "No loose tabs from one thread to group here."],
       ["rooms.kinChat", "What is in front no longer comes from a chat listed here, so nothing opened."],
       [`rooms.kinPage:${encodeURIComponent(must(PAGE).id)}`, "That page is no longer listed by its chat, so nothing opened."],
       [`rooms.kinNote:${encodeURIComponent(must(NOTE).id)}`, "That note is no longer listed by its chat, so nothing opened."],

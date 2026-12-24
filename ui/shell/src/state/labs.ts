@@ -1633,8 +1633,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "attention",
     name: "What needs you, first",
-    sentence: "Rows waiting on you, then finished or replied rows you have not seen, then rows still working move to the top of the Tabs and Stacks lists. The unread dot stays until the row was on screen with Mini's window in front and you were there. The order does not change under the pointer. Nothing is sent and no model is asked.",
-    where: "Sidebar: the Tabs and Stacks lists",
+    sentence: "Rows waiting on you, then finished or replied rows you have not seen, then rows still working move to the top of the Tabs and Groups lists. The unread dot stays until the row was on screen with Mini's window in front and you were there. The order does not change under the pointer. Nothing is sent and no model is asked.",
+    where: "Sidebar: the Tabs and Groups lists",
     switch: { kind: "core", key: "labs.attention" },
     place: "sidebar",
   },
