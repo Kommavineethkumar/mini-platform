@@ -26,6 +26,7 @@ function MainTrip({ row, list, onOpen }: { row: TripRow; list: TripList; onOpen:
         <dl class="tr-next">{next.plan.slice(0, 3).map((e) => <div key={`${e.id} ${e.day}`}><dt class="num">{whenOf(e, list.today)}</dt><dd>{e.text}{whatOf(e) && <span class="muted"><span aria-hidden="true">{"\u00a0· "}</span><span class="sr-only">, </span>{whatOf(e)}</span>}</dd></div>)}</dl>
       )}
       {!!next?.toBook && <button type="button" class="tr-main-pack" onClick={() => onOpen(row.id, "bookings")}><span class="tr-bar"><span class="tr-grow">Still to book</span><span class="muted num">{plural(next.toBook, "thing")}</span></span></button>}
+      {!!next?.toDo && <button type="button" class="tr-main-pack" onClick={() => onOpen(row.id, "plan")}><span class="tr-bar"><span class="tr-grow">To do before you go</span><span class="muted num">{plural(next.toDo, "thing")}</span></span></button>}
       {next && next.packing.total > 0 && (
         <button type="button" class="tr-main-pack" onClick={() => onOpen(row.id, "packing")}>
           <span class="tr-bar"><span class="tr-grow">Packing</span><span class="muted num">{progressText(next.packing)}</span></span>

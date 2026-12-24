@@ -23,9 +23,11 @@ import { TEAM_VIEW } from "../../../../apps/remote/src/teamcard";
 import { phoneTeamDigest, takeTeamFromPhone } from "./phoneTeam";
 import { MYSTATUS_VIEW } from "../../../../apps/remote/src/mystatus";
 import { CHECKIN_VIEW } from "../../../../apps/remote/src/checkinpad";
+import { CHANGES_VIEW } from "../../../../apps/remote/src/changes";
 import { MATES_VIEW } from "../../../../apps/remote/src/mates";
 import { phoneStatusDigest, takeStatusFromPhone } from "./phoneStatus";
 import { phoneCheckinDigest, takeCheckinFromPhone } from "./phoneCheckin";
+import { phoneChangesDigest, takeChangesFromPhone } from "./phoneChanges";
 import { phoneMatesDigest, takeMatesFromPhone } from "./phoneMates";
 import { phonePadDigest, takePadFromPhone } from "./phonePadStore";
 import { innerIdOf, isOtherItem } from "./otherWorkspaceModel";
@@ -117,7 +119,7 @@ export function wireRemoteSync(): void {
       statusItems: [...statusView.value.shown, ...statusView.value.more],
       nameOf, locked: lockedNow.value, widgetsWhenLocked: audience.value.widgetsWhenLocked,
       presenting: presenting.value, shared: onShow.shared,
-      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value, team: phoneTeamDigest.value, mystatus: phoneStatusDigest.value, mates: phoneMatesDigest.value, checkin: phoneCheckinDigest.value, tophone: toPhoneDigest.value, today: phoneTodayDigest.value }),
+      ...(myRelay ? { followHostApps: relayFollowHostApps.value } : { sayland: sayDigest.value, remotehand: handDigest.value, runcard: runCardDigest.value, phonepad: phonePadDigest.value, team: phoneTeamDigest.value, mystatus: phoneStatusDigest.value, mates: phoneMatesDigest.value, checkin: phoneCheckinDigest.value, changes: phoneChangesDigest.value, tophone: toPhoneDigest.value, today: phoneTodayDigest.value }),
     }, lastActiveAppId);
     lastActiveAppId = payload.activeAppId;
     pending = payload;
@@ -185,6 +187,11 @@ export function wireRemoteSync(): void {
         // A check-in for the project in front ("Check-in" on the phone), on the same terms.
         if (cmd.appId === CORE && cmd.viewId === CHECKIN_VIEW) {
           if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") void takeCheckinFromPhone(cmd.params);
+          break;
+        }
+        // A thing teammates changed, opened here ("What your team did" on the phone), on the same terms.
+        if (cmd.appId === CORE && cmd.viewId === CHANGES_VIEW) {
+          if (myRelay === null && !cmd.targetRelaySession && cmd.via === "paired") takeChangesFromPhone(cmd.params);
           break;
         }
         // A message to a teammate ("Your team" on the phone), on the same terms.
