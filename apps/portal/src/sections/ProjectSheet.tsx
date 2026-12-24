@@ -9,7 +9,7 @@ import { addHappened, foundAny, happenedWords, healthHint, wordingAsk, whatHappe
 import { mini, toPortalError } from "../host";
 import { Async, EmptyState, MoreMenu, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
-import { useSharedProject } from "../sharedProject";
+import { projectDid, useSharedProject } from "../sharedProject";
 import {
   HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText, isClosed,
   isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
@@ -441,6 +441,7 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
           return;
         }
         if (!active.current) return;
+        projectDid("posted a check-in");
         toast(`Posted a check-in for ${row.name}`);
         await onPosted().catch(() => {});
       });
@@ -651,6 +652,7 @@ function MilestoneDialog({ row, m, onClose, onSaved }: { row: ProjectRow; m?: Mi
                 : api.createMilestone(project, { title, ...(description ? { description } : {}), ...(dueDate ? { dueDate } : {}) }),
         () => {
           if (!live.current) return;
+          projectDid(m ? "changed a milestone" : "added a milestone");
           live.current = false;
           return onSaved();
         }));

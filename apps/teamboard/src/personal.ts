@@ -8,6 +8,7 @@ import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, Fie
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
 import { MAX_DEPENDENCIES } from "./plan";
 import type { DecisionRecord, WorkDecision } from "./decisions";
+import type { ImportRecord } from "./bringPlan";
 
 /** The little of `storage.kv` the personal board needs. */
 export interface KvStore {
@@ -47,7 +48,8 @@ export const PERSONAL_FIELDS: FieldDef[] = [{
 
 /** `taskId` waits on `dependsOn`. Milestones and blockers are optional: a board saved before they existed has neither. */
 export interface PersonalDep { taskId: string; dependsOn: string }
-export interface PersonalState { v: 1; seq: number; createdAt: number; tasks: Task[]; comments: Comment[]; milestones?: Milestone[]; deps?: PersonalDep[] }
+export interface PersonalState { v: 1; seq: number; createdAt: number; tasks: Task[]; comments: Comment[]; milestones?: Milestone[]; deps?: PersonalDep[]; /** What was imported, the newest first, so it can be taken back (bringBoard.ts). */ imports?: PersonalImport[] }
+export interface PersonalImport extends ImportRecord { /** The milestone it made for its tasks. */ milestoneId?: string }
 
 /** A task as it was when it was deleted, with what went with it: enough to put it back. */
 export interface DeletedTask { task: Task; /** Where it was in its column. */ index: number; comments: Comment[]; deps: PersonalDep[] }
@@ -56,7 +58,7 @@ const me = { id: PERSONAL_ME.id, name: PERSONAL_ME.name };
 const notFound = () => Object.assign(new Error("That task is no longer on your personal board."), { code: "not_found" });
 const fixedSetup = () => new Error("A personal board keeps a simple To do, Doing, Done setup. Board settings and templates belong to organisation boards.");
 
-function makeTask(workspace: string, id: string, now: number, t: Partial<Task> & Pick<Task, "title" | "column" | "order">): Task {
+export function makeTask(workspace: string, id: string, now: number, t: Partial<Task> & Pick<Task, "title" | "column" | "order">): Task {
   return {
     id, boardId: personalKey(workspace), workspaceId: bare(workspace), projectId: null,
     notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: me, via: null, createdAt: now, updatedAt: now, commentCount: 0,
@@ -64,7 +66,7 @@ function makeTask(workspace: string, id: string, now: number, t: Partial<Task> &
   };
 }
 
-const taskId = (now: number, seq: number) => `tsk_${now.toString(36)}${seq.toString(36).padStart(3, "0")}`;
+export const taskId = (now: number, seq: number) => `tsk_${now.toString(36)}${seq.toString(36).padStart(3, "0")}`;
 
 /** A first board that shows what it is for: three real starting points, never an empty page. */
 export function seedState(workspace: string, now = Date.now()): PersonalState {
@@ -89,7 +91,7 @@ export function seedState(workspace: string, now = Date.now()): PersonalState {
 /** One of the board's own starting points that nobody has touched yet: it says what the board is for and is nothing to do. */
 export const isUntouchedStarter = (t: Task): boolean => !t.assignee && t.updatedAt === t.createdAt && seedState("").tasks.some((s) => s.title === t.title);
 
-const validState = (v: unknown): v is PersonalState =>
+export const validState = (v: unknown): v is PersonalState =>
   !!v && typeof v === "object" && (v as PersonalState).v === 1 && Array.isArray((v as PersonalState).tasks) && Array.isArray((v as PersonalState).comments);
 
 /**
@@ -347,8 +349,11 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
   return personalBoard(store, ctx, clock, writer).api;
 }
 
+/** One change of the whole board, made on what is there at that moment and written in one go, or not at all. */
+export type ChangeBoard = <T>(fn: (s: PersonalState, now: number) => T | Promise<T>) => Promise<T>;
+
 /** The personal board's api and its work queue, sharing one write queue. */
-export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now, writer: string = OWNER_WRITER): { api: BoardApi; work: PersonalWork } {
+export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now, writer: string = OWNER_WRITER): { api: BoardApi; work: PersonalWork; change: ChangeBoard } {
   const ws = ctx.workspace;
   const key = personalKey(ws);
   let queue: Promise<unknown> = Promise.resolve();
@@ -376,7 +381,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
   };
   // One change at a time here; and against the other side (the view, the worker the host wakes), compare-and-set on the board's
   // one key, read again on a conflict. A change that changes nothing writes nothing, so the host is not woken for it.
-  const change = <T>(fn: (s: PersonalState, now: number) => T | Promise<T>): Promise<T> => {
+  const change: ChangeBoard = <T>(fn: (s: PersonalState, now: number) => T | Promise<T>): Promise<T> => {
     const run = queue.then(async () => {
       for (let attempt = 0; ; attempt++) {
         const raw = await store.get<PersonalState>(key);
@@ -671,7 +676,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       await store.compareExchange(k, cur, undefined).catch((e) => { if ((e as { code?: unknown })?.code === "unsupported") return drop(); throw e; });
     },
   };
-  return { api, work };
+  return { api, work, change };
 }
 
 /**
