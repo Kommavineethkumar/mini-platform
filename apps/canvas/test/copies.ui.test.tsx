@@ -89,7 +89,7 @@ const press = async (b: HTMLElement) => { await act(async () => { b.click(); });
 const rows = () => [...(sheet()?.querySelectorAll<HTMLElement>(".copy-row") ?? [])].map((r) => ({ text: r.textContent ?? "", box: r.querySelector<HTMLInputElement>("input"), el: r }));
 const rowOf = (words: string) => { const r = rows().find((x) => x.text.includes(words)); if (!r) throw new Error(`no row "${words}" in ${rows().map((x) => x.text).join(" / ")}`); return r; };
 let later = 0;
-const back = async () => { await act(async () => { vi.spyOn(Date, "now").mockReturnValue(Date.now() + (later += 5000)); window.dispatchEvent(new Event("focus")); vi.mocked(Date.now).mockRestore(); }); await tick(40); };
+const back = async () => { later += 5000; await act(async () => { vi.spyOn(Date, "now").mockReturnValue(Date.now() + later); window.dispatchEvent(new Event("focus")); vi.mocked(Date.now).mockRestore(); }); await tick(40); };
 const kept = async () => readCopies(await kv.get(COPIES_KEY));
 /** A board whose frame is a note, both the same. */
 async function withNote(scope?: CollabScope) {
