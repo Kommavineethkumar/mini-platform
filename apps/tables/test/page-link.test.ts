@@ -162,3 +162,12 @@ it("keeps the longest table the Browser reads", async () => {
   expect(await t.update({ ...long, rows: long.rows.slice(1000).map((r) => [r[0], r[1], "1.00", r[3]]) })).toMatchObject({ changed: 1000, gone: 1000 });
   expect(await t.update(long, "2026-12-26 08:00")).toMatchObject({ changed: 1000, added: 0 });
 });
+
+it("takes only the columns the person ticked, and still tells what became of the others", async () => {
+  const t = setup();
+  expect(await t.start({ take: [2, 1] })).toEqual({ path: "Rates.csv", key: ["Name"] });
+  expect(t.text()?.split("\r\n")[1]).toBe("US dollar,1.0923");
+  expect(await t.update({ columns: ["Name", "Currency", "Rate"], rows: RATES.rows.map(([a, b, c]) => [c, a, a === "USD" ? "1.2" : b]) })).toMatchObject({ changed: 1 });
+  expect((await t.link()).fresh).toBeUndefined();
+  expect(await t.update({ columns: ["Name", "Currency", "Buy"], rows: RATES.rows.map(([a, b, c]) => [c, a, b]) })).toMatchObject({ why: "columns", words: "The table on the page has no column “Rate” any more. It has “Buy” now." });
+});

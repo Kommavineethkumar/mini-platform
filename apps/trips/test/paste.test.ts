@@ -15,6 +15,17 @@ describe("reading a confirmation", () => {
 > Arrival 11:10 Pisa (PSA)
 > Free changes until 10 May 2027. Paid on 3 May 2027.`)).toEqual({ type: "flight", title: "Flight EX 1675", from: "2027-05-14", fromTime: "10:15", toTime: "11:10", code: "HX7K2P", notes: [] });
   });
+  it("reads where a flight goes when the airports stand behind their towns", () => {
+    const at = (way: string) => readBooking(`Booking reference: K7QX2M\n${way}\nFlight EX 456\n14 May 2027\nDeparture 10:30  Arrival 12:05`).title;
+    expect(at("Chennai (MAA) to Goa (GOX)")).toBe("Flight EX 456, Chennai to Goa");
+    expect(at("New York (JFK) - Rome (FCO)")).toBe("Flight EX 456, New York to Rome");
+    expect(at("Chennai to Goa in two hours")).toBe("Flight EX 456");
+  });
+  it("reads an address that stands under the name of a stay, and nothing else that stands there", () => {
+    const under = (line: string) => readBooking(`Your booking is confirmed!\nHotel Belvedere\n${line}\nCheck-in Friday 14 May 2027 (from 15:00)\nCheck-out Monday 17 May 2027`);
+    expect(under("Calangute - Baga Road, Baga, Goa 403516, India")).toMatchObject({ title: "Hotel Belvedere", place: "Calangute - Baga Road, Baga, Goa 403516, India" });
+    for (const other of ["Free WiFi, breakfast, pool", "2 rooms, 7 nights", "Friday, 14 May 2027, 15:00, two rooms", "Questions, changes, more: help@hotel.example 24", "Phone: +39 055 123 4567"]) expect(under(other).place, other).toBeUndefined();
+  });
   it("reads a stay with its address and phone number", () => {
     expect(readBooking(`Your booking at Hotel Giotto is confirmed.
 Confirmation number: 3456.789.012

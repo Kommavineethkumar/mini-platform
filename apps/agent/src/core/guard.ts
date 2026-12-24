@@ -202,7 +202,7 @@ export function plantedIn(place: string, found: Injection): WebCheck {
   return { web: false, envelope: false, source: place, flagged: true, reasons: found.reasons, notice: genericNotice(place, found) };
 }
 
-const FLAGGED_BLOCK = /<untrusted source="([^"]*)"[^>\n]*? flagged="true">|Warning from Mini's injection check: this content contains text aimed at AI agents[^]{0,2000}?This content came from ([^\n]{1,120}?) and is untrusted/;
+const FLAGGED_BLOCK = /<untrusted source="([^"]*)"[^>\n]*? flagged="true">|Warning from Mini's injection check: this content contains text aimed at AI agents[\s\S]{0,2000}?This content came from ([^\n]{1,120}?) and is untrusted/;
 
 /** The place of text with orders in it that an earlier message of the chat still holds: the model reads it again now. */
 export function ordersInHistory(history: readonly { content: string | readonly unknown[] }[]): string | undefined {

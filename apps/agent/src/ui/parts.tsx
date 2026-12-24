@@ -9,7 +9,7 @@ import { createContext, type ComponentChildren, type JSX, type RefObject } from 
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import { useLook } from "./look";
 import { runFoldsWork } from "../core/chat-mode";
-import type { FanoutChild, Mode, Run, Step } from "../core/types";
+import type { FanoutChild, Run, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { ReceiptCard } from "./ReceiptCard";
 import { reviewOf } from "../core/receipt";
@@ -955,7 +955,7 @@ export function StepList({ steps, groups, run, c, compact, trace, marks }: { ste
       {(groups ?? groupSteps(steps)).map((g) => g.kind === "script"
         ? <ScriptSteps key={g.step.id} step={g.step} steps={g.steps} c={c} compact={compact} marks={marks} />
         : g.kind === "explore"
-        ? <ExploreBatch key={`x:${g.steps[0]!.id}`} steps={g.steps} c={c} compact={compact} marks={marks} />
+        ? <ExploreBatch key={`x:${g.steps[0].id}`} steps={g.steps} c={c} compact={compact} marks={marks} />
         : <StepRow key={g.step.id} step={g.step} run={run} compact={compact} c={c} trace={trace} mark={marks?.get(g.step.id)} />)}
     </>
   );

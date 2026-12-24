@@ -38,7 +38,7 @@ export interface LookBack {
   seq: number; at: number;
   value: unknown;
 }
-export interface Note { /** The entry it is kept in. */ key: string; /** How "Me too" and a task name it. */ ref: string; by: string; byName: string; at: number; asked: number; part: Part; text: string; /** Who else says so. */ too: string[]; seq: number; value: unknown }
+export interface Note { /** The entry it is kept in. */ key: string; /** How "Me too" and a task name it. */ ref: string; by: string; byName: string; at: number; asked: number; part: Part; text: string; /** Who else says so. */ too: string[]; /** The agent that wrote it for them. */ via?: string; seq: number; value: unknown }
 /** A task made of a look back. How it stands is what the Board says. */
 export interface Next { key: string; by: string; at: number; task: string; title: string; /** The note it came from. */ ref?: string; seq: number }
 export interface Looked { look: LookBack; open: boolean; /** When it closed, for one that has. */ ended?: number; notes: Note[]; next: Next[]; /** Who wrote something. */ people: string[] }
@@ -61,6 +61,9 @@ export const nextValue = (n: { task: string; title: string; ref?: string }): Rec
 
 /** What was typed, a line for each thing: `- ` and `* ` in front of a line are how some people write a list. */
 export const linesOf = (text: string): string[] => text.split(/\r?\n/).map((l) => goalLine(l.replace(/^\s*[-*•]\s+/, ""), NOTE_MAX)).filter(Boolean);
+
+/** Is a line longer than one note can be? It is said before it is shared: nothing is cut without a word. */
+export const lineTooLong = (text: string): boolean => text.split(/\r?\n/).some((l) => [...goalLine(l.replace(/^\s*[-*•]\s+/, ""), l.length)].length > NOTE_MAX);
 
 /** The parts of an entry's id, when whoever wrote it is the person it names. */
 function named(e: CoreEntry, kind: string, parts: number): string[] | null {
@@ -94,8 +97,8 @@ export function looksOf(entries: Iterable<CoreEntry>, now: number): { open: Look
     if (!at) continue;
     const n = named(e, "note", 4);
     if (n && isPart(v.part)) {
-      const text = goalLine(v.text, NOTE_MAX);
-      if (text) at.notes.push({ key: e.id, ref: `${n[2]}:${n[3]}`, by: e.by, byName: viaName(v.name) ?? "A teammate", at: time(e.at) ?? 0, asked: when(v.asked, e), part: v.part, text, too: [], seq: e.seq, value: v });
+      const text = goalLine(v.text, NOTE_MAX), via = viaName(v.via);
+      if (text) at.notes.push({ key: e.id, ref: `${n[2]}:${n[3]}`, by: e.by, byName: viaName(v.name) ?? "A teammate", at: time(e.at) ?? 0, asked: when(v.asked, e), part: v.part, text, too: [], ...(via ? { via } : {}), seq: e.seq, value: v });
     } else if (named(e, "too", 3) && Array.isArray(v.notes)) too.push({ look: at, by: e.by, refs: v.notes });
     else if (named(e, "next", 4) && typeof v.task === "string" && ID.test(v.task)) {
       const title = goalLine(v.title, 200);

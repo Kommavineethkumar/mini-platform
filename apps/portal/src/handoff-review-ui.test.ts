@@ -755,12 +755,12 @@ it("distinguishes same-title run handoffs using only the current unambiguous pro
     expect.stringContaining("Reference › Review"),
     expect.stringContaining("Project not confirmed in your current list"),
   ]);
-  await act(() => choices[1]!.click());
+  await act(() => choices[1].click());
   expect(root.textContent).toMatch(/Reference › Review · Respond by/);
   expect(root.textContent).not.toMatch(/Platform › Review · Respond by/);
 
   // The same active view receives a directory that no longer resolves the selected project uniquely.
-  fx.workspaces = [fx.workspaces[0]!, ...[1, 2].map(index => ({
+  fx.workspaces = [fx.workspaces[0], ...[1, 2].map(index => ({
     id: `different-workspace-${index}`, name: `Do not guess ${index}`, role: "viewer",
     projects: [{ id: index === 1 ? "peer-project" : "acct/peer-project", name: "Review", role: "viewer" }],
   }))];

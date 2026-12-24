@@ -84,7 +84,7 @@ type GatewayRev = (u64, u64);
 
 /// The revisions a cached gateway summary is valid for.
 pub fn gateway_rev(state: &HostState) -> (u64, u64) {
-    (state.store.kv_core_revision(), state.store.account_revision())
+    (state.store.kv_org_policy_revision(), state.store.account_revision())
 }
 
 /// The cached gateway summary of `acct/org` if it was read at `rev` (`Some(None)`: known to be absent).

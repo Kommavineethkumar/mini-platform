@@ -15,6 +15,8 @@ import "./previews.css";
 type Look = "page" | "text";
 /** The look chosen last, kept for as long as Files is open: someone reading raw text goes on reading raw text. */
 let look: Look = "page";
+/** A longer text than this opens as text: laying out a whole book takes a moment, so that waits for the press on Page. */
+const LONG = 200_000;
 
 /** What a page's links and pictures do. `file` answers null for a path Files would not open. */
 type Links = { file: (path: string) => string | null; follow: (to: LinkTo) => void; put?: PutCommand };
@@ -95,7 +97,7 @@ function rawParts(text: string, at: { id: string; line: number }[]): ComponentCh
  */
 export function PageView({ path, text, size, openFile, bar }: { path: string; text: string; size: number; openFile?: (path: string) => void; bar?: ComponentChildren }) {
   const only = !!bar || !openFile;
-  const [shown, setShown] = useState<Look>(only ? "page" : look);
+  const [shown, setShown] = useState<Look>(only ? "page" : text.length > LONG ? "text" : look);
   const root = useRef<HTMLDivElement>(null);
   const page = useMemo(() => parsePage(text), [text]);
   /** The heading at the top of the view, so changing the look keeps the place. */
@@ -149,7 +151,7 @@ export function PageView({ path, text, size, openFile, bar }: { path: string; te
     {only ? bar : <div class="preview-meta pv-seg"><span class="pv-line">Markdown · {formatBytes(size)}</span>
       <Segmented label="How to show this file" value={shown} onChange={choose} items={[{ value: "page", label: "Page" }, { value: "text", label: "Text" }]} /></div>}
     <div class="text-preview pv-split">
-      {!only && page.outline.length > 0 && <nav aria-label="Markdown outline" class="outline pv-outline">{page.outline.map((e) =>
+      {!only && page.outline.length > 1 && <nav aria-label="Markdown outline" class="outline pv-outline">{page.outline.map((e) =>
         <button type="button" key={e.id} title={e.text} style={{ paddingInlineStart: `calc(var(--sp-2) + ${Math.min(e.level - top, 4)} * var(--sp-25))` }} onClick={() => go(e.id)}>{e.text}</button>)}</nav>}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
       <section class="pv-scroll" aria-label="File text" tabIndex={0}>{body}</section>

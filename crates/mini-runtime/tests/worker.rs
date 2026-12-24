@@ -312,6 +312,35 @@ async fn run(
     .await
 }
 
+/// A computer that travels: the hours a worker sees are those of the zone the machine is in now, not of the one Mini was started in.
+/// The zone belongs to the whole process, so the test runs itself again in a process of its own.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dates_follow_a_time_zone_that_changes_while_running() {
+    const ALONE: &str = "MINI_TEST_ZONE_ALONE";
+    if std::env::var_os(ALONE).is_none() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "dates_follow_a_time_zone_that_changes_while_running", "--nocapture"])
+            .env(ALONE, "1")
+            .env("TZ", "UTC0")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        return;
+    }
+    let a = app(
+        r#"export default { "calc.hour.v1": () => ({ hour: new Date(1798132800000).getHours(), offset: new Date(1798132800000).getTimezoneOffset() }) };"#,
+        json!([action("calc.hour.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    let was = run(&exec, &a, "calc.hour.v1", json!({}), env.clone()).await.unwrap();
+    assert_eq!(was, json!({ "hour": 17, "offset": 0 }));
+    std::env::set_var("TZ", "IST-5:30");
+    let now = run(&exec, &a, "calc.hour.v1", json!({}), env).await.unwrap();
+    assert_eq!(now, json!({ "hour": 22, "offset": -330 }));
+}
+
 /// An app's own tests run in Node, which has more than a worker here does. A worker that trips over the difference while it loads takes
 /// every action, widget and search of its app with it, so each one that is built is loaded in the real runtime.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

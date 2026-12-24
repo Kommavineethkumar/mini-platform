@@ -19,6 +19,8 @@ export const NAME_MAX = 60, ABOUT_MAX = 300, LABEL_MAX = 120, CHOICE_MAX = 80, T
 export const TITLE_MAX = 200, NOTES_MAX = 10_000;
 export const LONG_MAX = 4_000;
 const ID_MAX = 200, FORM_ID = /^form\.[a-z0-9][a-z0-9-]{5,39}$/, ASK_ID = /^[a-z0-9]{1,24}$/;
+/** The form a shared item's key names (a form's own id, `form.<id>`), or undefined. Whether it is there, the board says. */
+export const formOfKey = (key: string): string | undefined => (FORM_ID.test(key) ? key : undefined);
 export const newFormId = (random: () => string = () => crypto.randomUUID()): string => `form.${random().toLowerCase()}`;
 
 export type AskKind = "line" | "text" | "choice" | "due" | "date" | "yes";
@@ -87,6 +89,11 @@ export const readForms = (entries: Iterable<{ id: string; value: unknown }>): Re
     .sort((a, b) => Number(!!a.shut) - Number(!!b.shut) || a.name.localeCompare(b.name, undefined, { numeric: true }) || (a.id < b.id ? -1 : 1));
 export const nameTaken = (name: string, forms: readonly RequestForm[], but?: string): boolean => forms.some((f) => f.id !== but && f.name.toLocaleLowerCase() === cleanName(name).toLocaleLowerCase());
 
+/** A room's entries as the portal gives them, without those that were removed. */
+export function entriesOf(raw: unknown): { id: string; value: unknown; by: string }[] {
+  return Object.entries(rec(rec(raw)?.entries) ?? {}).flatMap(([id, v]) => { const e = rec(v); return e && e.tomb !== true && typeof e.by === "string" ? [{ id, value: e.value, by: e.by }] : []; });
+}
+
 /** Which form a task came from, and who asked. */
 export interface StoredRequest { t: "request"; v: 1; task: string; person: string; form: Named; at: number }
 export const requestKey = (task: string): string => `r:${task}`;
@@ -103,6 +110,11 @@ export function requestsByTask(entries: Iterable<{ id: string; value: unknown; b
   for (const e of entries) if (requestProblem(e.id, e.value) === null && bare(e.by) === (e.value as StoredRequest).person) out.set((e.value as StoredRequest).task, e.value as StoredRequest);
   return out;
 }
+/** The form this task was asked for with, by name. Only the word of whoever added the task counts: a teammate cannot say it for them. */
+export const askedWith = (requests: RequestsByTask, task: { id: string; createdBy?: { id: string } | null }): string | undefined => {
+  const r = requests.get(task.id);
+  return r && task.createdBy && bare(task.createdBy.id) === r.person ? r.form.name : undefined;
+};
 
 // ---------------------------------------------------------------- making a form
 

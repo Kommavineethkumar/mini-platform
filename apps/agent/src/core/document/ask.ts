@@ -116,7 +116,7 @@ export function documentAsk(input: unknown): DocumentAsk | { error: string } {
     if (typeof f === "string") wrong.push(f);
     else { names.add(f.name); facts.push(f); }
   }
-  const used = new Set([...text.matchAll(SLOT)].map((m) => m[1]!));
+  const used = new Set([...text.matchAll(SLOT)].map((m) => m[1]));
   if (!wrong.length) for (const name of used) if (!names.has(name)) wrong.push(`the text has {{${name}}}, and no fact has that name`);
   const needed = new Set([...used, ...facts.flatMap((f) => (f.kind === "of" ? f.of : []))]);
   for (const f of facts) {

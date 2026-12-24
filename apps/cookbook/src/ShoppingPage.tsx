@@ -112,7 +112,8 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
       <header class="head">
         <div class="head-text">
           <h1>{items.length ? toBuyText(list.left) : "Shopping list"}</h1>
-          {(list.ticked > 0 || yours > 0) && <p class="muted">{[youGet(yours, list.left), list.ticked ? `${list.ticked} ticked` : ""].filter(Boolean).join(", ")}{mayWrite && list.ticked > 0 && <LinkButton onClick={() => clear({ ticked: true })}>Clear ticked</LinkButton>}</p>}
+          {/* There from the start: the first tick must not push the list down under the pointer. */}
+          {(list.ticked > 0 || yours > 0 || (list.left > 0 && mayWrite)) && <p class="muted ticks-line">{[youGet(yours, list.left), list.ticked ? `${list.ticked} ticked` : ""].filter(Boolean).join(", ") || "Tick what you have."}{mayWrite && list.ticked > 0 && <LinkButton onClick={() => clear({ ticked: true })}>Clear ticked</LinkButton>}</p>}
         </div>
         {list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
         {menu.length > 0 && <More label="More" items={menu} />}

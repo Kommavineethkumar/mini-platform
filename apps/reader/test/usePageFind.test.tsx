@@ -123,11 +123,11 @@ describe("usePageFind", () => {
     expect([at(s.hit), s.n]).toEqual([[5, 0], 5]);
     expect(out.go).toMatchObject({ page: 5, ordinal: 0 });
     expect(out.go!.seq).toBeGreaterThan(go.seq);
-    s = out.pick(out.hits[1]!)!;
+    s = out.pick(out.hits[1])!;
     await show({});
     expect([at(out.current), s.n]).toEqual([[3, 0], 2]);
     const again = out.go!.seq;
-    out.pick(out.hits[1]!);
+    out.pick(out.hits[1]);
     await show({});
     expect(out.go!.seq).toBeGreaterThan(again); // the same hit again is a new request to go
   });

@@ -42,7 +42,7 @@ describe("the sidebar's rows while Presenting", () => {
   });
   it("keeps whose row it is, so a click still reaches the right app", () => {
     presenting.value = true;
-    const r = entries.value[0]!;
+    const r = entries.value[0];
     expect({ appId: r.appId, id: r.id, pinned: r.pinned, redacted: r.redacted }).toEqual({ appId: "dev.mini.notes", id: "pinned", pinned: true, redacted: true });
   });
   it("leaves an app that declares nothing alone unless the row is marked", () => {
@@ -51,9 +51,9 @@ describe("the sidebar's rows while Presenting", () => {
   });
   it("goes back to normal when Presenting ends", () => {
     presenting.value = true;
-    expect(entries.value[0]!.title).toBe("Private item");
+    expect(entries.value[0].title).toBe("Private item");
     presenting.value = false;
-    expect(entries.value[0]!.title).toBe("Salary review");
+    expect(entries.value[0].title).toBe("Salary review");
   });
   it("does the same on a locked Mini, and hides private rows when the person chose to show nothing there", () => {
     protection.value = { state: "locked" } as never;
