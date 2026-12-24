@@ -189,6 +189,8 @@ const q = (o: Record<string, string | number | undefined>) => {
 };
 
 /** `POST /packages/inspect`: the package's identity and permission lines (same lines as an install review). */
+/** What moving downloads did: where each file is now (`item`: its path in the workspace), and which stayed and why. */
+export interface FiledDownloads { moved: { id: string; name: string; path: string; item?: string }[]; left: { id: string; reason: string }[] }
 export interface PackageInspect { appId: string; name: string; version: string; publisher: string; sha256: string; capabilities: InstallReview["capabilities"] }
 
 /** An install review as the shell uses it. The host sends it flat (`{id, appId, name, …}`); `normalizeReview` reshapes it. */
@@ -655,6 +657,9 @@ export const api = {
   seedWorkspace: (id: string) => req<{ id: string; name: string; folder?: string }>("POST", `/api/v1/local/workspaces/${encodeURIComponent(id)}/seed`, {}),
   /** The folder a team workspace has on this computer; null takes it away. */
   setTeamFolder: (context: Context, folder: string | null) => req<{ workspace: string; folder: string | null }>("PUT", "/api/v1/team/workspace-folder", { context, folder }),
+  /** Move files the person downloaded, by their rows in the Browser's list, into a folder of the workspace (labs.projects). */
+  fileDownloads: (b: { context: Context; ids: string[]; folder: string }) => req<FiledDownloads & { undo?: string }>("POST", "/api/v1/project-downloads", b),
+  unfileDownloads: (undo: string) => req<FiledDownloads>("POST", "/api/v1/project-downloads/undo", { undo }),
   updateLocalWorkspace: (id: string, patch: { name?: string; folder?: string | null }) => req("PATCH", `/api/v1/local/workspaces/${encodeURIComponent(id)}`, patch),
   deleteLocalWorkspace: (id: string) => req("DELETE", `/api/v1/local/workspaces/${encodeURIComponent(id)}`),
 

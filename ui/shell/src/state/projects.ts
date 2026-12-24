@@ -42,6 +42,8 @@ export interface Project {
   env?: ProjectEnv;
   /** The person said "Not now" when asked whether it needs one. */
   envAsked?: true;
+  /** Where downloads it takes go when its environment names no folder in the workspace, and whether it takes each new one by itself. */
+  downloads?: { folder?: string; always?: true };
   /** The person's projects it may ask and that may ask it, by id: written on both. One that is gone counts for nothing. */
   asks?: string[];
   openedAt: number;
@@ -63,6 +65,12 @@ export const emptyProjects = (): ProjectsState => ({ v: PROJECTS_VERSION, projec
 export const newProjectId = (rand: () => number = Math.random) => `pj_${Array.from({ length: 8 }, () => Math.floor(rand() * 36).toString(36)).join("")}`;
 export const cleanName = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
 const clip = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
+
+/** A project's name as the name of a folder that all three systems can keep. */
+export function folderName(name: string): string {
+  const clean = name.replace(/[\p{Cc}\p{Cf}/\\:*?"<>|]/gu, " ").replace(/\s+/g, " ").replace(/^[. ]+/, "").slice(0, MAX_NAME).replace(/[. ]+$/, "");
+  return !clean ? "Project" : /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(clean) ? `Project ${clean}` : clean;
+}
 
 // ---------------------------------------------------------------- colours
 
@@ -270,7 +278,7 @@ export function restoreItems(s: ProjectsState, id: string, was: readonly Project
     return back.length ? { ...p, items: [...p.items, ...back].sort((a, b) => a.addedAt - b.addedAt).slice(0, MAX_ITEMS) } : p;
   });
 }
-export const updateProject = (s: ProjectsState, id: string, patch: Partial<Pick<Project, "name" | "color" | "about" | "openedAt" | "env" | "envAsked">>): ProjectsState =>
+export const updateProject = (s: ProjectsState, id: string, patch: Partial<Pick<Project, "name" | "color" | "about" | "openedAt" | "env" | "envAsked" | "downloads">>): ProjectsState =>
   put(s, id, (p) => {
     const n: Project = { ...p, ...patch };
     n.name = cleanName(n.name) || p.name;
@@ -278,6 +286,7 @@ export const updateProject = (s: ProjectsState, id: string, patch: Partial<Pick<
     const about = (n.about ?? "").trim().slice(0, MAX_ABOUT);
     if (about) n.about = about; else delete n.about;
     if (!n.env) delete n.env;
+    if (!n.downloads?.folder && !n.downloads?.always) delete n.downloads;
     return (Object.keys({ ...p, ...n }) as (keyof Project)[]).every((k) => p[k] === n[k]) ? p : n;
   });
 /** The two may ask each other: the person said so once (`on`), or took it back. */
@@ -356,12 +365,14 @@ function movedItem(i: ProjectItem, from: string, to: string): ProjectItem {
 
 /**
  * The person renamed or moved `from` to `to` in Files (workspace paths): every project's pointers to it go along, a folder's with all
- * that is in it. One that lands on a thing the project has already is that thing.
+ * that is in it, and so does the folder its downloads go in. One that lands on a thing the project has already is that thing.
  */
 export function followMoves(s: ProjectsState, from: string, to: string): ProjectsState {
   if (!from || !to || from === to) return s;
   let next = s;
   for (const p of s.projects) {
+    const kept = p.downloads?.folder;
+    if (kept === from || kept?.startsWith(`${from}/`)) next = put(next, p.id, (x) => ({ ...x, downloads: { ...x.downloads, folder: to + kept.slice(from.length) } }));
     const items = p.items.map((i) => movedItem(i, from, to));
     if (items.every((i, n) => i === p.items[n])) continue;
     const have = new Set(items.filter((i, n) => i === p.items[n]).map(thingKey));
@@ -439,6 +450,12 @@ function parseItem(v: unknown): ProjectItem | null {
   if (o.kind === "tab" && !url) return null;
   return { appId, id, kind: o.kind as EntryKind, title: clip(typeof o.title === "string" ? o.title : "", MAX_TITLE) || "Untitled", ...(url ? { url } : {}), addedAt: time(o.addedAt), ...(str(o.shareId, 100) ? { shareId: o.shareId as string } : {}) };
 }
+/** The folder is a path of plain names in the workspace, so what does not read as one is let go. */
+function readDownloads(v: unknown): Project["downloads"] {
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  const folder = typeof o.folder === "string" && o.folder.length <= 190 && o.folder.split("/").every((part) => part === folderName(part)) ? o.folder : "";
+  return folder || o.always === true ? { ...(folder ? { folder } : {}), ...(o.always === true ? { always: true as const } : {}) } : undefined;
+}
 function parseProject(v: unknown): Project | null {
   if (!v || typeof v !== "object") return null;
   const o = v as Record<string, unknown>;
@@ -449,10 +466,10 @@ function parseProject(v: unknown): Project | null {
   const asks = [...new Set((Array.isArray(o.asks) ? o.asks : []).filter((x): x is string => typeof x === "string" && PROJECT_ID.test(x) && x !== id))].slice(0, MAX_PROJECTS);
   const apps = [...new Set((Array.isArray(o.apps) ? o.apps : []).filter((a): a is string => !!str(a, 200)))].slice(0, MAX_APPS);
   const about = typeof o.about === "string" ? o.about.trim().slice(0, MAX_ABOUT) : "";
-  const team = str(o.team, 200), env = readEnv(o.env);
+  const team = str(o.team, 200), env = readEnv(o.env), downloads = readDownloads(o.downloads);
   return {
     id, name, color: (PROJECT_COLORS as readonly unknown[]).includes(o.color) ? (o.color as string) : PROJECT_COLORS[0], ...(about ? { about } : {}), apps, items,
-    ...(team ? { team } : {}), ...(env ? { env } : {}), ...(o.envAsked === true ? { envAsked: true as const } : {}), ...(asks.length ? { asks } : {}), openedAt: time(o.openedAt), createdAt: time(o.createdAt),
+    ...(team ? { team } : {}), ...(env ? { env } : {}), ...(o.envAsked === true ? { envAsked: true as const } : {}), ...(downloads ? { downloads } : {}), ...(asks.length ? { asks } : {}), openedAt: time(o.openedAt), createdAt: time(o.createdAt),
   };
 }
 

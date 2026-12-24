@@ -64,6 +64,7 @@ import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLay
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
 import type { ProjectEnv } from "./projectEnv";
 import type { PickItem } from "./projectPick";
+import type { DownloadsAsk } from "./projectDownloads";
 import type { ChromeAct, DismissBy, GlideAct, RecentAct, RunChord, RunKey, ShellKey, LabKey } from "./shellKeys";
 import type { SwipeDir } from "./swipes";
 import type { PhonePad } from "./phonePad";
@@ -1137,6 +1138,10 @@ export type BridgeMessage =
   // Projects (labs): what a drag from such an app's list stands for, so a project in the sidebar can take it. The drag itself carries a mark
   // only. No items: the drag is over.
   | { mini: 1; type: "project.carry"; items: PickItem[] }
+  // Projects (labs): the person pressed Move in the Browser, for files they downloaded in a project (`auto`: that project takes them by
+  // itself). Rows of the Browser's own Downloads list by id, never a path. Heard only from the Browser, and answered to its frames with
+  // `command labs.project.downloads {done, rows}` (`@mini/types/projectDownloads`).
+  | ({ mini: 1; type: "project.downloads" } & DownloadsAsk)
   // Your events from other workspaces (labs, core setting `labs.otherSchedules`): Schedule names the days it shows (at most 42), and the shell
   // answers that view alone with `command labs.otherSchedules.places {places}`, titles and times of the person's own events elsewhere, or `{}`
   // while someone else may be looking. `open` opens one where it lives, only in a place that view was told about. Heard only from Schedule.

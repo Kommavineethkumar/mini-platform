@@ -288,6 +288,8 @@ export function addFound(id: string, found: readonly ProjectItem[]): boolean {
   announce(`Added ${r.added.length === 1 ? r.added[0]?.title : things(r.added.length)}`);
   return true;
 }
+/** Take them out again, for an Undo that says so itself. */
+export const dropFound = (id: string, keys: ReadonlySet<string>): boolean => commit(removeItems(projectsState.peek(), id, keys));
 /** The project in words for the Agent, or null while someone else may be looking. */
 export const projectBrief = (p: Project): string | null => (onlyYou.peek() ? briefOf(p, appName) : null);
 

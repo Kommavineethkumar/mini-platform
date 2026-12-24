@@ -13,6 +13,8 @@ import { addFound, addToProject, currentProject, deleteProjectWithUndo, editProj
 import { appName, entries } from "../../state/sidebar";
 import { activeContext } from "../../state/store";
 import { colorOf, keyOf, timeOf, type SbEntry } from "../../state/sidebarModel";
+import { takeAlways } from "../projectDownloads";
+import { projectKey, takesDownloads } from "../projectFrames";
 import { ProjectTile } from "./Projects";
 import { EntryIcon } from "./rows";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
@@ -25,7 +27,7 @@ export function ProjectMenu({ at, onClose, onAbout, onAsk, pages }: { at: PanelA
   const p = byId(projects.value, at.id);
   if (!p) return null;
   const run = (f: () => void) => () => { onClose(); f(); };
-  const asks = pairedWith(p).length;
+  const asks = pairedWith(p).length, takes = takesDownloads(p);
   const saved = p.items.length > 0 || p.apps.length > 0 || !!p.about || !p.team;
   return (
     <Popover x={at.x} y={at.y} width={224} onClose={onClose} label={p.name}>
@@ -38,6 +40,7 @@ export function ProjectMenu({ at, onClose, onAbout, onAsk, pages }: { at: PanelA
       {asks > 0 && <MenuItem icon="chat" onClick={run(() => { pairSheet.value = p.id; })}>{asks === 1 ? "Can ask 1 project…" : `Can ask ${asks} projects…`}</MenuItem>}
       {pages && pages.closed > 0 && <MenuItem icon="popout" onClick={run(pages.bringBack)}>{pages.closed === 1 ? "Open its closed page" : `Open its ${pages.closed} closed pages`}</MenuItem>}
       {pages && pages.open > 0 && <MenuItem icon="x" sub={pages.open === 1 ? "It stays in the project" : "They stay in the project"} onClick={run(pages.putAway)}>{pages.open === 1 ? "Close its page" : `Close its ${pages.open} pages`}</MenuItem>}
+      {takes && <MenuItem icon="download" sub={takes === "always" ? undefined : "Each file you download in its pages"} onClick={run(() => takeAlways(projectKey(p), takes !== "always"))}>{takes === "always" ? "Stop moving downloads here" : "Move downloads here"}</MenuItem>}
       <MenuSep />
       <fieldset class="pj-colors" aria-label="Colour">
         {PROJECT_COLORS.map((c) => (

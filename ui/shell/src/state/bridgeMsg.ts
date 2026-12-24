@@ -30,6 +30,7 @@ import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { NAMES_ASKED, PAIR_ASKED } from "@mini/types/projectNames";
+import { DOWNLOADS_ASKED, parseDownloadsAsk, type DownloadsAsk } from "@mini/types/projectDownloads";
 import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type PickItem } from "@mini/types/projectPick";
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
@@ -160,6 +161,7 @@ export type AppMessage =
   /** Stain (labs, round one hundred and one): the Agent's memory sheet forgot a value it put into Mini; the relays ask again (frame/stainNotes.ts). */
   | { type: "stain.forgot" }
   /** Kin (labs): the person renamed a file or folder in Files' own Rename dialog, its workspace paths only (frame/kinMoves.ts). */
+  | ({ type: "project.downloads" } & DownloadsAsk)
   | { type: "files.moved"; from: string; to: string }
   /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
   | BarPreviewShownMessage
@@ -531,6 +533,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case CARRY_SAID: { // Projects (labs): the same apps; adds nothing until the drag is dropped on a project in the sidebar
       const items = parsePickItems(d.items, 0);
       return items ? { type: CARRY_SAID, items } : null;
+    }
+    case DOWNLOADS_ASKED: { // Projects (labs): read only from the Browser, with the lab on; names rows of its Downloads list, never a path (frame/projectDownloads.ts)
+      const ask = parseDownloadsAsk(d);
+      return ask ? { type: DOWNLOADS_ASKED, ...ask } : null;
     }
     case "stain.show": // Stain (labs): read only from Notes or the Editor, with the lab on, for a value the shell told that frame (frame/stainNotes.ts)
       return stainValue(d.value) && stainOrigin(d.origin) ? { type: "stain.show", value: d.value, origin: d.origin } : null;

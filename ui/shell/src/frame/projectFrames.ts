@@ -3,6 +3,7 @@
 // Browser also hears its own pages' names and addresses, so a closed one can be opened from its start page, and which project it is,
 // so its own lists can show one project's (apps/browser/src/projectTrail.ts). Nothing is said while
 // someone else may be looking (presenting, locked, someone beside the person), and `{}` once when there is nothing to say any more.
+// It hears whether the project can take a download, too (`takes`), never where it goes (./projectDownloads.ts).
 // Beside that, the Browser hears the ids of its own tabs that are in any project (`labs.projectPages`), so what it keeps of a page that
 // closes is there when the project is opened again. Ids it made itself, with no name, address or project, and nothing it shows: so
 // they are said while presenting too, when a tab closes like at any other time.
@@ -11,9 +12,9 @@
 import { effect } from "@preact/signals";
 import { labProjects } from "../state/labSignals";
 import { liveFrames } from "../state/liveFrames";
-import { FILES_APP, projectColor, type Project, teamId } from "../state/projects";
+import { FILES_APP, folderName, projectColor, type Project, teamId } from "../state/projects";
 import { currentProject, onlyYou, projects } from "../state/projectsStore";
-import { activeWorkspaceId, contexts } from "../state/store";
+import { activeWorkspaceId, appById, contexts } from "../state/store";
 import { allFrames, onFrameReady, post, type FrameCtx } from "./bridge";
 import { BROWSER_APP } from "./premendedPortal";
 import { wireProjectMoves } from "./projectMoves";
@@ -36,19 +37,28 @@ export function projectFolder(folder: string | undefined, workspaceFolder: strin
   return root && f.startsWith(`${root}/`) ? f.slice(root.length + 1) : "";
 }
 /** The folder the active workspace has on this computer, when the host said it. */
-function workspaceFolder(): string | undefined {
+export function workspaceFolder(): string | undefined {
   const tree = contexts.value, ws = activeWorkspaceId.value;
   return [...(tree?.local ?? []), ...(tree?.accounts ?? []).flatMap((a) => a.orgs).flatMap((o) => o.workspaces)].find((w) => w.id === ws)?.folder;
 }
 
-/** What `appId` is told of `p`. An app with nothing in the project is told nothing, its name included. `root`: the workspace's folder. */
-export function projectWord(p: Project | null, appId: string, root?: string): Record<string, unknown> {
+/** The folder of the workspace the project's downloads go in: the one its work is in, else one of its own with its name. */
+export const downloadsFolder = (p: Pick<Project, "name" | "env" | "downloads">, workspace: string | undefined): string =>
+  projectFolder(p.env?.folder, workspace) || p.downloads?.folder || folderName(p.name);
+
+/** Whether it can take a file downloaded in one of its pages: the workspace needs a folder, and Files to open the file from. */
+export const takesDownloads = (p: Project): "ask" | "always" | undefined =>
+  workspaceFolder() && filesThere() && p.items.some((i) => i.appId === BROWSER_APP) ? (p.downloads?.always ? "always" : "ask") : undefined;
+const filesThere = () => appById.value.get(FILES_APP)?.enabled === true;
+
+/** What `appId` is told of `p`. An app with nothing in the project is told nothing, its name included. `root`: the workspace's folder. `files`: the Files app is there. */
+export function projectWord(p: Project | null, appId: string, root?: string, files = false): Record<string, unknown> {
   const mine = p && TOLD.has(appId) ? p.items.filter((i) => i.appId === appId) : [];
   const folder = p && appId === FILES_APP ? projectFolder(p.env?.folder, root) : "";
   if (!p || (!mine.length && !folder)) return {};
   return {
     name: p.name, color: projectColor(p), ids: mine.map((i) => i.id),
-    ...(appId === BROWSER_APP ? { key: projectKey(p), pages: mine.flatMap((i) => (i.url ? [{ id: i.id, title: i.title, url: i.url }] : [])) } : {}),
+    ...(appId === BROWSER_APP ? { key: projectKey(p), pages: mine.flatMap((i) => (i.url ? [{ id: i.id, title: i.title, url: i.url }] : [])), ...(root && files ? { takes: p.downloads?.always ? "always" : "ask" } : {}) } : {}),
     ...(folder ? { folder } : {}),
   };
 }
@@ -76,7 +86,7 @@ function tellAllPages(only?: FrameCtx): void {
 const told = new WeakMap<FrameCtx, string>();
 function tell(ctx: FrameCtx): void {
   if (!ctx.ready || !TOLD.has(ctx.appId)) return;
-  const word = projectWord(onlyYou.peek() ? currentProject.peek() : null, ctx.appId, workspaceFolder());
+  const word = projectWord(onlyYou.peek() ? currentProject.peek() : null, ctx.appId, workspaceFolder(), filesThere());
   const sig = JSON.stringify(word);
   if ((told.get(ctx) ?? EMPTY) === sig) return;
   told.set(ctx, sig);

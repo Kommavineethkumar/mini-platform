@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addItems, addProject, briefOf, hasItem, addRows, appsOf, canHold, deleteProject, emptyProjects, followLive, freeName, heldBy, holds, insideWords, itemKey, keysFor, listProjects, MAX_ITEMS, MAX_PROJECTS, nextColor, outside, paired, pageUrl, pairProjects, parseProjects, removeItems, restoreItems, serializeProjects, shelvesOf, stripesOf, toggleApp, updateProject, type Project, type ProjectsState, followMoves, looseOf,
+  addItems, addProject, briefOf, hasItem, addRows, appsOf, canHold, deleteProject, emptyProjects, followLive, folderName, freeName, heldBy, holds, insideWords, itemKey, keysFor, listProjects, MAX_ITEMS, MAX_PROJECTS, nextColor, outside, paired, pageUrl, pairProjects, parseProjects, removeItems, restoreItems, serializeProjects, shelvesOf, stripesOf, toggleApp, updateProject, type Project, type ProjectsState, followMoves, looseOf,
 } from "./projects";
 import { fileWords, itemOfHit, itemsOfHits } from "./projectSearch";
 import { keyOf, type SbEntry } from "./sidebarModel";
@@ -148,6 +148,26 @@ describe("things that are not open", () => {
     expect(itemOfHit(hit("history", { url: "file:///x" }), 5)).toBeNull();
     expect(itemOfHit(hit("bot", { ref: "b" }), 5)).toBeNull();
     expect(itemOfHit(hit("chat", {}), 5)).toBeNull();
+  });
+});
+
+describe("where a project's downloads go", () => {
+  it("is a folder name all three systems can keep", () => {
+    expect(["Lisbon", "Q3: plan / budget?", "..hidden", "../../etc", "a\u202Eb\nc", "Trip.", "con", "com1.x", "///", "résumé 📄"].map(folderName))
+      .toEqual(["Lisbon", "Q3 plan budget", "hidden", "etc", "a b c", "Trip", "Project con", "Project com1.x", "Project", "résumé 📄"]);
+    for (const n of ["x".repeat(59) + " y", "a. . ."]) expect(folderName(folderName(n))).toBe(folderName(n));
+  });
+  it("is read back with care, and gone when nothing is said any more", () => {
+    const read = (downloads: unknown) => parseProjects(JSON.stringify({ v: 1, projects: [{ ...project("trip"), downloads }] })).state.projects[0]?.downloads;
+    expect(read({ folder: "Lisbon", always: true, more: 1 })).toEqual({ folder: "Lisbon", always: true });
+    expect(read({ folder: "Trips/Lisbon" })).toEqual({ folder: "Trips/Lisbon" });
+    for (const bad of ["x", null, [], {}, { folder: "../out" }, { folder: "/a" }, { folder: "a//b" }, { folder: ".ssh" }, { folder: 4, always: "yes" }]) expect(read(bad)).toBeUndefined();
+    const lisbon = updateProject(addProject(emptyProjects(), project("trip")), "pj_trip0000", { downloads: { folder: "Lisbon" } });
+    expect(followMoves(followMoves(lisbon, "Lisbon", "Trips/Lisbon"), "Trips", "Old trips").projects[0]?.downloads).toEqual({ folder: "Old trips/Lisbon" });
+    expect(followMoves(lisbon, "Lis", "Porto")).toBe(lisbon);
+    const s = updateProject(addProject(emptyProjects(), project("trip")), "pj_trip0000", { downloads: { always: true } });
+    expect(s.projects[0]?.downloads).toEqual({ always: true });
+    expect(updateProject(s, "pj_trip0000", { downloads: {} }).projects[0]).not.toHaveProperty("downloads");
   });
 });
 

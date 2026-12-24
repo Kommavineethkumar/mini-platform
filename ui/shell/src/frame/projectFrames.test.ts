@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { pagesWord, PROJECT_PAGES_COMMAND, projectFolder, projectKey, projectWord } from "./projectFrames";
 import { PROJECT_COMMAND } from "./projectFrames";
-import { parseProjectPages, PROJECT_COMMAND as HEARD, PROJECT_PAGES_COMMAND as HEARD_PAGES } from "@mini/kit";
+import { parseProjectHere, parseProjectPages, PROJECT_COMMAND as HEARD, PROJECT_PAGES_COMMAND as HEARD_PAGES } from "@mini/kit";
 import type { Project } from "../state/projects";
 
 const B = "dev.mini.browser", N = "dev.mini.notes";
@@ -24,6 +24,16 @@ describe("what an app is told of the project", () => {
     expect(projectWord(p, N)).not.toHaveProperty("key");
     expect(projectKey({ id: "team:p9", team: "p9" })).toBe("team:p9");
     expect(projectKey({ id: "pj_2", team: "p9" })).toBe("team:p9");
+  });
+  it("is whether it can take a download, for the Browser alone, and never where it would go", () => {
+    const asks = { ...p, downloads: { folder: "Secret place" } }, root = "/home/v/work";
+    expect(projectWord(asks, B, root, true)).toMatchObject({ takes: "ask" });
+    expect(projectWord({ ...asks, downloads: { always: true } }, B, root, true)).toMatchObject({ takes: "always" });
+    expect(JSON.stringify(projectWord(asks, B, root, true))).not.toMatch(/Secret|work/);
+    // No folder in the workspace, or no Files to open it from.
+    for (const word of [projectWord(asks, B, undefined, true), projectWord(asks, B, root), projectWord(asks, N, root, true)]) expect(word).not.toHaveProperty("takes");
+    expect(parseProjectHere(projectWord(asks, B, root, true))?.takes).toBe("ask");
+    expect(parseProjectHere({ ...projectWord(asks, B, root, true), takes: "now" })).not.toHaveProperty("takes");
   });
   it("is nothing for an app with nothing in it, for the Agent, for other apps, and with no project", () => {
     expect(projectWord(p, "dev.mini.creative")).toEqual({});
