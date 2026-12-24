@@ -7,7 +7,7 @@ vi.mock("@mini/sdk", () => ({ mini: { app: { id: "dev.mini.belongings" }, contex
 import { LendDialog } from "../src/dialogs";
 import type { Item, Me, Row } from "../src/equipment";
 import type { ThingRow } from "../src/rows";
-import { AskDialog, BookDialog, BrokenDialog, CareDialog, DayDialog, TellDialog } from "../src/SharedDialogs";
+import { AskDialog, BookDialog, BrokenDialog, CareDialog, DayDialog, RecallDialog, TellDialog } from "../src/SharedDialogs";
 
 let root: HTMLElement;
 const closed = vi.fn();
@@ -45,6 +45,8 @@ const FORMS: Form[] = [
   ["It does not work", () => <BrokenDialog row={row} me={me} team="Team" onSave={save} onClose={closed} />, "What is wrong", "The lamp does not come on"],
   ["Regular care", () => <CareDialog item={item} me={me} today={today} onSave={save} onEnd={closed} onClose={closed} />, "What it needs", "Clean the lens"],
   ["Regular care, the day", () => <CareDialog item={item} me={me} today={today} onSave={save} onEnd={closed} onClose={closed} />, "Last done", "2026-12-01"],
+  ["Ask for it back, the day", () => <RecallDialog rows={[row]} today={today} onSave={save} onClose={closed} />, "Back by", "2026-12-26"],
+  ["Ask for things back, another one", () => <RecallDialog rows={[row, { ...row, key: "i:2", item: { ...item, name: "Rope" } }]} today={today} onSave={save} onClose={closed} />, "Rope", true],
   ["Ask for it", () => <AskDialog row={row} onSave={save} onClose={closed} />, "When or what for", "Friday's demo"],
 ];
 

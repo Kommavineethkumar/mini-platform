@@ -408,6 +408,7 @@ export type LabId =
   | "taskseverywhere"
   | "plandayhours"
   | "fillhours"
+  | "hourtargets"
   | "phonepresent"
   | "passon"
   | "readto"

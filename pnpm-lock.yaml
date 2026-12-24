@@ -32,6 +32,9 @@ importers:
       '@mini/boardkit':
         specifier: workspace:*
         version: link:../../ui/boardkit
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/deck':
         specifier: workspace:*
         version: link:../../ui/deck
@@ -298,6 +301,9 @@ importers:
 
   apps/capital:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -329,6 +335,9 @@ importers:
       '@mini/briefs':
         specifier: workspace:*
         version: link:../../ui/briefs
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -655,6 +664,9 @@ importers:
 
   apps/focus:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
@@ -922,6 +934,9 @@ importers:
 
   apps/reader:
     dependencies:
+      '@mini/bring':
+        specifier: workspace:*
+        version: link:../../ui/bring
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
