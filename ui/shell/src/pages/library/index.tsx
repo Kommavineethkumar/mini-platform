@@ -55,6 +55,7 @@ import { ThemeShelf } from "./ThemeShelf";
 import { InstalledUseLine } from "./InstalledUseLine";
 import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isSharedByMe, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
 import { matchesPurpose, purposeChips, type PurposeFilter } from "./purposes";
+import { noteSeen } from "./newApps";
 import { openLedgerLinkOr } from "../../frame/PaneTouch";
 import { labGroupId } from "../settings/labsGroups";
 
@@ -369,7 +370,15 @@ export function LibraryPage(props: PageProps) {
   const listed = useMemo(() => (tab === "apps" ? sortCatalog(shown, sort, opens) : shown), [shown, sort, opens, tab]);
   // Apps people here share that are not added yet: on top of the Apps tab, where someone told about one looks first.
   const sharedHere = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" && purpose === "all" ? listed.filter((e) => isShared(e) && !e.installed && !isSharedByMe(e, tree.data)) : []), [listed, tab, query, scope, kind, purpose, tree.data]);
-  const restListed = sharedHere.length ? listed.filter((e) => !sharedHere.includes(e)) : listed;
+  // What came to the catalogue since this device first saw it: read from a full answer only, never from the quick local preview.
+  const newHere = useMemo(() => (catalog.data ? noteSeen(catalog.data.entries.map((e) => e.packageId)) : new Set<string>()), [catalog.data]);
+  const isNew = (e: RichEntry) => !e.installed && newHere.has(e.packageId);
+  const rest = sharedHere.length ? listed.filter((e) => !sharedHere.includes(e)) : listed;
+  // In the suggested order, what a person does not have yet comes first (the newest of it on top) and what they have follows. Another
+  // order, or a search, is one list. "Shared with you" has its own place above.
+  const split = tab === "apps" && sort === "suggested" && !query.trim() && rest.some((e) => e.installed) && rest.some((e) => !e.installed);
+  const toGet = split ? [...rest.filter(isNew), ...rest.filter((e) => !e.installed && !isNew(e))] : [];
+  const have = split ? rest.filter((e) => e.installed) : [];
   const appsTotal = useMemo(() => filterCatalog(entries, { tab: "apps", scope: "all", query: "", kind: "all", tree: tree.data }).length, [entries, tree.data]);
   // Recently viewed: an app whose details open goes to the front of the row (kept on this device).
   useEffect(() => { if (selected && tab === "apps" && entries.some((e) => catalogKey(e) === selected)) setRecentViewed(rememberViewed(selected)); }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -512,11 +521,13 @@ export function LibraryPage(props: PageProps) {
     if (streetOn && tab === "apps" && streetMode === "street") {
       return <StreetView entries={listed} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
     }
-    const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} view={view} query={query} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
-    if (!sharedHere.length) return grid(listed);
+    const grid = (list: RichEntry[], label?: string) => <CatalogGrid label={label} view={view} query={query} entries={list} all={entries} sources={sources} tree={tree.data} apps={apps.data} engines={engineRows.data} selected={selected} isNew={isNew} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} mayStartUpdate={mayStartUpdate} />;
+    const part = (id: string, title: string, list: RichEntry[]) => list.length > 0 && <section class="lib-shared" aria-labelledby={id}><h3 id={id}>{title}</h3>{grid(list, title)}</section>;
+    if (!sharedHere.length && !split) return grid(listed);
     return <>
-      <section class="lib-shared" aria-labelledby="lib-shared-h"><h3 id="lib-shared-h">Shared with you</h3>{grid(sharedHere, "Shared with you")}</section>
-      {restListed.length > 0 && <section class="lib-shared" aria-labelledby="lib-rest-h"><h3 id="lib-rest-h">Everything else</h3>{grid(restListed)}</section>}
+      {part("lib-shared-h", "Shared with you", sharedHere)}
+      {split ? <>{part("lib-get-h", "Apps you can add", toGet)}{part("lib-have-h", "Apps you have", have)}</>
+        : part("lib-rest-h", "Everything else", rest)}
     </>;
   };
 
@@ -657,12 +668,14 @@ export function LibraryPage(props: PageProps) {
  * grid reflows with the window), Home and End go to a row's ends (the grid's with Ctrl or ⌘), Enter or Space opens a card's
  * details. Tab from the focused card reaches its own Get or Update button, then leaves the grid.
  */
-export function CatalogGrid({ entries, all, sources, tree, apps, engines, selected, onOpen, onGet, onUpdate, mayStartUpdate, query, label, view = "cards" }: {
+export function CatalogGrid({ entries, all, sources, tree, apps, engines, selected, onOpen, onGet, onUpdate, mayStartUpdate, query, label, isNew, view = "cards" }: {
   label?: string;
   /** Cards, or one app to a line. The keys and what a row says and does are the same. */
   view?: CatalogView;
   /** The search typed in the Library: the part of each name it matches is marked. */
   query?: string;
+  /** Came to the catalogue in the last week (newApps.ts). */
+  isNew?: (e: RichEntry) => boolean;
   /** Every entry, filters aside: an add-on's foot names its host app from them (LIB-14). */
   all?: RichEntry[];
   /** The host's engines list (EUX1): an engine pack's card takes its size and availability from it. */
@@ -680,7 +693,7 @@ export function CatalogGrid({ entries, all, sources, tree, apps, engines, select
       <div {...grid.props} class={view === "list" ? "lib-grid is-list" : "lib-grid"} role="list" aria-label={label ?? "Apps"}>
         {visible.map((e, i) => (
           <CatalogCard key={catalogKey(e)} list={view === "list"} entry={e} engine={enginePackView(e, engines)} all={all ?? entries} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
-            query={query} tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} mayStartUpdate={mayStartUpdate ? () => mayStartUpdate(e) : undefined} />
+            query={query} fresh={isNew?.(e)} tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} mayStartUpdate={mayStartUpdate ? () => mayStartUpdate(e) : undefined} />
         ))}
       </div>
       {chunk.hasMore && <div ref={chunk.sentinelRef} aria-hidden="true" data-auto-chunk-sentinel="" style={{ height: 1, width: "100%", pointerEvents: "none" }} />}
@@ -689,10 +702,11 @@ export function CatalogGrid({ entries, all, sources, tree, apps, engines, select
 }
 
 /** One card: its name is the button that opens the details, stretched over the card (styles.css `.lib-open`), so a press anywhere opens it; Get and Update sit above. */
-function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex, mayStartUpdate, query }: {
+function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex, mayStartUpdate, query, fresh }: {
   /** One line of the list: a smaller icon. */
   list?: boolean;
   query?: string;
+  fresh?: boolean;
   entry: WithSaved<RichEntry>; engine?: EnginePackView; all: RichEntry[]; sources: string[]; tree: ContextsTree | undefined; installedApp?: ShellApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean; tabIndex: 0 | -1;
   mayStartUpdate?: () => boolean;
 }) {
@@ -719,7 +733,7 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={list ? 28 : 40} />
         <div class="lib-name">
           <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum${block ? ` ${id}-blk` : ""}`} onClick={onOpen}><span class="lib-open-t"><Hit text={engine?.label ?? e.name} query={query} /></span></button>
-          <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
+          <div id={`${id}-by`} class="lib-by muted">{fresh && <><span class="lib-new">New</span> · </>}{entryByline(e, tree)}</div>
         </div>
         {showUpdate && !updateButton && <UpdateButton appId={e.packageId} offer={offer} tabIndex={tabIndex} mayStart={mayStartUpdate} quiet="failure" />}
         {block ? <>

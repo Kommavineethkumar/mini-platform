@@ -484,6 +484,8 @@
 /* Apps people here share that are not added yet, over the rest. */
 .lib-shared { display: flex; flex-direction: column; gap: var(--sp-25); }
 .lib-shared + .lib-shared { margin-top: var(--sp-6); }
+/* An app that came to the catalogue in the last week says so before its maker. */
+.lib-new { color: var(--link); font-weight: var(--fw-semibold); }
 .lib-shared > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 
 /* The catalogue as a list (index.tsx CatalogGrid): one app to a line under a hairline, for a person who knows what they want. The

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-// Library with a long catalogue: browse by what an app is for, with the kinds one press away.
+// Library with a long catalogue: browse by what an app is for, with the kinds one press away; what you do not have
+// yet comes first, with what is new marked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -76,5 +77,39 @@ describe("browse by what an app is for", () => {
   it("a short catalogue is not divided", async () => {
     await show(MANY.slice(0, 5));
     expect(chips()).toHaveLength(0);
+  });
+});
+
+describe("what you do not have yet", () => {
+  const heads = () => [...root.querySelectorAll(".lib-shared > h3")].map((h3) => h3.textContent);
+  const have = [own("notes", "Notes", { installed: true }), own("bills", "Bills"), own("agent", "Agent", { installed: true }), own("trips", "Trips")];
+
+  it("comes first, and the apps you have follow, each under its heading", async () => {
+    await show(have);
+    expect(heads()).toEqual(["Apps you can add", "Apps you have"]);
+    expect(names()).toEqual(["Bills", "Trips", "Notes", "Agent"]);
+  });
+
+  it("is one list in another order, in a search, and when there is only one kind of the two", async () => {
+    localStorage.setItem("mini.library.sort", "name");
+    await show(have);
+    expect(heads()).toEqual([]);
+    expect(names()).toEqual(["Agent", "Bills", "Notes", "Trips"]);
+    act(() => render(null, root));
+    localStorage.clear();
+    await show(have.filter((e) => !e.installed));
+    expect(heads()).toEqual([]);
+  });
+
+  it("marks what came since the last look, on top, until it is added", async () => {
+    await show(have);
+    expect(root.querySelector(".lib-new")).toBeNull();
+    act(() => render(null, root));
+    await show([...have, own("chores", "Chores")]);
+    expect(names().slice(0, 3)).toEqual(["Chores", "Bills", "Trips"]);
+    expect([...root.querySelectorAll(".lib-new")].map((n) => n.closest(".lib-card")?.querySelector(".lib-open-t")?.textContent)).toEqual(["Chores"]);
+    act(() => render(null, root));
+    await show([...have, own("chores", "Chores", { installed: true })]);
+    expect(root.querySelector(".lib-new")).toBeNull();
   });
 });
