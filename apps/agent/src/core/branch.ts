@@ -304,6 +304,7 @@ export async function forkConversation(store: AgentStore, convId: string, opts: 
     ...(src.memoryOff ? { memoryOff: true } : {}),
     ...(src.pinnedContext?.length ? { pinnedContext: clone(src.pinnedContext) } : {}),
     ...(src.interactionMode ? { interactionMode: src.interactionMode } : {}),
+    ...(src.setup ? { setup: src.setup } : {}),
   };
   const saved = await store.saveConversation(conversation);
   return { ok: true, conversation: saved, forkOf };

@@ -91,6 +91,7 @@ assets = [
   ["../../THIRD_PARTY_NOTICES.md", "usr/share/doc/mini/", "644"],
   ["../../packaging/linux/mini.desktop", "usr/share/applications/", "644"],
   ["../../packaging/linux/dev.mini.Mini.metainfo.xml", "usr/share/metainfo/", "644"],
+  ["../../packaging/linux/dev.mini.Mini.policy", "usr/share/polkit-1/actions/", "644"],
   ["../../assets/brand/linux/hicolor/16x16/apps/mini.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
   ["../../assets/brand/linux/hicolor/22x22/apps/mini.png", "usr/share/icons/hicolor/22x22/apps/", "644"],
   ["../../assets/brand/linux/hicolor/24x24/apps/mini.png", "usr/share/icons/hicolor/24x24/apps/", "644"],

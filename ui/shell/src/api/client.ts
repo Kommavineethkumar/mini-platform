@@ -1,7 +1,7 @@
 // Typed client for the host API (docs/HOST_API.md). Shared by the shell frame and pages.
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
-  AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
+  AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityAvailability, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
   InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody, LeashForgiveBody, TrustRenewBody, TrustRenewPreview, TrustKeepBody, TrustKeepResult, TrustExport, StainStats, StainKeptList,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
@@ -388,7 +388,7 @@ export interface DataProtectionStatus {
   /** Lock when idle / asleep (DP9). `idleMinutes` 0 is off; `custom` is false while the defaults apply. */
   autoLock?: AutoLock;
   /** Touch ID as an extra confirmation (macOS): this Mac can ask, the setting is on, and it can open a Mini locked on purpose. */
-  touchId?: { available: boolean; enabled: boolean; canUnlock: boolean };
+  touchId?: { /** What the computer calls the check, inside a sentence: "Touch ID", "your computer password". Older hosts leave it out. */ name?: string; available: boolean; enabled: boolean; canUnlock: boolean };
   migration: { needed: boolean; unsealed: number; running: boolean; state?: { mode: string; done: boolean; fraction: number; sealed: number; total: number } | null };
 }
 export interface AutoLock { idleMinutes: number; onSleep: boolean; custom: boolean }
@@ -487,6 +487,8 @@ export interface HostStatus {
   version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[];
   /** The host API version ("v1"), the embedded shell's SHA-256 and whether the host runs in development mode (Settings › About). */
   api?: string; shellBuild?: string; dev?: boolean;
+  /** What this host can do here, apart from what any app is allowed (HOST_API § status). An older host sends none. */
+  capabilityAvailability?: Record<string, CapabilityAvailability>;
 }
 
 /** An account on a chat platform that reached a channel's bot. `since` is RFC 3339. */
@@ -548,7 +550,7 @@ export type SlimCapability = { id: CapabilityId; [constraint: string]: unknown }
 export type SlimManifest = Pick<
   Manifest,
   "id" | "name" | "version" | "publisher" | "description" | "icon" | "iconLayers" | "category" | "audience" | "entry" | "views" | "widgets" | "intents" | "provides" | "consumes" | "kind" | "pack" | "surfaces" | "topbar" | "intro"
-> & { needsComputer?: boolean; actions: SlimAction[]; capabilities: SlimCapability[] };
+> & { needsComputer?: boolean; requires?: string[]; actions: SlimAction[]; capabilities: SlimCapability[] };
 /** An app in the shell's `apps` list: an installed app row with a slim manifest. */
 export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim" };
 

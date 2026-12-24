@@ -20,6 +20,26 @@ The model can look back at the person's earlier chats with two of the Agent's ow
 
 They follow the same rule as the `@chat` chip (`core/chatBring.ts`): a bot, mail or task chat, the chat the run is in, and any chat with a run that may not share (a Room, a private tab, Incognito) is never searched, quoted or read, and the refusal is in plain words. What comes back is the person's and Mini's own words, handed over as untrusted data, so an earlier chat cannot give the model instructions. The code is `apps/agent/src/core/recall.ts`; the tests are `apps/agent/test/chat-recall.test.ts`.
 
+## Adding a skill from a file
+
+Drop a `SKILL.md`, or the folder it is in, on the message box or on the Skills sheet (⌘K, Browse skills), or press Add a skill in the sheet. Mini shows the skill's name and its whole text to read and change; nothing is saved, listed or run until Save skill. A name you already use asks before it replaces yours. Other files in the folder and other header lines (`allowed-tools`, `model`) are not taken, and the review says so. Skills are kept in your own skills folder on this computer, so an organisation's workspace or a remote session cannot save one.
+
+## A skill as a runbook
+
+A skill's text can carry steps, stops and details. A list under `## Steps` is shown in the chat and ticked off as it is done. A step that starts with "Check with me" (or "Wait for my OK", "Ask me before…") stops the run there, and for the whole of that run every send, publish and delete asks first, whatever the chat's mode. `{{client}}` asks for a value before the skill starts; with a single one, `/skill Acme` fills it. The Skills sheet says what the text will do while it is edited. Nothing here gives a skill more access: its words stay guidance, outside the system prompt. The code is `apps/agent/src/core/skillSteps.ts`; the tests are `test/skill-runbook.test.ts` and `test/skill-ask.test.tsx`.
+
+## Setups
+
+A setup is the model, effort and mode for one kind of work, saved under a name: `Setups…` in the Mode menu, then `Save this chat's choices…`. It can also hold the most steps, the most to spend and the only apps the Agent may change things in. Use one from the same sheet or from ⌘K; the Mode button then names it. It stays with that chat, and the choices from before come back in the next one. Its limits are kept on the chat and applied by the run loop, so they hold for schedules and Remote too; reading stays open in every app. It is not offered in a bot's chat, where Bot Studio has the same settings. The code is `apps/agent/src/core/setups.ts` and `src/ui/controllerSetups.ts`; the tests are `test/setups.test.ts` and `test/setups-controller.test.ts`.
+
+## Moving to another model
+
+`Move to another model…` in the model menu (and ⌘K) takes the same steps every time: choose, try, compare, switch. Trying runs the chat's last three messages again on both models in the Test Bench's sandbox, after showing the price: actions that change something are only simulated, and the chat is not touched. The answers sit side by side; the label counts problems only (it failed, gave no answer, went in circles). Switch changes this chat, plus new chats, setups and bots on the old model when they are ticked. A chat that changes files, and an outside agent such as Claude Code, cannot be tried but can be switched to. The code is `apps/agent/src/core/chat-test.ts` and `src/ui/controllerModelCheck.ts`; the tests are `test/chat-test.test.ts`, `test/model-check.test.ts` and `test/model-check-ui.test.tsx`.
+
+## Tests and outside agents
+
+A test changes nothing real: the Test Bench, `mini agent --dry-run` and a trigger's dry run only simulate what Mini's own tools would do. An outside agent (Claude Code, Codex) works with its own tools, which Mini cannot hold back, so no test starts one, neither as the bot's model nor as its fallback or the model its check-in hands over to. The Test Bench says so before you press anything; give the bot another model to test it. If Mini cannot read the list of models, the test does not start. Real runs are unchanged. The code is `apps/agent/src/core/rehearsal.ts`; the tests are `apps/agent/test/rehearsal.test.ts`.
+
 ## What the Agent lists in Notes
 
 The Agent provides `kept.items` 1.1.0 (`list`, `about`, `item`) so Notes can show what it keeps, through three read-only worker actions, `agent.kept.list.v1`, `agent.kept.about.v1` and `agent.kept.item.v1`. Notes only shows the rows; each opens in the Agent. In Notes' main view, Agent › Memory in the sources rail is the memory as a view: grouped by where each note applies, with a filter by kind and a read-only detail. Everything that changes memory (edit, pin, move, forget, suggestions, tidy-ups) stays in the Memory sheet, which the detail's "Edit in Agent" opens at that note; the sheet's "Open in Notes" (and "Show memory in Notes" in the palette) goes the other way, to Notes' main view with `{ source: "dev.mini.agent/memory" }`.

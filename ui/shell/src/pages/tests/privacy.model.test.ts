@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { DataProtectionStatus } from "../../api/client";
 import {
-  advance, backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, idleLabel, levelNote, lockDecision, CLEAR_RANGES, clearSince, clearTitle, restoreRows, restoreSummary, sizeLabel, storeName, unlockHint, unlockText, SLEEP_GAP_MS, TICK_MS,
+  advance, backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, idleLabel, levelNote, lockDecision, CLEAR_RANGES, clearSince, clearTitle, restoreRows, restoreSummary, sizeLabel, storeName, ownerCheckFirst, ownerCheckHelp, unlockHint, unlockText, SLEEP_GAP_MS, TICK_MS,
 } from "../settings/privacyModel";
 
 type S = Pick<DataProtectionStatus, "state" | "reason" | "unlockedBy" | "keystore" | "hasOsSlot">;
@@ -86,6 +86,13 @@ describe("auto-lock decisions", () => {
     expect(unlockHint(touch(true))).toContain("Touch ID");
     expect(unlockHint(touch(false))).not.toContain("Touch ID");
     expect(unlockHint(touch(true, false))).not.toContain("Touch ID");
+    // The words follow the computer Mini runs on, not the one the page is open on.
+    const linux = { hasPassphrase: true, hasOsSlot: true, touchId: { name: "your computer password", available: true, enabled: true, canUnlock: false } };
+    expect(unlockHint(linux)).toBe("To open Mini again you use your computer password, or enter your passphrase or recovery key.");
+    expect(ownerCheckFirst(linux)).toBe("Your computer password");
+    expect(ownerCheckHelp(linux)).toBe("Your system asks in its own window. Mini never sees what you enter.");
+    expect(ownerCheckHelp(touch(true))).toContain("account password");
+    expect(ownerCheckHelp({ ...linux, hasOsSlot: false })).toContain("does not keep Mini's key");
   });
 });
 

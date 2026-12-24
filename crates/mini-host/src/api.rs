@@ -2335,7 +2335,7 @@ fn new_line(b: Value) -> Result<crate::trust::NewLine, MiniError> {
 async fn create_trust_line(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let relayed = c.relay_session.is_some();
-    let touch = |s: &S, rule: &Rule| if relayed { Ok(()) } else { crate::biometric::confirm_rule(&s.store, rule) };
+    let touch = move |s: &S, rule: &Rule| if relayed { Ok(()) } else { crate::biometric::confirm_rule(&s.store, rule) };
     ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::create_line(&s, &new_line(b)?, |rule| touch(&s, rule))?) }))).await?)
 }
 
@@ -2834,7 +2834,7 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
             return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
         }
         if k == crate::biometric::SETTING {
-            return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/data-protection/touch-id to change Touch ID."));
+            return Err(err(ErrorCode::Forbidden, "Use PUT /api/v1/data-protection/touch-id to change this setting."));
         }
         if k == crate::REOPEN_SETTING && !v.is_boolean() && !v.is_null() {
             return Err(err(ErrorCode::InvalidInput, "Reopen windows and tabs must be a boolean."));
