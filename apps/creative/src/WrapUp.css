@@ -29,7 +29,7 @@
 .wrapup .wu-podium[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .wrapup .wu-place { --wu-delay: calc(var(--wu-beat) * 2 + var(--wu-beat) * 1.6 * var(--wu-step, 0)); position: relative; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; animation: wu-rise var(--dur-slow) var(--ease-pop) backwards; animation-delay: var(--wu-delay); }
 .wrapup .wu-rank { align-self: center; display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--r-round); background: var(--fill2); color: var(--ink); font-size: var(--fs-body); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
-.wrapup .wu-place[data-place="1"] .wu-rank { background: var(--accent); color: var(--on-accent); }
+.wrapup .wu-place[data-place="1"] .wu-rank { background: var(--accent-fill); color: var(--on-accent); }
 .wrapup .wu-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-1); min-height: 5.5rem; padding: var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
 .wrapup .wu-card-text { color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 .wrapup .wu-place[data-place="1"] .wu-card-text { font-size: var(--fs-body); font-weight: var(--fw-medium); }
@@ -95,7 +95,7 @@
 .wrapup .wu-moments { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .wrapup .wu-moment { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm, var(--hit)); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; transition: background-color var(--dur-fast) var(--ease); }
 .wrapup .wu-moment:hover { background: var(--hover); }
-.wrapup .wu-moment.here { background: var(--accent); color: var(--on-accent); }
+.wrapup .wu-moment.here { background: var(--accent-fill); color: var(--on-accent); }
 .wrapup .wu-moment:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: 2px; }
 .wrapup .wu-moment-at { color: inherit; opacity: var(--op-soft, .7); font-variant-numeric: tabular-nums; }
 
