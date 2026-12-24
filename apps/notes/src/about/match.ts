@@ -8,7 +8,10 @@
 //  - a line that is only the address near the top (what the Browser's clip and the older capture template write);
 //  - any other address the person wrote in the text.
 // The first three are a note's source addresses (where it was kept from); all four are what it cites.
+import { MAX_KEPT_ADDRESS as MAX_ADDRESS, parseKeptAddress } from "@mini/sdk/kept";
 import { kindOf, titleOf, type Note, type NoteKind } from "../core";
+
+export { MAX_ADDRESS };
 
 // ---------------------------------------------------------------- addresses
 
@@ -26,44 +29,10 @@ export interface Address {
   host: string;
 }
 
-export const MAX_ADDRESS = 2048;
-const TRACKING = /^(utm_[a-z0-9_]*|fbclid|gclid|msclkid|mc_cid|mc_eid)$/i;
-const DEFAULT_PORT: Readonly<Record<string, string>> = { http: "80", https: "443" };
-
-function normalQuery(raw: string): string {
-  return raw.split("&").filter((p) => p && !TRACKING.test(p.split("=")[0] ?? "")).sort().join("&");
-}
-
-/**
- * An http(s) address, normalised: scheme and host in lower case, a default port (80, 443) and a trailing dot on the
- * host dropped, an empty path read as `/`, trailing slashes dropped, percent escapes upper-cased (and `%28`, `%29`
- * read as the parentheses Notes' own citation escapes), the fragment dropped. Nothing else is decoded or resolved. Null for anything that is not a plain http(s) address: another scheme, user info (`user@host`), white
- * space or control characters, no host, a port that is not a number, or more than `MAX_ADDRESS` characters.
- * `www.` is a different host and http is a different origin from https: they are not folded together.
- */
+/** An http(s) address, normalised for comparing across Notes and Browser. */
 export function parseAddress(raw: unknown): Address | null {
-  if (typeof raw !== "string") return null;
-  const s = raw.trim();
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-  if (!s || s.length > MAX_ADDRESS || /[\s\u0000-\u001f\u007f-\u009f\\]/.test(s)) return null;
-  const m = /^(https?):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#.*)?$/i.exec(s);
-  if (!m) return null;
-  const scheme = (m[1] ?? "").toLowerCase();
-  const authority = m[2] ?? "";
-  if (!authority || authority.includes("@")) return null;
-  let host = authority;
-  let port = "";
-  const v6 = authority.startsWith("[");
-  const colon = v6 ? authority.indexOf("]:") + 1 : authority.lastIndexOf(":");
-  if (v6 && !authority.includes("]")) return null;
-  if (colon > 0) { host = authority.slice(0, colon); port = authority.slice(colon + 1); }
-  if (!/^\d{0,5}$/.test(port)) return null;
-  host = host.toLowerCase().replace(/\.$/, "");
-  if (!host || (!v6 && !/^[^\s:/?#[\]@]+$/.test(host))) return null;
-  port = port.replace(/^0+(?=\d)/, "");
-  const origin = `${scheme}://${host}${port && port !== DEFAULT_PORT[scheme] ? `:${port}` : ""}`;
-  const path = (m[3] || "/").replace(/\/+$/, "").replace(/%[0-9a-f]{2}/gi, (e) => (/^%2[89]$/.test(e) ? (e === "%28" ? "(" : ")") : e.toUpperCase())) || "/";
-  return { origin, path, key: origin + path, query: normalQuery(m[4] ?? ""), host };
+  const a = parseKeptAddress(raw);
+  return a ? { origin: a.origin, path: a.path, key: a.key, query: a.query, host: a.host } : null;
 }
 
 /** `source.page` as an address: the same rules, with the query unknown (a page kept there never has one). */

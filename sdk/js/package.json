@@ -126,6 +126,18 @@
     "./stain-marks": {
       "types": "./src/stainMarks.ts",
       "default": "./src/stainMarks.ts"
+    },
+    "./gravity": {
+      "types": "./src/gravity.ts",
+      "default": "./src/gravity.ts"
+    },
+    "./access-taken": {
+      "types": "./src/accessTaken.ts",
+      "default": "./src/accessTaken.ts"
+    },
+    "./portal-refresh": {
+      "types": "./src/portalRefresh.ts",
+      "default": "./src/portalRefresh.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",

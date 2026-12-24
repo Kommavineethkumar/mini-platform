@@ -45,7 +45,7 @@ import { BROWSER_APP, labJournal, labTape } from "../state/labs";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
 import { SitesList } from "./sidebar/Sites";
-import { appName, sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
+import { sidebarLayoutEntries as entries, lensFor, lensIsAuto, now, rowShow } from "../state/sidebar";
 import { horizontalTabApps, sidebarTabsFor, toolbarStates } from "../state/toolbar";
 import { tabDrag } from "../state/tabDrag";
 import { currentPeekEdge } from "../state/sidebarPeek";
@@ -528,8 +528,9 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         </RovingStrip>
       ) : canFocusTabs && (
         <div class="th-workspace">
-          {/* Not "Workspace": the workspace is the switcher at the top, and this only shows more, or less, of the sidebar. */}
-          <button type="button" class="sb-allapps" title={tabScope ? "Show apps, tabs and items from every app" : `Show only the tabs of ${appName(appId ?? "")}`} onClick={() => setWorkspaceApp(tabScope)}>
+          {/* Not "Workspace": the workspace is the switcher at the top, and this only shows more, or less, of the sidebar.
+              No tip: the words say it, and on Linux a tip closing as the button changes could leave the button blank. */}
+          <button type="button" class="sb-allapps" onClick={() => setWorkspaceApp(tabScope)}>
             <Icon name={tabScope ? "layers" : "list"} size={15} /><span class="t">{tabScope ? "Show everything" : "Show only tabs"}</span>
           </button>
           {tabScope && <>
