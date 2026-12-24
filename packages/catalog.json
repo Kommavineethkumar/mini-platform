@@ -48684,14 +48684,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.50.0",
-    "sha256": "7164b2d4c7f938ce0135eff7bb6c7979c4f47e5d57d91150b19f581cea748aec",
-    "size": 895218,
+    "version": "1.51.0",
+    "sha256": "ce1d8e33e2524c33fd9841a7c9cc16b4cb7e9b0182d06b287dd2104ae30bb1b7",
+    "size": 926887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.50.0",
+      "version": "1.51.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -52225,7 +52225,7 @@
           "key": "labsConnections",
           "type": "boolean",
           "title": "Labs: How your notes connect",
-          "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Worked out on this device. Off by default; also in Settings › Labs.",
+          "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Rest on a link in Preview, or press Space on it, to read the note it leads to in a small card without leaving yours; while writing, Alt+Enter (⌥Enter on a Mac) does the same for the link at the caret. Worked out on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -52274,7 +52274,7 @@
           "key": "labsPictures",
           "type": "boolean",
           "title": "Labs: Pictures in notes",
-          "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Labs.",
+          "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures come along when you import notes from another app. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -52359,6 +52359,13 @@
           "type": "boolean",
           "title": "Labs: See your notes as cards",
           "description": "Adds a Cards view to the notes list. It lays your notes out as cards with their first lines, open to-dos and first picture, pinned ones first, grouped by day, tag or kind. Filters and search work as in the list. Press a card to open the note, and Back returns you to the same place. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsGoThrough",
+          "type": "boolean",
+          "title": "Labs: Go through a checklist",
+          "description": "Adds “Go through this list…” to a note with three or more to-dos. The list opens one step at a time, large, with what comes next in view. Press Done, Skip or Something's wrong, with a few words if you like, by mouse or by key. Leave when you want and go on at the same step later. At the end the result is written into a note of its own with the date, or under the list, and the list stays unticked for next time. A step that went wrong says so the next time you come to it. Where you are is kept on this device. Off by default; also in Settings › Labs.",
           "default": false
         }
       ],
