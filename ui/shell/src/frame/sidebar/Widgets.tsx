@@ -17,7 +17,7 @@ import {
 } from "../../state/widgets";
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { recordWidgetUse } from "../../state/usage";
-import { runWidgetButton } from "../../state/widgetButton";
+import { runWidgetButton, runWidgetMany } from "../../state/widgetButton";
 import { fixWidget, widgetLine } from "../../state/widgetLine";
 import { canChoose, choiceAsk, openChoices, titleWithChoice } from "../../state/widgetOptions";
 import { instanceKey, pausedByAppOff, type SidebarWidget } from "../../state/widgetsModel";
@@ -129,7 +129,8 @@ function Card({ w, index, count, one }: { w: SidebarWidget; index: number; count
           <RedactedView data={f.data} limitedBy={f.limitedBy} rows={size === "s" ? 2 : 4} />
         ) : f?.data ? (
           <WidgetView data={f.data as unknown as WidgetData} rows={size === "s" ? 2 : 4} interactive={f.interactive} app={w.app} onOpen={openWidgetTarget} unfold={{ open: all, toggle: () => setAll(!all) }}
-            onAction={(a) => { if (data?.add?.id === a.id && data.add.label === a.label) setAll(true); return runWidgetButton(w.app, a, () => void readWidget(w, true)); }} />
+            onAction={(a) => { if (data?.add?.id === a.id && data.add.label === a.label) setAll(true); return runWidgetButton(w.app, a, () => void readWidget(w, true)); }}
+            onMany={(list) => { setAll(true); return runWidgetMany(w.app, list, () => void readWidget(w, true)); }} />
         ) : (
           <div class="wv wv-empty">Loading</div>
         )}

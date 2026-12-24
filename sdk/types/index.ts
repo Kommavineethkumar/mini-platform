@@ -272,7 +272,15 @@ export interface WidgetAction {
  * A one-line box in the widget: what the person types is sent as `field` of the action's input, with `input` beside it.
  * It is the way to capture something without opening the app ("Add a task").
  */
-export interface WidgetAdd { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string }
+export interface WidgetAdd {
+  id: string; label: string; field: string;
+  /**
+   * The field of the action's input that takes a day, `YYYY-MM-DD`. A day in the words ("Pay rent tomorrow", "Call Priya 28 Dec") is then
+   * read on this device and shown in the box; it goes to this field and the rest of the words to `field`. The person can leave it in the
+   * words with a press. An older Mini sends the words as they are.
+   */
+  day?: string;
+  placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
  * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it.

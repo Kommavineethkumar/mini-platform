@@ -87,6 +87,7 @@ export function checkWidgetData(v: unknown): string | null {
   if (v.add !== undefined && v.add !== null) {
     const a = v.add;
     if (!isObj(a) || !["id", "label", "field"].every((k) => typeof a[k] === "string" && !!a[k]) || !optStr(a, "placeholder") || !optStr(a, "done") || !(a.input === undefined || a.input === null || isObj(a.input))) return "add needs id, label and field";
+    if (a.day !== undefined && a.day !== null && (typeof a.day !== "string" || !a.day || a.day === a.field)) return "add.day must name another field than add.field";
   }
   if (v.footer !== undefined && v.footer !== null) {
     if (!isObj(v.footer) || typeof v.footer.text !== "string") return "footer needs text";

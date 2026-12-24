@@ -61,14 +61,14 @@ return {
               done: "Marked done", undo: { id: "board.reopen.v1", input: { id: t.id } } },
   })),
   actions: [{ id: "board.today.plan.v1", label: "Plan my day", icon: "wand" }],
-  add: { id: "board.create.v1", label: "Add a task", field: "title", input: { due: today }, done: "Task added" },
+  add: { id: "board.create.v1", label: "Add a task", field: "title", day: "due", input: { due: today }, done: "Task added" },
 };
 ```
 
 - **`items[].action`** is one button for the row.
 - **`items[].more`** are at most four other things to do with the row, such as "Move to tomorrow". They sit in a menu behind the row's "More" button (and a right click), so keep the one thing most people came for in `action`. Give each an `icon`, a `done` and an `undo`, offer only what the person may do with that row, and leave out what would change nothing (a row that is due tomorrow already). When a label names a time in words, say which day it is in a short `hint` ("Mon 28 Dec", at most 24 characters): it stands quietly after "Move to next week".
 - **`actions`** are at most three buttons for the widget itself. The first is also offered on the widget's row in the menu bar, so put the most useful one first and keep its label to 24 characters. Pressing that row opens up to four of the widget's rows, its other buttons and its `add` box right there; rows you mark `private: true` are counted there and never named. The row cannot show what a button is about to act on, so that one should make sense on its own: "Pause", not "Done".
-- **`add`** is a box to type one line into. The words go to `field` of the action's input, with `input` beside it.
+- **`add`** is a box to type one line into. The words go to `field` of the action's input, with `input` beside it. When your action also takes a day, name that field in `day` (`day: "due"`): "Pay rent tomorrow" then shows "Tomorrow, Fri 25 Dec" in the box and arrives as `{ title: "Pay rent", due: "2026-12-25" }`. The person can leave the day in the words with a press, and an older Mini sends the words as they are, so do not count on it. Start the label with "Add" when each line is one thing: a list pasted into such a box is offered as several ("Add 6 to the list?") and your action runs once for each, so answer with `undo` to give the person one Undo for all of them.
 - **`done`** is what Mini says once the action worked (at most 80 characters), and **`undo`** names the action that takes it back. Give `undo` for anything that makes a row disappear.
 
 What `add` made is only known once it is made, so there the action itself says how to take it back. Answer with `undo`, the same field Mini's command bar reads:

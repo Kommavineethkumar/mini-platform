@@ -531,6 +531,10 @@ describe("a widget's row that opens in place", () => {
     expect(glanceAllows(open, { kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana" })).toBe(true);
     // The words go to the box's own action, not to another one of the widget.
     expect(glanceAllows(open, { kind: "widgetAdd", ...w, id: "t.plan.v1", text: "Call Ana" })).toBe(false);
+    // A day only for a box that has a place for one.
+    expect(glanceAllows(open, { kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana", day: "2026-12-25" })).toBe(false);
+    const dated = buildGlance(input({ ...over, unfolded: { ...unfolded, add: { ...unfolded.add, day: true as const } } }));
+    expect(glanceAllows(dated, { kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana", day: "2026-12-25" })).toBe(true);
     expect(glanceAllows(open, { kind: "widgetAdd", ...w, widget: "other", id: "t.add.v1", text: "Call Ana" })).toBe(false);
     expect(glanceAllows(open, { kind: "unfold", appId: "dev.mini.gone", widget: "w", on: true })).toBe(false);
     const folded = buildGlance(input({ ...over, unfolded: null }));
@@ -544,6 +548,8 @@ describe("a widget's row that opens in place", () => {
     expect(parseGlanceAct({ kind: "unfold", ...w, on: "yes" })).toBeNull();
     expect(parseGlanceAct({ kind: "widgetAdd", ...w, id: "t.add.v1", text: " Call\nAna ", field: "other" })).toEqual({ kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana" });
     expect(parseGlanceAct({ kind: "widgetAdd", ...w, id: "t.add.v1", text: "x".repeat(501) })).toBeNull();
+    expect(parseGlanceAct({ kind: "widgetAdd", ...w, id: "t.add.v1", text: "Pay rent", day: "2026-12-25" })).toEqual({ kind: "widgetAdd", ...w, id: "t.add.v1", text: "Pay rent", day: "2026-12-25" });
+    expect(parseGlanceAct({ kind: "widgetAdd", ...w, id: "t.add.v1", text: "Pay rent", day: "tomorrow" })).toBeNull();
     expect(parseGlance(JSON.parse(JSON.stringify(open)))).not.toBeNull();
     expect(parseGlance({ ...open, unfolded: { rows: 3 } })).toBeNull();
   });

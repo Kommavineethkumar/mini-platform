@@ -328,10 +328,11 @@ export const glanceEnv: GlanceEnv = {
     if (on) glanceUnfold.value = { appId, widget };
     else if (glanceUnfold.peek()?.appId === appId && glanceUnfold.peek()?.widget === widget) glanceUnfold.value = null;
   },
-  async addToWidget(appId, widget, id, text) {
+  async addToWidget(appId, widget, id, text, day) {
     const add = pressable(appId, widget)?.data.add;
     if (!add || under(appId, widget)?.add?.id !== id) throw new Error("No longer available");
-    const run = runHere(appId, widget, { id, label: add.label, input: { ...add.input, [add.field]: text }, done: add.done });
+    if (day && !add.day) throw new Error("No longer available");
+    const run = runHere(appId, widget, { id, label: add.label, input: { ...add.input, [add.field]: text, ...(day && add.day ? { [add.day]: day } : {}) }, done: add.done });
     await Promise.race([run, new Promise((done) => setTimeout(done, WIDGET_ADD_MS))]);
   },
   open,

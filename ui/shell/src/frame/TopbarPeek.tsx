@@ -9,7 +9,7 @@ import { api } from "../api/client";
 import { appById } from "../state/store";
 import { recordWidgetUse } from "../state/usage";
 import { audienceFilter } from "../state/widgetAudience";
-import { runWidgetButton } from "../state/widgetButton";
+import { runWidgetButton, runWidgetMany } from "../state/widgetButton";
 import { fixWidget, widgetLine } from "../state/widgetLine";
 import { titleWithChoice } from "../state/widgetOptions";
 import { openWidgetTarget, readWidget, widgetStates } from "../state/widgets";
@@ -71,7 +71,8 @@ export function TopbarPeek({ w, at, onClose }: { w: SidebarWidget; at: { x: numb
         </div>
         {full
           ? <WidgetView data={{ ...full, footer: foot.footer }} rows={PEEK_ROWS} interactive={f?.interactive} app={w.app} onOpen={go}
-              onAction={(a) => { clear(); return runWidgetButton(w.app, a, () => void readWidget(w, true), say); }} />
+              onAction={(a) => { clear(); return runWidgetButton(w.app, a, () => void readWidget(w, true), say); }}
+              onMany={(list) => { clear(); return runWidgetMany(w.app, list, () => void readWidget(w, true), say); }} />
           : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={PEEK_ROWS} />
           : drawn?.text ? <div class="wv wv-empty">{drawn.icon && <Icon name={drawn.icon} size={13} />} {drawn.text}</div>
           : <div class="wv wv-empty">Nothing to show right now.</div>}
