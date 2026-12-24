@@ -553,15 +553,16 @@ export class ReaderSession {
     this.requestedPage = undefined;
     // Opening a document is a new scroll placement even if the reader stayed in the same view.
     this.gotoSeq++;
-    this.set({ status: "ready", outlineRead: "pending", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: usableTitle(info.title) || this.state.title, author: info.author, passwordRetry: false });
+    const named = usableTitle(info.title);
+    this.set({ status: "ready", outlineRead: "pending", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: named || this.state.title, author: info.author, passwordRetry: false });
     // A fallback page after a failed read is not a new reading position.
     if (this.state.path && (positionKnown || requested !== undefined)) this.scheduleSave(0);
-    void this.extract(doc, generation, this.state.page);
+    void this.extract(doc, generation, this.state.page, !!named);
     return this.state;
   }
 
   /** Text, outline and structure: built in the background so the first page is on screen at once. */
-  private async extract(doc: PdfDocument, generation: number, startPage: number) {
+  private async extract(doc: PdfDocument, generation: number, startPage: number, named: boolean) {
     const stale = () => this.state.generation !== generation;
     // Tell the view about the first page, every `step` pages after it and the last one; the final `set` below always carries the exact count.
     const step = Math.max(1, Math.ceil(doc.numPages / PROGRESS_STEPS));
@@ -582,8 +583,8 @@ export class ReaderSession {
       const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onItems: (page, items) => { if (!stale()) this.pageItems.set(page, items); }, onProgress });
       if (stale() || !model) return;
       const textless = model.textLength < 20;
-      // Metadata gave no usable title (it is still the file name): use the first heading.
-      const title = this.state.title === this.state.name.replace(/\.pdf$/i, "") ? guessTitle(model, this.state.title) : this.state.title;
+      // Metadata gave no usable title and it is still the file name: use the first heading. A title of its own can read just like the file name.
+      const title = !named && this.state.title === this.state.name.replace(/\.pdf$/i, "") ? guessTitle(model, this.state.title) : this.state.title;
       this.set({ model: textless ? null : model, preview: null, textless, extracted: doc.numPages, outline: buildOutline(textless ? null : model, pdfOutline), title });
       this.flushModelWaiters(textless ? null : model);
     } catch (e) {
