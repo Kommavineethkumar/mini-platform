@@ -2,7 +2,7 @@
 // changed: another window or the Agent wrote, the pane came back into sight, or the day turned while it was open.
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { guessCurrency } from "@mini/sdk/currencies";
+import { guessCurrency } from "@mini/types/currencies";
 import { localDay } from "./days";
 import type { Overview } from "./outlook";
 import type { Actions } from "./worker";

@@ -1,7 +1,7 @@
 // What runs on the computer, on the phone's first screen: timers counting down, downloads, anything an app shows in the top bar, each
 // with its own buttons. And a timer started from here: it rings on the computer and counts down in both places.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { Button, useListMotion } from "@mini/kit";
 import { REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, TIMER_MINUTES, actionProvided, HOW_OFTEN, fieldTime, moments, putBackInput, readReminders, reminderInput, reminderWhen, runningNow, timerInput, timerLength, type HowOften, type PhoneReminder } from "../model";
 import { FeedbackIcon } from "./bits";
 import { ActivityRow } from "./Topbar";
@@ -13,9 +13,11 @@ const KEPT_ROWS = 6;
 export function RunningNow({ ctl, runCards }: { ctl: RemoteCtl; runCards: boolean }) {
   // The computer shows a timer that ended for a moment more. Here it is not running: WentOff.tsx says that its time came.
   const list = ctl.settings.showTopbarActivities ? runningNow(ctl.snapshot, runCards).filter((a) => !(a.key.startsWith("core.timer/") && a.endsAt && a.endsAt <= Date.now())) : [];
+  const box = useRef<HTMLElement>(null);
+  useListMotion(box, list.map((a) => a.key), { selector: ":scope > :not(h2)" });
   if (!list.length) return null;
   return (
-    <section class="running" aria-labelledby="running-h">
+    <section ref={box} class="running" aria-labelledby="running-h">
       <h2 class="m-h" id="running-h">Running now</h2>
       {list.map((a) => <ActivityRow key={a.key} ctl={ctl} a={a} />)}
     </section>

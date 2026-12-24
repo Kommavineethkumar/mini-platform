@@ -4,7 +4,7 @@ import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote,
 import { useRef, useState } from "preact/hooks";
 import { sayAmount, typedAmount, useMoney } from "./amounts";
 import { type BillInput, hasCardNumber, NOTE_MAX, type PriceInput } from "./core";
-import { currencyOf } from "@mini/sdk/currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { dayOfMonth, fullDate, isDay, lastDayOf, monthOf, type Unit } from "./days";
 import { guessKind, type Kind, KINDS } from "./kinds";
 import { readMoney, toDecimal } from "@mini/sdk/money";

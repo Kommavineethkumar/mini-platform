@@ -1,6 +1,6 @@
 import { BusyButton, Button, Dialog, ErrorNote, Select } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { CURRENCIES } from "@mini/sdk/currencies";
+import { CURRENCIES } from "@mini/types/currencies";
 import { capital } from "./outlook";
 import { explain } from "./useBills";
 

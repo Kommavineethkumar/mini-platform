@@ -382,8 +382,11 @@ function measure(blocks: readonly Block[]): { words: number; linked: number } {
 }
 
 /** The article of a whole web page. `url` is where the page was read from. */
-export function articleFromPage(html: string, url: string): PageArticle {
-  const doc = new DOMParser().parseFromString(html.length > HTML_MAX ? html.slice(0, HTML_MAX) : html, "text/html");
+export const articleFromPage = (html: string, url: string): PageArticle =>
+  articleFromDocument(new DOMParser().parseFromString(html.length > HTML_MAX ? html.slice(0, HTML_MAX) : html, "text/html"), url);
+
+/** The same of a page that was read already: the worker has no DOMParser and brings its own document (core/pageDom.ts). */
+export function articleFromDocument(doc: Document, url: string): PageArticle {
   const marks = findMarks(doc);
   const base = baseOf(marks.base, url);
   const said = readMeta(marks, base);

@@ -4,7 +4,7 @@ import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Discl
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type CostFields, costFrom, itemsTotal, type LastSplit, lastSplit, personIn, type Place, shareRest } from "./costs";
 import { dayInWords } from "./days";
-import { CURRENCIES, currencyOf } from "@mini/sdk/currencies";
+import { CURRENCIES, currencyOf } from "@mini/types/currencies";
 import { type Cost, effectsOf, NOTE_MAX, type Split, worthOf } from "./group";
 import { ITEMS_MAX } from "./items";
 import { decimalsToShow, digitsOf, example, toDecimal } from "./money";

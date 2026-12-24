@@ -66,12 +66,12 @@ export function usePreview(store: Store, entry: Entry | undefined, input: Record
 /** A card drawn at its real cell size with the kit's widget card (as on the grid), scaled down to fit the preview pane. */
 export function PreviewCard({ inst, st, title, width = 340, act }: { inst: Instance; st: WState; title: string; width?: number; act: Actions }) {
   const store = useStore();
-  const { w: cw, h: ch } = cellsFor(inst.size, 4);
+  const bare = inst.ref.t === "builtin" && inst.ref.id === "greeting";
+  const { w: cw, h: ch } = cellsFor(inst.size, 4, bare);
   const cell = 170; // a cell in the real grid is about this wide
   const W = cw * cell + (cw - 1) * GAP, H = ch * ROW_H + (ch - 1) * GAP;
   const k = Math.min(1, width / W);
   const v = tileView(store, inst, st, act, () => void 0);
-  const bare = inst.ref.t === "builtin" && inst.ref.id === "greeting";
   return (
     <div class="pv-wrap" style={{ width: W * k, height: H * k }}>
       <section class={`w pv${bare ? " bare" : ""}`} data-size={inst.size} style={{ width: W, height: H, transform: `scale(${k})`, transformOrigin: "0 0" }}>
@@ -139,7 +139,7 @@ export function Gallery() {
     <Modal title="Add a widget" sub="Widgets show what your apps know. Pick one to preview it with your own data." width={980} onClose={() => (modal.value = null)}
       footer={<>
         <Button kind="ghost" icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build your own…</Button>
-        <span style={{ flex: 1 }} />
+        <span class="m-gap" />
         {sel && <Segmented<Size> label="Size" items={sel.sizes.map((s) => ({ value: s, label: s.toUpperCase() }))} value={size} onChange={setSize} />}
         <Button onClick={() => (modal.value = null)}>Cancel</Button>
         <Button kind="primary" icon="plus" disabled={!sel || Object.keys(built.errors).length > 0} onClick={add}>Add to dashboard</Button>
@@ -167,7 +167,7 @@ export function Gallery() {
           {shown.map((e) => (
             <button type="button" role="option" aria-selected={sel?.key === e.key} class="gc" onClick={() => choose(e)} onDblClick={() => { choose(e); }}>
               <span class="gc-ic">{e.builtinIcon ? <Icon name={e.builtinIcon} size={16} /> : <AppIcon src={e.iconUrl!} size={16} />}</span>
-              <span class="gc-tx"><span class="gc-t">{e.title}</span><span class="gc-d">{e.description || e.appName}</span></span>
+              <span class="gc-tx"><span class="gc-t">{e.title}</span><span class="gc-d" title={e.description || e.appName}>{e.description || e.appName}</span></span>
               <span class="gc-s">{e.pinned ? "Action" : e.sizes.map((s) => s.toUpperCase()).join(" ")}</span>
             </button>
           ))}

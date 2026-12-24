@@ -2,7 +2,7 @@
 // screen. Pure.
 import type { LauncherAnswer, LauncherItem, WidgetData, WidgetDays } from "@mini/types";
 import { appName, type Book, categoryName, type Entry, signed, sum } from "./book";
-import { currencyOf } from "@mini/sdk/currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { addMonths, dayInWords, dayNumber, daysInMonth, dayTitle, monthName, monthOf, monthTitle } from "./days";
 import { monthText } from "./forNote";
 import { entriesWord } from "./importPlan";

@@ -3,7 +3,7 @@
 // The page is compared with itself: the plan the person has, at the price it had then, against the same plan now. What they really pay
 // may differ from the page (an older price, tax, another country), so the page never says what the bill costs. Nothing here changes a
 // bill; it only says that there is something to decide. A wrong match is worse than none, so whatever is not certain counts as not found.
-import { currencyOf, isCurrency } from "@mini/sdk/currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { isDay, type Unit } from "./days";
 
 /** One price a page shows, as the Browser reads it (docs/design/shop-prices.md, "Plans"). The words are the page's own: they are shown as text and never followed. */

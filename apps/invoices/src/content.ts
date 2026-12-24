@@ -1,6 +1,6 @@
 // What somebody gives for an invoice (typed in the form, or by the Agent), checked and put on it. Every refusal is a sentence that
 // says what to do. Pure.
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { isDay } from "./days";
 import { type Client, dueAfter, type Invoice, LINES_MAX, NAME_MAX, paidOf, TAXES_MAX, TEXT_MAX, WHAT_MAX } from "./invoice";
 import { digitsOf, MAX_WHOLE, plainMoney, readAmount, readQuantity, readRate, wholeParts } from "./money";

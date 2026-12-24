@@ -1,7 +1,7 @@
 // What the actions answer with: a group, its balances and its entries with people by name and amounts as plain numbers, the
 // text to paste into a chat, the CSV file, the widget and the launcher's screen. Pure.
 import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
-import { currencyOf } from "@mini/sdk/currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { dayInWords, dayName } from "./days";
 import { balancesOf, confirmed, type Cost, effectsOf, type Entry, forMe, type Group, isPayment, ME, newestFirst, type Person, settleDay, type Share, type Split, tally, worthOf } from "./group";
 import { plainMoney, toDecimal } from "./money";

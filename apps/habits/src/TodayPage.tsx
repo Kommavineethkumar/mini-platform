@@ -9,7 +9,7 @@ import { type OnStart, StartRows } from "./FirstHabits";
 import type { Details } from "./edits";
 import { HabitMenu, type OnCommand } from "./HabitMenu";
 import { Counted } from "./motion";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { type OnTick, Tick } from "./Tick";
 import { type Group, noteWith } from "./together";
 import { TogetherList } from "./TogetherView";
