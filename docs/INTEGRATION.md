@@ -112,6 +112,8 @@ An app sees one workspace or project at a time. To let a person find what they m
 Never read before the press, check every value as data from outside, and drop the answer when the list closes. Draw `failed` places as "could not be read now" and show nothing at all when the count is 0.
 The shell answers only the apps and rooms listed in `ui/shell/src/state/elsewhere.ts` (Creative's `sessions` today). Adding one is a deliberate step with a review: the app learns which other workspaces, projects and organisations the person has.
 
+To let a person take something to another place, call `mini.places.take({view, params, carries, what})` when they press for it (CONTRACT § 5, "Taking something to another place"). They choose the place in Mini's own dialog and your `view` opens there with `params`: show what came, and add it only on their press. Say `carries: "words"` whenever anything a person wrote goes along; a team's words stay in its organisation. The app never learns which place was chosen. Only for the apps listed in `ui/shell/src/state/takeTo.ts` (Creative today).
+
 ## `kept.items`: an interface consumed by action
 
 Status: v1, 2026-12. The full page for app authors is [developer/kept-items.md](../developer/kept-items.md); the shapes and parsers are `@mini/sdk/kept`.
@@ -121,9 +123,9 @@ Notes is the one place where a person sees what every app keeps (notes, clips, A
 **It is not a frame link, and that is on purpose.** A frame link (`voice.session`, `island.activities`) needs both apps' frames alive, and the shell relays between them. The questions Notes asks ("what do you keep about this page?") must be answered when the provider has no window open, from its **worker**, and under the **provider's** own rules. So the provider declares the interface the usual way and answers two read-only worker actions; the consumer calls them through the dispatcher (`actions.invoke`). The host checks the call (grant, the target's rules, input), runs it in the provider's worker with the consumer as the actor, and logs it. There is no `link.*` handshake and no broker.
 
 ```jsonc
-// provider (Agent, Browser)
-"provides": [ { "id": "kept.items", "version": "1.0.0", "features": ["list", "about"] } ]
-// actions `<ns>.kept.list.v1` and `<ns>.kept.about.v1`: "sideEffect": "none", "handler": "worker"
+// provider (Agent, Browser, Reader, Articles)
+"provides": [ { "id": "kept.items", "version": "1.2.0", "features": ["list", "about", "item"] } ]
+// actions `<ns>.kept.list.v1`, `<ns>.kept.about.v1` and, optional, `<ns>.kept.item.v1`: "sideEffect": "none", "handler": "worker"
 
 // consumer (Notes)
 "consumes": [ { "id": "kept.items", "range": "^1.0.0", "optional": true } ],

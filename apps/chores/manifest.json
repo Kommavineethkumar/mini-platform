@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.chores",
   "name": "Chores",
-  "version": "0.10.0",
+  "version": "0.12.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -255,6 +255,26 @@
                 "turn": {
                   "type": "string",
                   "description": "Whose turn it is, “You” for the person. Missing when nobody takes turns on it or all of them are away"
+                },
+                "asksForHand": {
+                  "type": "object",
+                  "description": "Whoever has the turn asks someone else to do it this time, and nobody has offered yet",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "Their own words with it"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                },
+                "doneFor": {
+                  "type": "string",
+                  "description": "Who asked, when “turn” does it for them this time"
                 },
                 "takeTurns": {
                   "type": "array",
@@ -2188,6 +2208,7 @@
               {
                 "id": "chores.putoff.v1",
                 "label": "Put off a day",
+                "hint": "Fri 25 Dec",
                 "icon": "clock",
                 "input": {
                   "id": "chore-1",
@@ -2198,6 +2219,7 @@
               {
                 "id": "chores.putoff.v1",
                 "label": "Put off a week",
+                "hint": "Thu 31 Dec",
                 "icon": "clock",
                 "input": {
                   "id": "chore-1",
@@ -2231,6 +2253,7 @@
               {
                 "id": "chores.putoff.v1",
                 "label": "Put off a day",
+                "hint": "Fri 25 Dec",
                 "icon": "clock",
                 "input": {
                   "id": "chore-2",
@@ -2241,6 +2264,7 @@
               {
                 "id": "chores.putoff.v1",
                 "label": "Put off a week",
+                "hint": "Thu 31 Dec",
                 "icon": "clock",
                 "input": {
                   "id": "chore-2",
@@ -2287,6 +2311,17 @@
     {
       "id": "notify",
       "reason": "Show the morning reminder"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Show the time you set aside for a chore in Schedule",
+      "actions": [
+        "schedule.about.list.v1"
+      ]
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open Schedule when you set time aside for a chore"
     }
   ],
   "provides": [

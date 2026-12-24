@@ -69,6 +69,17 @@ describe("keeping and changing", () => {
   });
 });
 
+describe("what a widget was chosen to show", () => {
+  it("is part of the set: the same widget twice with different choices is kept, told apart and shown again", () => {
+    const open = (id: string, project?: string) => ({ id, app: "dev.mini.teamboard", widget: "my-open", ...(project ? { input: { project } } : {}) });
+    const two = { items: [open("a"), open("b", "prj_2")], one: false };
+    const kept = parseMySets(JSON.parse(JSON.stringify(keepSet(NO_SETS, two, "Work", true))));
+    expect(kept.sets[0]?.items.map((w) => w.input)).toEqual([undefined, { project: "prj_2" }]);
+    expect(sameShown(two, { ...two, items: [open("a"), open("b", "prj_3")] })).toBe(false);
+    expect(switchSet(kept, { items: [open("c")], one: false }, kept.sets[0]?.id ?? "")?.show.items.map((w) => w.input)).toEqual([undefined, { project: "prj_2" }]);
+  });
+});
+
 describe("switching", () => {
   it("shows a set and says nothing when what was there is kept already", () => {
     const r = must(switchSet(both(), WORK, "home"));

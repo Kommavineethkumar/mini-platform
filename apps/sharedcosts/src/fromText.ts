@@ -134,7 +134,8 @@ function totalOf(lines: readonly string[], found: readonly Found[]): Found | nul
 // ------------------------------------------------------------------ what it was for
 
 const PAID = new RegExp(`^(?:(?:i|we|you)(?:['’]ve| have)? )?(?:just )?(?:paid|spent)(?!\\p{L})(?: |${GAP})*(?:(?:for|on|at|to) )?(?:(?:the|an?) )?`, "iu");
-const JOINED = new RegExp(`(?:(?<!\\p{L})(?:was|is|were|costs?|came to|comes to|for|at|on|in|of|about|around|only|just|total) +|(?<![\\p{L}\\d])\\d{1,2} ?(?:to|[–-]) *|[ ,;:=(~–—-])*${GAP}+(?: ?(?:/-|/ ?\\p{L}+|per \\p{L}+))?[ ,;:=)–—-]*`, "giu");
+// Each space has one way to be read, here and in an address below: with two, a long row of them takes for ever.
+const JOINED = new RegExp(`(?:(?<!\\p{L})(?:was|is|were|costs?|came to|comes to|for|at|on|in|of|about|around|only|just|total) |(?<![\\p{L}\\d])\\d{1,2} ?(?:to|[–-])|[ ,;:=(~–—-])*${GAP}+(?: ?(?:/-|/ ?\\p{L}+|per \\p{L}+))?[ ,;:=)–—-]*`, "giu");
 /** Longer than any name of a cost, with what is taken out of it. */
 const PIECE = 600;
 
@@ -154,7 +155,7 @@ function sentenceAt(line: string, at: number): string {
 
 /** `home`: the currency of the group the cost is for. A sign that others share as well means that one. */
 export function fromText({ text, title }: Sent, home: string, today: string): CostStart {
-  const { text: rest, date } = takeDays(plain(text.slice(0, TEXT_MAX)).replace(/\bhttps?:\/\/\S+|\bwww\.\S+|\S+@\S+\.\S+/gi, gap), today);
+  const { text: rest, date } = takeDays(plain(text.slice(0, TEXT_MAX)).replace(/\bhttps?:\/\/\S+|\bwww\.\S+|[^\s@]{1,64}@[^\s@.]+\.[^\s@]+/gi, gap), today);
   // The number of a list's item, and a phone number: a plus in front, or a long row of short numbers.
   const lines = rest.replace(/^\d{1,2}[.)] /gm, gap).replace(/(?<![\p{L}\d.,])(?:\+|00)\d[\d ().-]{6,}\d/gu, gap).replace(/(?<![\p{L}\p{Sc}\d.,])\(?\d{2,5}\)?(?:[ -]\d{2,5})+(?![\d.,])/gu, (s) => (s.replace(/\D/g, "").length >= 9 ? gap(s) : s)).split("\n");
   const found = amountsIn(lines, home, today), total = totalOf(lines, found), one = total === undefined ? oneOf(found) : total;

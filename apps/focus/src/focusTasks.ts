@@ -42,7 +42,7 @@ export function daysTo(due: string, now: number): number {
 export interface BoardColumn { id: string; name: string }
 
 /** The board in what `teamboard.tasks.list.v1` answers (`{board: {columns, doneColumn?}, tasks}`), or null when it is not one. */
-export function boardOf(answer: unknown): { columns: BoardColumn[]; done: BoardColumn | undefined; tasks: Record<string, unknown>[] } | null {
+export function boardOf(answer: unknown): { columns: BoardColumn[]; done: BoardColumn | undefined; /** Only on the board itself can a task be finished. */ onBoard: boolean; tasks: Record<string, unknown>[] } | null {
   const r = rec(answer);
   if (!r || !Array.isArray(r.tasks)) return null;
   const board = rec(r.board);
@@ -50,7 +50,7 @@ export function boardOf(answer: unknown): { columns: BoardColumn[]; done: BoardC
   // A board says which column is done, or the last one is; a board with a single column has none.
   const named = str(board?.doneColumn);
   const done = named ? columns.find((c) => c.id === named) : columns.length > 1 ? columns[columns.length - 1] : undefined;
-  return { columns, done, tasks: r.tasks.map(rec).filter((t) => t !== null) };
+  return { columns, done, onBoard: board?.finishOnBoard === true, tasks: r.tasks.map(rec).filter((t) => t !== null) };
 }
 
 /** The column a task stands in: by id, or by name in an older answer. */
@@ -153,16 +153,23 @@ export function linkTo(link: TaskLink, block: { startedAt?: string; status: stri
 
 // ------------------------------------------------------------------ a block set up from a task elsewhere in Mini
 
-/** The task a hand-off names. `place` is left out when it is not on a board of the workspace in front, so it gets no link. */
-export interface HandedTask { title: string; taskId: string; place?: TaskPlace }
+/**
+ * The task a hand-off names. `place` is left out when it is not on a board of the workspace in front, so it gets no link.
+ * `until` is when the time planned for it ends.
+ */
+export interface HandedTask { title: string; taskId: string; place?: TaskPlace; until?: number }
 
 const TITLE_MAX = 200;
 /** A hand-off older than this came back with a restored window, and the person did not just ask for it. */
 export const HANDED_MS = 10 * 60_000;
 
+/** The minutes a hand-off may ask for. */
+const isLength = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 10 && v <= 180;
+
 /**
- * View params that start from a task: `{ task: { id, title, place? }, at? }`, `at` being when it was sent (ms). Only these
- * fields are read. Null for anything else: a wrong id, no title, a place that is not one, or one sent more than 10 minutes ago.
+ * View params that start from a task: `{ task: { id, title, place? }, minutes?, at? }`, `at` being when it was sent (ms) and
+ * `minutes` how long from then a block for it should last. Only these fields are read, and `minutes` only when it is a length a
+ * block may have. Null for anything else: a wrong id, no title, a place that is not one, or one sent more than 10 minutes ago.
  */
 export function handedTask(params: unknown, here: TaskPlace | undefined, now: number): HandedTask | null {
   const p = rec(params), t = rec(p?.task);
@@ -173,5 +180,8 @@ export function handedTask(params: unknown, here: TaskPlace | undefined, now: nu
   const place = t.place === undefined ? here : placeOf(t.place);
   if (!place) return null;
   const cut = title.length <= TITLE_MAX ? title : title.slice(0, TITLE_MAX).replace(/[\uD800-\uDBFF]$/, "").trimEnd();
-  return { title: cut, taskId: id, ...(place.workspace === here.workspace ? { place } : {}) };
+  return {
+    title: cut, taskId: id, ...(place.workspace === here.workspace ? { place } : {}),
+    ...(isLength(p.minutes) && typeof p.at === "number" ? { until: p.at + p.minutes * 60_000 } : {}),
+  };
 }
