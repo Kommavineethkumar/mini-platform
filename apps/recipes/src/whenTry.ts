@@ -212,7 +212,7 @@ export function lookAtPages(r: Answering, pages: readonly WatchedPage[] | null, 
     const facts = appFacts(PAGE_EVENT, payload, at);
     return { key: p.id, at, name: shown(p.title, "A page"), more: 0, runs: 1, event: { facts, context: { event: PAGE_EVENT, payload, from: "app:dev.mini.browser" } } };
   });
-  return { starts, title: fit.length === 1 ? "Try it with this page" : "Try it with a page you watch", pages: true, how: "The recipe is shown the page as it is now. This only reads, and changes nothing." };
+  return { starts, title: "Try it with a page you watch", pages: true, how: "The recipe is shown the page as it is now. This only reads, and changes nothing." };
 }
 
 /** The line above one start seen through: which file of several this is. */

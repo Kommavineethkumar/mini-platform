@@ -58,6 +58,9 @@ async function look(g: TryGiven): Promise<TryLook> {
   return madeUp(g.routine, g.recipe, now);
 }
 
+/** The one page there is to try it on: seen through at once, with nothing to choose from. */
+const only = (l: TryLook | null): TryStart | undefined => (l?.pages && l.starts.length === 1 ? l.starts[0] : undefined);
+
 export function useWhenTry() {
   const [given, setGiven] = useState<TryGiven | null>(null);
   const [found, setFound] = useState<TryLook | null>(null);
@@ -67,7 +70,7 @@ export function useWhenTry() {
   const read = (g: TryGiven) => {
     const mine = ++asked.current;
     setGiven(g); setFound(null); setError(null); setPicked(null);
-    look(g).then((l) => { if (mine === asked.current) setFound(l); }, (e: unknown) => { if (mine === asked.current) setError((e as Error).message); });
+    look(g).then((l) => { if (mine === asked.current) { setFound(l); setPicked(only(l) ?? null); } }, (e: unknown) => { if (mine === asked.current) setError((e as Error).message); });
   };
   useEffect(() => () => { asked.current++; }, []);
 
@@ -86,8 +89,9 @@ export function useWhenTry() {
   /** Back from one start to the list it was picked from, or to the form. */
   const last = useRef<string | null>(null);
   const back = () => {
-    if (picked) { last.current = picked.key; setPicked(null); return; }
+    if (picked && !only(found)) { last.current = picked.key; setPicked(null); return; }
     asked.current++;
+    setPicked(null);
     setGiven(null);
   };
   // The sheet keeps the first Escape handler it was given, so what Escape does now is asked here.

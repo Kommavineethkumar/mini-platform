@@ -59,7 +59,7 @@ export const EVENTS: Readonly<Record<string, KnownEvent>> = {
   },
   [PAGE_EVENT]: {
     appId: "dev.mini.browser", app: "Browser", label: "A page you watch changes", when: "a page you watch changes", past: "a page you watch changed", cooldown: 600,
-    needs: "Runs when Browser finds what you asked it to watch for, while Mini is open. What changed while it was closed counts once, at the next look.",
+    needs: "Runs while Mini is open. What changed while it was closed counts once, at the next look.",
     things: [{ key: "url", types: ["url", "text"], use: "the page that changed", max: 2000 }, TITLE("what the page is called")],
     outside: true, each: { key: "watchId", words: "for each page" },
   },

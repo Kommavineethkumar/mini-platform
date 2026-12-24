@@ -100,7 +100,7 @@ export interface WatchedPage extends WatchRef { url: string; setBy: SetBy; /** W
 /** The pages in the Browser's answer, or null when it is not one. */
 export function watchesIn(answer: unknown): WatchedPage[] | null {
   const rows = isObj(answer) && Array.isArray(answer.watches) ? answer.watches : null;
-  return rows && rows.flatMap((w: unknown): WatchedPage[] => {
+  return !rows ? null : rows.flatMap((w: unknown): WatchedPage[] => {
     const ref = readWatch(w), url = isObj(w) ? webAddress(w.url) : "";
     return ref && url ? [{ ...ref, title: shown(isObj(w) ? w.title : "", new URL(url).hostname), url, setBy: setterOf(isObj(w) ? w.setBy : undefined), ...(isObj(w) && typeof w.changedAt === "number" && Number.isFinite(w.changedAt) ? { changedAt: w.changedAt } : {}), ...(isObj(w) && typeof w.looksFor === "string" && w.looksFor.trim() ? { looksFor: shown(w.looksFor, "").slice(0, 200) } : {}), ...(isObj(w) && w.once === true ? { once: true as const } : {}) }] : [];
   });

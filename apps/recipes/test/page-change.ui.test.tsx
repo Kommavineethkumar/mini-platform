@@ -96,12 +96,20 @@ it("can be tried on the page before it is saved, without changing anything", asy
   const t = await sheet({ start: { event: PAGE_EVENT, eventInputs: { page: "url" }, watch: { id: "w_1", title: "Flights to Goa" } } });
   await press("Try it");
   await settle();
-  expect(said()).toContain("Try it with this page");
-  expect(said()).not.toContain("Gala tickets");
-  await act(async () => { all('[data-start="w_1"] button, button[data-start="w_1"], [data-start="w_1"]')[0]?.click(); await new Promise((r) => setTimeout(r, 0)); });
-  await settle();
-  expect(said()).toContain("What it would do for Flights to Goa");
+  expect(said()).toContain("What it would do for Flights to Goa"); // the one page: nothing to choose
   expect(said()).toContain("https://fly.example/goa");
+  await press("Back");
+  expect(said()).toContain("Which page"); // the form again, as it was
+  expect(shows()).toBe("Flights to Goa");
+  await choose("Any page you watch");
+  await press("Try it");
+  await settle();
+  expect(said()).toContain("Try it with a page you watch");
+  await act(async () => { const row = all('[data-start="w_2"]')[0]; (row?.querySelector("button") ?? row)?.click(); await new Promise((r) => setTimeout(r, 0)); });
+  await settle();
+  expect(said()).toContain("What it would do for Gala tickets");
+  await press("Back");
+  expect(said()).toContain("Try it with a page you watch");
   expect(t.save).not.toHaveBeenCalled();
   expect(t.call.mock.calls.map(([a]) => a)).not.toContain("notes.append.v1");
 });
@@ -116,7 +124,8 @@ it("refuses to put a page's address into a command", async () => {
 it("asks which recipe to run when the page is what the person came with", async () => {
   vi.spyOn(mini, "settings", "get").mockReturnValue({});
   root = document.createElement("div"); document.body.append(root);
-  await act(() => render(<ChooseRecipe when="“Flights to Goa” changes" recipes={[recipe]} installed={new Set()} onPick={vi.fn()} onMessage={vi.fn()} onMake={vi.fn()} onClose={vi.fn()} />, root));
+  await act(() => render(<ChooseRecipe when="“Flights to Goa” changes" recipes={[{ ...recipe, id: "other", title: "Tidy a folder", inputs: [] }, recipe]} installed={new Set()} onPick={vi.fn()} onMessage={vi.fn()} onMake={vi.fn()} onClose={vi.fn()} />, root));
   expect(said()).toContain("Choose what should run when “Flights to Goa” changes.");
   expect(said()).not.toContain("Send a message to a chat");
+  expect(all(".pk-t").map((x) => x.textContent)).toEqual(["Note the page", "Tidy a folder"]); // what takes a page comes first
 });
