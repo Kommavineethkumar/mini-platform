@@ -115,7 +115,8 @@ it("welcomes with one primary step, Open a file", () => {
   const welcome = root.querySelector(".welcome");
   expect(welcome).toBeTruthy();
   const buttons = welcome?.querySelectorAll("button") ?? [];
-  expect(buttons).toHaveLength(1);
+  expect([...buttons].filter((b) => b.classList.contains("primary"))).toHaveLength(1);
+  expect([...buttons].map((b) => b.textContent).slice(1)).toEqual(["Paste an error"]);
   expect(buttons[0]?.classList.contains("primary")).toBe(true);
   expect(buttons[0]?.textContent).toContain("Open a file");
 });

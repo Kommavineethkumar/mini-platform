@@ -1,6 +1,8 @@
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import { MAX_SENT, selectedPlaces } from "../src/selectedPlaces";
 
+// Loaded here first: the menu does not wait long for it.
+beforeAll(async () => { await import("@mini/kit/src/places"); });
 const TWO = "src/cart.ts(11,3): error TS2322: No.\nsrc/cart.ts(17,3): error TS2304: No.";
 it("two or more places in a selection go to the Editor as a list, with the folder they were printed in", async () => {
   expect(await selectedPlaces(TWO, "/w/shop")).toEqual({ label: "Open the places in this selection", sub: "2 lines in files, as a list in the Editor", send: { intent: "open.places", data: { text: TWO, cwd: "/w/shop" } } });

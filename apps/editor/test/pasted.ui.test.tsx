@@ -107,10 +107,10 @@ it("a selection from Terminal opens the same list, under its own name", async ()
 
 it("a line past the end of the file is said, because the text may be from another version", async () => {
   m.toast.mockClear();
-  await paste(await quick(), "price.ts:2:1\nprice.ts:90:1"); await listed();
-  await key("Enter"); await at("price.ts:2"); expect(m.toast).not.toHaveBeenCalled();
-  await press("Next place");
+  await paste(await quick(), "price.ts:90:1\ncart.ts:2:1"); await listed();
+  await key("Enter");
   await vi.waitFor(() => expect(m.toast).toHaveBeenCalledWith("price.ts has only 4 lines here, so line 90 is not in it. The text may be from another version."), slow);
+  m.toast.mockClear(); await press("Next place"); await at("cart.ts:2"); expect(m.toast).not.toHaveBeenCalled();
 });
 
 it("another panel takes its place, and the status bar brings it back", async () => {

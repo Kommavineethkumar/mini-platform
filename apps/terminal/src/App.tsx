@@ -33,7 +33,7 @@ import { type SessionView, applyAgent, basename, dotState, endedAlert, explainIn
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
 import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
-import { type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
+import { mayNamePlaces, type SelectedPlaces, selectedPlaces } from "./selectedPlaces";
 import { resolvePath, type FileLink } from "./shellint";
 import { useScripts, type ScriptsLab } from "./scriptsLab";
 import { useSayIt, type SayIt } from "./sayit/useSayIt";
@@ -396,7 +396,7 @@ export function App() {
     onSelection: (t) => updateSelection(t),
     onContextMenu: (x, y) => {
       const text = selectionRef.current, id = activeRef.current;
-      if (!text.trim()) setMenu({ x, y });
+      if (!mayNamePlaces(text)) setMenu({ x, y });
       else void selectedPlaces(text, id ? live.current.get(id)?.cwd ?? "" : "").then((places) => setMenu({ x, y, places }));
     },
     onAskAgent: () => askAgent(),
