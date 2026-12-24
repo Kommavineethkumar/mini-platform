@@ -11,8 +11,9 @@ import { isPractice, practiceShop } from "./core/practice";
 import { labelOf } from "./core/address";
 import { sender } from "./core/older";
 import { type Invoke, pageRunner } from "./core/pages";
-import { type Outcome, runAll, summary } from "./core/run";
-import { changeBook, loadBooks, loadCollections, loadValues } from "./core/store";
+import { type Deps, type Outcome, runAll, summary } from "./core/run";
+import { overAll, runRows, saysRows } from "./core/rows";
+import { changeBook, loadBooks, loadCollections, loadTables, loadValues, saveTable } from "./core/store";
 import { APP_ID, type Collection, type WireAnswer, newId } from "./core/types";
 import { type Row, collectionsList, findCollection, noCollection, resultsList, setsScreen, testsWidget } from "./core/widgets";
 
@@ -60,8 +61,18 @@ export default defineWorker<TestingActions>({
     if (!c) throw Object.assign(new Error(noCollection(all)), { code: "not_found" });
     if (!c.requests.length) throw Object.assign(new Error(`${c.name} has no requests yet. Open Tests to add one.`), { code: "invalid_input" });
     const values = await loadValues(ctx.cap), set = values.sets.find((s) => s.id === values.active) ?? values.sets[0], shop = practiceShop(), mini = sender(ctx.cap), invoke: Invoke = (a, i) => ctx.invoke(a, i), now = () => Date.now();
-    const res = await runAll(c, set, { now, send: async (w) => (isPractice(w.url) ? shop(w) : mini<WireAnswer>(w)), page: pageRunner(invoke, { now, wait: (ms) => new Promise((r) => setTimeout(r, ms)) }) });
-    await changeBook(ctx.cap, c, (b) => noteRun(b, c, res, newId("u"), values.sets.length > 1 ? set?.name : undefined));
+    const deps: Deps = { now, send: async (w) => (isPractice(w.url) ? shop(w) : mini<WireAnswer>(w)), page: pageRunner(invoke, { now, wait: (ms) => new Promise((r) => setTimeout(r, ms)) }), fillChecks: ctx.settings?.labsRows === true }, setName = values.sets.length > 1 ? set?.name : undefined;
+    // Labs, "Run once for each row": the same run the view does for a collection with a table.
+    const table = deps.fillChecks ? (await loadTables(ctx.cap, [c.id]))[c.id]?.table : undefined;
+    if (table) {
+      const outcomes = new Map<string, Outcome>(), grid = await runRows(c, table, set, deps, { cell: (i, j, { answer: _large, ...o }) => { if (o.state !== "passed") outcomes.set(`${i}:${j}`, o); }, stopped: () => false }), all = overAll(outcomes, c, grid.cells, grid.at), { set: _named, ...kept } = grid;
+      await saveTable(ctx.cap, c.id, { table, last: { ...kept, ...(setName ? { set: setName } : {}) } });
+      await changeBook(ctx.cap, c, (b) => noteRun(b, c, { outcomes: all, ms: grid.ms, at: grid.at, stopped: false, kept: {} }, newId("u"), setName));
+      const { head, rest } = saysRows(table, grid.cells, named(c).map((n) => n.name)), passed = all.filter((o) => o.state === "passed").length;
+      return { message: `${c.name}: ${head}${rest ? ` ${rest}` : ""}`, passed, total: c.requests.length, ok: passed === c.requests.length, requests: all.map((o) => ({ name: named(c).find((n) => n.id === o.id)?.name ?? "Request", passed: o.state === "passed" })) };
+    }
+    const res = await runAll(c, set, deps);
+    await changeBook(ctx.cap, c, (b) => noteRun(b, c, res, newId("u"), setName));
     const names = named(c), ok = (o: Outcome) => o.state === "passed", passed = res.outcomes.filter(ok).length;
     return { message: `${c.name}: ${summary(names, res.outcomes)}`, passed, total: c.requests.length, ok: passed === c.requests.length, requests: res.outcomes.map((o) => ({ name: names.find((n) => n.id === o.id)?.name ?? "Request", passed: ok(o) })) };
   },

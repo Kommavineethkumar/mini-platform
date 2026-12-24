@@ -14,6 +14,7 @@ import { OpenDialog, PagePicker, SaveDialog, ValuesSheet } from "./Dialogs";
 import { NoAnswer } from "./NoAnswer";
 import { PageView } from "./PageView";
 import { type Panel, RequestBar } from "./RequestBar";
+import { RowBar } from "./Rows";
 import { RunView } from "./RunView";
 import { Side } from "./Side";
 import { More, useWidth } from "./parts";
@@ -92,6 +93,7 @@ function RequestView({ m, req, outcome, side, dialogs }: { m: Tests; req: Req; o
           {!draft && <><MenuSep /><MenuItem icon="trash" danger onClick={() => { close(); m.remove(req.id); }}>Delete</MenuItem></>}
         </>}</More>
       </header>
+      <RowBar m={m} />
       {draft && <Banner tone="info" icon="edit" title="Filled in for you." action={<><Button size="sm" onClick={() => m.dropDraft()}>Discard</Button><Button size="sm" onClick={() => m.keepDraft()}>Save it</Button></>}>Look it over before you send it. {sends.length ? `It would send your ${list(sends)}. ` : ""}Nothing was sent or saved.{notes.length > 0 && <ul class="ts-notes">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}</Banner>}
       <RequestBar m={m} req={req} set={at.set} outcome={outcome} panel={panel} setPanel={setPanel} />
       {/* One sheet under the request holds the answer and what has to hold of it, side by side when there is room. */}

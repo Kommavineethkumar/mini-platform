@@ -29,6 +29,17 @@ press. App id `dev.mini.testing`; not a starter app, added from the Library.
   like a password or key is not handed over.
 - **The tea shop** at `teashop.test` is answered by `practice.ts` inside the app. `.test` names never belong to a real site.
 
+## Labs
+
+Each has its own setting, off by default, with a row in Settings › Labs. With all of them off the app is as it was: the ways to
+run (`src/ui/Ways.tsx`) are not drawn, and a check compares with what is typed in it.
+
+- **Run once for each row** (`labsRows`): `core/table.ts` reads pasted cells or a .csv file, `core/rows.ts` runs the rows and finds
+  what the failing ones share, `src/rows.ts` is its part of the model, `ui/Rows.tsx` the dialog and the grid. A pattern is one
+  column value that every failing row has and no other row does; it is not claimed from a single failure, nor while a row with
+  that value was not run in full. Rows go four at a time only when every request reads, keeps nothing for the next one and needs
+  no Browser; after a 429 they go one at a time. A table is stored without the cells that hold a password or key.
+
 ## Try it
 
     pnpm --filter @mini-app/testing build && node tools/pack-apps.mjs --apps testing
@@ -37,4 +48,6 @@ press. App id `dev.mini.testing`; not a starter app, added from the Library.
     node tools/e2e/testing-keys.e2e.mjs --binary <path/mini>   # saved keys, the questions, a server's own certificate
     node tools/e2e/testing-pages.e2e.mjs --binary <path/mini>  # with page checks from the Browser
 
-The last two need the built shell and a few variables, listed at the top of each file.
+    node tools/e2e/testing-more.e2e.mjs --binary <path/mini>   # the Labs additions, with two servers that differ
+
+The two before the last need the built shell and a few variables, listed at the top of each file.

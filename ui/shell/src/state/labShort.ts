@@ -373,6 +373,8 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fittasks: "Finds time in your week for each Board task you tick, before it is due.",
   repeatweek: "Makes last week's single events again in another week, the ones you tick.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  // Tests
+  testrows: "Run a set of tests once for each row of a table, and see what the failing rows share.",
   // Articles
   newsshort: "Reads your new posts as one line each, and tells a story once when several sites have it.",
 };

@@ -9,6 +9,7 @@ import { heldBack, type Outcome } from "../core/run";
 import type { Collection, Req } from "../core/types";
 import { DRAFT, type Tests } from "../model";
 import { Mark, More, type Tone } from "./parts";
+import { anyWay } from "./Ways";
 
 /** How a request last went, from what is on screen now, else from what was remembered. */
 export function wordOf(o: Outcome | undefined, book: Book, id: string, busy: boolean): { tone: Tone; text: string } {
@@ -23,7 +24,7 @@ export function wordOf(o: Outcome | undefined, book: Book, id: string, busy: boo
 }
 
 export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dialogs: { open: () => void; save: (id: string) => void; values: () => void; pages: (to?: string) => void } }) {
-  const { sets, books, run, set: at, view, pages } = m.state, [shut, setShut] = useState<ReadonlySet<string>>(new Set()), [naming, setNaming] = useState<string | null>(null), [over, setOver] = useState<string | null>(null);
+  const { sets, books, run, grid, set: at, view, pages } = m.state, [shut, setShut] = useState<ReadonlySet<string>>(new Set()), [naming, setNaming] = useState<string | null>(null), [over, setOver] = useState<string | null>(null);
   const drag = useRef<string | null>(null), list = useRef<HTMLDivElement>(null);
   useKeepFocus(list);
   const newRequest = (to?: string) => { m.blank(to); onOpen(); };
@@ -47,7 +48,7 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
       </header>
       <div class="ts-sets" ref={list}>
         {sets.map((c) => {
-          const book = books[c.id] ?? EMPTY_BOOK, open = !shut.has(c.id), running = run?.set === c.id && !run.result, said = truth(book.runs, Date.now()), draft = c.id === DRAFT, real = sets.filter((s) => s.id !== DRAFT), n = real.findIndex((s) => s.id === c.id);
+          const book = books[c.id] ?? EMPTY_BOOK, open = !shut.has(c.id), running = (run?.set === c.id && !run.result) || (grid?.set === c.id && grid.live), said = truth(book.runs, Date.now()), draft = c.id === DRAFT, real = sets.filter((s) => s.id !== DRAFT), n = real.findIndex((s) => s.id === c.id);
           return (
             <section key={c.id} class="ts-set" aria-label={c.name}>
               <div class="ts-set-head">
@@ -56,11 +57,11 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
                     <Icon name={open ? "down" : "right"} size={12} /><span class="ell" title={c.name}>{c.name}</span>
                   </button>
                 )}
-                {!draft && c.requests.length > 0 && <Button size="sm" kind="ghost" icon="play" label={`Run all in ${c.name}`} disabled={!!run && !run.result} onClick={() => { void m.runAll(c.id); onOpen(); }}>Run all</Button>}
+                {!draft && c.requests.length > 0 && <Button size="sm" kind="ghost" icon="play" label={`Run all in ${c.name}`} disabled={m.busy()} onClick={() => { void m.runAll(c.id); onOpen(); }}>Run all</Button>}
                 {!draft && <More label={`More for ${c.name}`}>{(close) => <>
                   <MenuItem icon="plus" onClick={() => { close(); newRequest(c.id); }}>New request here</MenuItem>
                   {!!pages?.length && <MenuItem icon="globe" onClick={() => { close(); dialogs.pages(c.id); }}>Page check from Browser…</MenuItem>}
-                  {book.runs.length > 0 && <MenuItem icon="history" onClick={() => { close(); m.showRun(c.id); onOpen(); }}>Past runs</MenuItem>}
+                  {(book.runs.length > 0 || (anyWay(m) && c.requests.length > 0)) && <MenuItem icon="history" onClick={() => { close(); m.showRun(c.id); onOpen(); }}>{anyWay(m) ? "Runs and ways to run" : "Past runs"}</MenuItem>}
                   <MenuItem icon="edit" onClick={() => { close(); setNaming(c.id); }}>Rename</MenuItem>
                   <MenuItem icon="copy" onClick={() => { close(); m.duplicateSet(c.id); }}>Duplicate</MenuItem>
                   {n > 0 && <MenuItem icon="up" onClick={() => { close(); m.moveSet(c.id, -1); }}>Move up</MenuItem>}

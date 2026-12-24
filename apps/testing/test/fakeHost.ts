@@ -4,7 +4,7 @@ import { practiceShop } from "../src/core/practice";
 import type { PageAnswer, PageCheck } from "../src/core/pages";
 import type { Cap } from "../src/core/store";
 import type { Wire, WireAnswer } from "../src/core/types";
-import type { Services } from "../src/host";
+import type { LabsOn, Services } from "../src/host";
 
 export function fakeKv() {
   const kv = new Map<string, unknown>(), writes: string[] = [];
@@ -30,7 +30,7 @@ export function fakeKv() {
 
 export const json = (body: unknown, status = 200, more: Partial<WireAnswer> = {}): WireAnswer => ({ status, url: "https://api.example.com/x", headers: { "content-type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body), elapsedMs: 42, size: 100, redirects: [], ...more });
 
-export function fakeHost(answer: (w: Wire) => WireAnswer | Promise<WireAnswer> = practiceShop()) {
+export function fakeHost(answer: (w: Wire) => WireAnswer | Promise<WireAnswer> = practiceShop(), labs: Partial<LabsOn> = {}) {
   const store = fakeKv(), sent: Wire[] = [], copied: string[] = [], files: { name: string; text: string }[] = [];
   const host: Services = {
     cap: store.cap,
@@ -43,6 +43,7 @@ export function fakeHost(answer: (w: Wire) => WireAnswer | Promise<WireAnswer> =
     vaultKeys: vi.fn(async () => ({ locked: false, keys: [{ id: "v1", label: "Live key", sub: "api.example.com", kind: "api_key" as const }, { id: "v2", label: "Ada", sub: "ada", kind: "login" as const }] })),
     keepInVault: vi.fn(async (_s, _site, label) => ({ id: "v9", label })),
     title: vi.fn(),
+    labs: () => ({ rows: false, compare: false, watch: false, ...labs }),
   };
   return { host, sent, copied, files, ...store };
 }
