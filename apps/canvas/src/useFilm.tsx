@@ -65,7 +65,7 @@ export const readMemory = (v: unknown): Memory => ({
 });
 
 /** Said instead of the scene: an answer, or that one is on its way. */
-interface Aside { key: string; text: string; kind: "say" | "busy"; show?: string[]; source?: Scene["source"]; /** The film was playing, and goes on after this. */ then: boolean }
+interface Aside { key: string; text: string; kind: "say" | "busy"; show?: string[]; source?: Scene["source"]; /** The film was playing, and goes on after this. */ goesOn: boolean }
 
 export function useFilm(host: FilmHost): FilmView {
   const live = useRef(host);
@@ -140,7 +140,7 @@ export function useFilm(host: FilmHost): FilmView {
   const left = useRef({ turn: "", ms: 0 });
   useEffect(() => {
     if (left.current.turn !== turn) left.current = { turn, ms: aside ? readMs(aside.text) : scene ? sceneMs(scene, telling) : 0 };
-    if (!running || !film || (aside && !aside.then)) return;
+    if (!running || !film || (aside && !aside.goesOn)) return;
     const from = performance.now(), clock = left.current;
     const t = setTimeout(() => {
       clock.turn = "";
@@ -226,7 +226,7 @@ export function useFilm(host: FilmHost): FilmView {
     const id = Object.keys(film.shapes).find((k) => film.shapes[k] === host.picked), title = id && host.title(host.picked);
     return id && title ? { id, title } : null;
   }, [film?.shapes, host.picked]);
-  const tell = (text: string, o: Partial<Aside> = {}) => setAside({ key: `aside:${++told.current}`, text, kind: "say", then: playing || aside?.then === true, ...o });
+  const tell = (text: string, o: Partial<Aside> = {}) => setAside({ key: `aside:${++told.current}`, text, kind: "say", goesOn: playing || aside?.goesOn === true, ...o });
   const go = (i: number, play = playing) => { if (!film) return; setAside(null); setEnded(false); setAt(Math.max(0, Math.min(i, film.scenes.length - 1))); setFollow(true); setPlaying(play); left.current.turn = ""; };
   const act = (h: Heard): boolean => {
     if (!film || !scene) return false;
@@ -250,9 +250,9 @@ export function useFilm(host: FilmHost): FilmView {
     if (!film) return;
     const h = about ? null : heard(typed);
     if (h && act(h)) return;
-    const { call, newId, board } = live.current, words = toBoard(typed, about, scene), then = playing || aside?.then === true;
-    const busy = (text: string) => setAside({ key: `aside:${++told.current}`, text, kind: "busy", then });
-    const failed = () => tell("I couldn't reach the agent from here. Ask me in the chat instead.", { then });
+    const { call, newId, board } = live.current, words = toBoard(typed, about, scene), goesOn = playing || aside?.goesOn === true;
+    const busy = (text: string) => setAside({ key: `aside:${++told.current}`, text, kind: "busy", goesOn });
+    const failed = () => tell("I couldn't reach the agent from here. Ask me in the chat instead.", { goesOn });
     if (!call) { failed(); return; }
     host.unpick();
     // An answer belongs to the board it was asked on, whatever task that board shows by then.
@@ -261,13 +261,13 @@ export function useFilm(host: FilmHost): FilmView {
       const conversationId = chatOf(board);
       if (!conversationId) { failed(); return; }
       // An answer that has just come stays to be read while the next question is asked.
-      if (here()) setAside((a) => (a?.kind === "say" ? a : { key: `aside:${++told.current}`, text: "Thinking about that", kind: "busy", then }));
+      if (here()) setAside((a) => (a?.kind === "say" ? a : { key: `aside:${++told.current}`, text: "Thinking about that", kind: "busy", goesOn }));
       const shownBefore = heardId.current;
       const out = await call(ASK, { prompt: words, conversationId });
       // An answer it put on the board says it better than the chat's text.
       if (!here() || heardId.current !== shownBefore) return;
       const text = isObj(out) && typeof out.text === "string" ? out.text.replace(/\s+/g, " ").trim() : "";
-      tell(!text ? "I've answered in the chat." : text.length > ANSWER_MAX ? `${text.slice(0, ANSWER_MAX).replace(/\s\S*$/, "")}… The rest is in the chat.` : text, { then });
+      tell(!text ? "I've answered in the chat." : text.length > ANSWER_MAX ? `${text.slice(0, ANSWER_MAX).replace(/\s\S*$/, "")}… The rest is in the chat.` : text, { goesOn });
     };
     /** One question at a time: a chat takes no second turn while the first is under way. */
     const queue = (): Promise<void> => {
@@ -290,7 +290,7 @@ export function useFilm(host: FilmHost): FilmView {
     if (!film) return;
     if (lastSaid && lastSaid.id !== heardId.current) {
       heardId.current = lastSaid.id;
-      setAside((a) => ({ key: `said:${lastSaid.id}`, text: lastSaid.text, kind: "say", then: a ? a.then : playing, ...(lastSaid.show ? { show: lastSaid.show } : {}) }));
+      setAside((a) => ({ key: `said:${lastSaid.id}`, text: lastSaid.text, kind: "say", goesOn: a ? a.goesOn : playing, ...(lastSaid.show ? { show: lastSaid.show } : {}) }));
       if (!live.current.busy()) setFollow(true);
     } else if (!film.active && !waiting.current) setAside((a) => (a?.kind === "busy" ? { ...a, key: `aside:${++told.current}`, text: "I've finished, and my answer is in the chat.", kind: "say" } : a));
   }, [lastSaid?.id, film?.active]);

@@ -81,7 +81,7 @@ export function readAnswer(reply: string, notes: readonly Note[]): BoardAnswer {
   const used = new Set<ShapeId>(), groups = isObj(v.groups) ? Object.entries(v.groups).map(([name, list]) => ({ name, notes: list })) : listOf(v.groups);
   for (const g of groups.slice(0, MAX_GROUPS)) {
     if (!isObj(g)) continue;
-    const mine = listOf(g.notes ?? g.items ?? g.ids).flatMap((x) => { const id = find(x); return id && !used.has(id) ? (used.add(id), [id]) : []; });
+    const mine = listOf(g.notes ?? g.items ?? g.ids).flatMap((x) => { const id = find(x); if (!id || used.has(id)) return []; used.add(id); return [id]; });
     if (mine.length) out.groups.push({ name: words(g.name ?? g.title, 60) || "Group", notes: mine });
   }
   out.add = listOf(v.add ?? v.notes).map((x) => words(isObj(x) ? x.text ?? x.note : x, 300)).filter(Boolean).slice(0, MAX_ADD);
@@ -147,7 +147,7 @@ export function answerOps(a: BoardAnswer, t: AskTarget): { ops: DocOp[]; select:
     const under = parent === "root" || !groups.length ? "root" : parent;
     const y = Math.round(under !== "root" ? low : Math.max(low, ...tops.map((b) => b.y + b.h + GAP), tops.length || groups.length ? -Infinity : t.view.y + t.view.h / 3));
     const x = Math.round(Number.isFinite(side) ? side : tops.length ? Math.min(...tops.map((b) => b.x)) : t.view.x + Math.max(GAP, (t.view.w - Math.min(a.add.length, 4) * (NOTE + GAP)) / 2));
-    a.add.forEach((text, i) => create(under, { kind: "sticky", x: x + (i % 6) * (NOTE + GAP), y: y + Math.floor(i / 6) * (NOTE + GAP), w: NOTE, h: NOTE, fill: t.fill, text }));
+    for (const [i, text] of a.add.entries()) create(under, { kind: "sticky", x: x + (i % 6) * (NOTE + GAP), y: y + Math.floor(i / 6) * (NOTE + GAP), w: NOTE, h: NOTE, fill: t.fill, text });
   }
   const updates = [...patches].flatMap(([id, patch]): DocOp[] => { const s = box(id) as unknown as Obj; const now = Object.fromEntries(Object.entries(patch).filter(([k, v]) => s[k] !== v)); return Object.keys(now).length ? [{ op: "update", id, patch: now as Partial<Shape> }] : []; });
   return { ops: [...updates, ...made], select: [...new Set(select)], left };

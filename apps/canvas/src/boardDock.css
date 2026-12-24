@@ -1,57 +1,58 @@
 /* The thought bubble, the box and the film bar (BoardDock.tsx), and the film as an article (FilmArticle.tsx). Sizes in px are the
    design's own: this is read from a chair, at arm's length, while something moves behind it. */
 .canvas-app:has(.board-dock) { --bottom-inset: var(--dock-h, 150px); }
-.canvas-app .board-dock { position: absolute; left: 50%; bottom: var(--sp-3); z-index: 8; translate: -50% 0; width: min(620px, calc(100% - 28px)); display: grid; gap: var(--sp-2); user-select: text; }
+.canvas-app .board-dock { position: absolute; left: 50%; bottom: var(--sp-3); z-index: 8; translate: -50% 0; width: min(620px, calc(100% - 28px)); display: grid; gap: var(--sp-2); user-select: text; } /* style-ok: over the board and its marks (5), under the toasts (10) */
 .canvas-app .dock-thought { display: flex; align-items: flex-end; gap: var(--sp-2); }
 .canvas-app .dock-face { flex: none; }
-.canvas-app .dock-bubble { padding: 11px 15px; max-height: 32vh; overflow: auto; border-radius: 19px 19px 19px 6px; background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); font-size: 16.5px; line-height: 1.42; text-wrap: pretty; animation: dock-pop .32s var(--ease) backwards; }
-.canvas-app .dock-bubble a, .canvas-app .dock-source { font-size: var(--fs-small, 13px); white-space: nowrap; color: var(--accent-ink, var(--accent)); }
+.canvas-app .dock-bubble { padding: var(--sp-25) var(--sp-35); max-height: 32vh; overflow: auto; border-radius: var(--r-3xl) var(--r-3xl) var(--r-3xl) var(--r-sm); background: var(--pop); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-lg); line-height: 1.42; text-wrap: pretty; animation: dock-pop var(--dur-slow) var(--ease) backwards; }
+.canvas-app .dock-bubble a, .canvas-app .dock-source { font-size: var(--fs-body); white-space: nowrap; color: var(--accent-ink, var(--accent)); }
 .canvas-app .dock-source { color: var(--muted); }
-.canvas-app .dock-word { animation: dock-word .28s calc(var(--i) * 48ms) backwards; }
-.canvas-app .dock-bubble[data-kind="busy"] { color: var(--muted); border-radius: 22px; }
-.canvas-app .dock-dots { display: inline-flex; gap: 4px; margin-left: 8px; }
+.canvas-app .dock-word { animation: dock-word var(--dur-slow) calc(var(--i) * 48ms) backwards; } /* style-ok: 48ms is the pace words are said at */
+.canvas-app .dock-bubble[data-kind="busy"] { color: var(--muted); border-radius: calc(var(--r-3xl) + 6px); } /* style-ok: rounder than a panel, as a speech bubble */
+.canvas-app .dock-dots { display: inline-flex; gap: var(--sp-1); margin-left: var(--sp-2); }
 .canvas-app .dock-dots i { width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent); animation: dock-dot var(--dur-loop-fast) infinite; }
-.canvas-app .dock-dots i:nth-child(2) { animation-delay: .15s; }
-.canvas-app .dock-dots i:nth-child(3) { animation-delay: .3s; }
-.canvas-app .dock-box { position: relative; overflow: hidden; border-radius: 20px; background: var(--pop); box-shadow: var(--pop-shadow); }
+.canvas-app .dock-dots i:nth-child(2) { animation-delay: calc(var(--dur-loop-fast) / 8); }
+.canvas-app .dock-dots i:nth-child(3) { animation-delay: calc(var(--dur-loop-fast) / 4); }
+.canvas-app .dock-box { position: relative; overflow: hidden; border-radius: calc(var(--r-3xl) + 4px); background: var(--pop); box-shadow: var(--pop-shadow); } /* style-ok: rounder than a panel, as a speech bubble */
 .canvas-app .dock-box:focus-within { outline: 2px solid var(--accent); }
-.canvas-app .dock-box form { display: flex; align-items: center; gap: var(--sp-2); min-height: 50px; padding: 6px 6px 6px 14px; }
-.canvas-app .dock-box input { flex: 1; min-width: 60px; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; }
+.canvas-app .dock-box form { display: flex; align-items: center; gap: var(--sp-2); min-height: 50px; padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-35); }
+.canvas-app .dock-box input { flex: 1; min-width: 60px; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-lg); }
 .canvas-app .dock-box input::placeholder { color: var(--muted); opacity: 1; }
-.canvas-app .dock-closed { margin: 0; padding: 12px 15px 6px; color: var(--muted); font-size: 14px; }
-.canvas-app .dock-light { display: block; width: 100%; height: 20px; margin-top: -6px; pointer-events: none; }
-.canvas-app .dock-about, .canvas-app .dock-offer, .canvas-app .dock-mode { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 5px 10px; border: 0; border-radius: 9px; background: var(--fill2); color: var(--ink); font: inherit; font-size: 14px; white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.canvas-app .dock-closed { margin: 0; padding: var(--sp-3) var(--sp-35) var(--sp-15); color: var(--muted); font-size: var(--fs-title); }
+.canvas-app .dock-light { display: block; width: 100%; height: 20px; margin-top: calc(-1 * var(--sp-15)); pointer-events: none; }
+.canvas-app .dock-light canvas { display: block; width: 100%; height: 100%; }
+.canvas-app .dock-about, .canvas-app .dock-offer, .canvas-app .dock-mode { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 32px; padding: var(--sp-1) var(--sp-25); border: 0; border-radius: var(--r-lg); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-title); white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 .canvas-app .dock-about { background: var(--accent-wash, var(--fill2)); font-weight: 600; }
-.canvas-app .dock-send { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 13px; background: var(--ink); color: var(--ground); }
+.canvas-app .dock-send { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: var(--r-xl); background: var(--ink); color: var(--ground); }
 .canvas-app .dock-send:disabled { opacity: .35; }
-.canvas-app .dock-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.canvas-app .dock-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-15); }
 .canvas-app .dock-foot .ib, .canvas-app .dock-mode { background: var(--pop); box-shadow: var(--mat-rim, 0 0 0 1px var(--hair)); border-radius: var(--r-pill); }
-.canvas-app .dock-bar { flex: 1; display: flex; gap: 2px; min-width: 0; }
-.canvas-app .dock-bar button { flex: 1 1 0; min-width: 6px; height: 26px; padding: 10px 0; border: 0; background: none; }
-.canvas-app .dock-bar button[data-first] { margin-left: 5px; }
+.canvas-app .dock-bar { flex: 1; display: flex; gap: var(--sp-05); min-width: 0; }
+.canvas-app .dock-bar button { flex: 1 1 0; min-width: 6px; height: 26px; padding: var(--sp-25) 0; border: 0; background: none; }
+.canvas-app .dock-bar button[data-first] { margin-left: var(--sp-1); }
 .canvas-app .dock-bar button:first-child { margin-left: 0; }
-.canvas-app .dock-bar i { display: block; height: 6px; border-radius: 3px; background: linear-gradient(var(--ink) 0 0) no-repeat 0 0 / 0 100% var(--hair3); }
+.canvas-app .dock-bar i { display: block; height: 6px; border-radius: var(--r-2xs); background: linear-gradient(var(--ink) 0 0) no-repeat 0 0 / 0 100% var(--hair3); }
 .canvas-app .dock-bar i[data-past] { background-size: 100% 100%; }
 .canvas-app .dock-bar i[data-now] { animation: dock-fill linear forwards; }
-.canvas-app .dock-back { position: absolute; left: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 7; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: var(--r-round); background: var(--pop); box-shadow: var(--pop-shadow); }
-.canvas-app .film-drawing { position: absolute; z-index: 6; pointer-events: none; animation: film-in .6s .25s var(--ease) backwards; }
+.canvas-app .dock-back { position: absolute; left: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 7; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: var(--r-round); background: var(--pop); box-shadow: var(--pop-shadow); } /* style-ok: over the board and its marks (5), under the toasts (10) */
+.canvas-app .film-drawing { position: absolute; z-index: 6; pointer-events: none; animation: film-in calc(var(--dur-slow) * 2.5) var(--dur-slow) var(--ease) backwards; } /* style-ok: over the board and its marks (5), under the toasts (10) */
 .canvas-app .film-drawing img { display: block; width: 100%; height: 100%; filter: drop-shadow(0 18px 28px rgb(0 0 0 / .22)); } /* style-ok: a soft shade under a floating drawing, in both themes */
-.canvas-app .film-drawing[data-plain] { border-radius: 20px; background: var(--pop); box-shadow: var(--pop-shadow); overflow: hidden; }
+.canvas-app .film-drawing[data-plain] { border-radius: calc(var(--r-3xl) + 4px); background: var(--pop); box-shadow: var(--pop-shadow); overflow: hidden; } /* style-ok: rounder than a panel, as a speech bubble */
 .canvas-app .film-drawing[data-plain] img { filter: none; }
-.canvas-app .film-article { position: absolute; inset: 0; z-index: 7; overflow: auto; background: var(--ground); outline: none; user-select: text; animation: canvas-fade var(--dur-enter) var(--ease); }
-.canvas-app .film-article article { max-width: 720px; margin: 0 auto; padding: 34px 28px 0; font-size: 18px; line-height: 1.58; color: var(--ink); }
-.canvas-app .film-article h1 { margin: 0 0 26px; font-size: 34px; line-height: 1.12; letter-spacing: -.02em; text-wrap: balance; }
-.canvas-app .film-article h2 { margin: 40px 0 12px; font-size: 23px; letter-spacing: -.01em; }
-.canvas-app .film-article p { margin: 14px 0; text-wrap: pretty; }
-.canvas-app .film-figure { display: block; width: 100%; height: auto; max-height: 520px; margin: 18px 0; object-fit: contain; object-position: 0 50%; }
-.canvas-app .film-article details { margin: 12px 0; padding: 10px 16px; border-radius: 14px; background: var(--fill); font-size: 16px; }
+.canvas-app .film-article { position: absolute; inset: 0; z-index: 7; overflow: auto; background: var(--ground); outline: none; user-select: text; animation: canvas-fade var(--dur-enter) var(--ease); } /* style-ok: over the board and its marks (5), under the toasts (10) */
+.canvas-app .film-article article { max-width: 720px; margin: 0 auto; padding: var(--sp-8) var(--sp-6) 0; font-size: calc(var(--fs-lg) * 1.1); line-height: 1.58; color: var(--ink); }
+.canvas-app .film-article h1 { margin: 0 0 var(--sp-6); font-size: calc(var(--fs-head) * 1.65); line-height: 1.12; letter-spacing: -.02em; text-wrap: balance; }
+.canvas-app .film-article h2 { margin: var(--sp-10) 0 var(--sp-3); font-size: calc(var(--fs-head) * 1.15); letter-spacing: -.01em; }
+.canvas-app .film-article p { margin: var(--sp-35) 0; text-wrap: pretty; }
+.canvas-app .film-figure { display: block; width: 100%; height: auto; max-height: 520px; margin: var(--sp-4) 0; object-fit: contain; object-position: 0 50%; }
+.canvas-app .film-article details { margin: var(--sp-3) 0; padding: var(--sp-25) var(--sp-4); border-radius: var(--r-2xl); background: var(--fill); font-size: var(--fs-lg); }
 .canvas-app .film-article summary { cursor: pointer; font-weight: 600; }
-.canvas-app .film-source, .canvas-app .film-more { font-size: 14px; color: var(--muted); }
+.canvas-app .film-source, .canvas-app .film-more { font-size: var(--fs-title); color: var(--muted); }
 @keyframes dock-pop { from { transform: translateY(8px) scale(.97); opacity: .3; } }
 @keyframes dock-word { from { opacity: .14; } }
 @keyframes dock-dot { 40% { transform: translateY(-5px); } }
 @keyframes dock-fill { from { background-size: 0 100%; } to { background-size: 100% 100%; } }
 @keyframes film-in { from { transform: translateY(26px) scale(.96); opacity: 0; } }
-@media (max-width: 560px) { .canvas-app .dock-face { display: none; } .canvas-app .dock-bubble { font-size: 15px; } .canvas-app .film-article article { padding: 22px 18px 0; font-size: 17px; } .canvas-app .film-article h1 { font-size: 27px; } }
+@media (max-width: 560px) { .canvas-app .dock-face { display: none; } .canvas-app .dock-bubble { font-size: var(--fs-lead); } .canvas-app .film-article article { padding: var(--sp-5) var(--sp-4) 0; font-size: var(--fs-lg); } .canvas-app .film-article h1 { font-size: calc(var(--fs-head) * 1.35); } }
 :root[data-motion="reduced"] :is(.dock-bubble, .dock-word, .dock-dots i, .film-drawing, .film-article) { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.dock-bubble, .dock-word, .dock-dots i, .film-drawing, .film-article) { animation: none; } }

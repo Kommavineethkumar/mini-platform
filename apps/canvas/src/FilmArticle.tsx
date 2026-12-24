@@ -20,14 +20,14 @@ export interface FilmArticleProps {
 }
 
 export function FilmArticle({ film, telling, pictures, at, watch, close, foot }: FilmArticleProps) {
-  const root = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
   useEffect(() => {
     const el = root.current, to = at && film.scenes[0]?.id !== at ? [...(el?.querySelectorAll<HTMLElement>("[data-scene]") ?? [])].find((n) => n.dataset.scene === at) : null;
     if (el && to) el.scrollTop = to.offsetTop - 24;
     el?.focus({ preventScroll: true });
   }, []);
   return (
-    <div ref={root} class="film-article" tabIndex={-1} role="region" aria-label="The board as an article" onWheel={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); close(); } }}>
+    <section ref={root} class="film-article" tabIndex={-1} aria-label="The board as an article" onWheel={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => { ownKeys(e); if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); close(); } }}>
       <article style={{ paddingBottom: `${foot + 48}px` }}>
         <h1>{film.title}</h1>
         {sections(film.scenes).map((part) => (
@@ -46,6 +46,6 @@ export function FilmArticle({ film, telling, pictures, at, watch, close, foot }:
         ))}
         {film.active && <p class="film-more" role="status">The work goes on, and this grows with it.</p>}
       </article>
-    </div>
+    </section>
   );
 }

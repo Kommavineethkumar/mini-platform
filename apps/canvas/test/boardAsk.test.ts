@@ -11,7 +11,7 @@ const world = (shapes: Record<number, Shape>) => {
   const target: AskTarget = { doc, tree, bounds, nextId: () => id(++n), view: { x: 0, y: 0, w: 1000, h: 700 }, fill: "ok" };
   return { doc, tree, bounds, target, notes: notesOf(doc, tree, bounds, []) };
 };
-const after = (doc: Doc, ops: DocOp[]) => { const m = new Map(doc as Map<ShapeId, Shape>); for (const o of ops) { if (o.op === "create") m.set(o.id, o.shape); else if (o.op === "update") m.set(o.id, { ...m.get(o.id), ...o.patch } as Shape); else throw new Error("deleted something"); } return m; };
+const applied = (doc: Doc, ops: DocOp[]) => { const m = new Map(doc as Map<ShapeId, Shape>); for (const o of ops) { if (o.op === "create") m.set(o.id, o.shape); else if (o.op === "update") m.set(o.id, { ...m.get(o.id), ...o.patch } as Shape); else throw new Error("deleted something"); } return m; };
 const boxes = (m: Map<ShapeId, Shape>) => [...m].flatMap(([i, s]) => (isBox(s) ? [{ i, x: s.x, y: s.y, w: s.w, h: s.h }] : []));
 const overlap = (m: Map<ShapeId, Shape>) => { const b = boxes(m); return b.flatMap((p, i) => b.slice(i + 1).filter((q) => p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h).map((q) => [p.i, q.i])); };
 const some = () => world({ 1: note(0, 0, "Search is slow"), 2: note(200, 10, "Checkout takes 6 taps"), 3: note(400, 0, "Pictures load late"), 4: note(0, 300, "Refund mail is confusing"), 5: note(600, 500, "Unrelated") });
@@ -51,7 +51,7 @@ describe("what models really answer", () => {
 describe("what it writes", () => {
   it("sorts notes into columns under headings, clear of everything else", () => {
     const w = some(), a = readAnswer('{"say":"x","groups":[{"name":"Speed","notes":["n1","n3"]},{"name":"Words","notes":["n2","n4"]}]}', w.notes), { ops, select } = answerOps(a, w.target);
-    const m = after(w.doc, ops);
+    const m = applied(w.doc, ops);
     expect(overlap(m)).toEqual([]);
     expect([...m.values()].filter((s) => isBox(s) && s.kind === "text").map((s) => (s as { text: string }).text)).toEqual(["Speed", "Words"]);
     expect(m.get(id(5))).toEqual(w.doc.get(id(5)));
@@ -66,11 +66,11 @@ describe("what it writes", () => {
       for (let i = 0; i < 14; i++) all[i + 1] = { ...note((i % 5) * 260 + r(40), Math.floor(i / 5) * 260 + r(40), `Note ${i}`), w: 120 + r(80), h: 100 + r(100) } as Shape;
       const w = world(all), pick = w.notes.filter(() => r(3) > 0).map((n) => n.id);
       const groups = [{ name: "A", notes: pick.slice(0, 6) }, { name: "B", notes: pick.slice(6) }].filter((g) => g.notes.length);
-      expect(overlap(after(w.doc, answerOps({ say: "", groups, add: ["New one", "Another"], change: [], diagram: "" }, w.target).ops))).toEqual([]);
+      expect(overlap(applied(w.doc, answerOps({ say: "", groups, add: ["New one", "Another"], change: [], diagram: "" }, w.target).ops))).toEqual([]);
     }
   });
   it("rewords a note, adds new ones below, and writes nothing when nothing was asked", () => {
-    const w = some(), a = readAnswer('{"say":"x","change":[{"note":"n2","text":"Checkout takes 3 taps"}],"add":["Ask Priya"]}', w.notes), m = after(w.doc, answerOps(a, w.target).ops);
+    const w = some(), a = readAnswer('{"say":"x","change":[{"note":"n2","text":"Checkout takes 3 taps"}],"add":["Ask Priya"]}', w.notes), m = applied(w.doc, answerOps(a, w.target).ops);
     expect((m.get(id(2)) as { text: string }).text).toBe("Checkout takes 3 taps");
     expect(overlap(m)).toEqual([]);
     expect([...m.values()].some((s) => isBox(s) && s.text === "Ask Priya" && s.fill === "ok")).toBe(true);

@@ -43,7 +43,7 @@ export function paintLight(c: CanvasRenderingContext2D, w: number, h: number, t:
     // Orange through pink to blue, as the light that opened the pane.
     const rgb = u < 0.5 ? [255, 82 + k * 74, 48 + k * 148] : [255 - k * 218, 156 - k * 57, 196 + k * 59];
     for (let j = 0; j < Math.min(rows, up); j++) {
-      c.fillStyle = `rgba(${rgb.map(Math.round).join(",")},${((1 - j / rows) * (0.35 + amp * 0.65)).toFixed(3)})`;
+      c.fillStyle = `rgba(${rgb.map(Math.round).join(",")},${((1 - j / rows) * (0.35 + amp * 0.65)).toFixed(3)})`; // style-ok: the opening light's own colours, in both themes
       c.beginPath(); c.arc(i * STEP + STEP / 2, h - j * STEP - STEP / 2, 1.5, 0, 7); c.fill();
     }
   }
@@ -69,7 +69,7 @@ function Light({ lively }: { lively: number }) {
     if (raf) frame = raf(paint); else paint(0);
     return () => globalThis.cancelAnimationFrame?.(frame);
   }, [lively]);
-  return <canvas ref={ref} class="dock-light" aria-hidden="true" />;
+  return <div class="dock-light" aria-hidden="true"><canvas ref={ref} /></div>;
 }
 
 const face = (mood: "work" | "done"): string => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(faceSvg(mood))}`;
