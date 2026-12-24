@@ -8,6 +8,7 @@ const off = { installed: false };
 const input = (over: Partial<WrapInput> = {}): WrapInput => ({ requests: { ok: true, requests: [] }, runs: off, focus: off, notes: off, board: off, schedule: off, ...over });
 const said = (l: { text: string; note?: string }) => [l.text, l.note].filter(Boolean).join(" | ");
 const finished = (i: WrapInput) => buildWrap(i, NOW).finished.map(said);
+const focused = (i: WrapInput) => buildWrap(i, NOW).focused.map(said);
 const tomorrow = (i: WrapInput) => buildWrap(i, NOW).tomorrow?.lines.map(said);
 const task = (id: string, o: Record<string, unknown>) => ({ id, title: `Task ${id}`, columnId: "todo", due: null, updatedAt: at(9), ...o });
 const board = (tasks: unknown[], doneColumn?: string) => ({ installed: true, out: { board: { columns: [{ id: "todo", name: "To do" }, { id: "ok", name: "Shipped" }, { id: "old", name: "Archive" }], ...(doneColumn ? { doneColumn } : {}) }, tasks } });
@@ -36,10 +37,11 @@ describe("what got done", () => {
     expect(finished(input({ board: b, carried: [{ day: "2026-01-13", moved, left: [] }] }))).toEqual(["Task a | in Shipped, changed today"]);
   });
 
-  it("adds focus time up by task, beside the task when that is done and on its own when it is not", () => {
+  it("adds focus time up by task, beside the task when that is done and apart from what is finished when it is not", () => {
     const b = board([task("t", { columnId: "ok", title: "Launch plan" })], "ok");
     const f = focus(block("Launch plan, draft", 50, { linkedTaskId: "t" }), block("Other words", 50, { linkedTaskId: "t" }), block("Read", 25), block("read", 20), block("", 10), block("Yesterday", 25, { completedAt: new Date(at(23, 0, 13)).toISOString() }), null, { completedAt: "x" });
-    expect(finished(input({ board: b, focus: f, seenOpen: new Set(["t"]) }))).toEqual(["Launch plan | 1 h 40 min of focus", "Read | 45 min of focus", "Focus block | 10 min of focus"]);
+    const i = input({ board: b, focus: f, seenOpen: new Set(["t"]) });
+    expect([finished(i), focused(i)]).toEqual([["Launch plan | 1 h 40 min of focus"], ["Read | 45 min", "Focus block | 10 min"]]);
     expect([lengthWords(45), lengthWords(120), lengthWords(61)]).toEqual(["45 min", "2 h", "1 h 1 min"]);
     expect(focusTimes({ digests: 4 }, "2026-01-14")).toBeNull();
   });
@@ -54,12 +56,21 @@ describe("what got done", () => {
 
   it("puts the time focused on a to-do beside it, not on a line of its own", () => {
     const notes = { installed: true, out: { todos: [{ noteId: "n1", note: "Volunteers", text: "Phone Rosa" }, { noteId: "n2", text: "Call Dana" }], more: false } };
-    expect(finished(input({ notes, focus: focus(block("Phone Rosa", 27), block("Call Dana", 25, { linkedTaskId: "t" })) }))).toEqual(["Phone Rosa | to-do in Volunteers, 27 min of focus", "Call Dana | to-do", "Call Dana | 25 min of focus"]);
+    const i = input({ notes, focus: focus(block("Phone Rosa", 27), block("Call Dana", 25, { linkedTaskId: "t" })) });
+    expect([finished(i), focused(i)]).toEqual([["Phone Rosa | to-do in Volunteers, 27 min of focus", "Call Dana | to-do"], ["Call Dana | 25 min"]]);
+  });
+
+  it("never calls a block for several quick things finished: it is time, and its to-dos say themselves which are ticked", () => {
+    const notes = { installed: true, out: { todos: [{ noteId: "n1", note: "Errands", text: "Buy stamps" }], more: false } };
+    const i = input({ notes, focus: focus(block("3 quick things", 45)) });
+    expect([finished(i), focused(i)]).toEqual([["Buy stamps | to-do in Errands"], ["3 quick things | 45 min"]]);
+    expect(finishedText(buildWrap(i, NOW), NOW)).toBe("Finished today, Wednesday, January 14\n- Buy stamps (to-do in Errands)\n\nFocus time\n- 3 quick things (45 min)");
+    expect(finishedText(buildWrap(input({ focus: focus(block("3 quick things", 45)) }), NOW), NOW)).toBe("Focus time, Wednesday, January 14\n- 3 quick things (45 min)");
   });
 
   it("copies as plain text, every line, with no mark of a title turning into a heading or a to-do", () => {
     const b = board([task("a", { columnId: "ok", title: "# Send [the] invoice" }), task("b", { columnId: "ok", title: "- [ ] Tidy up" })], "ok");
-    const text = finishedText(buildWrap(input({ board: b, seenOpen: new Set(["a"]) }), NOW).finished, NOW);
+    const text = finishedText(buildWrap(input({ board: b, seenOpen: new Set(["a"]) }), NOW), NOW);
     expect(text).toBe("Finished today, Wednesday, January 14\n- Send [the] invoice\n- Tidy up (in Shipped, changed today)");
   });
 });

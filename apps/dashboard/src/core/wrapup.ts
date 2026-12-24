@@ -70,6 +70,8 @@ export interface WrapInput {
 export interface WrapLine { id: string; icon: string; text: string; note?: string; open: OpenTarget }
 export interface Wrap {
   finished: FinishedLine[]; finishedEmpty: string;
+  /** Focus time that is not beside something finished. */
+  focused: FinishedLine[];
   /** The person's tasks that were for today: each stands with a choice. */
   settle: SettleItem[];
   /** Times set aside today that are over. */
@@ -158,7 +160,7 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
   const todos = input.notes.installed && !input.notes.hidden && !silent.has("notes") ? datedOf(input.dated, today) : [];
   if (todos.length) waits.push({ id: "todos", icon: "note", text: `${plural(todos.length, "to-do")} due in Notes`, note: todos.slice(0, 2).map((t) => t.text).join(", "), open: { app: NOTES, view: "main", ...(todos.every((t) => t.id === todos[0]?.id) ? { params: { noteId: todos[0]?.id, ...(todos.length === 1 && todos[0]?.open ? { todo: todos[0].open } : {}) } } : {}) } });
 
-  const finished = finishedLines({
+  const { finished, focused } = finishedLines({
     now, board, wasOpen: new Set([...picks, ...(input.seenOpen ?? []), ...(dayIn(carried, today)?.moved ?? []).map((m) => m.id)]), focus: focus ?? [], ticked: ticked ?? [],
     // The list holds only the latest runs: when all of them started today there may be more.
     runs: { count: (runs ?? []).filter((r) => r.status === "done" && r.endedAt && dayOf(r.endedAt) === today).length, least: !!runs && runs.length >= RUNS_ASKED && runs.every((r) => dayOf(r.startedAt) === today) },
@@ -186,7 +188,7 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
   if (scheduleCut) notes.push("Schedule holds more events than could be read, so one may be missing here.");
   if (hidden.length) notes.push(`Hidden while someone else may be looking: ${listWords(hidden)}.`);
   return {
-    finished, settle, passed, waits, board, notes,
+    finished, focused, settle, passed, waits, board, notes,
     finishedEmpty: unknown("board", "notes", "focus", "runs") ? "Nothing to list yet. Not every app could be read." : "Nothing is recorded as finished today. A lot of good work leaves no record here.",
     openEmpty: unknown("board", "runs") || (input.requests && !input.requests.ok && input.requests.reason === "error") ? "Nothing to list. Not every app could be read." : told ? "Nothing else is open for today. Enjoy the rest of your day." : "Nothing was left open for today.",
     // With no Schedule and nothing due there is nothing to say about tomorrow, so the part is left out.

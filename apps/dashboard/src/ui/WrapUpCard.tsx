@@ -2,6 +2,7 @@
 // folded state between them. App.tsx mounts it only while the lab is on and the dashboard is the person's own to look at. The
 // words and what they rest on are in core/ (wrapup.ts, finished.ts, settle.ts, closeDay.ts). While the card is open, or the morning says what
 // was carried over, and once the day is done, the suggestion shelves wait (`wrapOpen`), and while the setup checklist shows this waits: one block at a time.
+import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useListMotion } from "@mini/kit";
 import { planAgain, writeCheckin } from "../core/closeDay";
@@ -15,8 +16,8 @@ import { audience, redact } from "./Redacted";
 import { wrapOpen } from "./ctx";
 
 const MENU_WIDTH = 220, PICK_WIDTH = 230;
-/** Rows shown before "Show more": what got done, and what is still open. */
-const DONE_ROWS = 6, OPEN_ROWS = 8, AGAIN_ROWS = 3;
+/** Rows shown before "Show more": what got done, the focus time beside it, and what is still open. */
+const DONE_ROWS = 6, FOCUS_ROWS = 3, OPEN_ROWS = 8, AGAIN_ROWS = 3;
 const AGAIN_TITLE = "Opens Schedule's form at the same time on that day. Nothing is saved until you save it there.";
 const full = (privacy: string | undefined) => redact({ kind: "list", items: [] }, privacy).level === "full";
 
@@ -190,29 +191,45 @@ function Finished({ store, w, now, go }: { store: Store; w: Wrap; now: number; g
   const lines: FinishedLine[] = all || w.finished.length <= DONE_ROWS + 1 ? w.finished : w.finished.slice(0, DONE_ROWS);
   const list = useRef<HTMLUListElement>(null);
   useListMotion(list, lines.map((l) => l.id), { layout: String(all) });
+  const some = w.finished.length > 0, time = w.focused.length > 0;
   const copy = async () => {
-    try { await navigator.clipboard.writeText(finishedText(w.finished, now)); store.say("Copied what you finished today."); }
+    try { await navigator.clipboard.writeText(finishedText(w, now)); store.say(some ? "Copied what you finished today." : "Copied your focus time."); }
     catch { store.say("Copy was blocked, so nothing was copied.", "warn"); }
   };
+  const press = <Button size="sm" kind="ghost" icon="copy" label={some ? "Copy what you finished today" : "Copy your focus time"} onClick={() => void copy()}>Copy</Button>;
   return (
     <div class="wu-part">
-      <div class="wu-part-head"><h3 class="wu-h" id="wu-h-done">Finished today</h3>
-        {w.finished.length > 0 && <Button size="sm" kind="ghost" icon="copy" label="Copy what you finished today" onClick={() => void copy()}>Copy</Button>}</div>
-      {w.finished.length ? (
-        <ul ref={list} class="wu-lines" aria-labelledby="wu-h-done">
-          {lines.map((l) => (
-            <li key={l.id} data-flip-key={l.id}>
-              <button type="button" class="wu-line wu-fin" onClick={() => go(l.open)}>
-                <span class="wu-check" aria-hidden="true"><Icon name="check" size={11} /></span>
-                <span class="wu-two"><span class="wu-line-t" dir="auto">{l.text}</span>{l.note && <span class="wu-when">{l.note}</span>}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : <p class="wu-none">{w.finishedEmpty}</p>}
-      {lines.length < w.finished.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${w.finished.length - lines.length} more`}</Button>}
+      {/* With focus time alone nothing is said about what was finished: that time is what the day has to show. */}
+      {(some || !time) && <>
+        <div class="wu-part-head"><h3 class="wu-h" id="wu-h-done">Finished today</h3>{some && press}</div>
+        {some ? (
+          <ul ref={list} class="wu-lines" aria-labelledby="wu-h-done">
+            {lines.map((l) => (
+              <li key={l.id} data-flip-key={l.id}>
+                <button type="button" class="wu-line wu-fin" onClick={() => go(l.open)}>
+                  <span class="wu-check" aria-hidden="true"><Icon name="check" size={11} /></span>
+                  <span class="wu-two"><span class="wu-line-t" dir="auto">{l.text}</span>{l.note && <span class="wu-when">{l.note}</span>}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <p class="wu-none">{w.finishedEmpty}</p>}
+        {lines.length < w.finished.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${w.finished.length - lines.length} more`}</Button>}
+      </>}
+      {time && <Focused w={w} go={go} press={some ? null : press} />}
     </div>
   );
+}
+
+/** Time focused on what is not finished, or on several things at once: how long, and no tick. */
+function Focused({ w, go, press }: { w: Wrap; go: Go; press: ComponentChildren }) {
+  const [all, setAll] = useState(false);
+  const rows = all || w.focused.length <= FOCUS_ROWS + 1 ? w.focused : w.focused.slice(0, FOCUS_ROWS);
+  return <>
+    <div class="wu-part-head"><h3 class="wu-h" id="wu-h-focus">Focus time</h3>{press}</div>
+    <Lines lines={rows.map((l) => ({ ...l, icon: "clock" }))} go={go} by="wu-h-focus" />
+    {rows.length < w.focused.length && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${w.focused.length - rows.length} more`}</Button>}
+  </>;
 }
 
 /** The person's tasks that were for today, each with what becomes of it, one press for all of them, and one way back. */
