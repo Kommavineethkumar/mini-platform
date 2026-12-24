@@ -60,3 +60,12 @@
 .inbox-done { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink2); }
 /* While a reply is written the row's own buttons step aside, so there is one Send and nothing else to press by mistake. */
 .inbox-row:has(.inbox-say) .inbox-actions { visibility: hidden; }
+/* What to mute, offered in the row. */
+.inbox-mutes { flex: 1 0 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1); min-width: 0; margin: var(--sp-15) 0 0; padding: 0; border: 0; scroll-margin-bottom: var(--sp-5); }
+/* What is muted: one quiet line at the end, and under it each mute with what it kept back. */
+.inbox-muted { margin: var(--sp-1) var(--sp-1) 0; }
+.inbox-muted .mini-disc-title { font-size: var(--fs-sm); color: var(--muted); }
+.inbox-muted .mini-disc-body { padding: 0; }
+.inbox-muted-note { margin: 0 var(--sp-2) var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+/* Unmute is what this list is for, so it does not wait for the pointer. */
+.inbox-muted .mini-lr-actions { opacity: 1; }
