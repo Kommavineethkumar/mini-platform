@@ -46,7 +46,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("the follow-up Asha planned shows in the
     const pa = await sessionOf(a), pb = await sessionOf(b);
     await until("the follow-up in Asha's session", () => pa.followUp() === pa.says(start));
     await until("the follow-up in Ben's session", () => pb.followUp() === pb.says(start));
-    expect(room.get("plan:follow")?.value).toMatchObject({ t: "plan", start, by: { id: asha.id } });
+    expect(room.get("planned:follow")?.value).toMatchObject({ t: "planned", start, by: { id: asha.id } });
 
     // Ben's own Schedule knows the event by its id alone: not that it was made from a session.
     const ask = { app: APP, params: { session: "offsite" } };
@@ -61,7 +61,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("the follow-up Asha planned shows in the
     await pb.act(() => { window.dispatchEvent(new Event("focus")); });
     await until("the new time in Ben's session", () => pb.followUp() === pb.says(later));
     // Asha's own session heard it in the same moment and put it right for whoever has no Schedule.
-    await until("the new time in the room", () => room.get("plan:follow")?.value.start === later);
-    expect(room.entries().filter((e) => e.value.t === "plan")).toHaveLength(1);
+    await until("the new time in the room", () => room.get("planned:follow")?.value.start === later);
+    expect(room.entries().filter((e) => e.value.t === "planned")).toHaveLength(1);
   } finally { await t.end(); }
 }, 60_000);

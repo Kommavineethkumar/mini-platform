@@ -3,6 +3,8 @@ import { isFolderHeld } from "./accessTaken";
 import type { Cap, Workspace } from "./services";
 
 const hostPath = (rel: string) => {
+  // A script can pass an object that reads one way here and another way in the path.
+  if (typeof rel !== "string") throw new Error("A path must be text");
   if (rel.split("/").includes("..")) throw new Error("Paths stay inside the workspace folder (no \"..\")");
   return rel ? `\${workspace}/${rel}` : "${workspace}";
 };

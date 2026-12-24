@@ -5,9 +5,9 @@ import type { Person } from "./model";
 
 /** One such event, at `planId`, so two devices that hear of it at once keep it once. `card`: the card it was made from; without one
  *  it is the session's follow-up. The title and times are what the Schedule of the person who wrote it said last. */
-export interface PlanItem { t: "plan"; event: string; card?: string; title: string; start: number; end: number; by: Person; at: number }
+export interface PlanItem { t: "planned"; event: string; card?: string; title: string; start: number; end: number; by: Person; at: number }
 
-export const PLAN_PREFIX = "plan:";
+export const PLAN_PREFIX = "planned:";
 export const planId = (event: string): string => `${PLAN_PREFIX}${event}`;
 /** The longest title the Schedule takes. */
 export const PLAN_TITLE_MAX = 120;
@@ -19,7 +19,7 @@ const isText = (x: unknown, max: number): boolean => typeof x === "string" && x.
 const isTime = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
 
 /** Why a value cannot be stored as such an event; null when it can. (`by` and `at` are checked by the model.) Strict: nothing else rides along. */
-export function planProblem(x: Record<string, unknown>): string | null {
+export function plannedProblem(x: Record<string, unknown>): string | null {
   if (!Object.keys(x).every((k) => KEYS.includes(k)) || !isText(x.title, PLAN_TITLE_MAX)) return "The planned event cannot be read.";
   if (!isText(x.event, PLAN_EVENT_MAX)) return "The planned event does not say which one it is.";
   if (x.card !== undefined && !isText(x.card, 256)) return "The planned event does not say which card it is from.";

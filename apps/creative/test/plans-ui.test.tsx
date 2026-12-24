@@ -32,7 +32,7 @@ const at = (days: number, hour: number) => { const d = new Date(); d.setDate(d.g
 const START = at(7, 15), END = at(7, 16);
 const dayOf = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const card = (text: string): Item => ({ t: "card", text, lane: "ideas", by: asha, at: 1 });
-const plan = (over: object = {}): Item => ({ t: "plan", event: "e1", title: "Follow-up: Offsite ideas", start: START, end: END, by: ben, at: 1, ...over }) as Item;
+const plan = (over: object = {}): Item => ({ t: "planned", event: "e1", title: "Follow-up: Offsite ideas", start: START, end: END, by: ben, at: 1, ...over }) as Item;
 const event = (over: object = {}) => ({ id: "e1", start: START, end: END, title: "Follow-up: Offsite ideas", params: { session: "s-offsite" }, ...over });
 
 let root: HTMLDivElement, shared: ReturnType<typeof sharedRoom>, clock: number, installed: boolean, answer: { events: object[]; incomplete?: true };
@@ -77,7 +77,7 @@ it("says when the follow-up is in the header and the recap, opens it, and tells 
   expect(asks()).toEqual([[ASK, { app: "dev.mini.creative", params: { session: "s-offsite" } }, expect.objectContaining({ context: CONTEXT })]]);
   expect(head()?.textContent).toBe(`Follow-up ${planTime(START)}`);
   expect(head()?.getAttribute("aria-label")).toBe(`Follow-up ${planTime(START)}. Follow-up: Offsite ideas. Open it in Schedule`);
-  expect(shared.value(planId("e1"))).toEqual({ t: "plan", event: "e1", title: "Follow-up: Offsite ideas", start: START, end: END, by: asha, at: clock });
+  expect(shared.value(planId("e1"))).toEqual({ t: "planned", event: "e1", title: "Follow-up: Offsite ideas", start: START, end: END, by: asha, at: clock });
   await press(head());
   expect(fx.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.schedule", view: "main", params: { eventId: "e1", day: dayOf(START) } });
   await press(root.querySelector(".recap-toggle"));

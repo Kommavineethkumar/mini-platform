@@ -9,7 +9,7 @@ import { mini } from "@mini/sdk";
 import { inPlace, openedIn, type TaskPlace } from "./cardTasks";
 import { CARD_ID } from "./landing";
 import { dateText, type Entry, type Item, type Person } from "./model";
-import { PLAN_TITLE_MAX, planId, planProblem, type PlanItem } from "./planItems";
+import { PLAN_TITLE_MAX, planId, plannedProblem, type PlanItem } from "./planItems";
 
 export const SCHEDULE_APP = "dev.mini.schedule";
 export const ORIGIN_EVENTS = "schedule.origin.events.v1";
@@ -41,7 +41,7 @@ export function readPlans(answer: unknown, session: string, asked: readonly Plan
   return { events, whole: r.incomplete !== true, asked: new Map(asked.map((p) => [p.event, p.at])) };
 }
 
-export const keptPlans = (entries: readonly Entry<Item>[]): PlanItem[] => entries.flatMap((e) => (e.value.t === "plan" ? [e.value] : []));
+export const keptPlans = (entries: readonly Entry<Item>[]): PlanItem[] => entries.flatMap((e) => (e.value.t === "planned" ? [e.value] : []));
 /** The ones to ask about: with more than one ask can name, those whose time is latest. */
 export const toAsk = (kept: readonly PlanItem[]): PlanItem[] => [...kept].sort((a, b) => b.start - a.start).slice(0, ASK_MAX);
 
@@ -70,10 +70,10 @@ export function planWrites(said: PlanAnswer, get: (id: string) => { value: Item;
   return [...said.events.values()].flatMap((h): PlanWrite[] => {
     if (!h.made || h.mine || !h.title || (h.card && get(h.card)?.value.t !== "card")) return [];
     const id = planId(h.event), there = get(id), was = there?.value;
-    if (there && (there.pending || was?.t !== "plan" || was.by.id !== me.id || (was.title === h.title && was.start === h.start && was.end === h.end))) return [];
-    const card = was?.t === "plan" ? was.card : h.card;
-    const value: PlanItem = { t: "plan", event: h.event, ...(card ? { card } : {}), title: h.title, start: h.start, end: h.end, by: { id: me.id, name: me.name }, at: now };
-    return planProblem({ ...value }) === null ? [{ id, value, ifSeq: there?.seq ?? 0 }] : [];
+    if (there && (there.pending || was?.t !== "planned" || was.by.id !== me.id || (was.title === h.title && was.start === h.start && was.end === h.end))) return [];
+    const card = was?.t === "planned" ? was.card : h.card;
+    const value: PlanItem = { t: "planned", event: h.event, ...(card ? { card } : {}), title: h.title, start: h.start, end: h.end, by: { id: me.id, name: me.name }, at: now };
+    return plannedProblem({ ...value }) === null ? [{ id, value, ifSeq: there?.seq ?? 0 }] : [];
   });
 }
 

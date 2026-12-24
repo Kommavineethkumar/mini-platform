@@ -10,3 +10,5 @@
 .pp-photo:is(:hover, :focus-visible, [aria-expanded="true"], [data-over]) > .pp-photo-mark { opacity: 1; }
 /* A picture is held over People, and lands here. */
 .pp-photo[data-over]::after { content: ""; position: absolute; inset: calc(-1 * var(--sp-1)); border: var(--bw-strong) dashed var(--a-drop-edge); border-radius: var(--r-round); background: var(--a-drop); pointer-events: none; }
+/* On the card being added the face is small, and its mark with it. */
+.pp-photo[data-small] > .pp-photo-mark { width: var(--sp-5); height: var(--sp-5); }

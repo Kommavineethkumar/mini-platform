@@ -9,7 +9,7 @@ import { takenUp } from "../src/sessionInStep";
 
 const HOUR = 3_600_000, NOW = new Date(2026, 11, 24, 9).getTime(), at = (days: number, hour: number) => new Date(2026, 11, 24 + days, hour).getTime();
 const asha = { id: "me", name: "Asha" }, ben = { id: "u2", name: "Ben" };
-const plan = (over: Partial<PlanItem> = {}): PlanItem => ({ t: "plan", event: "e1", title: "Follow-up: Offsite", start: at(7, 15), end: at(7, 16), by: ben, at: 1, ...over });
+const plan = (over: Partial<PlanItem> = {}): PlanItem => ({ t: "planned", event: "e1", title: "Follow-up: Offsite", start: at(7, 15), end: at(7, 16), by: ben, at: 1, ...over });
 const card = (text = "Book the boat"): Item => ({ t: "card", text, lane: "decided", by: ben, at: 1 });
 const event = (over: object = {}) => ({ id: "e1", start: at(7, 15), end: at(7, 16), title: "Follow-up: Offsite", params: { session: "s1" }, ...over });
 const read = (events: object[], asked: string[] = [], more: object = {}) => { const a = readPlans({ events, ...more }, "s1", asked.map((e) => plan({ event: e }))); if (!a) throw new Error("no answer"); return a; };
@@ -20,16 +20,16 @@ describe("in the room", () => {
     expect(validItem(planId("e1"), plan())).toBeNull();
     expect(validItem(planId("e1"), plan({ card: "c1" }))).toBeNull();
     const bad: [string, unknown][] = [
-      ["plan:e2", plan()], ["e1", plan()], ["plan:c1", card()], ["plan:e1", { ...plan(), notes: "x" }], ["plan:e1", { ...plan(), private: true }], ["plan:e1", plan({ title: " " })], ["plan:e1", plan({ title: "x".repeat(121) })],
-      ["plan:", plan({ event: "" })], ["plan:e1", plan({ card: "" })], ["plan:e1", plan({ end: at(7, 15) })], ["plan:e1", plan({ start: 1.5 })], ["plan:e1", { ...plan(), by: undefined }],
+      ["planned:e2", plan()], ["e1", plan()], ["planned:c1", card()], ["planned:e1", { ...plan(), notes: "x" }], ["planned:e1", { ...plan(), private: true }], ["planned:e1", plan({ title: " " })], ["planned:e1", plan({ title: "x".repeat(121) })],
+      ["planned:", plan({ event: "" })], ["planned:e1", plan({ card: "" })], ["planned:e1", plan({ end: at(7, 15) })], ["planned:e1", plan({ start: 1.5 })], ["planned:e1", { ...plan(), by: undefined }],
     ];
     for (const [id, value] of bad) expect(validItem(id, value), JSON.stringify([id, value])).toBeTypeOf("string");
   });
 
   it("goes with its card, and is no card, vote or count; a card with one is somebody's", () => {
     const entries: Entry<Item>[] = [{ id: "c1", value: card() }, { id: planId("e1"), value: plan({ card: "c1" }) }, { id: planId("e2"), value: plan({ event: "e2" }) }];
-    expect(removalOf(entries, "c1").map((o) => o.id)).toEqual(["c1", "plan:e1"]);
-    expect(removalOf(new Set(entries), "c1").map((o) => o.id)).toEqual(["c1", "plan:e1"]);
+    expect(removalOf(entries, "c1").map((o) => o.id)).toEqual(["c1", "planned:e1"]);
+    expect(removalOf(new Set(entries), "c1").map((o) => o.id)).toEqual(["c1", "planned:e1"]);
     expect(boardOf(entries, "brainstorm", "me")).toMatchObject({ cards: 1, votes: 0 });
     expect([takenUp(entries, "c1"), takenUp(entries, "c2")]).toEqual([true, false]);
   });
@@ -80,7 +80,7 @@ describe("what goes into the room", () => {
   const writes = (events: object[], rows?: Parameters<typeof room>[0]) => planWrites(read(events), room(rows), asha, NOW);
 
   it("is an event others can see that this person's Schedule says is from here, once", () => {
-    expect(writes([event()])).toEqual([{ id: "plan:e1", value: plan({ by: asha, at: NOW }), ifSeq: 0 }]);
+    expect(writes([event()])).toEqual([{ id: "planned:e1", value: plan({ by: asha, at: NOW }), ifSeq: 0 }]);
     expect(writes([event({ params: { session: "s1", card: "c1" } })], { c1: { value: card(), seq: 1 } })[0]?.value).toEqual(plan({ card: "c1", by: asha, at: NOW }));
     for (const w of writes([event()])) expect(validItem(w.id, w.value)).toBeNull();
     // Heard of by its id alone, Only me, without words, or from a card that is gone.
@@ -89,13 +89,13 @@ describe("what goes into the room", () => {
   });
 
   it("is written again only by who wrote it, and only when its words or times are others", () => {
-    const mine = { "plan:e1": { value: plan({ by: asha, card: "c1" }), seq: 7 }, c1: { value: card(), seq: 1 } };
+    const mine = { "planned:e1": { value: plan({ by: asha, card: "c1" }), seq: 7 }, c1: { value: card(), seq: 1 } };
     const from = { params: { session: "s1", card: "c1" } };
     expect(writes([event(from)], mine)).toEqual([]);
-    expect(writes([event({ ...from, start: at(8, 9), end: at(8, 10) })], mine)).toEqual([{ id: "plan:e1", value: plan({ by: asha, card: "c1", start: at(8, 9), end: at(8, 10), at: NOW }), ifSeq: 7 }]);
+    expect(writes([event({ ...from, start: at(8, 9), end: at(8, 10) })], mine)).toEqual([{ id: "planned:e1", value: plan({ by: asha, card: "c1", start: at(8, 9), end: at(8, 10), at: NOW }), ifSeq: 7 }]);
     expect(writes([event({ ...from, title: "Offsite" })], mine)).toHaveLength(1);
-    expect(writes([event({ ...from, title: "Offsite" })], { ...mine, "plan:e1": { ...mine["plan:e1"], pending: true } })).toEqual([]);
-    expect(writes([event({ start: at(8, 9), end: at(8, 10) })], { "plan:e1": { value: plan(), seq: 7 } })).toEqual([]);
+    expect(writes([event({ ...from, title: "Offsite" })], { ...mine, "planned:e1": { ...mine["planned:e1"], pending: true } })).toEqual([]);
+    expect(writes([event({ start: at(8, 9), end: at(8, 10) })], { "planned:e1": { value: plan(), seq: 7 } })).toEqual([]);
   });
 });
 
@@ -116,5 +116,5 @@ it("the summary and the note say once when the follow-up is, and never an Only m
 });
 
 it("finds the kept ones among everything a room holds", () => {
-  expect(keptPlans([{ id: "c1", value: card() }, { id: "plan:e1", value: plan() }])).toEqual([plan()]);
+  expect(keptPlans([{ id: "c1", value: card() }, { id: "planned:e1", value: plan() }])).toEqual([plan()]);
 });

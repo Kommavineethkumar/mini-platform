@@ -90,6 +90,19 @@ An app that keeps records for a team can't be judged by one person alone: does t
    **Go to it** brings it into view. It lasts as long as the part is selected, and is never stored. This works in every app, with
    records or without.
 
+### Sharing out what is left to do
+
+With ten open comments and one maker, the maker is what everyone waits for. A teammate can do one of them instead.
+
+1. **I'll do this**, under an open comment on a teammate's app, opens the person's own copy of it with that comment in the box, to read and
+   send. Where they have no copy yet, it makes one. Under the comment everyone reads "Ben is doing this", so no two people do the same;
+   Ben has **Go on with it** and **Leave it to others** there. **Change all** in the maker's window leaves out what a teammate does.
+2. When Ben suggests the copy, the window asks which of the comments they took it answers, ticked where Ben asked for them in the
+   comment's own words. The comment then says "In the version that Ben suggests".
+3. Asha tries it and uses it as any suggested version. When Asha shows the next version, those comments are ticked already.
+
+The maker can still change anything themselves. A word that nothing came of ends after a week, so it holds nobody up.
+
 ### Handing an app over
 
 For when someone goes on leave, changes teams or has done their part.
@@ -168,6 +181,7 @@ to a teammate. Only an app that its maker shows is ever named there.
 | What is asked for, who wants it and who makes it | `src/core/teamAsks.ts`, `src/ui/TeamAsks.tsx` |
 | Saying that the team has one like it | `src/core/teamSame.ts`, `src/ui/TeamSame.tsx` |
 | The marks on the parts that were commented on | `src/core/teamSpots.ts` |
+| Who does which comment, and in which version it is | `src/core/teamWork.ts` |
 | Handing an app over, and who carries on | `src/core/teamHand.ts` |
 | What people add while they try it together | `src/core/teamTry.ts`, `src/ui/TeamTogether.tsx` |
 | What the answers say, in words | `src/core/teamAnswers.ts` |
