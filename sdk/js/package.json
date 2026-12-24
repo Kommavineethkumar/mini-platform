@@ -61,6 +61,10 @@
       "types": "./src/link.ts",
       "default": "./src/link.ts"
     },
+    "./pages": {
+      "types": "./src/pages.ts",
+      "default": "./src/pages.ts"
+    },
     "./openItems": {
       "types": "./src/openItems.ts",
       "default": "./src/openItems.ts"

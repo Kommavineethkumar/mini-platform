@@ -11,7 +11,7 @@ import { floatCard, isFloated, mayFloat, stopFloating } from "./floatCard";
 import { followCard, isFollowed, stopFollowing } from "./followCard";
 import { ARROW_LISTS, focusStop, LISTS, stopAt, stopsOf } from "./listStops";
 import { api, hostUrl } from "../../api/client";
-import { enginesMixed, folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
+import { enginesMixed, entries, folded, now, rowShow, sidebarLayoutEntries, toggleFold } from "../../state/sidebar";
 import { keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
 import { engineLine, otherMarks, primaryMark, rowFacts, rowLabel, rowView, type RowShow, type RowView } from "../../state/rowFacts";
 import type { PaneName } from "../../state/threadModel";
@@ -20,6 +20,7 @@ import { runRowAction } from "./placeUndo";
 import { canCloseRow, closeRow } from "./closeUndo";
 import { actOnRows, closeRows, pickedWith, sharedActs, snoozeRows } from "./pickedActs";
 import { Spark } from "./Spark";
+import { handPages, pageOfRow, takersFor } from "../../state/pageTakers";
 import { askAgentAbout, askSource, askWords, canOpenBeside, openRowBeside } from "./tabActions";
 import { cancelKeyLift, dropOnRow, endDrag, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairMenuTabs, pairTabs, restoreRowFocus, sbDrag, sbDragAll, sbDrop, sbKeyLift, startDrag } from "./dnd";
 import { mayHaveLiveCard } from "../../state/siteCard";
@@ -405,6 +406,8 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   // The same two for a Browser tab, a chat and a Terminal session (tabActions.ts): a pane of its own, and the Agent beside it.
   const toAgent = askSource(e);
   const front = pairTab ? pairMenuTabs(e)?.target : null;
+  // Into the note, board or chat on screen: what dropping the tab on that pane does (state/pageTakers.ts). None, no row.
+  const takers = takersFor(e);
   const beside = !front && canOpenBeside(e);
   const stackLabel = stackMenuLabel(e, sidebarLayoutEntries.value, pickedRows.value);
   const linksLabel = copyLinksLabel(e, sidebarLayoutEntries.value, pickedRows.value);
@@ -458,7 +461,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
   // Projects (labs.projects): out of the project the sidebar shows, or into one.
   const inProject = projectMenuFor([e], m);
   const core = [true, inProject, page, file, madeNote, fromChat, kin, front, beside, toAgent, stackLabel, linksLabel, unpin, liveCard, canSnooze, canClose].filter(Boolean).length
-    + dangerActs.length + runDangerActs.length;
+    + takers.length + dangerActs.length + runDangerActs.length;
   // The app's own rows wait behind More… when the menu would run long (frame/menuFold.ts); Close and destructive rows stay last.
   const [more, showMore] = useMoreFold();
   const keepPlace = useRevealFocus();
@@ -487,6 +490,12 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
         onClose();
         void askAgentAbout(e);
       }}>{askWords(e)}</MenuItem>}
+      {takers.map((t) => <MenuItem key={t.into} icon={t.icon} onClick={() => {
+        // The row as it is now: one that turned private or closed while the menu was open is not handed over.
+        const now = entries.peek().find((x) => keyOf(x) === keyOf(e)), page = now && now.url === e.url ? pageOfRow(now) : null;
+        onClose();
+        if (page) void handPages(t.item, [page], { source: e.ownerInstance });
+      }}>{t.words}</MenuItem>)}
       {stackLabel && <MenuItem icon="layers" shortcut={stackKeyShown(e, sidebarLayoutEntries.value, pickedRows.value) ? chordLabel("makeStack") : undefined} onClick={() => { onClose(); makeStackAsk.value = askFor(e, sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{stackLabel}</MenuItem>}
       {inProject && <MenuItem icon="folder" shortcut="P" onClick={() => { onClose(); inProject.run(); }}>{inProject.words}</MenuItem>}
       {linksLabel && <MenuItem icon="copy" onClick={() => { onClose(); void copyPickedLinks(sidebarLayoutEntries.peek(), pickedRows.peek()); }}>{linksLabel}</MenuItem>}

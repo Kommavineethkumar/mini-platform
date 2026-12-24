@@ -5,6 +5,7 @@ import { Banner, inProjectFirst, inProjectLabel, useCollabRoom, useListMotion, u
 import { api, explain } from "./api";
 import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { useBesideNote } from "./besideNote";
+import { usePageDrop } from "./sources/usePageDrop";
 import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
 import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
@@ -197,6 +198,8 @@ export function App() {
   const returning = useRef<symbol | null>(null);
   const deletingRef = useRef<{ id: string; ws: string | undefined } | null>(null);
   const draftRef = useRef(draft); draftRef.current = draft;
+  /** "Undo" on the toast after a page was added (sources/usePageDrop.ts); false when there is none to take back. */
+  const undoPage = useRef<() => boolean>(() => false);
   /** The note the "Undo" in the last delete toast brings back. */
   const lastTrashed = useRef<{ id: string; ws: string | undefined } | null>(null);
 
@@ -619,7 +622,7 @@ export function App() {
     // The "Undo" on the toast shown after a delete comes back the same way, as `command toast.action`.
     const offParams = mini.on("command", ({ name, args }) => {
       if (name === "view.params") applyParams(args);
-      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) void acts.current.undoDelete();
+      else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO && !undoPage.current()) void acts.current.undoDelete();
     });
     // Notes' rows in Mini's sidebar: clicking one opens it here (ui/useSideRows.ts); its menu pins, unpins or renames it.
     // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
@@ -1005,6 +1008,7 @@ export function App() {
   const surface = useSurface(refs, { sel, notes, team, surfaceWs: ctx?.workspace ?? "", upsert, announce, openNote, flush, setDraft, setError });
   const { openLink } = surface;
   const { quoteCaret } = useSeamLandings(refs, { viewScope, onInput, announce, sources });
+  undoPage.current = usePageDrop(refs, sel.kind, { onInput, announce, quoteCaret, undoLabel: UNDO });
   const baton = useBaton(batonS, refs, { sel, draft, team, readOnly, runSave, flush, onInput, upsert, setDraft, announce });
   useDuplicate(refs, { flush, upsert, removeFromList: (id) => setNotes((c) => (c ?? []).filter((n) => n.id !== id)), loadTrash, unlinkTrashed: surface.unlinkTrashed, stillOn: surface.stillOn });
   /** The rows' one click handler: stable, so memoised rows are not re-rendered by it, and always the latest `select` / `openTrashed`. */
