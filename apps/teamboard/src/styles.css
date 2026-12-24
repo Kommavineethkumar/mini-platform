@@ -15,6 +15,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-head-done { flex: none; font-size: var(--fs-meta); white-space: nowrap; }
 /* "2 of 9 done" says how many there are too; "9 tasks" stands in for it in a narrow pane. */
 @media (min-width: 481px) { .tb-head-count:has(~ .tb-head-done) { display: none; } }
+/* With teammates here a narrow head has no room for the count: their list was squeezed to an arrow and Recent activity lay over the inbox. */
+@media (max-width: 480px) { .tb-head-count:has(~ .tb-team > .presence-stack) { display: none; } }
 .tb-bar { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; flex-wrap: wrap; }
 .tb-pad { padding: var(--sp-4) var(--sp-5); max-width: 520px; }
 /* The Filters row sits under the toolbar, hidden until "Filters" is pressed or a filter is on. */
@@ -174,9 +176,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb div:has(> select.inp) { max-width: 100%; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 /* An empty date says so. Some systems draw today in it, in grey, which reads as a date that is set. The day, month and year to type
-   in are there once the field has the keyboard or its calendar is open. */
-.inp[type="date"][data-empty]:not(:focus)::before { content: "No date"; position: absolute; inset-block: 0; left: var(--sp-25); display: flex; align-items: center; color: var(--muted); pointer-events: none; }
-.inp[type="date"][data-empty]:not(:focus)::-webkit-datetime-edit { opacity: 0; }
+   in are there once the field has the keyboard or its calendar is open. A date that writes "No date" itself (DateOrNone.tsx) is left out,
+   or the words would be there twice, one over the other. */
+.inp[type="date"][data-empty]:not(:focus, .date-none *)::before { content: "No date"; position: absolute; inset-block: 0; left: var(--sp-25); display: flex; align-items: center; color: var(--muted); pointer-events: none; }
+.inp[type="date"][data-empty]:not(:focus, .date-none *)::-webkit-datetime-edit { opacity: 0; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: var(--lh); font-size: var(--field-fs); }
 .comments { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
 .cm-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -275,7 +278,8 @@ select.pf-pick { appearance: none; -webkit-appearance: none; cursor: default; pa
 .tb-mention-text { flex: 1; min-width: 0; max-width: 80ch; line-height: var(--lh); overflow-wrap: anywhere; }
 .tb-mention-new { color: var(--progress-ink); font-weight: var(--fw-medium); }
 .tb-mention-row > .btn { flex: none; margin-left: auto; }
-.collab-disclosure > summary { cursor: pointer; min-height: var(--icon-hit); display: inline-flex; align-items: center; gap: var(--sp-1); }
+/* A button like the inbox beside it: round corners for its focus ring, and as wide as it is tall when only the clock shows. */
+.collab-disclosure > summary { cursor: pointer; min-width: var(--icon-hit); min-height: var(--icon-hit); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); border-radius: var(--r-md); }
 .collab-disclosure[open] > :not(summary) { margin: var(--sp-1) 0; }
 @media (max-width: 720px) { .tb-team > .collab-disclosure > summary > span, .tb-team-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 
@@ -1273,6 +1277,8 @@ button.due-day:focus-visible { outline: 2px solid var(--focus-ring); outline-off
 /* ---------------------------------------------------------------- who has a task open (presence.tsx)
    Small faces across the card's lower edge: over the card, so nothing in it moves, and clear of the due date above them. */
 .t-here { position: absolute; right: var(--sp-25); bottom: -7px; display: inline-flex; align-items: center; animation: mini-fade var(--dur-enter) var(--ease); }
+/* The next card comes later on the page, and would cover the lower half of the faces. */
+.task-wrap:has(.t-here) { z-index: 1; /* style-ok: over the next card, under the sticky heads */ }
 .t-here[data-gone] { opacity: 0; transition: opacity var(--dur-exit) var(--ease); }
 /* The same faces beside an open task's column: no taller than that line, so nothing under it moves. */
 .t-with { display: inline-flex; align-items: center; margin-block: calc(-1 * var(--sp-1)); animation: mini-fade var(--dur-enter) var(--ease); }

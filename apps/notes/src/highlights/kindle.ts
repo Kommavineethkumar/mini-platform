@@ -68,7 +68,7 @@ function titleAndAuthor(line: string): { title: string; author?: string } {
 const lastOf = (from: number, to: string | undefined): number => {
   if (!to) return from;
   const head = String(from), full = to.length < head.length ? Number(head.slice(0, head.length - to.length) + to) : Number(to);
-  return full >= from ? full : from;
+  return Math.max(full, from);
 };
 
 function where(meta: string): Pick<Row, "page" | "from" | "to"> {

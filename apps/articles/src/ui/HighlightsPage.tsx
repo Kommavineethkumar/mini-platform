@@ -1,5 +1,5 @@
 // Highlights, under Saved: every passage the person marked, by article. Pressing one opens its article there.
-import { Button, IconButton, MenuItem } from "@mini/kit";
+import { Button, MenuItem } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { openAddress } from "../api";
 import { wordsOf, type Highlight, type MarkedArticle } from "../core/highlights";
@@ -17,7 +17,7 @@ export const howMany = (marked: readonly MarkedArticle[]): string => `${plural(m
 export function HighlightsLink({ marked, onOpen }: { marked: readonly MarkedArticle[]; onOpen: () => void }) {
   if (!marked.length) return null;
   return (
-    <div class="to-marks">
+    <div class="to-marks" data-to="marks">
       <Button kind="ghost" icon="edit" onClick={onOpen}>Highlights</Button>
       <span>{`${marked.reduce((n, a) => n + a.items.length, 0)} in ${plural(marked.length, "article")}`}</span>
     </div>
@@ -32,7 +32,7 @@ export function HighlightsPage({ store, state, current, onOpen, onBack }: { stor
   const note = noting && state.marked.find((a) => a.id === noting.article)?.items.find((h) => h.id === noting.id);
   return (
     <div class="marks mini-settle-sm">
-      <div class="site-bar"><IconButton icon="left" label="Back to saved" onClick={onBack} /></div>
+      <div class="site-bar"><Button kind="ghost" size="sm" icon="left" onClick={onBack}>Back to saved</Button></div>
       <div class="marks-head">
         <h2 class="site-title" tabIndex={-1}>Highlights</h2>
         {all > 0 && <p class="row-facts">{howMany(state.marked)}</p>}

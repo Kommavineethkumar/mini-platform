@@ -14,7 +14,7 @@ import { announce } from "../state/announce";
 import { closeDiscussions, discussionSheet, entryOf, indexOf, loadIndex, openDiscussion, openItemOf, readSeq, titleOf, yoursIn, type DiscussionSheet } from "../state/itemDiscussions";
 import { doneWords, listRows, unreadIn, withWords, type Decision, type DiscussedItem, type DiscussionEntry, type ListFilter, resolvedWords } from "../state/itemDiscussionsLogic";
 import { parseQuestion } from "../state/itemQuestionLogic";
-import { askDraft, followPicks, keepAsk } from "../state/itemQuestions";
+import { askDraft, followPicks, keepAsk, questionsIn } from "../state/itemQuestions";
 import { draftOf, followThread, handOver, keepDraft, loadOlder, mark, nameFor, newClientId, openThread, reach, refOf, sendComment, thread, type Draft, type Thread } from "../state/itemThread";
 import { HANDOVER_SUBJECT, continuesRun, linkParts, saidAt, viaWords, withLinks, withMention } from "../state/itemThreadLogic";
 import { openUrl } from "../state/openUrl";
@@ -26,10 +26,13 @@ import { ItemLinkChip } from "./ItemLinkChip";
 import { CommentMenu, DecidedList, Decisions, TaskForm, TaskMade } from "./ItemOutcomes";
 import { AskMenu, LookForm, LookLine, type LookAsk } from "./ItemLook";
 import { AskForm, QuestionCard, WaitingQuestion } from "./ItemQuestion";
+import { useFirstNew } from "../pages/common/firstNew";
+import { STOPS_FROM, useRowStops } from "../pages/common/rowStops";
 import { LookOnly } from "./LookOnly";
 import { useMentions, usePeople } from "./MentionList";
 import { StatusHint } from "./StatusHint";
 import { TellMe } from "./TellMe";
+import { nobodyIn } from "../state/teamSize";
 import { coverFor } from "../state/teamStatus";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import "./itemDiscussion.css";
@@ -52,7 +55,7 @@ function SheetFrame({ s }: { s: DiscussionSheet }) {
   // The list, an item from it, another item: the sheet stays and what it holds settles.
   const view = useRef<HTMLDivElement>(null);
   useSettle(view, s.mode === "list" ? "" : refOf(s.item), SETTLE_SM);
-  // The mention list answers Escape first (Composer), and so do the forms for a task and a question.
+  // The mention list answers Escape first (Composer), and so do the forms in the composer's place.
   useFocusScope(box, { onEscape: closeDiscussions, canEscape: () => !box.current?.querySelector('[role="combobox"][aria-expanded="true"]') && !document.activeElement?.closest(".idisc-task"), trap: false, first: FIRST });
   useOverlayHold("sheet");
   useExit(box);
@@ -117,7 +120,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
   const entry = entryOf(item), me = item.scope.self?.id;
   const app = appName(item.appId);
   const onShow = viewsOnShow.value.some((v) => refOf(v) === ref);
-  const canWrite = t?.status === "ready" && t.canWrite;
+  const canWrite = t?.status === "ready" && t.canWrite, nobody = nobodyIn(item.scope);
   const act = async (kind: "resolve" | "reopen" | "done") => {
     if (!t) return;
     setBusy(true); setFailed(null);
@@ -154,10 +157,10 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
         {entry?.resolved && <div class="idisc-with"><Icon name="check" size={13} /><span>{resolvedWords(entry.resolved, me)}</span></div>}
         </div>
         <div class="idisc-acts" ref={handButton}>
-          {canWrite && !hand && <Button size="sm" icon="users" onClick={() => { setTask(null); setAsking(null); setHand(true); }}>Hand to a teammate…</Button>}
+          {canWrite && !hand && !nobody && <Button size="sm" icon="users" onClick={() => { setTask(null); setAsking(null); setHand(true); }}>Hand to a teammate…</Button>}
           {canWrite && entry?.with && (entry.with.to.id === me || entry.with.by.id === me) && <Button size="sm" disabled={busy} onClick={() => void act("done")} label={entry.with.to.id === me ? "Done, it is no longer with you" : `Take back from ${entry.with.to.name}`}>{entry.with.to.id === me ? "Done" : "Take back"}</Button>}
           {canWrite && t.conversation && entry && <Button size="sm" disabled={busy} onClick={() => void act(entry.resolved ? "reopen" : "resolve")}>{entry.resolved ? "Reopen" : "Resolve"}</Button>}
-          {t?.status === "ready" && <TellMe item={item} />}
+          {t?.status === "ready" && !nobody && <TellMe item={item} />}
           {!onShow && appById.value.get(item.appId)?.enabled && <Button size="sm" onClick={() => { openItemOf(item, item.scope); }}>{`Open in ${app}`}</Button>}
         </div>
       </Head>
@@ -169,7 +172,7 @@ function Item({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "item
       <div ref={foot} class="idisc-end">{t?.status === "ready" && (t.canWrite
         ? task ? <TaskForm key={task.id} t={t} item={item} title={title} m={task} nameOf={(a) => nameOf(t, a)} onDone={closeTask} /> : hand ? <Hand t={t} item={item} onDone={closeHand} />
           : asking === "question" ? <AskForm key={ref} t={t} title={titleOf(item) || item.title} onDone={asked} />
-            : asking ? <LookForm key={ref} t={t} item={item} title={titleOf(item) || item.title} ask={asking} onDone={asked} />
+            : asking ? <LookForm key={`${ref} ${asking.instead?.m.id ?? ""}`} t={t} item={item} title={titleOf(item) || item.title} ask={asking} onDone={asked} />
               : <Composer key={ref} t={t} item={item} still={toComment.current} put={put} onAsk={() => setAsking("question")} onLook={() => setAsking({ people: [] })} />
         : <LookOnly scope={item.scope} item={title} class="idisc-foot">You can read this discussion but not write in it.</LookOnly>)}</div>
     </>
@@ -241,14 +244,35 @@ function Log({ t, again, decided, lit, onLeft, onTask, onWrite }: { t: Thread; a
     e.preventDefault();
     to?.focus();
   };
+  // Comments from before are not news: the log says nothing of them as they come in, only how many there are.
+  const [quiet, setQuiet] = useState(false);
+  const loud = useRef<ReturnType<typeof setTimeout>>();
+  // None are left to ask for, so the button goes: the comments themselves, which scroll, have the keyboard then.
+  const asked = useRef(false);
+  useLayoutEffect(() => {
+    if (t.more || !asked.current) return;
+    asked.current = false;
+    const on = document.activeElement;
+    if (!on || on === document.body) box.current?.focus({ preventScroll: true });
+  }, [t.more]);
+  useEffect(() => () => clearTimeout(loud.current), []);
   const more = async () => {
-    setOlder("busy");
-    try { await loadOlder(); setOlder(""); } catch { setOlder("failed"); }
+    const had = t.messages.length;
+    clearTimeout(loud.current);
+    asked.current = !!document.activeElement?.closest(".idisc-old");
+    setOlder("busy"); setQuiet(true);
+    try {
+      await loadOlder();
+      setOlder("");
+      const now = thread.peek(), came = now?.ref === t.ref ? now.messages.length - had : 0;
+      if (came > 0) announce(`${came} older ${came === 1 ? "comment" : "comments"} above.${now?.more ? "" : " That is all of them."}`);
+    } catch { setOlder("failed"); }
+    loud.current = setTimeout(() => setQuiet(false), 300);
   };
   return (
     <div class="idisc-log">
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: long comments scroll, so the keyboard must reach them */}
-      <div class="db" ref={box} tabIndex={0} role="log" aria-label="Comments" onScroll={(e) => {
+      <div class="db" ref={box} tabIndex={0} role="log" aria-live={quiet ? "off" : undefined} aria-label="Comments" onScroll={(e) => {
         const el = e.currentTarget;
         atFoot.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR;
         if (atFoot.current && below) setBelow(false);
@@ -281,7 +305,7 @@ function Comment({ m, run, t, now, decided, lit, stop, onStop, onLeft, onTask, o
       onBlur={lit ? (e) => { if (e.target === e.currentTarget) onLeft(); } : undefined} onFocusCapture={(e) => { if ((e.target as HTMLElement).classList.contains("idisc-more")) onStop(m.id); }}>
       <span class="idisc-face">{!run && <Avatar name={who} size={24} />}</span>
       <div class="idisc-said">
-        {run ? <span class="sr-only">{who}</span> : <div class="idisc-meta"><span class="idisc-who">{who}</span>{via && <span class="idisc-via">via {via}</span>}<time dateTime={new Date(m.at).toISOString()}>{saidAt(m.at, now)}</time>{m.subject === HANDOVER_SUBJECT && <span>handed this over</span>}{q && <span>asks</span>}</div>}
+        {run ? <span class="sr-only">{`${who}, ${saidAt(m.at, now)}`}</span> : <div class="idisc-meta"><span class="idisc-who">{who}</span>{via && <span class="idisc-via">via {via}</span>}<time dateTime={new Date(m.at).toISOString()}>{saidAt(m.at, now)}</time>{m.subject === HANDOVER_SUBJECT && <span>handed this over</span>}{q && <span>asks</span>}</div>}
         {q ? <QuestionCard m={m} q={q} t={t} decided={!!own} nameOf={(a) => nameOf(t, a)} onWrite={onWrite}><Words body={q.text} t={t} /></QuestionCard> : <p class="idisc-text"><Words body={m.body} t={t} /></p>}
         {own ? <div class="idisc-made"><Icon name="check" size={13} /><span>Decided</span></div>
           : decided?.some((d) => d.was?.id === m.id) && <div class="idisc-made"><span>Replaced by a newer decision</span></div>}
@@ -367,7 +391,7 @@ function Composer({ t, item, still, put, onAsk, onLook }: { t: Thread; item: Dis
       </div>
       <StatusHint scope={item.scope} item={item} people={draft.picked.filter((p) => draft.text.includes(`@${p.name}`)).map((p) => ({ id: p.address.slice(5), name: p.name }))} />
       <div class="idisc-send">
-        <AskMenu disabled={sending} onLook={onLook} onQuestion={toQuestion} />
+        {!nobodyIn(item.scope) && <AskMenu disabled={sending} onLook={onLook} onQuestion={toQuestion} />}
         <Button type="submit" kind="primary" size="sm" busy={sending} disabled={sending || !draft.text.trim()}>Send</Button>
       </div>
     </form>
@@ -411,7 +435,8 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
     onDone();
   };
   return (
-    <form class="idisc-foot idisc-hand" aria-labelledby={`${id}-t`} onSubmit={(e) => { e.preventDefault(); void go(); }}>
+    <form class="idisc-foot idisc-hand idisc-task" aria-labelledby={`${id}-t`} onSubmit={(e) => { e.preventDefault(); void go(); }}
+      onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onDone(); } }}>
       <h3 id={`${id}-t`}>Hand to a teammate</h3>
       <input ref={search} class="inp" type="search" aria-label="Find a person" placeholder="Name or email" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
       <div ref={pick} class="idisc-pick" role="radiogroup" aria-label="People" aria-busy={found.status === "busy"}>
@@ -439,12 +464,14 @@ function Hand({ t, item, onDone }: { t: Thread; item: DiscussedItem; onDone: () 
 // ---------------------------------------------------------------- the list
 
 const ROWS_SHOWN = 30;
+const ROWS = ".team-list > li";
 
 function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list" }>; titleId: string; title: string }) {
   const [filter, setFilter] = useState<ListFilter | "yours" | "decided">("open");
   const [all, setAll] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useScrollEdges(box);
+  useEffect(() => followPicks(s.scope), [s.scope.key]);
   const index = indexOf(s.scope), me = s.scope.self?.id;
   const yours = yoursIn(s.scope);
   const rows = !index || filter === "decided" ? [] : filter === "yours" ? yours.rows : listRows(index.entries.values(), filter, me);
@@ -453,13 +480,15 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
   const list = useRef<HTMLUListElement>(null);
   useSettle(list, filter, SETTLE_SM);
   useMakesRoom(list, all ? "all" : "", `:scope > li:nth-child(n + ${ROWS_SHOWN + 1})`);
-  const now = Date.now();
+  const now = Date.now(), questions = questionsIn(s.scope, now);
   const place = (s.scope.kind === "project" ? s.scope.label.project : undefined) ?? s.scope.label.workspace;
   const openRow = (e: DiscussionEntry) => {
     openItemOf({ appId: e.app, key: e.key, viewId: e.view }, s.scope);
     openDiscussion({ appId: e.app, viewId: e.view, key: e.key, title: e.title, scope: s.scope }, { back: true });
   };
   const again = () => void loadIndex(s.scope);
+  const toNew = useFirstNew(box, ROWS);
+  useRowStops(() => box.current, ROWS, (filter === "decided" ? decided : rows).length > STOPS_FROM);
   return (
     <>
       <Head titleId={titleId} title={title} sub={place}>
@@ -470,14 +499,14 @@ function List({ s, titleId, title }: { s: Extract<DiscussionSheet, { mode: "list
           : index.status === "failed" ? connection.value === "online"
             ? <StatePanel kind="error" title="Mini cannot load the discussions" message="Check the connection to your Portal, then try again." action={{ label: "Try again", onClick: again }} />
             : <StatePanel kind="offline" title="You are offline" message="The discussions show again when Mini is connected." action={{ label: "Try again", onClick: again }} />
-            : filter === "decided" ? decided.length ? <DecidedList entries={decided} place={place} max={ROWS_SHOWN} me={me} now={now} appName={appName} onOpen={openRow} />
+            : filter === "decided" ? decided.length ? <DecidedList box={box} entries={decided} place={place} max={ROWS_SHOWN} me={me} now={now} appName={appName} onOpen={openRow} />
               : <Empty icon="check" title="No decisions" sub="Choose Mark as decided on a comment, and it is kept here with its item." />
             : !rows.length ? filter === "yours" ? <Empty icon="bell" title="Nothing here is yours now" sub="What you comment on, what is handed to you, and what you choose Tell me what is new for shows here." />
               : (filter === "open"
               ? <Empty icon="chat" title="No open discussions" sub={`Open something in ${place} and choose Discuss from its View options menu.`} />
               : <Empty icon="check" title="Nothing resolved yet" sub="Discussions you or a teammate resolve are kept here." />)
-              : <ul ref={list} class="team-list">{rows.slice(0, all ? undefined : ROWS_SHOWN).map((e) => <Row key={e.id} e={e} unread={unreadIn(e, readSeq(s.scope, e.conversation), me)} me={me} now={now} onOpen={() => openRow(e)} />)}</ul>}
-        {!all && rows.length > ROWS_SHOWN && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show all ${rows.length}`}</Button>}
+              : <ul ref={list} class="team-list">{rows.slice(0, all ? undefined : ROWS_SHOWN).map((e) => <Row key={e.id} e={e} question={questions.get(e.conversation)} unread={unreadIn(e, readSeq(s.scope, e.conversation), me)} me={me} now={now} onOpen={() => openRow(e)} />)}</ul>}
+        {!all && rows.length > ROWS_SHOWN && <Button size="sm" kind="ghost" onClick={() => { toNew(); setAll(true); }}>{`Show all ${rows.length}`}</Button>}
       </div>
     </>
   );
@@ -488,12 +517,13 @@ function Yours({ fresh }: { fresh: number }) {
   return <>Yours{fresh > 0 && <><span class="idisc-fresh" aria-hidden="true">{fresh}</span><span class="sr-only">{`, ${fresh} with new comments`}</span></>}</>;
 }
 
-function Row({ e, unread, me, now, onOpen }: { e: DiscussionEntry; unread: number; me: string | undefined; now: number; onOpen: () => void }) {
+function Row({ e, question, unread, me, now, onOpen }: { e: DiscussionEntry; /** What it says of its open questions. */ question: string | undefined; unread: number; me: string | undefined; now: number; onOpen: () => void }) {
   return (
     <li>
       <ListRow size="lg" lead={<AppIcon src={appById.value.has(e.app) ? api.iconUrl(e.app) : ""} size={18} fallback="chat" />} title={e.title} onClick={onOpen}
         sub={<>
           {e.with && <span class="sheet-line" data-me={e.with.to.id === me ? "" : undefined}>{withWords(e.with, me)}</span>}
+          {question && <span class="sheet-line idisc-decw">{question}</span>}
           <span class="sheet-line">{`${appName(e.app)}, ${e.last.id === me ? "you" : e.last.name}, ${agoWords(ago(e.lastAt, now))}`}</span>
         </>}
         trail={<>

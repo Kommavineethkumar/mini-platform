@@ -4,11 +4,13 @@
 // An Only me event is private, so this is narrow on purpose. A block is in the answer only when it was set aside for a
 // Board task (its `about` says which, whether Fit my tasks, the River or Board's own "Plan time" made it) or as "Focus time"
 // held from an open stretch, untouched but for its time. A block Fit my tasks made for to-dos in Notes is there for Focus alone,
-// which starts it and can tick them when the person presses for it. The Dashboard's "The week ahead" is told whether Fit my tasks is
+// which starts it and can tick them when the person presses for it, and so is a block of a day plan (dayPlan.ts) that is for
+// no Board task. The Dashboard's "The week ahead" is told whether Fit my tasks is
 // on, with the lengths the person gave tasks there, so that it offers it only then and invents no length. Every other Only me event, whatever it is called, is not in the
 // answer, and neither is anything from a schedule that others share.
 import type { Actor } from "@mini/types";
 import { boardTaskOf, todosOf } from "./about";
+import { isPlanBlock } from "./dayPlan";
 import { FOCUS_NOTE, FOCUS_TITLE } from "./holdFocus";
 import { addDays, dayFromKey, dayKey, daysBetween, expandEvents, startOfDay, type ScheduleEvent, type Stored } from "./model";
 import { clean } from "./reminders";
@@ -54,11 +56,11 @@ function rangeOf(input: unknown, now: number): { first: number; last: number } {
 /** Focus time as it was held. One the person renamed, or wrote notes on, is an event of their own by now. */
 const isHeld = (e: ScheduleEvent): boolean => e.title === FOCUS_TITLE && e.notes === FOCUS_NOTE;
 
-/** The blocks that start on those days (today when none are given), soonest first. `stored`: only `private` ones are looked at. `todos`: with the blocks for to-dos in Notes. */
+/** The blocks that start on those days (today when none are given), soonest first. `stored`: only `private` ones are looked at. `todos`: with the blocks for to-dos in Notes and those of a day plan. */
 export function listBlocks(stored: Stored[], input: unknown, now: number, { incomplete = false, todos = false } = {}): BlockList {
   const { first, last } = rangeOf(input, now);
   const end = addDays(last, 1);
-  const own = stored.filter((s) => s.private && (boardTaskOf(s.value) !== null || (todos && todosOf(s.value).length > 0) || isHeld(s.value)));
+  const own = stored.filter((s) => s.private && (boardTaskOf(s.value) !== null || (todos && (todosOf(s.value).length > 0 || isPlanBlock(s.value))) || isHeld(s.value)));
   const blocks = expandEvents(own, { start: first, end })
     .filter((o) => o.value.start >= first && o.value.start < end)
     .sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : 1))

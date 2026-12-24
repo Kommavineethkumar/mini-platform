@@ -14,7 +14,7 @@ import type { FirstTripValues } from "./FirstTrip";
 import { ImportTrip } from "./ImportTrip";
 import { useScreenSettles } from "./motion";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
-import { attempt, explain, showing, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
+import { attempt, explain, goes, showing, trips, under, useTrips, type Desk, type Place, type Sharing, type Tab } from "./shared";
 import { TripPage } from "./TripPage";
 import { TripsPage } from "./TripsPage";
 import { useTeam } from "./useTeam";
@@ -62,7 +62,7 @@ export function App() {
   useEffect(() => team?.show(named?.id ?? null));
   const sharing: Sharing | null = team && !team.personal ? {
     place: team.place, canWrite: team.canWrite, offline: team.offline, canStop: team.canStop(id),
-    share: (codes) => team.share(id, codes), stop: () => team.stop(id), going: (yes) => team.going(id, yes),
+    share: (codes) => team.share(id, codes), stop: () => team.stop(id), going: (yes) => goes(id, yes),
     // An Undo that is still on screen has nothing left to undo then.
     gone: { past: named && team.past(id), there: (of) => team.inRoom(id, of), back: async (item) => { await team.bringBack(id, item); setToasts([]); await reload(); } },
   } : null;

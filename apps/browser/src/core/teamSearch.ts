@@ -4,10 +4,12 @@ import type { TeamGroupRow } from "./teamGroups";
 import { linkWords, type TeamLinkRow } from "./teamLinks";
 import type { TeamPassages } from "./teamPassages";
 import { siteName, type TeamSiteRow } from "./teamSites";
+import type { TeamTakes } from "./teamTakes";
+import type { TeamWantRow } from "./teamWants";
 import type { TeamWatchRow } from "./teamWatches";
 
-export interface TeamLists { pages: readonly TeamRow[]; passages: TeamPassages; groups: readonly TeamGroupRow[]; links: readonly TeamLinkRow[]; sites: readonly TeamSiteRow[]; watches: readonly TeamWatchRow[] }
-export interface TeamHits { pages: readonly TeamRow[]; groups: readonly TeamGroupRow[]; links: readonly TeamLinkRow[]; sites: readonly TeamSiteRow[]; watches: readonly TeamWatchRow[]; count: number;
+export interface TeamLists { pages: readonly TeamRow[]; passages: TeamPassages; takes?: TeamTakes; groups: readonly TeamGroupRow[]; links: readonly TeamLinkRow[]; sites: readonly TeamSiteRow[]; watches: readonly TeamWatchRow[]; wants?: readonly TeamWantRow[] }
+export interface TeamHits { pages: readonly TeamRow[]; groups: readonly TeamGroupRow[]; links: readonly TeamLinkRow[]; sites: readonly TeamSiteRow[]; watches: readonly TeamWatchRow[]; wants: readonly TeamWantRow[]; count: number;
   /** The pages that were found in a group whose own name was not, by group. */
   only: ReadonlyMap<string, ReadonlySet<string>> }
 
@@ -17,7 +19,7 @@ export const searchWords = (typed: string): string[] => searchText(typed).split(
 /** What has every word. A group counts once, whether its own name was found or pages in it. */
 export function searchTeam(l: TeamLists, words: readonly string[]): TeamHits {
   const has = (...parts: (string | undefined)[]) => { const text = searchText(parts.filter(Boolean).join(" ")); return words.every((w) => text.includes(w)); };
-  const pages = l.pages.filter((p) => has(teamPageName(p), p.url, p.why, p.by.name, ...(l.passages[p.id] ?? []).flatMap((q) => [q.quote, q.say, q.by.name])));
+  const pages = l.pages.filter((p) => has(teamPageName(p), p.url, p.why, p.by.name, ...(l.passages[p.id] ?? []).flatMap((q) => [q.quote, q.say, q.by.name]), ...(l.takes?.[p.id] ?? []).flatMap((t) => [t.take, t.by.name])));
   const only = new Map<string, ReadonlySet<string>>();
   const groups = l.groups.filter((g) => {
     if (has(g.name, g.by.name)) return true;
@@ -28,5 +30,6 @@ export function searchTeam(l: TeamLists, words: readonly string[]): TeamHits {
   const links = l.links.filter((x) => has(linkWords(x.name), teamPageName(x), x.url, x.by.name));
   const sites = l.sites.filter((s) => has(siteName(s.site), s.site, s.text, s.by.name));
   const watches = l.watches.filter((w) => has(teamPageName(w), w.url, w.ask, w.state?.changes?.[0]?.now, w.by.name, ...w.others.map((p) => p.name)));
-  return { pages, groups, links, sites, watches, only, count: pages.length + groups.length + links.length + sites.length + watches.length };
+  const wants = (l.wants ?? []).filter((w) => has(w.want, w.by.name, ...w.finds.flatMap((f) => [teamPageName(f), f.url, f.by.name])));
+  return { pages, groups, links, sites, watches, wants, only, count: pages.length + groups.length + links.length + sites.length + watches.length + wants.length };
 }

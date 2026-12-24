@@ -5,6 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
+import { boughtKey } from "../src/buyAgain";
 import { getsKey, gotKey, lineKey } from "../src/shared";
 import worker from "../src/worker";
 import { createTeam } from "./teamRoom";
@@ -56,6 +57,57 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); });
+
+describe("buying again", () => {
+  const got = async (id: string, name: string, more = {}): Promise<void> => { await put(lineKey(id), thing(name, more)); await put(gotKey(id), { name: "Asha" }); };
+  const boxes = (): string[] => [...document.querySelectorAll('[role="dialog"] li')].map((e) => e.textContent ?? "");
+  it("offers what people wrote themselves once it was bought and cleared, and puts it back with its amount", async () => {
+    await put(lineKey("a"), thing("Bread", { group: "bakery" }));
+    await open(); await press("More"); expect(has("Buy again")).toBe(false); await press("More");
+    await got("m", "Milk", { group: "dairy", parts: [{ text: "2 l milk", n: 2, unit: "l", who: asha }] });
+    await got("p", "Paneer", { parts: [{ text: "200 g paneer", n: 200, unit: "g", dish: "Palak paneer", who: asha }] });
+    await press("More"); await press("More"); await press("Clear ticked");
+    expect(team.all("shopping").find((e) => e.id === boughtKey("milk"))?.value).toEqual({ name: "Milk", group: "dairy", day: "2026-12-24", times: 1, amount: "2 l" });
+    expect(ids()).toEqual([boughtKey("milk"), lineKey("a")].sort());
+    await press("More"); await press("Buy again");
+    expect(boxes()).toEqual(["Milk2 l, last bought today"]);
+    await press("Milk"); await press("Add 1 thing");
+    expect(items().sort()).toEqual(["Bread", "Milk, 2 l"]);
+    expect(h.did).toHaveBeenLastCalledWith("added a thing");
+    await press("More"); expect(has("Buy again")).toBe(false); await press("More");
+    await press("Undo"); expect(items()).toEqual(["Bread"]);
+  });
+  it("puts what is bought most often first, and stops offering a thing for everyone", async () => {
+    const b = (name: string, more = {}) => ({ name, group: "other", day: "2026-12-10", times: 1, ...more });
+    await put(boughtKey("Bin bags"), b("Bin bags")); await put(boughtKey("Coffee"), b("Coffee", { times: 4, day: "2026-12-22" }));
+    await put("b:zz", { name: "Broken", group: "other", day: "soon", times: 1 }, "me1");
+    await open(); await press("Buy something again");
+    expect(boxes()).toEqual(["CoffeeLast bought 2 days ago", "Bin bagsLast bought 2 weeks ago"]);
+    expect((find("Stop offering") as HTMLButtonElement).disabled).toBe(true);
+    await press("Bin bags"); await press("Stop offering");
+    expect(text()).toContain("Bin bags is not offered any more.");
+    expect(ids()).not.toContain(boughtKey("Bin bags"));
+    await press("Undo"); expect(ids()).toContain(boughtKey("Bin bags"));
+  });
+  it("keeps what is ticked, and says so, when it cannot be saved", async () => {
+    await put(boughtKey("Coffee"), { name: "Coffee", group: "other", day: "2026-12-22", times: 1 }); await put(boughtKey("Tea"), { name: "Tea", group: "other", day: "2026-12-22", times: 1 });
+    await open(); await press("Buy something again"); await press("Coffee"); await press("Tea");
+    // Someone stops offering the tea meanwhile.
+    await act(async () => { team.drop("shopping", boughtKey("Tea")); }); await settle();
+    expect(boxes()).toHaveLength(1);
+    team.state.refuse = new Error("no answer");
+    await press("Add 1 thing");
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBeTruthy();
+    expect(items()).toEqual([]);
+    team.state.refuse = undefined;
+    await press("Add 1 thing"); expect(items()).toEqual(["Coffee"]);
+  });
+  it("offers nothing to someone who only looks", async () => {
+    await put(boughtKey("Coffee"), { name: "Coffee", group: "other", day: "2026-12-22", times: 1 });
+    team.say(team.scope({ role: "viewer" }));
+    await open(); expect(text()).toContain("Nothing is on it yet."); expect(has("Buy something again")).toBe(false);
+  });
+});
 
 describe("whose list", () => {
   it("says nothing of sharing in a personal workspace, and opens no room", async () => {
@@ -159,7 +211,7 @@ describe("shopping together", () => {
     await put(lineKey("a1"), thing("Leeks")); await put(gotKey("a1"), { name: "Asha" }); await put(gotKey("gone"), { name: "Asha" });
     await open();
     await press("Clear ticked");
-    expect(ids()).toEqual([]);
+    expect(ids()).toEqual([boughtKey("Leeks")]);
     await press("Undo");
     expect(items()).toEqual(["x Leeks"]);
   });
@@ -226,7 +278,14 @@ describe("who gets what", () => {
     await more("Leeks");
     expect(has("I’ll get it")).toBe(false);
     await press("Clear ticked");
-    expect(ids()).toEqual([]);
+    expect(ids()).toEqual([boughtKey("Leeks")]);
+  });
+  it("comes back with Undo when I take my thing off, unless someone else said it meanwhile", async () => {
+    await put(lineKey("a1"), thing("Leeks")); await put(getsKey("a1"), { name: "Ben" }, "me1"); await put(lineKey("a2"), thing("Limes", { at: 2 })); await put(getsKey("a2"), { name: "Asha" });
+    await open(); await more("Leeks"); await press("Remove"); expect(items()).toEqual(["Limes, Asha gets it"]);
+    await press("Undo"); expect(items()).toEqual(["Leeks, You get it", "Limes, Asha gets it"]);
+    // Whose word it was is theirs to say again.
+    await more("Limes"); await press("Remove"); await press("Undo"); expect(items()).toEqual(["Leeks, You get it", "Limes"]);
   });
   it("is not offered on one's own list, nor to someone who may only look", async () => {
     await run("cookbook.shopping.add.v1", { text: "2 leeks, onions" });

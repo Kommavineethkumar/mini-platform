@@ -101,6 +101,8 @@ export interface MiniEventMap {
 export interface ViewHandoff { id?: string; initial: boolean; resume: boolean; redelivered: boolean }
 export type ViewParamsListener = (params: Record<string, unknown>, handoff: ViewHandoff) => void | Promise<void>;
 
+/** How long a call the host refused for its token waits for a new one before it fails as it did. */
+const TOKEN_WAIT_MS = 10_000;
 const LOCAL_EVENTS = new Set(["theme", "context", "team", "visibility", "rect", "settings", "command", "params", "intent", "slot", "token", "sidebar", "audience", "room", "access"]);
 
 /** Second argument of a `mini.handle` function: who is calling and under which org policy (`policy` is fetched only when the function declares this parameter). */
@@ -701,7 +703,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       need().view = { ...need().view, slot };
       emit("slot", slot);
     });
-    // Tokens last 24 h and the shell pushes a new one about an hour before the old one expires. A view that stays open
+    // Tokens last 24 h and the shell pushes a new one about an hour before the old one expires, or as soon as the computer is awake. A view that stays open
     // keeps its host access only if the new token replaces the old one for fetch and for every later WebSocket, and the
     // live events socket (opened with the old token) moves over.
     b.on("token", (m) => {
@@ -1005,7 +1007,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (sharedKey !== null) { shared.open(sharedKey); init.view.params = undefined; }
       initParams = init.view.params;
       claimedInstance = opts.standalone ? opts.standalone.view?.instance : init.view?.instance;
-      client = new HostClient(init.hostUrl, init.token, e.fetch, claimedInstance);
+      // A token can be over although the shell renews it in time: the computer slept. The shell sends the new one as `token` (`wire`) before it answers.
+      const shell = opts.standalone ? null : bridge;
+      client = new HostClient(init.hostUrl, init.token, e.fetch, claimedInstance, shell ? () => shell.request("token.refused", {}, TOKEN_WAIT_MS) : undefined);
       if (init.eventMux === true && bridge && !opts.standalone) {
         muxEvents = new MultiplexedEvents(bridge, init.app.id, () => http().wsUrl("/api/v1/events"), e.WebSocket);
         events = muxEvents;
@@ -1393,7 +1397,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     duplicate,
     /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`, with `ownPresence: true` while the app draws who has it open itself. CONTRACT § 5, "Shared items". */
     shared: shared.api,
-    /** Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". */
+    /** Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there; with `{ rows: "any" }` or some apps' ids it takes the sidebar's other rows too. CONTRACT § 5, "Pages dropped on a view". */
     pages: pages.api,
     /** A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". */
     phone: phone.api,

@@ -166,7 +166,7 @@ function Create({ org, account, isCurrent, captureChecked, onCreated }: {
     <label {...textEntry("pkg")}>Package ID <input class="inp" value={pkg} readOnly={busy || !!status} onInput={(e) => edit({ pkg: e.currentTarget.value })} /></label>{" "}
     <label {...textEntry("to")}>New version <input class="inp" placeholder="1.2.0" value={to} readOnly={busy || !!status} onInput={(e) => edit({ to: e.currentTarget.value })} /></label>{" "}
     <label {...textEntry("from")}>Earlier version (optional) <input class="inp" placeholder="1.1.0" value={from} readOnly={busy || !!status} onInput={(e) => edit({ from: e.currentTarget.value })} /></label>
-    <fieldset><legend>Pilot workspaces</legend><Async res={spaces} isEmpty={(w) => !w.length} empty={<p>No workspaces available.</p>}>
+    <fieldset><legend>Pilot workspaces</legend><Async res={spaces} isEmpty={(w) => !w.length} empty={<p class="muted">There is no workspace to try it in yet. Create one under Workspaces, then start the rollout.</p>}>
       {(rows) => {
         const labels = pilotWorkspaceLabels(rows);
         return <>{rows.map((w) => <label key={w.id} style={{ display: "block" }}><input type="checkbox" checked={pilots.includes(w.id)} disabled={busy || !!status} onChange={(e) => selectPilot(w.id, e.currentTarget.checked)} /> {labels.get(w.id) ?? w.name}</label>)}</>;

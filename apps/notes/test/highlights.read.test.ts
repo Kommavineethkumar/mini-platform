@@ -43,7 +43,7 @@ describe("My Clippings.txt", () => {
     expect(r.again).toBe(3);
   });
   it("names what it leaves out, with the line it is on", () => {
-    const text = clip(DUNE, "Your Bookmark on page 3 | Added on Sunday, March 3, 2019 8:24:11 PM", "") + clip(DUNE, "Your Highlight on page 4 | Added on x", "<You have reached the clipping limit for this item>") + clip(DUNE, "Your Highlight on page 5 | Added on x", "") + "just one line\r\n==========\r\n" + `${DUNE}\r\n- Your Highlight on page 9`;
+    const text = clip(DUNE, "Your Bookmark on page 3 | Added on Sunday, March 3, 2019 8:24:11 PM", "") + clip(DUNE, "Your Highlight on page 4 | Added on x", "<You have reached the clipping limit for this item>") + clip(DUNE, "Your Highlight on page 5 | Added on x", "") + `just one line\r\n==========\r\n${DUNE}\r\n- Your Highlight on page 9`;
     const r = readKindle(text);
     expect(r.rows).toEqual([]);
     expect(r.left).toEqual([{ line: 1, text: "Dune", reason: "bookmark" }, { line: 6, text: "Dune", reason: "limit" }, { line: 11, text: "Dune", reason: "empty" }, { line: 16, text: "just one line", reason: "broken" }, { line: 18, text: "Dune", reason: "broken" }]);

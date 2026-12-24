@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.26.0",
+  "version": "0.30.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -40,7 +40,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Return to Capital, open a page that waited for you in the Browser, and open Schedule on the day of a time you kept free"
+      "reason": "Return to Capital, open a page that waited for you in the Browser, and open Schedule on the day of a time you kept free, or at the rest of your day when you press for it"
     },
     {
       "id": "actions.invoke",
@@ -179,6 +179,7 @@
         ]
       },
       "sideEffect": "local",
+      "card": { "undo": { "state": "undoable", "note": "You can stop it in Focus" } },
       "preview": {
         "kind": "text",
         "template": "Starts a private focus block, 25 minutes unless you give the minutes; refused while one is running"

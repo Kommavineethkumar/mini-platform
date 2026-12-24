@@ -74,6 +74,6 @@ export function ImportRefs({ brought, style, onDone, onProblem, onClose }: Impor
         </div>
       )}
       addLabel={(_n, plan) => addWords(plan)} add={add}
-      last={last && last.pdfs.length ? `details for ${pdfsWord(last.pdfs.length)} from ${last.name}` : undefined} onTakeBack={back} onClose={onClose} />
+      last={last?.pdfs.length ? `details for ${pdfsWord(last.pdfs.length)} from ${last.name}` : undefined} onTakeBack={back} onClose={onClose} />
   );
 }
