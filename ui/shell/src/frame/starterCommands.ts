@@ -23,6 +23,7 @@ import { canKeepSet, canStart, openShape, openStarters, openStory, placeName, pl
 import { guestsScope, openGuests } from "../state/guestsStore";
 import { canKick, openKick } from "../state/kickOffStore";
 import { openPolls, shownPolls } from "../state/pollsStore";
+import { openLooks, shownLooks } from "../state/lookBackStore";
 import { newRecap, openWeek } from "../state/weekRecapStore";
 import { canWrap, openWrap } from "../state/wrapUpStore";
 import { shareable } from "./discussionCommands";
@@ -42,6 +43,7 @@ export const STARTER_COMMANDS: Record<string, () => void> = { startWithSet: () =
 STARTER_COMMANDS.invitePeople = () => { paletteOpen.value = false; openInvite(); };
 STARTER_COMMANDS.weekRecap = () => { paletteOpen.value = false; openWeek(); };
 STARTER_COMMANDS.polls = () => { paletteOpen.value = false; openPolls(); };
+STARTER_COMMANDS.lookBack = () => { paletteOpen.value = false; openLooks(); };
 STARTER_COMMANDS.canDo = () => { paletteOpen.value = false; openCanDo(); };
 export const STARTER_PALETTE_COMMANDS: Row[] = [{
   name: "invitePeople", title: "Invite people…", sub: "Bring teammates into this workspace. The Portal sends the invites",
@@ -91,6 +93,9 @@ export const STARTER_PALETTE_COMMANDS: Row[] = [{
 }, {
   name: "polls", title: "Polls…", sub: "A quick question for everyone here, and what they pick",
   keywords: ["poll", "polls", "vote", "survey", "ask", "everyone", "everybody", "question", "choose", "pick", "decide", "opinion", "answer"], icon: "chat", available: () => activeTeamScope.value?.self != null && (!alone.value || shownPolls.value !== null),
+}, {
+  name: "lookBack", title: "Look back…", sub: "What went well, what did not, and what to change next time",
+  keywords: ["look back", "retro", "retrospective", "review", "lessons", "learned", "postmortem", "went well", "improve", "feedback", "change", "how it went"], icon: "history", available: () => activeTeamScope.value?.self != null && (!alone.value || shownLooks.value !== null),
 }, {
   name: "teamRules", title: "Team rules…", sub: "What Mini does by itself when a task is finished, added or handed on",
   keywords: ["rule", "rules", "automation", "automate", "automatic", "automatically", "workflow", "trigger", "when", "then", "routine", "itself", "zap"], icon: "zap", available: () => activeTeamScope.value?.self != null && !alone.value,
