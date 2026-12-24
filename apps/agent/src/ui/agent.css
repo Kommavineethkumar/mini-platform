@@ -305,6 +305,11 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .mrow[aria-checked="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .mrow .s { font-size: calc(11.5px * var(--text-scale)); color: var(--ink2); }
 .mrow .l { display: flex; width: 100%; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); }
+/* What a row does stands under its name, not under its icon, in every menu as in the / and @ lists. */
+.mrow > .l:has(> svg:first-child) + .s { padding-inline-start: calc(var(--sp-3) + var(--sp-15)); }
+/* A project's row keeps its tick at the end of its line; in the column it fell to a second line under the name. */
+.rowmenu .mrow[role="menuitemradio"] { flex-direction: row; align-items: center; }
+.rowmenu .mrow[role="menuitemradio"] > .l { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
 
 /* run inspector */
