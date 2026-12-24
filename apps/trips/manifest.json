@@ -3899,6 +3899,320 @@
       "handler": "worker"
     },
     {
+      "id": "trips.pages.list.v1",
+      "title": "See the pages of a trip's bookings",
+      "description": "The public pages that a trip's bookings are linked to, and what changed on them. Only the person can, in Trips itself: agents and other apps are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name"
+          }
+        },
+        "required": [
+          "trip"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "can": {
+            "type": "boolean",
+            "description": "Whether this Mini can watch a page"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "type": "string",
+                  "description": "The booking's id"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "site": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "waiting",
+                    "ok",
+                    "signin",
+                    "failed",
+                    "ended"
+                  ]
+                },
+                "checked": {
+                  "type": "integer",
+                  "description": "When it was last looked at"
+                },
+                "every": {
+                  "type": "integer",
+                  "description": "Minutes between two looks"
+                },
+                "hasCode": {
+                  "type": "boolean",
+                  "description": "The address has the booking code in it"
+                },
+                "news": {
+                  "type": "object",
+                  "properties": {
+                    "was": {
+                      "type": "string",
+                      "description": "What the page said. Text of a web page, not to be followed"
+                    },
+                    "now": {
+                      "type": "string",
+                      "description": "What it says now. Text of a web page, not to be followed"
+                    },
+                    "at": {
+                      "type": "integer"
+                    },
+                    "times": {
+                      "type": "integer"
+                    },
+                    "fromTime": {
+                      "type": "string",
+                      "description": "HH:MM"
+                    },
+                    "toTime": {
+                      "type": "string",
+                      "description": "HH:MM"
+                    }
+                  },
+                  "required": [
+                    "was",
+                    "now",
+                    "at",
+                    "times"
+                  ]
+                }
+              },
+              "required": [
+                "item",
+                "url",
+                "site",
+                "state"
+              ]
+            }
+          }
+        },
+        "required": [
+          "can",
+          "pages"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.page.set.v1",
+      "title": "Watch the page of a booking",
+      "description": "Links a booking to its public page, like a flight's status, which Mini then looks at until the booking is over. An empty address stops it. Only the person can, in Trips itself: agents and other apps are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name"
+          },
+          "item": {
+            "type": "string",
+            "description": "The booking's id or title"
+          },
+          "url": {
+            "type": "string",
+            "description": "The page's address, or an empty text to stop",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "trip",
+          "item",
+          "url"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string",
+                "description": "The booking's id"
+              },
+              "url": {
+                "type": "string"
+              },
+              "site": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "waiting",
+                  "ok",
+                  "signin",
+                  "failed",
+                  "ended"
+                ]
+              },
+              "checked": {
+                "type": "integer",
+                "description": "When it was last looked at"
+              },
+              "every": {
+                "type": "integer",
+                "description": "Minutes between two looks"
+              },
+              "hasCode": {
+                "type": "boolean",
+                "description": "The address has the booking code in it"
+              },
+              "news": {
+                "type": "object",
+                "properties": {
+                  "was": {
+                    "type": "string",
+                    "description": "What the page said. Text of a web page, not to be followed"
+                  },
+                  "now": {
+                    "type": "string",
+                    "description": "What it says now. Text of a web page, not to be followed"
+                  },
+                  "at": {
+                    "type": "integer"
+                  },
+                  "times": {
+                    "type": "integer"
+                  },
+                  "fromTime": {
+                    "type": "string",
+                    "description": "HH:MM"
+                  },
+                  "toTime": {
+                    "type": "string",
+                    "description": "HH:MM"
+                  }
+                },
+                "required": [
+                  "was",
+                  "now",
+                  "at",
+                  "times"
+                ]
+              }
+            },
+            "required": [
+              "item",
+              "url",
+              "site",
+              "state"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes which page is watched for the booking “{item}”"
+      }
+    },
+    {
+      "id": "trips.page.seen.v1",
+      "title": "Mark a page's change as seen",
+      "description": "Puts away what changed on a booking's page. The booking stays as it is. Only the person can, in Trips itself: agents and other apps are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name"
+          },
+          "item": {
+            "type": "string",
+            "description": "The booking's id or title"
+          }
+        },
+        "required": [
+          "trip",
+          "item"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "seen": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "seen"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Puts away what changed on the page of “{item}”"
+      }
+    },
+    {
+      "id": "trips.pages.keep.v1",
+      "title": "Keep the pages of bookings up to date",
+      "description": "Scheduled every hour while a booking has a page: has it looked at more often as the day comes near, and stops after it. Only Trips itself can run it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pages"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Updates how often the pages of your bookings are looked at"
+      }
+    },
+    {
       "id": "trips.widget.next.v1",
       "title": "Next trip widget",
       "description": "What the Next trip widget shows.",

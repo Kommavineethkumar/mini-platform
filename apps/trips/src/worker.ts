@@ -10,11 +10,13 @@ import {
 import { addDays, dateText, daysBetween, dayTitle, localDay, localTime } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { comingOf, type Coming } from "./coming";
+import { watcherOf } from "./browserWatch";
 import { datesOut, type DatesOut } from "./dates";
 import { tripDates } from "./forSchedule";
 import { keptTrips } from "./kept";
 import { nextTrip, type NextOut } from "./nextTrip";
 import { EXTRAS, groupsOf, missing, NIGHTS_MAX, progressOf, suggest, usualGroup, type Answers, type Packable, type PackGroup, type Progress } from "./packs";
+import { keepPages, linkPage, newsSeen, onlyItself, onlyPerson, pagesFor, type PageOut } from "./pageStore";
 import { peopleOf, type Someone } from "./people";
 import { byStart, isOver, layOut, nextEntries, reminderText, whenText, type Entry, type Layout } from "./plan";
 import { remind } from "./remind";
@@ -76,6 +78,10 @@ export type Actions = FileActions & {
   "trips.kept.list.v1": { input: KeptListInput; output: KeptList };
   "trips.dates.list.v1": { input: DatesInput; output: DatesList };
   "trips.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
+  "trips.pages.list.v1": { input: { trip: string }; output: { /** Whether this Mini can watch a page. */ can: boolean; pages: PageOut[] } };
+  "trips.page.set.v1": { input: { trip: string; item: string; url: string }; output: { page?: PageOut; undo: Undo } };
+  "trips.page.seen.v1": { input: { trip: string; item: string }; output: { seen: boolean } };
+  "trips.pages.keep.v1": { input: Record<string, never>; output: { pages: number } };
   "trips.widget.next.v1": { input: Record<string, never>; output: WidgetData };
   "trips.launcher.open.v1": { input: { query?: string }; output: LauncherAnswer };
 };
@@ -425,6 +431,28 @@ export default defineWorker<Actions>({
       const all = await readTrips(ctx), selves = selvesOf(all), near = all.map((t) => rowOf(t, day)).filter((r) => isAhead(r) && r.status !== "open"), inside = await readIn(ctx, near.map((r) => r.id));
       return reminderText(near.map((row) => { const self = selves.get(row.id), whole = inside.get(row.id) ?? emptyContents(), c = forSelf(whole, self); return { row, toBook: leftToBook(whole.bookings, self).length, contents: { ...c, packing: [...c.packing, ...bringsOf(c.bring, self)] } }; }), day);
     });
+  },
+
+  // The pages of bookings are the person's own, on this computer: pageStore.ts.
+  async "trips.pages.list.v1"(input, ctx) {
+    onlyPerson(ctx);
+    const { id } = await named(ctx, input?.trip), watcher = watcherOf(ctx);
+    return { can: !!watcher, pages: await pagesFor(ctx, watcher, (await readOne(ctx, id)).bookings) };
+  },
+  async "trips.page.set.v1"(input, ctx) {
+    onlyPerson(ctx);
+    const { id } = await named(ctx, input?.trip), b = pick((await readOne(ctx, id)).bookings, input.item, "booking", (x) => x.title), { page, was } = await linkPage(ctx, watcherOf(ctx), b, input.url);
+    return { ...(page ? { page } : {}), undo: { action: "trips.page.set.v1", input: { trip: id, item: b.id, url: was }, title: was ? "Watch the page again" : "Stop watching the page" } };
+  },
+  async "trips.page.seen.v1"(input, ctx) {
+    onlyPerson(ctx);
+    const { id } = await named(ctx, input?.trip);
+    await newsSeen(ctx, pick((await readOne(ctx, id)).bookings, input.item, "booking", (x) => x.title).id);
+    return { seen: true };
+  },
+  async "trips.pages.keep.v1"(_input, ctx) {
+    onlyItself(ctx);
+    return { pages: (await keepPages(ctx, watcherOf(ctx))).pages.length };
   },
 
   async "trips.widget.next.v1"(_input, ctx) {
