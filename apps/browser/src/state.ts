@@ -2,6 +2,7 @@
 import { computed, signal } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
 import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, restoreBookmark, restoreFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
+import { isWatchTab } from "./core/pageWatch";
 import { historyScope, historyTitle, historyUrlKey, historyWindow, recordVisit, restoreEntries, updateTitle } from "./core/history";
 import { fromHost, hostHistoryReadScope, hostHistoryRows, mergeByTime, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
@@ -394,7 +395,8 @@ function historyWorkspace() {
 
 /** Record a visit. Private tabs are dropped here and nowhere else gets to see them (not the Browser's list, not the host's). */
 export function noteVisit(tab: Tab, url: string, title?: string) {
-  if (tab.private || tab.peek) return;
+  // A check of a watched page is nobody's visit: one an hour would fill History (core/pageWatch.ts).
+  if (tab.private || tab.peek || isWatchTab(tab)) return;
   historyWorkspace();
   const v: PendingVisit = { url, title: title && historyTitle(title), at: Date.now(), ...visitOwner(tab) };
   unsavedVisits.push(v); pendingVisits.push(v);

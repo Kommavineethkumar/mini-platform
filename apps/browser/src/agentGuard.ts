@@ -2,6 +2,7 @@
 // take over or press Stop. Shared by the script-based actions (agent.ts) and the ref-based ones (automation.ts).
 import { MiniApiError } from "@mini/sdk";
 import { requirePersonalAccess } from "./access";
+import { isWatchTab } from "./core/pageWatch";
 import { KV, type Tab } from "./core/types";
 import { mini } from "./mini";
 import { isBlocking } from "./core/prompts";
@@ -45,7 +46,7 @@ export async function pickTab(input: TabInput | undefined): Promise<Tab> {
     noteTab(input, t.id);
     return t;
   }
-  const t = [...agentTabs()].sort((a, b) => b.lastActive - a.lastActive)[0];
+  const t = agentTabs().filter((x) => !isWatchTab(x)).sort((a, b) => b.lastActive - a.lastActive)[0];
   if (!t) throw new MiniApiError("not_found", "No agent tab is open yet. Call browser.navigate.v1 first.");
   noteTab(input, t.id);
   return t;

@@ -3,7 +3,8 @@ import { signal } from "@preact/signals";
 const tabs = signal<any>({ tabs: [{ id: "a", url: "https://a.example/" }] });
 const owners = signal<any>({}), pages = signal<any>({});
 const activate = vi.fn(), openTab = vi.fn(), takePage = vi.fn(), openBrowserView = vi.fn();
-vi.mock("./pages", () => ({ owners, pages, takePageCommitted: takePage }));
+const control = vi.fn();
+vi.mock("./pages", () => ({ control, owners, pages, takePageCommitted: takePage }));
 const refreshTabs = vi.fn(async () => {});
 vi.mock("./state", () => ({ tabs, refreshTabs }));
 vi.mock("./tabActions", () => ({ activate, openTab }));
@@ -44,6 +45,18 @@ setHandoffKvForTests({
 beforeEach(() => { vi.clearAllMocks(); owners.value = {}; pages.value = {}; currentInstance = "main"; records.clear(); kvDown = false; });
 it.each([{ tabId: "a", moveTab: true }, { tabId: "a", adoptFrom: "other" }])("adopts a warm handoff %j", async (params) => {
   await handleViewParams(params); expect(activate).toHaveBeenCalledWith("a"); expect(takePage).toHaveBeenCalledWith("a");
+});
+it("reloads a page that is open already only when asked, as a watched page's message does", async () => {
+  await handleViewParams({ url: "https://a.example/", reload: true });
+  expect(control).not.toHaveBeenCalled(); // made just now: it is new already
+  pages.value = { a: { wvId: "w" } };
+  await handleViewParams({ url: "https://a.example/" });
+  expect(control).not.toHaveBeenCalled();
+  await handleViewParams({ url: "https://a.example/", reload: true });
+  expect(control).toHaveBeenCalledExactlyOnceWith("a", "reload");
+  owners.value = { a: { instance: "other", at: Date.now() } }; pages.value = {};
+  await handleViewParams({ url: "https://a.example/", reload: true });
+  expect(openBrowserView).toHaveBeenCalledWith(expect.objectContaining({ params: { tabId: "a", routedTo: "other", reload: true }, instance: "other" }));
 });
 it("refuses an explicit move when a refreshed tab list no longer has its id", async () => {
   const before = tabs.peek();

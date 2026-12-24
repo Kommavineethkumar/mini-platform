@@ -16,6 +16,7 @@ import { ASKING_BADGE } from "./askPulse";
 import { foundLinkOf } from "./kinFound";
 import { closedToday, isTabId, type ClosedTab } from "./closed";
 import { openedByLinkOf } from "./kinOpened";
+import { isWatchTab } from "./pageWatch";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
 
@@ -336,7 +337,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
     e.icon = validIcon(real) ? real : fallbackIcon(t.url, { title: t.title });
   }
   if (t.private) e.icon = fallbackIcon(t.url, { private: true });
-  if (t.agent && !e.subtitle) e.subtitle = t.control === "person" ? "Agent · you took over" : "Agent";
+  if (t.agent && !e.subtitle) e.subtitle = t.control === "person" ? "Agent · you took over" : isWatchTab(t) ? "Checking for changes" : "Agent";
   else if (t.sleeping && !e.subtitle) e.subtitle = "Sleeping";
   if (mute) e.subtitle = e.subtitle ? `${e.subtitle} · ${muteNote(mute)}` : muteNote(mute);
   if (isAway(t)) e.subtitle = e.subtitle ? `Away from ${placeName(t)} · ${e.subtitle}` : `Away from ${placeName(t)}`;

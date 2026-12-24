@@ -1,6 +1,6 @@
 import { cardWish, openTabOfSite } from "./core/cardWish";
 import { cardEditAsked, siteCardsOn } from "./siteCards";
-import { owners, pages, takePageCommitted } from "./pages";
+import { control, owners, pages, takePageCommitted } from "./pages";
 import { activate, openTab, switchableTabs } from "./tabActions";
 import { recentTabs } from "./core/recentTabs";
 import { dispatch, refreshTabs, tabs } from "./state";
@@ -216,7 +216,7 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
   }
   const routeToOwner = () => {
     if (!owner || owner === me || pages.value[tab.id]?.wvId || params.routedTo === owner) return false;
-    openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner }, instance: owner });
+    openBrowserView({ view: "main", params: { tabId: tab.id, routedTo: owner, ...(params.reload === true ? { reload: true } : {}) }, instance: owner });
     return true;
   };
   // Recent Pages forwards a URL and explicit visit profile. Do not select that other pane's tab here first.
@@ -225,12 +225,16 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     && params.routedTo === undefined && params.routedFallback === undefined;
   if (recentPage && routeToOwner()) return;
 
+  // A page made or woken by this press is new already.
+  const shown = !!pages.value[tab.id]?.wvId;
   await activate(tab.id);
   const fallback = params.routedFallback === true;
   if (move || (owner && params.routedTo === owner && (owner === me || fallback)) || (!pages.value[tab.id]?.wvId && !owner)) {
     await takePageCommitted(tab.id);
     if (move) await placeInRow(tab.id, params, me);
-  } else routeToOwner();
+  } else if (routeToOwner()) return;
+  // `reload: true` (a watched page's message, pageWatch.ts): the page changed since this tab was opened, so show it as it is now.
+  if (params.reload === true && shown) await control(tab.id, "reload");
 }
 
 /**

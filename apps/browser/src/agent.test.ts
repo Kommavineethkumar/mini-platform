@@ -194,6 +194,74 @@ describe("browser.read / click / type", () => {
   });
 });
 
+describe("a check of a watched page (Recipes)", () => {
+  const RUN = "page-watch:w-rt_1", URL_ = "https://shop.example/kettle";
+  const watch = { look: "appears", words: "In stock", title: "Kettle", notify: true, confirm: false, from: URL_ };
+  const shows = (text: string, extra: Record<string, unknown> = {}) => wv.eval.mockImplementation(async () => ({ url: URL_, title: "Kettle", text, status: 200, ...extra }));
+  const open_ = (extra: Record<string, unknown> = { newTab: true }) => call("browser.navigate.v1", { url: URL_, runId: RUN, watch: true, ...extra });
+  const look = (tabId: string, confirm = false) => call("browser.page.compare.v1", { watchId: "w-rt_1", tabId, runId: RUN, watch: { ...watch, confirm } });
+  const toasts = async () => ((await import("./mini")).mini.cap as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(([c, op]) => c === "notify" && op === "toast").map(([, , a]) => a as Record<string, unknown>);
+  beforeEach(async () => {
+    (await import("./pageWatch")).settleTuning.everyMs = 1;
+    ((await import("./mini")).mini.cap as unknown as ReturnType<typeof vi.fn>).mockClear();
+  });
+
+  it("reads in a tab of its own, tells what appeared with a way to the page, and closes the tab", async () => {
+    shows("Sold out");
+    const first = await open_();
+    const tab = agentTab();
+    expect(tab).toMatchObject({ agent: true, private: false, run: { id: RUN } });
+    expect((await look(first.tabId)).watch).toMatchObject({ verdict: "first", present: false });
+    expect(agentTab()).toBeUndefined();
+    shows("In stock, ships Monday");
+    const second = await open_();
+    expect((await look(second.tabId)).watch).toMatchObject({ verdict: "maybe" });
+    expect(await toasts()).toEqual([]);
+    await open_({ tabId: second.tabId });
+    expect((await look(second.tabId, true)).watch).toMatchObject({ verdict: "found" });
+    expect(await toasts()).toEqual([expect.objectContaining({ text: "Kettle: “In stock” is on the page now: “In stock, ships Monday”", action: "Open the page", view: { appId: "dev.mini.browser", viewId: "main", params: { url: URL_, reload: true } } })]);
+    expect(agentTab()).toBeUndefined();
+    expect(S.history.value.some((h) => h.url === URL_)).toBe(false);
+    await call("browser.page.compare.v1", { watchId: "w-rt_1", watch: { forget: true } });
+    expect([...store.keys()].some((k) => k.startsWith("page-watch:"))).toBe(false);
+  });
+
+  it("keeps the page it had when a reading can't be used", async () => {
+    shows("Sold out");
+    await look((await open_()).tabId);
+    const kept = store.get("page-watch:w-rt_1");
+    shows("Service unavailable", { status: 503 });
+    expect((await look((await open_()).tabId)).watch).toEqual({ problem: "error", status: 503 });
+    expect(store.get("page-watch:w-rt_1")).toEqual(kept);
+    expect(agentTab()).toBeUndefined();
+  });
+
+  it("asks the site what it answers where the engine does not say, before anything counts as a change", async () => {
+    const answers = (text: string, status: number) => wv.eval.mockImplementation(async (_id: string, script: string) => (script.includes("typeof window.__miniWatch") ? status : { url: URL_, title: "Kettle", text }));
+    answers("Sold out", 200);
+    expect((await look((await open_()).tabId)).watch).toMatchObject({ verdict: "first" });
+    answers("In stock, says the error page", 502);
+    expect((await look((await open_()).tabId)).watch).toEqual({ problem: "error", status: 502 });
+    answers("In stock", 0); // the page may not ask: its words decide
+    expect((await look((await open_()).tabId)).watch).toMatchObject({ verdict: "maybe" });
+  });
+
+  it("is never the tab an agent works on by default, nor a run an agent can name itself", async () => {
+    shows("Sold out");
+    await open_();
+    await expect(call("browser.read.v1", {})).rejects.toMatchObject({ code: "not_found" });
+    await expect(call("browser.navigate.v1", { url: URL_, runId: RUN })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("reads no private tab and no tab but its own", async () => {
+    await open("priv", URL_, { private: true });
+    await expect(look("priv")).rejects.toMatchObject({ code: "forbidden" });
+    const other = await call("browser.navigate.v1", { url: URL_, newTab: true });
+    await expect(look(other.tabId)).rejects.toMatchObject({ code: "forbidden" });
+    expect(store.has("page-watch:w-rt_1")).toBe(false);
+  });
+});
+
 describe("browser.page.compare.v1", () => {
   it("establishes a baseline and reports subsequent visible changes", async () => {
     await call("browser.navigate.v1", { url: "https://a.example/" });

@@ -26,8 +26,10 @@ import { runOf } from "./agent";
 import { foundByOn, runWithChat, sameRun } from "./core/kinFound";
 import { searchAction } from "./agentSearch";
 import { transcriptAction } from "./agentTranscript";
+import { isWatchTab, WATCH_RUN } from "./core/pageWatch";
+import { closeWatchTabs, watchPage } from "./pageWatch";
 
-export async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: string; runId?: string; runName?: string; incognito?: boolean }) {
+export async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: string; runId?: string; runName?: string; incognito?: boolean; watch?: boolean }) {
   // Kin: the chat whose run this is, checked against the caller in agent.ts; it rides on the tab's run (never a private tab's).
   const found = foundByOn(input);
   await assertNotStopped();
@@ -35,6 +37,11 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
   if (!url) throw new MiniApiError("invalid_input", "url must be a web address such as https://example.com.");
   await assertAllowed(url, { agent: true });
   assertLinkSafe(url);
+  // A check of a watched page (pageWatch.ts): a tab of its own, closed after, with no message each time. Only the check's own run is
+  // named so; `watch` is not in the action's schema, so an agent can't send it.
+  const watching = input.watch === true && !!runOf(input)?.id.startsWith(WATCH_RUN);
+  if (!watching && runOf(input)?.id.startsWith(WATCH_RUN)) throw new MiniApiError("invalid_input", "That runId is kept for pages being watched.");
+  if (watching && input.newTab) await closeWatchTabs((runOf(input)?.id ?? "").slice(WATCH_RUN.length));
   let tab: Tab | undefined;
   if (!input.newTab) {
     try { tab = await pickTab(input); } catch (e) { if (input.tabId) throw e; }
@@ -46,10 +53,10 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
     const id = uid("t");
     // The new agent tab opens in the background: the person's current tab stays in front (the agent works out of view).
     // A follow-up agent tab nests under the agent tab it grew from.
-    const parent = [...agentTabs()].sort((a, b) => b.lastActive - a.lastActive)[0]?.id;
+    const parent = watching ? undefined : agentTabs().filter((t) => !isWatchTab(t)).sort((a, b) => b.lastActive - a.lastActive)[0]?.id;
     const incognito = input.incognito === true;
     await dispatch({ type: "open", id, url, agent: true, private: incognito, activate: false, now: Date.now(), parentId: parent ?? null, ...(runOf(input) ? { run: runWithChat(runOf(input), found, incognito) } : {}) });
-    void mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own ${incognito ? "private " : ""}tab` }).catch(() => {});
+    if (!watching) void mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own ${incognito ? "private " : ""}tab` }).catch(() => {});
     tab = tabs.value.tabs.find((t) => t.id === id);
     if (!tab) throw new MiniApiError("internal", "The new tab did not open.");
     // A tab that isn't on screen has no page yet: create it (hidden) and wait for it.
@@ -88,9 +95,10 @@ async function readAction(input: { tabId?: string; runId?: string }) {
 
 type PageActionResult = { ok: boolean; reason?: string; detail?: string };
 
-async function comparePageAction(input: { watchId?: string; tabId?: string; runId?: string; reset?: boolean }) {
+async function comparePageAction(input: { watchId?: string; tabId?: string; runId?: string; reset?: boolean; watch?: unknown }) {
   const watchId = typeof input?.watchId === "string" ? input.watchId : "";
   if (!/^[a-zA-Z0-9_-]{1,80}$/.test(watchId)) throw new MiniApiError("invalid_input", "watchId must be 1 to 80 letters, digits, underscores or hyphens.");
+  if (input.watch !== undefined) return watchPage(watchId, input);
   const tab = await pickTab(input);
   if (tab.private) throw new MiniApiError("forbidden", "Private tabs cannot be saved for page comparisons.");
   const key = `page-watch:${watchId}`;
