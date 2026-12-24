@@ -242,14 +242,14 @@ export function eventWhen(start: unknown, end: unknown): string {
 }
 
 /** What the chooser shows of a send: its title, its address or its first lines, and what else goes with it. */
-export interface SentPreview { title?: string; address?: string; lines?: PreviewLine[]; /** The lines are code. */ code?: boolean; also?: string }
+export interface SentPreview { title?: string; address?: string; lines?: PreviewLine[]; also?: string }
 export function sentPreview(intent: string, data: Record<string, unknown>): SentPreview {
   const raw = (v: unknown) => (typeof v === "string" ? v : "");
   const title = clip(str(data.title), 120);
   const words = (text: string, head: string): SentPreview => {
-    const { lines, code, size } = readText(text, head);
+    const { lines, size } = readText(text, head);
     const same = lines.length === 1 && lines[0]?.text === head;
-    return { ...(head && !same ? { title: head } : {}), ...(lines.length ? { lines } : {}), ...(code ? { code } : {}), ...(size ? { also: size } : {}) };
+    return { ...(head && !same ? { title: head } : {}), ...(lines.length ? { lines } : {}), ...(size ? { also: size } : {}) };
   };
   switch (intent) {
     case "share.url": case "open.url": {

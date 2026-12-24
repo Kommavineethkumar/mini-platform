@@ -2,7 +2,8 @@
 import { signal } from "@preact/signals";
 import type { IntentHandler } from "@mini/types";
 
-export interface Choice { handler: IntentHandler; always: boolean }
+/** The app picked, or the two or three ("Pick several"), in the order they were picked. */
+export interface Choice { handlers: IntentHandler[]; always: boolean }
 export interface Ask {
   sequence: number;
   intent: string;

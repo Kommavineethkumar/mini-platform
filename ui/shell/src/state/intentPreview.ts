@@ -2,10 +2,10 @@
 // written. What is sent keeps every mark; here a list reads as a list, a table as its cells, code as code without its fences, and a
 // link as its words. Pure, and only ever text: nothing in it is drawn as HTML.
 
-/** How a line starts in the preview: a list item, a to-do that is open or done, a numbered step, or nothing. */
-export type LineMark = "item" | "todo" | "done" | "step";
+/** What a line is in the preview: a list item, a to-do that is open or done, a numbered step, a line of code, or plain words. */
+export type LineMark = "item" | "todo" | "done" | "step" | "code";
 export interface PreviewLine { text: string; mark?: LineMark; /** The number of a step ("2."). */ n?: string }
-export interface TextPreview { lines: PreviewLine[]; /** The whole of what is shown is code. */ code?: boolean; /** "312 words", when more goes than is shown. */ size?: string }
+export interface TextPreview { lines: PreviewLine[]; /** "312 words", when more goes than is shown. */ size?: string }
 
 export const MAX_SHOWN_LINES = 4;
 const MAX_SHOWN_CHARS = 260, MAX_READ = 6000;
@@ -60,10 +60,24 @@ function fit(lines: PreviewLine[]): PreviewLine[] {
 
 /** Code is shown as written, without the indent every line shares. */
 function codeLines(raw: string[]): PreviewLine[] {
-  const lines = raw.map((l) => l.replace(/\t/g, "  ").trimEnd());
-  while (lines.length && !lines[0]) lines.shift();
-  const shown = lines.slice(0, MAX_SHOWN_LINES), indent = Math.min(...shown.filter(Boolean).map((l) => l.length - l.trimStart().length));
-  return fit(shown.map((l) => ({ text: l.slice(Number.isFinite(indent) ? indent : 0) })));
+  const lines = raw.map((l) => l.replace(/\t/g, "  ").trimEnd()).filter(Boolean);
+  const indent = Math.min(...lines.map((l) => l.length - l.trimStart().length));
+  return lines.map((l) => ({ text: l.slice(indent), mark: "code" }));
+}
+
+/** Every line of `raw` that says something, as the preview shows it. */
+function readLines(raw: string[]): PreviewLine[] {
+  const out: PreviewLine[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const line = raw[i] ?? "";
+    if (FENCE.test(line)) {
+      let end = i + 1;
+      while (end < raw.length && !FENCE.test(raw[end] ?? "")) end++;
+      out.push(...codeLines(raw.slice(i + 1, end)));
+      i = end;
+    } else { const l = readLine(line); if (l) out.push(l); }
+  }
+  return out;
 }
 
 /**
@@ -72,20 +86,11 @@ function codeLines(raw: string[]): PreviewLine[] {
  */
 export function readText(text: string, head = ""): TextPreview {
   const raw = text.slice(0, MAX_READ).replace(/\r\n?/g, "\n").replace(/^---\n(?:[\w-]+:.*\n|[ \t].*\n)*---\n/, "").split("\n");
-  const start = raw.findIndex((l) => l.trim());
-  if (start < 0) return { lines: [] };
-  if (FENCE.test(raw[start] ?? "") || CODE_NAME.test(head)) {
-    const fenced = FENCE.test(raw[start] ?? ""), body = raw.slice(fenced ? start + 1 : start), end = fenced ? body.findIndex((l) => FENCE.test(l)) : -1;
-    const code = end < 0 ? body : body.slice(0, end), after = end >= 0 && body.slice(end + 1).some((l) => l.trim());
-    const all = text.length > MAX_READ ? text.trim().split("\n").length - (fenced ? 1 : 0) : code.filter((l, i) => l.trim() || i < code.length - 1).length;
-    const lines = codeLines(code);
-    if (lines.length) return { lines, code: true, ...(all > MAX_SHOWN_LINES || after ? { size: `${count(all, "line")} of code${after ? " and more" : ""}` } : {}) };
-  }
-  const lines: PreviewLine[] = [];
-  for (const l of raw) { if (FENCE.test(l)) continue; const r = readLine(l); if (r) lines.push(r); }
-  if (head && lines.length > 1 && lines[0]?.text === plainInline(head) && !lines[0].mark) lines.shift();
-  const shown = fit(lines), cut = lines.length > shown.length || shown.some((l, i) => l.text !== lines[i]?.text);
-  if (!cut && text.length <= MAX_READ) return { lines: shown };
-  const list = text.length <= MAX_READ && lines.every((l) => l.mark);
-  return { lines: shown, size: list ? count(lines.length, "item") : count(text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length, "word") };
+  const lines = CODE_NAME.test(head) && !raw.some((l) => FENCE.test(l)) ? codeLines(raw) : readLines(raw);
+  if (head && lines.length > 1 && !lines[0]?.mark && lines[0]?.text === plainInline(head)) lines.shift();
+  const shown = fit(lines), whole = text.length <= MAX_READ;
+  if (whole && lines.length === shown.length && shown.every((l, i) => l.text === lines[i]?.text)) return { lines: shown };
+  if (lines.every((l) => l.mark === "code")) return { lines: shown, size: `${count(whole ? lines.length : text.split("\n").filter((l) => l.trim()).length, "line")} of code` };
+  if (whole && lines.every((l) => l.mark && l.mark !== "code")) return { lines: shown, size: count(lines.length, "item") };
+  return { lines: shown, size: count(text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length, "word") };
 }

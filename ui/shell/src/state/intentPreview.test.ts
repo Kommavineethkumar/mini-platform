@@ -11,10 +11,12 @@ describe("a text in the chooser", () => {
   });
 
   it("shows code as written, without its fences or the indent every line shares", () => {
+    const code = (...t: string[]) => t.map((text) => ({ text, mark: "code" }));
     const text = "```ts\n    const a = [1, 2];\n    if (a.length) {\n      run(a);\n    }\n```\n";
-    expect(readText(text)).toEqual({ code: true, lines: [{ text: "const a = [1, 2];" }, { text: "if (a.length) {" }, { text: "  run(a);" }, { text: "}" }] });
-    expect(readText(`\`\`\`\n${"x = 1\n".repeat(9)}\`\`\`\nAnd words after.`).size).toBe("9 lines of code and more");
-    expect(readText("{\n  \"a\": [1]\n}", "package.json")).toMatchObject({ code: true, lines: [{ text: "{" }, { text: "  \"a\": [1]" }, { text: "}" }] });
+    expect(readText(text)).toEqual({ lines: code("const a = [1, 2];", "if (a.length) {", "  run(a);", "}") });
+    expect(readText(`# Helper\n\n\`\`\`\n${"x = 1\n".repeat(9)}\`\`\``, "Helper")).toEqual({ lines: code("x = 1", "x = 1", "x = 1", "x = 1"), size: "9 lines of code" });
+    expect(readText("Run this:\n```\nnpm i\n```").lines).toEqual([{ text: "Run this:" }, ...code("npm i")]);
+    expect(readText("{\n  \"a\": [1]\n}", "package.json")).toEqual({ lines: code("{", "  \"a\": [1]", "}") });
   });
 
   it("shows a table by its cells and leaves out what only lays a page out", () => {

@@ -144,7 +144,7 @@ describe("the window", () => {
     expect(root.textContent).toContain("Send to…");
     expect(rows()[2]?.querySelector(".ic-does")?.textContent).toBe("Open in Notes");
     expect(root.querySelector('[role="switch"]')).toBeNull();
-    expect(root.querySelector(".ic-sent-lines.code")?.textContent).toBe("let a;");
+    expect(root.querySelector(".ic-line.code")?.textContent).toBe("let a;");
     await press("Escape"); await done;
     await start();
     expect(root.textContent).toContain("Always use this for text");

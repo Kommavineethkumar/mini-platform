@@ -18,6 +18,7 @@ import { appById, openView, readSetting, failToast, toast } from "../state/store
 import { DEFAULTS_KEY, choiceNoun, defaultKey, fileFacts, fitting, needsFacts, noAppWords, opensDirectly, pinnedView, ranked, rememberedChoice, soleHandler, usable, withDefault } from "../state/intents";
 import { lastHandler, noteHandler, usedHandlers } from "../state/intentLast";
 import { recordIntentSeam } from "../state/seamsSession";
+import { handedWords, inTurn, type Handed } from "../state/sendSeveral";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
 import { focusAppView } from "./focusReturn";
 import { type Choice, intentAsk, queueFull, showAsk } from "./intentAsk";
@@ -78,32 +79,60 @@ async function undoSent(h: IntentHandler, output: unknown): Promise<(() => void)
 /** What the host answers the shell alone: `open` is what opens the thing the action made (CONTRACT § 3.8, `result`). */
 type Delivered = Result & { open?: { appId: string; view: string; params: Record<string, unknown> } };
 
-async function deliver(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, remembered: boolean, fromItem?: string, place?: SeamPlace, started: Element | null = null): Promise<Result> {
+/** Hand it to `h` through the host. Says nothing and never throws: `deliver` and `toSeveral` tell the person. */
+async function hand(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, fromItem?: string, place?: SeamPlace): Promise<Delivered> {
   try {
     const r = await hostFetch<Delivered>("POST", "/api/v1/intents/deliver", { from, intent, data, handler: h.id });
-    if (r.ok) {
-      // Living seams (labs): the crossing's ends and kinds only, never `data`, and where in the sending app it was made (ids
-      // only), so the ledger's "Go to where it came from" leads back there; a no-op with the lab off.
-      recordIntentSeam(fromItem ? { app: from, item: fromItem } : { app: from }, h.appId, intent, data, undefined, place);
-      if (h.kind === "view") focusAppView(h.appId, undefined, started);
-      const label = h.kind === "view" ? `Opened in ${h.appName}` : `Sent to ${h.appName}`;
-      const made = r.open?.appId === h.appId ? r.open : undefined;
-      const show = made && (() => void openView({ appId: made.appId, viewId: made.view, params: made.params, placement: "beside" }));
-      const open = show && { action: "Open", onAction: show };
-      if (remembered) {
-        const change = () => void saveDefault(defaultKey(intent, data), null).then(() => toast("Mini will ask next time."));
-        toast(`${label}. You chose it for ${choiceNoun(intent, data)}.`, open ? { ...open, second: { label: "Change", run: change } } : { action: "Change", onAction: change });
-      } else if (h.kind === "action") {
-        const undo = await undoSent(h, r.output);
-        toast(`${label}.`, { icon: "check", ...(undo ? { action: "Undo", undo: true, onAction: undo, ttl: UNDO_MS, ...(show ? { second: { label: "Open", run: show } } : {}) } : open) });
-      }
-    } else if (r.status === "pending") toast(`${h.appName} is waiting for your approval in Requests.`, { icon: "warn" });
-    else toast(r.error?.message ?? `${h.appName} could not take it.`, { icon: "warn" });
-    return { ok: r.ok, handler: h.id, status: r.status, ...(r.output !== undefined ? { output: r.output } : {}), ...(r.error ? { error: r.error } : {}) };
-  } catch (e) {
-    failToast(e);
-    return { ok: false, handler: h.id, status: "error", error: { code: (e as { code?: string }).code ?? "internal", message: explain(e) } };
-  }
+    // Living seams (labs): the crossing's ends and kinds only, never `data`, and where in the sending app it was made (ids
+    // only), so the ledger's "Go to where it came from" leads back there; a no-op with the lab off.
+    if (r.ok) recordIntentSeam(fromItem ? { app: from, item: fromItem } : { app: from }, h.appId, intent, data, undefined, place);
+    return { ...r, handler: h.id };
+  } catch (e) { return { ok: false, handler: h.id, status: "error", error: { code: (e as { code?: string }).code ?? "internal", message: explain(e) } }; }
+}
+/** What the sending app is told: never `open`. */
+const answered = (r: Delivered): Result => ({ ok: r.ok, handler: r.handler, status: r.status, ...(r.output !== undefined ? { output: r.output } : {}), ...(r.error ? { error: r.error } : {}) });
+
+async function deliver(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, remembered: boolean, fromItem?: string, place?: SeamPlace, started: Element | null = null): Promise<Result> {
+  const r = await hand(from, intent, data, h, fromItem, place);
+  if (r.ok) {
+    if (h.kind === "view") focusAppView(h.appId, undefined, started);
+    const label = h.kind === "view" ? `Opened in ${h.appName}` : `Sent to ${h.appName}`;
+    const made = r.open?.appId === h.appId ? r.open : undefined;
+    const show = made && (() => void openView({ appId: made.appId, viewId: made.view, params: made.params, placement: "beside" }));
+    const open = show && { action: "Open", onAction: show };
+    if (remembered) {
+      const change = () => void saveDefault(defaultKey(intent, data), null).then(() => toast("Mini will ask next time."));
+      toast(`${label}. You chose it for ${choiceNoun(intent, data)}.`, open ? { ...open, second: { label: "Change", run: change } } : { action: "Change", onAction: change });
+    } else if (h.kind === "action") {
+      const undo = await undoSent(h, r.output);
+      toast(`${label}.`, { icon: "check", ...(undo ? { action: "Undo", undo: true, onAction: undo, ttl: UNDO_MS, ...(show ? { second: { label: "Open", run: show } } : {}) } : open) });
+    }
+  } else sayNot(h, r);
+  return answered(r);
+}
+const sayNot = (h: IntentHandler, r: Result) => toast(r.status === "pending" ? `${h.appName} is waiting for your approval in Requests.` : r.error?.message ?? `${h.appName} could not take it.`, { icon: "warn" });
+
+/** How long the apps that only do something are waited for before the views open: one may be asking the person first. */
+const ACTIONS_WAIT_MS = 1500;
+/**
+ * The same thing to each of `picked`: what only does something at the same time and first, then the views one after another, the last in
+ * front. One notice names them all; an app still waiting for the person's approval by then is told of when it answered. The sending app
+ * learns of the last one that took it.
+ */
+async function toSeveral(picked: IntentHandler[], give: (h: IntentHandler) => Promise<Result>, started: Element | null = null): Promise<Result> {
+  const all = inTurn(picked), done = new Map<IntentHandler, Result>();
+  const one = async (h: IntentHandler) => { done.set(h, await give(h)); };
+  const acts = all.filter((h) => h.kind === "action").map((h) => ({ h, run: one(h) }));
+  if (acts.length) await Promise.race([Promise.all(acts.map((a) => a.run)), new Promise((next) => setTimeout(next, ACTIONS_WAIT_MS))]);
+  for (const h of all) if (h.kind === "view") await one(h);
+  const front = all.filter((h) => h.kind === "view" && done.get(h)?.ok).pop();
+  if (front) focusAppView(front.appId, undefined, started);
+  const state = (r: Result | undefined): Handed["status"] => (r?.ok ? "ok" : !r || r.status === "pending" ? "pending" : "failed");
+  const said = handedWords(all.map((h) => ({ name: h.appName, status: state(done.get(h)) })));
+  toast(said.text, { icon: said.ok ? "check" : "warn" });
+  for (const { h, run } of acts) if (!done.has(h)) void run.then(() => { const r = done.get(h); if (r?.ok) toast(`Sent to ${h.appName}.`, { icon: "check" }); else if (r && r.status !== "pending") sayNot(h, r); });
+  const answers = all.flatMap((h) => done.get(h) ?? []), told = answers.filter((r) => r.ok).pop() ?? answers.pop();
+  return told ? answered(told) : { ok: false, handler: all[0]?.id ?? null, status: "pending" };
 }
 
 /**
@@ -135,19 +164,20 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
     if (remembered) return deliver(appId, intent, data, remembered, true, fromItem, place, started);
   }
   if (queueFull()) return fail("conflict", "Too many requests are waiting for a choice.");
-  const handler = await askWhich(name, intent, data, handlers, choose);
-  if (!handler) return fail("not_found", "Nothing was chosen.", "cancelled");
-  const r = await deliver(appId, intent, data, handler, false, fromItem, place, started);
-  if (r.ok || r.status === "pending") noteHandler(defaultKey(intent, data), handler.id);
-  return r;
+  const picked = await askWhich(name, intent, data, handlers, choose), one = picked[0];
+  if (!one) return fail("not_found", "Nothing was chosen.", "cancelled");
+  const note = (h: IntentHandler, r: Result) => { if (r.ok || r.status === "pending") noteHandler(defaultKey(intent, data), h.id); return r; };
+  if (picked.length > 1) return toSeveral(picked, async (h) => note(h, await hand(appId, intent, data, h, fromItem, place)), started);
+  return note(one, await deliver(appId, intent, data, one, false, fromItem, place, started));
 }
 
-/** Ask the person which app, and keep "Always use this" when they turned it on. Null when they chose none. */
-async function askWhich(from: string, intent: string, data: Record<string, unknown>, handlers: IntentHandler[], choose: boolean): Promise<IntentHandler | null> {
+/** Ask the person which app, and keep "Always use this" when they turned it on. Several when they picked several, none when they chose none. */
+async function askWhich(from: string, intent: string, data: Record<string, unknown>, handlers: IntentHandler[], choose: boolean): Promise<IntentHandler[]> {
   const key = defaultKey(intent, data), last = lastHandler(key);
   const choice = await new Promise<Choice | null>((done) => showAsk({ intent, data, from, ...ranked(handlers, last, usedHandlers(key)), last, choose, noun: choiceNoun(intent, data), done }));
-  if (choice?.always) await saveDefault(defaultKey(intent, data), choice.handler.id);
-  return choice?.handler ?? null;
+  const picked = choice?.handlers ?? [];
+  if (choice?.always && picked[0]) await saveDefault(key, picked[0].id);
+  return picked;
 }
 
 /**
@@ -168,11 +198,14 @@ export async function sendOwn(from: string, intent: string, data: Record<string,
     return fail("not_found", "No installed app handles this.", "none");
   }
   if (queueFull()) return fail("conflict", "Too many requests are waiting for a choice.");
-  const h = await askWhich(from, intent, data, handlers, true);
-  if (!h) return fail("not_found", "Nothing was chosen.", "cancelled");
-  if (openView({ appId: h.appId, viewId: h.view, params: { intent, data } }) === null) return { ok: false, handler: h.id, status: "error" };
-  noteHandler(defaultKey(intent, data), h.id);
-  return { ok: true, handler: h.id, status: "opened" };
+  const picked = await askWhich(from, intent, data, handlers, true), one = picked[0];
+  if (!one) return fail("not_found", "Nothing was chosen.", "cancelled");
+  const open = (h: IntentHandler): Result => {
+    if (openView({ appId: h.appId, viewId: h.view, params: { intent, data } }) === null) return { ok: false, handler: h.id, status: "error" };
+    noteHandler(defaultKey(intent, data), h.id);
+    return { ok: true, handler: h.id, status: "opened" };
+  };
+  return picked.length > 1 ? toSeveral(picked, async (h) => open(h)) : open(one);
 }
 
 /** Handle `intent.send` from a frame. */
