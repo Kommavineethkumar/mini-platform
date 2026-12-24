@@ -5,6 +5,7 @@ import { fold, STARTER_CIRCLES, wordsOf } from "./core";
 import { readTable, type Table } from "./csv";
 import { fullDate } from "./days";
 import type { Contact } from "./incoming";
+import { Dots } from "./PeopleList";
 import { explain } from "./usePeople";
 import { bytesToText, isVcard, readVcards } from "./vcard";
 
@@ -75,12 +76,12 @@ export function ImportDialog({ names, circles, today, onAdd, onClose }: ImportDi
           <Select label="Put them in a circle" value={circle} onChange={setCircle} width={200} options={[{ value: "", label: "No circle" }, ...all.map((c) => ({ value: c as string, label: c }))]} />
           {people.length >= SEARCH_FROM && <Field ariaLabel="Search this file" type="search" icon="search" placeholder="Search this file" value={query} onInput={setQuery} />}
           <div class="kt-tickhead">
-            <p role="status">{`${count} of ${people.length} ticked`}{read.unnamed > 0 && <span class="muted">{` · ${read.unnamed} without a name left out`}</span>}</p>
+            <p role="status">{`${count} of ${people.length} ticked`}{read.unnamed > 0 && <span class="muted"><span aria-hidden="true"> · </span><span class="sr-only">, </span>{`${read.unnamed} without a name left out`}</span>}</p>
             <LinkButton onClick={flipAll}>{every ? "Untick all" : query ? `Tick these ${shown.length}` : "Tick all"}</LinkButton>
           </div>
           <div class="kt-ticks">
             {shown.length === 0 ? <EmptyPanel size="compact" icon="search" title="Nobody in this file fits" announce />
-              : shown.slice(0, chunk.shown).map((p) => <Checkbox key={p.key} label={p.name} sub={[p.here ? "Already here" : "", has(p)].filter(Boolean).join(" · ") || undefined} checked={ticked.has(p.key)} onChange={(on) => flip(p.key, on)} />)}
+              : shown.slice(0, chunk.shown).map((p) => <Checkbox key={p.key} label={p.name} sub={p.here || has(p) ? <Dots text={[p.here ? "Already here" : "", has(p)].filter(Boolean).join(" · ")} /> : undefined} checked={ticked.has(p.key)} onChange={(on) => flip(p.key, on)} />)}
             {chunk.hasMore && <div ref={chunk.sentinelRef} />}
           </div>
         </>}

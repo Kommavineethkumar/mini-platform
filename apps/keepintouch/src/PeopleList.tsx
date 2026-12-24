@@ -31,7 +31,7 @@ export function moveRows(e: KeyboardEvent): void {
 function Group({ id, title, count, children }: { id: string; title: string; count?: number; children: ComponentChildren }) {
   return (
     <section aria-labelledby={`kt-${id}`}>
-      <h2 id={`kt-${id}`} class="kt-group">{title}{count !== undefined && <RollingTally class="num kt-count" value={count} />}</h2>
+      <h2 id={`kt-${id}`} class="kt-group">{title}{count !== undefined && <><RollingTally class="num kt-count" value={count} aria-hidden="true" /><span class="sr-only">{`, ${count === 1 ? "1 person" : `${count} people`}`}</span></>}</h2>
       {children}
     </section>
   );
@@ -46,8 +46,10 @@ function useMore<T>(all: readonly T[], few: number): [readonly T[], ComponentChi
   return [all.slice(0, few), <Button key="more" size="sm" kind="ghost" class="kt-more" onClick={() => setOpen(true)}>{`Show ${all.length - few} more`}</Button>, list];
 }
 
-/** Short facts in a line, the first with a capital. A narrow pane breaks the line between two of them, never inside one. */
-export const Facts = ({ facts }: { facts: readonly (string | undefined)[] }) => <>{facts.filter(Boolean).map((f = "", i, all) => <Fragment key={f}><span class="kt-fact">{i ? f : capital(f)}{i < all.length - 1 && " ·"}</span> </Fragment>)}</>;
+/** Short facts in a line, the first with a capital. The dot between two is only drawn: a screen reader hears a comma. A narrow pane breaks the line between two of them, never inside one. */
+export const Facts = ({ facts }: { facts: readonly (string | undefined)[] }) => <>{facts.filter(Boolean).map((f = "", i, all) => <Fragment key={f}><span class="kt-fact">{i ? f : capital(f)}{i < all.length - 1 && <><span aria-hidden="true"> ·</span><span class="sr-only">,</span></>}</span> </Fragment>)}</>;
+/** The same for facts that are one text already. */
+export const Dots = ({ text }: { text: string }) => <>{text.split(" · ").map((f, i) => <Fragment key={i}>{i > 0 && <><span aria-hidden="true"> · </span><span class="sr-only">, </span></>}{f}</Fragment>)}</>;
 
 /** One person can have several dates coming up, and one of them twice in a year. */
 export const comingKeys = (coming: readonly Coming[]): string[] => coming.map((c) => `coming ${c.id} ${c.kind} ${c.title} ${c.date}`);
@@ -56,7 +58,8 @@ export function ComingList({ coming, today, openId, onOpen }: { coming: readonly
   const [shown, more, list] = useMore(coming, COMING_SHOWN), keys = comingKeys(coming);
   return (
     <Group id="coming" title="Coming up">
-      <ul ref={list} class="kt-card">
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul role="list" ref={list} class="kt-card">
         {shown.map((c, i) => (
           <li key={keys[i]} data-flip-key={keys[i]}>
             <ListRow size="lg" wrap selected={c.id === openId} data-col="open" onClick={() => onOpen(c.id)} aria-label={c.text}
@@ -88,7 +91,8 @@ export function HelloList({ people, ...on }: RowActions & { people: readonly Per
   const [shown, more, list] = useMore(people, HELLO_SHOWN);
   return (
     <Group id="hello" title="Say hello">
-      <ul ref={list} class="kt-card">{shown.map((r) => <Row key={r.id} {...on} list="hello" row={r} held={on.held.has(r.id)} sub={<Facts facts={talkFacts(on.held.get(r.id) ?? r)} />} />)}</ul>
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul role="list" ref={list} class="kt-card">{shown.map((r) => <Row key={r.id} {...on} list="hello" row={r} held={on.held.has(r.id)} sub={<Facts facts={talkFacts(on.held.get(r.id) ?? r)} />} />)}</ul>
       {more}
     </Group>
   );
@@ -100,7 +104,8 @@ export function EveryoneList({ people, found, title, resetKey, ...on }: RowActio
   const { shown, hasMore, sentinelRef } = useAutoChunk(people.length, { resetKey });
   return (
     <Group id="all" title={title} count={people.length}>
-      <ul class="kt-card">{people.slice(0, shown).map((r) => { const inside = found.get(r.id); return <Row key={r.id} {...on} list="all" row={r} held={on.held.has(r.id)} quiet sub={inside ? `“${inside}”` : plainSub(r)} />; })}</ul>
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+      <ul role="list" class="kt-card">{people.slice(0, shown).map((r) => { const inside = found.get(r.id); return <Row key={r.id} {...on} list="all" row={r} held={on.held.has(r.id)} quiet sub={inside ? `“${inside}”` : plainSub(r)} />; })}</ul>
       {hasMore && <div ref={sentinelRef} />}
     </Group>
   );
