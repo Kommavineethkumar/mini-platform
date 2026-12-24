@@ -420,10 +420,10 @@ export type LabId =
   | "picknotes"
   | "tidytags"
   | "noteparts"
-  | "noteformat"
+  | "noteformat" | "livemarks" | "bringback" | "movewords" | "notecards"
   | "editpicture"
   | "morekinds"
-  | "filefinder"
+  | "filefinder" | "fileflags" | "foldersetup" | "newhere"
   | "focusgoal"
   | "pagewatch"
   | "recipewhen"
@@ -2637,6 +2637,34 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsFormat" },
   },
   {
+    id: "livemarks",
+    name: "Text that looks like what it means",
+    sentence: "While you write, headings stand out, bold looks bold, ticked to-dos fade and the marks around them step back. The note stays plain text, and it looks the same width and place as before, so nothing jumps.",
+    where: "Open note: Write",
+    switch: { kind: "app", app: NOTES_APP, key: "labsLiveMarks" },
+  },
+  {
+    id: "bringback",
+    name: "Bring a note back later",
+    sentence: "Say when you want to see a note again: tomorrow, next week or any day. It waits out of the way and stands at the top of your notes that day, with why you kept it, until you say done or later.",
+    where: "Open note: More, \"Bring back…\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsBringBack" },
+  },
+  {
+    id: "movewords",
+    name: "Move words to another note",
+    sentence: "Choose some lines and send them to another note, under the heading you pick or at its end. Find the note by typing. The words leave here and arrive there in one step, and one Undo puts both back.",
+    where: "Open note: choose lines, then More, \"Move to another note…\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsMoveWords" },
+  },
+  {
+    id: "notecards",
+    name: "See your notes as cards",
+    sentence: "Lay your notes out as cards, with the first lines, open to-dos and picture of each. Group them by day, tag or kind, and see more of them at once. Press one to open it, and go back to where you were.",
+    where: "Notes list: the button beside the sort button, \"Show as cards\"",
+    switch: { kind: "app", app: NOTES_APP, key: "labsCards" },
+  },
+  {
     id: "printnote",
     name: "Print a note",
     sentence: "Print the open note, or save it as a PDF from the print window. Headings, to-dos, tables and pictures come out in black on white, with a page number and none of Mini around them.",
@@ -2775,6 +2803,27 @@ export const LABS: readonly Lab[] = [
     sentence: "Say what you still know: the kind of file, when it changed, how big it was, or a word inside it. Files looks through every folder and shows what fits, newest first. Keep a search to run it again.",
     where: "Files: the folder's More, \"Find a file…\"",
     switch: { kind: "app", app: FILES_APP, key: "labsFinder" },
+  },
+  {
+    id: "fileflags",
+    name: "Files to come back to",
+    sentence: "Mark a file with a colour and a few words on what it waits for, like \"to sign by Friday\". Marked files stand together in one list with their days, wherever they are kept. The file itself never changes.",
+    where: "Files: a file's More, \"Mark…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsFlags" },
+  },
+  {
+    id: "foldersetup",
+    name: "Start a folder the way you always do",
+    sentence: "Keep the layout of a folder, its subfolders and the files you always start with. Next time, make a new one in a press, with the name, date and client filled in where you want them.",
+    where: "Files: the folder's More or the + button, \"New from a layout…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsFolderSetup" },
+  },
+  {
+    id: "newhere",
+    name: "What is new here",
+    sentence: "See what was added, changed or went away in a folder since you last looked. New files carry a small dot, and one page lists them by day. Look back over a day, a week or since a day you choose.",
+    where: "Files: the folder's More, \"What is new here…\"",
+    switch: { kind: "app", app: FILES_APP, key: "labsNewHere" },
   },
   {
     id: "foldercheckpoint",
@@ -2974,7 +3023,7 @@ export const LABS: readonly Lab[] = [
     id: "door",
     name: "See an organisation before you join",
     sentence: "It shows who invited you, your role, and what the organisation can manage, can see and never sees, from the invite and Portal's rules. It also says what Mini cannot know. Nothing changes until you press Accept.",
-    where: "Settings › Accounts › Connect a portal › I have an invite, and the Join step of setup",
+    where: "Settings › Accounts › Join an organisation › I have an invite, and the Join step of setup",
     switch: { kind: "core", key: "labs.door" },
     place: "start",
   },
@@ -3710,7 +3759,7 @@ export const LABS: readonly Lab[] = [
   // fields the host does not send yet, and nothing stops or rolls back an installed copy on a block.
   {
     id: "libblocked",
-    name: "Blocked or yanked, in words",
+    name: "Why a version was blocked",
     sentence: "The app's card says whether your copy keeps working, cannot be installed again or will be moved by an update. It shows what the Library reports; nothing is stopped, removed or sent.",
     where: "Library › Apps: the card and detail sheet of a blocked or yanked app",
     switch: { kind: "core", key: "labs.libblocked" },
