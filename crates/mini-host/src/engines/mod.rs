@@ -30,6 +30,7 @@ pub mod er1;
 pub mod kept_downloads;
 pub mod launchcheck;
 pub mod sites;
+pub mod stay_out;
 
 #[cfg(test)]
 mod download_tests;
@@ -2291,6 +2292,7 @@ impl WebviewRouter {
         }
         if op == "create" {
             mini_contract::webview_download::hold_requested(&args)?;
+            stay_out::StayOut::parse(&args)?;
         }
         // Speculative DNS + TCP/TLS/QUIC preconnect on link/tab hover or URL typing (best-effort, zero error on fallback).
         if op == "preconnect" {
@@ -2368,6 +2370,10 @@ impl WebviewRouter {
                 let route = create_route(wants_cef, eng.cef.enabled(), &args)?;
                 let cef_available = route != CreateRoute::Other;
                 if route == CreateRoute::Cef {
+                    // Only the person's own store opens there. A page that has to stay out of somewhere is not opened in an engine that can't keep it out.
+                    if stay_out::StayOut::parse(&args)?.is_some() {
+                        return Err(MiniError::new(ErrorCode::UnsupportedRole, "This engine cannot keep a page away from an address.").with_detail(json!({ "code": "unsupported" })));
+                    }
                     let url = match args.get("url").and_then(Value::as_str) {
                         Some(u) if !u.is_empty() => validate_nav_url(u)?,
                         _ => "about:blank".into(),
@@ -2417,7 +2423,8 @@ impl WebviewRouter {
                     cr.set_store_policy(store, autoplan::parse_policy(p.as_str().unwrap_or(""))?).await;
                 }
                 let hold = mini_contract::webview_download::hold_requested(&args)?;
-                let (id, navigation_error) = cr.create(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality, hold).await?;
+                let stay_out = stay_out::StayOut::parse(&args)?;
+                let (id, navigation_error) = cr.create_staying_out(&launch, &app, &call.context, store, vi, &url, size, scale, visible, quality, hold, stay_out).await?;
                 let mut response = json!({ "id": id, "engine": launch.pack, "offscreen": true });
                 if let Some(error) = navigation_error {
                     response["loading"] = json!(false);

@@ -57,6 +57,12 @@ describe("a hand-off to the Agent is used once", () => {
   });
 });
 
+it("a thing to make an app from is offered once: a table's rows do not stay in the saved layout", () => {
+  const BUILDER = "dev.mini.builder", sent = { intent: "make.app", data: { v: 1, title: "Suppliers", sheet: { rows: [["Ana"]] } }, from: "dev.mini.notes" };
+  expect(withoutHandoff(BUILDER, sent)).toBeUndefined();
+  expect(restingParams(BUILDER, sent)).toBeUndefined();
+});
+
 describe("a tab another app asked for in the Terminal is opened once", () => {
   const TERMINAL = "dev.mini.terminal", asked = { intent: "open.terminal", data: { cwd: "/w", command: "npm test" }, from: "dev.mini.files" };
   it("leaves the pane once its frame has it, and is not kept in anything saved", () => {
