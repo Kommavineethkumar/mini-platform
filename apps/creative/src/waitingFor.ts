@@ -19,11 +19,14 @@ import { openIn, questionsOf } from "./answers";
 import { lastSeen } from "./catchUp";
 import { onDevice } from "./kept";
 import type { Landing } from "./landing";
-import { boardOf, isTask, roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";
+import { roomOf, validItem, type Entry, type Item, type Kind, type Listed, type SessionList } from "./model";
 import { pinsRoomOf, readSeen, threadsOf, validPin, type PinEntry, type PinItem } from "./pins";
+import { count, resultOf } from "./result";
 import { ME } from "./rooms";
 import { downOf, roundOf, withoutDown } from "./round";
 import { roomSettled } from "./trail";
+
+export { resultOf } from "./result";
 
 /** At most this many sessions are read, the newest. */
 export const WAITING_SESSIONS = 8;
@@ -45,7 +48,6 @@ export interface WaitingIn {
   now: number;
 }
 
-const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** When this person was last in the session: open on this device, or the latest thing they wrote there. Null: never. */
 function lastThere(entries: readonly Entry<Item>[], me: string, looked: number | null): number | null {
@@ -98,24 +100,6 @@ export function waitingIn({ entries, pins = [], read = {}, kind, me, looked, now
   // Cards still face down are nobody's result yet.
   const result = resultOf(up, kind, me);
   return result ? { text: result, quiet: true } : null;
-}
-
-/** What a session came to, in one short line: "3 decided, 5 actions", "4 actions", "2 done, 3 to build", "4 to change, 6 work well";
- *  how many cards it has when none of its lanes says so yet, and null when it has none. */
-export function resultOf(entries: readonly Entry<Item>[], kind: Kind, me: string): string | null {
-  const board = boardOf(entries, kind, me);
-  if (board.cards === 0) return null;
-  const lane = (id: string) => board.lanes.find((l) => l.lane.id === id)?.cards ?? [];
-  // On a brainstorm, a decision that asks for something is a decision: it is counted once.
-  const actions = board.lanes.reduce((n, { lane: l, cards }) => n + (kind === "brainstorm" && l.id === "decided" ? 0 : cards.filter((c) => isTask(l, c.card)).length), 0);
-  const n = (many: number, words: string) => (many > 0 ? `${many} ${words}` : "");
-  const said = {
-    meeting: [n(actions, actions === 1 ? "action" : "actions")],
-    brainstorm: [n(lane("decided").length, "decided"), n(actions, actions === 1 ? "action" : "actions")],
-    build: [n(lane("done").length, "done"), n(lane("doing").length, "being built"), n(lane("todo").length, "to build")],
-    review: [n(lane("change").length, "to change"), n(lane("question").length, lane("question").length === 1 ? "question" : "questions"), n(lane("good").length, lane("good").length === 1 ? "works well" : "work well")],
-  }[kind].filter(Boolean).slice(0, 2);
-  return said.join(", ") || count(board.cards, "card", "cards");
 }
 
 // ------------------------------------------------------------------ when this person last looked

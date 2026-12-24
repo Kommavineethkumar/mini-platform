@@ -11,12 +11,13 @@
 // - Of what is kept for each session only the latest `KEPT_SESSIONS` stay, and a value over `KEPT_LONGEST` is not stored.
 // - Outside Mini (a page of its own, tests) there is nothing to open, and it is `localStorage` where that works, else memory.
 import type { Kv } from "@mini/sdk";
+import { KEPT_PREFIX } from "./keptPrefix";
 
 export type KeptKv = Pick<Kv, "get" | "set" | "delete" | "list">;
 /** Whose choices these are. */
 export interface KeptFor { person: string; workspace?: string }
 
-export const KEPT_PREFIX = "creative.kept.v1:";
+export { KEPT_PREFIX };
 /** How many values about single sessions stay: the most recently changed. */
 export const KEPT_SESSIONS = 300;
 /** The longest value that is stored. */
