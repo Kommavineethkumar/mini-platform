@@ -67,7 +67,7 @@ import { seenKey } from "./since";
 import { AskQuiet, GoingBy, HowLine, useBoardGoing, useCommentsOnce } from "./AskProgress";
 import { NewBy, NewMark, useNewComments } from "./NewComments";
 import { useSavedViews } from "./SavedViewsControl";
-import { askedWith, type RequestForm } from "./forms";
+import { askedWith, formOfKey, type RequestForm } from "./forms";
 import { RequestBy, RequestChip, RequestMark, useRequestMarks } from "./requestMarks";
 import { useForms } from "./useForms";
 import { FollowBy, FollowChip, FollowMark, FollowTask, useFollows } from "./useFollows";
@@ -266,6 +266,9 @@ export const taskOfKey = (key: string): string | undefined => /^task:([A-Za-z0-9
 
 /** `{ newTask: true }`: a view opened to start a new task (the plus on Board's row while another view has a draft). */
 export const newTaskParam = (p: unknown): boolean => !!p && typeof p === "object" && (p as { newTask?: unknown }).newTask === true;
+
+/** `{ requestForm: id }` (Mini's launcher): the form to open over the board. */
+export const formParam = (p: unknown): string | undefined => { const id = p && typeof p === "object" ? (p as { requestForm?: unknown }).requestForm : undefined; return typeof id === "string" ? formOfKey(id) : undefined; };
 
 const activeInspectionScope = (ctx: Ctx) => {
   const active = mini.context;
@@ -735,13 +738,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const args = (c as { args?: unknown }).args;
     if (planParam(args)) { wantPlan.current = true; setWantTick((n) => n + 1); return; }
     const t = taskParam(args);
+    const form = formParam(args);
     if (t) queueOpen(t);
+    else if (form) setFormsOpen({ start: form });
     else if (newTaskParam(args)) queueNew();
     else if (personal && projectParam(args)) setProjectOpen(true);
     else { const sent = readWork(args, (args as { redelivered?: unknown } | undefined)?.redelivered !== true); if (sent) { wantWork.current = sent; setWantTick((n) => n + 1); } }
   }), [personal]);
-  // A task a teammate linked to: Mini opened this board where the link says the task is, and gives only its key.
-  useEffect(() => mini.shared?.onOpen((key) => { const id = taskOfKey(key); if (id) queueOpen(id, "open"); else unfound(); }), []);
+  // A task or a request form a teammate linked to: Mini opened this board where the link says the task is, and gives only its key.
+  useEffect(() => mini.shared?.onOpen((key) => { const id = taskOfKey(key), form = formOfKey(key); if (id) queueOpen(id, "open"); else if (form) setFormsOpen({ start: form }); else unfound(); }), []);
   const boardContext = (project: string | undefined) => ({ account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(project ? { project } : {}) });
   const unfound = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
   const missing = (id: string) => { unfound(); openRows.current?.forget(id); };
@@ -929,7 +934,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   hear.current = follows.hear;
   const forms = useForms({ on: !personal && !!data, ctx, meId, canWrite: can.write, tasks, isGone }), asked = useRequestMarks(tasks, forms.requests);
   /** The request forms are open: on their list, or on the form a link named. */
-  const [formsOpen, setFormsOpen] = useState<{ start: string | null } | null>(null);
+  const [formsOpen, setFormsOpen] = useState<{ start: string | null } | null>(() => { const start = formParam(mini.view.params); return start ? { start } : null; });
   const commentsOnce = useCommentsOnce(api, tasks);
   const reads = useNewComments({ on: !personal, store: prefs, org: ctx.org, meId, tasks, boardId: data?.board.id, api: commentsOnce });
   const going = useBoardGoing({ on: !personal, store: prefs, org: ctx.org, meId, boardId: data?.board.id, api, reads: commentsOnce, tasks, columns, doneColumn, people, canWrite: can.write, onAsked: () => void sync(true) });
@@ -2291,7 +2296,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {data && !personal && formsOpen && (
         <RequestForms ctx={ctx} store={forms} place={place} addTo={addColumns} columns={columns} doneColumn={doneColumn} people={people} meId={meId} agents={allAgents} today={today} required={requiredDefs}
-          canWrite={can.write} tasks={tasks} start={formsOpen.start} onSend={sendRequest} onOpen={(id) => { setFormsOpen(null); setOpenId(id); }} onClose={() => { setFormsOpen(null); focusMore(); }} />
+          canWrite={can.write} tasks={tasks} start={formsOpen} onSend={sendRequest} onOpen={(id) => { setFormsOpen(null); setOpenId(id); }} onClose={() => { setFormsOpen(null); focusMore(); }} />
       )}
       {data && !can.write && <NoImport />}
       {data && can.write && (
