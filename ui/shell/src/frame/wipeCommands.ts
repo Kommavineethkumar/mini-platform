@@ -18,8 +18,8 @@ export const WIPE_COMMANDS: Record<string, () => void> = {
 export const WIPE_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean }[] = [
   {
     name: WIPE_FLIP,
-    get title() { return resolvedTheme.value === "dark" ? "Wipe to light theme" : "Wipe to dark theme"; },
-    sub: "A line sweeps across the window and wipes in the other theme. Hold both Shift keys to do it by hand",
+    get title() { return resolvedTheme.value === "dark" ? "Sweep to light theme" : "Sweep to dark theme"; },
+    sub: "A line sweeps across the window and brings in the other theme. Hold both Shift keys to do it by hand",
     keywords: ["theme", "wipe", "dark", "light", "switch", "flip", "toggle", "mode", "appearance", "sweep", "labs"],
     icon: "wand",
     available: () => labWipe.value,

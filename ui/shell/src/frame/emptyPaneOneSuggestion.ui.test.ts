@@ -173,12 +173,27 @@ describe("the season's offer takes its turn", () => {
     expect(cards()).toEqual(["Get panes ready for Design review"]);
   });
 
-  it("the chip in the top bar keeps the season's offer whatever the page shows", () => {
-    show([review]);
+  it("the chip in the top bar holds the season's offer back beside another suggestion, and its menu still has it", () => {
     const bar = document.createElement("div");
+    document.body.append(bar);
     act(() => render(h(SeasonChip, {}), bar));
-    expect(bar.textContent).toBe("No season· Work?");
+    const chip = () => bar.querySelector("[data-testid=season-chip]") as HTMLElement;
+    expect(chip().textContent).toBe("No season· Work?"); // no start page on screen: the chip is where it is offered
+    show([review]);
+    expect(cards()).toEqual(["Get panes ready for Design review"]);
+    expect(chip().textContent).toBe("No season");
+    expect(chip().getAttribute("aria-label")).not.toContain("Mini offers");
+    act(() => { chip().click(); });
+    expect(document.body.textContent).toContain("Change to Work");
+    act(() => { chip().click(); });
+    act(() => { labMise.value = false; });
+    expect(cards()).toEqual(["Open the notes for Design review"]);
+    expect(chip().textContent).toBe("No season");
+    act(() => { nextEvents.value = []; miseEvents.value = []; });
+    expect(cards()).toEqual(["Change to Work?"]);
+    expect(chip().textContent).toBe("No season· Work?");
     act(() => render(null, bar));
+    bar.remove();
   });
 });
 
