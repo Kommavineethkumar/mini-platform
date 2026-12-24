@@ -40,6 +40,7 @@ import { washedForHost } from "./stain-wash";
 import { carryBookFor, personTexts, type CarryBook } from "./stain-carry";
 import { writtenSpotOf } from "./stain-copies";
 import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
+import { askedByPerson, sayAttended } from "./asked";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
 import { helperBorderWords, helperCarry, helperStops } from "./customs-helpers";
@@ -3394,11 +3395,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       scoped = { ...(scoped as Record<string, unknown>), tzOffsetMinutes: opts.tzOffsetMinutes };
     }
     // An app may tell a run that nobody is in less than it tells a chat (Schedule: a yes to Chat about Only me events is not
-    // one to routines). Which of the two this is, is never the model's to say.
-    if (takes(action, "unattended") && isPlain(scoped)) {
-      const { unattended: _said, ...rest } = scoped as Record<string, unknown>;
-      scoped = run.origin === "worker" ? { ...rest, unattended: true } : rest;
-    }
+    // one to routines; People: a contact only when the person asks). Which it is, is never the model's to say (asked.ts).
+    if (takes(action, "unattended") && isPlain(scoped)) scoped = sayAttended(scoped, run, askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }));
     // Customs (labs), round forty-five: the Browser call again, now with the run's own tab filled in. A call whose run tab
     // the person moved into another Room is stopped; one that names no tab opens the run's own or is not sent, so the
     // agent's latest tab in another Room is never read or acted on. No Room: never.

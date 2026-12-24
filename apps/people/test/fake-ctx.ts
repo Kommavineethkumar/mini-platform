@@ -16,6 +16,11 @@ export const APP_CALLER = { actor: { kind: "app", appId: APP } } as TestCaller;
 export interface FakeOptions {
   /** The host has no `getMany` here, as a Mini from before it. */
   old?: boolean;
+  /**
+   * The host lends People's store, for reading, to a lookup that Mini's Agent asked for. The host of today does not: this is
+   * the change that docs/design/people.md, "Asked by the Agent", asks of it.
+   */
+  lends?: boolean;
   /** Throw to make a write fail. */
   onWrite?: (op: string, key: string) => void;
 }
@@ -31,7 +36,8 @@ export function fakeHost(worker: object, options: FakeOptions = {}) {
     caps: {
       "storage.person": (op, args: Json, ctx) => {
         const actor = ctx.actor as { kind: string; appId?: string };
-        if (!(actor.kind === "app" || actor.kind === "agent") || actor.appId !== APP) throw no("forbidden", "Only the app itself can use its person-wide storage.");
+        const lent = options.lends && actor.kind === "agent" && actor.appId === "dev.mini.agent" && ["get", "getMany", "list"].includes(op);
+        if (!lent && (!(actor.kind === "app" || actor.kind === "agent") || actor.appId !== APP)) throw no("forbidden", "Only the app itself can use its person-wide storage.");
         if (options.old && op === "getMany") throw no("not_found", "storage.person has no operation getMany.");
         const key = String(args.key ?? "");
         if (["get", "set", "delete"].includes(op) && (!key || bytes(key) > 512)) throw no("invalid_input", "bad key");

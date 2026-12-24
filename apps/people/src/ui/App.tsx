@@ -17,6 +17,7 @@ import { writeVcard } from "../core/vcard";
 import type { Change, Contact, Draft, Filled, FileRead, ImportPlan, Link, Mine } from "../types";
 import { AddSomeone, type Adding, hasTyped, NOTHING_TYPED } from "./AddSomeone";
 import { CardCode } from "./CardCode";
+import { useAgentRow } from "./AgentRow";
 import { ComingUp, COMING_DAYS, soonSaid } from "./ComingUp";
 import { copyText, saveFile } from "./device";
 import { saysPicture } from "./drawPhoto";
@@ -263,6 +264,7 @@ export function App() {
       ...(o.change ? { actions: [{ label: "Undo", run: () => undo(o.change as Change) }] } : o.actions ? { actions: o.actions.map((a) => (a.label === "Undo" ? { ...a, run: () => { setToasts((now) => now.filter((x) => x.id !== id)); return a.run(); } } : a)) } : {}) }]);
     return id;
   };
+  const agentRow = useAgentRow(() => setMenu(null), say);
   const planOf = (read: FileRead): ImportPlan => planImport(read.drafts, now.current.people, (id) => now.current.connected(id).map((c) => c.name));
   const sent = useArrivals({
     ready: ready && people !== null, onAdd: place.at === "add" && !picks.on && !showing, held: place.at === "import" && place.plan.add.length + place.plan.fill.length > 0, adding, setAdding, today,
@@ -542,7 +544,7 @@ export function App() {
       <input ref={file} type="file" hidden multiple accept=".vcf,.vcard,.csv,text/vcard,text/csv" aria-hidden="true" tabIndex={-1} onChange={(e) => { const el = e.currentTarget, files = [...(el.files ?? [])]; el.value = ""; void readFiles(files); }} />
       {empty && (
         <div class="pp-center">
-          <EmptyPanel level={1} icon={asking ? "user" : "users"} title={asking ? "Add your own card first" : "Keep the people you know in one place"} body={asking ? "Type your name and how to reach you. It stays on this device, and you choose what a code shows." : "Type what you know about someone, or bring the contacts you already have. They stay on this device."}
+          <EmptyPanel level={1} icon={asking ? "user" : "users"} title={asking ? "Add your own card first" : "Keep the people you know in one place"} body={asking ? "Type your name and how to reach you. It stays on this device, and you choose what a code shows." : "Type what you know about someone, or bring the contacts you already have. They stay on this device, and the Agent looks someone up only when you ask."}
             action={{ label: asking ? "Add yourself" : "Add someone", onClick: () => open({ at: "add" }) }} secondary={{ label: "Import a contacts file", onClick: choose }}
             actions={inTouch && !asking ? <LinkButton onClick={() => void bringIn()}>Bring in from Keep in touch</LinkButton> : undefined} />
         </div>
@@ -602,6 +604,7 @@ export function App() {
           <MenuItem icon="edit" onClick={() => { setMenu(null); open({ at: "complete" }); }}>Find cards to complete…</MenuItem>
           <MenuSep />
           <MenuItem icon="history" onClick={() => { setMenu(null); setToasts([]); setChangesOpen(true); }}>Recent changes…</MenuItem>
+          {agentRow}
         </Popover>
       )}
       {shown && <CardCode key={shown.id} contact={shown} mine={shown.id === mine?.id} show={shown.id === mine?.id ? me?.show : undefined} onShow={(show) => keepShown(shown.id, show)} onSaveFile={(card) => saveAs([card], fileOf(card), true)} onClose={() => setShowing(null)} />}

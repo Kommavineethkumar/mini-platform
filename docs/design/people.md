@@ -7,16 +7,19 @@ say when to talk again: Keep in touch does ("How it lives beside Keep in touch")
 ## Rules it is held to
 
 1. **On this device, in every workspace of the person's.** Contacts are kept in `storage.person`, one key per contact
-   (`p/<id>`). They are never sent to a portal, a site or a model. People declares no `net.fetch`, no `model` and no
+   (`p/<id>`). They are never sent to a portal or a site, and to a model only when the person asks Mini's Agent something that
+   needs a contact: then the asked fields of that one person (rule 3). People declares no `net.fetch`, no `model` and no
    `portal.api`. While a person's page is open, other apps on the device are asked about them by name or email (Together, Keep in
    touch); the only thing given to another app to keep is who the person adds to Keep in touch, on their press and after the page
    has said what goes.
 2. **Nothing is guessed or gathered.** People never looks anyone up, never fills a card from mail, messages or the web, and never
    works out how close two people are. Every value was typed, pasted or imported by the person.
    A photo is one too: it is never looked up by name or email, and a link to one in a file is not opened.
-3. **The Agent has no standing access.** Every action refuses a caller that is an agent, or any app but People itself (and the
-   person, and Mini drawing People's launcher screen). Letting the Agent read contacts is the person's decision and is not
-   built.
+3. **The Agent looks one person up when it is asked, and that is all.** Mini's owner decided this: only when the person asks, and
+   what is found goes to their AI model for that question. It is one action, `people.lookup.v1`: in the person's own chat, one
+   contact, only the asked fields. Not by itself, not in the background, no writing, no list of everyone, and no other agent or
+   app. Every other action refuses a caller that is an agent, or any app but People itself (and the person, and Mini drawing
+   People's launcher screen). See "Asked by the Agent".
 4. **Every change can be taken back.** An import, a merge, a removal, an edit or a tag on several people is one change with one Undo. The last ten are
    kept for 30 days under More, Recent changes; after that a removed card is gone for good.
 5. **A look before a write.** An import and a merge show what will be kept before anything is written.
@@ -190,6 +193,62 @@ talked" and no widget of days, and Keep in touch knows nothing of People. What j
   the other. That is accepted: a kept link would be one more thing to go stale, and Keep in touch would have to know of People.
 - Keep in touch keeps a list for each workspace and People one for all, so the strip shows the list of the workspace that is open.
 
+## Asked by the Agent
+
+"What is Asha's number?", "where does Ravi live?", "what time is it for Mei?", "whose number is this?". The step reads "Look someone
+up in People · Asha Rao" in the run, and is in Activity like every action.
+
+**Not working yet: the host keeps the store shut.** `storage.person` answers only the app whose store it is (`owner` in
+`crates/mini-host/src/personscope.rs`). While People's worker runs an action for the Agent, its capability calls carry the Agent as
+the caller, so `get`, `getMany` and `list` are refused ("Only the app itself can use its person-wide storage."). People says then
+that this Mini does not let the Agent open contacts yet. What it needs is under "What the host has to do".
+
+**What is said** (`core/lookup.ts`)
+
+- *One fits:* the name and the asked fields, and which of them the card has not. With no field: where they work and which kinds
+  of detail there are. Photos, the star, named days, the nickname and where a card came from are never said.
+- *Several fit:* how many, and the names and work of five, to ask the person which. For one or two letters only how many.
+- *Who fits:* by name, nickname, or name and company, whole words before beginnings of words. Not by a company alone, a tag or what
+  is written under About. A whole phone number or email address finds its card, a part of one nobody. No sign stands for anyone and there
+  is no next page. Someone set on it could still try name after name, five at a time, each one a step in sight of the person.
+- *Marked:* `untrusted`, so the Agent fences the words off as data, scans them for text aimed at agents, and with the Stain lab on
+  notices when they are about to leave; and `private`, so the chat is left out of what is shared with other chats and Rooms.
+- *What stays:* the answer is a part of that chat, as every step is. It is on this device, and goes to the model again with
+  each later message in the same chat, also one the person left on a schedule there. The notice asks the Agent not to keep it in
+  memory; that rests on the model.
+
+**Who is let in** (`access.ts` `agentAsks`): a caller that the host says is a run of `dev.mini.agent`, with its own run as the task, and
+with `unattended: false`. That word comes from the Agent's loop (`apps/agent/src/core/asked.ts`); what the model writes there is dropped.
+It is true in a run nobody is in, false in the person's own chat, and left out in between, and People takes only the false.
+
+| Who asks | What refuses it |
+| --- | --- |
+| Another app, a recipe or routine that Recipes runs, an app made in Builder | the caller, which the host names |
+| Another agent app; an outside agent (MCP, or `mini call --as-agent`) | the caller, which the host names |
+| A routine's or an app's "ask the Agent" step, digests, connected chats (WhatsApp and the like), a bot's triggers, mail and tasks run without a window | the Agent's word: `unattended: true` |
+| A message on a schedule, new mail, a task from the team, the night crew, a bot's chat (also when the person writes in it), a sub-agent, a goal the run goes on with by itself: all run in the window | the Agent's word: left out |
+| A call that a recipe or another app passes on while a run of the Agent is behind it | the word is missing, unless the recipe or app writes `unattended: false` itself. The host names the Agent as the caller here, so People cannot tell. **Open** until the host does |
+| Anything, once "Let the Agent look people up" is off | People |
+
+**What rests on the Agent's own word:** every row that says so, and that the person's message, not a page or a mail, is why it asks. The
+description and the notice say it, and nothing checks it. The person's own chat also counts as theirs when they are away by the
+time it answers, and when another app opened it with a question already sent (`send: true` from Recipes, Dashboard, Canvas, Voice, Remote).
+A program the Agent runs in the Terminal can use Mini's command line as the person, for this and every other action of People;
+that was so before, and is held only by what the run may do in the Terminal.
+
+**Turning it off.** One row under the list's More, on until it is pressed, kept as `agent` in `storage.person`. Mini's own "Agents in this
+app" does not do this job: it lists the yeses an agent was given to change something, and a look needs none, so there is
+nothing to take away there.
+
+**What the host has to do.** Lend the store for this one action, for reading, to a call that came straight from the Agent:
+
+1. In `dispatch::execute`, when the caller is a run of the first-party `dev.mini.agent`, the app is Mini's own, the action is on a short list in
+   the host (as `BUILTIN_SEALED` in `release.rs` is one; it would hold `people.lookup.v1`) and changes nothing, wrap the worker's
+   `HostEnv` as `surfaces::narrow` does. The wrapper turns the caller of `storage.person` `get`, `getMany` and `list` into the app itself,
+   and passes on everything else untouched. `personscope.rs` and every other app stay as they are.
+2. Only when the call is direct: `invoke_inner` knows the app that made it (`caller`), so it has to be the Agent. A recipe or another
+   app that passes a call on is not, and gets the store's refusal. That closes the open row above without anybody's word.
+
 ## Turning it on
 
 People is in the Library and is not one of the apps a new Mini starts with, so it is off until the person gets it.
@@ -217,6 +276,7 @@ time come in as arguments).
 | `core/lacks.ts` | `lacksOf(people)`: what cards are without, counted; `lacks(contact, what)`; `fits(contact, only)`: whether a card belongs in the narrowed list |
 | `core/days.ts` | `coming(people, today: string, within: number): Coming[]`; `dayWords(day: YearDay): string` |
 | `core/find.ts` | `findPeople(people, query, named?): Contact[]` (names, nicknames, companies, tags, numbers and addresses; every word must match) |
+| `core/lookup.ts` | `lookUp(people, asked, connected): Promise<Lookup>`: what the Agent is told; `whoFits`; `cleanAsked`, `cleanFields`; `FIELDS`, `NOTICE` |
 | `core/together.ts` | `gather(contact, sources, now): Together` from what the three apps answered |
 | `core/keepintouch.ts` | `whoIs(contact, answer): Meant`; `sentFor(contact, today): Sent` and `sentWords(sent)`: all that goes there, and the line that says it; `backOf(undo, id)`: the way back from a talk, when it is the one that is known; `cardsFrom(people): FileRead` |
 | `core/zones.ts` | `zoneOf(value): string \| null` (a real zone, under the one name it is kept by), `zoneName(zone)`, `findPlaces(text)`, `placeInAddress(address)`; `timeThere(zone, here, now)` and `thereWords(...)`; `timesNow(...)`, `sharedHours(...)` for several people |
@@ -229,6 +289,7 @@ time come in as arguments).
 | `ask.ts` | asking another app once a minute, only while the view is on screen; `together-client.ts` and `keepintouch-client.ts` ask through it |
 | `ui/usePicks.ts`, `ui/several.ts` | who is selected, and the words and copied values of a selection |
 | `ui/OrderRows.tsx`, `ui/GroupHead.tsx`, `ui/ToComplete.tsx`, `ui/WorkLine.tsx` | the order menu, a company's heading, the cards to complete with their chip and end, the company on a page |
+| `ui/AgentRow.tsx` | the row under More that lets the Agent look people up, or not |
 | `client.ts` | the view's typed calls to the worker |
 | `together-client.ts` | `loadTogether(contact)` |
 | `keepintouch-client.ts` | `loadInTouch(contact)` for the page; `addThere`, `talkedToday`, `takeBack` and `readEveryone`, each only on a press |
