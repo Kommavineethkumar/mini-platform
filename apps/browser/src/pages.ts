@@ -3062,6 +3062,11 @@ export function waitNextLoad(tabId: string, timeoutMs: number, abort: () => bool
 }
 
 export const isNative = () => mode.value === "native";
+/** Whether the tab in front is a web page drawn by a native view, which covers whatever this view draws in the page's place. */
+export function nativePageInFront(): boolean {
+  const t = activeTab.peek();
+  return mode.peek() === "native" && !!t && isWebUrl(t.url) && !isOff(pages.peek()[t.id]);
+}
 export const webviewIdOf = (tabId: string) => pages.value[tabId]?.wvId;
 
 /** Close every webview this instance owns (the host also closes them with the instance). */

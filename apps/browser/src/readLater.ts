@@ -19,6 +19,7 @@ import { fetchArticle, pages } from "./pages";
 import { allHistory, bookmarks, tabs, uid } from "./state";
 import { closeTabWithUndo } from "./closeUndo";
 import { closeTabOutcome, undoCloseTab } from "./tabActions";
+import { listenForOffers, reopenWords, shellSay } from "./shellToast";
 
 export const readLater = signal<LaterList>(emptyLater());
 /** "loading" until the list was read in this workspace; "unavailable" when it could not be, and then nothing is written over it. */
@@ -105,53 +106,27 @@ export function startReadLater(): () => void {
       if (e.key === KV.readLater) load();
       else if (e.key === KV.readLaterPrefs) void loadPrefs();
     }),
-    mini.on?.("command", (c: { name: string; args?: unknown }) => {
-      if (c?.name === "toast.action") pressed((c.args as { action?: unknown } | undefined)?.action);
-    }),
+    listenForOffers(),
   ];
   load();
   void loadPrefs();
-  return () => { for (const stop of stops) stop?.(); offers = []; };
+  return () => { for (const stop of stops) stop?.(); };
 }
 
 // ---------------------------------------------------------------- saying it
 
 /**
  * A toast's button sends back only its words, to every listener there is. So each thing that can be taken back here has words of its
- * own ("Undo" belongs to the toasts of pinned places), and while another toast with the same button may still be up the new one
- * names its page: `Reopen “Tide tables”`. A press then always means the page on the toast that was pressed.
+ * own ("Undo" belongs to the toasts of pinned places), and names its page when it has to (shellToast.ts).
  */
 export const BUTTONS = {
   close: (page?: string) => (page ? `Close “${page}”` : "Close tab"),
-  reopen: (page?: string) => (page ? `Reopen “${page}”` : "Reopen tab"),
+  reopen: reopenWords,
   unsave: (page?: string) => (page ? `Take off “${page}”` : "Take it off the list"),
   unread: (page?: string) => (page ? `Keep “${page}” unread` : "Mark as unread"),
 } as const;
-interface Offer { label: string; at: number; run(): void }
-let offers: Offer[] = [];
-/** Longer than a toast stays up by itself (seven seconds), with room for one the pointer rests on. */
-const OFFER_MS = 60_000;
-/** Room for the words beside the toast's own. */
-const PAGE_WORDS_MAX = 9;
-const short = (name: string) => (name.length > PAGE_WORDS_MAX ? `${name.slice(0, PAGE_WORDS_MAX - 1).trimEnd()}…` : name);
 /** Said by the shell, not in the page's own corner: a native page would cover that, and the sidebar's row works with the Browser out of sight. */
-function say(text: string, button?: { words: (page?: string) => string; page: string; run(): void }) {
-  if (!button) { mini.ui.toast(text); return; }
-  const at = Date.now();
-  offers = offers.filter((o) => at - o.at < OFFER_MS);
-  const taken = (l: string) => offers.some((o) => o.label === l);
-  let label = button.words();
-  // Two pages can begin alike, so a name already up gets a number.
-  for (let n = 1; taken(label); n++) label = button.words(short(button.page)) + (n > 1 ? ` (${n})` : "");
-  offers = [...offers, { label, at, run: button.run }];
-  mini.ui.toast(text, label);
-}
-function pressed(label: unknown) {
-  const offer = offers.find((o) => o.label === label);
-  if (!offer) return;
-  offers = offers.filter((o) => o !== offer);
-  offer.run();
-}
+const say = shellSay;
 const fail = (text: string) => { mini.ui.toastError(text); };
 /** Close a tab as ⌘W does, with the way back on a toast that can be seen. */
 const closeSaid = (id: string, page: string) => closeTabWithUndo(id, { toast: (text, action) => { say(text, action && { words: BUTTONS.reopen, page, run: action.run }); return 0; } });

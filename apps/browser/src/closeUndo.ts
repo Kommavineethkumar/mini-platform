@@ -9,6 +9,8 @@
 import { pageTitle } from "./core/url";
 import { quietToast } from "./live";
 import { mini } from "./mini";
+import { nativePageInFront } from "./pages";
+import { reopenWords, shellSay, type OfferButton } from "./shellToast";
 import { tabs } from "./state";
 import { closeDuplicateTabs, closeTabOutcome, closeUnpinnedTabs, duplicatesToCloseNow, reopenClosed, undoCloseTab, unpinnedToClose } from "./tabActions";
 
@@ -21,6 +23,19 @@ export function closedWords(t: { title: string; url: string }): string {
   const name = pageTitle(t).trim().slice(0, 50) || "the tab";
   return `Closed “${name}”.`;
 }
+
+/**
+ * Say it where it can be seen. The quiet toast sits in the page's own corner, and in the desktop window the next tab's page covers
+ * that corner: the words and their Undo then go on the shell's toast, which shows over the page. Its button says what comes back
+ * ("Undo" there belongs to the toasts of pinned places). It stays up for the shell's own seven seconds.
+ */
+const sayClosed = (words: OfferButton["words"], page: string): typeof quietToast => (text, action, ms) => {
+  if (!nativePageInFront()) return quietToast(text, action, ms);
+  shellSay(text, action && { words, page, run: action.run });
+  return 0;
+};
+/** The button for several closed tabs: "Reopen tabs", or "Reopen 3 tabs" while another is up. */
+const reopenManyWords: OfferButton["words"] = (count) => `Reopen ${count ?? "tabs"}`;
 
 /** Close tab `id` for the person and, when it can come back, offer Undo on a quiet toast. Answers whether Undo was offered. */
 export async function closeTabWithUndo(id: string, deps: { toast?: typeof quietToast; toastError?: (text: string) => void } = {}): Promise<boolean> {
@@ -35,7 +50,7 @@ export async function closeTabWithUndo(id: string, deps: { toast?: typeof quietT
     fail(`${words} Browser couldn’t confirm it was saved for reopening.`);
   }
   if (outcome !== "remembered") return false;
-  const say = deps.toast ?? quietToast;
+  const say = deps.toast ?? sayClosed(reopenWords, pageTitle(t).trim());
   say(words, {
     label: "Undo",
     run: () => {
@@ -66,15 +81,16 @@ interface ManyPlan {
 /** Pick the tabs now, not when the menu was drawn, close them as one batch, and offer one Undo that brings all of them back. Answers whether anything closed. */
 async function closeManyWithUndo(plan: ManyPlan, deps: CloseDeps): Promise<boolean> {
   if (closingMany) return false;
-  const say = deps.toast ?? quietToast;
+  const sayOf = (count = "") => deps.toast ?? sayClosed(reopenManyWords, count);
   const fail = deps.toastError ?? ((text: string) => mini.ui.toastError(text));
   const { ids, left } = plan.pick();
-  if (!ids.length) { say(plan.empty); return false; }
+  if (!ids.length) { sayOf()(plan.empty); return false; }
   closingMany = true;
   let result: Awaited<ReturnType<typeof closeUnpinnedTabs>> | undefined;
   try { result = await plan.close(ids); } catch { result = undefined; } finally { closingMany = false; }
   if (!result?.closed.length) { fail("Browser couldn’t close those tabs just now. Nothing was closed."); return false; }
   const { closed, evicted } = result;
+  const say = sayOf(`${closed.length} tab${closed.length === 1 ? "" : "s"}`);
   let words = `Closed ${closed.length} ${plan.noun}${closed.length === 1 ? "" : "s"}.`;
   if (left > 0) words += ` ${plan.moreWords(left)}`;
   if (evicted > 0) words += ` ${evicted} older closed ${evicted === 1 ? "tab was" : "tabs were"} forgotten to make room.`;
