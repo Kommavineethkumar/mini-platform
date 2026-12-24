@@ -46,7 +46,7 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.min
 import { TaskSheet } from "../src/TaskSheet";
 
 const task: Task = {
-  id: "t1", boardId: "b1", workspaceId: "w1", projectId: null, title: "Release checklist", notes: "Ask Priya about the invoice",
+  id: "t1", boardId: "b1", workspaceId: "w1", projectId: "p1", title: "Release checklist", notes: "Ask Priya about the invoice",
   column: "todo", order: 0, assignee: null, assigneeLabel: null, due: "2026-12-04", labels: [], fields: {},
   createdBy: { id: "p", name: "Priya" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0,
 };
@@ -112,7 +112,7 @@ it("offers open times, those before the due date first, and books one with a pre
   expect(asked(ADD_EVENT)).toEqual([]);
   await press("Today 2:00 – 3:00 PM");
   expect(panel()).toBeNull();
-  expect(asked(ADD_EVENT)).toEqual([{ title: "Release checklist", date: "2026-12-03", time: "14:00", minutes: 60, about: { app: "dev.mini.teamboard", task: "t1", title: "Release checklist" } }]);
+  expect(asked(ADD_EVENT)).toEqual([{ title: "Release checklist", date: "2026-12-03", time: "14:00", minutes: 60, about: { app: "dev.mini.teamboard", task: "t1", title: "Release checklist", project: "p1" } }]);
   expect(JSON.stringify(sched.calls)).not.toContain("invoice");
   expect(line()).toContain("Planned today 2:00 – 3:00 PM");
   expect(button("Undo planning this time")).toBeDefined();
@@ -193,7 +193,7 @@ it("opens Schedule's own form at the first open time for any other time", async 
   await show();
   await press("Plan time"); await press("Pick a time in Schedule");
   expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.schedule", view: "main",
-    params: { planFor: { app: "dev.mini.teamboard", task: "t1", title: "Release checklist", minutes: 60, start: "2026-12-03T14:00" }, at: NOW } });
+    params: { planFor: { app: "dev.mini.teamboard", task: "t1", title: "Release checklist", project: "p1", minutes: 60, start: "2026-12-03T14:00" }, at: NOW } });
   expect(asked(ADD_EVENT)).toEqual([]);
 });
 

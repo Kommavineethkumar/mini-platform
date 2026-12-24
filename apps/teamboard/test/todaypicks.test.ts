@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BoardData, Task } from "../src/core";
-import { DAY_ENDS, MAX_PICKS, addPicks, boardLine, busyOn, clockWords, dropPicks, fitWords, freeMinutes, leftOver, leftOverWords, lengthWords, listToday, movedWords, parseKept, picksOn, placePick, planGroups, planParam, plannedNext, quickDays, setLength, settleDay, spansOn, todayKey, todayTasks, whenDue } from "../src/todayPicks";
+import { DAY_ENDS, MAX_PICKS, addPicks, boardLine, busyOn, clockWords, dropPicks, fitWords, freeMinutes, leftOver, leftOverWords, lengthWords, listToday, movedWords, parseKept, picksOn, placePick, planGroups, planParam, plannedAsk, plannedTimes, quickDays, setLength, settleDay, spansOn, todayKey, todayTasks, whenDue } from "../src/todayPicks";
 import type { Kept } from "../src/todayPicks";
 import { moveDates, putBack } from "../src/planDates";
 
@@ -112,10 +112,23 @@ describe("the time", () => {
   });
   it("finds the time a task already has, and what of it is today", () => {
     const events = [{ task: "a", eventId: "2", start: "2026-12-25T09:00", end: "2026-12-25T10:00" }, { task: "a", eventId: "1", start: `${DAY}T14:00`, end: `${DAY}T15:00` }, { task: "b", eventId: "3", start: "2026-12-28T09:00", end: "2026-12-28T09:30" }, null, { task: "c", eventId: "4", start: "x" }];
-    const next = plannedNext({ events }, ["a", "b", "c"], new Date(2026, 11, 24, 10).getTime());
-    expect([...next].map(([id, s]) => [id, s.eventId])).toEqual([["a", "1"], ["b", "3"]]);
-    expect(spansOn([...next.values()], DAY)).toEqual([{ from: 840, to: 900 }]);
-    expect(plannedNext(null, ["a"], 0).size).toBe(0);
+    const at = plannedTimes({ events }, ["a", "b", "c"], new Date(2026, 11, 24, 10).getTime());
+    expect([...at].map(([id, all]) => [id, all.map((s) => s.eventId)])).toEqual([["a", ["1", "2"]], ["b", ["3"]]]);
+    expect(spansOn([...at.values()].flat(), DAY)).toEqual([{ from: 840, to: 900 }]);
+    expect(plannedTimes(null, ["a"], 0).size).toBe(0);
+  });
+  it("counts every block of a task as its own time, and one block for two of them once", () => {
+    const at = (h: number) => `${DAY}T${h}:00`, ev = (task: string, eventId: string, from: number) => ({ task, eventId, start: at(from), end: at(from + 1) });
+    const slots = [...plannedTimes({ events: [ev("a", "1", 14), ev("a", "2", 16), ev("notes:n:x", "3", 17), ev("notes:n:y", "3", 17)] }, ["a", "notes:n:x", "notes:n:y"], new Date(2026, 11, 24, 10).getTime()).values()].flat();
+    const mine = spansOn(slots, DAY);
+    expect(mine).toEqual([{ from: 840, to: 900 }, { from: 960, to: 1020 }, { from: 1020, to: 1080 }]);
+    // A meeting at the time of the shared block stays busy.
+    expect(freeMinutes([...mine, { from: 1020, to: 1080 }], 840, mine)).toBe(180);
+  });
+  it("asks Schedule for tasks by id and for to-dos by note and words", () => {
+    const todo = { noteId: "n1", at: "2:Call the bank by Dec 24", title: "Call the bank", due: DAY };
+    expect(plannedAsk("x", [{ id: "a", minutes: 30 }, { id: "notes:n1:q", minutes: 30, todo }])).toEqual({ app: "x", tasks: ["a"], todos: [{ id: "notes:n1:q", noteId: "n1", text: "Call the bank" }] });
+    expect(plannedAsk("x", [{ id: "a", minutes: 30 }])).toEqual({ app: "x", tasks: ["a"] });
   });
   it("says in one sentence whether it fits", () => {
     const list = todayTasks([pick("a", 60), pick("b", 30), pick("c", 30)], [task("a"), task("b"), task("c")], "done");

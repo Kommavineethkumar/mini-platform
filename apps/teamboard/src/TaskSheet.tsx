@@ -30,6 +30,7 @@ import { CommentWriters, NotesTaken, TaskPeople, useSayWriting } from "./presenc
 import { onThisBoard, openRecipesFor, useRecipesHere } from "./recipeThis";
 import { TaskProposals } from "./TaskProposals";
 import { usePlanTime } from "./PlanTime";
+import { planTask } from "./taskTime";
 import { FromNotes } from "./FromNotes";
 import { useFocusTask } from "./FocusOnTask";
 import { proposalPending } from "./proposalPending";
@@ -481,7 +482,7 @@ export function TaskSheet({ presenceRoom = null, reads, onHeard, linked = null, 
   };
   const displayedNotes = !data.board.personal && !canEdit ? task : draftDecision;
   const displayedDue = !data.board.personal && !canEdit ? task.due ?? "" : due;
-  const planning = usePlanTime({ task, due: displayedDue, today, done: task.column === boardDoneColumn(data.board) });
+  const planning = usePlanTime({ task: planTask(task, mini.context), due: displayedDue, today, done: task.column === boardDoneColumn(data.board) });
   const focusing = useFocusTask({ task, done: task.column === boardDoneColumn(data.board), shared: !data.board.personal });
   // Notes that are nothing but steps would say every line twice, so their box folds away. It stays as it is once the person is in it.
   const [notesAs, setNotesAs] = useState<"box" | "fold" | null>(null);
