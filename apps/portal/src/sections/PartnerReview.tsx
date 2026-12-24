@@ -284,7 +284,7 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
 }
 
 const shareRecordDate = new Intl.DateTimeFormat(undefined, {
-  month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit",
+  month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
 });
 function shareRecordedAt(at: number): string {
   const date = new Date(at);

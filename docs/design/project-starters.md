@@ -131,6 +131,27 @@ test machine". The welcome says what matters today; this list is the same for ev
 
 The rules are in `state/firstSteps.ts` (pure), what is read and written in `state/firstStepsStore.ts`.
 
+## Who to ask
+
+Somebody new knows neither whose job a thing is nor whom they may bother. A short list says it: "Billing, Ben", "Design, Asha". The
+team writes it once, for a workspace or a project (`frame/WhoToAskDialog.tsx`).
+
+* **Reading it.** Each topic with the person, what they say of themselves ("Out today") or that they are here now, and "Write a message",
+  which opens a new message to them in Portal. The person writes it and sends it; Mini sends nothing. Without Portal here, the list
+  only says who it is. Everyone in the place can read it, viewers too.
+* **Finding it.** By typing the topic in the command bar: "invoices" offers "Ask Ben about Billing". The list itself is under "Who to
+  ask…" there, in "Here now", and on the welcome card, where a face says what to ask that person about.
+* **Writing it.** Up to 30 topics, each with a person and, if it helps, more words it is found by. Anybody who may change the place may
+  change the list, and "Undo" puts it back. A project's list can also name somebody from the rest of its workspace. Nobody is told
+  that they were named, and the dialog says so, so that they are asked first.
+* **When somebody leaves**, their topics stay and say that the person is not in the team any more, until the team names another one. Mini
+  says it only when it could read everybody: a guest of one project may not see its workspace.
+* **What is kept.** One entry `who-to-ask` in the place's `starters` room. It holds names and what the team typed, and nothing about how
+  often somebody is asked.
+
+The rules are in `state/whoToAsk.ts` (pure), what is read and written in `state/whoToAskStore.ts`. The list is read when the command bar opens
+in a team's place, when somebody is welcomed, and by its dialog.
+
 ## The story so far
 
 For somebody who joins halfway, or comes back: one page about what happened in a workspace or project and what is next
