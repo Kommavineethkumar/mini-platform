@@ -91,6 +91,7 @@ Mini then draws, over any app: who else has the item open, its discussion with @
 - `mini.shared.openItem({ app, key, context? })` opens an item in the app it belongs to, for an app that lists other apps' items. That app gets the key in `onOpen` and nothing else; the caller needs `shell.views`.
 - `mini.shared.did("added 3 tasks")` puts a change in the team's "What changed" list (below). One line, where the app has just saved something the person did by hand to the item on show. The words go on from their name; without any it reads "changed it".
 - An app that has comments of its own on parts of an item (Canvas) keeps them. The discussion is about the item as a whole. An app that also has its own place to talk about the whole item shows it with `discussion: false`: one item never has two places to talk.
+- Notes tells a person named in a comment on a note's text through an open channel with a plain title, `comments on the note “Launch plan”`, never through the note's discussion ([note-text-comments](note-text-comments.md)). Its link's key is `<note id>#t.<comment id>`: a key may lead to a place inside the item, and the app that made it is the one that reads it.
 
 The messages and their limits are in CONTRACT § 5, "Shared items".
 

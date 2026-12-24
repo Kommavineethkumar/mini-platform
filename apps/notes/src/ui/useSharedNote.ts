@@ -7,9 +7,10 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type MiniShared, type SharedItem } from "@mini/sdk";
 import type { NotesRoom } from "../collab";
 import { titleOf } from "../core";
+import { partOf } from "../notices/notice";
 import type { CollabRefs } from "./useCollabSession";
 import { collabApi } from "./collabApi";
-import type { Ref } from "./types";
+import type { NoteJump, Ref } from "./types";
 
 /** What Notes says when a teammate's note cannot be opened here. */
 export const SHARED_NOTE_WORDS = {
@@ -33,7 +34,7 @@ export function sharedNoteOf(room: NotesRoom | null, id: string | null, taken: R
 
 export function useSharedNote(
   { roomRef, teamRoom, scopeRef, copyRef }: Pick<CollabRefs, "roomRef" | "teamRoom" | "scopeRef" | "copyRef">,
-  { id, room, own, blocked, ready, connecting, backToTeam, openNote, reach, before, setError }: {
+  { id, room, own, blocked, ready, connecting, backToTeam, openNote, reach, before, setError, setJump }: {
     /** The open note, if one is open. */
     id: string | null; room: NotesRoom | null; own: boolean;
     /** Something else covers the notes (the project brief). */
@@ -43,6 +44,8 @@ export function useSharedNote(
     backToTeam: () => Promise<void>; openNote: (id: string) => Promise<boolean>; reach: (id: string) => Promise<void>;
     /** Close what covers the notes. */
     before: () => void; setError: (words: string) => void;
+    /** Where in the note the link leads: a comment on its text. */
+    setJump: (jump: NoteJump) => void;
   },
 ): void {
   const taken = useRef<string | null>(null);
@@ -69,12 +72,13 @@ export function useSharedNote(
       return;
     }
     // Looked up in the team's room alone: a key a teammate sent never opens a note that is only this person's.
-    if (!team.get(k)) { setError(team.status === "offline" ? SHARED_NOTE_WORDS.offline : SHARED_NOTE_WORDS.gone); return; }
+    const inside = team.get(k) ? null : partOf(k), id = inside?.note ?? k;
+    if (!team.get(id)) { setError(team.status === "offline" ? SHARED_NOTE_WORDS.offline : SHARED_NOTE_WORDS.gone); return; }
     if (copyRef.current) await backToTeam();
-    else await reach(k);
+    else await reach(id);
     // Still elsewhere: what is typed there could not be saved, and Notes already says so.
     if (roomRef.current !== team) return;
-    await openNote(k);
+    if (await openNote(id) && inside) setJump(inside);
   };
   useEffect(() => {
     const k = wanted.current;

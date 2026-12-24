@@ -27,6 +27,7 @@ import { CommentBubble, CommentMarks } from "../comments/CommentMarks";
 import { CommentCount, CommentsPanel } from "../comments/CommentsPanel";
 import { useTextComments } from "../comments/useTextComments";
 import { FormatBar } from "../format/FormatBar";
+import { MissedNotice } from "../notices/MissedNotice";
 import { ListKeys } from "../insert/ListKeys";
 import { QuickInsert } from "../insert/QuickInsert";
 import { RichPaste } from "../insert/RichPaste";
@@ -65,7 +66,7 @@ import { OnTasks } from "./OnTasks";
 import { RunBlock } from "../runs/RunBlock";
 import { useRecipeThis } from "../runs/recipeThis";
 import { runKindOf } from "../runs/starters";
-import { MODES, type Announce, type Mode, type NoteConflict, type NotesRefs, type PurgeChoice, type Ref, type SaveState, type Sel } from "./types";
+import { MODES, type Announce, type Mode, type NoteConflict, type NoteJump, type NotesRefs, type PurgeChoice, type Ref, type SaveState, type Sel } from "./types";
 
 export interface NoteEditorProps {
   refs: NotesRefs;
@@ -112,6 +113,8 @@ export interface NoteEditorProps {
   failCard: NoteSaveFailureCard | null; announce: Announce; save: SaveState; saveErr: string | null; checkSavedNote?: () => void; wordsCount: number;
   /** The note was opened from a search: its words, and a count of the presses on a result. */
   found?: { query: string; times: number; /** From an answer (labs): that one line is marked instead. */ line?: { raw: string; shown: string; from: number } }; onFoundOver: () => void;
+  /** The place in a note a teammate's link leads to, until it is shown. */
+  jump: NoteJump | null; onJumped: () => void;
   /** Replay (Agent labs): a take-back drawn over the open note (rewindLook.ts), and how to put it away. */
   rewindLook?: RewindLook; onHideRewind: () => void;
   /** Stain (labs): the Agent's values from web pages in this note, as a line above the text and as marks in the preview. */
@@ -152,7 +155,7 @@ export function NoteEditor({
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
   whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, files,
   surface, baton, history, actionItems, handOff, changeTicked, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
-  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, refresh, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
+  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, jump, onJumped, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, refresh, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer } = refs;
   const { historyOpen, previewing, toggleHistory } = history;
@@ -208,7 +211,7 @@ export function NoteEditor({
   const find = useFind({ on: useLabSwitch("labsFindInNote") && writable && !previewing, visit: shown.current.visit, taRef, previewRef });
   // The note's id while some of its to-dos are ticked and it can be changed here.
   const ticked = writable && !locked && !readOnly && !conflict && !previewing && sel.kind === "note" && tickedCount(draft) > 0 ? sel.id : null;
-  const comments = useTextComments({ notes: team && !personalCopy ? room : null, noteId: sel.kind === "note" ? sel.id : null, draft, text: previewDraft, mode, blocked: !!previewing || !!conflict, taRef, previewRef, announce });
+  const comments = useTextComments({ notes: team && !personalCopy ? room : null, noteId: sel.kind === "note" ? sel.id : null, draft, text: previewDraft, mode, blocked: !!previewing || !!conflict, taRef, previewRef, announce, jump, onJumped });
   const boardSend = useBoardSend({ sel, draft, count: actionItems.length, readOnly, workspace, flush, tick: tickTodo });
   const pictures = useNotePictures({ on: useLabSwitch("labsPictures"), editor, taRef, previewRef, composition, draft, text: previewDraft, visit: shown.current.visit, mode, fixed: !writable || !!previewing || locked || readOnly || !!conflict, shared: team, onInput, announce });
   const noteParts = useLabSwitch("labsNoteParts") && writable && !previewing;
@@ -301,6 +304,7 @@ export function NoteEditor({
           {again.line}
           {taskTitleCopy}
           {sharedChanges}
+          <MissedNotice missed={comments?.missed ?? null} />
           <HistoryPanel history={history} workspace={workspace} />
           {!previewing && current && runKind && (
             <RunBlock key={`${workspace.current}:${current.id}`} kind={runKind} noteId={current.id} text={draft} shared={team} />

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.34.0",
+  "version": "1.35.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2682,6 +2682,10 @@
       "privacy": "private"
     },
     {
+      "id": "collab.messages",
+      "reason": "Tell a teammate you name in a comment on a team note's text: one short message to them in your team's messages, with the start of your comment and a link to it, only when you post a comment that names them. Notes reads none of your messages"
+    },
+    {
       "id": "actions.invoke",
       "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to-dos to Board, and add tasks there only when you press Add. Ask Board which of its tasks the note you have open is on, to show them under the note. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note",
       "actions": [
@@ -2855,7 +2859,7 @@
       "key": "labsNoteComments",
       "type": "boolean",
       "title": "Labs: Comments on the text",
-      "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
+      "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

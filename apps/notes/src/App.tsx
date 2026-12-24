@@ -60,7 +60,7 @@ import { useToday } from "./today/useToday";
 import { usePickNotes } from "./picknotes/usePickNotes";
 import { useOwnNotes } from "./ui/useOwnNotes";
 import { useSharedNote } from "./ui/useSharedNote";
-import type { DeleteReview, LinkReview, Mode, NotesRefs, PurgeChoice, SaveState, Sel } from "./ui/types";
+import type { DeleteReview, LinkReview, Mode, NoteJump, NotesRefs, PurgeChoice, SaveState, Sel } from "./ui/types";
 import type { KeptItem } from "@mini/sdk/kept";
 import { focusMore } from "./ui/EditorMenus";
 import { PublishPage, type PublishTarget } from "./ui/PublishPage";
@@ -1243,6 +1243,8 @@ export function App() {
   useEffect(() => { if (selId && rewindLook && selId !== rewindLook.noteId) setRewindLook(undefined); }, [selId, rewindLook]);
 
   // ---- collaboration: follow the scope, the room and the people in it
+  const [jump, setJump] = useState<NoteJump | null>(null);
+  const onJumped = useCallback(() => setJump(null), []);
   const collabRefs: CollabRefs = { roomRef, teamRoom, scopeRef, copyRef, connectGen, lastBy };
   useRoomSync(refs, collabRefs, { room, selId, focused, readOnly, connect, load, flush, resetView, announce, unsynced, showConflict, sync, order, setScope, setNoteHidden, setNotes, setSel, setDraft, setSave, setSaveErr });
 
@@ -1252,8 +1254,10 @@ export function App() {
   // The team note open here, for Mini's own discussion, faces and hand-over; and the one a teammate sent (ui/useSharedNote.ts).
   useSharedNote(collabRefs, {
     id: selId, room, own, blocked: team && briefOpen, ready: notes !== null || listError !== null, connecting, backToTeam, openNote, reach: ownNotes.reach,
-    before: () => { shelf.leave(); setBriefShare(null); setBriefOwner(null); }, setError,
+    before: () => { shelf.leave(); setBriefShare(null); setBriefOwner(null); }, setError, setJump,
   });
+  // Followed until it is on screen, or the person has gone to another note.
+  useEffect(() => { if (jump && jump.note !== selId) setJump(null); }, [jump, selId]);
   /** Sort the list by title or by most recent: in a room, my own view of it; on this device, the app's "Sort notes by" setting. */
   const toggleSort = async () => {
     if (roomRef.current) return toggleRoomSort();
@@ -1563,6 +1567,7 @@ export function App() {
           toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={clickInWrite} openCited={openCited}
           backlinks={backlinks} openNote={openNote} refresh={() => void load()} failCard={failCard} announce={announce} save={save} saveErr={saveErr} checkSavedNote={save === "error" && store.current === api && uncheckedSave.current ? checkSavedNote : undefined} wordsCount={wordsCount}
           found={ask.mark && sel.kind === "note" && sel.id === ask.mark.id ? ask.mark : openedFrom && sel.kind === "note" && sel.id === openedFrom.id && query.trim() === openedFrom.query ? openedFrom : undefined} onFoundOver={() => { foundOver(); ask.unmark(); }}
+          jump={jump} onJumped={onJumped}
           rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} />
       )}
 

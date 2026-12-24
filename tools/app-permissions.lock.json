@@ -321,7 +321,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.34.0",
+    "version": "1.35.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -346,6 +346,7 @@
           "teamboard.work.tasks.v1"
         ]
       },
+      "collab.messages": {},
       "model": {},
       "shell.sidebar": {
         "create": "New note",

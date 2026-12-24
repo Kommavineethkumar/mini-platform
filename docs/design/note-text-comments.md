@@ -28,9 +28,21 @@ A comment on the wrong words is worse than one on none. A short word that turns 
 
 A text box cannot mark its own words. The marks lie on a copy of the text behind it, as those of "Find in this note" do (`find/marks.ts`). The box is never touched, so its caret and Undo stay as they are. The copy follows one frame after each letter (in notes over 100,000 characters, at a pause), and the places are worked out at a pause. In Preview each line of the passage is looked up as Preview shows it, and left unmarked when it cannot be told from another.
 
+## Telling the person who is named
+
+Naming a teammate also reaches them when Notes is closed (`apps/notes/src/notices/`, shared with everything in Notes that tells a teammate something):
+
+* Once the team's room has the comment, its writer's Mini posts one short message: the words it is about, the start of the comment with a true mention, and a link. A comment written offline tells nobody until it is sent, and one the room refuses tells nobody.
+* It goes to an open channel for that note, titled `comments on the note “Launch plan”`. The inbox shows a channel's title as it is, so the row reads "Asha mentioned you in comments on the note “Launch plan”". It is not the note's own discussion (`comments:dev.mini.notes:<note id>`): there the start of a comment would stand among the talk about the whole note, and count as unread in it.
+* The link's item key is `<note id>#t.<comment id>`. Notes opens the note and shows that comment. When the comment is gone, or "Comments on the text" is off, it opens the note and says so.
+* The message's id is made from the comment's, so a retry, a second window or a restart never tells anyone twice. Naming yourself, resolving, reopening and deleting tell nobody.
+* When the message cannot be sent, the comment stays and a line over the note says who was not told, with "Try again".
+
 ## Limits
 
-* A mention is seen in the note ("1 for you" in the status bar). It sends no notice and is not in the inbox.
+* The inbox opens the message in Portal's Messages, and the link in it opens the comment: two presses. The shell only opens an app directly for an item's own discussion and for a Canvas.
+* A person is told by the Mini of whoever wrote the comment. When Notes is closed in the moment between the comment being saved and the message leaving, the message is lost; the comment still counts under "for you".
+* A note that is renamed gets a new channel. Notes with the same title share one. An older Notes that opens the link says the note is gone.
 * "@" offers people who are in the notes now, who wrote comments here, and the team as Board lists it when Board is installed.
 * Comments are started in Write or Split. In Preview the shortcut works when the chosen words stand in the text only once.
 * A comment cannot be edited, only deleted. Suggested edits are left out.

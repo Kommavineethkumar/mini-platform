@@ -15,7 +15,7 @@ export class Shared {
     this.entries.set(id, e);
     return e;
   }
-  tell(kind: string): void { for (const r of [...this.rooms]) r.emit(kind); }
+  tell(entries: FakeEntry[], removed: string[] = []): void { for (const r of [...this.rooms]) r.emit("change", { entries, removed }); }
 }
 
 export class FakeRoom {
@@ -26,6 +26,8 @@ export class FakeRoom {
   kept: { id: string; op: "set" | "del"; value?: unknown; code: string; at: number }[] = [];
   /** Thrown by the next writes, as a refusal is. */
   fail: unknown = null;
+  /** Thrown once the write has shown here as pending: the portal said no to it. */
+  refuse: unknown = null;
   constructor(readonly shared: Shared, readonly scope: Scope, readonly validate: (id: string, value: unknown) => string | null = () => null) { shared.rooms.add(this); }
   private get me(): string { return this.scope.self?.id ?? ""; }
   entries(): FakeEntry[] {
@@ -43,25 +45,37 @@ export class FakeRoom {
     this.guard();
     const why = this.validate(id, value);
     if (why) throw new Error(why);
-    if (this.status === "offline") { this.queue.push({ id, value }); this.emit("change"); return this.get(id); }
+    // As the SDK's room does: the entry shows at once as pending, and again when the portal has it.
+    this.queue = [...this.queue.filter((q) => q.id !== id), { id, value }];
+    this.emit("change", { entries: [this.get(id) as FakeEntry], removed: [] });
+    if (this.status === "offline") return this.get(id);
+    await Promise.resolve();
+    this.queue = this.queue.filter((q) => q.id !== id);
+    // Refused by the portal after it showed here.
+    if (this.refuse) {
+      const e = this.get(id), refusal = this.refuse;
+      this.kept.push({ id, op: "set", value, code: "collab_forbidden", at: Date.now() });
+      this.emit("change", e ? { entries: [e], removed: [] } : { entries: [], removed: [id] }); this.emit("unsent");
+      throw refusal;
+    }
     const e = this.shared.set(id, value, this.me);
-    this.shared.tell("change");
+    this.shared.tell([e]);
     return e;
   }
   async remove(id: string): Promise<void> { await this.batch([{ op: "del", id }]); }
   async batch(ops: { op: string; id: string }[]): Promise<void> {
     this.guard();
     for (const o of ops) this.shared.entries.delete(o.id);
-    this.shared.tell("change");
+    this.shared.tell([], ops.map((o) => o.id));
   }
   presence(): unknown[] { return []; }
   unsent(): unknown[] { return this.kept; }
   async discardUnsent(w: { id: string }[]): Promise<void> { this.kept = this.kept.filter((k) => !w.some((x) => x.id === k.id)); }
   subscribe(kind: string, fn: Fn): () => void { const s = this.subs.get(kind) ?? new Set(); this.subs.set(kind, s.add(fn)); return () => { s.delete(fn); }; }
-  emit(kind: string): void { for (const fn of [...(this.subs.get(kind) ?? [])]) fn({}); }
+  emit(kind: string, payload: unknown = {}): void { for (const fn of [...(this.subs.get(kind) ?? [])]) fn(payload); }
   setStatus(status: string): void {
     this.status = status;
-    if (status === "live") { for (const q of this.queue.splice(0)) this.shared.set(q.id, q.value, this.me); this.shared.tell("change"); }
+    if (status === "live") { for (const q of this.queue.splice(0)) this.shared.tell([this.shared.set(q.id, q.value, this.me)]); }
     this.emit("status");
   }
   close(): void { this.status = "closed"; this.shared.rooms.delete(this); }

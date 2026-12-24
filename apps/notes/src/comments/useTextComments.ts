@@ -7,9 +7,12 @@ import { userAddress } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { NotesRoom } from "../collab";
 import { scopeName } from "../collab";
+import { titleOf } from "../core";
 import { useLabSwitch } from "../labSwitch";
+import { bodyOf, channelFor, linkTo, wordsNaming } from "../notices/notice";
+import { useNotices, type Missed } from "../notices/useNotices";
 import { collabApi } from "../ui/collabApi";
-import type { Announce, Mode, Ref } from "../ui/types";
+import type { Announce, Mode, NoteJump, Ref } from "../ui/types";
 import { capture, locate, type Anchor, type Place } from "./anchor";
 import * as m from "./model";
 
@@ -17,6 +20,7 @@ type Room = CollabRoom<m.Value, unknown>;
 const LIMITS = { entries: 2_000, bytes: 4 * 1024 * 1024 }, HEARD_MS = 1_200;
 export const COMMENT_KEY = "Shift+Alt+N", NEXT_KEY = "F7", PREVIOUS_KEY = "Shift+F7";
 export const LAB = "labsNoteComments";
+export const COMMENTS_OFF = "Turn on “Comments on the text” in Settings › Labs to see the comment this is about.";
 
 export interface Compose { about: Anchor; draft: m.Draft }
 export interface Unsent { key: string; words: string; what: string }
@@ -42,6 +46,8 @@ export interface TextComments {
   busy: boolean;
   space: m.Space & { old: number };
   unsent: Unsent[];
+  /** Comments that are saved while the people named in them were not told. */
+  missed: Missed | null;
   people: Person[];
   /** Rises when the panel should take the keyboard, to what `focus` names; and when the text should show the passage. */
   asked: { times: number; focus: Focus | null };
@@ -90,7 +96,7 @@ async function askBoard(): Promise<m.Author[]> {
   } catch { return []; }
 }
 
-export function useTextComments({ notes, noteId, draft, text, mode, blocked, taRef, previewRef, announce }: {
+export function useTextComments({ notes, noteId, draft, text, mode, blocked, taRef, previewRef, announce, jump, onJumped }: {
   /** The room of the team's notes, when those are what is on screen: null for the person's own notes and a personal copy. */
   notes: NotesRoom | null;
   noteId: string | null;
@@ -101,6 +107,8 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
   blocked: boolean;
   taRef: Ref<HTMLTextAreaElement | null>; previewRef: Ref<HTMLElement | null>;
   announce: Announce;
+  /** The comment a teammate's link leads to (`t.<id>`), until it is on screen; other parts of a note are not ours. */
+  jump: NoteJump | null; onJumped: () => void;
 }): TextComments | null {
   const lab = useLabSwitch(LAB);
   const scopeKey = lab && notes && notes.scope.kind !== "personal" ? notes.scope.key : null;
@@ -187,6 +195,39 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
     return [...by.values()];
   }, [asking, all, board, me, notes, compose, ui.asked.times]);
 
+  // A person named in a comment is told once it is saved (notices/).
+  const missed = useNotices<m.Value>({
+    room, one: "Your comment", several: "comments",
+    seedOf: (e, self) => (e.value.t !== "state" && e.value.by.id === self && e.value.text && e.value.to?.some((p) => p.id !== self) ? e.id : null),
+    notice: (e, seed, scope) => {
+      const v = e.value;
+      if (v.t === "state") return null;
+      const id = v.t === "reply" ? v.on : e.id.slice(2), head = v.t === "reply" ? room?.get(m.threadKey(id))?.value : v;
+      if (head?.t !== "thread") return null;
+      const people = (v.to ?? []).filter((p) => p.id !== scope.self?.id);
+      return {
+        seed, people, channel: channelFor("comments on the note", titleOf(notes?.get(head.note)?.value.text ?? "")),
+        body: bodyOf(head.about.quote, wordsNaming(v.text, people), linkTo(scope, head.note, m.threadKey(id))),
+      };
+    },
+  });
+
+  // Opened from such a notice: the comment it is about, once it can be read here.
+  useEffect(() => {
+    if (!jump?.part.startsWith("t.") || jump.note !== noteId || !notes || blocked) return;
+    const say = (words: string) => void mini.ui.toast(words);
+    if (!lab) say(COMMENTS_OFF);
+    else if (failed) show(null, "panel");
+    else if (!ready) return;
+    else {
+      const id = jump.part.slice(2);
+      if (threads.some((t) => t.id === id)) show(id, "thread");
+      else if (room?.status === "offline") { show(null, "panel"); say("You are offline and that comment is not on this device yet."); }
+      else { show(null, "panel"); say("That comment was deleted."); }
+    }
+    onJumped();
+  }, [jump, noteId, notes, blocked, lab, failed, ready, threads]);
+
   const writing = useRef(false);
   /** One write at a time. What is typed is only let go of once it is sent. */
   const send = async (what: (room: Room, by: m.Author) => Promise<unknown>): Promise<boolean> => {
@@ -252,7 +293,7 @@ export function useTextComments({ notes, noteId, draft, text, mode, blocked, taR
     open: openOnes.length, mine: openOnes.filter((t) => m.forMe(t, me)).length,
     shown: ui.shown && !blocked, active: ui.active, asked: ui.asked,
     unsent: readable && room ? room.unsent().map((w) => ({ key: w.id, words: m.drawn((w.value as { text?: string } | undefined)?.text ?? ""), what: w.op === "del" ? "Something you deleted" : w.id.startsWith("s.") ? "A comment you resolved or reopened" : w.id.startsWith("r.") ? "A reply" : "A comment" })) : [],
-    show, start, step,
+    missed, show, start, step,
     toggle: () => (ui.shown ? setUi((u) => ({ ...u, shown: false })) : show(null, "panel")),
     close: () => setUi((u) => ({ ...u, shown: false })),
     write: (draft) => { if (compose) { composing.set(composeKey, { ...compose, draft }); changed(); } },
