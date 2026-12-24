@@ -255,6 +255,36 @@ fn workspace_and_project_lifecycle_poll_respects_visibility() {
     }
 }
 
+/// Mini draws a team's name, colour and logo from its own copy of `/me`, and re-reads that copy when the org says it changed.
+#[test]
+fn a_new_name_colour_or_logo_is_announced_to_every_member() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let since = head(&p, org, &c.w.op);
+    let open = p.sse(&events_path(org), &c.lena, Some(&since.to_string()));
+    open.next_event(WAIT).unwrap(); // ready
+    let logo = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"/>"#;
+    p.ok(p.patch(&format!("/orgs/{org}"), &c.w.op, json!({"color": "#1a7f5a", "logoSvg": logo})));
+    assert_eq!(p.patch(&format!("/orgs/{org}"), &c.rahul, json!({"color": "#000000"})).0, 403);
+    marker(&p, &c, "end");
+
+    // a guest's open stream, and the poll of a member and an admin
+    let live = open.collect_until("skill.published", WAIT).unwrap();
+    assert_eq!(types(&live), ["org.updated", "skill.published"]);
+    for reader in [&c.w.op, &c.rahul, &c.lena, &c.outsider] {
+        let seen = seen_after(&p, org, reader, since);
+        assert_eq!(kinds_in(&seen, &["org"]), ["org.updated"]);
+        assert_eq!(seen[0]["scope"], json!({"kind": "org"}));
+        assert_eq!(seen[0]["target"], json!({"kind": "org", "id": org}));
+        assert_eq!(seen[0]["data"], json!({}), "the event says to look again, not what is there");
+    }
+    // and what they find when they look
+    let me = p.ok(p.get("/me", &c.lena));
+    let mine = me["orgs"].as_array().unwrap().iter().find(|o| o["id"] == org.as_str()).unwrap();
+    assert_eq!((mine["color"].as_str(), mine["logoSvg"].as_str()), (Some("#1a7f5a"), Some(logo)));
+}
+
 /// Assigning a task announces `task.assigned` to the task's scope, which always holds the assignee, and leaves a
 /// `task_assigned` notification for whoever answers for the address, unless they assigned it themselves.
 #[test]

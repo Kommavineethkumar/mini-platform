@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkEntryKin } from "@mini/types";
-import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, CLOSE_GROUP_ACTION, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION, UNGROUP_ACTION } from "./sidebar";
+import { buildEntries, CommandError, diffEntries, fitActions, planAction, planCommand, tabActions, tabToEntry, wakeEntries, BOOKMARK_TABS_GROUP, BOOKMARK_TABS_WINDOW, CLOSE_GROUP_ACTION, MAX_ACTIONS, MAX_ENTRIES, TIDY_ACTION, SHARE_GROUP_ACTION, UNGROUP_ACTION } from "./sidebar";
 import { MAX_GROUP_NAME } from "./groupName";
 import { markdownLink } from "./tabsMarkdown";
 import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW } from "./tabLinks";
@@ -942,6 +942,23 @@ describe("Ungroup (tab menu action, used by the group header menu)", () => {
 
   it("refuses for a tab that is not in a group", () => {
     expect(() => plan(trip(), "a")).toThrowError(expect.objectContaining({ code: "conflict" }));
+  });
+});
+
+describe("Share group with the team (tab action, used by the group header menu)", () => {
+  const trip = () => r(open(open(emptyTabs(), "a"), "b"), { type: "createGroup", id: "g1", name: "Trip", tabId: "b" });
+  const row = (id: string, shareGroups?: ReadonlyMap<string, string>) => buildEntries(trip(), { now: 5000, shareGroups }).find((e) => e.id === id)?.actions?.find((a) => a.id === SHARE_GROUP_ACTION);
+
+  it("is offered in its own words on the tabs of a group that has something to share", () => {
+    const can = new Map([["g1", "Share 2 more with the team…"]]);
+    expect(row("b", can)?.label).toBe("Share 2 more with the team…");
+    expect(row("a", can)).toBeUndefined();
+    expect(row("b")).toBeUndefined();
+  });
+
+  it("brings the tab forward and asks about the group, and changes nothing by itself", () => {
+    expect(planCommand(trip(), "sidebar.action", { id: "b", action: SHARE_GROUP_ACTION }, env)).toEqual({ actions: [], effects: [{ kind: "activate", id: "b" }, { kind: "shareGroup", id: "b", groupId: "g1" }] });
+    expect(() => planCommand(trip(), "sidebar.action", { id: "a", action: SHARE_GROUP_ACTION }, env)).toThrowError(expect.objectContaining({ code: "conflict" }));
   });
 });
 

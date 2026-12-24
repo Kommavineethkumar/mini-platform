@@ -6,7 +6,7 @@ import type { Signal } from "@preact/signals";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { OrgNotification } from "@mini/types";
-import { discussionEntryId } from "@mini/types/itemDiscussion";
+import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import type { SbEntry } from "../state/sidebarModel";
 import { presenting } from "../state/audience";
 import { AWAY_MS } from "../state/homeTeam";
@@ -111,6 +111,14 @@ it("a morning after: who is at work, what was said, what was given, each opening
   expect(section()).toBeNull();
   act(() => { people.value = [priya("other", "Budget")]; });
   expect(titles()).toEqual(["Priya"]);
+});
+
+it("a mention in the discussion of a project's item shows on its workspace's Home, which has no other row for it", async () => {
+  const mention = (id: string, projectId: string | null) => ({ id, kind: "message", sender: "Priya", title: discussionTitle(NOTES, `in-${id}`), body: "Hi", createdAt: NOW - 5 * MIN, readAt: null, workspaceId: "ws", projectId, conversationId: `c-${id}`, messageId: `m-${id}` }) as never;
+  notes(mention("project", "p1"), mention("here", null));
+  await index(talk("in-here", "Launch plan"));
+  show();
+  expect(rows()).toHaveLength(2);
 });
 
 it("the keyboard goes on to the next row when the pressed one goes", async () => {

@@ -54,17 +54,23 @@ export function itemLink(l: ItemLink): string | null {
   return parseItemLink(text) ? text : null;
 }
 
+/** A name or a value as a query writes it, or null for one with half a character in it. */
+const plain = (v: string): string | null => { try { return decodeURIComponent(v.replace(/\+/g, " ")); } catch { return null; } };
+
 /** The item a link names, or null when the text is anything else, in whole or in part. Never throws. */
 export function parseItemLink(text: unknown): ItemLink | null {
   if (typeof text !== "string" || text.length > LINK_MAX_LENGTH) return null;
   const m = PREFIX.exec(text);
   if (!m) return null;
   const query = text.slice(m[0].length);
-  // `%` without two hex digits is kept as text by URLSearchParams, which would hide what the sender meant.
+  // `%` without two hex digits would be read as text, which would hide what the sender meant.
   if (/[\s#]/.test(query) || LINK_UNSEEN.test(query) || /%(?![0-9A-Fa-f]{2})/.test(query)) return null;
   const said = new Map<string, string>();
-  for (const [k, v] of new URLSearchParams(query)) {
-    if (said.has(k)) return null;
+  // Read by hand: an app's worker has no `URLSearchParams`, and makes these links too (Platform tools).
+  for (const part of query.split("&")) {
+    if (!part) continue;
+    const at = part.indexOf("="), k = plain(at < 0 ? part : part.slice(0, at)), v = plain(at < 0 ? "" : part.slice(at + 1));
+    if (k === null || v === null || said.has(k)) return null;
     said.set(k, v);
   }
   const app = said.get("app"), view = said.get("view"), key = parseLinkKey(said.get(ITEM_LINK_PARAM)), workspace = said.get("ws"), project = said.get("prj");

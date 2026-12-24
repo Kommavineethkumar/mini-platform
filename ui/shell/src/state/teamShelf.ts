@@ -15,7 +15,7 @@ import { afterRead, missedOps, patchEntries } from "./itemDiscussionsLogic";
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { selfWindowId } from "./runtimeBus";
-import { itemDid, sharedViews, type SharedView } from "./sharedItems";
+import { itemDid, sharedViews, type SharedView, onShowIn } from "./sharedItems";
 import { appById, connection, contexts, eventTaps, toast } from "./store";
 import { SHELF_MAX, cleanNote, firstPos, moved, parseShelfEntry, retitled, shelfOrder, shelfValue, type ShelfEntry } from "./teamShelfLogic";
 
@@ -302,7 +302,7 @@ export function rowsOf(scope: CollabScope): ShelfRow[] {
       id: e.id, key: e.key, title, appId: e.app, ...(app ? { app: app.manifest.name } : {}), ...(e.note ? { note: e.note } : {}),
       by: `${e.by.id === scope.self?.id ? "you" : e.by.name}${e.via ? ` via ${e.via}` : ""}`, at: e.at, ...(blocked ? { blocked } : {}),
       open: () => {
-        if (!blocked && openItemOf({ appId: e.app, key: e.key, viewId: e.view })) return true;
+        if (!blocked && openItemOf({ appId: e.app, key: e.key, viewId: e.view }, scope)) return true;
         toast(`${title} cannot be opened. ${blocked ?? "Its app did not open it."}`, { icon: "warn" });
         return false;
       },
@@ -359,7 +359,7 @@ export function wireShelf(): void {
   // One sheet at the window's edge at a time, and none for a workspace the person has left.
   effect(() => { if (shelfSheet.value) untracked(closeDiscussions); });
   effect(() => { if (discussionSheet.value) untracked(closeShelf); });
-  effect(() => { const s = shelfSheet.peek(), key = activeTeamScope.value?.key; if (s && s.key !== key && ![...sharedViews.peek().values()].some((v) => v.scope.key === s.key)) untracked(closeShelf); });
+  effect(() => { const s = shelfSheet.peek(), key = activeTeamScope.value?.key; if (s && s.key !== key && !untracked(() => onShowIn(s.key))) untracked(closeShelf); });
 }
 
 /** For tests: forget everything this window holds. */

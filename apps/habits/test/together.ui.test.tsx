@@ -128,6 +128,21 @@ describe("keeping one of your own together", () => {
     await press("Undo");
     expect(mine()?.done).toEqual([TODAY]);
   });
+  it("takes a line on how it went, once it is done and somebody else keeps it, and shows theirs", async () => {
+    await run("habits.add.v1", { name: "Read" });
+    await open(); await press("More for Read"); await press("Keep it together"); await press("Keep it together"); await press("Read, Every day");
+    const id = team.entries().find((e) => e.id.startsWith("h:"))?.id.slice(2) ?? "", line = () => team.entries().find((e) => e.id === `n:${id}:me1`)?.value;
+    act(() => { team.put("asha", `m:${id}:t1:asha`, { name: "Asha", since: "2026-12-01", done: [TODAY] }); team.put("asha", `n:${id}:asha`, { day: TODAY, text: "On the train" }); }); await settle();
+    expect(text(".with-news")).toContain("Asha did it todayOn the train"); expect(names()).not.toContain("Say how it went");
+    await run("habits.tick.v1", { name: "Read" }); await emit("storage.changed", { appId: "dev.mini.habits", key: "ticks" });
+    await press("Say how it went"); expect(dialog()).toContain("How did Read go today?");
+    const save = async () => { await act(async () => { [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((b) => b.classList.contains("mini-btn-primary") || /^(Save|Remove)$/.test(nameOf(b)))?.click(); }); await settle(); };
+    const type = async (words: string) => { const field = document.querySelector("[role=dialog] input") as HTMLInputElement; await act(async () => { field.value = words; field.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+    await save(); expect(dialog()).toContain("Write a line first."); expect(line()).toBeUndefined();
+    await type("  Two   chapters "); await save(); expect(dialog()).toBe(""); expect(line()).toEqual({ day: TODAY, text: "Two chapters" });
+    expect(text(".with-mine")).toContain("You wrote about todayTwo chapters");
+    await press("Change what you wrote"); await type(""); await save(); expect(line()).toBeUndefined(); expect(names()).toContain("Say how it went");
+  });
   it("follows ticks from the launcher, a stop and a delete, also after Habits was closed", async () => {
     const { habit } = await run("habits.add.v1", { name: "Read" });
     await open(); await press("More for Read"); await press("Keep it together"); await press("Keep it together");

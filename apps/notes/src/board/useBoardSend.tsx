@@ -6,15 +6,17 @@ import { Portal } from "@mini/kit";
 import { isTeamWorkspace } from "@mini/types";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { extractActionItemLines } from "../core";
 import type { Todo } from "../todos/model";
 import { collabApi } from "../ui/collabApi";
 import { focusMore } from "../ui/EditorMenus";
 import type { Ref, Sel } from "../ui/types";
 import { BoardSheet } from "./BoardSheet";
+import { onBoardAsk, takeBoardAsk } from "./ask";
 import { CREATE, type BoardDeps } from "./send";
 
-/** Whether an installed app adds tasks to a board. Asked once for a workspace, and again when the apps change. */
-function useBoardHere(want: boolean, workspace: string | undefined): boolean {
+/** Whether an installed app adds tasks to a board; null until that is known. Asked once for a workspace, and again when the apps change. */
+function useBoardHere(want: boolean, workspace: string | undefined): boolean | null {
   const [known, setKnown] = useState<{ workspace: string | undefined; yes: boolean } | null>(null);
   const asked = known?.workspace === workspace;
   useEffect(() => {
@@ -27,7 +29,8 @@ function useBoardHere(want: boolean, workspace: string | undefined): boolean {
     const off = mini.on("apps.changed", ask);
     return () => { live = false; off(); };
   }, [want, workspace]);
-  return want && asked && !!known?.yes;
+  if (!want) return false;
+  return known && asked ? known.yes : null;
 }
 
 const placeNow = (): string => { const c = mini.context; return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]); };
@@ -44,6 +47,14 @@ export function useBoardSend({ sel, draft, count, readOnly, workspace, flush, ti
   // Closed for good when another note or place is shown, so coming back does not open it again.
   const gone = !!open && (open.noteId !== noteId || open.place !== placeNow());
   useEffect(() => { if (gone) setOpen(null); }, [gone]);
+  // Another app opened this note for its to-dos (ask.ts). With nothing to add, or no Board, the ask is over: it never opens later.
+  const [asks, heardAsk] = useState(0);
+  useEffect(() => onBoardAsk(() => heardAsk((n) => n + 1)), []);
+  useEffect(() => {
+    // `count` follows the words a moment later, so a note just opened is looked at itself.
+    const known = here || (here === false && (count > 0 || !extractActionItemLines(draft).length));
+    if (known && noteId && takeBoardAsk(noteId) && here) setOpen({ noteId, place: placeNow() });
+  }, [asks, here, noteId, count]);
   const close = () => { setOpen(null); setTimeout(focusMore, 0); };
   return {
     start: here && noteId ? () => setOpen({ noteId, place: placeNow() }) : undefined,

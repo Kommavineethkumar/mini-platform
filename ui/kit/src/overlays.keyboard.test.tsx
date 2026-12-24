@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, type ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { Chip, Dialog, Listbox, MenuItem, Popover, Segmented, Sheet, Tabs, ToastStack, rovingNext, useKeepFocus, type StackToast } from "./index";
+import { Chip, Dialog, Listbox, MenuItem, Popover, Segmented, Sheet, Tabs, ToastStack, focusToast, rovingNext, useKeepFocus, type StackToast } from "./index";
 
 const present = <T,>(v: T): NonNullable<T> => { if (v === null || v === undefined) throw new Error("expected a value"); return v as NonNullable<T>; };
 let root: HTMLElement;
@@ -292,6 +292,77 @@ describe("toasts", () => {
     act(() => el("#work").blur());
     page([]); await settle();
     expect(at()).toBe(document.body);
+  });
+
+  const undo = (id: number, run = () => {}): StackToast => ({ id, text: `t${id}`, actions: [{ label: `Undo ${id}`, run }] });
+  const stack = (items: StackToast[], o: Partial<Parameters<typeof ToastStack>[0]> = {}) =>
+    draw(<><button type="button" id="work">Work</button><ToastStack items={items} onDismiss={() => {}} {...o} /></>);
+  const go = (back?: () => void) => { let ok = false; act(() => { ok = focusToast(back); }); return ok; };
+
+  it("focusToast goes to the newest toast's first action, folded behind another one too, and says when there is none", () => {
+    stack([]);
+    expect(go()).toBe(false);
+    stack([undo(1), undo(2)]);
+    act(() => el("#work").focus());
+    expect(go()).toBe(true);
+    expect(at()?.textContent).toBe("Undo 2");
+    // A plain notice in front has nothing to press: the Undo folded behind it is what the person wants.
+    stack([undo(1), { id: 3, text: "Synced" }]);
+    act(() => el("#work").focus());
+    expect(go()).toBe(true);
+    expect(at()?.textContent).toBe("Undo 1");
+    expect(at()?.closest("[inert]")).toBeNull();
+    stack([{ id: 3, text: "Synced" }]);
+    expect(go()).toBe(true);
+    expect(at()?.getAttribute("aria-label")).toBe("Dismiss");
+  });
+
+  it("focusToast never lands on a request's answer: on an Undo beside it, else on the request's card, and Escape leaves it", () => {
+    const ask: StackToast = { id: "req:1", kind: "needs", text: "Allow?", dismissible: false, actions: [{ label: "Allow once", run: () => {} }] };
+    stack([undo(1), ask]);
+    act(() => el("#work").focus());
+    go();
+    expect(at()?.textContent).toBe("Undo 1");
+    stack([ask]);
+    act(() => el("#work").focus());
+    go();
+    expect(at()).toBe(el(".mini-toast"));
+    press("Escape");
+    expect(at()?.id).toBe("work");
+    expect(document.querySelectorAll(".mini-toast")).toHaveLength(1);
+  });
+
+  it("a toast the shortcut went to waits, and Escape or its action gives the keyboard back once", async () => {
+    const gone = vi.fn();
+    const back = vi.fn(() => el("#work").focus());
+    const timed = { ...undo(1), duration: 40 };
+    const o = { pauseOnHover: true, onDismiss: (id: StackToast["id"]) => { gone(id); stack([], o); } };
+    stack([timed], o);
+    act(() => el("#work").focus());
+    go(back);
+    await settle(120);
+    expect(gone).not.toHaveBeenCalled();
+    press("Escape");
+    await settle(200);
+    expect(gone).toHaveBeenCalledWith(1);
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(at()?.id).toBe("work");
+    stack([undo(2, () => stack([], o))], o);
+    go(back);
+    await act(async () => { at()?.click(); });
+    await settle();
+    expect(back).toHaveBeenCalledTimes(2);
+    expect(at()?.id).toBe("work");
+  });
+
+  it("the button the shortcut goes to says so, and only that one", () => {
+    stack([undo(1), undo(2)], { goShortcut: "Ctrl+Shift+," });
+    const said = [...document.querySelectorAll<HTMLElement>("[aria-keyshortcuts]")];
+    expect(said.map((b) => b.textContent)).toEqual(["Undo 2"]);
+    expect(said[0]?.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+,");
+    expect(said[0]?.title).toBe("Ctrl+Shift+, moves the keyboard here");
+    stack([{ id: 3, text: "Synced" }], { goShortcut: "Ctrl+Shift+," });
+    expect(el('[aria-label="Dismiss"]').getAttribute("aria-keyshortcuts")).toBe("Control+Shift+,");
   });
 });
 
