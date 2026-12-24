@@ -447,6 +447,7 @@ export function App() {
     onActivity: (id) => { activityRefresh(); lastRuns.current?.printed(id); },
     onLogChange: () => commandLabs.current?.changed(),
     onRunAgain: (id) => { void runAgain(id); },
+    onRunOnly: (id, command, cwd) => { const why = last.only(id, command, cwd); if (why && !ptyTaken()) mini.ui.toast(why); },
     onAskLast: (id) => { last.ask(id); },
     tellOf: (id) => same.tell(id),
     onListErrors: () => commandLabs.current?.toggleErrors(),

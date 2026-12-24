@@ -89,6 +89,8 @@ export interface LiveHooks {
   onLogChange?(): void;
   /** Labs, What to do after a command fails: its Run again and Ask the Agent were pressed in this session. */
   onRunAgain?(id: string): void;
+  /** Run only the tests that failed again: the runner's own command for them, in the folder they ran in. */
+  onRunOnly?(id: string, command: string, cwd: string): void;
   onAskLast?(id: string): void;
   /** The chat that waits for the command that ended last here (sameChat.ts). */
   tellOf?(id: string): Tell | null;
@@ -487,6 +489,7 @@ export class LiveSession {
       ask: () => h.onAskLast?.(this.id),
       tell: () => h.tellOf?.(this.id) ?? null,
       again: () => h.onRunAgain?.(this.id),
+      only: (command, cwd) => h.onRunOnly?.(this.id, command, cwd),
       list: () => (this.settings.labsOpenErrors && h.onListErrors ? () => h.onListErrors?.() : null),
       moved: () => { this.refreshCopilot(); this.refreshAskPill(); },
       shown: () => h.onLogChange?.(),

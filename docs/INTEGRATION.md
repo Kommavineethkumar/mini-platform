@@ -283,7 +283,7 @@ count comes back.
 
 ## `coding.lastrun`: a frame link for the errors of the last run
 
-Status: v1.1, 2026-12, part of "Errors from your last run, in the code" (Labs) and of "From your work" in the Agent. The shapes and
+Status: v1.2, 2026-12, part of "Errors from your last run, in the code" (Labs) and of "From your work" in the Agent. The shapes and
 parsers are `@mini/sdk/last-run` (`sdk/js/src/lastRun.ts`). Terminal provides it. The Editor consumes it, `optional`, only while its
 switch `labsRunErrors` is on; the Agent, `optional`, only while its Add menu is open. Terminal refuses any other consumer (`refused`). It follows its sessions for it only while the link is open: with nobody there it
 reads nothing and loads nothing, and the state it leaves behind is `{ v: 1, run: null }`.
@@ -301,6 +301,12 @@ the run that is known stay, and the list does not offer it.
 "Last errors in Terminal". The answer is `{ ok: true, title, text, ran? }`, the very attachment of Terminal's "Ask the Agent about it"
 (`askLastIntent`: secrets covered, at most 40,000 characters), or `{ ok: false, say }`. `again` stays the Editor's alone. For a run that
 runs again or watches, and when no answer comes, the Agent uses the places the state names and says that the full output is not there.
+1.2 adds an optional field to the state, `run.tests`, when the command ran tests (`ui/kit/src/testResults.ts` reads vitest, jest,
+`node --test`, pytest, `cargo test` and `go test`): `{ failed, list: [{ name, path, line?, words?, passed? }], whole }`. `failed` is the
+runner's own count. `list` holds at most 40 tests that failed, `name` being the groups and the test's own name with ` > ` between them;
+after only those ran again (or the whole command) and passed, the same tests with `passed`. `whole` names files of which every test ran,
+so one that is not in `list` passed; it is empty whenever the list is not complete. A test whose file is not known by its full path is
+left out. The Editor keeps asking for `^1.0.0`: without the field it shows no results beside tests. An older Editor ignores the field.
 `ui/shell/src/state/lastRunMixed.test.ts` runs the real broker with both sides of the shapes.
 
 ## `editor.front`: a frame link for the file in front in the Editor
