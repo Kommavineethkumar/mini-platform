@@ -56,7 +56,7 @@ export function SidePanel(props: {
     <aside ref={box} class={`spanel${props.over ? " over" : ""}`} aria-label={props.title} tabIndex={-1} onKeyDown={key} data-mini-region="side-panel" data-mini-region-label={props.title}>
       <div class="spanel-head">
         <h2>{props.title}</h2>
-        {props.note !== undefined && <span class="spanel-note" data-count={/^\d+\+?$/.test(String(props.note)) ? "" : undefined} aria-live="polite">{props.note}</span>}
+        {props.note !== undefined && <span class={`spanel-note${/^\d+\+?$/.test(String(props.note)) ? " mini-badge" : ""}`} aria-live="polite">{props.note}</span>}
         <span class="spanel-acts">{props.actions}<IconButton icon="x" label={`Close ${props.title.toLowerCase()}`} onClick={props.onClose} /></span>
       </div>
       {props.bar}

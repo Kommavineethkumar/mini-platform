@@ -127,7 +127,7 @@ body { overflow: hidden; }
   color: var(--muted);
   flex: none;
 }
-.term .side .head .count, .term .spanel-note[data-count] {
+.term .side .head .count {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;

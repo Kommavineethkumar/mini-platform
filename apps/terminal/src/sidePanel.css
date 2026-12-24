@@ -6,6 +6,8 @@
 .term .spanel-head { display: flex; flex: none; align-items: center; gap: var(--sp-2); box-sizing: border-box; min-height: 35px; /* the tab bar and the Sessions head: one line across the window */ padding: 0 var(--sp-15) 0 var(--sp-3); border-bottom: 1px solid var(--hair); }
 .term .spanel-head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .term .spanel-note { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* A bare count is the badge beside "Sessions"; "2 of 7" stays words. */
+.term .spanel-note.mini-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 var(--sp-1); font: var(--fw-medium) var(--fs-meta)/1 var(--mono); }
 .term .spanel-acts { display: inline-flex; align-items: center; gap: var(--sp-05); margin-inline-start: auto; }
 /* Inside the head: outside a 26 px button the ring ran into the lines above and below. */
 .term .spanel-acts :focus-visible { outline-offset: -2px; }
