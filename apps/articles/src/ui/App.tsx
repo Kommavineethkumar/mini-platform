@@ -18,6 +18,7 @@ import { Sun } from "./marks";
 import { useLabSwitch } from "./labSwitch";
 import { MoreMenu } from "./Menu";
 import { placeOfTitle, type From } from "./motion";
+import { Fewer } from "./Fewer";
 import { inOrder, NewTab } from "./NewTab";
 import { keyOf, placeOf, type Reading, type Tab } from "./params";
 import { SavedTab } from "./SavedTab";
@@ -32,6 +33,7 @@ import { Store, useStore } from "./store";
 import { takeSites } from "./takeSites";
 import { mine } from "./words";
 import { useSize } from "./useSize";
+import { LeftPage, WordsPage } from "./WordsPage";
 
 const TABS: { value: Tab; label: string }[] = [{ value: "new", label: "New" }, { value: "saved", label: "Saved" }, { value: "sites", label: "Sites" }];
 const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -104,7 +106,7 @@ export function App() {
     store.toast({ text: "The text is not kept here any more, so its page was opened." });
     void openAddress(a.url).catch((e) => store.failed("Could not open the page.", e));
   }, []);
-  const toMarks = () => { search.close(); setTab("saved"); setSiteId(null); setMarksOn(true); if (list.current) list.current.scrollTop = 0; if (!now.current.wide) setReading(null); };
+  const toMarks = () => { search.close(); store.go(null); setTab("saved"); setSiteId(null); setMarksOn(true); if (list.current) list.current.scrollTop = 0; if (!now.current.wide) setReading(null); };
 
   /** To the row the article was opened from, with the keyboard on it. Beside the list the article stays until the next Escape. */
   const toRow = useRef<string | null>(null);
@@ -151,7 +153,6 @@ export function App() {
     if (list.current) list.current.scrollTop = inSearch ? search.scroll : listAt.current;
     if (!inSearch) root.current?.querySelector<HTMLElement>(".to-search button")?.focus({ preventScroll: true });
   }, [inSearch]);
-  const toShort = () => short.open(state.sites, state.news);
   const wasMarks = useRef({ inMarks, tab });
   useLayoutEffect(() => {
     const was = wasMarks.current;
@@ -159,7 +160,30 @@ export function App() {
     if (inMarks && !was.inMarks) list.current?.querySelector<HTMLElement>(".marks .site-title")?.focus({ preventScroll: true });
     else if (was.inMarks && !inMarks && was.tab === tab) list.current?.querySelector<HTMLElement>(".to-marks button, [data-row]")?.focus({ preventScroll: true });
   }, [inMarks, tab]);
-  const pick = (to: Tab) => { if (to === tab && siteId) { closeSite(); return; } setTab(to); setSiteId(null); setMarksOn(false); if (list.current) list.current.scrollTop = 0; };
+  // A page about words takes the list's place, and gives the keyboard back to what opened it.
+  const wasPlace = useRef(state.place);
+  useLayoutEffect(() => {
+    const was = wasPlace.current, box = list.current;
+    wasPlace.current = state.place;
+    if (was === state.place || !box) return;
+    if (state.place) { if (!wide) setReading(null); box.scrollTop = 0; return; }
+    const to = [...(was?.at === "left" ? [".to-left"] : []), ".to-words", ".site-bar .btn", "[data-row]"].map((q) => box.querySelector<HTMLElement>(q)).find(Boolean);
+    to?.focus();
+  }, [state.place]);
+  useEffect(() => { if (bare && state.place) store.go(null); }, [bare, state.place]);
+  // "Fewer like this" may take the row it was opened from: the keyboard goes on with the one that is there now.
+  const fewerAt = useRef(-1);
+  useLayoutEffect(() => {
+    const rows = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
+    if (state.fewer) { fewerAt.current = rows().findIndex((r) => r.dataset.row === keyOf({ kind: "post", siteId: state.fewer?.siteId ?? "", id: state.fewer?.id ?? "" })); return; }
+    const at = fewerAt.current;
+    fewerAt.current = -1;
+    if (at < 0 || reading || state.place) return;
+    const t = setTimeout(() => { const all = rows(); if (!document.activeElement || document.activeElement === document.body) all[Math.min(at, all.length - 1)]?.focus({ preventScroll: true }); }, 250);
+    return () => clearTimeout(t);
+  }, [state.fewer]);
+  const toShort = () => short.open(state.sites, state.news);
+  const pick = (to: Tab) => { if (state.place) store.go(null); if (to === tab && siteId) { closeSite(); return; } setTab(to); setSiteId(null); setMarksOn(false); if (list.current) list.current.scrollTop = 0; };
 
   const go = useCallback((params: unknown) => {
     const place = placeOf(params);
@@ -168,6 +192,7 @@ export function App() {
     if (place.reading) { from.current = null; setReading(place.reading); if (place.reading.kind === "post") void store.mark([place.reading], true); }
     if (place.add) setAdd(place.add);
     if (place.bring) setBringing(true);
+    store.go(place.words ? { at: "words" } : null);
   }, []);
 
   const settled = () => !now.current.reading && (list.current?.scrollTop ?? 0) < 40;
@@ -184,7 +209,7 @@ export function App() {
     return () => { store.stop(); short.close(); search.stop(); ready(); for (const f of off) f(); window.removeEventListener("online", line); window.removeEventListener("offline", line); };
   }, []);
 
-  const post = reading?.kind === "post" ? state.news.find((p) => p.id === reading.id) ?? state.bySite[reading.siteId]?.find((p) => p.id === reading.id) : undefined;
+  const post = reading?.kind === "post" ? state.news.find((p) => p.id === reading.id) ?? state.left.find((p) => p.id === reading.id) ?? state.bySite[reading.siteId]?.find((p) => p.id === reading.id) : undefined;
   const page = reading?.kind === "page" ? state.saved.find((p) => p.id === reading.id) : undefined;
   const heading = post?.title ?? page?.title ?? (reading?.find ? search.titleOf(reading) : undefined) ?? site?.title;
   useEffect(() => { mini.ui.setTitle(heading ?? "Articles", heading ? "Articles" : TABS.find((t) => t.value === tab)?.label); }, [heading, tab]);
@@ -208,9 +233,11 @@ export function App() {
       to?.focus({ preventScroll: true });
       to?.closest(".row")?.scrollIntoView?.({ block: "nearest" });
     };
+    const everyPost = () => { const s = now.current.state; return [...s.news, ...s.left, ...Object.values(s.bySite).flat()]; };
+    const postOf = (r: Reading) => everyPost().find((p) => `post:${p.siteId}:${p.id}` === keyOf(r));
     const focusedPost = () => {
-      const key = (document.activeElement as HTMLElement | null)?.dataset?.row, s = now.current.state;
-      return key?.startsWith("post:") ? [...s.news, ...Object.values(s.bySite).flat()].find((p) => `post:${p.siteId}:${p.id}` === key) : undefined;
+      const key = (document.activeElement as HTMLElement | null)?.dataset?.row;
+      return key?.startsWith("post:") ? everyPost().find((p) => `post:${p.siteId}:${p.id}` === key) : undefined;
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || editable(e.target) || covered()) return;
@@ -223,7 +250,7 @@ export function App() {
         // In the article the arrows scroll the text, as they do everywhere.
         case "ArrowDown": case "ArrowUp": if (!inPane) { done(); step(e.key === "ArrowDown" ? 1 : -1); } break;
         case "Escape":
-          if (reading) { done(); back(wide && inPane); } else if (now.current.inSearch) { done(); closeSearch(); } else if (siteId) { done(); closeSite(); } else if (now.current.inShort) { done(); short.close(); } else if (now.current.inMarks) { done(); setMarksOn(false); }
+          if (reading) { done(); back(wide && inPane); } else if (now.current.inSearch) { done(); closeSearch(); } else if (now.current.state.place) { done(); store.go(null); } else if (siteId) { done(); closeSite(); } else if (now.current.inShort) { done(); short.close(); } else if (now.current.inMarks) { done(); setMarksOn(false); }
           break;
         case "s": case "S": {
           done();
@@ -234,6 +261,7 @@ export function App() {
           else void store.save({ url: p.url, title: p.title, post: p });
           break;
         }
+        case "f": case "F": { const p = inPane && reading?.kind === "post" ? postOf(reading) : focusedPost(); if (p) { done(); store.set({ fewer: p }); } break; }
         case "o": case "O": done(); acts.current?.open(); break;
         case "l": case "L": if (reading) { done(); acts.current?.listen(); } break;
         case "r": case "R": done(); void store.look(); break;
@@ -260,6 +288,7 @@ export function App() {
             <MoreMenu>{(close) => <>
               <MenuItem icon="refresh" shortcut="R" disabled={state.looking || !state.sites.length} onClick={() => { close(); void store.look(); }}>Look for new posts</MenuItem>
               <MenuItem icon="check" disabled={!unread} onClick={() => { close(); void store.markAll(); }}>Mark all as read</MenuItem>
+              {state.sites.length > 0 && <MenuItem icon="search" onClick={() => { close(); store.go({ at: "words" }); }}>Words to watch or leave out</MenuItem>}
               <MenuSep />
               <MenuItem icon="upload" disabled={bringer.busy} onClick={() => { close(); setBringing(true); }}>Bring sites from another reader</MenuItem>
               {state.sites.length > 0 && <MenuItem icon="download" onClick={() => { close(); takeSites(store); }}>Take your sites with you</MenuItem>}
@@ -276,6 +305,8 @@ export function App() {
               : state.error ? <div class="trouble"><ErrorNote error={state.error} /><Button onClick={() => void store.load()}>Try again</Button></div>
               : bare ? <Welcome onAdd={() => setAdd({ url: "", page: false })} onBring={() => setBringing(true)} />
               : inSearch ? <SearchResults store={store} state={state} run={search} reading={reading} onOpen={openFound} />
+              : state.place?.at === "words" ? <WordsPage store={store} state={state} siteId={state.place.siteId} />
+              : state.place ? <LeftPage store={store} state={state} reading={reading} onOpen={openPost} />
               : inShort ? <ShortVersion store={store} state={state} run={short} reading={reading} onOpen={openPost} />
               : tab === "new" ? (state.sites.length ? <NewTab store={store} state={state} reading={reading} onOpen={openPost} onShort={shortOn && state.news.filter((p) => !p.readAt).length >= FROM ? toShort : undefined} /> : <NoSites />)
               : inMarks ? <HighlightsPage store={store} state={state} current={articleId(post?.url ?? page?.url)} onOpen={(a, h) => void openHighlight(a, h)} onBack={() => setMarksOn(false)} />
@@ -293,6 +324,7 @@ export function App() {
         onSite={(id) => { setTab("sites"); setSiteId(id); setReading(null); }} onSaved={(id) => { setTab("saved"); setSiteId(null); openPage({ id }); }} />}
       {bringing && !bringer.busy && <BringDialog sites={state.sites} onClose={() => setBringing(false)}
         onFollow={(picked) => { setBringing(false); setTab("sites"); setSiteId(null); void bringer.start(picked); }} />}
+      {state.fewer && <Fewer key={state.fewer.id} store={store} state={state} post={state.fewer} />}
       {keys && <Shortcuts onClose={() => setKeys(false)} />}
       <p class="sr-only" role="status">{state.said}</p>
       <ToastStack items={state.toasts} onDismiss={(id) => store.dismiss(id)} center pauseOnHover pauseWhenHidden undoWindowMs={UNDO_WINDOW_MS} />

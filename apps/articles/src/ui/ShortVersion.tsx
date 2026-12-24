@@ -7,14 +7,15 @@ import type { Post } from "../core/types";
 import { Sun } from "./marks";
 import { keyOf, type Reading } from "./params";
 import { Rows } from "./Rows";
-import { useShortRun, type ShortRun, type Stop } from "./shortRun";
+import { useShortRun, WATCHED, type ShortRun, type Stop } from "./shortRun";
 import type { State, Store } from "./store";
 import { plural } from "./words";
+import { whyWords } from "./wordWords";
 
-/** The posts as they are now: read since, or gone with their site. */
-export function latest(posts: Post[], state: Pick<State, "news" | "sites">): Post[] {
-  const now = new Map(state.news.map((p) => [p.id, p])), sites = new Set(state.sites.map((s) => s.id));
-  return posts.flatMap((p) => (sites.has(p.siteId) ? [now.get(p.id) ?? p] : []));
+/** The posts as they are now: read since, or gone with their site or by a word. */
+export function latest(posts: Post[], state: Pick<State, "news" | "sites" | "left">): Post[] {
+  const now = new Map(state.news.map((p) => [p.id, p])), sites = new Set(state.sites.map((s) => s.id)), out = new Set(state.left.map((p) => p.id));
+  return posts.flatMap((p) => (sites.has(p.siteId) && !out.has(p.id) ? [now.get(p.id) ?? p] : []));
 }
 
 const WHY: Record<Stop, string> = {
@@ -27,7 +28,8 @@ const WHY: Record<Stop, string> = {
 
 export function ShortVersion({ store, state, run, reading, onOpen }: { store: Store; state: State; run: ShortRun; reading: Reading | null; onOpen: (p: Post) => void }) {
   const now = useShortRun(run);
-  const waiting = run.waiting(), lines = run.stories().length;
+  const here = (s: Story<Post>) => latest([s.lead, ...s.also], state).length > 0;
+  const waiting = run.waiting(), lines = run.stories().filter(here).length;
   useEffect(() => { store.say(waiting ? "Writing the short version" : "The short version is ready"); }, [waiting > 0]);
 
   const posts = latest(run.posts(), state), unread = posts.some((p) => !p.readAt);
@@ -50,8 +52,8 @@ export function ShortVersion({ store, state, run, reading, onOpen }: { store: St
       )}
       <Rows>
         {now.groups.map((g) => {
-          const site = state.sites.find((s) => s.id === g.siteId);
-          return site && (
+          const site = g.siteId === WATCHED ? { title: "Watched" } : state.sites.find((s) => s.id === g.siteId);
+          return site && [...g.shown, ...g.folded].some(here) && (
             <section key={g.siteId} class="group" aria-labelledby={`short-${g.siteId}`}>
               <h3 class="brief-site" id={`short-${g.siteId}`} dir="auto">{site.title}</h3>
               {/* biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari */}
@@ -90,6 +92,7 @@ function ShortRow({ story, run, state, reading, quiet, onOpen }: { story: Story<
   const key = (p: Post) => keyOf({ kind: "post", siteId: p.siteId, id: p.id });
   const current = (p: Post) => (now === key(p) ? "true" as const : undefined);
   // A first sentence can be about anything, so its post's title stands under it.
+  const why = post.watched ? [state.sites.find((s) => s.id === post.siteId)?.title, whyWords(post)] : [];
   const own = line?.own === true, titled = own && line.text !== post.title;
   const read = [post, ...also].every((p) => p.readAt);
   return (
@@ -99,8 +102,9 @@ function ShortRow({ story, run, state, reading, quiet, onOpen }: { story: Story<
         <button type="button" class="row-hit" data-row={key(post)} aria-current={current(post)} title={post.title} aria-label={line ? undefined : post.title} aria-busy={line ? undefined : "true"} onClick={() => onOpen(post)}>
           {line ? <span class="row-title brief-line" dir="auto" key="line">{line.text}</span> : <span class="brief-wait" key="wait"><Skeleton width="94%" height={11} /><Skeleton width="52%" height={11} /></span>}
         </button>
-        {(read || titled || (own && !quiet)) && (
+        {(read || titled || (own && !quiet) || why.length > 0) && (
           <p class="brief-also">
+            {why.map((w) => w && <span key={w} dir="auto">{w}</span>)}
             {read && <span>Read</span>}
             {own && !quiet && <span>In its own words</span>}
             {titled && <span dir="auto">{post.title}</span>}

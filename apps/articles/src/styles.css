@@ -349,3 +349,40 @@ body { overflow: hidden; }
 .listen-speed { min-width: 48px; font-variant-numeric: tabular-nums; }
 .listen-light { position: absolute; box-sizing: content-box; z-index: -1; /* style-ok: behind the words being read */ padding: var(--sp-1) var(--sp-3); margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-3)); border-radius: var(--r-lg); background: var(--sel); animation: mini-fade var(--dur-settle) var(--ease); }
 @media (forced-colors: active) { .listen-light { outline: 1px solid Highlight; } }
+
+/* ------------------------------------------------------------------ the person's words */
+.row-why { color: var(--ink2); }
+.row[data-dim] .row-why { color: var(--faint); }
+/* A line ends with the dot, and never in the middle of "You watch for: ferry". */
+:is(.row-why, .word .row-facts) > span { display: inline-block; }
+:is(.row-why, .word .row-facts) > span + span::before { content: none; }
+:is(.row-why, .word .row-facts) > span:not(:last-child)::after { content: "·"; padding-inline: var(--sp-15); color: var(--faint); }
+/* Over the end of the title, so the words keep the whole width while nobody points at them. */
+.row-more { position: absolute; inset: var(--sp-15) var(--sp-1) auto auto; border-radius: var(--r-md); background: var(--ground); }
+.row-more[data-open] { opacity: 1; }
+@media (hover: none) { .row-more { display: none; } }
+.words { display: flex; flex-direction: column; flex: 1; padding-bottom: var(--sp-6); }
+.words-head { padding: var(--sp-3) var(--sp-25) var(--sp-6); }
+.words-head p { font-size: var(--fs-body); line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.words-head .brief-title { overflow-wrap: anywhere; }
+.words-part { display: flex; flex-direction: column; gap: var(--sp-1); margin-inline: var(--sp-25); padding-block: var(--sp-4) var(--sp-8); box-shadow: inset 0 1px 0 var(--hair-0); font-size: var(--fs-body); line-height: 1.5; }
+.words-part > h3 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--ink); }
+.words-add { display: flex; align-items: flex-start; gap: var(--sp-2); padding-top: var(--sp-25); }
+.words-add > :first-child { flex: 1; min-width: 0; }
+.words-list { padding-top: var(--sp-2); }
+.word { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); padding-block: var(--sp-2); }
+.word > div { display: flex; flex-direction: column; min-width: 0; }
+.word-text { font-family: var(--read); font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
+.word-note { font-size: var(--fs-sm); color: var(--ink2); }
+.words-link { display: flex; align-self: flex-start; margin-inline-start: calc(-1 * var(--sp-2)); color: var(--ink2); }
+.words-more { padding-inline: var(--sp-25); font-size: var(--fs-body); line-height: 1.5; }
+.words-to { padding: 0 var(--sp-25) var(--sp-4); }
+.left-day { padding: var(--sp-1) var(--sp-25); font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--ink2); }
+.site-words { font-size: var(--fs-body); line-height: 1.5; color: var(--ink2); padding-top: var(--sp-1); overflow-wrap: anywhere; }
+.end .btn + .btn { margin-top: 0; }
+.fewer { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-body); line-height: 1.5; color: var(--ink2); }
+.fewer-where { display: flex; align-items: center; gap: var(--sp-3); }
+.fewer-group { display: flex; flex-direction: column; gap: var(--sp-2); }
+.fewer-group h3 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); letter-spacing: 0; color: var(--muted); }
+.fewer-group > div { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.fewer-pick { max-width: 100%; }

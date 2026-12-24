@@ -159,9 +159,34 @@ runs until it is pressed. It is one page of single lines, by site in the order o
   counts words by spaces), so those posts stand in their own words too.
 * Lines are kept as `line:<site>:<post>` with a hash of the post, made again when the post is edited, and go when its text goes.
 
+## Your words
+
+A busy site is followed for a few of its posts. A person can leave a word out, watch for one, or follow a site for a few words only.
+**Nothing is deleted, and nothing goes without a trace**: a post that is left out waits under its site, and New ends with "6 left out by
+your words today", which shows them with the word that did it.
+
+* **What wins** (`core/chosen.ts`, one place for New, the widget, the launcher, the short version and the copies kept ready). A word that is
+  watched for wins over everything; then a word that is left out; then "only these". A post with a watched word stands first under New,
+  also from a busy site's fold, with "You watch for: Kaveri". The page says so where two words disagree.
+* **Fewer like this** (F on a row, or the article's menu) offers what the post has: its site's own labels (`category` in feeds) and the
+  words of its title. One press leaves one out, for that site unless the person says all, with Undo. Mini never picks a word itself.
+* **Your words** (the "..." menu, a site's options, the launcher) is the one place for all of it. Each word says how many posts it caught in
+  two weeks. They are counted as they come, because a busy site's posts of two weeks are more than we keep.
+* **What counts as mentioning** (`core/wordMatch.ts`). Whole words in the title, the first lines, the labels and the text that is kept
+  (its first 30,000 characters). Case, accents, a possessive and a simple English plural do not matter ("election" finds "elections", not
+  the other way round). Tamil and Korean words are found with their common endings. Chinese, Japanese and Thai have no spaces, so a word is
+  found inside the text: a katakana word only when it stands whole, but 京都 is also found in 東京都, and a longer word is the way out. One
+  character alone is refused. No pattern is ever made from a word.
+* **How it stays quick.** Which words a post mentions is kept with the post, so taking a word away is instant. A new word is looked for in
+  the posts of the last two weeks: every title, and up to 1,500 texts while there is time.
+* Only posts that come after a site was followed are left out, counted or put first. What was there before never came as new.
+* The words stay on this device, 100 at most, and are not in the file of sites. No agent can read or change them.
+* **No notices.** A notice for a watched word was planned. The `notify` capability is granted without asking and cannot be declined, so
+  Articles does not ask for it. When it can be optional, it can be offered for each word, off by default.
+
 ## Words
 
-Follow, unfollow, site, post, saved page. Not feed, RSS, Atom, OPML, import, subscription, unread count or offline cache; those stay in
+Follow, unfollow, site, post, saved page. Watch for, leave out, your words. Not feed, RSS, Atom, OPML, import, subscription, unread count, offline cache, filter, mute, keyword or rule; those stay in
 search keywords and under "Technical details", and ".opml" in small print where a person has to recognise the file.
 
 ## Safety

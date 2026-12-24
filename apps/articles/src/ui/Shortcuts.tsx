@@ -5,6 +5,7 @@ const KEYS: [string[], string][] = [
   [["↵"], "Read the post"],
   [["esc"], "Back to the list"],
   [["S"], "Save, or remove from Saved"],
+  [["F"], "Fewer like this"],
   [["O"], "Open the page in the Browser"],
   [["/"], "Search saved pages and posts"],
   [[formatShortcut("Mod+F")], "Find in the article"],

@@ -2,7 +2,7 @@
 export type Tab = "new" | "saved" | "sites";
 /** `find`: the words it was found by; it opens where they stand, with them marked. */
 export type Reading = ({ kind: "post"; siteId: string; id: string } | { kind: "page"; id: string }) & { find?: string };
-export interface Place { tab?: Tab; reading?: Reading; add?: { url: string; page: boolean }; /** Opens "Bring sites from another reader". */ bring?: true; /** Opens "Highlights" under Saved. */ marks?: true }
+export interface Place { tab?: Tab; reading?: Reading; add?: { url: string; page: boolean }; /** Opens "Bring sites from another reader". */ bring?: true; /** Opens "Highlights" under Saved. */ marks?: true; /** Opens "Your words". */ words?: true }
 
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 && v.length <= 4096 ? v : null);
@@ -13,6 +13,7 @@ export function placeOf(params: unknown): Place | null {
   if (p.intent === "share.url") { const url = str(rec(p.data)?.url); return url ? { add: { url, page: true } } : null; }
   if (p.highlights === true) return { tab: "saved", marks: true };
   if (p.bring === true) return { tab: "sites", bring: true };
+  if (p.words === true) return { tab: "new", words: true };
   const post = rec(p.post), to = str(p.add), siteId = str(p.site) ?? str(post?.siteId), id = str(p.post) ?? str(post?.id), page = str(p.saved) ?? str(p.page), words = str(p.find)?.slice(0, 200), find = words ? { find: words } : {};
   if (siteId && id) return { tab: "new", reading: { kind: "post", siteId, id, ...find } };
   if (page) return { tab: "saved", reading: { kind: "page", id: page, ...find } };

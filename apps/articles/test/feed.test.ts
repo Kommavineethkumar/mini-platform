@@ -147,3 +147,19 @@ describe("feeds a page names", () => {
     ]);
   });
 });
+
+describe("a site's own labels", () => {
+  const item = (inside: string) => read(`<rss xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>x</title><item><title>A</title><link>https://river.example/a</link>${inside}</item></channel></rss>`).posts[0]?.topics;
+  it("in RSS, Atom and JSON Feed, as plain words, each once", () => {
+    expect(item("<category>Boats</category><category domain=\"tag\"><![CDATA[ Rope &amp; knots ]]></category><category>boats</category><dc:subject>Tides</dc:subject>")).toEqual(["Boats", "Rope & knots", "Tides"]);
+    expect(read(`<feed xmlns="http://www.w3.org/2005/Atom"><title>x</title><entry><title>A</title><id>1</id><category term="boats-7" label="Boats"/><category term="tides"/><category term="https://x.example/tag"/></entry></feed>`).posts[0]?.topics).toEqual(["Boats", "tides"]);
+    expect(read(JSON.stringify({ version: "https://jsonfeed.org/version/1.1", title: "x", items: [{ id: "1", title: "A", tags: ["Boats", { a: 1 }, null, 7, "Tides"] }] })).posts[0]?.topics).toEqual(["Boats", "7", "Tides"]);
+    expect(item("")).toBeUndefined();
+  });
+  it("within limits, and never as anything but text", () => {
+    const many = item(Array.from({ length: 200 }, (_, i) => `<category>${"long ".repeat(200)}${i}</category><category>Label ${i}</category>`).join(""));
+    expect(many?.length).toBeLessThanOrEqual(LIMITS.topics);
+    expect(Math.max(...(many ?? []).map((t) => t.length))).toBeLessThanOrEqual(LIMITS.topic);
+    expect(item("<category><![CDATA[<b>Bold</b> \u202Etxt]]></category><category>  </category><category>***</category>")).toEqual(["Bold txt"]);
+  });
+});

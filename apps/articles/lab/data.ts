@@ -1,11 +1,13 @@
 // Invented sites and posts for the preview. The names, addresses and people are made up; the texts were written for this page.
-import type { Block, FeedPreview, Post, SavedPage, Site } from "../src/core/types";
+import type { Block, FeedPreview, Post, SavedPage, Site, Word } from "../src/core/types";
 
 export interface Sample {
   sites: Site[]; posts: Post[]; bodies: Record<string, string>; pages: Record<string, string>;
   saved: SavedPage[]; savedBlocks: Record<string, Block[]>; pictures: Record<string, string>; feeds: Record<string, FeedPreview[]>;
   /** Records of highlights, by storage key. */
   marks?: Record<string, unknown>;
+  /** What the person watches for or leaves out. */
+  words: Word[];
 }
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 
@@ -18,7 +20,7 @@ const kite = svg(1200, 700, `<defs><linearGradient id="k" x1="0" y1="0" x2="0" y
 const loaf = svg(1000, 660, `<rect width="1000" height="660" fill="#2f2a26"/><ellipse cx="500" cy="500" rx="380" ry="60" fill="#211d1a"/><path d="M160 470C150 280 330 190 500 190S850 280 840 470C840 520 160 520 160 470Z" fill="#b9793c"/><path d="M160 470C150 280 330 190 500 190S850 280 840 470C700 430 300 430 160 470Z" fill="#cf9351"/><g stroke="#f0d3a3" stroke-width="14" stroke-linecap="round"><path d="M340 280 400 380M470 250 520 370M600 260 640 370"/></g>`);
 
 export function sample(now = Date.now()): Sample {
-  const s: Sample = { sites: [], posts: [], bodies: {}, pages: {}, saved: [], savedBlocks: {}, pictures: {}, feeds: {} };
+  const s: Sample = { sites: [], posts: [], bodies: {}, pages: {}, saved: [], savedBlocks: {}, pictures: {}, feeds: {}, words: [] };
   const looked = now - 12 * MIN;
   const pic = (name: string, src: string) => { const url = `https://pictures.example/${name}.png`; s.pictures[url] = src; return url; };
   const P = { shore: pic("shore", shore), scar: pic("scar", scar), chair: pic("chair", chair), kite: pic("kite", kite), loaf: pic("loaf", loaf) };
@@ -98,7 +100,9 @@ done</pre>
     ["Library adds a room for people who hum", ""], ["Bridge closed for one night of painting", ""], ["Record catch of umbrellas after gale", ""], ["School choir to sing from the ferry", ""], ["Harbour master retires after 41 years", ""],
     ["New benches face the water this time", ""], ["Storm warning lifted along the coast", ""], ["Allotment waiting list falls to two years", ""], ["Clock tower three minutes fast, by choice", ""], ["Market moves indoors until spring", ""], ["Two swans, one car park, no agreement", ""], ["Night bus gets a second driver", ""],
   ];
-  for (const [i, [title, summary]] of ledger.entries()) post("harbourledger", `ledger-${i}`, (0.4 + i * 1.9) * HOUR, title, summary || "The full report is on our site.", 40, `<p>${summary || "The full report is on our site."}</p>`, { partial: true });
+  /** The paper's own labels, by the number of the post. */
+  const labels: Record<number, string[]> = { 0: ["Council", "Harbour"], 1: ["Transport", "Harbour"], 2: ["Rope Street", "Food"], 3: ["Council", "Books"], 4: ["Transport"], 6: ["Schools"], 9: ["Weather"], 13: ["Transport", "Animals"], 14: ["Transport"] };
+  for (const [i, [title, summary]] of ledger.entries()) post("harbourledger", `ledger-${i}`, (0.4 + i * 1.9) * HOUR, title, summary || "The full report is on our site.", 40, `<p>${summary || "The full report is on our site."}</p>`, { partial: true, ...(labels[i] ? { topics: labels[i] } : {}) });
   s.pages["https://harbourledger.example/ledger-0"] = `<html><head><title>Council votes to keep the old lighthouse lit</title></head><body><article><p>The lamp costs less to run than a street light, the engineer told the meeting, and boats still thank it.</p><p>Eleven councillors voted for, two against, and one was on the ferry. The lighthouse has not been needed for navigation since the new buoys were laid, but it has stayed on by habit, and the habit now has a budget line.</p><p>“You can put a price on a lamp,” said the oldest member of the harbour rowing club from the public seats. “It is harder to put one on coming round the point at night and seeing somebody has left it on for you.”</p><p>The bulb will be changed in March.</p></article></body></html>`;
   earlier("kiteweather", ["Steady wind from the west", "A kite for no wind at all", "String, and how it lies", "The field behind the school", "Reading clouds badly"], [16, 24, 30, 43, 50]);
 

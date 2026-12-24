@@ -4,8 +4,9 @@
 // Two writers can meet: the hourly check adds posts while a person marks one as read. So a record that more than one action changes is
 // only ever changed through `change`, a compare-and-swap that reads again when someone else was first. Nobody's read mark is lost.
 import { isNew } from "./cadence";
+import { chosenOf, fateOf, watchedFirst, type Chosen } from "./chosen";
 import type { Ctx } from "./net";
-import { KEYS, type Post, type SavedPage, type Site } from "./types";
+import { KEYS, type Post, type SavedPage, type Site, type Word } from "./types";
 import { addressKey } from "./url";
 
 // ------------------------------------------------------------------ records, with what only the worker needs
@@ -22,7 +23,7 @@ export interface StoredSite extends Site {
   lost?: number;
   newAt?: number;
 }
-export interface StoredPost extends Post { stamp?: string }
+export interface StoredPost extends Post { stamp?: string; /** The keys of the words it mentions (core/chosenStore.ts), also of words taken away since. */ hits?: string[] }
 export interface StoredPage extends SavedPage {
   /** The pictures its blocks wait for, by number. */
   want?: number[];
@@ -35,7 +36,7 @@ export interface StoredPage extends SavedPage {
 export interface Kept<T> { it: T; keptAt: number }
 
 /** The new posts of one site in short: all the widget needs, so it never reads whole lists (it has 50 ms). */
-export interface FreshSite { title: string; perWeek?: number; count: number; items: { id: string; title: string; at: number; seenAt: number }[] }
+export interface FreshSite { title: string; perWeek?: number; count: number; items: { id: string; title: string; at: number; seenAt: number; watched?: string[] }[] }
 
 export const KEPT_DAYS = 30;
 export const PREFIX = { site: "site:", saved: "saved:", keptSite: "keptsite:", keptPage: "keptpage:" } as const;
@@ -53,7 +54,7 @@ export function publicSite(s: StoredSite): Site {
   return site;
 }
 export function publicPost(p: StoredPost): Post {
-  const { stamp: _stamp, ...post } = p;
+  const { stamp: _stamp, hits: _hits, ...post } = p;
   return post;
 }
 export function publicPage(p: StoredPage): SavedPage {
@@ -104,6 +105,11 @@ export const siteList = async (ctx: Ctx): Promise<StoredSite[]> => (await all<St
 /** Address key to site id, by the address of the posts. */
 export const followedBy = (sites: readonly StoredSite[]): Map<string, string> => new Map(sites.map((s) => [addressKey(s.feed), s.id]));
 
+// ------------------------------------------------------------------ the person's words
+
+export async function wordsKept(ctx: Ctx): Promise<Word[]> { const v = await get<Word[]>(ctx, KEYS.chosen); return Array.isArray(v) ? v : []; }
+export const chosenNow = async (ctx: Ctx): Promise<Chosen> => chosenOf(await wordsKept(ctx));
+
 // ------------------------------------------------------------------ posts
 
 export const postsOf = async (ctx: Ctx, siteId: string): Promise<StoredPost[]> => { const v = await get<StoredPost[]>(ctx, KEYS.posts(siteId)); return Array.isArray(v) ? v : []; };
@@ -120,13 +126,14 @@ export async function eachPosts(ctx: Ctx, siteIds: readonly string[], see: (site
 /** Brings the short list for the widget up to date for some sites. Reads the posts inside the change, so the last writer is right. */
 export async function syncFresh(ctx: Ctx, siteIds: readonly string[], now = Date.now()): Promise<Record<string, FreshSite>> {
   return (await change<Record<string, FreshSite>>(ctx, FRESH, async (cur) => {
-    const next = { ...(cur ?? {}) };
+    const next = { ...(cur ?? {}) }, chosen = await chosenNow(ctx);
     const sites = new Map<string, StoredSite>();
     for (const id of siteIds) { const s = await get<StoredSite>(ctx, KEYS.site(id)); if (s) sites.set(id, s); else delete next[id]; }
     await eachPosts(ctx, [...sites.keys()], (id, posts) => {
-      const site = sites.get(id), fresh = posts.filter((p) => isNew(p, now));
+      const site = sites.get(id);
+      const by = watchedFirst(posts.filter((p) => isNew(p, now)).map((p) => ({ ...p, ...fateOf(chosen, p, now) })).filter((p) => !p.left)), fresh = [...by.watched, ...by.rest];
       if (!site || !fresh.length) { delete next[id]; return; }
-      next[id] = { title: site.title, ...(site.perWeek !== undefined ? { perWeek: site.perWeek } : {}), count: fresh.length, items: fresh.slice(0, FRESH_ITEMS).map((p) => ({ id: p.id, title: p.title.slice(0, 160), at: p.at, seenAt: p.seenAt })) };
+      next[id] = { title: site.title, ...(site.perWeek !== undefined ? { perWeek: site.perWeek } : {}), count: fresh.length, items: fresh.slice(0, FRESH_ITEMS).map((p) => ({ id: p.id, title: p.title.slice(0, 160), at: p.at, seenAt: p.seenAt, ...(p.watched ? { watched: p.watched.slice(0, 3) } : {}) })) };
     });
     return next;
   })) ?? {};
@@ -141,7 +148,10 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
     if (!over(value)) continue;
     const id = key.slice(PREFIX.keptSite.length);
     // Followed again since: its posts are in use, and only the old record goes.
-    if (!(await get(ctx, KEYS.site(id)))) await deleteAll(ctx, [KEYS.posts(id), ...(await keysUnder(ctx, bodiesOf(id))), ...(await keysUnder(ctx, linesOf(id))), KEYS.words(`s:${id}`), KEYS.reword(`s:${id}`)]);
+    if (!(await get(ctx, KEYS.site(id)))) {
+      await deleteAll(ctx, [KEYS.posts(id), ...(await keysUnder(ctx, bodiesOf(id))), ...(await keysUnder(ctx, linesOf(id))), KEYS.words(`s:${id}`), KEYS.reword(`s:${id}`)]);
+      await change<Word[]>(ctx, KEYS.chosen, (cur) => (cur?.some((w) => w.siteId === id) ? cur.filter((w) => w.siteId !== id) : undefined));
+    }
     await del(ctx, key);
   }
   for (const { key, value } of await all<Kept<StoredPage>>(ctx, PREFIX.keptPage)) {

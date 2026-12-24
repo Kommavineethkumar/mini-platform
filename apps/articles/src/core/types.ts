@@ -70,7 +70,26 @@ export interface Post {
   old?: true;
   /** The saved copy of this post, when there is one. */
   savedId?: string;
+  /** What the site says it is about, in the site's own words. */
+  topics?: string[];
+  /** The words the person watches for that it mentions (core/chosen.ts): it comes first under New. Never kept, worked out when asked. */
+  watched?: string[];
+  /** The words that keep it out of New. Empty when its site only sends what the person chose, and this has none of it. Never kept either. */
+  left?: string[];
 }
+
+/** What a word does with the posts that mention it: puts them first, keeps them out of New, or is one of the few a site is followed for. */
+export type WordKind = "watched" | "left" | "only";
+export interface Word {
+  id: string;
+  kind: WordKind;
+  /** As the person wrote it. */
+  text: string;
+  /** For the posts of this site alone. Always there with "only", never with "watched". */
+  siteId?: string;
+  addedAt: number;
+}
+export interface WordSeen extends Word { /** Posts of the last LIMITS.wordDays days that mention it. */ caught: number }
 
 /** The body of a post as the site sent it: HTML text, never rendered as HTML. */
 export interface PostBody { html: string; cut?: true }
@@ -156,6 +175,15 @@ export const LIMITS = {
   newDays: 14,
   /** How long a copy that Articles made by itself is kept. */
   autoDays: 14,
+  /** Labels of the site kept with a post, and characters of one. */
+  topics: 12,
+  topic: 60,
+  /** Words the person chose, of every kind together. */
+  words: 100,
+  /** How far back a word is looked for, and its posts are counted. */
+  wordDays: 14,
+  /** Posts left out of New that are listed. */
+  left: 500,
   savedPages: 1000,
   blocks: 4000,
   picturesPerPage: 60,
@@ -180,6 +208,9 @@ export const KEYS = {
   words: (name: string) => `words1:${name}`,
   /** The words of a site ("s:<site>") or a page ("p:<page>") are about to change, or did: core/search.ts. */
   reword: (name: string) => `reword:${name}`,
+  /** The words the person chose, and how many posts each has caught, by day. */
+  chosen: "chosen",
+  caught: "caught",
 } as const;
 
 // ------------------------------------------------------------------ actions (all `handler: "worker"`)
@@ -196,8 +227,13 @@ export interface Actions {
   /** Checks sites for new posts: one (`id`), or every site that is due (`force`: every site). The hourly schedule calls it with no input. */
   "articles.refresh.v1": { input: { id?: string; force?: boolean }; output: { checked: number; added: number; failed: { id: string; title: string; problem: string }[] } };
   "articles.sites.list.v1": { input: Record<string, never>; output: { sites: Site[] } };
-  /** `scope` new: unread and inside LIMITS.newDays, plus those in `keep` (read in this visit). site: every kept post of one site. */
-  "articles.posts.list.v1": { input: { scope: "new" | "site"; siteId?: string; keep?: string[] }; output: { posts: Post[] } };
+  /** `scope` new: unread and inside LIMITS.newDays, plus those in `keep` (read in this visit), without the ones the person's words leave out;
+   * those of the last LIMITS.wordDays days are in `left`. site: every kept post of one site. */
+  "articles.posts.list.v1": { input: { scope: "new" | "site"; siteId?: string; keep?: string[] }; output: { posts: Post[]; left?: Post[] } };
+  "articles.words.list.v1": { input: Record<string, never>; output: { words: WordSeen[] } };
+  /** Applies at once, also to the posts that are here already. `had`: there was such a word, and nothing changed. */
+  "articles.words.add.v1": { input: { kind: WordKind; text: string; siteId?: string }; output: { word: WordSeen; had?: true; undo?: unknown } };
+  "articles.words.remove.v1": { input: { id: string }; output: { removed: boolean; undo?: unknown } };
   "articles.post.get.v1": { input: { siteId: string; id: string }; output: { post: Post; body: PostBody | null } };
   "articles.posts.mark.v1": { input: { items: { siteId: string; id: string }[]; read: boolean }; output: { changed: number } };
   /** The lines of the short version that are kept already and still fit their posts. */

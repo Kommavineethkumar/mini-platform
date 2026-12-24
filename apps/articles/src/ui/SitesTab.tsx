@@ -13,6 +13,7 @@ import { Row } from "./Row";
 import { Rows } from "./Rows";
 import { RowSkeletons } from "./Skeletons";
 import type { State, Store } from "./store";
+import { siteSays } from "./wordWords";
 import { FROM_PAGE, hostOf, longAgo, rhythmWords } from "./words";
 
 /** Why nothing comes from a site at the moment, in one line. */
@@ -59,7 +60,7 @@ function Rename({ site, onClose, onSave }: { site: Site; onClose: () => void; on
 export function SitePage({ store, state, site, reading, onOpen, onBack }: { store: Store; state: State; site: Site; reading: Reading | null; onOpen: (p: Post) => void; onBack: () => void }) {
   const [renaming, setRenaming] = useState(false);
   const posts = state.bySite[site.id];
-  const now = reading && keyOf(reading);
+  const now = reading && keyOf(reading), says = siteSays(state.words, site.id);
   useEffect(() => { store.want(site.id); }, [site.id, posts === undefined]);
   return (
     <div class="site mini-settle-sm" key={site.id}>
@@ -70,6 +71,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
           <MenuItem icon="refresh" onClick={() => { close(); void store.checkSite(site); }}>Look for new posts</MenuItem>
           <MenuItem icon="globe" onClick={() => { close(); void openAddress(site.home); }}>Open the site</MenuItem>
           <MenuItem icon="edit" onClick={() => { close(); setRenaming(true); }}>Rename</MenuItem>
+          <MenuItem icon="search" onClick={() => { close(); store.go({ at: "words", siteId: site.id }); }}>Choose posts by words</MenuItem>
           <MenuSep />
           <MenuItem icon="x" onClick={() => { close(); onBack(); void store.unfollow(site); }}>Unfollow</MenuItem>
         </>}</MoreMenu>
@@ -81,6 +83,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
           <p class="row-facts"><span>{hostOf(site.home)}</span><span>{rhythmWords(site, posts)}</span></p>
           <Problem site={site} />
           {site.via === "page" && !site.problem && <p class="muted">{FROM_PAGE}</p>}
+          {says && <p class="site-words">{says} <Button kind="ghost" size="sm" class="to-words words-link" onClick={() => store.go({ at: "words", siteId: site.id })}>Change the words</Button></p>}
           <div class="site-set">
             <div><div>Keep new posts ready offline</div><div class="muted">Their text and pictures stay on this device.</div></div>
             <Toggle on={!!site.offline} label="Keep new posts ready offline" onChange={(offline) => void store.updateSite(site.id, { offline })} />
@@ -92,7 +95,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
         : (
           <Rows>
             {/* biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari */}
-            <ul role="list" class="group">{posts.map((p) => <PostRow key={p.id} post={p} current={now === keyOf({ kind: "post", siteId: p.siteId, id: p.id })} onOpen={onOpen} />)}</ul>
+            <ul role="list" class="group">{posts.map((p) => <PostRow key={p.id} post={p} store={store} current={now === keyOf({ kind: "post", siteId: p.siteId, id: p.id })} onOpen={onOpen} />)}</ul>
           </Rows>
         )}
       {renaming && <Rename site={site} onClose={() => setRenaming(false)} onSave={(title) => { setRenaming(false); void store.updateSite(site.id, { title }); }} />}

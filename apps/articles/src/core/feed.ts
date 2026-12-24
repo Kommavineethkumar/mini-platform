@@ -25,6 +25,8 @@ export interface ParsedPost {
   html: string;
   /** A separate short text, when the feed has both. */
   short: string;
+  /** The site's own labels for it: plain words, at most LIMITS.topics. */
+  topics?: string[];
   /** The feed says that `html` is the whole post, not a description of it. */
   whole: boolean;
 }
@@ -123,6 +125,17 @@ function mediaOf(item: XmlNode, base: string): { picture?: string; text: string 
 export const paragraphs = (text: string): string =>
   text.trim() ? text.trim().split(/\n\s*\n/).map((p) => `<p>${escapeHtml(p.trim()).replace(/\n/g, "<br>")}</p>`).join("") : "";
 
+/** A site's labels as single lines of words, each once. An address says nothing to a person, and is no label. */
+function topicsOf(raw: readonly string[]): { topics?: string[] } {
+  const out = new Map<string, string>();
+  for (const r of raw.slice(0, 60)) {
+    const t = line(titleText(r.slice(0, 500)), LIMITS.topic), key = t.toLowerCase();
+    if (/\p{L}|\p{N}/u.test(t) && !/^https?:/i.test(t) && !out.has(key)) out.set(key, t);
+    if (out.size === LIMITS.topics) break;
+  }
+  return out.size ? { topics: [...out.values()] } : {};
+}
+
 type Raw = Omit<ParsedPost, "id" | "stamp"> & { guid: string };
 
 function rssItem(item: XmlNode, base: string, now: number): Raw {
@@ -136,7 +149,8 @@ function rssItem(item: XmlNode, base: string, now: number): Raw {
   const media = mediaOf(item, base);
   const author = authorName(text("creator", "dc") || text("author", "") || textOf(kid(kid(item, "author", "atom") ?? item, "name", "atom")) || text("author", "itunes"));
   const at = parseDate(text("pubdate", "") || text("date", "dc", "") || text("published", "atom") || text("updated", "atom") || text("created", "dc"), now);
-  return { guid: guidText, title: line(titleText(htmlOf(kid(item, "title", ""))), LIMITS.title), url, ...(author ? { author } : {}), ...(at !== undefined ? { at } : {}), html: withPicture(full || description || media.text, media.picture), short: full ? description : "", whole: !!full };
+  const topics = topicsOf([...kidsOf(item, "category", ""), ...kidsOf(item, "subject", "dc"), ...kidsOf(item, "category", "atom")].map((c) => textOf(c) || (c.attrs.label ?? c.attrs.term ?? "")));
+  return { ...topics, guid: guidText, title: line(titleText(htmlOf(kid(item, "title", ""))), LIMITS.title), url, ...(author ? { author } : {}), ...(at !== undefined ? { at } : {}), html: withPicture(full || description || media.text, media.picture), short: full ? description : "", whole: !!full };
 }
 
 /** An Atom text element (title, summary, content) as HTML, by its `type`. */
@@ -167,7 +181,8 @@ function atomEntry(entry: XmlNode, feedBase: string, now: number): Raw {
   const url = atomLink(entry, base) ?? (/^https?:/i.test(id) ? absolute(id) : undefined) ?? "";
   const author = authorName(textOf(kid(kid(entry, "author", "atom", "") ?? entry, "name", "atom", "")));
   const at = parseDate(text("published") || text("issued") || text("updated") || text("modified") || text("created"), now);
-  return { guid: id, title: line(title, LIMITS.title), url, ...(author ? { author } : {}), ...(at !== undefined ? { at } : {}), html: withPicture(full || atomText(summary) || media.text, media.picture), short: full ? atomText(summary) : "", whole: !!full };
+  const topics = topicsOf(kidsOf(entry, "category", "atom", "").map((c) => c.attrs.label || c.attrs.term || textOf(c)));
+  return { ...topics, guid: id, title: line(title, LIMITS.title), url, ...(author ? { author } : {}), ...(at !== undefined ? { at } : {}), html: withPicture(full || atomText(summary) || media.text, media.picture), short: full ? atomText(summary) : "", whole: !!full };
 }
 
 function readXml(src: string, feedUrl: string, now: number): { title: string; home: string | undefined; raw: Raw[] } | null {
@@ -204,7 +219,7 @@ function readJson(src: string, feedUrl: string, now: number): ReturnType<typeof 
     const author = authorName(str(first.name)), at = parseDate(str(i.date_published) || str(i.date_modified), now);
     const full = str(i.content_html) || paragraphs(str(i.content_text)), short = paragraphs(str(i.summary));
     const picture = absolute(str(i.image) || str(i.banner_image) || undefined, feedUrl);
-    return { guid: str(i.id), title: line(str(i.title), LIMITS.title), url: absolute(str(i.url) || str(i.external_url) || str(i.id) || undefined, home ?? feedUrl) ?? "", ...(author ? { author } : {}), ...(at !== undefined ? { at } : {}), html: withPicture(full || short, picture), short: full ? short : "", whole: !!full };
+    return { ...topicsOf(Array.isArray(i.tags) ? i.tags.slice(0, 60).map(str) : []), guid: str(i.id), title: line(str(i.title), LIMITS.title), url: absolute(str(i.url) || str(i.external_url) || str(i.id) || undefined, home ?? feedUrl) ?? "", ...(author ? { author } : {}), ...(at !== undefined ? { at } : {}), html: withPicture(full || short, picture), short: full ? short : "", whole: !!full };
   });
   return { title: str(doc.title), home, raw };
 }

@@ -2,6 +2,7 @@
 // each with what can be done with it. Data only: Mini draws it. Pure.
 import type { LauncherAction, LauncherAnswer, LauncherItem } from "@mini/types";
 import { cadenceWords, orderQuietFirst, readingTime } from "./core/cadence";
+import { watchedFirst } from "./core/chosen";
 import { openPost, openSaved } from "./core/open";
 import type { Post, SavedPage, Site } from "./core/types";
 
@@ -59,14 +60,20 @@ function postItem(p: Post): LauncherItem {
   };
 }
 
-/** New, as the app shows it: a section for each site, the one that posts least first. */
+/** New, as the app shows it: what the person watches for, then a section for each site, the one that posts least first. */
 export function newScreen(sites: readonly Site[], posts: readonly Post[], now = Date.now()): LauncherAnswer {
-  let left = LAUNCHER_ROWS;
-  const sections = orderQuietFirst(sites, posts).slice(0, LAUNCHER_SITES).flatMap(({ site, shown, folded }) => {
+  const { watched, rest } = watchedFirst(posts), named = new Map(sites.map((s) => [s.id, s.title]));
+  const first = watched.filter((p) => named.has(p.siteId)).slice(0, 20).map((p) => {
+    const words = p.watched?.join(", "), item = postItem(p);
+    return { ...item, subtitle: oneLine(`${named.get(p.siteId)} · You watch for: ${words}`, 200) };
+  });
+  let left = LAUNCHER_ROWS - first.length;
+  const quiet = orderQuietFirst(sites, rest).slice(0, LAUNCHER_SITES - 1).flatMap(({ site, shown, folded }) => {
     const rows = [...shown, ...folded].slice(0, Math.min(left, 10)), often = cadenceWords(site.perWeek, rows[0]?.at, now);
     left -= rows.length;
     return rows.length ? [{ title: `${oneLine(site.title, 28) || "Untitled"}${often ? ` · ${often}` : ""}`, items: rows.map(postItem) }] : [];
   });
+  const sections = [...(first.length ? [{ title: "Watched", items: first }] : []), ...quiet];
   return {
     screen: "list", placeholder: "Find a new post", sections,
     empty: sites.length ? { title: "Nothing new", text: "You are up to date." } : { title: "No sites yet", text: "Follow a site in Articles to see its new posts here." },
