@@ -120,7 +120,7 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
             {together.events.map((e) => (
               <li key={`${e.id}:${e.at}`}>
                 <button type="button" class="wu-line" title="Open Schedule" onClick={() => store.open({ app: SCHEDULE_APP, view: "main" })}>
-                  <span class="wu-when num">{e.time}</span><span class="wu-line-t" dir="auto">{e.title}</span>
+                  <span class="wu-when num">{e.time}</span><span class="tt-event"><span class="wu-line-t" dir="auto">{e.title}</span>{e.late && <span class="tt-late" dir="auto">{e.late}</span>}</span>
                 </button>
               </li>
             ))}

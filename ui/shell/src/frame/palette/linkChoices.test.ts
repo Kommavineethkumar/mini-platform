@@ -107,12 +107,12 @@ describe("watching a link", () => {
     expect(readWatch("daily")).toEqual({ ask: "", every: "day" });
     expect(readWatch("when it says “Book now” every week")).toEqual({ ask: "when it says “Book now”", every: "week" });
     expect(readWatch("when every seat is sold")).toEqual({ ask: "when every seat is sold", every: "hour" });
-    expect(of(`watch ${URL_} when it says "Sold out" every day`).input).toEqual({ url: URL_, ask: 'when it says "Sold out"', every: "day" });
+    expect(of(`watch ${URL_} when it says "Sold out" every day`).input).toEqual({ url: URL_, ask: 'when it says "Sold out"', tell: "notice", every: "day" });
     expect(of(`watch ${URL_}`).input).toEqual({ url: URL_, every: "hour" });
   });
   it("says what will happen before it starts, and asks for the AI service only where it is needed", () => {
     const plain = watchQuestion(of(`watch ${URL_}`), null);
-    expect(plain).toEqual({ sentence: "Mini looks at this page on example.com every hour, as a visitor who is not signed in, for 90 days or until you stop it. It tells you when something on it changes.", input: { url: URL_, every: "hour" } });
+    expect(plain).toEqual({ sentence: "Mini looks at this page on example.com every hour, as a visitor who is not signed in, for 90 days or until you stop it in Watched pages. It tells you of anything new in the daily summary.", input: { url: URL_, every: "hour" } });
     const words = of(`watch ${URL_} when tickets go on sale`);
     expect(watchQuestion(words, { means: "Tells you when the page says “x”.", needsModel: false, modelReady: null })).toMatchObject({ input: words.input });
     const model = watchQuestion(words, { means: "Reads the page for “x”, with your AI service.", needsModel: true, modelReady: true });
@@ -123,7 +123,7 @@ describe("watching a link", () => {
   it("takes both from the form too", () => {
     const r = of(`watch ${URL_}`);
     expect(watchForm(r).values).toEqual({ ask: "", every: "hour" });
-    expect(linkOf(watchFromForm(r, { ask: " any news ", every: "month" }))).toMatchObject({ ask: "any news", every: "month", input: { url: URL_, ask: "any news", every: "month" } });
+    expect(linkOf(watchFromForm(r, { ask: " any news ", every: "month" }))).toMatchObject({ ask: "any news", every: "month", input: { url: URL_, ask: "any news", tell: "notice", every: "month" } });
   });
   it("never keeps a link that may sign someone in", () => {
     expect(watchRows(`${URL_}?token=abc`, both)).toEqual([]);
