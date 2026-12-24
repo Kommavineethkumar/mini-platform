@@ -68,7 +68,8 @@ Builder says to publish. Publish also says when the name or icon has changed sin
 **Mini still asks.** A package is reviewed as before when the app uses something that needs a yes; skipping that for a rename would let
 a package through unseen. What is different for an app that is already here: the review says "Rename … to …" or "Update …" in place of
 "Add …", and starts from what the person decided before. It used to start with everything on, so adding an app again could turn a
-refused permission back on. A package that asks for anything more is never called a rename.
+refused permission back on. A package that asks for anything more is never called a rename. The "Mini
+can't check who made this file" warning still shows the first time an app is added, and no longer each time Builder sends that same app again.
 
 ## What was considered
 
