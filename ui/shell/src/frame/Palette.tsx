@@ -1698,10 +1698,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const commands = launcher({
     host, settings: custom, actions, push, pop, live: () => mounted.current, fail: failToast, busy: launching,
     replace: (p) => setPlaces((l) => [...l.filter((x) => x.kind !== "form"), p]),
+    // The words of a command, which the person did not type now and may not have written.
     ask: (text) => {
-      if (tooLong({ kind: "agent", text })) return;
+      if (tooLong({ kind: "agent", text, command: true })) return;
       close();
-      if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text);
+      if (standalone) dispatchPalettePayload({ kind: "agent", text, command: true }); else askAgent(text, false);
     },
     notice: (text) => toast(text, { icon: "warn" }), change: changeLauncherSettings, used: recordAction, words: () => wordMenu,
     steps: (job) => {

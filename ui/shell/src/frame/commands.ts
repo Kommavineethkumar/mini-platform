@@ -54,6 +54,7 @@ import { noteRecdoAction } from "../state/recdoStore";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { openAgentsInbox } from "../state/agentAttention";
+import { personSaid } from "../state/agentHandoff";
 import { agentInstalled, askToOpenBuilder, builderInstalled, openAgentToBuild } from "../state/builderHook";
 import { navigate, openView, paletteOpen, paletteSeed, pendingRequests, refreshRequests, resolvedTheme, reviewRequestId, setMode, shortcutsOpen, failToast, toast, toggleAgentPanel, closeView, agentApp, goHome } from "../state/store";
 import { protection } from "../state/lock";
@@ -686,11 +687,14 @@ export async function answerFromApp(ctx: FrameCtx, msg: QuestionAnswerMsg): Prom
 handleCentrally("request.review", (ctx, msg) => { void reviewFromApp(ctx, msg); });
 handleCentrally("question.answer", (ctx, msg) => { void answerFromApp(ctx, msg); });
 
-/** Ask the agent app a question from the bar: in its view beside what is open, once. */
-export function askAgent(text: string): boolean {
+/**
+ * Ask the agent app a question from the bar: in its view beside what is open, once. `typed`: the person wrote these words there now. Those
+ * of a command kept in the launcher, or of one step of it, are not: an app or an agent may have written them (launcher.show, madeBy).
+ */
+export function askAgent(text: string, typed = true): boolean {
   const ag = agentApp.value;
   if (!ag) { toast("Install an agent app to ask it things.", { icon: "agent" }); return false; }
-  openView({ appId: ag.id, params: { prompt: text, source: "palette" }, placement: "beside" });
+  openView({ appId: ag.id, params: typed || ag.id !== AGENT_APP ? personSaid({ prompt: text, source: "palette" }) : { prompt: text, send: true, source: "launcher" }, placement: "beside" });
   // An open view has the question from `openView` (`view.params`). Handing it to Mini's Agent a second time asked it twice, and
   // once more in every other Agent view. Another agent app may know only `palette.ask`.
   if (ag.id !== "dev.mini.agent") for (const f of framesOf(ag.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
@@ -724,7 +728,7 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
     return;
   }
   if (kind === "agent" && typeof payload.text === "string") {
-    askAgent(payload.text);
+    askAgent(payload.text, payload.command !== true);
     return;
   }
   // Something done with a found thing from its Actions menu there (palette/hitActions.ts).

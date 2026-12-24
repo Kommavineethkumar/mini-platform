@@ -135,6 +135,12 @@ describe("a press in it", () => {
     expect([calls, opened, layout.value.items]).toEqual([[], [], []]);
   });
 
+  it("asks the agent with words that are not said to be the person's", async () => {
+    apps.value = [...apps.value, { id: "dev.mini.agent", scope: { kind: "user", id: "u" }, version: "1.0.0", enabled: true, manifest: { id: "dev.mini.agent", name: "Agent", entry: { ui: "index.html" }, views: [{ id: "main", title: "Agent", slots: ["pane"] }], capabilities: [], actions: [] } } as never];
+    await send(); await pick("Ask about sand"); await yes();
+    expect(layout.value.items.map((i) => i.params)).toEqual([{ prompt: "Why sand?", send: true, source: "launcher" }]);
+  });
+
   it("shows what a view would be opened with, for it may act on that", async () => {
     await send({ items: [{ title: "Open Books", command: { do: "open", app: "dev.t.books", params: { send: true, prompt: "Give it away" } } }] });
     await key("Enter");

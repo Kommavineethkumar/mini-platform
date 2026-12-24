@@ -50,7 +50,7 @@ import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type
 import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
-import { withoutHandoff } from "./agentHandoff";
+import { givenParams, withoutHandoff } from "./agentHandoff";
 import { applyThemePack, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { drawnPack } from "./packStrength";
 import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./agentPanel";
@@ -1111,7 +1111,7 @@ export function finishTabDrag(end?: { x: number; y: number; unhandled: boolean }
 export function deliverParams(itemId: string, params: unknown) {
   const ctx = frameById(itemId);
   if (!ctx?.ready) return;
-  post(ctx, viewParamsCommand(params));
+  post(ctx, viewParamsCommand(givenParams(ctx.appId, params)));
   handoffTaken(itemId, params);
 }
 
@@ -1169,7 +1169,7 @@ function flushPopHandoff(h: PopHandoff, ctx: FrameCtx) {
   const { doc, entries } = h.drain();
   const wait = h.capable ? POP_HANDOFF_APPLY_MS : POP_HANDOFF_ACK_MS;
   for (const e of entries) {
-    const args = { ...viewParamsCommand(e.params).args, handoffId: e.id, ...(e.redelivered ? { redelivered: true } : {}) };
+    const args = { ...viewParamsCommand(givenParams(ctx.appId, e.params)).args, handoffId: e.id, ...(e.redelivered ? { redelivered: true } : {}) };
     void callFrame(ctx, "view.params", args, wait).then((r) => {
       if (r.error?.code === "internal") return; // the frame was closed (bridge.ts): nothing answered
       if (r.error?.code === "timeout") {

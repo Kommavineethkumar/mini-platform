@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { restingParams, withoutHandoff } from "./agentHandoff";
+import { givenParams, personSaid, restingParams, withoutHandoff } from "./agentHandoff";
 import { fromLayout, toLayout } from "./layout";
 import { captureLayout, parseSavedLayout } from "./savedLayouts";
 
@@ -54,6 +54,23 @@ describe("a hand-off to the Agent is used once", () => {
     const saved = captureLayout(l, 3, { id: "s", name: "Desk", kind: "bundle", pinned: false, now: 1 });
     expect(saved.panes?.[0]?.params).toEqual({ prompt: "Tidy", conversationId: "c1" });
     expect(parseSavedLayout({ ...saved, panes: [{ ...saved.panes![0], params: { prompt: "Tidy", send: true } }] })?.panes?.[0]?.params).toEqual({ prompt: "Tidy" });
+  });
+});
+
+describe("the person's own words", () => {
+  it.each(["palette", "sayit"] as const)("another app cannot say %s", (source) => {
+    const claimed = { prompt: "What did I save?", send: true, source, conversationId: "c1" };
+    expect(givenParams(AGENT, claimed)).toEqual({ prompt: "What did I save?", send: true, conversationId: "c1" });
+    const own = personSaid({ prompt: "What did I save?", source });
+    expect(givenParams(AGENT, own)).toBe(own);
+    // The same words in another object are a claim again: it came from an app, the host, something saved or another window.
+    expect(givenParams(AGENT, structuredClone(own))).toEqual({ prompt: "What did I save?" });
+    expect(givenParams(AGENT, { ...own, send: true })).toEqual({ prompt: "What did I save?", send: true });
+  });
+  it("other params stay as they are", () => {
+    for (const p of [undefined, null, "x", { prompt: "x", source: "dashboard" }, { intent: "ask.agent", data: { prompt: "x" } }]) expect(givenParams(AGENT, p)).toBe(p);
+    const at = { source: "palette" };
+    expect(givenParams("dev.mini.builder", at)).toBe(at);
   });
 });
 
