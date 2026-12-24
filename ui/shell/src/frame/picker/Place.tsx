@@ -314,7 +314,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
   const more = () => { if (listed?.next && !busy && (byApp || !q.trim())) void ask({ query: shown?.query ?? "", filter: shown?.filter ?? null }, listed); };
   const go = (i: number) => {
     select(i);
-    if (items[i]) document.getElementById(itemId(items[i]!))?.scrollIntoView?.({ block: "nearest" });
+    if (items[i]) document.getElementById(itemId(items[i]))?.scrollIntoView?.({ block: "nearest" });
     if (i >= items.length - 5) more();
   };
 

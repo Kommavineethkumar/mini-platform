@@ -169,7 +169,7 @@ describe("running a task", () => {
     expect(await runTask(x.h, "t1", "h1")).toEqual({ outcome: "done", runId: "run_1" });
     expect(x.log).toEqual(["claimed>running", "running>done", "column:review:Triage"]);
     expect(x.comments).toEqual([{ body: "Sorted: 3 items.", from: BOT, via: "Triage" }]);
-    expect(x.runs[0]!.own).toBe(true);
+    expect(x.runs[0].own).toBe(true);
   });
 
   it("leaves a colleague's task outside accepts_from waiting for its owner, without running", async () => {
@@ -305,7 +305,7 @@ describe("running a task", () => {
     const x = host(wt({ trust: "trusted" }));
     expect(await runTask(x.h, "t1", "h1")).toMatchObject({ outcome: "waiting", wait: "result" });
     expect(x.comments).toHaveLength(0);
-    expect(x.runs[0]!.own).toBe(false);
+    expect(x.runs[0].own).toBe(false);
     const y = host(wt({ trust: "other" }));
     expect(await runTask(y.h, "t1", "h1")).toEqual({ outcome: "waiting", wait: "start" });
     expect(y.runs).toHaveLength(0);
@@ -321,7 +321,7 @@ describe("running a task", () => {
     expect(x.runs).toHaveLength(0);
     // started by the owner, it runs on the notes as they are now, and its report waits
     expect(await startWaiting(x.h, "t1", "h1")).toMatchObject({ outcome: "waiting", wait: "result" });
-    expect(x.runs[0]!.prompt).toContain("Mail Cara the owner");
+    expect(x.runs[0].prompt).toContain("Mail Cara the owner");
   });
 
   it("keeps the bot's own limits: an open circuit fails the task, its runs per hour put it back in the queue", async () => {
@@ -850,7 +850,7 @@ describe("agent.bot.work.v1", () => {
     p.members = [{ address: `bot:${ME}/writer`, name: "Writer", acceptsFrom: "owner", mine: true }];
     expect(await worker["agent.bot.work.v1"]({ op: "run", taskId: "t1", host: "h1" }, ctx as never)).toMatchObject({ outcome: "waiting", wait: "result" });
     expect(p.created).toEqual([]);
-    const second = calls.filter((c) => c.cap === "model" && c.op === "complete")[1]!;
+    const second = calls.filter((c) => c.cap === "model" && c.op === "complete")[1];
     expect(JSON.stringify(second.args.messages)).toContain("too long to show");
   });
 
@@ -882,7 +882,7 @@ describe("agent.bot.work.v1 mail, headless", () => {
         const { method, path, body } = args;
         if (path.startsWith("orgs/org1/mailbox")) return { status: 200, body: { mail: senders.map((s, i) => conv(i, s)) } };
         const m = /^orgs\/org1\/conversations\/cnv_(\d+)\/(messages|read)/.exec(path);
-        if (m && method === "GET") return { status: 200, body: { messages: [message(Number(m[1]), senders[Number(m[1])]!)] } };
+        if (m && method === "GET") return { status: 200, body: { messages: [message(Number(m[1]), senders[Number(m[1])])] } };
         if (m && m[2] === "read") { read.push({ path, ...body }); return { status: 200, body: {} }; }
         if (m && method === "POST") { sent.push({ path, ...body }); return { status: 200, body: { message: { id: `rep_${sent.length}`, conversation: `cnv_${m[1]}`, seq: 2, from: body.from, body: body.body, hops: 1, at: Date.now() } } }; }
       }

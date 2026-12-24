@@ -955,7 +955,7 @@ export function StepList({ steps, groups, run, c, compact, trace, marks }: { ste
       {(groups ?? groupSteps(steps)).map((g) => g.kind === "script"
         ? <ScriptSteps key={g.step.id} step={g.step} steps={g.steps} c={c} compact={compact} marks={marks} />
         : g.kind === "explore"
-        ? <ExploreBatch key={`x:${g.steps[0]!.id}`} steps={g.steps} c={c} compact={compact} marks={marks} />
+        ? <ExploreBatch key={`x:${g.steps[0].id}`} steps={g.steps} c={c} compact={compact} marks={marks} />
         : <StepRow key={g.step.id} step={g.step} run={run} compact={compact} c={c} trace={trace} mark={marks?.get(g.step.id)} />)}
     </>
   );

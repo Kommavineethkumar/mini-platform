@@ -341,7 +341,7 @@ export default {
    * Private tabs are not in storage the worker reads; pinned and snoozed tabs are left where they are.
    */
   async "browser.tabs.group.v1"(input: { groups?: { name?: string; tabIds?: string[]; color?: string }[]; ungroup?: string[]; edit?: unknown; dissolve?: unknown } | undefined, ctx: Ctx) {
-    const wanted = Array.isArray(input?.groups) ? input!.groups! : [];
+    const wanted = Array.isArray(input?.groups) ? input.groups : [];
     if (wanted.length > 20) throw new InvalidInput("Give at most 20 groups at a time.");
     for (const g of wanted) {
       const name = typeof g?.name === "string" ? g.name.trim() : "";
@@ -375,7 +375,7 @@ export default {
         if (!grpId) {
           const color = typeof g.color === "string" && /^#[0-9a-f]{6}$/i.test(g.color) ? g.color : GROUP_COLORS[state.groups.length % GROUP_COLORS.length];
           state = tabsReducer(state, { type: "createGroup", id: id("g"), name, color });
-          grpId = state.groups[state.groups.length - 1]!.id;
+          grpId = state.groups[state.groups.length - 1].id;
           groupByLower.set(name.toLowerCase(), grpId);
         }
         for (const tid of usable) {

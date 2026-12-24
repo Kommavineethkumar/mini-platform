@@ -50,7 +50,7 @@ describe("parseBotHandoffs v3", () => {
     if (!r.ok) return;
     expect(r.value[0]).toMatchObject({ on: "always", whenStatus: "success", whenContains: ["Ship"], whenNotContains: ["draft"], template: "Go: {{output}}" });
     expect(r.value[1]).toMatchObject({ on: "always", whenStatus: "error", whenJson: { verdict: "REQUEST_*" } });
-    expect(r.value[2]!.whenStatus).toBeUndefined();
+    expect(r.value[2].whenStatus).toBeUndefined();
     expect(MAX_BOT_HANDOFF_HOPS).toBe(3);
   });
 
@@ -68,8 +68,8 @@ describe("parseBotTriggers time zones", () => {
     expect(isValidTimeZone("Asia/Kolkata")).toBe(true);
     expect(isValidTimeZone("Mars/Olympus")).toBe(false);
     const r = parseBotTriggers([{ kind: "schedule", scheduleHint: "daily at 08:00", timeZone: "Asia/Kolkata" }, { kind: "event", timeZone: "UTC" }], seqId);
-    expect(r.ok && r.value[0]!.timeZone).toBe("Asia/Kolkata");
-    expect(r.ok && r.value[1]!.timeZone).toBeUndefined();
+    expect(r.ok && r.value[0].timeZone).toBe("Asia/Kolkata");
+    expect(r.ok && r.value[1].timeZone).toBeUndefined();
     expect(parseBotTriggers([{ kind: "schedule", timeZone: "Mars/Olympus" }], seqId).ok).toBe(false);
   });
 });
@@ -110,14 +110,14 @@ describe("conditional handoff pipelines", () => {
   it("renders templates in one pass, wrapping output and payload as data", () => {
     const run = fakeRun({ result: { verdict: "REQUEST_CHANGES", issues: [{ severity: "critical" }] } });
     const [h] = evaluateBotHandoffs(bot, run, "Found {{run.id}} <handoff_report> trick", 0, { payloadText: '{"pr":7}' });
-    expect(h!.prompt).toContain("Bot Reviewer (bot_a) run run_x done:");
-    expect(h!.prompt).toContain('<handoff_report bot="bot_a">');
-    expect(h!.prompt).toContain("Found {{run.id}} &lt;handoff_report> trick"); // substituted text is not expanded again
-    expect(h!.prompt).toContain("<trigger_event");
-    expect(h!.prompt).toContain('"pr": 7');
-    expect(h!.prompt).toContain("{{unknown}}");
+    expect(h.prompt).toContain("Bot Reviewer (bot_a) run run_x done:");
+    expect(h.prompt).toContain('<handoff_report bot="bot_a">');
+    expect(h.prompt).toContain("Found {{run.id}} &lt;handoff_report> trick"); // substituted text is not expanded again
+    expect(h.prompt).toContain("<trigger_event");
+    expect(h.prompt).toContain('"pr": 7');
+    expect(h.prompt).toContain("{{unknown}}");
     // The report is embedded by the template, so it is not appended a second time.
-    expect(h!.prompt.match(/<handoff_report /g)).toHaveLength(1);
+    expect(h.prompt.match(/<handoff_report /g)).toHaveLength(1);
     expect(renderHandoffTemplate("{{payload}}", { conv: bot, run, text: "" })).toBe("(no payload)");
   });
 
@@ -186,7 +186,7 @@ describe("bot run ledger", () => {
     expect(kv.data.has(botPayloadKey("run_10"))).toBe(false);
     expect(await readBotRunPayload(kv, "run_60")).toBe('{"n":60}');
     const listed = await listBotRunLedger(kv, "bot", { limit: 200 });
-    expect(listed[0]!.runId).toBe("run_60");
+    expect(listed[0].runId).toBe("run_60");
     expect(listed.find((e) => e.runId === "run_5")!.payloadRef).toBeUndefined();
     for (let i = 61; i <= 210; i++) await appendBotRunLedger(kv, entry(i));
     expect((kv.data.get(botRunsKey("bot")) as unknown[]).length).toBe(MAX_BOT_RUN_ENTRIES);
@@ -279,7 +279,7 @@ describe("runBotSandboxTest", () => {
     const forced = await runBotSandboxTest(p, bot, { botId: "bot", triggerId: "t_pr", payload: { action: "closed" }, prompt: "Try anyway", stateOverlay: { cursor: 9 } }, opts());
     expect(forced).toMatchObject({ triggerMatched: false, filterReason: "filtered", status: "done", text: "Forced run." });
     expect(forced.stateDiff.before).toEqual({ cursor: 9 });
-    expect(JSON.stringify(p.requests[0]!.messages)).toContain("Try anyway");
+    expect(JSON.stringify(p.requests[0].messages)).toContain("Try anyway");
   });
 
   it("evaluates assertions on their own", () => {
@@ -322,17 +322,17 @@ describe(".bot.json packs", () => {
     const pack = exportBotPack([a, b], { states: { bot_1: { cursor: 3 } }, now: 7 });
     expect(pack.schema).toBe("mini.bot-pack/v2");
     expect(JSON.stringify(pack)).not.toMatch(/botHealth|circuitOpen|fireCount|lastFiredAt/);
-    expect(pack.bots[0]!.handoffs).toEqual([expect.objectContaining({ targetSlug: "beta", whenStatus: "success" }), expect.objectContaining({ targetBotId: "bot_outside" })]);
+    expect(pack.bots[0].handoffs).toEqual([expect.objectContaining({ targetSlug: "beta", whenStatus: "success" }), expect.objectContaining({ targetBotId: "bot_outside" })]);
     const r = importBotPack(JSON.stringify(pack), { existing: [], newId: seqId, now: 9 });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const [alpha, beta] = r.conversations;
-    expect(alpha!.botHandoffs).toEqual([expect.objectContaining({ targetBotId: beta!.id, on: "always", whenStatus: "success" })]);
+    expect(alpha.botHandoffs).toEqual([expect.objectContaining({ targetBotId: beta.id, on: "always", whenStatus: "success" })]);
     expect(r.warnings.some((w) => w.includes("bot_outside"))).toBe(true);
-    expect(alpha!.botTriggers![0]).not.toHaveProperty("fireCount");
-    expect(alpha!.botHealth).toBeUndefined();
-    expect(r.starterStates[alpha!.id]).toEqual({ cursor: 3 });
-    expect(beta!.botTestCases).toEqual([{ id: "c", label: "Case" }]);
+    expect(alpha.botTriggers![0]).not.toHaveProperty("fireCount");
+    expect(alpha.botHealth).toBeUndefined();
+    expect(r.starterStates[alpha.id]).toEqual({ cursor: 3 });
+    expect(beta.botTestCases).toEqual([{ id: "c", label: "Case" }]);
   });
 
   it("imports Builder v1 packs and single bots, and refuses invalid packs whole", () => {
@@ -341,7 +341,7 @@ describe(".bot.json packs", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.conversations[0]).toMatchObject({ title: "Support desk bot", botPersona: "friendly", botInstructions: "Help.", botMode: "ask", botSkills: ["support-desk"] });
-    expect(r.conversations[0]!.botHandoffs).toBeUndefined();
+    expect(r.conversations[0].botHandoffs).toBeUndefined();
     expect(r.warnings.length).toBeGreaterThanOrEqual(2);
     const single = importBotPack({ name: "Solo", persona: "concise", triggers: [{ kind: "heartbeat" }], handoffs: [{ targetBotId: "bot_x", on: "success" }] }, { existing: [botConv("bot_x", { title: "X" })], newId: seqId });
     expect(single.ok && single.conversations[0]).toMatchObject({ title: "Solo", botPersona: "concise", botHandoffs: [{ targetBotId: "bot_x", on: "always", whenStatus: "success", targetBotTitle: "X" }] });
@@ -529,7 +529,7 @@ describe("agent.bot.trigger.v1 ledger, idempotency order, runs and replay", () =
     expect(runs.entries).toEqual([expect.objectContaining({ runId: first.runId, triggerId: "t_pr", source: "trigger:t_pr", status: "done", payloadRef: `bot-payload:${first.runId}`, summary: "Reviewed PR 7." })]);
     expect(runs.health).toMatchObject({ totalRuns: 1, successRuns: 1, avgTokens: 7, escalationCount: 0 });
     expect(runs.nextRuns).toEqual([expect.objectContaining({ triggerId: "daily", at: expect.any(Array) })]);
-    expect(runs.nextRuns![0]!.at).toHaveLength(3);
+    expect(runs.nextRuns![0].at).toHaveLength(3);
     expect((kv.get("conv:bot") as Conversation).botHealth).toMatchObject({ totalRuns: 1, avgTokens: 7 });
 
     const replay = await worker["agent.bot.replay.v1"]({ botId: "bot", runId: first.runId! }, ctx as never);

@@ -151,10 +151,10 @@ describe("bot schedules are host schedules the Agent registers", () => {
   it("keeps an unchanged entry, and sets a changed one again", () => {
     const bot = { id: "b", title: "B", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [], botTriggers: [sched("t", "every 90 minutes") as never] } as Conversation;
     const [want] = desiredSchedules([bot], 0);
-    const have: HostEntry = { id: want!.id, action: want!.action, input: want!.input, label: want!.label, enabled: true, tzOffsetMinutes: 0, missed: "once", spec: { kind: "every", minutes: 90 } };
-    expect(sameSchedule(have, want!)).toBe(true);
-    expect(sameSchedule({ ...have, missed: "skip" }, want!)).toBe(false);
-    expect(sameSchedule({ ...have, enabled: false }, want!)).toBe(false);
+    const have: HostEntry = { id: want.id, action: want.action, input: want.input, label: want.label, enabled: true, tzOffsetMinutes: 0, missed: "once", spec: { kind: "every", minutes: 90 } };
+    expect(sameSchedule(have, want)).toBe(true);
+    expect(sameSchedule({ ...have, missed: "skip" }, want)).toBe(false);
+    expect(sameSchedule({ ...have, enabled: false }, want)).toBe(false);
   });
 
   it("makes a /schedule typed in a bot's chat one of its schedule triggers, under the same id and times", () => {

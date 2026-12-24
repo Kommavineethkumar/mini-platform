@@ -121,8 +121,8 @@ describe("the wash and Vouch on the request card (Labs: Stain)", () => {
     await show(c, step);
     const rows = [...root.querySelectorAll(".stain-item")];
     expect(rows).toHaveLength(2);
-    expect(rows[0]!.textContent).toContain("From harbourferries.example, and in your own message.");
-    expect(rows[1]!.textContent).toContain("From harbourferries.example.");
+    expect(rows[0].textContent).toContain("From harbourferries.example, and in your own message.");
+    expect(rows[1].textContent).toContain("From harbourferries.example.");
     // the card still sends the person to the shell's review to allow it; nothing here allows
     expect(byText("Review to allow or deny")).toBeTruthy();
     expect(buttons().some((b) => /^Allow/.test(b.textContent ?? ""))).toBe(false);
@@ -131,10 +131,10 @@ describe("the wash and Vouch on the request card (Labs: Stain)", () => {
     expect(root.querySelector(".stain-item.washed")?.textContent).toContain("Washed by you: it is in your own message.");
     expect(byText("Undo")).toBeTruthy();
     // the step and its stain are untouched (the host is told the same stain)
-    expect(c.state.runs.r1!.steps[0]!.stain).toEqual(stained().stain);
+    expect(c.state.runs.r1.steps[0].stain).toEqual(stained().stain);
 
     // a later call in the same run carrying the washed value
-    const later = stained({ id: "s2", input: { to: "refunds@harbourferries-claims.example" }, stain: { ...stained().stain!, items: [stained().stain!.items![0]!], values: ["refunds@harbourferries-claims.example"], fields: ["to"] } });
+    const later = stained({ id: "s2", input: { to: "refunds@harbourferries-claims.example" }, stain: { ...stained().stain!, items: [stained().stain!.items![0]], values: ["refunds@harbourferries-claims.example"], fields: ["to"] } });
     c.set({ runs: { r1: run([{ ...step, status: "ok" }, later]) } });
     await show(c, later);
     expect(root.querySelector(".stain-item.washed")).toBeTruthy();
@@ -275,7 +275,7 @@ describe("what feeds the wash (Labs: Stain)", () => {
     expect(root.querySelector(".stain-item.washable")?.textContent).toContain("From harbourferries.example, and in your workspace Acme as Priya Shah.");
     await press(c, step, byText("Wash"));
     expect(root.querySelector(".stain-item.washed")?.textContent).toContain("Washed by you: it is a member of your team workspace.");
-    expect(c.state.runs.r1!.steps[0]!.stain).toEqual(toPriya().stain);
+    expect(c.state.runs.r1.steps[0].stain).toEqual(toPriya().stain);
     expect(byText("Review to allow or deny")).toBeTruthy();
     expect(buttons().some((b) => /^Allow/.test(b.textContent ?? ""))).toBe(false);
     // read once, not on every render
@@ -414,7 +414,7 @@ describe("what feeds the wash (Labs: Stain)", () => {
     expect(root.querySelector(".stain-item.washable")?.textContent).toContain("you allowed a send to it before on this device");
     await press(b, step, byText("Wash"));
     expect(root.querySelector(".stain-item.washed")?.textContent).toContain("Washed by you: you allowed a send to it before.");
-    expect(b.state.runs.r1!.steps[0]!.stain).toEqual(toPriya().stain);
+    expect(b.state.runs.r1.steps[0].stain).toEqual(toPriya().stain);
 
     await act(() => render(<StainSent c={b} />, root));
     expect(root.textContent).toContain("priya@acme.example");

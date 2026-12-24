@@ -112,7 +112,7 @@ describe("bringing across and sending back (pure)", () => {
     // Bringing again after a send-back lets them in anew, without piling up admissions.
     sendBack([h], "rm_birch001", "rm_atlas001", 3);
     expect(bringKeptAcross([h], "rm_birch001", ATLAS, 4)).toEqual({ results: 1, replies: 2 });
-    const admitted = (h[2]!.content as (ContentBlock & { admitted?: unknown[] })[])[0]!.admitted;
+    const admitted = (h[2].content as (ContentBlock & { admitted?: unknown[] })[])[0].admitted;
     expect(admitted).toEqual([{ room: "rm_atlas001", at: 4 }]);
   });
 });
@@ -134,8 +134,8 @@ describe("a chat answered in Birch, continued in Atlas", () => {
     expect(stops).toHaveLength(1);
     // Round twenty-one: the question the person typed in Birch is walled too.
     expect(atlas).not.toContain("Remind me of the Birch renewal");
-    expect(stops[0]!.customs).toEqual({ kind: "results", room: "rm_birch001", roomName: "Client Birch", itemId: first.conversation.id, count: 0, replies: 1, messages: 1 });
-    expect(stops[0]!.summary).toBe("1 reply and 1 of your messages from Client Birch");
+    expect(stops[0].customs).toEqual({ kind: "results", room: "rm_birch001", roomName: "Client Birch", itemId: first.conversation.id, count: 0, replies: 1, messages: 1 });
+    expect(stops[0].summary).toBe("1 reply and 1 of your messages from Client Birch");
     // Back in Birch, and with the lab off, it is read as before.
     let at = p.requests.length;
     p.script.push([text("ok"), done()]);

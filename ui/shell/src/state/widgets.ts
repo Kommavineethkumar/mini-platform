@@ -469,7 +469,7 @@ async function addToTeam(r: PlaceRequest): Promise<void> {
   if (!t?.canEdit) throw new Error("Only an administrator can change the team layout.");
   const path = `orgs/${encodeURIComponent(t.org)}/apps/${DASHBOARD_APP}/config`;
   const cur = await api.portal<{ values?: { layout?: Partial<Layout> } }>(t.account, "GET", path);
-  const items = Array.isArray(cur.values?.layout?.items) ? cur.values!.layout!.items! : [];
+  const items = Array.isArray(cur.values?.layout?.items) ? cur.values.layout.items : [];
   const ref = teamLayoutRef(r.widget.appId, r.widget.widget);
   if (items.some((i) => (typeof i === "string" ? i : i.widget) === ref)) return;
   await api.portal(t.account, "PUT", path, { values: { layout: { items: [...items, { widget: ref, size: r.size }] } } });

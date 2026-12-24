@@ -205,7 +205,7 @@ export function IslandHost() {
       } else if (msg.type === "hello" && fromHost) {
         // A (re)loaded app does not know where things stand: tell it as soon as it has its `init`.
         resetTideGuard();
-        void waitReady(host!, 8000).then((ok) => { if (ok) { ctrl.sync(); lastSig = ""; pushState(); } });
+        void waitReady(host, 8000).then((ok) => { if (ok) { ctrl.sync(); lastSig = ""; pushState(); } });
       } else if (msg.type === "island.start") {
         startVoice("home");
       } else if (msg.type === "island.dock" && fromHost) {

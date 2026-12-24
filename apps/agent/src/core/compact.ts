@@ -231,7 +231,7 @@ function stubOf(text: string, ref: string | undefined): string {
   const fence = FENCE.exec(text);
   let head = text.slice(0, SHRUNK_RESULT_CHARS), shown = head.length;
   if (fence) {
-    const from = fence[0].length - fence[1]!.length;
+    const from = fence[0].length - fence[1].length;
     const rule = text.indexOf("\n---\n", from);
     const start = rule >= 0 && rule - from < 1_000 ? rule + 5 : fence[0].length;
     const close = `</${fence[2]}>`;
@@ -611,7 +611,7 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
       // Cut inside a turn, the message that started it stays, less the summary an earlier compaction put into it.
       // It stays the same object: the run finds the message it answers by it (loop.ts `withRecalled`).
       const start = inside === undefined ? cut : cutIndex(conv.history, o.turn) ?? 0;
-      const head = conv.history[start]!;
+      const head = conv.history[start];
       if (inside !== undefined) head.content = [...blocksOf(head).filter((b) => !isMemoryBlock(b)), ...saidIn(conv.history.slice(start + 1, inside), o.said)];
       const state = structuredState(conv, o.files ?? []);
       head.content = [...keptIn([{ type: "text", text: summaryMessage(summary) }, ...(facts ? [{ type: "text" as const, text: facts }] : []), ...(results ? [{ type: "text" as const, text: results }] : [])], room), ...(state ?[{ type: "text" as const, text: state }] : []), ...blocksOf(head)];

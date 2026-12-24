@@ -68,11 +68,11 @@ describe("Replay: the world at a step", () => {
       ["src/c.ts", "made_later", undefined, "c1", "Not made yet; made later"],
       ["src/b.ts", "same", "b1", "b1", "Changed here, and the same as now"],
     ]);
-    const a = w.files[0]!;
+    const a = w.files[0];
     expect(a.laterChanges).toBe(3);
     expect(a.diff!.unified).toContain("-v1");
     expect(a.diff!.unified).toContain("+v4");
-    expect(w.files[1]!.diff).toMatchObject({ isNew: true, additions: 1, deletions: 0 });
+    expect(w.files[1].diff).toMatchObject({ isNew: true, additions: 1, deletions: 0 });
 
     const now = await worldAt(store(), conv(), runs, { turn: 3 });
     expect(now.files.every((f) => f.state === "same" && !f.diff && !f.laterChanges)).toBe(true);
@@ -96,8 +96,8 @@ describe("Replay: the world at a step", () => {
 
   it("reads full copies kept out of band, through a cache, and only ever reads", async () => {
     const c = conv();
-    c.checkpoints![1]!.files = [snap("src/a.ts", undefined, undefined, 10, { existed: true, contentRef: "snap:r2:1:before", afterRef: "snap:r2:1:after" })];
-    c.checkpoints![2]!.files = [snap("src/a.ts", undefined, undefined, 20, { existed: true, contentRef: "snap:r3:1:before", afterRef: "snap:r3:1:after" })];
+    c.checkpoints![1].files = [snap("src/a.ts", undefined, undefined, 10, { existed: true, contentRef: "snap:r2:1:before", afterRef: "snap:r2:1:after" })];
+    c.checkpoints![2].files = [snap("src/a.ts", undefined, undefined, 20, { existed: true, contentRef: "snap:r3:1:before", afterRef: "snap:r3:1:after" })];
     const s = store({ "snap:r2:1:before": "old\n", "snap:r2:1:after": "new\n", "snap:r3:1:before": "new\n", "snap:r3:1:after": "newer\n" });
     const cache: WorldCache = new Map();
     const w = await worldAt(s, c, runs, { turn: 2 }, { cache });
@@ -113,8 +113,8 @@ describe("Replay: the world at a step", () => {
   it("says so when no copy was kept, and follows a file the chat removed", async () => {
     const c = conv();
     // Only a shortened legacy copy from before turn 2, and turn 3 deletes c.ts again after making it.
-    c.checkpoints![1]!.files = [snap("src/a.ts", "v1…[9,000 more characters]", undefined, 10, { afterSha256: "x" })];
-    c.checkpoints![2]!.files = [snap("src/c.ts", undefined, "c1", 23), snap("src/c.ts", "c1", undefined, 24, { action: "editor.delete.v1" })];
+    c.checkpoints![1].files = [snap("src/a.ts", "v1…[9,000 more characters]", undefined, 10, { afterSha256: "x" })];
+    c.checkpoints![2].files = [snap("src/c.ts", undefined, "c1", 23), snap("src/c.ts", "c1", undefined, 24, { action: "editor.delete.v1" })];
     const r = { ...runs, r3: run("r3", [write("w3", "src/c.ts"), tool("d", "editor.delete.v1", { title: "Delete c.ts", risk: "destructive", input: { path: "src/c.ts" } })]) };
     const w = await worldAt(store(), c, r, { turn: 1 });
     expect(w.files.find((f) => f.label === "src/a.ts")).toMatchObject({ state: "unknown", summary: "No copy of it from then or now was kept" });
@@ -175,7 +175,7 @@ describe("Replay: read the file now", () => {
 
   it("knows a file the runs removed: still gone is the same, there again is not", async () => {
     const c = conv();
-    c.checkpoints![2]!.files.push(snap("src/c.ts", "c1", undefined, 30, { action: "editor.delete.v1" }));
+    c.checkpoints![2].files.push(snap("src/c.ts", "c1", undefined, 30, { action: "editor.delete.v1" }));
     expect((await readOnDisk(host({}), c, "src/c.ts")).state).toBe("same");
     const back = await readOnDisk(host({ "src/c.ts": "c2" }), c, "src/c.ts");
     expect(back.state).toBe("back");
@@ -184,7 +184,7 @@ describe("Replay: read the file now", () => {
 
   it("compares with the kept hash when no copy is kept, and says when there is nothing to compare with", async () => {
     const c = conv();
-    const last = c.checkpoints![2]!.files[1]!;
+    const last = c.checkpoints![2].files[1];
     delete last.afterContent;
     expect((await readOnDisk(host({ "src/a.ts": "v4" }), c, "src/a.ts")).state).toBe("unverified");
     last.afterSha256 = "0".repeat(64);

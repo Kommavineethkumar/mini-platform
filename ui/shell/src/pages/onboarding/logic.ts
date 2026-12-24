@@ -163,7 +163,7 @@ const APP_LINES: Record<string, string> = {
 };
 /** An app's one line on the apps step. One Mini has no words for (an organisation's own) gives the first sentence of its description. */
 export function appLine(e: Pick<CatalogEntry, "packageId" | "name" | "description">): string {
-  const first = (e.description ?? "").split(/(?<=[.!?])\s/)[0]!.replace(/\.$/, "");
+  const first = (e.description ?? "").split(/(?<=[.!?])\s/)[0].replace(/\.$/, "");
   return APP_LINES[base(e)] ?? first;
 }
 

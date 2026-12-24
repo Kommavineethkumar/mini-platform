@@ -274,7 +274,7 @@ describe("repair markers are fenced, never removed under a live writer (P1)", ()
     // `a`'s marker is still there, under `a`'s own attempt.
     const left = await b.pendingRepairs();
     expect(left).toHaveLength(1);
-    expect(left[0]!.attempt).toEqual(expect.any(String));
+    expect(left[0].attempt).toEqual(expect.any(String));
     // `a` lands its record (after re-reading `b`'s) and its list write fails: its marker stays for repair.
     kv.fail = isWriteOf(K.convIndex);
     g.open();

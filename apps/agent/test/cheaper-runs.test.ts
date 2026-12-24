@@ -19,16 +19,16 @@ describe("the start of every request stays the same", () => {
   it.each(JOBS.filter((j) => !/web|Four/.test(j.name)).map((j) => [j.name, j] as const))("%s: same tools and system prompt, and each step only adds to the conversation", async (_name, job) => {
     const requests = await job.run();
     for (let i = 1; i < requests.length; i++) {
-      expect(JSON.stringify(requests[i]!.tools)).toBe(JSON.stringify(requests[i - 1]!.tools));
-      expect(requests[i]!.system).toBe(requests[i - 1]!.system);
-      expect(requests[i]!.messages.slice(0, requests[i - 1]!.messages.length)).toEqual(requests[i - 1]!.messages);
+      expect(JSON.stringify(requests[i].tools)).toBe(JSON.stringify(requests[i - 1].tools));
+      expect(requests[i].system).toBe(requests[i - 1].system);
+      expect(requests[i].messages.slice(0, requests[i - 1].messages.length)).toEqual(requests[i - 1].messages);
     }
   });
 
   it("a checklist costs its own few lines at each step, not the whole history", async () => {
     const [job] = (await measure()).filter((r) => r.job.name === "Checklist job");
-    expect(job!.cost.read).toBeGreaterThan(job!.cost.sent * 0.8);
-    expect(job!.cost.weighted).toBeLessThan(job!.cost.sent * 0.35);
+    expect(job.cost.read).toBeGreaterThan(job.cost.sent * 0.8);
+    expect(job.cost.weighted).toBeLessThan(job.cost.sent * 0.35);
   });
 });
 
@@ -56,7 +56,7 @@ describe("a tool result as the model reads it", () => {
   it("keeps a text of several lines as it is, after the other fields", () => {
     const said = serializeForModel({ path: "a.md", content: page(1), size: 9 });
     expect(said).toContain(`--- content ---\n${page(1)}`);
-    expect(JSON.parse(said.split("\n")[0]!)).toMatchObject({ path: "a.md", size: 9 });
+    expect(JSON.parse(said.split("\n")[0])).toMatchObject({ path: "a.md", size: 9 });
     expect(serializeForModel({ title: "short", content: "one\ntwo" })).toBe('{"title":"short","content":"one\\ntwo"}');
   });
   it("keeps a web page's result JSON, so its text is still known to be from that site in the next turn", () => {
@@ -90,18 +90,18 @@ describe("nothing long is sent twice", () => {
   it("points back to the same result when a file is read again unchanged, and shows it when it changed", async () => {
     const same = reader(() => page(1), ["a.md", "a.md"]);
     await runTurn(same, { text: "Read it twice", options: opts() });
-    const [first, second] = results(same.requests[2]!);
+    const [first, second] = results(same.requests[2]);
     expect(first).toContain("Line 5 of part 1");
     expect(second).toMatch(/Nothing has changed.*files__read__v1\(\{"path":"a.md"\}\)/);
     expect(second?.length).toBeLessThan(300);
     const changed = reader((n) => page(n), ["a.md", "a.md"]);
     await runTurn(changed, { text: "Read it twice", options: opts() });
-    expect(results(changed.requests[2]!)[1]).toContain("Line 5 of part 2");
+    expect(results(changed.requests[2])[1]).toContain("Line 5 of part 2");
   });
   it("shows a short result again: the pointer would be longer", async () => {
     const p = reader(() => "one line", ["a.md", "a.md"]);
     await runTurn(p, { text: "Read it twice", options: opts() });
-    expect(results(p.requests[2]!)[1]).toContain("one line");
+    expect(results(p.requests[2])[1]).toContain("one line");
   });
 });
 
@@ -117,12 +117,12 @@ describe("tools loaded on the way", () => {
   it("says the whole list of what may be loaded, the same at every step, and which result loaded what", async () => {
     const { p } = await run([[tool("t1", "find_tools", { queries: ["read a note", "open a web page"] })]]);
     const [first, second] = p.requests;
-    expect(first!.laterTools!.length).toBeGreaterThan(500);
-    expect(second!.laterTools).toEqual(first!.laterTools);
-    const loaded = second!.messages.flatMap((m) => (typeof m.content === "string" ? [] : m.content.flatMap((b) => (b.type === "tool_result" ? b.tools ?? [] : []))));
+    expect(first.laterTools!.length).toBeGreaterThan(500);
+    expect(second.laterTools).toEqual(first.laterTools);
+    const loaded = second.messages.flatMap((m) => (typeof m.content === "string" ? [] : m.content.flatMap((b) => (b.type === "tool_result" ? b.tools ?? [] : []))));
     expect(loaded).toEqual(expect.arrayContaining(["notes__get__v1", "browser__open__v1"]));
-    const before = new Set(first!.tools!.map((t) => t.name));
-    expect(second!.tools!.map((t) => t.name).filter((n) => !before.has(n)).sort()).toEqual([...loaded].sort());
+    const before = new Set(first.tools!.map((t) => t.name));
+    expect(second.tools!.map((t) => t.name).filter((n) => !before.has(n)).sort()).toEqual([...loaded].sort());
   });
 
   it("explains a kind of tool where it is loaded, once, and not in the system prompt", async () => {
@@ -151,13 +151,13 @@ describe("tools loaded on the way", () => {
     const p = new FakePlatform({ actions: MANY, script: [[tool("t1", "find_tools", { queries: ["open a web page"] }), done("tool_use")], [text("Found."), done()], [text("Again."), done()], [text("Third."), done()]] });
     const { conversation } = await runTurn(p, { text: "go", options: opts() });
     await runTurn(p, { text: "and now", conversationId: conversation.id, options: opts() });
-    expect(p.requests[2]!.tools).toEqual(p.requests[1]!.tools);
-    expect(p.requests[2]!.system).toBe(p.requests[1]!.system);
+    expect(p.requests[2].tools).toEqual(p.requests[1].tools);
+    expect(p.requests[2].system).toBe(p.requests[1].system);
     const history: ModelMessage[] = [{ role: "user", content: "hi" }, { role: "assistant", content: [{ type: "tool_use", id: "x", name: "browser__open__v1", input: {} }] }, { role: "user", content: [{ type: "tool_result", toolUseId: "x", content: "ok" }] }, { role: "assistant", content: "ok" }];
     const store = new AgentStore(p.store);
     const conv = await store.getConversation(conversation.id);
     await store.saveConversation({ ...conv!, history });
     await runTurn(p, { text: "third", conversationId: conversation.id, options: opts() });
-    expect(p.requests[3]!.system).toContain("Browsing:");
+    expect(p.requests[3].system).toContain("Browsing:");
   });
 });

@@ -221,7 +221,7 @@ async function announce(t: Target, ref: string | undefined, verb: string) {
   setAgentStep(t.tab.id, text);
   // Labs, Ask from where it asked: a dialog this step opens says which control the agent used (askDialog.ts). Shown only.
   noteAgentStepStart(t.tab, verb, node);
-  const visibleToPerson = pages.value[t.tab.id] && !pages.value[t.tab.id]!.loading;
+  const visibleToPerson = pages.value[t.tab.id] && !pages.value[t.tab.id].loading;
   await pointAt(t.wvId, { ref, label: node ? `${verb}: ${node.name || node.role}` : verb, cursor: centerOf(node?.bounds), box: node?.bounds });
   if (tuning.overlayLeadMs > 0 && visibleToPerson) await sleep(tuning.overlayLeadMs);
   return node;

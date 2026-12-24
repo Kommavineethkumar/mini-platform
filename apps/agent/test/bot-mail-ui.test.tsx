@@ -36,7 +36,7 @@ function fakeMessages(o: { messages?: Message[]; deny?: boolean; members?: strin
         deny();
         log.inbox.push(as);
         const head = Math.max(0, ...msgs.map((m) => m.seq));
-        return msgs.length ? [{ id: "c1", org: "o1", kind: "mail", title: "Build", scope: { kind: "org", id: "o1" }, members: [...(o.members ?? [msgs[0]!.from]), as] as never, createdBy: "alice", createdAt: 1, head, lastAt: 5, mine: [{ address: as as never, readSeq, unread: head - readSeq }], unread: head - readSeq }] : [];
+        return msgs.length ? [{ id: "c1", org: "o1", kind: "mail", title: "Build", scope: { kind: "org", id: "o1" }, members: [...(o.members ?? [msgs[0].from]), as] as never, createdBy: "alice", createdAt: 1, head, lastAt: 5, mine: [{ address: as as never, readSeq, unread: head - readSeq }], unread: head - readSeq }] : [];
       },
       send: async (m: any) => { log.mail.push(m); return { id: "n1", conversation: "c9", seq: 1, from: m.from, body: m.body, mentions: [], hops: 0, at: 9 }; },
     },

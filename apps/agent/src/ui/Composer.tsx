@@ -1399,7 +1399,7 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
   const t = text.trim();
   const m = SLASH_LINE.exec(t);
   if (!m || m[2] !== undefined || /\s/.test(t)) return undefined;
-  const name = m[1]!.toLowerCase();
+  const name = m[1].toLowerCase();
   if (name === "skill" || slashSuggestions(`/${name}`, skills, templates, 1).length) return undefined; // `/skill` saves this chat as one
   return name;
 }
@@ -1691,7 +1691,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const submitted = value;
     const cmd = !s.recoveredDraftModel && typeof c.setInteractionMode === "function" ? SLASH_LINE.exec(submitted.trim()) : null;
     if (cmd) {
-      const name = cmd[1]!.toLowerCase();
+      const name = cmd[1].toLowerCase();
       const arg = (cmd[2] ?? "").trim();
       // A skill of the same name wins (as it always has), and /compact stays the controller's own.
       const taken = skillNamed(name);
@@ -2058,7 +2058,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     }
   };
   /** Enter or Tab on the `/` list: the highlighted name, or the save row. */
-  const takeSlash = () => (active === saveAt ? void saveLast() : pick(slash[active]!.name));
+  const takeSlash = () => (active === saveAt ? void saveLast() : pick(slash[active].name));
   /** Up in an empty box brings back earlier messages, Down comes back; words changed since are the person's own and stay. */
   const recalled = useRef<Recalled>();
   const recall = (el: HTMLTextAreaElement, up: boolean): boolean => {
@@ -2429,14 +2429,14 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
                 dict.stop();
               } else if (mentions.length && !e.shiftKey && (e.key === "Tab" || e.key === "Enter")) {
                 e.preventDefault();
-                pickMention(mentions[active]!);
+                pickMention(mentions[active]);
               } else if (e.key === "Tab" && menuLen && slashOpen && !e.shiftKey) {
                 e.preventDefault();
                 takeSlash();
               } else if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 // "/tri" + Enter completes the name; "/triage" + Enter sends.
-                if (menuLen && slashOpen && (active === saveAt || slash[active]?.kind === "team" || text.trim() !== `/${slash[active]!.name}`)) takeSlash();
+                if (menuLen && slashOpen && (active === saveAt || slash[active]?.kind === "team" || text.trim() !== `/${slash[active].name}`)) takeSlash();
                 else submit(e.altKey);
               }
             }}

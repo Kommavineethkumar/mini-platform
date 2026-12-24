@@ -317,7 +317,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const rail = mode === "rail";
   const strip = !sheet && !detached && !locked && shellStageMode.value === "launcher-strip";
   // A detached window lists only its own apps unless the person asked for the whole workspace (or it holds none).
-  const scopeKey = detached && detachedSidebarScope.value === "app" && detachedAppIds!.length ? [...new Set(detachedAppIds)].sort().join("\n") : "";
+  const scopeKey = detached && detachedSidebarScope.value === "app" && detachedAppIds.length ? [...new Set(detachedAppIds)].sort().join("\n") : "";
   const scoped = scopeKey ? scopeKey.split("\n") : null;
   useLayoutEffect(() => { sidebarAppScope.value = scopeKey ? scopeKey.split("\n") : null; return () => { sidebarAppScope.value = null; }; }, [scopeKey]);
   // A lab layout chosen earlier shows the default while its lab is off; the choice is kept for when it is on again.
@@ -622,7 +622,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {menu?.kind === "ctx" && <WorkspaceMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "acct" && <AccountMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)}
-        scope={detached && detachedAppIds!.length > 0 ? { scoped: !!scoped, toggle: () => setDetachedSidebarScope(scoped ? "workspace" : "app") } : undefined} />}
+        scope={detached && detachedAppIds.length > 0 ? { scoped: !!scoped, toggle: () => setDetachedSidebarScope(scoped ? "workspace" : "app") } : undefined} />}
       {entryMenu && !entryMenu.snooze && <EntryMenu m={entryMenu} snooze={lay === "thread" || lay === "day" || lay === "zero"} onClose={() => setEntryMenu(null)} onSnooze={(m) => setEntryMenu(m)} />}
       {entryMenu?.snooze && !entryMenu.pick && <SnoozeMenu e={entryMenu.e} many={entryMenu.many} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onPick={() => setEntryMenu({ ...entryMenu, pick: true })} />}
       {entryMenu?.snooze && entryMenu.pick && <SnoozePicker e={entryMenu.e} many={entryMenu.many} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} onBack={() => setEntryMenu({ ...entryMenu, pick: false })} />}

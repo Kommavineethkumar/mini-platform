@@ -153,7 +153,7 @@ export function openView(l: ShellLayout, spec: OpenSpec, opts: OpenOpts = {}): C
     return { layout: packSlots(l, slots, mode), id: item.id, closed: [] };
   }
   // Replace the one next to the pane that asked, else the focused column, or the last one when focus is elsewhere.
-  const victim = aside ?? cols.find((c) => c.id === opts.focusedId) ?? cols[cols.length - 1]!;
+  const victim = aside ?? cols.find((c) => c.id === opts.focusedId) ?? cols[cols.length - 1];
   const items = l.items.map((i) => (i === victim ? { ...item, ...(victim.col !== undefined ? { col: victim.col } : {}), size: victim.size } : i));
   return { layout: { ...l, items }, id: item.id, closed: [victim] };
 }
@@ -319,7 +319,7 @@ export function pixelTracks(colW: readonly number[], stageW: number, min = MIN_P
   let used = 0;
   for (let i = 0; i < flex - 1; i++) {
     const room = share - used - (flex - 1 - i) * min; // what this column may take and still leave the rest their minimum
-    const px = Math.max(Math.min(min, room), Math.min(room, Math.round((colW[i]! / sum) * share)));
+    const px = Math.max(Math.min(min, room), Math.min(room, Math.round((colW[i] / sum) * share)));
     used += px;
     out.push(`${px}px`);
   }
@@ -445,7 +445,7 @@ export function magnetize(raw: number, total: number, min: number, s: DetentStat
  */
 export function columnDetents(widths: number[], i: number, min = MIN_PANE, gap = PANE_GAP, detents: readonly number[] = DETENTS): DetentPoint[] {
   if (i < 0 || i >= widths.length - 1) return [];
-  const pair = widths[i]! + widths[i + 1]!;
+  const pair = widths[i] + widths[i + 1];
   if (widths.length === 2) return detentPositions(pair, min, detents);
   const row = widths.reduce((a, b) => a + b, 0) + gap * (widths.length - 1);
   const before = widths.slice(0, i).reduce((a, b) => a + b, 0) + gap * i;
@@ -497,7 +497,7 @@ export function swapColumns(l: ShellLayout, i: number, j: number): ShellLayout {
   const cols = columns(l);
   if (i === j || !cols[i] || !cols[j]) return l;
   const order = [...cols];
-  [order[i], order[j]] = [order[j]!, order[i]!];
+  [order[i], order[j]] = [order[j], order[i]];
   return withColumns(l, order);
 }
 
@@ -520,7 +520,7 @@ export function applyPreset(l: ShellLayout, p: Preset, focusedId: string | null)
     return { layout: { ...l, mode: 1, items: l.items.filter((i) => !closed.includes(i)).map((i) => (i === keep ? stripCol({ ...i, size: undefined }) : i)) }, id: keep.id, closed };
   }
   if (cols.length < 2) return { layout: l, id: null, closed: [] };
-  const main = p === "main-side" ? cols[0]! : cols[cols.length - 1]!;
+  const main = p === "main-side" ? cols[0] : cols[cols.length - 1];
   const side = 1 / (cols.length - 1);
   return { layout: { ...l, items: l.items.map((i) => (i.slot !== "pane" ? i : { ...i, size: i === main ? 2 : side })) }, id: null, closed: [] };
 }

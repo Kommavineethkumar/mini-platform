@@ -55,8 +55,8 @@ describe("mail to a bot starts it", () => {
     w.onEvent({ conversation: "c1", seq: 1, kind: "mail" });
     await w.sync();
     expect(runs).toHaveLength(1);
-    expect(runs[0]!.prompt).toContain('<mail from="user:u_owner" message="m1" hops="2">');
-    expect(runs[0]!.trigger).toMatchObject({ messageId: "m1", conversation: "c1", from: "user:u_owner", to: addr("bot"), hops: 2 });
+    expect(runs[0].prompt).toContain('<mail from="user:u_owner" message="m1" hops="2">');
+    expect(runs[0].trigger).toMatchObject({ messageId: "m1", conversation: "c1", from: "user:u_owner", to: addr("bot"), hops: 2 });
     expect(box.read).toEqual([{ conversation: "c1", seq: 1, as: addr("bot") }]);
     expect(await listBotMail(kv, "bot")).toMatchObject([{ id: "m1", state: "done", runId: "run_1", runStatus: "done" }]);
     w.stop();
@@ -237,8 +237,8 @@ describe("whose mail starts the bot", () => {
     expect(results.sort()).toEqual(["gone", "ran"]);
     const runs = [...a.runs, ...b.runs];
     expect(runs).toHaveLength(1);
-    expect(runs[0]!.prompt).toContain("What is in the Q3 plan?");
-    expect(runs[0]!.trigger).toMatchObject({ messageId: "m1", from: "user:alice", members: ["user:alice", addr("bot")] });
+    expect(runs[0].prompt).toContain("What is in the Q3 plan?");
+    expect(runs[0].trigger).toMatchObject({ messageId: "m1", from: "user:alice", members: ["user:alice", addr("bot")] });
     expect(await getBotMail(kv, "bot", "m1")).toMatchObject({ state: "done", runStatus: "done", approvedAt: expect.any(Number) });
     expect(await a.w.approve("bot", "m1")).toBe("gone");
     a.w.stop(); b.w.stop();

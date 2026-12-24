@@ -171,9 +171,9 @@ describe("the customs note with the crossing", () => {
     // Round fifty-nine: "Start fresh in Client Birch" sits beside them (test/customs-arrival.test.tsx).
     expect(buttons().map((b) => b.textContent)).toEqual([crossingAskLabel({ roomName: "Client Birch" }), "Copy", "Start fresh in Client Birch", "Cancel"]);
     expect(root.querySelector(".customs-note")!.textContent).toContain("Mini asks you before it opens Client Birch.");
-    await act(() => buttons()[0]!.click());
+    await act(() => buttons()[0].click());
     expect(c.crossOver).toHaveBeenCalledTimes(1);
-    await act(() => buttons()[1]!.click());
+    await act(() => buttons()[1].click());
     expect(c.copyCrossing).toHaveBeenCalledTimes(1);
   });
 

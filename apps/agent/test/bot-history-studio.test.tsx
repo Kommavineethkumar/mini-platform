@@ -389,7 +389,7 @@ describe("opening a version (AGT-43)", () => {
     await act(async () => { await c.configureBot(scout, "Editor", "Short sentences."); });
     await act(async () => { await c.configureBot(scout, "Editor", "Short headings."); });
     await h.open(c, scout);
-    const original = kept(data, scout)[2]!;
+    const original = kept(data, scout)[2];
     const restore = c.restoreBotVersion.bind(c);
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });

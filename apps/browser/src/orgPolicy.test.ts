@@ -232,9 +232,9 @@ describe("downloads", () => {
     dl("started");
     expect(wv.stop).toHaveBeenCalledWith("wv1");
     expect(live.downloads.value[0]).toMatchObject({ name: "f.zip", blocked: true });
-    expect(statusLine(live.downloads.value[0]!, Date.now())).toBe("Blocked by your organization");
+    expect(statusLine(live.downloads.value[0], Date.now())).toBe("Blocked by your organization");
     dl("completed");
-    expect(statusLine(live.downloads.value[0]!, Date.now())).toContain("Delete the file");
+    expect(statusLine(live.downloads.value[0], Date.now())).toContain("Delete the file");
     expect(live.toasts.value.some((t) => t.text.includes("was blocked"))).toBe(true);
   });
 

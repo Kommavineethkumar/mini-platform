@@ -78,7 +78,7 @@ describe("mail_send", () => {
       [text("Mailed Bob."), done()],
     ]);
     await runTurn(p, { conversationId: "bot", text: "Tell Bob the status", options: opts() });
-    const spec = p.requests[0]!.tools!.find((t) => t.name === "mail_send");
+    const spec = p.requests[0].tools!.find((t) => t.name === "mail_send");
     expect(spec?.description).toContain(addr("bot"));
     expect(mail.sent).toEqual([{ from: addr("bot"), to: ["user:bob"], subject: "Status", body: "All green." }]);
   });
@@ -88,11 +88,11 @@ describe("mail_send", () => {
     const mail = new FakeMail();
     p.mail = mail;
     await runTurn(p, { text: "plain chat", options: opts() });
-    expect(p.requests[0]!.tools!.some((t) => t.name === "mail_send")).toBe(false);
+    expect(p.requests[0].tools!.some((t) => t.name === "mail_send")).toBe(false);
     await new AgentStore(p.store).saveConversation({ id: "bot", bot: true, title: "Scout", createdAt: 1, updatedAt: 1, history: [], items: [] });
     mail.address = () => undefined;
     await runTurn(p, { conversationId: "bot", text: "hi", options: opts() });
-    expect(p.requests[1]!.tools!.some((t) => t.name === "mail_send")).toBe(false);
+    expect(p.requests[1].tools!.some((t) => t.name === "mail_send")).toBe(false);
   });
 
   it("answers a mail in its thread, one hop on, and records the answer", async () => {

@@ -170,7 +170,7 @@ describe("only the person can cross", () => {
       const src = readFileSync(f, "utf8");
       for (const m of src.matchAll(/\b(openCrossing|crossOver|copyCrossing|editCrossing)\s*\(/g)) {
         const at = relative(SRC, f);
-        calls.set(at, [...(calls.get(at) ?? []), m[1]!]);
+        calls.set(at, [...(calls.get(at) ?? []), m[1]]);
       }
     }
     // controller.ts holds the definitions (crossOver falls back to copyCrossing); the chip opens it; the customs note edits and presses.

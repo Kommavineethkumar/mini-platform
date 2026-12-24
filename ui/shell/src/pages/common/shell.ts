@@ -18,7 +18,7 @@ export type FrameProps = Partial<PageProps> & { route?: string; sub?: string };
 
 /** Sub-route for a page given its params, so `navigate("settings", {section})` becomes "settings/<section>". */
 export function subFor(page: string, params?: Record<string, unknown>): string {
-  const s = (k: string) => (typeof params?.[k] === "string" ? (params![k] as string) : "");
+  const s = (k: string) => (typeof params?.[k] === "string" ? (params[k] as string) : "");
   switch (page) {
     case "settings": return s("section");
     case "library": return s("appId") ? `app/${s("appId")}` : s("tab");

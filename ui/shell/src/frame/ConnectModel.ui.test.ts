@@ -56,7 +56,7 @@ it("says what to do when Ollama holds no model, and offers the free app when not
 });
 
 it("keeps a key only once its provider took it, and asks before keeping one that could not be checked", async () => {
-  const add = vi.spyOn(api, "addProvider").mockImplementation(async (p) => { have = [{ id: "p2", ...p } as ModelProvider]; return have[0]!; });
+  const add = vi.spyOn(api, "addProvider").mockImplementation(async (p) => { have = [{ id: "p2", ...p } as ModelProvider]; return have[0]; });
   const catalog = vi.spyOn(api, "fetchProviderCatalog").mockRejectedValueOnce(new Error("offline"));
   await open("key", { runtimes: [] });
   const field = document.querySelector<HTMLInputElement>('input[type="password"]')!;

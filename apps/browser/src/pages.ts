@@ -1237,7 +1237,7 @@ async function adoptPage(tabId: string, txn?: Transition) {
       outranked = !!txn && !supersedes(cur, tabId, viewInstance(), txn.fence);
       if (outranked) return undefined;
       const o = claim(cur, tabId, viewInstance(), Date.now());
-      o[tabId] = { ...o[tabId], wvId: samePage ? owner!.wvId : undefined, transferring: !samePage, epoch: txn?.fence };
+      o[tabId] = { ...o[tabId], wvId: samePage ? owner.wvId : undefined, transferring: !samePage, epoch: txn?.fence };
       return o;
     }, { strict: true }));
     if (outranked) throw new FencedError();
@@ -2200,7 +2200,7 @@ export function startPageEffects() {
       const live = new Set<string>();
       const open = new Set<string>();
       for (let i = 0; i < list.length; i++) {
-        const t = list[i]!;
+        const t = list[i];
         open.add(t.id);
         if (!putAway(t, aheadTabs.value)) live.add(t.id);
       }

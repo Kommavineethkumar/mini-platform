@@ -511,7 +511,7 @@ describe("Replay: the world at this step", () => {
     await settleUntil(() => heading() === "The world after turn 1");
     expect(heading()).toBe("The world after turn 1");
     expect(world()!.textContent).toContain("No tool steps up to here.");
-    const row = fileRows()[0]!;
+    const row = fileRows()[0];
     expect(row.textContent).toContain("src/a.ts");
     expect(row.textContent).toContain("Changed later: 1 line added, 1 line removed");
     const showDiff = inWorld("Show the change since")!;
@@ -541,22 +541,22 @@ describe("Replay: the world at this step", () => {
     await open();
     expect(heading()).toBe("The world after turn 2");
     expect(steps().map((b) => b.textContent)).toEqual(["2Edit a.ts · changed src/a.ts", "2Send mail to Dana · done outside Mini"]);
-    expect(steps()[1]!.getAttribute("aria-current")).toBe("step");
-    const edit = steps()[0]!;
+    expect(steps()[1].getAttribute("aria-current")).toBe("step");
+    const edit = steps()[0];
     edit.focus();
     await click(edit);
     await settleUntil(() => heading().includes("Edit a.ts"));
     expect(heading()).toBe("The world after “Edit a.ts” in turn 2");
     expect(world()!.querySelector('[role="status"]')!.textContent).toBe("Showing files as they were after “Edit a.ts” in turn 2.");
-    expect(steps()[0]!.getAttribute("aria-pressed")).toBe("true");
-    expect(steps()[0]!.getAttribute("aria-current")).toBe("step");
-    expect(steps()[1]!.textContent).toContain("after this point");
+    expect(steps()[0].getAttribute("aria-pressed")).toBe("true");
+    expect(steps()[0].getAttribute("aria-current")).toBe("step");
+    expect(steps()[1].textContent).toContain("after this point");
     expect(document.activeElement).toBe(steps()[0]);
-    expect(fileRows()[0]!.textContent).toContain("Changed here, and the same as now");
+    expect(fileRows()[0].textContent).toContain("Changed here, and the same as now");
     expect(world()!.textContent).toContain("Rewind to here still works by turn: it keeps all of turn 2.");
     await click(inWorld("Show the end of turn 2"));
     await settleUntil(() => heading() === "The world after turn 2");
-    expect(steps()[0]!.getAttribute("aria-pressed")).toBe("false");
+    expect(steps()[0].getAttribute("aria-pressed")).toBe("false");
     // Moving the slider leaves a picked step behind.
     await click(steps()[0]);
     await settleUntil(() => heading().includes("Edit a.ts"));

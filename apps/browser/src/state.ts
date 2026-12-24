@@ -239,7 +239,7 @@ async function writeMaybeSharded(
   const extraCount = chunks.length - 1;
   const dirtyWrites: Promise<unknown>[] = [];
   for (let i = 1; i < chunks.length; i++) {
-    const slice = chunks[i]!;
+    const slice = chunks[i];
     const sk = `${workspace ?? ""}::${shardKey(key, i)}`;
     if (!sameTabSlice(lastWrittenShard.get(sk), slice)) {
       dirtyWrites.push(

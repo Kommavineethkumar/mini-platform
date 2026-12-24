@@ -100,7 +100,7 @@ describe("washes and vouches kept across a reload (Labs: Stain)", () => {
     expect(kept()).toMatchObject([{ how: "wash", runId: "r1", conversationId: "conv_1", workspace: "test" }]);
     // in host storage, not the page's
     expect(localStorage.getItem(STAIN_KEPT_KEY)).toBeNull();
-    expect(kept()[0]!.until - kept()[0]!.at).toBe(WASH_KEEP_MS);
+    expect(kept()[0].until - kept()[0].at).toBe(WASH_KEEP_MS);
     a.dispose();
 
     // a new view (a reload) of the same chat and run
@@ -111,7 +111,7 @@ describe("washes and vouches kept across a reload (Labs: Stain)", () => {
     expect(root.querySelector(".stain-note.clean")).toBeNull();
     expect(byText("Review to allow or deny")).toBeTruthy();
     expect(buttons().some((x) => /^Allow/.test(x.textContent ?? ""))).toBe(false);
-    expect(b.state.runs.r1!.steps[0]!.stain).toEqual(stained().stain);
+    expect(b.state.runs.r1.steps[0].stain).toEqual(stained().stain);
 
     // the memory sheet lists it, with its end
     await act(() => render(<StainKept c={b} />, root));
@@ -145,7 +145,7 @@ describe("washes and vouches kept across a reload (Labs: Stain)", () => {
     const step = stained();
     const a = await setup({ labsStain: true }, run([step]));
     await show(a, step);
-    const vouchFor = buttons().filter((x) => x.textContent?.trim() === "Vouch…")[0]!;
+    const vouchFor = buttons().filter((x) => x.textContent?.trim() === "Vouch…")[0];
     await act(() => vouchFor.click());
     // the vouch needs the exact text ticked in its page text
     await act(() => must([...root.querySelectorAll<HTMLButtonElement>("button.stain-word")].find((b) => b.textContent === "HF-2291-ZQ81-PLM"), "word button").click());

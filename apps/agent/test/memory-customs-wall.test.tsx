@@ -108,7 +108,7 @@ describe("a run in Room A asking about Room B's note", () => {
     expect(stops[0]).toMatchObject({ kind: "model", action: "customs", customs: { room: "rm_birch001", roomName: "Client Birch", itemId: birchId } });
     expect(JSON.stringify(stops[0])).not.toContain("9% off");
     // The stop is the loop's own note, not a model turn: the thread shows it as a step row.
-    expect(groupSegments(r.run).some((g) => g.kind === "steps" && g.steps.includes(stops[0]!))).toBe(true);
+    expect(groupSegments(r.run).some((g) => g.kind === "steps" && g.steps.includes(stops[0]))).toBe(true);
   });
 
   it.each([true, false])("restores only a saved Customs row on reviewed provider retry (row saved: %s)", async (saved) => {
@@ -205,7 +205,7 @@ describe("bringing a note across", () => {
     expect((await e.items(ATLAS)).map((i) => i.text)).toContain(BIRCH_NOTE);
     const commits = await e.history(ATLAS);
     expect(commits[0]).toMatchObject({ by: "person", message: expect.stringMatching(/^Brought from Client Birch/) });
-    expect(commits[0]!.changes.map((c) => c.itemId)).toEqual([r.item!.id]);
+    expect(commits[0].changes.map((c) => c.itemId)).toEqual([r.item!.id]);
     // Pressed again: nothing new.
     expect((await e.bringAcross(birchId, ATLAS, person)).status).toBe("duplicate");
     expect((await e.items(ATLAS)).filter((i) => i.text === BIRCH_NOTE)).toHaveLength(1);
