@@ -2,7 +2,7 @@
  "schema": "mini.app/v1",
  "id": "dev.mini.sharedcosts",
  "name": "Shared costs",
- "version": "0.3.1",
+ "version": "0.4.0",
  "publisher": {
   "id": "mini",
   "name": "Mini"
@@ -211,6 +211,10 @@
          "type": "string",
          "description": "The person's shares are written into the Spending app, for costs from this day on"
         },
+        "trip": {
+         "type": "string",
+         "description": "The id of the trip in the Trips app that these costs are for"
+        },
         "shared": {
          "type": "object",
          "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -389,6 +393,10 @@
       "type": "string",
       "description": "The person's shares are written into the Spending app, for costs from this day on"
      },
+     "trip": {
+      "type": "string",
+      "description": "The id of the trip in the Trips app that these costs are for"
+     },
      "shared": {
       "type": "object",
       "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -425,6 +433,80 @@
      "costs",
      "people",
      "payments"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.owed.v1",
+   "title": "See who owes whom in every group",
+   "description": "The fewest payments that make everyone even, for every group in use at once. Groups where everyone is even are left out. Use this when the person asks who owes whom and names no group.",
+   "input": {
+    "type": "object",
+    "properties": {}
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "groups": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "payments": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "from": {
+            "type": "string"
+           },
+           "to": {
+            "type": "string"
+           },
+           "amount": {
+            "type": "number"
+           },
+           "text": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "from",
+           "to",
+           "amount",
+           "text"
+          ]
+         }
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "payments"
+       ]
+      }
+     },
+     "count": {
+      "type": "integer",
+      "description": "Payments left to settle, in all groups"
+     },
+     "text": {
+      "type": "string",
+      "description": "The same as a list to keep in a note. Empty when everyone is even"
+     }
+    },
+    "required": [
+     "groups",
+     "count",
+     "text"
     ]
    },
    "sideEffect": "none",
@@ -674,6 +756,10 @@
      "intoSpending": {
       "type": "string",
       "description": "The person's shares are written into the Spending app, for costs from this day on"
+     },
+     "trip": {
+      "type": "string",
+      "description": "The id of the trip in the Trips app that these costs are for"
      },
      "shared": {
       "type": "object",
@@ -1166,6 +1252,10 @@
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
        },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -1534,6 +1624,10 @@
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
        },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -1824,6 +1918,10 @@
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
        },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -2113,6 +2211,10 @@
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
        },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -2378,6 +2480,10 @@
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
        },
        "shared": {
         "type": "object",
@@ -2645,6 +2751,10 @@
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
        },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -2750,6 +2860,11 @@
      "currency": {
       "type": "string",
       "description": "ISO 4217 code, like INR. Without it, the one used last."
+     },
+     "trip": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "The id of a trip in the Trips app, when the group is for its costs."
      }
     },
     "required": [
@@ -2808,6 +2923,10 @@
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
        },
        "shared": {
         "type": "object",
@@ -2914,6 +3033,11 @@
      "intoSpending": {
       "type": "boolean",
       "description": "True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it."
+     },
+     "trip": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "The id of the trip in the Trips app that these costs are for. Empty takes the link away."
      }
     },
     "required": [
@@ -2971,6 +3095,10 @@
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
        },
        "shared": {
         "type": "object",
@@ -3121,6 +3249,10 @@
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
        },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -3269,6 +3401,10 @@
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
        },
        "shared": {
         "type": "object",
@@ -3429,6 +3565,10 @@
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
        },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
+       },
        "shared": {
         "type": "object",
         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
@@ -3582,6 +3722,10 @@
        "intoSpending": {
         "type": "string",
         "description": "The person's shares are written into the Spending app, for costs from this day on"
+       },
+       "trip": {
+        "type": "string",
+        "description": "The id of the trip in the Trips app that these costs are for"
        },
        "shared": {
         "type": "object",

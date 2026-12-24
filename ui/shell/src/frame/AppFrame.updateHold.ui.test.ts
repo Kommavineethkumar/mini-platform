@@ -71,3 +71,17 @@ it("changes at once when nothing is running that could save", () => {
   expect(posted.some((m) => m.state === "discarding")).toBe(false);
   expect(frame()).not.toBe(old);
 });
+
+it("waits with the new version while the page still holds something that is not saved", async () => {
+  const { markUnsaved } = await import("../state/frames");
+  show("1.0.0");
+  const old = frame();
+  running();
+  markUnsaved("i1", true);
+  show("1.1.0");
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(told()).toEqual(["token", "lifecycle"]);
+  expect(frame()).toBe(old);
+  await act(async () => { markUnsaved("i1", false); await vi.advanceTimersByTimeAsync(10); });
+  expect(frame()).not.toBe(old);
+});

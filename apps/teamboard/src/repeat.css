@@ -13,4 +13,4 @@
 .repeat-said > span:first-child { flex: 1 0 100%; }
 .kv > .k:has(+ .repeat-said) { align-self: start; }
 .repeat-badge { flex: none; display: inline-flex; align-items: center; color: var(--muted); }
-.tv .repeat-badge { margin-inline-start: var(--sp-15); vertical-align: middle; }
+.tv .repeat-badge, .mine-meta .repeat-badge { margin-inline-start: var(--sp-15); vertical-align: middle; }

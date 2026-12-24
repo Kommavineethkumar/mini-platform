@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.flashcards",
   "name": "Flashcards",
-  "version": "0.5.0",
+  "version": "0.7.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -32,6 +32,13 @@
     {
       "id": "storage.kv",
       "reason": "Keep your decks, your cards and when each one comes back"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Add a live round to your Schedule when you ask for it",
+      "actions": [
+        "schedule.event.create.v1"
+      ]
     }
   ],
   "provides": [
@@ -122,6 +129,24 @@
                     "edits": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "news": {
+                      "type": "object",
+                      "description": "Set when others added or changed cards since the person last looked at the deck in Flashcards.",
+                      "properties": {
+                        "added": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "changed": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": [
+                        "added",
+                        "changed"
+                      ]
                     }
                   },
                   "required": [
@@ -970,6 +995,24 @@
                   "edits": {
                     "type": "integer",
                     "minimum": 0
+                  },
+                  "news": {
+                    "type": "object",
+                    "description": "Set when others added or changed cards since the person last looked at the deck in Flashcards.",
+                    "properties": {
+                      "added": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "changed": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "added",
+                      "changed"
+                    ]
                   }
                 },
                 "required": [
@@ -1065,6 +1108,14 @@
                     "id",
                     "as"
                   ]
+                },
+                "news": {
+                  "type": "string",
+                  "enum": [
+                    "added",
+                    "changed"
+                  ],
+                  "description": "Set when somebody else added or changed it since the person last looked."
                 }
               },
               "required": [
@@ -1388,6 +1439,9 @@
                 },
                 "back": {
                   "type": "string"
+                },
+                "mine": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -1474,6 +1528,57 @@
           "set",
           "del",
           "here"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.team.looked.v1",
+      "title": "Mark new cards of a shared flashcard deck as seen",
+      "description": "The person has seen what others added or changed in a shared deck. It works only for the person, in Flashcards.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "The id of the person's own deck."
+          },
+          "cards": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 600,
+            "description": "The ids of those cards in the shared deck."
+          }
+        },
+        "required": [
+          "deck",
+          "cards"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          }
+        },
+        "required": [
+          "deck"
         ]
       },
       "sideEffect": "local",
@@ -2007,6 +2112,24 @@
                   "edits": {
                     "type": "integer",
                     "minimum": 0
+                  },
+                  "news": {
+                    "type": "object",
+                    "description": "Set when others added or changed cards since the person last looked at the deck in Flashcards.",
+                    "properties": {
+                      "added": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "changed": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "added",
+                      "changed"
+                    ]
                   }
                 },
                 "required": [

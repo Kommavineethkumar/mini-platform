@@ -25,7 +25,7 @@ export function EngineChoice({ card, selected, onPick }: { card: EngineCard; sel
           <Fact icon="cpu">{card.ram}</Fact>
           {card.downloads && !card.disabled && <Fact icon="refresh">Downloads in the background</Fact>}
         </span>
-        {card.disabled && card.reason && <span role="note" class="onb-engine-why" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center", fontSize: textPx(12.5) }}><Icon name="info" size={13} />{card.reason}</span>}
+        {card.disabled && card.reason && <span role="note" class="onb-engine-why" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "flex-start", fontSize: "var(--fs-sm)" }}><span style={{ display: "flex", flex: "none", paddingTop: "var(--sp-05)" }}><Icon name="info" size={12} /></span>{card.reason}</span>}
       </span>
       <span class="onb-pick" aria-hidden="true"><Icon name="check" size={12} stroke={2} /></span>
     </button>
