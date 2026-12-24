@@ -107,7 +107,7 @@ it("asks the Agent on a press only, with the error and words that fit a server t
   expect(f.sent).not.toHaveBeenCalled();
   await press("Ask the Agent");
   await vi.waitFor(() => expect(f.sent).toHaveBeenCalled());
-  const { data } = f.sent.mock.lastCall?.[0] as { data: { prompt: string; attachments: { text: string }[] } };
+  const { data } = (f.sent.mock.lastCall?.[0] ?? {}) as { data: { prompt: string; attachments: { text: string }[] } };
   expect(data.prompt).toBe("The server that is running printed this error. Find out why and fix it.");
   expect(data.attachments[0]?.text).toContain("It is still running.");
   expect(data.attachments[0]?.text).toContain("srv.mjs:2:38 TypeError");

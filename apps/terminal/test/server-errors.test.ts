@@ -9,7 +9,7 @@ const watch = (command = "npm run dev", startedAt: number | null = 1000) => {
   const s = new ServerErrors({ command, cwd: "/w", startedAt });
   let now = 2000;
   return {
-    print: (...lines: readonly (readonly string[])[]) => { for (const l of lines) s.feed(l, now += 10); },
+    print: (...lines: readonly (readonly string[])[]) => { for (const l of lines) { now += 10; s.feed(l, now); } },
     get said() { return s.said(true); },
     get list() { const said = s.said(true); return said ? flat(said.found).map((x) => `${x.file.path}:${x.problem.line}${x.problem.col ? `:${x.problem.col}` : ""} ${x.problem.message}`) : []; },
     dismiss: () => s.dismiss(),
