@@ -146,7 +146,7 @@ describe("where it is", () => {
   });
 
   it("leaves the More menu as it is in a personal workspace, row for row", async () => {
-    const look = async (scope: CollabScope) => { await boot(scope); await feed(ran("npm test", "x\r\n")); await more(); const all = items(); await act(async () => { render(null, root); }); return all; };
+    const look = async (scope: CollabScope) => { await boot(scope); await feed(ran("npm test", "x\r\n")); await more(); await press('[role="menuitem"]', /^More…/); const all = items(); await act(async () => { render(null, root); }); return all; };
     const alone = await look(personalScope());
     expect(alone).toContain("Terminal profiles…");
     expect(await look(teamScope("member", SAM))).toEqual(alone);

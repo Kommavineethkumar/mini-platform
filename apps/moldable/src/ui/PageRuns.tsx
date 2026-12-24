@@ -34,9 +34,11 @@ interface Props {
   onGo(part: string): void;
   /** Absent for a person who may only look. */
   onRemove?(run: TeamRun): Promise<void>;
+  /** This person looks after the team, so they can remove anyone's. */
+  all?: boolean;
 }
 
-export function PageRuns({ runs, snippets, onGo, onRemove }: Props) {
+export function PageRuns({ runs, snippets, onGo, onRemove, all }: Props) {
   const [error, setError] = useState("");
   const mark = pageMark(snippets), { title, only, older } = summaryOf(runs, snippets);
   const when = (r: TeamRun) => [ago(r.at), r.mark !== mark && "for an older version", r.waiting && "waiting for a connection"].filter(Boolean).join(", ");
@@ -48,7 +50,7 @@ export function PageRuns({ runs, snippets, onGo, onRemove }: Props) {
           <li key={r.key}>
             <p class="sf-p"><strong>{r.mine ? "You" : r.by}</strong> <span class="sf-muted">{when(r)}</span></p>
             <RunBody run={r} snippets={snippets} onGo={onGo} />
-            {r.mine && onRemove && <Button size="sm" onClick={() => remove(r)}>Remove how it ran for me</Button>}
+            {(r.mine || all) && onRemove && <Button size="sm" onClick={() => remove(r)}>Remove how it ran for {r.mine ? "me" : `${r.by}…`}</Button>}
           </li>
         ))}
       </ul>

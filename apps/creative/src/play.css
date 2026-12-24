@@ -48,7 +48,7 @@
 .creative-app .play-chorus-mark { font-size: var(--fs-head); line-height: var(--lh-flat, 1); transform: scale(2.2); animation: play-chorus-mark calc(var(--dur-loop-slow) * 1.08) var(--ease-pop, var(--ease)) both; }
 .creative-app .play-chorus-ring { position: absolute; left: 50%; top: 38%; width: 0; height: 0; }
 .creative-app .play-chorus-ring > i { position: absolute; left: -5px; top: -5px; width: 10px; height: 10px; border-radius: var(--r-round); background: var(--peer, var(--accent)); outline: 2px solid var(--ground); animation: play-chorus-dot calc(var(--dur-loop-slow) * 1.08) var(--ease-exit, ease-out) both; }
-.creative-app .play-chorus-line { margin-top: var(--sp-6); padding: var(--sp-05) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; box-shadow: var(--pop-shadow, none); }
+.creative-app .play-chorus-line { margin-top: var(--sp-6); padding: calc(var(--sp-05) + 1px) calc(var(--sp-2) + 1px); border: 0; border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; box-shadow: var(--pop-shadow, none); }
 @keyframes play-chorus { 0% { opacity: 0; } 10% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes play-chorus-mark { 0% { transform: scale(.4); } 18% { transform: scale(2.6); } 30% { transform: scale(2.1); } 42% { transform: scale(2.3); } 100% { transform: scale(2.2) translateY(-6px); } }
 /* The dots of everyone who joined in open out from the mark like a ring of voices, then settle. */
@@ -65,7 +65,7 @@
 /* ---------------------------------------------------------------- the tray of waves */
 
 .creative-app .play-tray { position: fixed; inset-inline-start: var(--sp-4); bottom: var(--sp-4); z-index: 3; display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; } /* style-ok: the tray sits over the board, below dialogs and menus */
-.creative-app .play-note { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--pop-shadow, none); animation: play-note-in var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .play-note { display: flex; align-items: center; gap: var(--sp-2); min-height: 36px; padding: calc(var(--sp-1) + 1px) calc(var(--sp-15) + 1px) calc(var(--sp-1) + 1px) calc(var(--sp-1) + 1px); border: 0; border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--pop-shadow, none); animation: play-note-in var(--dur-slow) var(--ease-pop, var(--ease)) both; }
 .creative-app .play-note-hand { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-round); background: color-mix(in oklab, var(--peer, var(--accent)) 22%, var(--raised)); }
 .creative-app .play-note-wave { display: inline-block; transform-origin: 70% 80%; animation: play-wave calc(var(--dur-loop) * .8) var(--ease-in-out) both; }
 .creative-app .play-note[data-glyph="here"] .play-note-wave { animation-delay: var(--dur-slow); }
@@ -104,7 +104,7 @@
 
 /* ---------------------------------------------------------------- saying something at a card */
 
-.creative-app .play-saybox { position: fixed; left: 50%; bottom: var(--sp-4); z-index: 4; display: flex; align-items: center; gap: var(--sp-1); width: min(420px, calc(100vw - 2 * var(--sp-4))); padding: var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pop-shadow, none); transform: translateX(-50%); animation: play-saybox-in var(--dur-base) var(--ease-pop, var(--ease)) both; } /* style-ok: the field floats over the board, below dialogs and menus */
+.creative-app .play-saybox { position: fixed; left: 50%; bottom: var(--sp-4); z-index: 4; display: flex; align-items: center; gap: var(--sp-1); width: min(420px, calc(100vw - 2 * var(--sp-4))); padding: calc(var(--sp-1) + 1px); border: 0; border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pop-shadow, none); transform: translateX(-50%); animation: play-saybox-in var(--dur-base) var(--ease-pop, var(--ease)) both; } /* style-ok: the field floats over the board, below dialogs and menus */
 .creative-app .play-saybox-field { flex: 1; min-width: 0; min-height: 36px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); }
 .creative-app .play-saybox-field:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
 .creative-app .play-saybox-send { min-height: 32px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); cursor: pointer; transition: opacity var(--dur-fast) var(--ease), transform var(--t-press) var(--e-press, var(--ease)); }
@@ -130,7 +130,7 @@
 /* ---------------------------------------------------------------- group moments */
 
 .creative-app .play-moment { position: fixed; left: 50%; top: calc(var(--sp-4) + var(--safe-top, 0px)); z-index: 4; display: grid; place-items: center; pointer-events: none; transform: translateX(-50%); } /* style-ok: the moment floats over the board, under dialogs */
-.creative-app .play-moment-line { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); box-shadow: var(--pop-shadow, none); animation: play-moment var(--dur-loop-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .play-moment-line { display: inline-flex; align-items: center; gap: var(--sp-1); padding: calc(var(--sp-1) + 1px) calc(var(--sp-2) + 1px); border: 0; border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); box-shadow: var(--pop-shadow, none); animation: play-moment var(--dur-loop-slow) var(--ease-pop, var(--ease)) both; }
 .creative-app .play-moment-spark { color: var(--accent); animation: play-spark calc(var(--dur-loop) * 1.2) var(--ease-in-out) both; }
 .creative-app .play-bits { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 .creative-app .play-bits > i { position: absolute; left: -4px; top: -5px; width: 8px; height: 10px; border-radius: var(--r-2xs); background: var(--peer, var(--accent)); opacity: 0; animation: play-bit calc(var(--dur-loop) * 1.6) var(--ease) both; animation-delay: calc(var(--dur-fast) * .25 * var(--k, 0)); }
@@ -157,3 +157,6 @@
 @media (forced-colors: active) {
   .creative-app .play-say, .creative-app .play-moment-line { forced-color-adjust: none; border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
 }
+
+/* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
+@media (forced-colors: active) { .creative-app .play-chorus-line, .creative-app .play-note, .creative-app .play-saybox { border: 1px solid CanvasText; } }

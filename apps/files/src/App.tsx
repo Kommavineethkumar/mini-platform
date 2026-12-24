@@ -6,6 +6,7 @@ import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconB
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, relativeTime, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
+import { copyText } from "./copyText";
 import { useFindInFile } from "./find/useFindInFile";
 import { useKinds } from "./kinds/useKinds";
 import { useAddFiles } from "./add/useAddFiles";
@@ -133,20 +134,6 @@ export function rewindItems(rows: Checkpoint[], file: string | null, now = Date.
   const ts = Math.max(now, items[items.length - 1]!.ts + 1);
   items.push({ id: CURRENT_ID, label: file ? "Current file" : "Now", ts, summary: file ? `${basename(file)} as it is now` : "Your workspace as it is now" });
   return items;
-}
-
-/** Copy text; the sandbox may refuse the async clipboard, so fall back to the old way and report whether it worked. */
-async function copyText(text: string, current: () => boolean = () => true): Promise<boolean> {
-  if (!current()) return false;
-  try { await navigator.clipboard.writeText(text); return current(); } catch { /* try the old way */ }
-  if (!current()) return false;
-  const ta = document.createElement("textarea");
-  try {
-    ta.value = text; ta.setAttribute("readonly", ""); ta.className = "copy-buffer";
-    document.body.append(ta); ta.select();
-    return document.execCommand("copy");
-  } catch { return false; }
-  finally { ta.remove(); }
 }
 
 /** A storage call that may be missing (an older SDK, a test) or fail: the no-folder memory is a nicety, never a blocker. */

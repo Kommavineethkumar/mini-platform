@@ -113,7 +113,7 @@ describe("sending", () => {
     await until(() => expect(root.querySelector(".creative-notice")?.textContent).toContain("You have no other project to take this to yet."));
     expect(fx.take.mock.calls[0]?.[0]).toMatchObject({ carries: "shape", what: { title: "Names for the launch" }, params: { carry: { cards: [], rules: { votes: 3, hidden: true } } } });
     expect(JSON.stringify(fx.take.mock.calls)).not.toMatch(/Card a|Ben/);
-    expect(JSON.stringify(fx.take.mock.calls[0]?.[0]?.params)).not.toMatch(/Names|Website/);
+    expect(JSON.stringify((fx.take.mock.calls[0]?.[0] as { params?: unknown } | undefined)?.params)).not.toMatch(/Names|Website/);
   });
 
   it("takes a listed session's shape from its own menu, with its voting rules", async () => {
@@ -126,7 +126,7 @@ describe("sending", () => {
     await press(SHAPE);
     await until(() => expect(root.querySelector(".creative-notice")?.textContent).toContain("Not while you are presenting or sharing your screen."));
     expect(fx.take.mock.calls[0]?.[0]).toMatchObject({ params: { carry: { kind: "review", rules: { votes: 5, hidden: false }, from: { place: "" }, cards: [] } }, what: { title: "Retro" } });
-    expect(JSON.stringify(fx.take.mock.calls[0]?.[0]?.params)).not.toMatch(/Retro|Website/);
+    expect(JSON.stringify((fx.take.mock.calls[0]?.[0] as { params?: unknown } | undefined)?.params)).not.toMatch(/Retro|Website/);
     expect(fx.writes).toEqual([]);
   });
 });
