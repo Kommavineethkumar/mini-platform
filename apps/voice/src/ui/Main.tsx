@@ -514,12 +514,13 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
             <ErrorSteps steps={s.error.steps} />
             {unsent && <p class="said">You said “{s.heard}”</p>}
             <div class="btns">
-              <Button size="sm" kind="primary" icon={s.error.kind === "mic_grant" ? "mic" : unsent ? "send" : "refresh"} onClick={() => void v.call("retry")}>{s.error.kind === "mic_grant" ? "Allow microphone" : unsent ? "Send again" : "Try again"}</Button>
-              {(unsent || isStillHeard(s.error)) && <Button size="sm" icon="mic" onClick={() => void v.call("orb")}>Say it again</Button>}
+              {needsModel(s.error) && <Button size="sm" kind="primary" icon="gear" onClick={openModels}>Add a model</Button>}
+              <Button size="sm" kind={needsModel(s.error) ? "" : "primary"} icon={s.error.kind === "mic_grant" ? "mic" : unsent ? "send" : "refresh"} onClick={() => void v.call("retry")}>{s.error.kind === "mic_grant" ? "Allow microphone" : unsent ? "Send again" : "Try again"}</Button>
+              {((unsent && !needsModel(s.error)) || isStillHeard(s.error)) && <Button size="sm" icon="mic" onClick={() => void v.call("orb")}>Say it again</Button>}
               {unsent && <Button size="sm" icon="copy" onClick={() => void copyWords(unsentWords || s.heard).then((ok) => mini.ui.toast(ok ? COPIED : COPY_FAILED))}>{COPY_LABEL}</Button>}
               {unsent && <Button size="sm" icon="send" onClick={() => sendWords(unsentWords || s.heard, "")}>Send to…</Button>}
               {(s.error.kind === "mic_missing" || s.error.kind === "no_speech") && <Button size="sm" icon="gear" onClick={() => { void v.call("end"); onSettings("device"); }}>Choose input device</Button>}
-              {(s.error.kind === "transcribe" || needsModel(s.error)) && <Button size="sm" icon="gear" onClick={openModels}>Models</Button>}
+              {s.error.kind === "transcribe" && <Button size="sm" icon="gear" onClick={openModels}>Models</Button>}
               <Button size="sm" kind="ghost" onClick={() => void v.call("end")}>Dismiss</Button>
             </div>
             {unsent && <KeepAs text={unsentWords || s.heard} />}
@@ -527,7 +528,7 @@ function Live({ v, host, cfg, platform, agentOk, bots, pictures, target, showMes
         )
       )}
 
-      {(idle || s.phase === "error") && <WriteDown draft={typed} setDraft={setTyped} agent={agentOk !== false} who={bot ? who.title : "the Agent"} first={setup || s.error?.kind === "setup"} ask={ask} />}
+      {!call && s.phase !== "listening" && <WriteDown draft={typed} setDraft={setTyped} agent={agentOk !== false} who={bot ? who.title : "the Agent"} first={setup || s.error?.kind === "setup"} ask={ask} />}
       {idle && often && agentOk !== false && <OftenAsks often={often} ask={ask} />}
 
       <MessageList show={showMessage} list={messages} call={v.call} busy={!idle && s.phase !== "answering"} saying={s.phase === "answering" && s.speaking ? s.text : ""} />
