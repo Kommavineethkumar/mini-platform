@@ -193,7 +193,7 @@ export function Follow({ deck, place, me, who, index, onStanding, onGone }: Foll
     if (had.current.room !== room) had.current = { room, seqs: new Map() };
     // By their ids, which is as they were added (worker.ts).
     const { seqs } = had.current, cards = room.entries().filter(isCard).sort((a, b) => (a.id < b.id ? -1 : 1)), fresh = cards.filter((e) => !e.pending && seqs.get(e.id) !== e.seq);
-    const ids = cards.map((e) => e.id.slice(2)), part = (i: number) => fresh.slice(i, i + PART).map((e) => ({ id: e.id.slice(2), front: e.value.front, back: e.value.back }));
+    const ids = cards.map((e) => e.id.slice(2)), part = (i: number) => fresh.slice(i, i + PART).map((e) => ({ id: e.id.slice(2), front: e.value.front, back: e.value.back, ...(e.by === me ? { mine: true } : {}) }));
     const write = !room.readOnly;
     let out: Outgoing | undefined;
     for (let i = 0; !out; i += PART) {
