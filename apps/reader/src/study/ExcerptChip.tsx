@@ -6,6 +6,14 @@ import { Icon, Kbd } from "@mini/kit";
 /** Where the selection's last line ends, on screen; null with none. */
 export type SelectionEnd = () => { x: number; y: number; top: number } | null;
 
+/** Where the live selection ends, for the reading view, whose words are ordinary text. */
+export const selectionEnd: SelectionEnd = () => {
+  const sel = window.getSelection?.();
+  if (!sel?.rangeCount || sel.isCollapsed) return null;
+  const rects = Array.from(sel.getRangeAt(0).getClientRects()).filter((b) => b.width > 0 && b.height > 0), first = rects[0], last = rects.at(-1);
+  return first && last ? { x: last.right, y: last.bottom, top: first.top } : null;
+};
+
 const editable = (t: EventTarget | null): boolean => {
   const el = t instanceof Element ? t : null;
   return !!el?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']");

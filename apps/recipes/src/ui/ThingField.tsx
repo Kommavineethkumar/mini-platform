@@ -6,6 +6,7 @@ import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { formatWhen, deviceTzOffset } from "../core";
+import { useRowKeys } from "./focus";
 
 export interface ThingFieldProps {
   label: string;
@@ -39,7 +40,7 @@ async function foldersIn(path: string): Promise<string[]> {
 }
 
 /** The field at rest, and the panel under it while it is open. */
-function Closed({ label, shown, empty, icon, onClear, children }: { label: string; shown: string; empty: string; icon: string; onClear?: () => void; children: (close: () => void) => ComponentChildren }) {
+export function Closed({ label, shown, empty, icon, onClear, children }: { label: string; shown: string; empty: string; icon: string; onClear?: () => void; children: (close: () => void) => ComponentChildren }) {
   const id = useId();
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number; width: number } | null>(null);
@@ -55,13 +56,20 @@ function Closed({ label, shown, empty, icon, onClear, children }: { label: strin
         </button>
         {onClear && <IconButton icon="x" size={13} label={`Clear ${label}`} onClick={() => { onClear(); ref.current?.focus(); }} />}
       </div>
-      {at && <Popover role="dialog" modal x={at.x} y={at.y} width={at.width} label={empty} onClose={() => setAt(null)}><div class="tf-pop">{children(() => { setAt(null); ref.current?.focus({ preventScroll: true }); })}</div></Popover>}
+      {at && <Popover role="dialog" modal x={at.x} y={at.y} width={at.width} label={empty} onClose={() => setAt(null)}><Panel>{children(() => { setAt(null); ref.current?.focus({ preventScroll: true }); })}</Panel></Popover>}
     </div>
   );
 }
 
+/** The open list: its rows are one Tab stop. */
+function Panel({ children }: { children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null);
+  const keys = useRowKeys(box, ".tf-row");
+  return <div ref={box} class="tf-pop" {...keys}>{children}</div>;
+}
+
 /** `on`: whether it is the one chosen; absent on a row that only moves to another folder. */
-const Row = ({ icon, title, sub, on, mark = on ? "check" : undefined, onClick }: { icon: string; title: string; sub?: string; on?: boolean; mark?: string; onClick: () => void }) => (
+export const Row = ({ icon, title, sub, on, mark = on ? "check" : undefined, onClick }: { icon: string; title: string; sub?: string; on?: boolean; mark?: string; onClick: () => void }) => (
   <button type="button" class="tf-row" aria-pressed={on} onClick={onClick}>
     <Icon name={icon} size={13} /><span class="tf-t">{title}</span>{sub && <span class="rc-sub">{sub}</span>}{mark && <Icon name={mark} size={13} />}
   </button>

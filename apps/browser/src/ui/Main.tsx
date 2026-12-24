@@ -32,7 +32,7 @@ import { sayBookmarkRemoved, watchBookmarkPutBack } from "../bookmarkActions";
 import { canCloseDuplicateTabs, canCloseUnpinned, closeDuplicatesWithUndo, closeTabWithUndo, closeUnpinnedWithUndo } from "../closeUndo";
 import { PALETTE_ACTION_IDS, runPaletteAction } from "../paletteActions";
 import { startReadPages } from "../agentReadPages";
-import { learnMinutes, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
+import { laterReading, learnArticle, markTabRead, saveTabForLater, startReadLater, waitingRow } from "../readLater";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, uid, wakeSnoozed } from "../state";
@@ -73,7 +73,10 @@ import { useBarFill, type FillBarLike } from "./barFill";
 import { activeLoad, activeShellPage, type ShellPage } from "../pageSelectors";
 import { incomingPacketRevision } from "../packetRevisionLink";
 import { walkthroughOn } from "./walkthroughState";
-import { askTeamPage, canAskTeamPage, startTeamPages, teamAsk, teamNoteFor } from "../teamPages";
+import { teamFound } from "../teamFound";
+import { startTeamGroups, teamGroupAsk } from "../teamGroups";
+import { startTeamPassages, teamLineFor, teamPassageAsk } from "../teamPassages";
+import { askTeamPage, canAskTeamPage, startTeamPages, teamAsk } from "../teamPages";
 import { lazyModule } from "./lazy";
 
 /** Find belongs to one document, including when a reload keeps both the tab ID and the URL. */
@@ -96,6 +99,8 @@ const LazyExtensionsPage = lazyModule(() => import("./ExtensionsPage").then((m) 
 const LazyComparePages = lazyModule(() => import("./ComparePages").then((m) => m.ComparePages));
 const LazyReadLaterPage = lazyModule(() => import("./ReadLater").then((m) => m.ReadLaterPage));
 const LazyTeamPageDialog = lazyModule(() => import("./TeamPageDialog").then((m) => m.TeamPageDialog));
+const LazyTeamPassageDialog = lazyModule(() => import("./TeamPassageDialog").then((m) => m.TeamPassageDialog));
+const LazyTeamGroupDialog = lazyModule(() => import("./TeamGroupDialog").then((m) => m.TeamGroupDialog));
 const LazyTeamPageNote = lazyModule(() => import("./TeamPageNote").then((m) => m.TeamPageNote));
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
 const LazyTypesetView = lazyModule(() => import("./Typeset").then((m) => m.TypesetView));
@@ -125,6 +130,8 @@ import { blockedTabs, blockFor } from "../orgPolicy";
 import { waitingHere } from "../sitesWait";
 import { startSitesWait } from "../sitesWaitLive";
 import { SiteWaitCard } from "./SiteWaitCard";
+import { TabsNoteOffer } from "./TabsNoteOffer";
+import { tabsNoteOffer } from "../tabsNoteOffer";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { focusPageSearch } from "./pageSearch";
 import { useRecentTabs } from "./useRecentTabs";
@@ -180,6 +187,7 @@ import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCom
 import { EXT_HOLE_ITEM, FOLLOW_SITE_ITEM, KEPT_ABOUT_ITEM, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
 import { postShell } from "../shell";
 import { signedInThrough } from "../signIns";
+import { SEND_TO, sendBack } from "@mini/sdk/sendTo";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 
 type ReaderSource = { url: string; wvId?: string; loadStart?: number; loadCompletion?: number };
@@ -213,6 +221,8 @@ function findViewOf(reader: ReaderState | undefined, rewriteFront: boolean, type
   if (reader.state === "loading") return "opening";
   return rewriteFront ? "rewrite" : typeset ? "typeset" : "reader";
 }
+/** The tab shows a saved copy on the Read later page: an article of Reader's, with Reader's own finder. */
+const savedCopyOpen = (t: Tab | null | undefined): boolean => !!t && internalPage(t.url) === "readlater" && !!laterReading.value[t.id];
 const runningDownloads = computed(() => inProgress(downloads.value));
 const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
 const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
@@ -471,7 +481,7 @@ export function Main() {
   const rewriting = readerRewrite(tab, rd);
   const rewriteFront = !!rewriting?.front;
   const web = !!tab && isWebUrl(tab.url);
-  const teamNote = teamNoteFor(tab);
+  const teamNote = teamLineFor(tab);
   useEffect(() => { if (menu?.kind === "more" && tab) void articleMenuOpened(tab.id); }, [menu?.kind, tab?.id]);
   // One answer for every place that offers Agent storage (this menu, the page menu, the toolbar menu): the view has a site to show.
   const agentStorageSite = agentSiteOf(tab).kind === "site";
@@ -630,6 +640,8 @@ export function Main() {
     stops.push(startReadPages());
     stops.push(startReadLater());
     stops.push(startTeamPages());
+    stops.push(startTeamGroups());
+    stops.push(startTeamPassages());
     stops.push(startSiteSearches());
     // The shell's top band draws this view's bar (docs/design/browser-chrome-in-topbar.md): it says when, and sends its presses here.
     const offHosted = mini.handle("toolbar.hosted", async (a: { on?: boolean; tabs?: boolean }) => {
@@ -966,7 +978,8 @@ export function Main() {
     // BRW-07: ⇧⌘R toggles Reader, as in other browsers; ⌥⌘R, its older key, still does (Option changes `key` on a Mac, so the code counts).
     else if ((k === "r" || e.code === "KeyR") && (e.shiftKey || e.altKey)) { e.preventDefault(); if (!e.repeat) runCommand("browser.reader"); }
     else if (k === "r") { e.preventDefault(); runCommand("browser.reload"); }
-    else if (k === "d") { e.preventDefault(); void toggleBookmark(); }
+    // Not with Shift: ⇧⌘D is no bookmark, and the shell may keep it here (Zoom out to the desk, a lab).
+    else if (k === "d" && !e.shiftKey) { e.preventDefault(); void toggleBookmark(); }
     else if (e.key === "[") { e.preventDefault(); stepHistory("back"); }
     else if (e.key === "]") { e.preventDefault(); stepHistory("forward"); }
     else if (e.key === "=" || e.key === "+") { e.preventDefault(); changePageZoom("in"); }
@@ -1074,7 +1087,7 @@ export function Main() {
         return;
       }
       setReader(t.id, { state: "ready", article, source: request.source, position: { top: 0 } });
-      learnMinutes(t, article.minutes);
+      learnArticle(t, article);
     } catch (e) {
       if (readerFor(t.id) !== request) return;
       setReader(t.id, null);
@@ -1084,7 +1097,8 @@ export function Main() {
 
   function openFind() {
     // History, Bookmarks, Extensions and the new tab page have a search of their own: Find goes to it.
-    if (!web) { focusPageSearch(); return; }
+    // A saved copy open on the Read later page is an article, and brings Reader's own finder.
+    if (!web && !savedCopyOpen(tab)) { focusPageSearch(); return; }
     if (!findIsCurrent()) return;
     if (findView === "opening" || (findInReader && !readerFinder.peek())) {
       quietToast("Reader is still opening. Try Find again when it’s ready.");
@@ -1117,7 +1131,7 @@ export function Main() {
   const findComposing = useRef(false);
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const findPage = findDocument(tab, info);
-  const findView = findViewOf(rd, rewriteFront, settings.value.labsTypeset);
+  const findView = savedCopyOpen(tab) ? "reader" : findViewOf(rd, rewriteFront, settings.value.labsTypeset);
   const findInReader = findView === "reader" || findView === "typeset"; // both views bring their own finder
   const findTarget = useRef({ id: tab?.id, page: findPage, view: findView });
   const showFind = find.open && findTarget.current.page === findPage && findTarget.current.view === findView;
@@ -1125,6 +1139,7 @@ export function Main() {
     const current = activeTab.peek();
     if (!current || current.id !== tab?.id || findDocument(current, pages.peek()[current.id]) !== findPage) return false;
     const currentReader = readerFor(current.id);
+    if (savedCopyOpen(current)) return findView === "reader";
     return findViewOf(currentReader, !!readerRewrite(current, currentReader)?.front, settings.peek().labsTypeset) === findView;
   }
   function typeFind(text: string, composing = findComposing.current) {
@@ -1247,7 +1262,7 @@ export function Main() {
     go(url, atChange);
   }
   const sharingPages = useRef(new Set<string>());
-  /** "Share page…": hand the page to whichever app the person picks (share.url, CONTRACT § 3.8). */
+  /** "Send to…": hand the page to whichever app the person picks (share.url, CONTRACT § 3.8), with the way back to it here. */
   async function sharePage(source?: PageActionSource) {
     const t = activeTab.peek();
     const reviewed = source ?? (t ? capturePageActionSource(t.id) : undefined);
@@ -1261,7 +1276,7 @@ export function Main() {
     if (pending.has(key)) return;
     pending.add(key);
     try {
-      const res = await mini.intents.send({ intent: "share.url", data });
+      const res = await mini.intents.send({ intent: "share.url", choose: true, data: { ...data, ...sendBack({ view: "main", params: { url: data.url } }) } });
       if (res.ok || !current()) return;
       if (res.status === "none") quietToast("No Mini app is available to share this page.");
       else if (res.status === "denied") quietToast(res.error?.message ?? "Browser wasn’t allowed to share this page.");
@@ -1299,7 +1314,6 @@ export function Main() {
   const askAccess = accessRequests.value;
   const tabHost = tab ? hostOf(tab.url) : "";
   const unseen = downloadsUnseen.value, busy = runningDownloads.value;
-  const sec = tab ? securityOf(tab.url) : "none";
   // Opens a panel under its own toolbar control, or under More when that control is folded away at rest.
   function openAtBar(kind: NonNullable<Menu>["kind"], selector: string, width: number) {
     const el = document.querySelector(selector) ?? document.querySelector('.br-bar button[aria-label="More"]');
@@ -1367,7 +1381,7 @@ export function Main() {
     walkthroughOn: walkthroughOn(),
     designPick: canPointOut,
     practice: canPractice,
-    pageChecks: !settings.value.labsPageChecks ? undefined : web && !!tab && !tab.private && !tab.agent ? "record" : "list",
+    pageChecks: !settings.value.labsPageChecks ? undefined : web && tab && !tab.private && !tab.agent ? "record" : "list",
     translate: canTranslate,
     comparePages: canComparePages,
     liveCard: siteCardsOn.value && !!tab && mayHaveCard(tab),
@@ -1415,7 +1429,7 @@ export function Main() {
     dismissPlaceReturn(tab.id);
   }, [placeBack?.seq, placeBack?.state]);
   const suggestFor = (text: string) => addressSuggestions(text, tab, {
-    tabs: tabs.value.tabs, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: searchChoice.value, sites: allSitesFor(tab),
+    tabs: tabs.value.tabs, history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites: allSitesFor(tab),
   });
   toolbarRef.current = {
     // Labs, Look again: the band's rows wear the same "2 changes since Tue" as this view's own field, which stepped aside for it.
@@ -1442,7 +1456,7 @@ export function Main() {
     commit: async ({ text, row, scope, alt, meta, shift }) => {
       const r = row && typeof row === "object" ? (row as Record<string, unknown>) : null;
       const given = r && typeof r.url === "string" && typeof r.kind === "string"
-        ? { kind: r.kind as "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site", title: String(r.title ?? ""), url: r.url, label: String(r.label ?? ""), score: 0, tabId: typeof r.tabId === "string" ? r.tabId : undefined }
+        ? { kind: r.kind as "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site" | "team", title: String(r.title ?? ""), url: r.url, label: String(r.label ?? ""), score: 0, tabId: typeof r.tabId === "string" ? r.tabId : undefined }
         : undefined;
       if (scope !== undefined) {
         const site = siteFor(tab, scope);
@@ -1738,7 +1752,7 @@ export function Main() {
       {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} anchored={!perm} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} anchorPage={tab ? (a) => anchorIn(tab.id, a) : undefined} />}
 
       {/* A teammate put this page on the team reading list. It gives way to anything the page itself is waiting on. */}
-      {teamNote && !showFind && !askAccess[0] && !perm && !fileAsk && changePanel.value !== tab?.id && <LazyTeamPageNote key={teamNote.id} row={teamNote} onDone={() => focusSurface(info?.wvId)} />}
+      {teamNote && !showFind && !askAccess[0] && !perm && !fileAsk && changePanel.value !== tab?.id && <LazyTeamPageNote key={`${tab?.id} ${teamNote.id}`} row={teamNote} tabId={tab?.id ?? ""} onDone={() => focusSurface(info?.wvId)} />}
       {guideOn.value && guideBegun.value && <LazyGuideBar />}
       <div class={`br-card ${tab?.peek ? "br-peek" : ""} ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
         {tab?.peek && <PeekBar tab={tab} />}
@@ -1770,9 +1784,10 @@ export function Main() {
             onOpenBackground={(u, after) => openTab(u, { after: after ?? tab?.id, activate: false })} onOpenBeside={beside} onEdit={editBookmarkAsked}
             onOpenGroup={tab?.private ? undefined : (name, urls) => openFolderAsGroup({ name, urls, viewerId: tab?.id })}
             onOpenAtChange={(u) => void openNewTabAtChange(u, tab?.profile, () => openTab(u, { after: tab?.id })).catch(toastErr)} />}
-          {internal === "readlater" && <LazyReadLaterPage viewerId={tab?.id} onOpen={(x) => void openTab(x.url, { after: tab?.id, profile: x.profile ?? null }).catch(toastErr)}
+          {internal === "readlater" && <LazyReadLaterPage viewerId={tab?.id} viewerPrivate={!!tab?.private} onOpen={(x) => void openTab(x.url, { after: tab?.id, profile: x.profile ?? null }).catch(toastErr)}
             onOpenBackground={(x) => void openTab(x.url, { after: tab?.id, activate: false, profile: x.profile ?? null }).catch(toastErr)} onOpenBeside={beside}
-            onOpenTeam={(u, behind) => void openTab(u, { after: tab?.id, activate: !behind }).catch(toastErr)} />}
+            onOpenTeam={(u, behind) => void openTab(u, { after: tab?.id, activate: !behind }).catch(toastErr)}
+            reader={{ prefs, onPrefs: setPrefs, gather: settings.value.labsGathered && !tab?.private }} />}
           {internal === "extensions" && <LazyExtensionsPage />}
           {internal === "compare" && tab && <LazyComparePages key={tab.id} tab={tab} />}
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
@@ -1849,7 +1864,7 @@ export function Main() {
       {/* Downloads land (Labs): a finished download lands here, under the page, with the shelf. Nothing with the switch off. */}
       <DownloadLanding />
 
-      {mode.value === "iframe" && web && !standalone && !offscreenTab && !previewNoteDismissed && !visibleNote && (() => {
+      {mode.value === "iframe" && web && !standalone && !offscreenTab && !previewNoteDismissed && !visibleNote && !tabsNoteOffer.value && (() => {
         const alt = engineList.value.find((e) => e.available && !e.builtIn);
         const engineAction = alt && tab && (!tab.agent || tab.control === "person") ? (
           <Button size="sm" kind="ghost" onClick={() => void requestEngine(tab.id, alt.id).catch((e) => quietToast((e as Error).message))}>
@@ -1866,6 +1881,7 @@ export function Main() {
         <Banner class="br-note" layout="bleed" role="note" action={previewAction}>Dev preview: some sites block embedding in a frame.</Banner>
       )}
       {visibleNote && <Banner class="br-note" layout="bleed" role="status" onDismiss={() => setNote(null)}>{visibleNote}</Banner>}
+      {!visibleNote && <TabsNoteOffer />}
 
       {tab?.agent && <ControlBar tab={tab} />}
       {tab && !tab.agent && <PersonalTabBar tab={tab} />}
@@ -1878,6 +1894,8 @@ export function Main() {
       {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} url={bookmarkAsk.url} folders={bookmarks.value.folders} onSave={(c) => saveBookmark(bookmarkAsk, c)} onClose={() => setBookmarkAsk(null)}
         editing={bookmarkAsk.edit ? { folder: bookmarkAsk.edit.bookmark.folder, onRemove: () => removeBookmarkAsked(bookmarkAsk) } : undefined} />}
       {teamAsk.value && <LazyTeamPageDialog />}
+      {teamPassageAsk.value && <LazyTeamPassageDialog />}
+      {teamGroupAsk.value && <LazyTeamGroupDialog />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
       {walkthroughOpen && !walkthroughOn() && <LazyWalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}
@@ -1931,7 +1949,7 @@ export function Main() {
             {!standalone && <>
               <MenuSep />
               {canAskTeamPage(tab) && <MenuItem icon="book" onClick={() => { setMenu(null); if (tab) askTeamPage(tab); }}>Add to team reading list…</MenuItem>}
-              <MenuItem icon="send" disabled={!menu.pageSource || !shareData(tab)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>Share page…</MenuItem>
+              <MenuItem icon="send" disabled={!menu.pageSource || !shareData(tab)} onClick={() => { setMenu(null); if (menu.pageSource) void sharePage(menu.pageSource); }}>{SEND_TO}</MenuItem>
               <MenuItem icon="users" disabled={walkthroughOn()} onClick={() => { setMenu(null); setWalkthroughOpen(true); }}>Live walkthrough…</MenuItem>
               <MenuItem icon="send" onClick={() => { setMenu(null); setPacketChecksOpen(false); setPacketOpen(true); }}>Send a pack of pages…</MenuItem>
               <MenuItem icon="clock" onClick={() => { setMenu(null); setPacketChecksOpen(true); }}>Check a sent pack…</MenuItem>

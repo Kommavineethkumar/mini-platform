@@ -145,7 +145,7 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
         </MenuItem>
       )}
       {!strip && !filled && <MenuItem icon="sidebar" onClick={() => { onClose(); setSidebarCollapsed(true); }}>Collapse sidebar</MenuItem>}
-      <MenuItem icon="sidebar" check={strip} sub={strip ? "Choose again to open the workspace" : "Opening an app attaches the workspace"} onClick={() => { onClose(); if (strip) attachStage(); else enterStrip(); }}>Sidebar only</MenuItem>
+      <MenuItem icon="sidebar" check={strip} sub={strip ? "Choose again to show the rest of the window" : "Opening an app brings the rest of the window back"} onClick={() => { onClose(); if (strip) attachStage(); else enterStrip(); }}>Sidebar only</MenuItem>
       <MenuItem icon="window" check={filled} sub={filled ? "Choose again to leave" : "The sidebar fills the window"} onClick={() => { onClose(); if (filled) exitSkin(); else enterSkin({ kind: "sidebar" }); }}>Fill window</MenuItem>
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "appearance", { row: "sidebar-layout" }); }}>Sidebar settings…</MenuItem>
       <MenuSep />
@@ -234,7 +234,7 @@ function PendingAppButton({ a, big, tab }: { a: SetupApp; big?: boolean; tab?: 0
 
 // ---------------------------------------------------------------- the sidebar
 /** The layouts that show pinned tabs as tiles above their list. */
-const PINS_ABOVE: ReadonlySet<SidebarLayout> = new Set(["browser", "thread", "day", "stacks"]);
+const PINS_ABOVE: ReadonlySet<SidebarLayout> = new Set(["browser", "thread", "day", "stacks", "rooms"]);
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
 /** The "All apps" button of the rail, of the apps row and the last tile of the pinned row: the kit tooltip with its shortcut as keycaps (the OS `title` carries the same words in "native" mode). `tab`: its tabIndex in a `RovingStrip`. */
@@ -503,12 +503,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
                 onKeyDown={(e) => {
                   if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) { e.preventDefault(); tabSearch.show(); }
                 }}>
-                <Icon name="search" size={18} />
+                <Icon name="search" size={15} />
               </button>}
             </ThreadHeader>
           ) : <ThreadHeader />)}
-          {/* Day and Stacks list no pinned tab (they are not of an hour or a pile), and their apps have a row of their own: only the pins. */}
-          {!placed && (lay === "day" || lay === "stacks") && pins.length > 0 && (
+          {/* Day, Stacks and Rooms list no pinned tab (they are not of an hour, a pile or a room), and their apps have a row of their own: only the pins. */}
+          {!placed && (lay === "day" || lay === "stacks" || lay === "rooms") && pins.length > 0 && (
             <RovingStrip count={pins.length} class="sb-pins" label="Pinned" pinDrop>
               {(tab) => pins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} onMenu={onMenu} />)}
             </RovingStrip>
@@ -536,7 +536,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {!placed && !rail && !locked && lay !== "browser" && <OpenAppsAbove />}
 
       <div class="sb-listwrap" style={railFit ? { minHeight: `${railFit.tabsPx}px` } : undefined}>
-        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} data-arrows={placed || (!rail && !OWN_KEYS.has(lay)) ? "" : undefined} onKeyDown={placed || (!rail && !OWN_KEYS.has(lay)) ? onListKey : undefined} aria-label={project ? project.name : loose ? "Not in a project" : lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
+        <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} data-arrows={placed || (!rail && !OWN_KEYS.has(lay)) ? "" : undefined} onKeyDown={placed || (!rail && !OWN_KEYS.has(lay)) ? onListKey : undefined} aria-label={project ? project.name : loose ? "Not in a project" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Groups" : "Tabs and items"}>
           {rail ? (railLanes ? <RailLanes button={railBtn} rest={railTabs} /> : railTabs.map(railBtn)) : project ? <ProjectList p={project} onMenu={onMenu} /> : loose ? <LooseList onMenu={onMenu} /> : lay === "thread" ? <ThreadList key={tabScope} onMenu={onMenu} tabScope={tabScope} search={tabSearch} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "journal" ? <JournalList /> : lay === "tape" ? <TapeList /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
         </nav>
         <CurrentTabChip list={listRef} rail={rail} />
@@ -585,7 +585,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
             The Library is in the All apps launcher's footer, the command bar and an empty pane. */}
         {(strip || detached) && <IconButton icon="agent" label="Agent" onClick={() => openOnStage(toAgent)} />}
         <IconButton icon="gear" label="Settings" onClick={() => openOnStage(() => openCore("settings"))} />
-        {strip && <IconButton icon="sidebar" label="Open workspace" onClick={attachStage} />}
+        {strip && <IconButton icon="sidebar" label="Show the rest of the window" onClick={attachStage} />}
         {!rail && <FootRoom />}
         <button type="button" class="acct-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "acct"} aria-label={`Account and organisation: ${acctLabel}`} title={t?.active?.account ? undefined : "You"} onClick={(e) => setMenu({ kind: "acct", ...upAt(e as any, 290) })}>
           <Avatar name={userName} size={20} />

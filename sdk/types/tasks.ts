@@ -25,8 +25,11 @@ export interface TaskAssignedData {
 export type OrgNotification = OrgNotificationBase & (
   /** Mentioned in a task comment. */
   | { kind: "task"; taskId: string; commentId: string }
-  /** Mentioned in a message. */
-  | { kind: "message"; conversationId: string; messageId: string }
+  /**
+   * Mentioned in a message; with `why`, told without being named: it answers a message of the reader's (`reply`), or it is the
+   * latest one of a direct message to them (`direct`, one row for each conversation).
+   */
+  | { kind: "message"; conversationId: string; messageId: string; why?: "reply" | "direct" }
   /** A task was assigned to the reader, or to one of the reader's bots (`assignee`). */
   | { kind: "task_assigned"; taskId: string; assignee: Address }
   /**
@@ -83,6 +86,8 @@ export interface OrgNotificationBase {
   projectId: string | null;
   createdAt: number;
   readAt: number | null;
+  /** It gave the reader a task that is done or with somebody else now: read, and waiting on nobody. */
+  settled?: true;
 }
 
 /**
@@ -127,6 +132,8 @@ export function notificationWords(n: OrgNotification): { who: string; action: st
       return { who: n.sender, action: "published version 3 of the Agent plan for" };
     case "assigned_plan_successor_decided":
       return { who: n.sender, action: "reviewed version 3 of the Agent plan for" };
+    case "message":
+      return { who: n.sender, action: n.why === "reply" ? "replied to you in" : n.why === "direct" ? "sent you" : "mentioned you in" };
     default:
       return { who: n.sender, action: "mentioned you in" };
   }

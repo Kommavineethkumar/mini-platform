@@ -3,7 +3,7 @@ import { Button, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocu
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AmountDialog } from "./AmountDialog";
 import { type DayView, type HabitView, pressed, tally } from "./core";
-import { localDay, longDate, mondayOf, parseDate } from "./days";
+import { dateText, localDay, longDate, mondayOf, parseDate } from "./days";
 import type { OnDay } from "./DayMarks";
 import { DeletedDialog } from "./DeletedDialog";
 import type { Details } from "./edits";
@@ -11,11 +11,12 @@ import { HabitForm } from "./HabitForm";
 import type { Command, OnCommand } from "./HabitMenu";
 import { HabitPage } from "./HabitPage";
 import { useDayDone, useFolding } from "./motion";
+import { useRowStops } from "./rowStops";
 import type { OnTick } from "./Tick";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { restShows, TodayPage } from "./TodayPage";
-import { type Group, newsOf, type Person, sameName, timesIn, weekDays } from "./together";
-import { GoalDialog, KeepDialog, TogetherPart } from "./TogetherView";
+import { goalNow, type Group, newsOf, type Person, sameName, timesIn, weekDays } from "./together";
+import { AwayDialog, GoalDialog, KeepDialog, SayDialog, TogetherPart } from "./TogetherView";
 import { useTogether } from "./useTogether";
 import { explain, useHabits } from "./useHabits";
 
@@ -30,12 +31,17 @@ export function App() {
   const [keeping, setKeeping] = useState<{ habit?: HabitView; group?: Group } | null>(null), [asked, setAsked] = useState("");
   /** The habit kept together whose goal for the week is being set. */
   const [aiming, setAiming] = useState<string | null>(null), aim = aiming ? together?.groups.find((g) => g.id === aiming) : undefined;
+  /** The habit kept together whose day is being written about. */
+  const [saying, setSaying] = useState<string | null>(null), about = saying ? together?.groups.find((g) => g.id === saying) : undefined;
+  /** Asking when the person is back. */
+  const [leaving, setLeaving] = useState(false);
   const [toasts, setToasts] = useState<StackToast[]>([]), [said, setSaid] = useState("");
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [deleted, setDeleted] = useState(false), [counting, setCounting] = useState<{ habit: HabitView; date: string; was: number } | null>(null);
   const [restOpen, setRestOpen] = useState(false), [starting, setStarting] = useState(false);
   const root = useRef<HTMLDivElement>(null), focus = useRef<Focus | null>(null), nextToast = useRef(0);
   useKeepFocus(root);
+  useRowStops(root);
 
   const today = parseDate(lists?.date) ?? localDay(), all = lists ? [...lists.habits, ...lists.stopped] : [];
   const open = page.at === "habit" ? all.find((h) => h.id === page.id) : undefined;
@@ -71,11 +77,12 @@ export function App() {
   const goals = useRef(new Map<string, "on the way" | "reached">());
   useEffect(() => {
     for (const g of together?.groups ?? []) {
-      if (!g.goal || !together?.habitOf(g.id)) continue;
-      const key = `${g.id} ${g.goal} ${mondayOf(today)}`, was = goals.current.get(key), met = timesIn(weekDays(g, today)) >= g.goal;
+      const goal = goalNow(g, today);
+      if (!goal || !together?.habitOf(g.id)) continue;
+      const key = `${g.id} ${goal} ${mondayOf(today)}`, was = goals.current.get(key), met = timesIn(weekDays(g, today)) >= goal;
       if (was === "reached") continue;
       goals.current.set(key, met ? "reached" : "on the way");
-      if (met && was) toast(`${g.habit.name}: you reached ${g.goal} this week, between you.`);
+      if (met && was) toast(`${g.habit.name}: you reached ${goal} this week, between you.`);
     }
   }, [together?.groups, today]);
   const line = (id: string) => { const at = root.current?.querySelector<HTMLElement>(`[data-together="${CSS.escape(id)}"]`); return at?.querySelector<HTMLElement>("button") ?? at; };
@@ -120,7 +127,7 @@ export function App() {
     setSaid(`${h.name}: ${amount} of ${h.amount} on ${longDate(parseDate(date) ?? today, today)}.`);
   }
 
-  const update = (h: HabitView, details: { paused?: boolean; stopped?: boolean }) => run("habits.update.v1", { id: h.id, ...details });
+  const update = (h: HabitView, details: { paused?: boolean; pausedUntil?: string; stopped?: boolean }) => run("habits.update.v1", { id: h.id, ...details });
   async function move(h: HabitView, by: -1 | 1) {
     if (!lists) return;
     const beside = lists.habits.filter((x) => x.today.due === h.today.due), other = beside[beside.indexOf(h) + by];
@@ -143,11 +150,14 @@ export function App() {
     delete: async (h) => { if (await run("habits.delete.v1", { id: h.id })) { if (page.at === "habit") go({ at: page.back }); await load(); toast(`${h.name} deleted.`, () => run("habits.restore.v1", { id: h.id })); } },
     // One that others keep here by the same name is joined, not shared a second time.
     keep: (h) => setKeeping({ habit: h, group: together?.groups.find((g) => !together.habitOf(g.id) && g.habit.name.toLowerCase() === h.name.toLowerCase()) }),
+    away: () => setLeaving(true),
     leave: async (h) => {
       const link = together?.of.get(h.id)?.link;
       if (!together || !link) return;
+      const { behind, mayKeep, place } = together;
       await together.leave(link);
-      toast(`${h.name} is only yours again.`, () => together.relink(link));
+      // What others have of it goes with a write, which waits for the workspace, and for someone who may only look never comes.
+      toast(!mayKeep ? `${h.name} is not kept together any more. You may only look in ${place}, so what you did until now stays there.` : behind ? `${h.name} is only yours once ${place} can be reached again.` : `${h.name} is only yours again.`, () => together.relink(link));
     },
   };
   /** After the dialog said what others will see. A shared habit is added first, unless the person has one of that name. */
@@ -179,6 +189,35 @@ export function App() {
     setSaid(times === null ? "The goal is removed." : `Your goal is ${times} times a week, between you.`);
     return true;
   }
+  async function say(group: Group, text: string) {
+    if (!(await together?.say(group, text))) return false;
+    setSaying(null);
+    setSaid(text ? "Your line is there for the others." : "Your line is removed.");
+    return true;
+  }
+  /** The person's habits kept here that a pause can still be put on, or was, up to the day they said they are back. */
+  const shared = all.filter((h) => together?.of.has(h.id)), restUntil = (back?: number) => shared.filter((h) => back !== undefined && h.pausedUntil === dateText(back));
+  /** Sets the day they are back, or null for now. Habits paused up to the day they gave before move with it. */
+  async function setAway(back: number | null, pause: boolean): Promise<boolean> {
+    if (!together) return false;
+    const was = together.away, moving = restUntil(was), pausing = back !== null && pause ? [...moving, ...shared.filter((h) => h.status === "active")] : [];
+    if (!(await together.setAway(back))) return false;
+    for (const h of moving) if (!pausing.includes(h)) await send("habits.update.v1", { id: h.id, paused: false });
+    for (const h of pausing) await send("habits.update.v1", { id: h.id, pausedUntil: dateText(back ?? today) });
+    await load();
+    return true;
+  }
+  async function leaveUntil(back: number, pause: boolean) {
+    const was = together?.away, paused = restUntil(was).length > 0;
+    if (!(await setAway(back, pause))) return false;
+    setLeaving(false);
+    toast(`You are away, back on ${longDate(back, today)}.`, () => undo.current(was ?? null, paused));
+    return true;
+  }
+  // Undo acts on the habits as they are when it is pressed.
+  const undo = useRef(setAway);
+  undo.current = setAway;
+  const comeBack = async () => { if (await setAway(null, false)) toast("Welcome back."); else toast("It was not saved. Try again."); };
   const onCommand: OnCommand = (h, command) => { void commands[command](h); };
 
   async function skipRest(left: HabitView[]) {
@@ -203,8 +242,8 @@ export function App() {
       <main class="habits" data-page-scroll="">
         <div ref={root} class="column">
           <ErrorNote error={error} />
-          {page.at === "habit" && open ? <HabitPage key={open.id} habit={open} version={version} today={today} onBack={() => go({ at: page.back })} onTick={onTick} onDay={onDay} onCommand={onCommand} together={kept ? "is" : together?.mayKeep ? "can" : undefined}>
-              {together && kept?.group && <TogetherPart together={together} group={kept.group} today={today} onCheer={(g, p) => void cheer(g, p)} onGoal={(g) => setAiming(g.id)} />}
+          {page.at === "habit" && open ? <HabitPage key={open.id} habit={open} version={version} today={today} onBack={() => go({ at: page.back })} onTick={onTick} onDay={onDay} onCommand={onCommand} together={kept ? "is" : together?.mayKeep ? "can" : undefined} away={together?.mayKeep ? !!together.away : undefined}>
+              {together && kept?.group && <TogetherPart together={together} group={kept.group} today={today} onCheer={(g, p) => void cheer(g, p)} onGoal={(g) => setAiming(g.id)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
             </HabitPage>
             : page.at === "stopped" && lists ? (
               <>
@@ -220,7 +259,7 @@ export function App() {
                 </ul>
               </>
             ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={() => setForm("new")} onStarter={(name) => void start(name)} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
-              together={together} onKeep={onKeep} onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
+              together={together} onKeep={onKeep} onAway={() => setLeaving(true)} onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
         </div>
         <p class="sr-only" role="status">{said}</p>
       </main>
@@ -230,6 +269,8 @@ export function App() {
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); toast(next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off"); }} />}
       {keeping && together && <KeepDialog place={together.place} habit={keeping.habit} group={keeping.group} onKeep={keep} onClose={() => { clearError(); setKeeping(null); }} />}
       {aim && <GoalDialog key={aim.id} group={aim} onSave={(times) => setGoal(aim, times)} onClose={() => setAiming(null)} />}
+      {about && together && <SayDialog key={about.id} group={about} place={together.place} today={today} onSave={(text) => say(about, text)} onClose={() => setSaying(null)} />}
+      {leaving && together && <AwayDialog place={together.place} was={together.away} kept={shared.filter((h) => h.status === "active" || h.pausedUntil).map((h) => h.name)} paused={restUntil(together.away).length > 0} today={today} onSave={leaveUntil} onClose={() => { clearError(); setLeaving(false); }} />}
       <ToastStack items={toasts} label="Habits" center pauseOnHover pauseWhenHidden onDismiss={(id) => setToasts((l) => l.filter((t) => t.id !== id))} />
     </>
   );

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
-import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
+import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
 import { redactWidgetOutput } from "@mini/types/redaction";
 import manifest from "../manifest.json";
 import { addDays, dayOf } from "../src/days";
@@ -98,6 +98,9 @@ describe("a month", () => {
     expect(m.byCategory).toEqual([{ name: "Food", total: 300, count: 1, limit: null }, { name: "Transport", total: 40, count: 1, limit: null }]);
     expect(m.entries.map((e) => e.what)).toEqual(["bus", "groceries"]);
     expect((await run("spending.month.v1", { limit: 1 })).more).toBe(1);
+    // In words, for a note: never what a single entry was for.
+    expect(m.text).toBe("₹340 in December, in 2 entries. ₹1,160 less than by this day in November.\n\n- Food: ₹300\n- Transport: ₹40");
+    expect((await run("spending.month.v1", { month: "2026-08" })).text).toBe("");
     expect(await run("spending.month.v1", { month: "2026-11" })).toMatchObject({ total: 2400, comparison: null });
     expect(await refusal("spending.month.v1", { month: "December" })).toBe("month must be written like 2026-12.");
   });
@@ -408,6 +411,14 @@ describe("entries another app writes", () => {
 });
 
 describe("the launcher and the widget", () => {
+  it("finds entries of any month for the launcher's search, newest first, and Return opens one", async () => {
+    expect(launcherSearchOf(manifest)?.action).toBe("spending.launcher.find.v1");
+    for (const [what, date] of [["Lunch with Sam", "2026-10-03"], ["Lunch", "2026-12-19"], ["Bus", "2026-12-19"]]) await run("spending.add.v1", { amount: 10, what, date });
+    const s = await run("spending.launcher.find.v1", { query: "lunch" });
+    expect(checkLauncherScreen(s)).toBeNull();
+    expect(s).toMatchObject({ search: "app", items: [{ title: "Lunch", actions: [{ do: "open", params: { month: "2026-12" } }, {}, {}] }, { title: "Lunch with Sam", actions: [{ params: { month: "2026-10" } }, {}, {}] }] });
+    expect(await run("spending.launcher.find.v1", {})).toMatchObject({ items: [] });
+  });
   it("declares the two commands", () => {
     expect(launcherCommandsOf(manifest).map((c) => [c.title, c.mode, c.action])).toEqual([["Add spending", "run", "spending.add.v1"], ["This month's spending", "screen", "spending.launcher.month.v1"]]);
   });

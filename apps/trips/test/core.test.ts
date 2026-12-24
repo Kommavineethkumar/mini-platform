@@ -172,6 +172,6 @@ describe("what is stored", () => {
     expect(readTrip({ id: "a", name: "A", from: "2027-05-20", to: "2027-05-10", places: 3 })).toEqual({ v: 1, id: "a", name: "A" });
     expect(readContents("junk")).toEqual(emptyContents());
     expect(readContents({ plan: [{ id: "1", text: "A", day: "never", time: "9" }, { id: "2" }, 7], bookings: [{ id: "3", title: "B", type: "boat", toTime: "10:00" }], packing: [{ id: "4", name: "C", amount: -2, packed: "yes" }], removed: [{}, null] }))
-      .toEqual({ v: 1, plan: [{ id: "1", text: "A" }], bookings: [{ id: "3", title: "B", type: "other" }], packing: [{ id: "4", name: "C", group: "Other", amount: 1, packed: false }], removed: [] });
+      .toEqual({ v: 1, plan: [{ id: "1", text: "A" }], bookings: [{ id: "3", title: "B", type: "other" }], packing: [{ id: "4", name: "C", group: "Other", amount: 1, packed: false }], bring: [], dates: [], removed: [] });
   });
 });

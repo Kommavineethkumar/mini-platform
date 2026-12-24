@@ -3,6 +3,7 @@
 import type { ActionDef, JsonSchema, Size, WidgetDecl } from "./core/types";
 import { MIN_REFRESH, SIZES } from "./core/types";
 import { normalizeWidgetData } from "./core/data";
+import { appNameFromId } from "@mini/types/appNames";
 
 export class DashError extends Error {
   constructor(public code: string, message: string, public pending?: boolean) { super(message); }
@@ -22,18 +23,29 @@ export interface WidgetList { decls: WidgetDecl[]; source: "widgets" | "apps" | 
 export type RequestsResult = { ok: true; requests: PendingRequest[] } | { ok: false; reason: "forbidden" | "error"; message: string };
 export interface AppSummary { count: number | null; apps: { id: string; name: string }[]; sessions: number | null; source: "apps" | "actions" }
 export interface HostWidget { status: "loading" | "ok" | "stale" | "error" | "paused" | "off"; data: unknown; updatedAt?: number | null; reason?: string; error?: string }
-export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string }
+/** `beside`: stand next to what was just opened, in a pane added for it, never in its place. */
+export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string; beside?: boolean }
 
+/** Schedule's day with titles. Only `readDay` reads it. */
+export const DAY_ACTION = "schedule.day.v1";
 /** What became of a hand-off: `none` means no app here takes it, `cancelled` that the person closed the chooser. */
 export interface SentIntent { ok: boolean; status: string; handler?: string | null; message?: string }
+/** `onPending`: Mini asks the person first. `onAllowed`: they said yes. `signal`: stop waiting for them. */
+export interface PressOptions { onPending?: () => void; onAllowed?: () => void; signal?: AbortSignal }
 
 export interface HostApi {
   widgets(): Promise<WidgetList>;
   actions(): Promise<ActionDef[]>;
   /** Run an action to draw a widget. A `none` action that needs a decision is reported, never waited for. */
   invokeRead(action: string, input: unknown): Promise<unknown>;
-  /** Run an action because the person pressed a button: waits for approvals. */
-  invokePerson(action: string, input: unknown): Promise<unknown>;
+  /**
+   * The person's days with the titles of their Only me events (Schedule's `schedule.day.v1`, which answers the Dashboard itself),
+   * for a card the Dashboard draws on its own; null when Schedule has no such action here. No tile may read it: a tile's action can
+   * be chosen by an assistant, and what tiles show is handed to other apps (startPublisher.ts), so the two reads around this refuse it.
+   */
+  readDay?(input: unknown): Promise<unknown>;
+  /** Run an action because the person pressed a button: waits for approvals. `o`: told while Mini asks them first, and a way to stop waiting. */
+  invokePerson(action: string, input: unknown, o?: PressOptions): Promise<unknown>;
   /** What the host's widget runtime (AK19) knows of an app widget: runs it when due, applies its budgets, and says if it is stale, paused or off. */
   /** `force`: run the widget now instead of answering from the host's cache (a manual Refresh or Retry). */
   widgetRead?(app: string, widget: string, input?: Record<string, unknown>, force?: boolean): Promise<HostWidget>;
@@ -148,6 +160,12 @@ export function parseAgentId(v: unknown): RequestAgentId | undefined {
   return { short, text, ...(outside ? { outside: true as const } : {}) };
 }
 
+/** A request's summary: the host writes an app that asks by its id ("dev.mini.checkin wants to …"), which is said by its name here. */
+function askedBy(summary: unknown, actor: Record<string, unknown>): string | undefined {
+  const s = str(summary, 300), id = actor.kind === "app" ? str(actor.appId, 200) : undefined;
+  return s && id && s.startsWith(`${id} `) ? `${appNameFromId(id)}${s.slice(id.length)}` : s;
+}
+
 export function parseRequests(json: unknown): PendingRequest[] {
   const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.requests) ? json.requests : [];
   const out: PendingRequest[] = [];
@@ -158,7 +176,7 @@ export function parseRequests(json: unknown): PendingRequest[] {
     const card = isObj(r.detail) && isObj(r.detail.card) ? r.detail.card : {};
     const risk = [r.risk, card.risk].includes("high") ? "high" : [r.risk, card.risk].includes("medium") ? "medium" : "low";
     const agentId = parseAgentId(card.agentId);
-    out.push({ id: r.id, kind: str(r.kind, 30) ?? "action", summary: str(r.summary, 300) ?? "A request needs your decision", risk, appId: str(r.appId, 200), actorName: str(actor.name, 100) ?? (actor.kind === "agent" ? "Agent" : undefined), createdAt: typeof r.createdAt === "number" ? r.createdAt : Date.now(), ...(agentId ? { agentId } : {}) });
+    out.push({ id: r.id, kind: str(r.kind, 30) ?? "action", summary: askedBy(r.summary, actor) ?? "A request needs your decision", risk, appId: str(r.appId, 200), actorName: str(actor.name, 100) ?? (actor.kind === "agent" ? "Agent" : actor.kind === "app" && str(actor.appId, 200) ? appNameFromId(String(actor.appId)) : undefined), createdAt: typeof r.createdAt === "number" ? r.createdAt : Date.now(), ...(agentId ? { agentId } : {}) });
   }
   return out;
 }

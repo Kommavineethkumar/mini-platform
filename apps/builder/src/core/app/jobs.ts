@@ -19,6 +19,7 @@
 // `jobKit`, `jobWorkerTable` and `bootJobs` are serialised with `toString()`: none may reference anything outside its body.
 // Pure: no DOM at module level, no Preact.
 import { attrsOf } from "./look";
+import type { PageSaving } from "./runtime";
 import { type AppRecord, kvRecordStore, RECORD_LIMITS, RECORD_PREFIX, recordTools, TABLE_USE, type TableSpec, tablesOf } from "./records";
 
 /** The `type` of a job's script block. */
@@ -49,6 +50,8 @@ export const JOB_LIMITS = {
   quickMs: 30_000,
   cpuMs: 2_000,
   memoryMb: 32,
+  /** For an app whose jobs read its tables, each of which may hold `RECORD_LIMITS.rows`: what every other call to a worker has. */
+  tablesMb: 64,
   /** How often an open app looks whether a job ran meanwhile (ms). */
   pollMs: 20_000,
   /** An open app does a job itself once it is this late: Mini has not, because background work is off. */
@@ -330,7 +333,7 @@ export function jobManifest(ns: string, name: string, html: string, caps: readon
         { id: `job-${j.id}-start`, on: "startup", action, input: { why: "start" } },
       ];
     }),
-    budget: { timeMs: Math.max(...jobs.map(timeOf)), cpuMs: JOB_LIMITS.cpuMs, memoryMb: JOB_LIMITS.memoryMb },
+    budget: { timeMs: Math.max(...jobs.map(timeOf)), cpuMs: JOB_LIMITS.cpuMs, memoryMb: jobs.some((j) => TABLE_USE.test(j.body)) ? JOB_LIMITS.tablesMb : JOB_LIMITS.memoryMb },
     // `caps` leaves out `actions.invoke`, which the manifest gains from the actions the code names (crossApp.ts).
     capabilities: ["storage.kv", "notify", "net.fetch", "model", "actions.invoke"].filter((c) => wanted.has(c) && (c === "actions.invoke" || caps.includes(c))),
   };
@@ -479,8 +482,11 @@ export function jobKit(limits: { runs: number; text: number; notes: number }) {
 export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTools>, saved: Map<string, AppRecord[]>, max: number) {
   const rows = new Map(tables.map((t) => [t.name, new Map((saved.get(t.name) ?? []).map((r) => [r.id, r] as const))] as const));
   const changed = new Map<string, { table: string; id: string; record: AppRecord | null; fresh: boolean }>();
-  const rowsOf = (name: string): Iterable<AppRecord> => rows.get(name)?.values() ?? [];
-  const copy = (r: AppRecord): AppRecord => JSON.parse(JSON.stringify(r)) as AppRecord;
+  const rowsOf = (name: string) => tools.over(rows.get(name) ?? new Map<string, AppRecord>());
+  const copy = tools.copy;
+  const held = new Map(tables.map((t) => [t.name, tools.holder(t, () => rows.get(t.name) as Map<string, AppRecord>)] as const));
+  /** The time of the last record made, per table, once one is added. */
+  const made = new Map<string, number>();
   const note = (t: TableSpec, id: string, record: AppRecord | null, fresh = false) => {
     const key = `${t.name}:${id}`;
     const had = changed.get(key);
@@ -501,17 +507,20 @@ export function jobTables(tables: TableSpec[], tools: ReturnType<typeof recordTo
       add: (input: unknown) => {
         if (own.size >= max) throw new Error(`This app can keep ${max} ${t.many}. Remove some first.`);
         const now = Date.now();
-        const last = Array.from(own.values()).reduce((n, r) => Math.max(n, r.createdAt), 0);
-        const r = { ...tools.make(tables, t, input, null, rowsOf), id: tools.id(), createdAt: Math.max(now, last < now + 60_000 ? last + 1 : now), updatedAt: now } as AppRecord;
+        const last = made.get(t.name) ?? Array.from(own.values()).reduce((n, r) => Math.max(n, r.createdAt), 0);
+        const r = { ...tools.make(tables, t, input, null, rowsOf, false, held.get(t.name)?.find), id: tools.id(), createdAt: Math.max(now, last < now + 60_000 ? last + 1 : now), updatedAt: now } as AppRecord;
         own.set(r.id, r);
+        held.get(t.name)?.note(r);
+        made.set(t.name, r.createdAt);
         note(t, r.id, r, true);
         return copy(r);
       },
       update: (id: unknown, patch: unknown) => {
         const from = own.get(String(id));
         if (!from) throw new Error(`This ${t.one} is not there any more.`);
-        const r = { ...from, ...tools.make(tables, t, patch, from, rowsOf), updatedAt: Date.now() } as AppRecord;
+        const r = { ...from, ...tools.make(tables, t, patch, from, rowsOf, false, held.get(t.name)?.find), updatedAt: Date.now() } as AppRecord;
         own.set(r.id, r);
+        held.get(t.name)?.note(r);
         note(t, r.id, r);
         return copy(r);
       },
@@ -665,9 +674,9 @@ export function jobWorkerTable(cfg: JobWorkerConfig, kit: ReturnType<typeof jobK
       const rows = new Map<string, AppRecord[]>();
       let shared: Awaited<ReturnType<ReturnType<typeof kvRecordStore>["shared"]>> = null;
       if (records) {
-        const store = records.store(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records, () => undefined);
+        const store = records.store(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records);
         shared = await store.shared();
-        for (const t of cfg.tables) rows.set(t.name, (await (shared ?? store.load)(t.name)).map((r) => records.tools.read(t, r)).filter((r): r is AppRecord => r !== null));
+        for (const t of cfg.tables) rows.set(t.name, ((await (shared ? shared(t.name).then((list) => list.map((r) => records.tools.read(t, r))) : store.load(t.name, (r) => records.tools.read(t, r)))) as Array<AppRecord | null>).filter((r): r is AppRecord => r !== null));
       }
       const tables = records?.over(cfg.tables, records.tools, rows, cfg.rows);
       const asked = why ? {} : { asked: true };
@@ -768,9 +777,10 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
   type Host = { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>; dump?: unknown; watch?(fn: (keys: string[] | null) => void): void; moveTime?(trigger: string, at: string | null): Promise<unknown> } | null;
   type Local = Store & { length: number; key(i: number): string | null; setItem(k: string, v: string): void; removeItem(k: string): void };
   type Plug = (host: Host, local: Local, fail: (err: unknown) => void, mini: () => Record<string, unknown>) => Record<string, unknown>;
-  const mb = win.__mb as { plug?: (plug: Plug) => void; refresh?: (keys: string[]) => Promise<void>; flush?: () => Promise<void> } | undefined;
+  const mb = win.__mb as { plug?: (plug: Plug) => void; refresh?: (keys: string[]) => Promise<void>; flush?: () => Promise<void>; saving: PageSaving } | undefined;
   if (!mb || typeof mb.plug !== "function") return;
   const doc = win.document;
+  const { queue } = mb.saving;
   const bodies = new Map<string, JobFn>();
   Object.defineProperty(win, "__mbJob", { value: (id: string, fn: JobFn) => bodies.set(id, fn) });
 
@@ -806,10 +816,13 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         for (const row of res?.entries ?? []) {
           if (typeof row?.key !== "string") continue;
           if (row.key.startsWith(cfg.offPrefix)) {
+            if (queue.has(row.key)) continue;
             if (row.value === true) off.add(row.key.slice(cfg.offPrefix.length));
           } else if (row.key.startsWith(cfg.atPrefix)) moved.set(row.key.slice(cfg.atPrefix.length), row.value);
           else if (row.key.startsWith(cfg.prefix)) states.set(row.key.slice(cfg.prefix.length), kit.readState(row.value));
         }
+        // Switched off here, and not stored yet.
+        for (const [key] of queue.held(cfg.offPrefix)) off.add(key.slice(cfg.offPrefix.length));
       } catch {
         return;
       }
@@ -868,7 +881,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
         const calls = Object.freeze({ ...(tables ? { table: tables.table } : {}), notify: box.notify, due: new Date(how?.due ?? now), fetch: mini.fetch, ask: how?.ask ?? mini.ask, use: mini.use });
         const text = kit.clean(await body(over.storage, calls));
         // By time, everyone's Mini runs it: each would add its own copy. When a person asks, it is their change.
-        if (how?.due !== undefined && records && tables?.changes().length && (await records.store(host as Parameters<typeof kvRecordStore>[0], "", () => undefined).shared())) throw new Error(kit.sharedText(""));
+        if (how?.due !== undefined && records && tables?.changes().length && (await records.store(host as Parameters<typeof kvRecordStore>[0], "").shared())) throw new Error(kit.sharedText(""));
         const changes = over.changes();
         for (const [k, v] of changes) {
           if (v === null) local.removeItem(k);
@@ -880,6 +893,7 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           else to.restore(c.record);
         }
         await mb.flush?.();
+        if (queue.state().unsaved > 0) throw new Error("It ran, but what it made isn't saved yet.");
         for (const said of box.notes) await Promise.resolve((mini.notify as ((text: string) => unknown) | undefined)?.(said)).catch(() => undefined);
         run = { at: now, ok: true, text, ...asked, keys: changes.map(([k]) => k).slice(0, 20) };
       } catch (err) {
@@ -1015,7 +1029,8 @@ function bootJobs(win: Window & { __mb?: unknown; __mbJob?: unknown; __mbRunJobs
           const key = cfg.offPrefix + job.id;
           if (box2.checked) off.delete(job.id);
           else off.add(job.id);
-          void host?.cap("storage.kv", box2.checked ? "deleteMany" : "setMany", box2.checked ? { keys: [key] } : { entries: { [key]: true } });
+          if (box2.checked) queue.drop(key);
+          else queue.put(key, true);
           draw();
         });
         label.append(box2, "On");

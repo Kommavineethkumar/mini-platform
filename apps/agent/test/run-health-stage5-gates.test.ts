@@ -1,5 +1,5 @@
 // @vitest-environment node
-// The stage 5 gates: the background model resolver, the daily spend cap, the switch and the digest preview, with no model call anywhere.
+// The stage 5 gates: the background model resolver, the daily spend cap, the switch and the digest preview. The one background call (stage 7b, "What went wrong?") is the person's own press.
 // Each `it` names the spec gate it holds. A gates file pins what the earlier tasks built and does not drive it; where a gate has its
 // own behaviour test (background-gate, background-spend, background-model, background-digest, background-controller), the two read together.
 import { readdirSync, readFileSync } from "node:fs";
@@ -128,7 +128,7 @@ describe("stage 5 gate 4: the explicit model and the none-available paths", () =
   });
 });
 
-describe("stage 5 gate 5: this stage ships dark", () => {
+describe("stage 5 gate 5: off until the person turns it on, and used only on their press", () => {
   it("default off: the switch, the manifest and the words", async () => {
     expect(readSettings({}).backgroundAi).toBe(false);
     const manifest = JSON.parse(src("../manifest.json")) as Record<string, unknown>;
@@ -139,13 +139,13 @@ describe("stage 5 gate 5: this stage ships dark", () => {
     };
     const entry = find(manifest);
     expect(entry?.default).toBe(false);
-    expect(entry?.description).toContain("Coming with judged signals");
-    expect(SWITCH_NOTE).toContain("Coming with judged signals");
+    expect(entry?.description).toContain("Nothing is sent on its own");
+    expect(SWITCH_NOTE).toContain("Nothing is read or sent on its own");
     expect(await prepareBackgroundCall(depsOf({}), { kind: "judge" })).toEqual({ ok: false, skipped: "switch_off" });
     expect(spendKeys()).toEqual([]);
   });
 
-  it("no model call anywhere: the background code holds none, and nothing that runs a turn can reach it", () => {
+  it("one model call, in core/diagnose.ts, asked only by its sheet's actions; nothing that runs a turn can reach any of it", () => {
     const own = ["core/background-model.ts", "core/background-spend.ts", "core/background-gate.ts", "core/background-digest.ts", "ui/controllerBackground.ts", "ui/backgroundWords.ts", "ui/BackgroundAi.tsx"];
     for (const f of own) expect(src(f), f).not.toMatch(MODEL_CALL);
 
@@ -153,7 +153,9 @@ describe("stage 5 gate 5: this stage ships dark", () => {
       readdirSync(new URL(`../src/${dir}`, import.meta.url), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}${e.name}/`) : /\.tsx?$/.test(e.name) ? [`${dir}${e.name}`] : []));
     // A module specifier (static or dynamic), not a comment that names the file.
     const REACHES = /["'`][^"'`\n]*\/background-(?:model|spend|gate|digest)["'`]/;
-    const allowed = new Set([...own, "core/background-model.ts", "ui/uiState.ts"]);
+    const allowed = new Set([...own, "core/background-model.ts", "ui/uiState.ts", "core/diagnose.ts", "ui/controllerDiagnose.ts"]);
+    expect(files("").filter((f) => /\baskDiagnosis\(/.test(src(f)))).toEqual(["core/diagnose.ts", "ui/controllerDiagnose.ts"]);
+    expect(files("").filter((f) => /\bprepareBackgroundCall\(/.test(src(f)))).toEqual(["core/background-gate.ts", "ui/controllerDiagnose.ts"]);
     const reachers = files("").filter((f) => REACHES.test(src(f)));
     expect(reachers.filter((f) => !allowed.has(f))).toEqual([]);
     expect(reachers).toEqual(expect.arrayContaining(["ui/controllerBackground.ts", "ui/uiState.ts"]));
@@ -206,7 +208,7 @@ describe("stage 5 gate 7: constants and prices", () => {
       ["o4-mini", 1.1, 4.4], ["o3-mini", 1.1, 4.4], ["o3", 2, 8], ["o1", 15, 60],
       ["llama", 0.2, 0.6], ["mistral", 0.4, 1.2], ["gemini", 1.25, 5],
     ]);
-    expect((JSON.parse(src("../manifest.json")) as { version: string }).version).toBe("1.34.0");
+    expect((JSON.parse(src("../manifest.json")) as { version: string }).version).toBe("1.38.0");
   });
 });
 

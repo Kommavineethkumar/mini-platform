@@ -1,7 +1,8 @@
 // Rooms layout (docs/design/mini-vision/ROOMS-SPEC.md): the sidebar as a set of rooms, each a saved arrangement of panes
 // drawn as a tiny copy of the screen. The room you are in sits on top as a big miniature you can focus, resize and drop
 // on; the other rooms are rows with a small miniature, one click from being back on screen exactly as you left them.
-// Under the rooms: what the current room holds, then the hallway (tabs in no room). The model is state/rooms.ts, the
+// Under the rooms: what the current room holds, then the tabs in no room ("Not in a room"; the spec and the code call it
+// the hallway). The model is state/rooms.ts, the
 // store state/roomsStore.ts, the miniature Miniature.tsx. Styles: rooms.css.
 import "./rooms.css";
 import { Fragment } from "preact";
@@ -17,12 +18,12 @@ import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
   hiddenKinKeys, kinSeenNames, placeRooms, roomEntries, roomFromStack, roomLayoutEntries, rooms, roomsFlat, saveAsRoom, setKinAll, setRoomsFlat, kinShowsAll, suggestion, toggleKin, unplaceRoom,
 } from "../../state/roomsStore";
-import { allTabs, staysWords, todayStrips, type StaySpan } from "../../state/roomsToday";
+import { allTabs, NO_ROOM, NO_ROOM_NOW, staysWords, todayStrips, type StaySpan } from "../../state/roomsToday";
 import { placeInView } from "../../state/drift";
 import { driftSort } from "../../state/driftStore";
 import { DriftToggle, useDriftMotion, useDriftOrder } from "./DriftOrder";
 import { appName, folded, now as sidebarNow, toggleFold } from "../../state/sidebar";
-import { keyOf, pilesOf, type SbEntry } from "../../state/sidebarModel";
+import { keyOf, laterOf, pilesOf, present, type SbEntry } from "../../state/sidebarModel";
 import type { PaneName } from "../../state/threadModel";
 import { focusedId, layout, maxPanes, peerWindows } from "../../state/store";
 import { sidebarCommand } from "./commands";
@@ -33,7 +34,7 @@ import { sideBySideLabel, sideBySideWords } from "../../state/kinThree";
 import { kinStackWords, makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { KinLooseOffers } from "./kinLoose";
 import { kinLooseTargets } from "../roomsCommands";
-import { EntryIcon, EntryRow, type MenuAt } from "./rows";
+import { EntryIcon, EntryRow, Moon, type MenuAt } from "./rows";
 import { askKinKept, browserRowsMark, canOpenNote, canReopen, closedBrowserIds, kinReopenWords, openKinNote, reopenKin } from "./kinReopen";
 import { checkFoundFiles, foundFileOf, foundFileWords, openFoundFileFor } from "./kinFoundFile";
 import { foundNoteOf, foundNoteWords, openFoundNote } from "./kinFoundNote";
@@ -46,6 +47,7 @@ import { canMakeTeamRoom, canShareRoom, shareRoom } from "./roomShare";
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
 const HALL_KEY = "rooms:hall";
+const LATER_KEY = "rooms:later";
 const HINT_KEY = "rooms:hint-one";
 /** More loose tabs than this and the hallway starts folded. */
 const HALL_FOLD_AT = 12;
@@ -72,7 +74,13 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const cur = currentRoom.value;
   const list = rooms.value;
   const others = list.filter((r) => r.id !== cur?.id);
-  const live = roomLayoutEntries.value;
+  // The sidebar's own minute clock redraws the list, so a snoozed row comes back by itself, today's strips grow and a stay that
+  // ended stops saying "now".
+  void sidebarNow.value;
+  const now = Date.now();
+  // What is snoozed waits under Later, as in Classic and Day. Related tabs (Kin) still know every open row.
+  const everyRow = roomLayoutEntries.value;
+  const live = present(everyRow, now);
   const l = layout.value;
   const maxCols = maxPanes.value as Mode;
   const cols = l.items.filter((i) => i.slot === "pane").length;
@@ -86,9 +94,6 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const saveAndName = () => { const r = saveAsRoom(); if (r) setEditing(r.id); };
   const empty = !l.items.some((i) => i.slot === "pane" || i.slot === "dock");
   // Flow TAB-18: when you were in each room today (one shared strip, so the rows line up), and the flattened view.
-  // The sidebar's own minute clock redraws the list, so the strips grow and a stay that ended stops saying "now".
-  void sidebarNow.value;
-  const now = Date.now();
   const strips = todayStrips(list, now);
   const flat = roomsFlat.value && list.length > 0;
 
@@ -96,8 +101,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   // and every row on it lit (the chain it was opened from and what was opened from it), the rest dimmed.
   const kinOn = labKin.value;
   // Round one hundred and eighty-six: a relative that has gone is called by the title it had when last seen (state/kinSeen.ts).
-  const graph: KinGraph | null = kinOn ? kinGraph(live, list, hiddenKinKeys.value, kinSeenNames.value) : null;
-  const requestedKey = graph && kinShown.value && live.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
+  const graph: KinGraph | null = kinOn ? kinGraph(everyRow, list, hiddenKinKeys.value, kinSeenNames.value) : null;
+  const requestedKey = graph && kinShown.value && everyRow.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
   // What the listed thread leaves out (more than 12 opened from one tab, more steps, more than 24 in all): said, not listed,
   // until "Show all" lists the whole of it (up to KIN_THREAD_ALL_MAX).
   const listed = requestedKey && graph ? kinThreadListed(graph, requestedKey, kinShowsAll(requestedKey)) : null;
@@ -158,8 +163,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     return () => el.removeEventListener("keydown", onKey);
   }, []);
 
-  // ---- the room you are in, or Loose
-  const loose = !cur && !empty ? roomFromArrangement(l, roomEntries.value, { maxCols, now: 0 }, { id: "rm_loose000", name: "Loose", origin: "save", focusedId: fid }) : null;
+  // ---- the room you are in, or the panes on screen that no room keeps (the spec's "Loose")
+  const loose = !cur && !empty ? roomFromArrangement(l, roomEntries.value, { maxCols, now: 0 }, { id: "rm_loose000", name: NO_ROOM_NOW, origin: "save", focusedId: fid }) : null;
   const top = cur ? (
     <section class="rm-here" aria-label={`In ${cur.name}`}>
       <header class="rm-head">
@@ -187,9 +192,9 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       <Miniature room={cur} size="big" focusKey={focusKey} ring={ring} />
     </section>
   ) : loose ? (
-    <section class="rm-here loose" aria-label="Loose">
+    <section class="rm-here loose" aria-label={NO_ROOM_NOW}>
       <header class="rm-head">
-        <span class="rm-name static">Loose</span>
+        <span class="rm-name static">{NO_ROOM_NOW}</span>
         <button type="button" class="rm-save" onClick={saveAndName}><Icon name="plus" size={12} />Save as room</button>
       </header>
       <Miniature room={loose} size="big" loose focusKey={focusKey} ring={ring} />
@@ -364,33 +369,63 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {shownKey && (() => {
         // Drawn after the lists above: when the row whose kin is shown is not among them (it moved to another room), the
         // thread still shows, here.
-        const e = live.find((x) => keyOf(x) === shownKey);
+        const e = everyRow.find((x) => keyOf(x) === shownKey);
         return e && !drawn.has(shownKey) && !(hallOpen && hall.loose.some((x) => keyOf(x) === shownKey)) ? <KinThread entry={e} list={thread} more={threadMore} all={threadAll} here={cur} /> : null;
       })()}
 
-      <section class="rm-hall" aria-label="Hallway">
+      <section class="rm-hall" aria-label={NO_ROOM}>
         <div class="rm-hall-head" data-over={hallOver ? "" : undefined}
           onDragOver={(ev: DragEvent) => { if (!sbDrag.value) return; ev.preventDefault(); if (!hallOver) setHallOver(true); }}
           onDragLeave={() => setHallOver(false)}
           onDrop={(ev: DragEvent) => { const src = sbDrag.value; setHallOver(false); if (!src) return; ev.preventDefault(); endDrag(); moveEntryToHallway(src); }}>
           <button type="button" class="t" aria-expanded={hallOpen} onClick={toggleHall}>
             <span class="sb-fstack">{hall.loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
-            Hallway <span class="sb-meta num">{hall.loose.length}</span>
+            {NO_ROOM} <span class="sb-meta num">{hall.loose.length}</span>
           </button>
         </div>
         {/* Kin (labs.kin): the loose tray's offer lines, the palette's sets in the tray's order, folded or not, as the tray's. */}
         <KinLooseOffers loose={hall.loose} threads={kinLooseTargets()} home=".rm-hall-head button" />
         {hallOpen && hall.loose.map((e) => rowOf(e, "rooms:hall"))}
-        {hallOpen && hall.piles.map((p) => (
-          <div key={p.id} class="rm-pile">
-            <span class="dot" style={{ background: p.color }} aria-hidden="true" />
-            <span class="t">{p.title}</span>
-            <span class="sb-meta num">{p.entries.length}</span>
-            <button type="button" class="rm-ghost" onClick={() => roomFromStack(p.id, p.title)} aria-label={`Make a room from ${p.title}`}>Make room</button>
-          </div>
-        ))}
+        {hallOpen && hall.piles.map((p) => {
+          // Folded, a group is one line. Opened, its tabs are rows like any other: with the groups shut away they could not be reached from here.
+          const id = `open:${HALL_KEY}:${p.id}`;
+          const open = folded.value.has(id);
+          return (
+            <Fragment key={p.id}>
+              <div class="rm-pile">
+                <button type="button" class="rm-pile-n" aria-expanded={open} aria-label={`${p.title}, ${p.entries.length} ${p.entries.length === 1 ? "item" : "items"}`} onClick={() => toggleFold(id)}>
+                  <Icon name="right" size={9} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} />
+                  <span class="dot" style={{ background: p.color }} aria-hidden="true" />
+                  <span class="t">{p.title}</span>
+                  <span class="sb-meta num">{p.entries.length}</span>
+                </button>
+                <button type="button" class="rm-ghost" onClick={() => roomFromStack(p.id, p.title)} aria-label={`Make a room from ${p.title}`}>Make a room</button>
+              </div>
+              {open && p.entries.map((e) => rowOf(e, `rooms:${p.id}`))}
+            </Fragment>
+          );
+        })}
       </section>
+      <Later onMenu={menuFor} />
       </>)}
+    </div>
+  );
+}
+
+/** Snoozed rows, soonest first, folded under one line with its count: the same "Later" as Classic's (Thread.tsx). */
+function Later({ onMenu }: { onMenu: (m: MenuAt) => void }) {
+  void sidebarNow.value;
+  const items = laterOf(roomLayoutEntries.value, Date.now());
+  if (!items.length) return null;
+  const open = folded.value.has(`open:${LATER_KEY}`);
+  return (
+    <div class="th-later">
+      <button type="button" class="th-pill" aria-expanded={open} aria-label={`Later, ${items.length} snoozed`} onClick={() => toggleFold(`open:${LATER_KEY}`)}>
+        <Moon size={13} /><span class="grow">Later</span><span class="sb-meta num">{items.length}</span>
+      </button>
+      {open && items.map((l) => (
+        <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim sibs="later" metaLabel={`Snoozed until ${l.label}`} meta={<span class="sb-meta hx">{l.label}</span>} />
+      ))}
     </div>
   );
 }
@@ -764,10 +799,12 @@ export function KinThread({ entry, list, more, all = false, here }: { entry: SbE
 
 /**
  * Flow TAB-18, flattened: every tab of every room (and the hallway) in one list, newest first, each saying which room it is
- * in. Picking a row brings it up as anywhere else in the sidebar; "Rooms" (or Escape) goes back to the rooms.
+ * in. A row in no room has nothing beside its title, which keeps the width; its spoken name says it. Picking a row brings it up as
+ * anywhere else in the sidebar; "Rooms" (or Escape) goes back to the rooms.
  */
 function AllTabs({ onMenu }: { onMenu: (m: MenuAt) => void }) {
-  const rows = allTabs(rooms.value, roomLayoutEntries.value, appName);
+  void sidebarNow.value;
+  const rows = allTabs(rooms.value, present(roomLayoutEntries.value, Date.now()), appName);
   const back = () => {
     setRoomsFlat(false);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".rm-flat-tgl")?.focus());
@@ -784,8 +821,9 @@ function AllTabs({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {rows.length ? rows.map((x) => (
         // Each row is its own list for Alt+arrow reorder: the order here is by time, not one an app keeps.
         <EntryRow key={keyOf(x.entry)} node={{ entry: x.entry, children: [] }} onMenu={onMenu} snooze sibs={`rooms:all:${keyOf(x.entry)}`}
-          meta={<span class="rm-where">{x.roomName}</span>} metaLabel={x.roomId ? `in ${x.roomName}` : "in the hallway"} />
-      )) : <p class="rm-flat-empty">No tabs open in any room.</p>}
+          meta={x.roomId ? <span class="rm-where">{x.roomName}</span> : undefined} metaLabel={x.roomId ? `in ${x.roomName}` : "not in a room"} />
+      )) : <p class="rm-flat-empty">No tabs open.</p>}
+      <Later onMenu={onMenu} />
     </section>
   );
 }

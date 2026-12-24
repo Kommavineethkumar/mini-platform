@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.portal",
   "name": "Portal",
-  "version": "0.10.0",
+  "version": "0.13.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit.",
   "icon": "icon.svg",
@@ -28,14 +28,28 @@
     {"id": "portal.kept.list.v1", "title": "List organisation documents", "description": "Lists the knowledge documents of the organisation, the current workspace and the current project that you can read in the Portal, as kept.items rows for Notes, newest first. Answers only the Notes app acting for you; any other caller gets nothing. Never an entry's text beyond a search snippet.", "input": {"type": "object", "properties": {"source": {"type": "string"}, "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "cursor": {"type": "string"}}}, "output": {"type": "object", "properties": {"sources": {"type": "array"}, "items": {"type": "array"}, "total": {"type": "number"}, "nextCursor": {"type": "string"}}, "required": ["sources", "items"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "portal.kept.about.v1", "title": "Organisation documents about a page", "description": "The link documents in your organisation's, workspace's and project's knowledge that point to a web page, for Notes' Kept about this. Answers only the Notes app acting for you. Other subjects answer no sections.", "input": {"type": "object", "properties": {"subject": {"type": "object", "properties": {"kind": {"type": "string"}, "url": {"type": "string"}, "chatId": {"type": "string"}, "path": {"type": "string"}, "title": {"type": "string"}}, "required": ["kind"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, "required": ["subject"]}, "output": {"type": "object", "properties": {"sections": {"type": "array"}}, "required": ["sections"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "portal.page.publish.v1", "title": "Publish a page to your organisation", "description": "Publishes a note's title and text as a page that everyone in the current team workspace's organisation can read, or replaces a page you published with its next revision (pageId and revision). Answers only the Notes app acting for you: no agent and no other app can publish. Text that looks like a password or key is refused.", "input": {"type": "object", "properties": {"title": {"type": "string", "minLength": 1, "maxLength": 200}, "content": {"type": "string"}, "pageId": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["title", "content"]}, "output": {"type": "object", "properties": {"pageId": {"type": "string"}, "revision": {"type": "integer"}, "organisation": {"type": "string"}}, "required": ["pageId", "revision"]}, "preview": {"kind": "text", "template": "Publishes {title} for everyone in your organisation to read"}, "sideEffect": "external", "handler": "worker"},
-    {"id": "portal.page.takeDown.v1", "title": "Take down an organisation page", "description": "Takes down a page you published, so nobody in the organisation can open it. The note it came from is not changed. Answers only the Notes app acting for you.", "input": {"type": "object", "properties": {"pageId": {"type": "string"}}, "required": ["pageId"]}, "output": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}, "preview": {"kind": "text", "template": "Takes down a page in your organisation"}, "sideEffect": "external", "handler": "worker"}
+    {"id": "portal.page.takeDown.v1", "title": "Take down an organisation page", "description": "Takes down a page you published, so nobody in the organisation can open it. The note it came from is not changed. Answers only the Notes app acting for you.", "input": {"type": "object", "properties": {"pageId": {"type": "string"}}, "required": ["pageId"]}, "output": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}, "preview": {"kind": "text", "template": "Takes down a page in your organisation"}, "sideEffect": "external", "handler": "worker"},
+    {"id": "portal.launcher.search.v1", "title": "Find in your organisation in the launcher", "description": "Projects, people and shared pages of your organisation as a screen of Mini's launcher. Answers only you, from Mini's own search; an agent or another app gets nothing.", "input": {"type": "object", "properties": {"query": {"type": "string"}}}, "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]}, "sideEffect": "none", "handler": "worker"}
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "find",
+        "title": "Find in your organisation",
+        "subtitle": "Projects, people and shared pages",
+        "icon": "org",
+        "keywords": ["project", "people", "person", "teammate", "colleague", "workspace", "shared page", "snapshot", "portal"],
+        "mode": "screen",
+        "action": "portal.launcher.search.v1"
+      }
+    ]
+  },
   "provides": [{ "id": "kept.items", "version": "1.0.0", "features": ["list", "about"] }],
   "capabilities": [
     { "id": "portal.api", "reason": "Manage your organisations" },
     { "id": "notify", "reason": "Show pending approvals in the island" },
     { "id": "shell.views", "reason": "Open project boards and apps in their workspace" },
-    { "id": "actions.invoke", "reason": "Add a team bot your organisation published to your own agent, and an event to your Schedule from a message when you ask" },
+    { "id": "actions.invoke", "reason": "Add a team bot your organisation published to your own agent, and an event to your Schedule or a note to your Notes from a message when you ask" },
     { "id": "collab.messages", "reason": "Read and send your channels, direct messages and mail in Messages" },
     { "id": "storage.kv", "reason": "Keep the messages you send offline until the portal can be reached, and the conversations you put aside in Messages" }
   ],
