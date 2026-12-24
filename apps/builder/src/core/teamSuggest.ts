@@ -3,7 +3,7 @@
 import { commit, withApp } from "./app/history";
 import { asksSentence } from "./capabilities";
 import { appCapabilities } from "./generate";
-import { MAX_QUESTION, type TeamApp, type TeamPage } from "./teamApps";
+import { MAX_CHANGED, MAX_QUESTION, type TeamApp, type TeamPage } from "./teamApps";
 import type { TeamBase } from "./teamBase";
 import type { AppDraft, CapDraft, Draft } from "./types";
 
@@ -19,18 +19,22 @@ export const baseOf = (draft: Pick<Draft, "fromTeam">, shown?: Pick<TeamApp, "of
   return base && shown?.used ? { app: base.app, number: shown.used.number, version: shown.used.version } : base;
 };
 
-/** What the person asked for since they made the copy, as a first note to the maker: theirs to change before anything is sent. */
-export function whatChanged(app: AppDraft | undefined): string {
-  const asks = (app?.turns.slice(1, (app?.head ?? 0) + 1) ?? []).filter((t) => t.status === "done").map((t) => t.ask.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "")).filter(Boolean);
+/** What the person asked for after version `since`, as a first note to the others: theirs to change before anything is sent. A copy
+ *  starts with version 1, so what comes after that is what they changed in it. */
+export function whatChanged(app: AppDraft | undefined, since = 1, most = MAX_QUESTION): string {
+  const asks = (app?.turns.slice(since, (app?.head ?? 0) + 1) ?? []).filter((t) => t.status === "done").map((t) => t.ask.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "")).filter(Boolean);
   let note = "";
   // Whole asks only, the newest of them when there are more than fit.
   for (const ask of asks.reverse()) {
     const next = note ? `${ask}; ${note}` : ask;
-    if (next.length > MAX_QUESTION) break;
+    if (next.length > most) break;
     note = next;
   }
   return note;
 }
+
+/** The same for the team, about what is new since the version that they have. */
+export const newSince = (app: AppDraft | undefined, shown: number): string => whatChanged(app, shown, MAX_CHANGED);
 
 const draftOfPage = (page: TeamPage): AppDraft => ({ html: page.html, header: page.header, turns: [], head: -1, snapshots: {} });
 
