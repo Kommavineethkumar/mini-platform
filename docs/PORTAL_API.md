@@ -88,7 +88,9 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `POST /workspaces/{ws}/tasks` · `POST /projects/{p}/tasks` · `PATCH /tasks/{id}` · `POST /tasks/{id}/move` | `{task}` |
 | `POST /tasks/{id}/dependencies` · `DELETE /tasks/{id}/dependencies/{depId}` · `POST /tasks/{id}/request-approval` · `POST /tasks/{id}/approve` · `POST /tasks/{id}/reject` | `{task}` |
 | `GET /tasks/{id}` | `{task, standing: {scope, columnName, done}, comments, reviewedRevision}`; `standing` holds what `GET /orgs/{o}/tasks` adds to a task |
-| `DELETE /tasks/{id}` | `{ok: true}` |
+| `DELETE /tasks/{id}` | `{ok: true, keptUntil}` (§ Deleted tasks) |
+| `GET /workspaces/{ws}/board/deleted` · `GET /projects/{p}/board/deleted` | `{tasks, days}` |
+| `POST /tasks/{id}/restore` · `DELETE /tasks/{id}/deleted` | `{task}` · `{ok: true}` |
 | `GET /tasks/{id}/comments` · `POST /tasks/{id}/comments` | `{comments}` · `{comment}` |
 | `POST /tasks/{id}/comments/read` | `{ok}` |
 | `GET /tasks/{id}/decision` · `POST /tasks/{id}/decision/versions` · `POST /tasks/{id}/decision/versions/{n}/approve\|decline` · `POST /tasks/{id}/decision/reviews` · `GET /tasks/{id}/decisions` · `GET /orgs/{o}/snapshots/{id}/decisions` | `{decision, current, versions, reviewedWork, canSuggest}` · `{version}` · `{version}` · `{review}` · `{decisions}` · `{decisions}` |
@@ -174,12 +176,13 @@ Auth and me
 Organisations
 * `GET /orgs` (mine), `POST /orgs {name, slug}` (operator or anyone on a self-serve portal; creator = owner; applies default template), `GET/PATCH /orgs/{org}`
 * `GET /orgs/{org}/members?q=&role=`, `PATCH /orgs/{org}/members/{user} {role?, title?, managerUserId?}`, `POST /orgs/{org}/members/{user}/offboard {transferTo, at?}`, `DELETE /orgs/{org}/members/{user}`, `POST /orgs/{org}/members/{user}/restore` (§ Restoring a removed member); `GET /orgs/{org}/people` (§ Company structure)
-* **Member pages and lookup.** Opt in with `limit` (1–200) and pass the preceding page's `nextCursor` as `cursor`, with the same filters. Matches are ordered by user ID so identical names do not collide; `nextCursor` is null on the last page. Pages reflect current membership, not a frozen snapshot. Omit `limit` for the legacy unpaged response without a cursor. `GET /orgs/{org}/members/{user}` returns `{member}` for a current member, with the same visibility as the list; it returns 404 for a missing or removed member.
+* **Member pages and lookup.** Opt in with `limit` (1–200) and pass the preceding page's `nextCursor` as `cursor`, with the same filters. Matches are ordered by user ID so identical names do not collide; `nextCursor` is null on the last page. Pages reflect current membership, not a frozen snapshot. Omit `limit` for the legacy unpaged response without a cursor. `GET /orgs/{org}/members/{user}` returns `{member}` for a current member, with the same visibility as the list; it returns 404 for a missing or removed member. A guest gets names: `email` is empty in every row but their own, and `q` matches names only.
 * `GET/POST /orgs/{org}/invites {email, role, workspaceIds, projectIds?, message?, expiresInDays?, operationId?}`, `DELETE /orgs/{org}/invites/{id}`; `POST /invites/accept {token}` (logged in) → membership + workspace and project memberships + template installs list
 * `GET /invites/{token}/preview` (no auth) → org name, inviter, role, workspaces, projects, expiry (PM1 step 1)
 
 Workspaces and projects
 * `GET/POST /orgs/{org}/workspaces`, `GET/PATCH/DELETE /workspaces/{ws}` (`PATCH {name?, slug?, description?, leadUserId?}`), `GET/PUT/POST /workspaces/{ws}/members`, `DELETE /workspaces/{ws}/members/{user}`
+* **Changing access from a list.** `POST …/members {userId, role, from?}`, `DELETE …/members/{user}?from=` and `PATCH /orgs/{org}/members/{user} {role, from?}` take the role the change was made from (`from: null` in the `POST` for somebody who was not on the list). When that is not their role any more it answers `409` with `detail: {code: "access_changed", role}` and changes nothing. Without `from` the change is made as it is.
 * `GET/POST /workspaces/{ws}/projects`, `GET/PATCH/DELETE /projects/{p}`, `GET/PUT/POST /projects/{p}/members`, `DELETE /projects/{p}/members/{user}`
 
 ## Company structure
@@ -383,6 +386,16 @@ Values are stored per app and level in `app_config`, one row per org, workspace 
 * Audit `appconfig.update` (target kind `app`): `detail {app, level, scopeId, keys, cleared, workspaceId, projectId}`.
 * Deleting a workspace or project deletes its configuration rows.
 * The Team board refuses a `columns` change that would leave tasks in a column the board no longer has (`409`, `detail.reason: "columns_in_use"`); every board that would inherit the value is checked.
+
+### Deleted tasks
+
+A deleted task is kept for 30 days with everything the board's people wrote on it, so that a teammate can bring it back. A board keeps its newest 200; past that the oldest goes. A board whose `can.restore` is `true` has this, and the caller may use it. An older Portal sends no `can.restore`, and there a deletion is final.
+
+* `GET …/board/deleted` answers `{tasks: [{id, title, comments, deletedAt, deletedBy, column, canForget}], days}`, newest first. It takes the right to edit the board: a guest or viewer gets `403`, and somebody who cannot see the board `404`.
+* `POST /tasks/{id}/restore` puts the task back under its old id and in its old place, with its fields, comments, replies, reactions, steps, and links to other tasks. Anyone who can edit the board may do it. What is gone since is left out rather than guessed: a link to a task that no longer exists or that would now close a circle, a parent, a milestone. A task whose column was removed goes to the first column. A bot's unfinished work comes back as stopped, so nothing starts again by itself. A full board answers `409`, and a task that somebody else brought back first `404`.
+* `DELETE /tasks/{id}/deleted` ends it for good, for the task's creator or a workspace admin, who are also the people that may delete a task.
+
+A restore is the audit action `task.restore` and reaches the live feed and webhooks as `task.created`; deleting for good is `task.forget`, in the audit log only. Notifications, reports held for an approval, and an agent's run and review records are not kept. Deleting a workspace or project deletes what was kept for its board too.
 
 ## Board templates
 
@@ -1038,6 +1051,10 @@ The event `conversation.renamed` has `{conversation}` for everyone in it: it say
 `GET /orgs/{org}/conversations/{id}/pins` → `{conversation, canPin, pins: [{message, seq, from, at, text, subject?, cut?, by, pinnedAt}]}`, the one pinned last first, never one from before the caller joined. `text` is the start of the message as it reads now, 300 characters at most, and `cut` is there when it says more. `by` is the id of whoever pinned it.
 
 The event `message.pinned` has `{conversation, message, seq}` for whoever may read that message: it says that the list changed, and the list is read with the `GET`. Taking a message back also unpins it, and says only `message.changed`.
+
+## Read one message
+
+`GET /orgs/{org}/conversations/{id}/messages/{message}` returns `{message}` as it reads now, for whoever may read it there: this is how Messages shows the words of a message that a link names. One that is not in that conversation, or is from before the caller joined it, is `404 not_found`, and a conversation the caller is not in answers as its other routes do. It moves no read mark.
 
 ## Correct or take back a message
 

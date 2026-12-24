@@ -216,7 +216,7 @@ function FileRow({ r, need, making, others, busy, adding, solo, look, onAdd, onF
       <span class="bi-icon">{r.state === "done" ? <Icon name="check" size={16} /> : r.state === "failed" ? <Icon name="warn" size={16} />
         : app && !need ? <AppIcon src={api.iconUrl(app.id)} size={24} fallback={r.words?.icon ?? "file"} /> : <Icon name={r.words?.icon ?? "file"} size={16} />}</span>
       <div class="bi-text">
-        <span class="bi-name"><span class="bi-n" title={title}>{title}</span>{part ? <span class="bi-size bi-from" title={r.name}>{r.name}</span> : r.file && <span class="bi-size num">{bytes(r.file.size)}</span>}</span>
+        <span class="bi-name"><span class={part ? "bi-n bi-part" : "bi-n"} title={title}>{title}</span>{part ? <span class="bi-size bi-from" title={r.name}>{r.name}</span> : r.file && <span class="bi-size num">{bytes(r.file.size)}</span>}</span>
         <span class="bi-will">
           {r.state === "looking" ? "Looking at it…" : settled ? r.note : r.state === "working" ? "Working on it…"
             : <>{part ? null : p ? <b>{r.words?.what}. </b> : r.words?.what}{need && p?.unsure ? "Mini is not sure which app this is for. " : null}{need ? ("app" in need ? `It goes to ${APP[need.app].name}, which is not added yet.` : "It goes in this workspace's folder, and you have not chosen one yet.") : making ? `${p?.will} ${making}` : p?.will}</>}

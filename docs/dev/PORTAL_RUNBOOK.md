@@ -72,19 +72,19 @@ before deciding whether to replace the new pending invitation. If enrollment
 already won, no replacement is issued and access stays as granted.
 
 In Portal's **Members** screen, a batch with a missing reply shows **Check invitation**
-for just that recipient. If Portal verifies it is pending, **Replace pending
-invitation** stops the old link and issues a fresh one. If the replacement reply is
+for just that recipient. If Portal verifies it is pending, **Make a
+new link** stops the old link and issues a fresh one. If the replacement reply is
 missing, check it again before doing anything else. A missing or unsupported lookup
 does not prove nothing was issued. Codes and replacement-reply checks are held
 in the open dialog only; copy the code when shown.
 
 To check a batch after closing the dialog, open **Members** in the original
-workspace as the issuing administrator and choose **Resume saved batch**. The
-dialog distinguishes confirmed, uncertain and not-attempted recipients by order.
-**Check recipient** only looks for the exact original create operation. It never
-creates or replaces an invite. **Forget saved batch** removes those device-local
-references without changing any invitation. Use it before starting a new batch
-when you no longer need the old checks.
+workspace as the issuing administrator and choose **Check earlier
+invitations**. The dialog says which were made, not confirmed or not made, by order.
+**Check invitation 1** (and so on) only looks for the exact original create operation. It never
+creates or replaces an invite. **Forget these** removes those device-local
+references without changing any invitation. Use it before inviting more
+people while an invitation is not confirmed. A batch with nothing left to check makes room by itself.
 
 ## 3. Failure behaviour (all verified)
 

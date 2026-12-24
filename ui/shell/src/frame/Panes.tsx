@@ -38,8 +38,9 @@ import { SlideControls } from "./TabletRooms";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
 import { surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { tabDrag, setTabDrag } from "../state/tabDrag";
+import { FileDropAreas } from "./FileDrop";
 import { tabDropRequest, type TabDropTarget } from "../state/tabDrop";
-import { handPages, pageTakers, pagesOfDrag, pointInView, TAKE_ICON, TAKE_WORDS } from "../state/pageTakers";
+import { carriedBy, handPages, pageTakers, pagesOfDrag, pointInView, takesCarried, TAKE_ICON, TAKE_WORDS } from "../state/pageTakers";
 import type { PagesInto } from "@mini/types/pageDrop";
 import { skinTarget } from "../state/stageModeModel";
 import { appSlotsOf } from "../state/launcherArrange";
@@ -61,7 +62,7 @@ import { SeamReach } from "./SeamReach";
 import { CablePorts } from "./CablePorts";
 import { paneNameGestures } from "./useShellGestures";
 import { CableLayer } from "./CableLayer";
-import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint, sbDragAll } from "./sidebar/dnd";
+import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint, sbDrag, sbDragAll } from "./sidebar/dnd";
 import { CorePage } from "./CorePage";
 import { isOtherItem } from "../state/otherWorkspaceModel";
 import { OtherWorkspacePane } from "./OtherWorkspacePane";
@@ -928,9 +929,10 @@ export function Panes() {
   const xh = (key: string) => (externalPaneHover.value === key ? " hot" : "");
   const extInsert = extOn && !sparse && cols.length > 0 && cols.length < Math.min(3, maxPanes.value);
   const extDock = !!extApp && appSlotsOf(extApp).includes("dock");
-  // A tab may go into what a pane shows (state/pageTakers.ts) instead of beside it or in its place. None for a private tab.
-  const carriesPage = !!tabDrag.value && pageTakers.value.size > 0 && pagesOfDrag(tabDrag.value, sbDragAll.value).length > 0;
-  const takes = (it: ViewItem | null | undefined): it is ViewItem => carriesPage && !!it && it.id !== tabDrag.value?.sourceInstance && pageTakers.value.has(it.id);
+  // A tab, or another row of the sidebar, may go into what a pane shows (state/pageTakers.ts) instead of beside it or in its place.
+  // None for a private one, or one the pane's app does not take.
+  const carried = (tabDrag.value || sbDrag.value) && pageTakers.value.size > 0 ? carriedBy(tabDrag.value, sbDragAll.value) : null;
+  const takes = (it: ViewItem | null | undefined): it is ViewItem => !!carried && !!it && it.id !== tabDrag.value?.sourceInstance && takesCarried(it.id, carried);
   const colPos = (i: number) => (vis < 2 ? undefined : i === 0 ? "first" as const : i >= vis - 1 ? "last" as const : "mid" as const);
   // The slot of the Agent panel when it sits clear on the plane (agentPlane.ts); the pane and grip before it are marked here, and
   // styles.css only acts on them while that pane really is clear.
@@ -1018,6 +1020,9 @@ export function Panes() {
       })}
 
       {tabDrag.value && !extOn && takes(dock) && <div class="tab-drop-panel" style={dockStyle}><PageDropZone item={dock} /></div>}
+
+      {/* A file dragged out of Files (labs.filedrag): an area over each pane that takes it. */}
+      <FileDropAreas styleOf={(id) => { const at = slotIndex.get(id); return dock?.id === id ? dockStyle : at === undefined ? undefined : place(at); }} />
 
       <SnapTicks />
 

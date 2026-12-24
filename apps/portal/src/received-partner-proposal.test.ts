@@ -589,9 +589,9 @@ it.each([1, 2])("retries a saved original result decision marker of type %i with
   });
   await show();
   await click("Check for partner proposal");
-  await vi.waitFor(() => expect(topic()).toContain("The private approval check is unavailable."));
+  await vi.waitFor(() => expect(topic()).toContain("Mini could not look on this device for an approval you sent before."));
   const calls = request.mock.calls.length;
-  await click("Retry saved result check");
+  await click("Look for the approval again");
   await vi.waitFor(() => expect(button(v === 1 ? "Check recorded approval" : "Check recorded changes")?.disabled).toBe(false));
   expect(reads).toBe(2);
   expect(request.mock.calls).toHaveLength(calls);
@@ -623,8 +623,8 @@ it("retries a saved revised approval locally without opening or approving an art
   await click("Check for partner proposal");
   await vi.waitFor(() => expect(reads).toBe(1));
   const calls = request.mock.calls.length;
-  await vi.waitFor(() => expect(button("Retry saved revised approval check")?.disabled).toBe(false));
-  const retry = mustButton("Retry saved revised approval check");
+  await vi.waitFor(() => expect(button("Look for the version 2 approval again")?.disabled).toBe(false));
+  const retry = mustButton("Look for the version 2 approval again");
   await act(() => { retry.click(); retry.click(); });
   await vi.waitFor(() => expect(button("Check revised result approval")?.disabled).toBe(false));
   expect(reads).toBe(2);
@@ -639,7 +639,7 @@ it.each(["original", "revision"] as const)("shows pending local result checks in
     [`partner-revision-approval:${createHash("sha256").update(JSON.stringify([...parts, 2])).digest("hex")}`, "revision"],
   ]);
   const other = kind === "original" ? "revision" : "original";
-  const retry = (name: string) => name === "original" ? "Retry saved result check" : "Retry saved revised approval check";
+  const retry = (name: string) => name === "original" ? "Look for the approval again" : "Look for the version 2 approval again";
   const clue = "Looking for unfinished result checks on this device…";
   const readers = new Map<string, { succeed: () => void; fail: () => void }>();
   const calls: string[] = [];

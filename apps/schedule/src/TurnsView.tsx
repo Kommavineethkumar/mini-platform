@@ -2,7 +2,8 @@
 // turns in which order (turns.ts has the rules, useTurns.ts writes). Off, it is one quiet button for whoever may edit the event.
 // A viewer reads who leads and has nothing to press.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, ErrorNote, MenuItem, Popover } from "@mini/kit";
+import { Button, Checkbox, ErrorNote, Icon, MenuItem, Popover } from "@mini/kit";
+import type { Away } from "./away";
 import { samePerson } from "./freeTime";
 import { OWN_ESCAPE } from "./EditLine";
 import type { Person, ScheduleEvent } from "./model";
@@ -118,9 +119,11 @@ export interface TurnsAboutProps {
   id: string; event: ScheduleEvent; day: string;
   /** That date is over. */
   over: boolean;
+  /** Whether somebody said they are away on the day of an instant (away.ts). */
+  awayAt?: (person: Person, at: number) => Away | null;
 }
 
-export function TurnsAbout({ turns, id, event, day, over }: TurnsAboutProps) {
+export function TurnsAbout({ turns, id, event, day, over, awayAt }: TurnsAboutProps) {
   const root = useRef<HTMLElement>(null);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -215,12 +218,19 @@ export function TurnsAbout({ turns, id, event, day, over }: TurnsAboutProps) {
   const their = traded?.other && partner && turns.of(traded.other.event, traded.other.day)?.leader?.id === partner.id ? onDay(traded.other.start) : null;
   const tradedSaid = !partner ? null : isMe(partner) ? `Swapped with you${their ? `: you lead ${their}` : ""}.` : `Swapped with ${nameOf(partner)}${their ? `, who leads ${their}` : ""}.`;
   const canUndo = !!turn && !!traded?.undo && turns.canWrite && (isMe(traded.from) || isMe(traded.to));
-  const offers = turn && mine && turn.ahead && !turn.absent && turns.canWrite && series?.gone.length === 0 ? turns.offers(turn) : [];
+  const could = turn && mine && turn.ahead && !turn.absent && turns.canWrite && series?.gone.length === 0 ? turns.offers(turn) : [];
+  // A trade that puts one of the two on a day they are away helps nobody.
+  const offers = !awayAt || !turn || !leader ? could : could.filter((x) => !awayAt(x.person, turn.date.start) && !awayAt(leader, x.date.start));
+  const out = turn && leader && !turn.absent && !over ? awayAt?.(leader, turn.date.start) ?? null : null;
+  const outSaid = !out || !leader ? null
+    : mine ? `You are away that day.${offers.length > 0 ? " Swap it with somebody who is here:" : could.length > 0 ? " Everyone who could swap is away on one of the two days." : ""}`
+    : `${name} is away that day.${turn?.ahead && !turns.readOnly ? ` ${name} can swap it with somebody else.` : ""}`;
   const alone = kept && !over && series?.next && series.people.length === 1 ? series.people[0] : null;
   if (kept && !now && !choice && !canChoose && !said && !problem && !lost) return null;
   return (
     <section ref={root} class="who turns" aria-label="Who leads" tabIndex={-1}>
       {now && <p class="turns-now"><bdi>{now}</bdi></p>}
+      {outSaid && <p class="turns-away"><Icon name="info" size={12} /><span><bdi>{outSaid}</bdi></span></p>}
       {tradedSaid && <p class="who-say"><bdi>{tradedSaid}</bdi></p>}
       {alone && <p class="who-say"><bdi>{isMe(alone) ? "You are" : `${nameOf(alone)} is`}</bdi> the only one left taking turns.</p>}
       {choice ? (

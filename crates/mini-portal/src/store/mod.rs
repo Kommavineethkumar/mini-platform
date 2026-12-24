@@ -11,6 +11,7 @@ pub mod external_review;
 pub mod review_coverage;
 pub mod sqlite;
 pub mod webhook_inbox;
+pub use sqlite::deleted_tasks;
 
 use crate::events::EventHub;
 use crate::model::*;

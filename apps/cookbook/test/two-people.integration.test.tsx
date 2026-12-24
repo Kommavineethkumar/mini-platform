@@ -124,6 +124,18 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Save")?.click();
     await asha.says("Ben cooks, ready about 7:30"); await vic.says("Ben cooks, ready about 7:30"); await until("the time dialog to close", () => !document.querySelector("[role=dialog]"));
 
+    // Asha brings guests, so more come than it is for. Ben makes enough with one press, and a viewer is not asked to.
+    await asha.press("More for Dal");
+    (await until("the way to bring guests", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Bring guests")))).click();
+    const guests = await until("how many guests", () => document.querySelector<HTMLInputElement>("[role=dialog] input"));
+    guests.value = "4"; guests.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await until("the number in the field", () => guests.value === "4");
+    [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Save")?.click();
+    await ben.says("6 people are in, and it is for 4"); await vic.says("6 people are in, and it is for 4");
+    expect(vic.control("Make Dal for 6")).toBeUndefined(); expect(asha.control("Make Dal for 6")).toBeUndefined();
+    await ben.press("Make Dal for 6");
+    await until("Asha's page with enough", () => !asha.root.textContent?.includes("and it is for")); expect(asha.root.textContent).toContain("for 6");
+
     // Asha brings something, and everyone reads what.
     await asha.press("More for Dal");
     (await until("the way to bring something", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Bring something")))).click();
@@ -139,6 +151,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     (await until("the way to save it", () => [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((e) => e.textContent === "Save"))).click();
     await vic.says("Dal from today: 1 portion left over"); await asha.says("1 portion left over");
     await asha.press("I’ll have some Dal"); await asha.says("you have what was left"); await until("Vic's page without it", () => !vic.root.textContent?.includes("left over"));
+
+    // Asha says thanks, and Ben, who cooked, reads it.
+    await asha.press("More for Dal");
+    (await until("the way to say thanks", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Say thanks")))).click();
+    await ben.says("Asha says thanks"); await vic.says("Asha says thanks"); await asha.says("You say thanks");
 
     // Asha says what they do not eat, and everyone who looks at that dinner reads it.
     await asha.press("More");
