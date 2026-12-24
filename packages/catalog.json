@@ -56658,14 +56658,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.34.0",
-    "sha256": "652290ffa3cf629d994265128a2071a9a2716a1bc51947ab5ecc01cc83764135",
-    "size": 433749,
+    "version": "0.35.0",
+    "sha256": "54a29716661e8d549f4685f46f81f674f867f29343587682b9b60365f5d1c115",
+    "size": 418495,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.34.0",
+      "version": "0.35.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -58120,6 +58120,13 @@
           "type": "boolean",
           "title": "Labs: After a meeting",
           "description": "Adds “After it” to an event that is over. Plan a follow-up opens the New event form for the same weekday of a week still to come, with the same people and times, the next steps and what was not reached in its notes, and, with “Have things ready for a meeting” on, the same things ready. Nothing is made before you press Create event. Send what came of it hands the decisions and next steps to an app you pick. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsDuring",
+          "type": "boolean",
+          "title": "Labs: While a meeting is on",
+          "description": "While one of your meetings is on, its card in Up next also says which point it is at and what comes after it. Tick the point off, write down what came of it, or add a next step, without opening the event. In the last five minutes it says how many points are still open. Everyone on the schedule sees what is written, as they do in the event. Never for an Only me event or one longer than four hours. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
