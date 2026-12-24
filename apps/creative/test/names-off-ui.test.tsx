@@ -39,7 +39,9 @@ const cardRow = (id: string, text: string, who = by): Row => ({ id, value: { t: 
 const anonRow = (id: string, text: string): Row => ({ id, value: { t: "card", text, lane: "ideas", anon: true, at: 20 } });
 const namesRow = (off: boolean): Row => ({ id: NAMES_ID, value: { t: "names", off, by: ben, at: 5 } });
 
-function fakeRoom(list: Row[]) {
+const team = (features?: string[]) => ({ features, scope: { kind: "project", key: "p", label: { workspace: "w", project: "p" }, self: by, capabilities: { canRead: true, canWrite: true, canArrange: true, canDelete: true, isPersonal: false } } });
+
+function fakeRoom(list: Row[], more: object = {}) {
   const status: CollabStatus = "live";
   const watch = new Set<() => void>();
   return {
@@ -54,6 +56,7 @@ function fakeRoom(list: Row[]) {
     change: () => { for (const cb of watch) cb(); },
     get: (id: string) => list.find(e => e.id === id), close: vi.fn(),
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+    ...more,
   };
 }
 
@@ -77,9 +80,9 @@ const field = () => lane("Ideas").querySelector<HTMLTextAreaElement>(".lane-add 
 const card = (text: string) => [...root.querySelectorAll<HTMLElement>(".card")].find((c) => c.querySelector(".card-text")?.textContent === text);
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
 
-async function open(settings: Record<string, unknown>, list: Row[]) {
+async function open(settings: Record<string, unknown>, list: Row[], more?: object) {
   fx.settings = settings;
-  fx.room = fakeRoom(list);
+  fx.room = fakeRoom(list, more);
   await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   return fx.room as ReturnType<typeof fakeRoom>;
@@ -103,6 +106,28 @@ describe("names off", () => {
     await act(() => { items().find((i) => i.textContent?.trim() === "Turn names off")?.click(); });
     expect(room.update).toHaveBeenCalledWith(NAMES_ID, expect.objectContaining({ t: "names", off: true, by }));
     expect(fx.lookAt).toHaveBeenCalledWith(null);
+  });
+
+  it("offers it in a team session only where the team's Portal can do it", async () => {
+    const row = () => items().find((i) => i.textContent?.includes("Turn names off")) as HTMLButtonElement;
+    const old = await open({ labsNamesOff: true }, [cardRow("c1", "Hack week")], team());
+    await moreMenu();
+    expect(row().disabled).toBe(true);
+    expect(row().textContent).toContain("Needs a newer version of your team's Portal");
+    await act(() => { row().click(); });
+    expect(old.update).not.toHaveBeenCalled();
+    await act(() => render(null, root));
+    await open({ labsNamesOff: true }, [cardRow("c1", "Hack week")], team(["unsigned"]));
+    await moreMenu();
+    expect(row().disabled).toBe(false);
+  });
+
+  it("says so where names are already off and the team's Portal is older", async () => {
+    await open({}, [cardRow("c1", "Hack week"), namesRow(true)], team());
+    await act(() => { root.querySelector<HTMLElement>(".names-pill")?.click(); });
+    const note = document.body.querySelector(".names-note")?.textContent;
+    expect(note).toContain("Names off needs a newer version of your team's Portal to work fully.");
+    expect(note).not.toContain("Nobody here can see who wrote one");
   });
 
   it("shows the pill and a masked Add box for everyone once names are off, even with the switch off", async () => {
