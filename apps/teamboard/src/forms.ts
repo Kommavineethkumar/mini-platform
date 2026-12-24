@@ -14,7 +14,10 @@ import type { NewTask } from "./portal";
 
 export const FORMS_ROOM = "board.forms", REQUESTS_ROOM = "board.requests";
 export const MAX_FORMS = 30, MAX_ASKS = 10, MAX_CHOICES = 12;
-export const NAME_MAX = 60, ABOUT_MAX = 300, LABEL_MAX = 120, CHOICE_MAX = 80, TAG_MAX = 40;
+export const NAME_MAX = 60, ABOUT_MAX = 300, LABEL_MAX = 120, CHOICE_MAX = 80;
+/** The longest label a task takes (`clean_labels` in crates/mini-portal/src/tasks.rs), and the longest one a form that was saved before could hold. */
+export const TAG_MAX = 24;
+const SAVED_TAG_MAX = 40;
 /** A task's own limits (crates/mini-portal/src/tasks.rs). */
 export const TITLE_MAX = 200, NOTES_MAX = 10_000;
 export const LONG_MAX = 4_000;
@@ -78,7 +81,7 @@ export function formProblem(id: string, value: unknown): string | null {
   if (asks.filter((a: FormAsk) => a.kind === "due").length > 1) return "a form asks for one due date";
   if (f.column !== undefined && !named(f.column)) return "column is {id, name}";
   if (f.give !== undefined && !named(f.give)) return "give is {id, name}";
-  if (f.label !== undefined && !text(f.label, TAG_MAX)) return `label is 1 to ${TAG_MAX} characters`;
+  if (f.label !== undefined && !text(f.label, SAVED_TAG_MAX)) return `label is 1 to ${SAVED_TAG_MAX} characters`;
   if (f.shut !== undefined && f.shut !== true) return "shut is true or left out";
   if (!named(f.by)) return "by is who saved it: {id, name}";
   return isTime(f.at) ? null : "at is a time in milliseconds";
@@ -147,7 +150,7 @@ export const STARTS: readonly { label: string; draft: FormDraft }[] = [
 /** Nothing of the person's own is in it yet, so another start may take its place. */
 export const untouched = (d: FormDraft): boolean => [blankForm(), ...STARTS.map((s) => s.draft)].some((x) => JSON.stringify(x) === JSON.stringify(d));
 export const draftOf = (f: FormEntry): FormDraft => ({
-  name: f.name, about: f.about ?? "", column: f.column?.id ?? "", give: f.give?.id ?? "", label: f.label ?? "",
+  name: f.name, about: f.about ?? "", column: f.column?.id ?? "", give: f.give?.id ?? "", label: line(f.label ?? "", TAG_MAX),
   asks: f.asks.map((a) => ({ id: a.id, kind: a.kind, label: a.label, need: !!a.need, choices: (a.choices ?? []).join("\n") })),
 });
 export const choicesOf = (lines: string): string[] => [...new Set(lines.split("\n").map((l) => line(l, CHOICE_MAX)).filter(Boolean))].slice(0, MAX_CHOICES);
@@ -217,7 +220,7 @@ export function requestTask(form: FormEntry, answers: Answers, b: { columns: rea
   return {
     task: {
       title: first ? answer(first, answers) : "", notes: answersText(form, answers), ...(column ? { column: column.id } : {}),
-      ...(to ? { assignee: to } : {}), ...(due ? { due } : {}), ...(form.label ? { labels: [form.label] } : {}),
+      ...(to ? { assignee: to } : {}), ...(due ? { due } : {}), ...(form.label ? { labels: [line(form.label, TAG_MAX)] } : {}),
     },
     column, give,
   };

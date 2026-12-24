@@ -102,7 +102,7 @@ export function WhoHasRoom(p: WhoHasRoomProps) {
   const handTo = (t: Task) => {
     const list = p.canWrite ? options.filter((o) => o.value !== t.assignee) : [];
     return list.length === 0 ? null : (
-      <Listbox ariaLabel={`Hand “${t.title}” to`} placeholder="Hand to…" value="" disabled={pending.current.has(t.id)} width={150}
+      <Listbox ariaLabel={`Hand “${t.title}” to`} placeholder="Hand to…" value="" disabled={pending.current.has(t.id)} width={150} menuWidth={380}
         options={list.map((o) => ({ value: o.value, label: o.label, sub: [awayWhenDue(o.id, t.due, ahead, p.today), o.load].filter(Boolean).join(" · ") }))}
         onChange={(v) => { const to = list.find((o) => o.value === v); if (to) void hand(t, to.value as Address, to.label); }} />
     );
