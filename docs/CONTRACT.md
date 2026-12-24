@@ -2036,6 +2036,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `view.closed` · `memoryPressure` | `{viewInstance}` · `{level}` | desktop only, sent by the desktop shell: a view instance closed · the system is short of memory |
 | `status` | `{appId, item}` | from `notify/status` (§ 5, status items); app-scoped; the shell redraws the top band |
 | `vault.status` | `{locked}` | the shell keeps `vaultLocked` and bumps `vaultTick` |
+| `inbox.read` | `{account}` | a conversation was read, and with it its inbox rows |
 | `catalog.changed` | `{workspace, installed, suggested}` | |
 | `portal.status` | `{account, portalUrl?, status: online\|offline\|signed_out\|removed}` | |
 | `request.created` · `request.decided` · `request.updated` | `{request}` | `request.updated`: a pending request changed in place (a vouch count on a stained call). |
