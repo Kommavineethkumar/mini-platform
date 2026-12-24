@@ -265,8 +265,8 @@ export async function netSnapshotDiffs(store: KvStore, files: readonly FileSnaps
   }
   const result: import("./types").StepDiff[] = [];
   for (const [path, group] of groups) {
-    const first = group[0]!;
-    const last = group[group.length - 1]!;
+    const first = group[0];
+    const last = group[group.length - 1];
     let unreadable = false;
     const missed = () => { unreadable = true; };
     const beforeText = first.existed ? await snapshotBefore(store, first, missed) : "";

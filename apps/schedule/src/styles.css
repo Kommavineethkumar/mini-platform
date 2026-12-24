@@ -80,6 +80,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .elsewhere-when { font-variant-numeric: tabular-nums; }
 .schedule-app .elsewhere .mini-chip-t { display: inline-flex; align-items: baseline; gap: var(--sp-15); }
 .schedule-app .elsewhere .t { max-width: 28ch; }
+/* What else the box answers, under it while it has the keyboard and nothing is typed. */
+.schedule-app .bar-search { position: relative; }
+.schedule-app .ask-hint { display: none; position: absolute; z-index: calc(var(--z-dialog-scrim) - 1); top: calc(100% + var(--sp-1)); left: 0; width: max-content; margin: 0; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--pop); color: var(--muted); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); pointer-events: none; }
+.schedule-app .bar-search:focus-within .ask-hint { display: block; }
+/* The answer to "thursday afternoon" in the search box (FreeAnswer.tsx). */
+.schedule-app :is(.free-says, .free-more) { margin: 0; }
+.schedule-app .free-when { font-weight: var(--fw-semibold); }
+.schedule-app .free-answer .free-foot { flex: 1 1 60%; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+@container sched-app (max-width: 640px) { .schedule-app .free-answer .free-foot { flex-basis: 100%; } }
+.schedule-app .free-answer .free-more { min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.schedule-app .free-answer .free-note { flex-basis: 100%; }
 
 /* ---------------------------------------------------------------- grid */
 .schedule-app .grid { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; --gutter: calc(58px * max(1, var(--text-scale, 1))); }
@@ -220,8 +231,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .event-form .kind-row > .mini-seg { align-self: stretch; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .event-form .kind-row > .mini-seg > .thumb { display: none; }
   .event-form .kind-row > .mini-seg > button { white-space: normal; }
-  .event-form .kind-row > .mini-seg > [aria-checked="true"] { background-image: linear-gradient(var(--c-thumb-c, var(--raised)), var(--c-thumb-c, var(--raised))); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
-  .dark .event-form .kind-row > .mini-seg > [aria-checked="true"] { --seg-on: var(--c-thumb-c, color-mix(in srgb, var(--ink) 16%, var(--raised))); background-image: linear-gradient(var(--seg-on), var(--seg-on)); }
+  .event-form .kind-row > .mini-seg > [aria-checked="true"] { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
+  :root.dark:not([data-look]) .event-form .kind-row > .mini-seg > [aria-checked="true"] { background-image: linear-gradient(color-mix(in srgb, var(--ink) 16%, transparent) 0 100%); }
 }
 .event-form .lbl { color: var(--ink); font-size: var(--fs-sm); }
 .kind-item { display: inline-flex; align-items: center; gap: 5px; }

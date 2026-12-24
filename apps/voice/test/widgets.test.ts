@@ -16,7 +16,7 @@ const ctx = (settings: Record<string, unknown>, kv: Record<string, unknown>, cal
 describe("voice widget", () => {
   it("the manifest is valid, the widget needs only storage.kv and the island actions are untouched", () => {
     expect(checkManifest(manifest)).toEqual([]);
-    const w = manifest.widgets[0]!;
+    const w = manifest.widgets[0];
     expect([w.id, w.privacy, w.needs, w.sizes, w.placements]).toEqual(["status", "public", ["storage.kv"], ["s", "m"], ["sidebar", "dashboard"]]);
     for (const n of w.needs) expect(manifest.capabilities.map((c) => c.id)).toContain(n);
     expect(manifest.actions.find((a) => a.id === w.action)).toMatchObject({ sideEffect: "none", handler: "worker" });

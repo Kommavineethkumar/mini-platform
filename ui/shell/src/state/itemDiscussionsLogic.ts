@@ -7,7 +7,7 @@ import type { SharedInfo, SharedItem } from "@mini/types/sharedItem";
 import type { CoreDoc, CoreEntry } from "./coreRooms";
 import { hasWords } from "./words";
 
-export { DECISIONS_MAX, ID, actor, applyChange, decidedRows, decisionsFull, entryValue, doneWords, listRows, parseEntry, time, withWords, type Actor, type Decision, type DiscussionChange, type DiscussionEntry, type ListFilter, resolvedWords } from "@mini/types/discussionIndex";
+export { DECISIONS_MAX, ID, actor, applyChange, decidedRows, decisionsFull, entryValue, doneWords, listRows, parseEntry, time, withWords, type Actor, type Decision, type DiscussionChange, type DiscussionEntry, type ListFilter, type TaskFrom, TASKS_MAX, resolvedWords } from "@mini/types/discussionIndex";
 
 /** The item a discussion is about, and where. */
 export interface DiscussedItem extends SharedItem { appId: string; viewId?: string; scope: CollabScope }

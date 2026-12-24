@@ -117,7 +117,9 @@ async function tellEnded(c: WorkerCtx, s: Session, byTime: boolean) {
 }
 async function finish(c: WorkerCtx, s: Session, i: Input) {
  const now = new Date().toISOString();
- const next: Session = {...s, status:"completed", completedAt:now, notifiedAt:now};
+ // One that ran out while the computer slept or Mini was closed ended when its time was up, not when somebody came to look.
+ const at = s.status === "active" && remaining(s) === 0 && Date.parse(s.endsAt) < Date.parse(now) ? s.endsAt : now;
+ const next: Session = {...s, status:"completed", completedAt:at, notifiedAt:now};
  guard(i,c);
  try {
   const result=await c.cap<{swapped:boolean}>("storage.kv","compareExchange",{key:"focus.session",expected:{present:true,value:s},replacement:{present:true,value:next},expectedWorkspace:c.context.workspace});
@@ -128,29 +130,25 @@ async function finish(c: WorkerCtx, s: Session, i: Input) {
  }
  await disarm(c);
  // A block that ran out while Mini was closed is settled later, even days later: it counts on the day it ended.
- const ended=s.status === "active" && remaining(s) === 0 ? s.endsAt : now;
- await record(c,s,ended,i);
- const k=`focus.count.${new Date(ended).toLocaleDateString()}`;
- await set(c,k,(await get<number>(c,k) ?? 0)+1,i);
+ await record(c,s,at,i);
  await showBlock(c,{state:"done",minutes:Math.round((s.durationMin*60000-remaining(s))/60000)});
  await tellEnded(c,s,remaining(s) === 0);
  return next;
 }
 async function status(c: WorkerCtx, completeExpired = true) {
- const today = new Date().toLocaleDateString();
  let session: Session | undefined;
  let digestRows: Digest[];
- let count: number | undefined;
  if (completeExpired) {
   ({ session } = await settle(c));
-  [digestRows, count] = await Promise.all([digests(c), get<number>(c,`focus.count.${today}`)]);
+  digestRows = await digests(c);
  } else {
-  [session, digestRows, count] = await Promise.all([get<Session>(c,"focus.session"), digests(c), get<number>(c,`focus.count.${today}`)]);
+  [session, digestRows] = await Promise.all([get<Session>(c,"focus.session"), digests(c)]);
  }
  const ms = session && (session.status === "active" || session.status === "paused") ? remaining(session) : 0;
  const active = !!session && (session.status === "active" || session.status === "paused") && ms > 0;
- const last=digestRows[0], pause=active ? null : breakNow(await get(c,BREAK_KEY).catch(()=>undefined),Date.now());
- return {break:pause, status: active ? session!.status : "idle", session, remainingSeconds:Math.ceil(ms/1000), progress:session ? Math.min(1,Math.max(0,1-ms/(session.durationMin*60000))) : 0, todayCount:count ?? 0, ...(last?{lastDigest:last}:{})};
+ // Counted from the record itself, so a block the person takes out of it is out of today's number too.
+ const today=dayKey(Date.now()), last=digestRows[0], pause=active ? null : breakNow(await get(c,BREAK_KEY).catch(()=>undefined),Date.now());
+ return {break:pause, status: active ? session!.status : "idle", session, remainingSeconds:Math.ceil(ms/1000), progress:session ? Math.min(1,Math.max(0,1-ms/(session.durationMin*60000))) : 0, todayCount:digestRows.filter(d=>dayKey(Date.parse(d.completedAt))===today).length, ...(last?{lastDigest:last}:{})};
 }
 async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"cancel") {
  guard(i,c);
@@ -271,7 +269,7 @@ async function digest(i: Input, c: WorkerCtx) {
   const cat=e.category || "Uncategorised"; const row=byCat.get(cat) ?? {category:cat,count:0,minutes:0}; row.minutes+=e.focusedMin; row.count++; byCat.set(cat,row);
  }
  const completed=days.reduce((n,d)=>n+d.completed,0), focusedMinutes=days.reduce((n,d)=>n+d.focusedMinutes,0);
- let streakDays=0; for (let n=days.length-1;n>=0;n--) { if(days[n]!.completed>0) streakDays++; else if(n===days.length-1) continue; else break; }
+ let streakDays=0; for (let n=days.length-1;n>=0;n--) { if(days[n].completed>0) streakDays++; else if(n===days.length-1) continue; else break; }
  const totals={completed,focusedMinutes,averageMinutes:completed?Math.round(focusedMinutes/completed):0};
  return {rangeDays:raw,days,totals,text:digestText({rangeDays:raw,days,totals}),categories:[...byCat.values()].sort((a,b)=>b.minutes-a.minutes),streakDays,recent};
 }

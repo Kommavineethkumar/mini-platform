@@ -68,9 +68,13 @@ export async function runImport(change: ChangeBoard, ws: string, input: (FileIn 
   };
 }
 
-export async function undoImport(change: ChangeBoard, id: unknown): Promise<{ removed: number; kept: number; message: string }> {
+/** `linked`: whether something in another app is linked to a task, read from where the board keeps it. The board itself does not say. */
+export async function undoImport(change: ChangeBoard, id: unknown, linked: () => Promise<(task: string) => boolean>): Promise<{ removed: number; kept: number; message: string }> {
   if (typeof id !== "string" || !/^imp_[a-z0-9]{1,40}$/.test(id)) throw refuse('"id" must be an import’s id from teamboard.import.v1.');
-  const r = await change((s) => takeBack(s, id));
+  let isLinked: (task: string) => boolean;
+  try { isLinked = await linked(); }
+  catch { throw refuse("What is linked to these tasks could not be read, so nothing was taken back. Take the import back in Board: open More, then Import tasks.", "unavailable"); }
+  const r = await change((s) => takeBack(s, id, isLinked));
   if (!r) throw refuse("That import can no longer be taken back.", "not_found");
   return { removed: r.removed, kept: r.kept, message: takenBackWords(r, r.from) };
 }

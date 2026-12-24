@@ -9,27 +9,26 @@ import { PAGE_PASSAGES_MAX, TEAM_PASSAGES_MAX, cleanQuote, cleanSay, orphans, pa
 import { findTeamPage, isNew, teamOffer, type Offer, type TeamRow } from "./core/teamPages";
 import type { Tab } from "./core/types";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, readPageSelection, type PageActionSource } from "./integrations";
-import { quietToast } from "./live";
+import { sayOverPage } from "./pageNotice";
 import { mini } from "./mini";
 import { tabs, uid } from "./state";
 import { REFUSED, TEAM_CLOSED, askOfTeam, frontTeamPage, hideNote, markTeamPage, putTeamPage, said, teamHere, teamNoteFor, teamPages, teamPagesStatus, teamPassages, teamPlace, teamRowOf, teamWhy } from "./teamPages";
 
-/** The row in every menu on selected words. */
-export const POINT_OUT_LABEL = "Point this out to the team…";
+export { POINT_OUT_LABEL } from "./core/teamPassages";
 /** What the dialog is asked to share. */
 export const teamPassageAsk = askOfTeam<{ offer: Offer; quote: string; cut: boolean }>();
 
 /** Read the words selected in a tab and show what the team would get of them, or say why they cannot go. Nothing has gone anywhere yet. */
 export async function askTeamPassage(tabId: string, selected?: string, captured?: PageActionSource): Promise<void> {
   const tab = tabs.peek().tabs.find((t) => t.id === tabId), source = captured ?? capturePageActionSource(tabId);
-  if (!tab || tab.agent || !source || source.tabId !== tabId || !isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
+  if (!tab || tab.agent || !source || source.tabId !== tabId || !isCurrentPageActionSource(source)) { sayOverPage(pageActionChanged); return; }
   const offer = teamOffer(tab);
   if (typeof offer === "string") { mini.ui.toast(REFUSED[offer]); return; }
   const text = selected ?? await readPageSelection(tabId).catch(() => undefined);
-  if (!isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
-  if (typeof text !== "string") { quietToast("Browser couldn’t read this selection. Try again, or select the text again."); return; }
+  if (!isCurrentPageActionSource(source)) { sayOverPage(pageActionChanged); return; }
+  if (typeof text !== "string") { sayOverPage("Browser couldn’t read this selection. Try again, or select the text again."); return; }
   const words = cleanQuote(text);
-  if (words.quote.length < 2) { quietToast("Select some text on the page first."); return; }
+  if (words.quote.length < 2) { sayOverPage("Select some text on the page first."); return; }
   teamPassageAsk.value = { offer, ...words };
 }
 

@@ -1,6 +1,7 @@
 import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MAKE_APP_LABEL, makeAppRequest, mini, sourceView } from "@mini/sdk";
+import { askForCards, MAKE_CARDS_LABEL } from "@mini/sdk/makeCards";
 import { onBroughtFiles, type BroughtFile } from "@mini/sdk/broughtFile";
 import { kinSourceOf } from "@mini/types";
 import { progressLine, readFraction, timeLeft, wordsLeftByPage } from "./readingProgress";
@@ -13,11 +14,13 @@ import { makeHandlers } from "./handlers";
 import { useKeepFocus } from "./keepFocus";
 import { basename, isPdfPath, openTarget, placeTarget, requirePdfPath } from "./policy";
 import { TAKE_NOTES } from "@mini/sdk/readingNote";
+import { CompareRow } from "./notebook/readingTable";
 import { useReadingNote } from "./notebook/useReadingNote";
 import { PICTURE_SENT, pictureRequest, smallPicture } from "@mini/sdk/picture";
 import { pagePicture } from "./view/pagePicture";
 import { documentCapture, keptAboutView, passageSource, shareText, textWithWeb } from "./notesHandoff";
 import { passageSeed, pdfSeed } from "./makeAppFrom";
+import { cardsFromPassage, cardsFromPdf } from "./makeCardsFrom";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
 import { FindAll } from "./findall/FindAll";
@@ -1456,7 +1459,7 @@ export function App() {
   };
   /** A move to a page by its number, a contents entry, a thumbnail or Home and End. The next or previous one is turning pages. */
   const jumpTo = (n: number) => { if (n !== stepTo(1) && n !== stepTo(-1)) jump.leave(n); go(n); };
-  const cycleMode = () => { const order = ["auto", "light", "dark", "sepia"] as const; change((p) => ({ mode: order[(order.indexOf(p.mode) + 1) % order.length]! })); say(`${prefsRef.current.mode} mode`); };
+  const cycleMode = () => { const order = ["auto", "light", "dark", "sepia"] as const; change((p) => ({ mode: order[(order.indexOf(p.mode) + 1) % order.length] })); say(`${prefsRef.current.mode} mode`); };
 
   const openFromInput = async (file?: File | null) => {
     if (!file) return;
@@ -1664,6 +1667,15 @@ export function App() {
     if (!seed) return;
     const failed = () => { if (s.generation === session.state.generation) setNotice("Could not make an app from this PDF. Try again."); };
     try { mini.intents.send(makeAppRequest(seed)).catch(failed); } catch { failed(); }
+  };
+  // "Make flashcards": the Agent opens with the selected words, or with the PDF's text (makeCardsFrom.ts).
+  const makeCards = () => {
+    if (!model || !currentMenuPage()) return;
+    const picked = selectionOn(scroller.current, s.page), at = { title: s.title, path: s.path, page: picked?.from ?? s.page };
+    const ask = picked ? cardsFromPassage(at, (paragraphsOn() && selectedParagraphs(scroller.current, model)) || picked.text) : cardsFromPdf(at, model.pages);
+    setPopover("");
+    setNotice("");
+    if (ask) void askForCards(mini, ask).then((problem) => { if (problem && s.generation === session.state.generation) setNotice(problem); });
   };
   // Mini itself says when no app takes it: only a send that broke is said here.
   const addToTask = () => {
@@ -2021,6 +2033,7 @@ export function App() {
           {/* These two need the page's words: a scan has none, so they are not offered. */}
           {!s.textless && <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>}
           {passage && readingNote.add && <button type="button" role="menuitem" onClick={() => { if (!currentMenuPage()) return; setPopover(""); readingNote.add?.run(); }}><Icon name="note" size={14} />{readingNote.add.words}</button>}
+          {passage && readingNote.table && <button type="button" role="menuitem" onClick={() => { if (!currentMenuPage()) return; setPopover(""); readingNote.table?.run(); }}><Icon name="grid" size={14} />{readingNote.table.words}</button>}
           {!s.textless && <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>}
           {aloudChapter && <button type="button" role="menuitem" onClick={() => readInVoice(aloudChapter)}><Icon name="speaker" size={14} />Read this chapter aloud</button>}
           {!aloud.on && !s.textless && <button type="button" role="menuitem" disabled={!model || model.partial} onClick={() => readInVoice(null)}><Icon name="speaker" size={14} />Read aloud from {passage ? "the selection" : s.page > 1 ? "this page" : "the start"}</button>}
@@ -2080,6 +2093,7 @@ export function App() {
               {s.path && <button type="button" role="menuitem" onClick={addToTask}><Icon name={TASK_LINK_ICON} size={14} />{TASK_LINK_LABEL}</button>}
               {home.web && <button type="button" role="menuitem" onClick={openWebPage}><Icon name="globe" size={14} />Open the web page</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => void copyPath()}><Icon name="copy" size={14} />Copy file path</button>}
+              {s.path && !!model?.text.trim() && <button type="button" role="menuitem" onClick={makeCards}><Icon name="layers" size={14} />{MAKE_CARDS_LABEL}{notesHasSelection ? " from the selection" : ""}</button>}
               {/* With words selected the row is above, by Save selection to Notes. A scan has no text to make anything from. */}
               {makeApp && !notesHasSelection && !!model?.text.trim() && <button type="button" role="menuitem" onClick={makeAppFromThis}><Icon name="puzzle" size={14} />{MAKE_APP_LABEL}</button>}
               <hr />
@@ -2332,6 +2346,7 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
           <ul class="recent">{inFolder.map((file) => <li key={file}><button type="button" class="ropen" title={file} onClick={() => onOpen(file)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={16} /></span><span class="rbody"><span class="rt">{basename(file).replace(/\.pdf$/i, "")}</span>{file.includes("/") && <span class="rm">{file.slice(0, file.lastIndexOf("/"))}</span>}</span></button></li>)}</ul>
         </section>
       )}
+      {!finding && <CompareRow docs={[...recent, ...inFolder.map((path) => ({ path, title: basename(path).replace(/\.pdf$/i, "") }))]} />}
       {!finding && <details class="more-opts" open={moreOpen.current || undefined}>
         <summary>More options</summary>
         <div class="more-opts-body">

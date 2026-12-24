@@ -27,7 +27,7 @@ export const SIDE_EFFECTS = ["none", "local", "external", "destructive"] as cons
 
 /** The action ids the worker has a handler for: the quoted keys of its `defineWorker({ … })` table. */
 export function workerHandlers(worker: string): string[] {
-  return [...new Set([...worker.matchAll(/["'`]([A-Za-z0-9_.-]+\.v\d+)["'`]\s*(?=\(|:)/g)].map((m) => m[1]!))];
+  return [...new Set([...worker.matchAll(/["'`]([A-Za-z0-9_.-]+\.v\d+)["'`]\s*(?=\(|:)/g)].map((m) => m[1]))];
 }
 
 /** The text of one handler: from its key to the next handler's key. Enough to ask "does it return a kind?". */
@@ -57,7 +57,7 @@ export function checkReadiness(i: ReadinessInput): Readiness {
   const checks: ReadinessCheck[] = [];
   const add = (id: ReadinessCheck["id"], title: string, fails: string[], warns: string[], pass: string, fix?: Fix) => {
     const items = [...fails, ...warns];
-    checks.push({ id, title, status: fails.length ? "fail" : warns.length ? "warn" : "pass", detail: items.length === 0 ? pass : items.length === 1 ? items[0]! : `${items.length} things to look at.`, items: items.length > 1 ? items : [], ...(fix && items.length ? { fix } : {}) });
+    checks.push({ id, title, status: fails.length ? "fail" : warns.length ? "warn" : "pass", detail: items.length === 0 ? pass : items.length === 1 ? items[0] : `${items.length} things to look at.`, items: items.length > 1 ? items : [], ...(fix && items.length ? { fix } : {}) });
   };
 
   // ---- least privilege

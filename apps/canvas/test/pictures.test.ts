@@ -43,7 +43,7 @@ describe("a picture sent to a board", () => {
     const { shape } = put(sent());
     for (const picture of [{ ...small, src: "https://a.example/x.png" }, { ...small, w: 5000 }, "x", [small], { ...small, onload: "x" }])
       expect(pictureOf({ ...shape, picture })).toBeNull();
-    expect(pictureOf({ ...shape, kind: "ellipse" })).toBeNull();
+    for (const kind of ["frame", "text"] as const) expect(pictureOf({ ...shape, kind })).toBeNull();
   });
 });
 

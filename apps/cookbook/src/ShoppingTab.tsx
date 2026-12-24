@@ -43,7 +43,7 @@ export function ShoppingTab({ list, shared, trips, side, onSide, desk, onList, h
     if (!lines.length) throw new Error("There is nothing left to buy on your list.");
     const back = await shared.take(lines);
     let r: { undo?: { action: string; input: Record<string, unknown> } };
-    try { r = await call("cookbook.shopping.remove.v1", { ids: lines.map((l) => l.id) }); } catch (e) { await back(); throw e; }
+    try { r = await call("cookbook.shopping.remove.v1", { ids: lines.map((l) => l.id) }); } catch (e) { await back().catch(() => { /* what a teammate changed since stays there */ }); throw e; }
     setMoving(false);
     onSide("shared");
     await desk.refresh();

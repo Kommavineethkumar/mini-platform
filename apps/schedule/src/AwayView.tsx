@@ -10,6 +10,7 @@ import {
 import { parsePeople } from "./form";
 import { dayKey, type Person, type ScheduleEvent, type Span } from "./model";
 import type { Team } from "./useTurns";
+import { useChanged } from "./useChanged";
 
 type AwayRoom = CollabRoom<AwayValue, never>;
 type EventRoom = CollabRoom<ScheduleEvent, never>;
@@ -287,10 +288,11 @@ export function AwayDialog({ away, me, known, place, change, days, now, onShared
   }, "This was not deleted.");
   const undo = (back: () => Promise<void>) => void run(async () => { await back(); wanted.current = ".away-add"; if (alive.current) setSaid({ text: "It is back." }); }, "This could not be brought back.");
 
+  const changed = useChanged(form?.draft ?? null) && !working;
   const close = () => { if (!working) onClose(); };
   const coverOut = cover && form && !problems.cover && !problems.from && !problems.to ? awayWithin(away.all, cover, form.draft) : undefined;
   return (
-    <Dialog title={form ? (form.of ? "Change your days away" : "Say you are away") : "Your days away"} width={440} onClose={close}
+    <Dialog title={form ? (form.of ? "Change your days away" : "Say you are away") : "Your days away"} width={440} typed={changed} onClose={close}
       footer={form ? <>
         {away.mine.length > 0 ? <Button kind="ghost" icon="left" disabled={working} onClick={() => { setForm(null); setProblem(null); wanted.current = ".away-add"; }}>Your days away</Button> : <Button disabled={working} onClick={close}>Cancel</Button>}
         <span class="grow" />

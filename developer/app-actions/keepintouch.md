@@ -7,7 +7,7 @@ Remembers the people who matter to you: their birthdays, when you last talked, a
 | Action | What it does | |
 | --- | --- | --- |
 | [See birthdays, promises and who to talk to](#see-birthdays-promises-and-who-to-talk-to) | Lists birthdays and other dates in the next days (30 when left out) with the gift ideas saved for each, what the person promised someone and has not done, and who it is time to say hello to because the rhythm the person chose has passed. | Reads |
-| [Find people](#find-people) | Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas and promises. | Reads |
+| [Find people](#find-people) | Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas, promises and what was said in a talk. | Reads |
 | [See one person's notes, gift ideas and promises](#see-one-persons-notes-gift-ideas-and-promises) | Everything kept about one person: birthday and dates, notes worth remembering, gift ideas, what they promised them, and when they last talked and what was said. | Reads |
 | [List deleted people](#list-deleted-people) | Lists who was deleted and can still be brought back. | Reads |
 | [Note that you talked](#note-that-you-talked) | Notes that the person talked to someone, today or on a day before, with an optional line on what was said. | Changes |
@@ -91,7 +91,7 @@ const out = await ctx.invoke("keepintouch.coming.v1", {});
 
 `keepintouch.people.search.v1`
 
-Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas and promises. With no query it lists everyone by name. Use this to find who the person means, or “who is moving in March?”. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.
+Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas, promises and what was said in a talk. With no query it lists everyone by name. Use this to find who the person means, or “who is moving in March?”. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.
 
 **Changes nothing. Nobody is asked.**
 

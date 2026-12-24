@@ -10,7 +10,7 @@ beforeAll(async () => {
   const r = await build({ configFile: false, logLevel: "silent", build: { write: false, minify: false, lib: { entry: new URL("../src/core/script-worker.ts", import.meta.url).pathname, formats: ["iife"], name: "s" } } });
   const [first] = r as { output: { code: string }[] }[];
   // What a browser's worker has and Node's lacks: `postMessage`, `onmessage`, `importScripts`.
-  code = `const { parentPort } = require("node:worker_threads"); globalThis.importScripts = () => {}; globalThis.postMessage = (m) => parentPort.postMessage(m); parentPort.on("message", (data) => globalThis.onmessage({ data }));\n${first!.output[0]!.code}`;
+  code = `const { parentPort } = require("node:worker_threads"); globalThis.importScripts = () => {}; globalThis.postMessage = (m) => parentPort.postMessage(m); parentPort.on("message", (data) => globalThis.onmessage({ data }));\n${first.output[0].code}`;
 });
 const start = (): Thread => {
   const w = new NodeWorker(code, { eval: true });

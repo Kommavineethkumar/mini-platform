@@ -11,7 +11,7 @@ export const APPS = {
   notes: "dev.mini.notes", board: "dev.mini.teamboard", vault: "dev.mini.vault", schedule: "dev.mini.schedule", spending: "dev.mini.spending",
   people: "dev.mini.keepintouch", browser: "dev.mini.browser", flashcards: "dev.mini.flashcards", cookbook: "dev.mini.cookbook",
   belongings: "dev.mini.belongings", bills: "dev.mini.bills", trips: "dev.mini.trips", sharedcosts: "dev.mini.sharedcosts", habits: "dev.mini.habits",
-  chores: "dev.mini.chores", reader: "dev.mini.reader", files: "dev.mini.files",
+  chores: "dev.mini.chores", reader: "dev.mini.reader", workouts: "dev.mini.workouts", watchread: "dev.mini.watchread", vehicles: "dev.mini.vehicles", files: "dev.mini.files", agent: "dev.mini.agent",
 } as const;
 /** An app by its short name here, or "restore": a backup of Mini itself, which Settings opens. */
 export type Taker = keyof typeof APPS | "restore";
@@ -41,7 +41,7 @@ export const PASSWORD_NOTE = "Anyone who opens this file can read the passwords 
 const passwords = (n: number | null): Kind => kind("Saved passwords", "vault", { secret: true, note: PASSWORD_NOTE, ...(n === null ? {} : { amount: word(n, "entry", "entries") }) });
 const stuck = (what: string, note: string, to: Taker[] = []): Kind => ({ what, to, sure: true, note });
 
-export const NOTES_TOGETHER = "notes", CALENDARS_TOGETHER = "calendars", PICTURES_TOGETHER = "pictures", RECIPES_TOGETHER = "recipes", OTHER_TOGETHER = "other", HIGHLIGHTS_TOGETHER = "highlights", REFERENCES_TOGETHER = "references";
+export const NOTES_TOGETHER = "notes", CALENDARS_TOGETHER = "calendars", PICTURES_TOGETHER = "pictures", RECIPES_TOGETHER = "recipes", OTHER_TOGETHER = "other", HIGHLIGHTS_TOGETHER = "highlights", REFERENCES_TOGETHER = "references", CHATS_TOGETHER = "chats";
 
 const TOOL = { readwise: "Readwise", hypothesis: "Hypothesis", instapaper: "Instapaper", pocket: "Pocket" } as const;
 
@@ -50,6 +50,26 @@ const rec = (v: unknown): Rec | null => (typeof v === "object" && v !== null && 
 const own = (r: Rec, key: string): unknown => (Object.hasOwn(r, key) ? r[key] : undefined);
 const list = (v: unknown): unknown[] | null => (Array.isArray(v) ? v : null);
 const firstRec = (v: unknown): Rec | null => rec(list(v)?.[0]);
+
+// ------------------------------------------------------------------ chats
+
+/** The file that holds the chats in what ChatGPT, Claude and Mini give out. A long history with ChatGPT comes in several. */
+export const isChatsFile = (path: string): boolean => /^conversations(?:-\d+)?\.json$/i.test(bare(path));
+/** What ChatGPT and Claude put beside it: the same chats as a page, and lists about the account. Nobody brings these in by themselves. */
+export const isBesideChats = (path: string): boolean => /^(chat\.html|(users?|user_settings|projects|memories|message_feedback|model_comparisons|shared_conversations|group_chats|export_manifest)\.json)$/i.test(bare(path));
+
+/** Chats in a list, as the Agent's own import reads them (apps/agent/src/core/chats-import.ts), or null when it is something else. */
+function chatsIn(v: unknown): Kind | null {
+  const chats = (list(v) ?? []).filter((x) => { const c = rec(x); return !!c && (Array.isArray(own(c, "chat_messages")) || !!rec(own(c, "mapping"))); }) as Rec[], [first] = chats;
+  return first ? chatsKind(own(first, "chat_messages") === undefined ? "ChatGPT" : own(first, "mini") === 1 ? "Mini" : "Claude", chats.length) : null;
+}
+const chatsKind = (from: string, n?: number): Kind => kind(`Chats from ${from}`, "agent", { ...(n === undefined ? {} : { amount: word(n, "chat") }), together: CHATS_TOGETHER });
+/** The same from only the beginning of a long list: the first chat's own keys. A quote inside what somebody said has a backslash before it. */
+function chatsBegin(head: string): Kind | null {
+  if (!/^\s*\[\s*\{/.test(head)) return null;
+  if (/[^\\]"mapping"\s*:\s*\{/.test(head)) return chatsKind("ChatGPT");
+  return /[^\\]"chat_messages"\s*:\s*\[/.test(head) ? chatsKind(/^\s*\[\s*\{\s*"mini"\s*:\s*1\b/.test(head) ? "Mini" : "Claude") : null;
+}
 
 // ------------------------------------------------------------------ JSON
 
@@ -79,7 +99,8 @@ function tasksIn(v: unknown): number | null {
 }
 
 function kindOfJson(v: unknown, name: string): Kind | null {
-  const r = rec(v), first = firstRec(v);
+  const r = rec(v), first = firstRec(v), chats = chatsIn(v);
+  if (chats) return chats;
   if (r) {
     if (Array.isArray(own(r, "cards")) && Array.isArray(own(r, "lists"))) return kind("Trello board", "board", { amount: word((own(r, "cards") as unknown[]).filter((c) => rec(c)?.closed !== true).length, "card") });
     // Bitwarden: `encrypted` stands beside the items, or alone with the locked data.
@@ -101,6 +122,21 @@ function kindOfJson(v: unknown, name: string): Kind | null {
   const tasks = tasksIn(v);
   if (tasks !== null) return kind(r && String(own(r, "kind") ?? "").startsWith("tasks#") ? "Google Tasks" : "Task list", "board", { amount: word(tasks, "task") });
   return /^tasks\.json$/i.test(name) ? kind("Task list", "board", { sure: false }) : null;
+}
+
+// ------------------------------------------------------------------ money
+
+/** Money apps by columns only they have. Spending reads each of them (its own list of what the columns mean is apps/spending/src/tools.ts). */
+const MONEY_APPS: readonly (readonly [name: string, columns: readonly string[]])[] = [
+  ["YNAB", ["payee", "outflow", "inflow"]], ["Mint", ["originaldescription", "transactiontype", "accountname"]], ["Monarch", ["merchant", "originalstatement", "amount"]],
+  ["Copilot", ["parentcategory", "excluded", "amount"]], ["Money Manager", ["category", "incomeexpense", "amount"]], ["Wallet", ["account", "refcurrencyamount", "paymenttype"]],
+  ["Spendee", ["wallet", "type", "categoryname", "amount"]], ["Toshl", ["account", "expenseamount", "incomeamount"]],
+];
+
+/** What banks offer as OFX, QFX, "Money" or "Quicken". Null: neither. */
+function kindOfBankFile(head: string, count: (re: RegExp) => { amount?: string }): Kind | null {
+  if (/^(?:ofxheader\s*:|<\?ofx|<ofx>|<\?xml[^>]{0,200}\?>\s*(?:<\?ofx|<ofx>))/i.test(head)) return kind("Bank or card statement", "spending", count(/<STMTTRN>/gi));
+  return /^!(?:type|account|option|clear)\s*:?/i.test(head) ? kind("Payments from Quicken or a bank", "spending", count(/^\^/gm)) : null;
 }
 
 // ------------------------------------------------------------------ tables
@@ -145,6 +181,8 @@ function kindOfTable(rows: string[][]): Kind | null {
   if (all("name", "howoften", "lastdone")) return kind("Chores", "chores", rowsOf("chore"));
   if (all("date", "kind", "what", "paidby", "for", "amount")) return kind("Shared costs", "sharedcosts", rowsOf("entry", "entries"));
   if (all("date", "description", "category", "cost", "currency")) return kind("Splitwise group", "sharedcosts", rowsOf("row"));
+  const app = any("date") && MONEY_APPS.find(([, columns]) => all(...columns));
+  if (app) return kind(`Spending from ${app[0]}`, "spending", rowsOf("row"));
   if (all("type", "content") && any("indent", "priority")) return kind("Todoist project", "board", rowsOf("row"));
   if (all("name", "sectioncolumn") && any("taskid", "completedat")) return kind("Asana project", "board", rowsOf("task"));
   if (all("summary", "issuekey")) return kind("Jira issues", "board", rowsOf("issue"));
@@ -153,6 +191,17 @@ function kindOfTable(rows: string[][]): Kind | null {
   // The last row of what Habits exports, for what only it needs.
   if (keys[0] === "date" && rows[rows.length - 1]?.[0] === "Kept by Mini") return kind("Habits", "habits", { amount: word(keys.length - 1, "habit") });
   if (all("date", "amountspent", "category")) return kind("Entries from Spending", "spending", rowsOf("entry", "entries"));
+  // Fuelio and Drivvo write several tables, each under a line with its name.
+  if (/^#{1,3}\s*\p{L}/u.test(rows[0]?.[0] ?? "") && rows.slice(0, 40).some((r) => r.some((c) => /^odo(?:meter)?\b/i.test(c)))) return kind("Fill-ups", "vehicles");
+  if (all("entry", "fulltank")) return kind("Fill-ups and work", "vehicles", rowsOf("entry", "entries"));
+  if (starts("odometer", "odo") && starts("litres", "liters", "gallons", "volume", "fuel", "kwh")) return kind("Fill-ups", "vehicles", rowsOf("row"));
+  if (all("exercise", "workoutnumber")) return kind("Workouts", "workouts", rowsOf("set"));
+  if (all("exercisename", "setorder")) return kind("Workouts from Strong", "workouts", rowsOf("set"));
+  if (all("exercisetitle", "starttime")) return kind("Workouts from Hevy", "workouts", rowsOf("set"));
+  if (all("date", "exercise") && any("reps", "weight", "weightkg", "weightkgs", "weightlbs", "distance")) return kind("Workouts", "workouts", rowsOf("set"));
+  if (all("title", "list", "toldby")) return kind("Titles from Watch and read", "watchread", rowsOf("title"));
+  if (all("title", "exclusiveshelf")) return kind("Books from Goodreads", "watchread", rowsOf("book"));
+  if (all("name", "letterboxduri")) return kind("Films from Letterboxd", "watchread", rowsOf("film"));
   if (any("startdate") && any("subject", "title", "summary")) return kind("Calendar", "schedule", { ...rowsOf("event"), together: CALENDARS_TOGETHER });
 
   // An address book: a person's name, and a way to reach them or their birthday.
@@ -201,6 +250,8 @@ export function kindOfText(path: string, text: string, whole = true): Kind {
   if (start.includes("<!doctype netscape-bookmark-file")) return kind("Browser bookmarks", "browser", many(/<a\s[^>]*href/gi, "bookmark"));
   if (/<en-export[\s>]/.test(start) || (ends(name, "enex") && start.startsWith("<"))) return kind("Evernote notebook", "notes", { ...many(/<note>/g, "note"), together: NOTES_TOGETHER });
 
+  const bank = kindOfBankFile(head, (re) => many(re, "payment"));
+  if (bank) return bank;
   if (isClippings(head)) return kind("Highlights from Kindle", "notes", { ...(whole ? { amount: word(clippingsIn(text), "entry", "entries") } : {}), together: HIGHLIGHTS_TOGETHER });
   const refs = referenceFile(head, name);
   if (refs) return kind(refs === "bibtex" ? "References in BibTeX" : "References in RIS", "reader", { ...(whole ? { amount: word(referencesIn(text, refs), "reference") } : {}), together: REFERENCES_TOGETHER });
@@ -208,7 +259,7 @@ export function kindOfText(path: string, text: string, whole = true): Kind {
   if (head.startsWith("{") || head.startsWith("[{") || /^\[\s*\{/.test(head)) {
     let v: unknown;
     try { v = whole ? JSON.parse(text.replace(/^\ufeff/, "")) : undefined; } catch { v = undefined; }
-    const known = v === undefined ? null : kindOfJson(v, name);
+    const known = v === undefined ? chatsBegin(text) : kindOfJson(v, name);
     if (known) return known;
     if (ends(name, "json")) return kind("Data file", "files", { sure: false, together: OTHER_TOGETHER });
   }
@@ -249,7 +300,7 @@ const OWN_DATABASES: readonly (readonly [RegExp, Kind])[] = [
   [/\.(apkg|colpkg)$/i, stuck("Anki deck, packed", "Mini can’t read this kind of Anki file. In Anki, choose File, then Export, and pick “Notes in Plain Text (.txt)”. Then bring that file.")],
   [/\.1pux$/i, stuck("1Password export", `Mini can’t read this kind of file. In 1Password, export again as CSV, then bring that file. ${PASSWORD_NOTE.replace(" once they are in Vault", " when you are done")}`)],
   [/\.(kdbx?|agilekeychain|opvault|dashlane|psafe3)$/i, stuck("Locked password file", "Only the app that made it can open it. Export the passwords there as CSV, then bring that file.")],
-  [/\.(xlsx?|xlsm|numbers|ods)$/i, stuck("Spreadsheet", "Save it as CSV in your spreadsheet app, then bring the CSV file. Or keep it as it is in Files.", ["files"])],
+  [/\.(xlsb|numbers|ods)$/i, stuck("Spreadsheet", "Save it as CSV in your spreadsheet app, then bring the CSV file. Or keep it as it is in Files.", ["files"])],
 ];
 
 /** What the name alone settles, or null: formats nobody else uses, and files Mini has no reader for. */

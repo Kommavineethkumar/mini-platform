@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
-import worker from "../src/worker";
+import worker, { OWN_NOTE } from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
 describe("manifest and worker agree", () => {
@@ -14,7 +14,7 @@ describe("manifest and worker agree", () => {
     // Other apps' actions: the three `kept.items` reads (developer/kept-items.md), and, by exact id, running a recipe or
     // notebook note in its engine app, which only the view's Run and Stop buttons call (runs.worker.test.ts), adding a note's to-dos to Board (boardSend.test.ts), publishing a note as a page (orgPage.test.ts),
     // keeping and reading a note's pictures with Files (pictures.ui.test.tsx), asking Reader how the PDFs of a note are cited (references.test.ts), asking which Board tasks a note is on (onTasks.ui.test.tsx), which Canvas boards (onBoards.ui.test.tsx), and whether Terminal takes its commands (stepsThis.ui.test.tsx).
-    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["*.kept.list.v1", "*.kept.about.v1", "*.kept.item.v1", "reader.cite.details.v1", "reader.passages.find.v1", "agent.report.facts.v1",
+    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["*.kept.list.v1", "*.kept.about.v1", "*.kept.item.v1", "reader.cite.details.v1", "reader.passages.find.v1", "agent.report.facts.v1", "browser.tabs.sources.v1", "articles.copies.list.v1", "articles.copies.keep.v1", "articles.copies.check.v1",
       "recipes.note.run.v1", "recipes.note.stop.v1", "recipes.note.runs.v1", "moldable.notebook.run.v1", "moldable.notebook.stop.v1", "moldable.notebook.runs.v1",
       "recipes.note.schedule.v1", "teamboard.tasks.list.v1", "teamboard.project.people.v1", "teamboard.fields.list.v1", "teamboard.task.create.v1", "teamboard.task.update.v1", "portal.page.publish.v1", "portal.page.takeDown.v1", "files.picture.keep.v1", "files.picture.read.v1", "teamboard.work.tasks.v1", "canvas.copies.where.v1", "terminal.steps.ready.v1"] });
     expect((manifest as { consumes?: unknown }).consumes).toEqual([{ id: "kept.items", range: "^1.0.0", optional: true }, { id: "work.glance.creative", range: "^1.0.0", optional: true }]);
@@ -24,6 +24,12 @@ describe("manifest and worker agree", () => {
 });
 
 describe("notes worker actions", () => {
+  it("says that a note made while a team's place is open is the person's own", async () => {
+    const { ctx } = fakeCtx();
+    expect(await worker["notes.create.v1"]({ text: "Mine" }, ctx)).not.toHaveProperty("message");
+    ctx.context = { account: "acct_1", workspace: "ws_1", org: "org_1" } as never;
+    expect(await worker["notes.create.v1"]({ text: "Mine too" }, ctx)).toMatchObject({ message: OWN_NOTE });
+  });
   it("create → list → search → update → delete", async () => {
     const { ctx, store } = fakeCtx();
     const a = await worker["notes.create.v1"]({ text: "Groceries\nmilk and eggs" }, ctx);
@@ -42,7 +48,7 @@ describe("notes worker actions", () => {
     const found = await worker["notes.search.v1"]({ query: "milk" }, ctx);
     expect(found.notes).toHaveLength(1);
     expect(found.notes[0]).toMatchObject({ id: a.id, title: "Groceries" });
-    expect(found.notes[0]!.snippet).toContain("milk");
+    expect(found.notes[0].snippet).toContain("milk");
 
     const upd = await worker["notes.update.v1"]({ id: a.id, text: "Groceries\nmilk, eggs, tea", pinned: true }, ctx);
     expect(upd.note).toMatchObject({ pinned: true });

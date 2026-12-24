@@ -16,6 +16,7 @@
 //
 // Everything here is pure (no SDK, no DOM, no Intl), so a worker, a view and the tests share one copy. The parsers are the
 // boundary (INTEGRATION rule 4): they keep only what the spec names, drop what cannot be trusted and cap every count.
+import * as MINI from "@mini/types/appIds";
 import { keptLine, parseKeptOpen, type KeptOpen } from "./kept";
 import { isRecord } from "./protocol";
 
@@ -24,7 +25,7 @@ export const DATES_VERSION = "1.0.0";
 export const DATES_RANGE = "^1.0.0";
 /** The action id a provider answers, by convention: its own action namespace, then this. */
 export const DATES_LIST_SUFFIX = ".dates.list.v1";
-export const SCHEDULE_APP_ID = "dev.mini.schedule";
+export const SCHEDULE_APP_ID = MINI.schedule;
 
 export const DATES_LIMITS = {
   /** Dates in one answer. */

@@ -1,6 +1,7 @@
 // "Open now" (openNow.ts) in this window: what is open here and in Mini's other windows, going to it, and what else can be done
 // with it. What an app keeps private is listed by the app's name alone: a private tab, an item in the Vault, a view whose own
 // sidebar row is marked private.
+import * as MINI from "@mini/types/appIds";
 import { takesBack } from "../../state/launcherUndo";
 import { computed, effect, signal } from "@preact/signals";
 import { activeContext, activeWorkspaceId, appById, attachHere, closeViewGlided, closeView, focused, focusedId, focusView, isRuntimeWindow, itemTitle, layout, openView, peerWindows, replaceLayout, tearOff, titles, toast } from "../../state/store";
@@ -26,7 +27,7 @@ import type { Place } from "../picker/Place";
 import { sidebarCommand } from "../sidebar/commands";
 import { openName, openOf, saysMore, type OpenView } from "./openNow";
 
-const VAULT_APP = "dev.mini.vault";
+const VAULT_APP = MINI.vault;
 /** What the Browser calls a view that is on a private tab. */
 const PRIVATE_TITLE = "Private tab";
 

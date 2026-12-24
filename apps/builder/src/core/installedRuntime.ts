@@ -259,7 +259,7 @@ export function installedHost(): InstalledHost {
       if (data.type === "context" && init && "context" in data)
         init.context = data.context;
       if (data.type === "collab.scope" && init && "scope" in data) init.collab = data.scope;
-      if (init && typeof data.type === "string" && Object.hasOwn(heard, data.type)) for (const cb of heard[data.type]!) cb(data as Record<string, unknown>);
+      if (init && typeof data.type === "string" && Object.hasOwn(heard, data.type)) for (const cb of heard[data.type]) cb(data as Record<string, unknown>);
       if (data.type === "intent.result" && "re" in data && typeof data.re === "string") {
         const r = data as { re: string; ok?: unknown; status?: unknown; handler?: unknown; error?: { message?: unknown } };
         const done = asked.get(r.re);

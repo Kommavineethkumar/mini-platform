@@ -8,7 +8,7 @@ describe("motion", () => {
     const moving = css.split("\n").filter((l) => /\b(transition|animation)\s*:/.test(l) && !/:\s*none/.test(l));
     expect(moving.length).toBeGreaterThan(0);
     for (const l of moving) {
-      const sel = l.trim().split("{")[0]!.trim();
+      const sel = l.trim().split("{")[0].trim();
       const off = css.split("\n").some((x) => x.includes(sel.replace(/^\./, "")) && /(transition|animation)\s*:\s*none/.test(x));
       expect(off, sel).toBe(true);
     }

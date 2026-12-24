@@ -4,7 +4,7 @@
 // One record per bill under `bill:<id>`. Its `terms` say what held from which day on: a date to count from, how often, and how
 // much. A new price, date or rhythm adds a term, so the payments before it keep what they really were. Every date is counted from
 // the term's own start in one step, never from the payment before it, so the 31st stays the 31st after a February.
-import { type Cash, fromDecimal, MAX_WHOLE, readMoney } from "./money";
+import { type Cash, fromDecimal, MAX_WHOLE, readMoney } from "@mini/sdk/money";
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, dateText, dayOfMonth, daysBetween, fullDate, isDay, lastDayOf, monthOf, monthsBetween, monthsOn, type Unit } from "./days";
 import { guessKind, isKind, type Kind, KINDS } from "./kinds";

@@ -507,6 +507,19 @@ describe("adding to an existing note", () => {
     expect(writes()).toHaveLength(0);
   });
 
+  it("reads the notes again when they could not be read, with the keyboard in the search", async () => {
+    await mount();
+    sdk.call.mockImplementationOnce(async () => { throw new Error("Mini did not answer."); });
+    await click(radio("Add to", "Existing note")); await wait(5);
+    expect(host.querySelector(".capture-rows")?.textContent).toContain("Mini did not answer.");
+    expect(rows().map((r) => r.textContent)).toEqual(["Try again"]);
+    rows()[0]?.focus();
+    await click(rows()[0]); await wait(5);
+    expect(document.activeElement).toBe(host.querySelector('input[aria-label="Search notes"]'));
+    expect(rows()).toHaveLength(2);
+    expect(host.querySelector(".capture-rows")?.textContent).not.toContain("Mini did not answer.");
+  });
+
   it("searches, moves through the rows with the arrows, and appends with the guard", async () => {
     await pick();
     const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Search notes"]'));

@@ -8,7 +8,9 @@
 // What is kept is that the place has had its offer, in the app's own storage on this device, for this workspace. The thing it was
 // about is kept as a short number, never by name. Whether there is a routine for it already only Recipes knows: `onlyOne` asks
 // Recipes to open that one instead of a second.
-export const RECIPES_APP = "dev.mini.recipes";
+import * as MINI from "@mini/types/appIds";
+
+export const RECIPES_APP = MINI.recipes;
 const APPS_PATH = "/api/v1/apps?context=current";
 const KEY = "recipeOffer:";
 const USED_MAX = 50;

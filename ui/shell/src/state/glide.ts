@@ -134,7 +134,7 @@ export function cardStatuses(entries: readonly { appId: string; kind: string; te
     const r = rank[e.kind];
     if (!r) continue;
     const had = out.get(e.appId);
-    if (had && rank[had.kind]! >= r) continue;
+    if (had && rank[had.kind] >= r) continue;
     out.set(e.appId, { kind: e.kind as CardStatus["kind"], text: e.text, ...(typeof e.progress === "number" ? { progress: Math.max(0, Math.min(1, e.progress)) } : {}) });
   }
   return out;
@@ -144,7 +144,7 @@ export function cardStatuses(entries: readonly { appId: string; kind: string; te
 export function nextNeeding(items: readonly ViewItem[], from: number, status: ReadonlyMap<string, CardStatus>): number {
   for (let k = 1; k <= items.length; k++) {
     const i = stepIndex(from, k, items.length);
-    if (status.get(items[i]!.appId)?.kind === "needs") return i;
+    if (status.get(items[i].appId)?.kind === "needs") return i;
   }
   return -1;
 }

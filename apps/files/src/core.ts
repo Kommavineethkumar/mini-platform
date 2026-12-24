@@ -153,7 +153,7 @@ export function unifiedDiff(before: string, after: string, maxLines = 600): stri
         } else {
           const down = table[nextOff + j]!;
           const right = table[rowOff + j + 1]!;
-          table[rowOff + j] = down >= right ? down : right;
+          table[rowOff + j] = Math.max(down, right);
         }
       }
     }
@@ -175,7 +175,6 @@ export function unifiedDiff(before: string, after: string, maxLines = 600): stri
 
 // Step on what is shown: 1023.95 KB and up would round to "1024.0 KB", so it reads in MB.
 export const formatBytes = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes / 1024 < 1023.95 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-export const fileIcon = (entry: Pick<FileEntry, "kind" | "name">) => entry.kind === "dir" ? "folder" : imageExt.has(ext(entry.name)) ? "image" : "file";
 
 const toneCodeExt = new Set(["ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "py", "go", "rb", "java", "kt", "swift", "c", "h", "cpp", "cs", "sh", "css", "scss", "html", "vue", "svelte", "sql"]);
 const dataExt = new Set(["json", "jsonc", "csv", "tsv", "yaml", "yml", "toml", "xml", "ini", "env", "lock"]);
@@ -186,6 +185,17 @@ export const fileTone = (entry: Pick<FileEntry, "kind" | "name">): FileTone => {
   if (entry.kind === "dir") return "folder";
   const e = ext(entry.name);
   return imageExt.has(e) ? "image" : toneCodeExt.has(e) ? "code" : dataExt.has(e) ? "data" : docExt.has(e) ? "doc" : "file";
+};
+
+const paperExt = new Set(["log", "odt", "pages", "xls", "xlsx", "ods", "numbers", "ppt", "pptx", "odp", "key", "epub"]);
+const packExt = new Set(["zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar"]);
+const soundExt = new Set(["mp3", "m4a", "wav", "flac", "ogg", "oga", "aac", "opus"]);
+const filmExt = new Set(["mp4", "mov", "webm", "mkv", "avi", "m4v"]);
+/** The picture beside a name, so a list can be scanned by kind. The Editor's own list uses the same ones for code, writing and pictures. */
+export const fileIcon = (entry: Pick<FileEntry, "kind" | "name">) => {
+  const tone = fileTone(entry), e = ext(entry.name);
+  return tone === "folder" ? "folder" : tone === "image" ? "image" : tone === "code" || (tone === "data" && e !== "csv" && e !== "tsv") ? "code"
+    : tone === "doc" || tone === "data" || paperExt.has(e) ? "doc" : packExt.has(e) ? "box" : soundExt.has(e) ? "speaker" : filmExt.has(e) ? "play" : "file";
 };
 
 /** The outcome of `mini.intents.send` that matters here (the SDK's `IntentResult`, narrowed). */
@@ -300,3 +310,6 @@ export function folderSummary(rows: readonly { kind: string; size: number }[]): 
 export function matchSummary(count: number): string {
   return count > 0 ? `${count} ${count === 1 ? "match" : "matches"}` : "";
 }
+
+/** `relativeTime` where a row has little room: "2 min ago" and "3 h ago", the words the kit's own lists use, so the name keeps more of its letters. */
+export const rowTime = (at: number | null | undefined, now = Date.now()): string => relativeTime(at, now).replace(/ minutes? ago$/, " min ago").replace(/ hours? ago$/, " h ago");

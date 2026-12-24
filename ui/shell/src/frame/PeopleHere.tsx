@@ -12,7 +12,7 @@ import { placeOf, type Person } from "../state/peopleHereLogic";
 import { activeLabel } from "../state/store";
 import { openActivity } from "../state/teamActivity";
 import { openShelf } from "../state/teamShelf";
-import { awayWithStatus, beforeGo, myStatus, statusClock, statusFailed, statusForm, statusOf } from "../state/teamStatus";
+import { awayWithStatus, beforeGo, statusClock, statusFailed, statusForm, statusOf } from "../state/teamStatus";
 import { statusWords } from "../state/teamStatusLogic";
 import { theirTime } from "../state/teamZone";
 import { openTeam } from "../state/aboutStore";
@@ -21,6 +21,7 @@ import { openAsk } from "../state/whoToAskStore";
 import { openCanDo } from "../state/canDoStore";
 import { canGoAway, openAway } from "../state/coverStore";
 import { openGoals } from "../state/goalsStore";
+import { openRules } from "../state/teamRulesOpen";
 import { canHand, openHand } from "../state/handWorkStore";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { MyStatus } from "./MyStatus";
@@ -187,6 +188,7 @@ function TeamMore({ onClose }: { onClose: () => void }) {
           <Button size="sm" kind="ghost" icon="history" onClick={go(() => openActivity())}>What changed</Button>
           <Button size="sm" kind="ghost" icon="bookmark" onClick={go(() => openShelf())}>Team shelf</Button>
           {scope.self && <Button size="sm" kind="ghost" icon="flag" title="What you are working toward together, and how far it is" onClick={go(() => openGoals())}>Goals…</Button>}
+          {scope.self && <Button size="sm" kind="ghost" icon="zap" title="What Mini does by itself when somebody finishes, adds or hands on a task" onClick={go(() => openRules())}>Team rules…</Button>}
           {scope.self && <Button size="sm" kind="ghost" icon="user" title="What everybody does, and how to reach them" onClick={go(() => openTeam())}>Meet your team…</Button>}
           {scope.self && <Button size="sm" kind="ghost" icon="users" title="Who in your team looks after what" onClick={go(() => openAsk())}>Who to ask…</Button>}
           <Button size="sm" kind="ghost" icon="eye" title="Who can see and change what is shared here" onClick={go(() => openWhoSees())}>Who can see this…</Button>

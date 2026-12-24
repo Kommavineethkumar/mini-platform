@@ -159,7 +159,7 @@ describe("Agent widgets and intent", () => {
       ["archived", "Archived", "accent"],
     ]);
     expect(w.items!.find((i) => i.id === "open")!.subtitle).toBe("Stopped after repeated failures");
-    expect(w.items![0]!.open).toEqual({ app: "dev.mini.agent", view: "main", params: { conversationId: "open" } });
+    expect(w.items![0].open).toEqual({ app: "dev.mini.agent", view: "main", params: { conversationId: "open" } });
     expect(w.items!.find((i) => i.id === "calm")!.subtitle).toBe("Helper · Runs by itself");
     expect([w.value, w.subtitle]).toEqual([3, "need a look"]);
     expect(w.glance).toEqual({ text: "3 need a look", icon: "agent", tint: "danger" });

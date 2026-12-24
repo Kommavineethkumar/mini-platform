@@ -1,0 +1,3 @@
+/* What an import found and what it leaves out, in both windows (preview.tsx and importWindow.tsx). Their tables differ on purpose. */
+.bring-found { display: grid; gap: var(--sp-25); min-width: 0; }
+.bring-left { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-1) 0 0; list-style: none; font-size: var(--fs-sm); overflow-wrap: anywhere; }
