@@ -287,6 +287,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   dayparts: "Shows some widgets only in the morning, the daytime or the evening.",
   // Terminal
   termsetups: "Save your open tabs and folders, and open them again in one press.",
+  termsay: "A command from plain words, and plain words for a command that failed.",
   localsite: "A button opens the local address a running command printed.",
   outputfilter: "Filter a long output without running the command again.",
   coversecrets: "Covers what looks like keys and passwords while you share your screen.",
@@ -305,7 +306,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   recipeideas: "Offers a recipe for things you do again and again.",
   recipefile: "Save a recipe as a file, or check and add one you were sent.",
   stepfails: "Choose if a recipe stops, tries again or carries on when a step fails.",
-  practicerun: "See what each step of a recipe would do before it changes anything.",
   routineweek: "See when your routines run over the next seven days.",
   rundetail: "See what each step of a run returned and what is new since last time.",
   // Notes
@@ -324,6 +324,10 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fileproblems: "Names what is broken in JSON, tables and settings files, and repairs what is certain.",
   replacefiles: "See each change first, then replace a word across the whole folder in one press.",
   filelines: "Sort, number, join or tidy lines, and see the result before you say yes.",
+  codeguides: "Lines that show which block you are in, and the function's name kept in sight.",
+  commitfiles: "Read what changed since the last commit, tick what goes in, and commit it.",
+  runandfix: "Run your tests from the file you write in, and step through what failed.",
+  findnames: "Press a name in code to go to where it is defined, or see everywhere it is used.",
   // Schedule
   notetodos: "Dated to-dos in your notes show on their day, beside your events.",
 };

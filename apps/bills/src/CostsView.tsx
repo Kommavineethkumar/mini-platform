@@ -1,0 +1,24 @@
+// “Costs”: a year of every bill, largest first, and the same by kind.
+import { useMemo } from "preact/hooks";
+import { useMoney } from "./amounts";
+import { BarRow } from "./BarRow";
+import { costs, type Overview } from "./outlook";
+
+export function CostsView({ data, onOpen }: { data: Overview; onOpen: (id: string) => void }) {
+  const m = useMoney(), c = useMemo(() => costs(data.bills, m.cash), [data, m]);
+  const bills = c.bills.map((b) => b.amount), kinds = c.kinds.map((k) => k.amount);
+  return (
+    <div class="bi-groups">
+      {c.kinds.length > 1 && (
+        <section aria-labelledby="bi-kinds">
+          <h2 id="bi-kinds" class="bi-group">By kind, in a year</h2>
+          <ul class="bi-bars">{c.kinds.map((k) => <li key={k.name}><BarRow name={k.name} value={k.amount} of={kinds} estimated={k.estimated} /></li>)}</ul>
+        </section>
+      )}
+      <section aria-labelledby="bi-each">
+        <h2 id="bi-each" class="bi-group">Each bill, in a year</h2>
+        <ul class="bi-bars">{c.bills.map((b) => <li key={b.id}><BarRow name={b.name} value={b.amount} of={bills} estimated={b.estimated} onClick={() => b.id && onOpen(b.id)} /></li>)}</ul>
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,210 @@
+// What the bills add up to and how it is said: rows, groups, sums, the months ahead, and the same as plain text. Pure. Amounts go
+// out as decimals in the app's currency.
+import { type Bill, byHand, cancelBy, isCancelled, nextPayment, type Payment, paymentsIn, perYear, prices, termNow, toPay } from "./core";
+import { currencyOf } from "./currencies";
+import { addDays, addMonths, compareDays, dateText, dayOfMonth, daysBetween, fullDate, lastDayOf, monthName, monthOf, rhythmText, type Unit, whenText } from "./days";
+import type { Kind } from "./kinds";
+import { type Cash, toDecimal } from "./money";
+
+/** How far ahead a last day to cancel shows. */
+const DECIDE_DAYS = 14;
+const SOON_DAYS = 7;
+
+export const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+export interface CurrencyOut { code: string; name: string; symbol: string; /** Decimals amounts are kept with. */ keptDecimals: number; /** False until one was chosen or a bill added. */ decided: boolean }
+export const currencyOut = (cash: Cash, decided: boolean): CurrencyOut => { const { code, name, symbol } = currencyOf(cash.code); return { code, name, symbol, keptDecimals: cash.scale, decided }; };
+
+export type When = "to-pay" | "soon" | "month" | "later" | "over";
+export interface BillOut {
+  id: string; name: string; kind: Kind;
+  /** Of the next payment, or the oldest that waits; of the last one when it is over. */
+  amount: number;
+  estimated: boolean;
+  /** Where it stands in the list. */
+  group: When;
+  /** In words: "in 3 days, 27 Dec", "was due 20 Dec". */
+  when: string;
+  every: number; unit: Unit; howOften: string;
+  /** The next payment, or the oldest that waits. */
+  next?: string;
+  /** Payments that wait to be marked as paid, and what they come to together. */
+  waiting: number; waitingAmount: number;
+  payMyself: boolean; changesEachTime: boolean; lastDayOfMonth: boolean; freeTrial: boolean;
+  paidWith?: string; note?: string; cancelDaysBefore?: number; cancelBy?: string; ends?: string;
+  /** Payments up to the end, for one that ends. */
+  paymentsLeft?: number;
+  perYear: number;
+  /** The price before this one, and the words for how long it held. */
+  was?: { amount: number; until: string };
+  /** A price that is already known to change. */
+  becomes?: { amount: number; from: string };
+  cancelled: boolean; cancelledOn?: string;
+}
+
+/** "March" for a price that changed on the 1st of April, else its last day. */
+const untilText = (from: string, today: string): string => (dayOfMonth(from) === 1 ? monthName(addMonths(monthOf(from), -1), today) : dateText(addDays(from, -1), today));
+
+const waitingWords = (waiting: readonly Payment[], today: string): string => {
+  const first = waiting[0]?.date ?? today, days = daysBetween(first, today), more = waiting.length - 1;
+  const since = days === 0 ? "due today" : days === 1 ? "was due yesterday" : `was due ${dateText(first, today)}`;
+  return more ? `${since}, and ${more} more since` : since;
+};
+const LEFT_MAX = 600;
+
+export function billOut(b: Bill, cash: Cash, today: string): BillOut {
+  const money = (minor: number) => toDecimal(minor, cash);
+  const cancelled = isCancelled(b), waiting = toPay(b, today), next = nextPayment(b, today), at = waiting[0] ?? next;
+  const off = b.terms[b.terms.length - 1]?.from ?? today, term = termNow(b, at?.date ?? today);
+  // One that is over shows what its last payments came to.
+  const end = cancelled ? off : b.ends ?? today, last = at ?? paymentsIn(b, addDays(end, -400), end).pop();
+  const amount = last?.amount ?? term.amount;
+  const list = prices(b), now = list.filter((p) => p.from <= (at?.date ?? today)).length - 1, before = list[now - 1], present = list[now], after = list[now + 1];
+  const month = monthOf(today), stop = at && !waiting.length ? cancelBy(b, today)?.by : undefined;
+  const left = b.ends && at ? paymentsIn(b, at.date, b.ends).filter((p) => !b.log[p.date]?.paid) : [];
+  const group: When = !at ? "over" : waiting.length ? "to-pay" : daysBetween(today, at.date) <= SOON_DAYS ? "soon" : monthOf(at.date) === month ? "month" : "later";
+  const when = waiting.length ? waitingWords(waiting, today) : at ? whenText(at.date, today) : cancelled ? `cancelled ${dateText(off, today)}` : b.ends ? `ended ${dateText(b.ends, today)}` : "";
+  return {
+    id: b.id, name: b.name, kind: b.kind, group, when, amount: money(amount),
+    estimated: waiting.length ? waiting.some((p) => p.estimated) : !!at?.estimated,
+    every: term.every, unit: term.unit, howOften: rhythmText(term.every, term.unit), waiting: waiting.length, waitingAmount: money(waiting.reduce((n, p) => n + p.amount, 0)),
+    payMyself: b.manual !== undefined, changesEachTime: !!b.varies, lastDayOfMonth: (term.unit === "month" || term.unit === "year") && (term.day ?? dayOfMonth(term.start)) === 31,
+    freeTrial: b.trial !== undefined && b.trial > today && !cancelled, perYear: money(perYear(term, amount)), cancelled,
+    ...(at ? { next: at.date } : {}), ...(b.paidWith ? { paidWith: b.paidWith } : {}), ...(b.note ? { note: b.note } : {}),
+    ...(b.cancelDays === undefined ? {} : { cancelDaysBefore: b.cancelDays }), ...(stop ? { cancelBy: stop } : {}), ...(b.ends ? { ends: b.ends } : {}),
+    ...(left.length && left.length < LEFT_MAX ? { paymentsLeft: left.length } : {}),
+    ...(before && present ? { was: { amount: money(before.amount), until: untilText(present.from, today) } } : {}),
+    ...(after ? { becomes: { amount: money(after.amount), from: dateText(after.from, today) } } : {}),
+    ...(cancelled ? { cancelledOn: off } : {}),
+  };
+}
+
+/** What a row of the list stands for: all that waits, else the next payment. */
+export const rowAmount = (b: BillOut): number => (b.waiting ? b.waitingAmount : b.amount);
+
+const PLACE: Record<When, number> = { "to-pay": 0, soon: 1, month: 2, later: 3, over: 4 };
+export const byWhen = (a: BillOut, b: BillOut): number => PLACE[a.group] - PLACE[b.group] || compareDays(a.next, b.next) || compareDays(b.cancelledOn ?? b.ends, a.cancelledOn ?? a.ends) || a.name.localeCompare(b.name);
+
+export interface Group { when: When; title: string; bills: BillOut[] }
+/** The list in its groups, only those that hold something. What is over is left out. */
+export function groups(bills: readonly BillOut[]): Group[] {
+  const all: [When, string][] = [["to-pay", "To pay"], ["soon", "Next 7 days"], ["month", "Later this month"], ["later", "Next month and after"]];
+  return all.map(([when, title]) => ({ when, title, bills: bills.filter((b) => b.group === when) })).filter((g) => g.bills.length);
+}
+
+/** Something to decide about while there is still time. */
+export interface Decision { id: string; name: string; by: string; payment: string; amount: number; estimated: boolean; freeTrial: boolean; /** "by 2 Jan", "today". */ until: string; why: string }
+export function decisions(bills: readonly Bill[], cash: Cash, today: string): Decision[] {
+  return bills.flatMap((b) => {
+    const at = cancelBy(b, today);
+    if (!at || at.payment.date === b.kept || daysBetween(today, at.by) > DECIDE_DAYS) return [];
+    const { date, amount, estimated } = at.payment, days = daysBetween(today, at.by), rhythm = termNow(b, date);
+    return [{
+      id: b.id, name: b.name, by: at.by, payment: date, amount: toDecimal(amount, cash), estimated, freeTrial: at.trial,
+      until: days === 0 ? "today" : `by ${dateText(at.by, today)}`,
+      why: at.trial ? `The free trial ends ${dateText(date, today)}, then it is paid ${rhythmText(rhythm.every, rhythm.unit)}` : `Next payment ${dateText(date, today)}, ${rhythmText(rhythm.every, rhythm.unit)}`,
+    }];
+  }).sort((a, b) => compareDays(a.by, b.by) || a.name.localeCompare(b.name));
+}
+
+export interface Sum { amount: number; count: number; estimated: boolean }
+const sumOf = (payments: readonly Payment[], cash: Cash): Sum => ({ amount: toDecimal(payments.reduce((n, p) => n + p.amount, 0), cash), count: payments.length, estimated: payments.some((p) => p.estimated) });
+
+/** What waits to be paid and what still comes before the month is over. */
+export const stillToCome = (bills: readonly Bill[], cash: Cash, today: string): Sum =>
+  sumOf(bills.flatMap((b) => [...toPay(b, today), ...paymentsIn(b, today, lastDayOf(monthOf(today))).filter((p) => !byHand(b, p.date) || (p.date > today && !b.log[p.date]?.paid))]), cash);
+
+const running = (rows: readonly BillOut[]) => rows.filter((r) => r.group !== "over");
+/** Sums of decimals, made exact again. */
+export const add = (amounts: readonly number[], cash: Cash): number => Math.round(amounts.reduce((n, a) => n + a, 0) * 10 ** cash.scale) / 10 ** cash.scale;
+
+export interface CostRow { name: string; amount: number; id?: string; estimated: boolean }
+/** What each running bill costs in a year, largest first, and the same by kind. */
+export function costs(rows: readonly BillOut[], cash: Cash): { bills: CostRow[]; kinds: CostRow[]; total: number; estimated: boolean } {
+  const largest = (a: CostRow, b: CostRow) => b.amount - a.amount || a.name.localeCompare(b.name);
+  const bills = running(rows).map((r) => ({ id: r.id, name: r.name, amount: r.perYear, estimated: r.changesEachTime })).sort(largest);
+  const kinds = [...new Set(running(rows).map((r) => r.kind))].map((kind) => {
+    const of = running(rows).filter((r) => r.kind === kind);
+    return { name: kind, amount: add(of.map((r) => r.perYear), cash), estimated: of.some((r) => r.changesEachTime) };
+  }).sort(largest);
+  return { bills, kinds, total: add(bills.map((b) => b.amount), cash), estimated: bills.some((b) => b.estimated) };
+}
+
+export interface MonthBill { id: string; name: string; amount: number; estimated: boolean; times: number; /** The first payment in the month. */ date: string }
+export interface MonthOut extends Sum { month: string; bills: MonthBill[] }
+/** This month, whole, and the eleven after it. */
+export function year(bills: readonly Bill[], cash: Cash, today: string): MonthOut[] {
+  const first = monthOf(today), months = Array.from({ length: 12 }, (_, n) => addMonths(first, n));
+  const all = bills.map((b) => ({ b, payments: paymentsIn(b, `${first}-01`, lastDayOf(months[11] ?? first)) }));
+  return months.map((month) => {
+    const here = all.map(({ b, payments }) => ({ b, payments: payments.filter((p) => monthOf(p.date) === month) })).filter((x) => x.payments.length);
+    return {
+      month, ...sumOf(here.flatMap((x) => x.payments), cash),
+      bills: here.map(({ b, payments }) => ({ id: b.id, name: b.name, ...sumOf(payments, cash), times: payments.length, date: payments[0]?.date ?? "" }))
+        .map(({ count: _same, ...m }) => m).sort((a, c) => compareDays(a.date, c.date) || c.amount - a.amount),
+    };
+  });
+}
+
+export interface PastPayment { date: string; amount: number; estimated: boolean; /** Absent when it is paid by itself. */ paid?: boolean; paidOn?: string }
+export interface BillPage {
+  /** Newest first. */
+  payments: PastPayment[]; more: number;
+  /** Oldest first, only when it changed. */
+  prices: { amount: number; from: string }[];
+  /** Paid since 1 January, or since the bill has been in the app. */
+  thisYear: Sum & { since: string };
+}
+const PAST_MAX = 60;
+export function billPage(b: Bill, cash: Cash, today: string): BillPage {
+  const first = b.terms[0]?.from ?? today, newYear = `${today.slice(0, 4)}-01-01`, since = first > newYear ? first : newYear;
+  const early = Object.keys(b.log).filter((d) => d > today && b.log[d]?.paid).sort().pop() ?? today;
+  const past = paymentsIn(b, first, early).filter((p) => p.date <= today || b.log[p.date]?.paid).reverse();
+  const made = past.filter((p) => p.date >= newYear && (byHand(b, p.date) ? !!b.log[p.date]?.paid : p.date < today));
+  return {
+    payments: past.slice(0, PAST_MAX).map((p) => { const paidOn = b.log[p.date]?.paid; return { date: p.date, amount: toDecimal(p.amount, cash), estimated: p.estimated, ...(byHand(b, p.date) ? { paid: !!paidOn } : {}), ...(paidOn ? { paidOn } : {}) }; }),
+    more: Math.max(0, past.length - PAST_MAX), thisYear: { ...sumOf(made, cash), since },
+    prices: prices(b).length > 1 ? prices(b).map((p) => ({ amount: toDecimal(p.amount, cash), from: p.from })) : [],
+  };
+}
+
+/** The month that costs the most of `months` and the bill that makes it so: the largest of those that do not come every month. Null when all cost about the same. */
+export function dearest(months: readonly MonthOut[]): { month: MonthOut; because?: string } | null {
+  const most = [...months].sort((a, b) => b.amount - a.amount)[0], usual = months.map((m) => m.amount).sort((a, b) => a - b)[Math.floor(months.length / 2)] ?? 0;
+  if (!most?.amount || most.amount < usual * 1.05) return null;
+  const often = (id: string) => months.filter((m) => m.bills.some((b) => b.id === id)).length;
+  const because = most.bills.filter((b) => often(b.id) <= months.length / 2).sort((a, b) => b.amount - a.amount)[0]?.name;
+  return { month: most, ...(because ? { because } : {}) };
+}
+
+/** Writes an amount; "about" stands before an estimate. */
+export type Say = (amount: number, estimated?: boolean) => string;
+const times = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
+export const paymentsWord = (n: number): string => times(n, "payment");
+export const billsWord = (n: number): string => times(n, "bill");
+
+/** A twelfth, without decimals once they say nothing. */
+const monthly = (year: number, cash: Cash): number => (year >= 1200 ? Math.round(year / 12) : Math.round((year * 10 ** cash.scale) / 12) / 10 ** cash.scale);
+/** "On average about ₹4,620 a month, ₹55,440 a year" */
+export const averageText = (o: Pick<Overview, "perMonth" | "perYear" | "estimated">, say: Say): string => `On average ${say(o.perMonth, o.estimated)} a month, ${say(o.perYear)} a year`;
+
+export interface Overview { today: string; toCome: Sum; perMonth: number; perYear: number; estimated: boolean; decisions: Decision[]; bills: BillOut[]; currency: CurrencyOut }
+export function overview(bills: readonly Bill[], cash: Cash, decided: boolean, today: string): Overview {
+  const rows = bills.map((b) => billOut(b, cash, today)).sort(byWhen), { total, estimated } = costs(rows, cash);
+  return { today, toCome: stillToCome(bills, cash, today), perYear: total, perMonth: monthly(total, cash), estimated, decisions: decisions(bills, cash, today), bills: rows, currency: currencyOut(cash, decided) };
+}
+
+/** "₹3,240 still to come in December", for the header, the widget and the text. */
+export function toComeText(o: Pick<Overview, "today" | "toCome">, say: Say): string {
+  const month = monthName(monthOf(o.today), o.today);
+  return o.toCome.count ? `${capital(say(o.toCome.amount, o.toCome.estimated))} still to come in ${month}` : `Nothing more to pay in ${month}`;
+}
+
+/** The whole list as plain text, for a message or a note. */
+export function asText(o: Overview, say: Say): string {
+  const row = (b: BillOut) => `${b.name}: ${say(rowAmount(b), b.estimated)}, ${b.when}, ${b.howOften}`;
+  return [
+    `Bills on ${fullDate(o.today)}`, `${toComeText(o, say)}. ${averageText(o, say)}.`,
+    ...groups(o.bills).map((g) => [g.title, ...g.bills.map(row)].join("\n")),
+  ].join("\n\n");
+}
