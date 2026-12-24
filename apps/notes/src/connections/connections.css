@@ -117,7 +117,8 @@
 .notes .links-notice .btn { flex: none; }
 @media (forced-colors: active) {
   .notes .links-way .rail-row[aria-pressed="true"] { outline: 1px solid Highlight; }
-  .notes .links-card, .notes .links-middle { border: 1px solid CanvasText; }
+  .notes .links-card, .notes .links-middle, .notes .links-found { border: 1px solid CanvasText; }
+  .notes .links-found > [aria-selected="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
   .notes .links-lines path { stroke: CanvasText; }
 }
 @media (prefers-reduced-motion: no-preference) {

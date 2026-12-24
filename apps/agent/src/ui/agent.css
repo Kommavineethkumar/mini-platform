@@ -2893,3 +2893,10 @@ button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
 .ag-held { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); padding: var(--sp-05) var(--sp-05) var(--sp-15); font-size: var(--fs-meta); color: var(--ink2); }
 .ag-held > span { flex: 1 1 200px; min-width: 0; }
 .ag-held > svg { flex: none; }
+
+/* Windows contrast themes take fills and shadows away. At the end of the file, so each edge comes after its block's own `border: 0`. */
+@media (forced-colors: active) {
+  .ag-switch-menu, .effort-pop, .slash, .rowmenu, .ag-look-pop, .ag-turnrail-card, .msg-user-acts, .rp-float { border: 1px solid CanvasText; }
+  .msg-user, .steer-note, .req, .halted-card, .env-card, .rp-card, .bd-strip:not(.ask), .crew, .todo, .todo-strip, .queue, .ag-sched, .steps:is(.steps-chat, .run-steps) { border: 1px solid CanvasText; }
+  .slash .mrow[aria-selected="true"], .mrow[aria-checked="true"], .out-match[aria-current="true"], .ag-branch-bar > button[aria-pressed="true"], .ag-find-chip.on, .crew-seg button.on, .pick.ensemble.on { outline: 2px solid Highlight; outline-offset: -2px; }
+}
