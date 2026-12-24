@@ -5147,7 +5147,7 @@
         },
         {
           "id": "portal.api",
-          "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot."
+          "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot. Also reads the bots your team publishes when it is about to offer you a new one, so it can suggest theirs."
         }
       ],
       "settings": [
