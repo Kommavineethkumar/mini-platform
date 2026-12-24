@@ -27,6 +27,8 @@
   const lost = new Map();
   /** Per parent: its own `lang` and `dir`, and how many passages in it are shown translated. */
   const tongues = new WeakMap();
+  /** Per list whose items turned to read the other way: its own `dir`, and how many of its items did. */
+  const lists = new WeakMap();
   let dirty = new Set(), wholePage = true, stirred = true, showing = true, writing = false;
   let roots = new Set(), noTranslate = false, frame = null, peeked = null, peekUsed = false;
 
@@ -362,7 +364,18 @@
     t = { n: 1, lang: el.getAttribute("lang"), dir: el.getAttribute("dir"), turned: styleOf(el).direction !== opt.dir };
     tongues.set(el, t);
     el.setAttribute("lang", opt.lang);
-    if (t.turned) el.setAttribute("dir", opt.dir);
+    if (t.turned) { el.setAttribute("dir", opt.dir); turnList(el, 1); }
+  }
+  /** A list reads the other way as a whole, or its bullets stay on the wrong side: `by` one more, or one fewer, of its items turned. */
+  function turnList(el, by) {
+    const item = el.closest?.("li"), list = item?.parentElement;
+    if (!list || !/^(?:ul|ol|menu)$/.test(list.localName)) return;
+    const l = lists.get(list) || { n: 0, dir: list.getAttribute("dir") };
+    l.n += by;
+    if (l.n > 0) { lists.set(list, l); if (by > 0 && l.n === 1) list.setAttribute("dir", opt.dir); return; }
+    lists.delete(list);
+    if (list.getAttribute("dir") !== opt.dir) return;
+    if (l.dir === null) list.removeAttribute("dir"); else list.setAttribute("dir", l.dir);
   }
   function hush(el) {
     const t = tongues.get(el);
@@ -370,7 +383,7 @@
     tongues.delete(el);
     const put = (name, was, ours) => { if (el.getAttribute(name) !== ours) return; if (was === null) el.removeAttribute(name); else el.setAttribute(name, was); };
     put("lang", t.lang, opt.lang);
-    if (t.turned) put("dir", t.dir, opt.dir);
+    if (t.turned) { put("dir", t.dir, opt.dir); turnList(el, -1); }
   }
 
   // ------------------------------------------------------------------ the page changing under it

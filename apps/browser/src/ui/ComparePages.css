@@ -18,7 +18,7 @@
 .cmp-page .mini-ib { flex: none; }
 .cmp-sub, .cmp-small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .cmp-press { min-height: var(--hit-sm); margin: 0; padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
-.cmp-c > .cmp-press { width: 100%; }
+.cmp-c > .cmp-press { width: 100%; display: flex; flex-direction: column; align-items: flex-start; }
 .cmp-c > .cmp-again { width: auto; color: var(--muted); font-size: var(--fs-meta); }
 .cmp-press:hover { background: var(--hover); }
 .cmp-press:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -1px; }

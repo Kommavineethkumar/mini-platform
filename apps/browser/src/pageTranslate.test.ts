@@ -239,8 +239,10 @@ describe("the quiet offer", () => {
     page({ loadStart: 3 }); await run(100);
     expect(translateOffer.value).toBeNull();
   });
-  it("goes when the person goes to another tab", async () => {
+  it("goes when the person goes to another tab, and is there again when they come back", async () => {
     show("<p>x</p>"); startWatching(); await run(100); front(tab(), false);
     expect(translateOffer.value).toBeNull();
+    front(tab(), true); await run(100);
+    expect(translateOffer.value?.from).toBe("fr");
   });
 });

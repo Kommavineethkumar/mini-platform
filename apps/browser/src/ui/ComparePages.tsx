@@ -56,7 +56,7 @@ function TabPicker({ picked, onPick, max, without = [] }: { picked: readonly str
         {g.ids.map((id) => {
           const t = list.find((x) => x.id === id), on = picked.includes(id);
           return t && <Checkbox key={id} checked={on} disabled={!on && picked.length >= max} onChange={(to) => onPick(to ? [...picked, id] : picked.filter((x) => x !== id))}
-            label={<span class="cmp-opt"><SiteTile url={t.url} title={t.title} /><span>{titleOf(t)}</span></span>} sub={hostOf(t.url)} />;
+            label={<span class="cmp-opt"><SiteTile url={t.url} title={t.title} /><span>{titleOf(t)}</span></span>} sub={g.host ? undefined : hostOf(t.url)} />;
         })}
       </fieldset>
     ))}
@@ -275,9 +275,9 @@ function Table({ c, tabId }: { c: Comparison; tabId: string }) {
 const Was = ({ x }: { x: Cell }) => (x.was ? <span class="cmp-was">{x.stated ? "changed from " : "was "}{x.was}</span> : null);
 
 function PageCell({ c, p, onMenu }: { c: Comparison; p: ComparePage; onMenu(el: HTMLElement): void }) {
-  const s = pageStates.value[p.id], read = p.readAt ? `Read ${ago(p.readAt)}.` : "";
+  const s = pageStates.value[p.id], when = p.readAt ? ago(p.readAt) : "", fresh = /^just now$/i.test(when), read = when && `Read ${when.replace(/^J/, "j")}.`;
   void tabs.value.tabs;
-  const says = s === "reading" ? "Reading…" : s === "asleep" ? `Asleep. ${read}` : s === "closed" ? `Tab closed. ${read}` : s === "elsewhere" ? `Open in another view. ${read}` : s === "unread" ? `Mini couldn't read this page. ${read}`
+  const says = s === "reading" ? "Reading…" : s === "asleep" ? (fresh ? read : `Asleep. ${read}`) : s === "closed" ? `Tab closed. ${read}` : s === "elsewhere" ? `Open in another view. ${read}` : s === "unread" ? `Mini couldn't read this page. ${read}`
     : p.readAt && !p.facts.length ? "This page states nothing Mini can compare." : "";
   return (
     <div class="cmp-page">

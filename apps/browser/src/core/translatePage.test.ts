@@ -161,6 +161,14 @@ describe("putting the words in", () => {
     run(callScript(key, "show", false));
     expect(document.body.innerHTML).toBe(before);
   });
+  it("turns a list as a whole with its items, and turns it back with the last of them", () => {
+    show(`<ul id="list"><li id="one">High tide</li><li id="two">Low tide</li></ul>`); install("ar", "rtl");
+    const before = document.body.innerHTML;
+    apply(take().items.map((p) => ({ id: p.id, text: "المد" })));
+    expect([at("list").getAttribute("dir"), at("one").getAttribute("dir")]).toEqual(["rtl", "rtl"]);
+    run(callScript(key, "show", false));
+    expect(document.body.innerHTML).toBe(before);
+  });
   it("keeps a row of links in its order", () => {
     show(`<p id="row"><a>Marées</a> | <a>Prix</a></p>`); install("ar", "rtl");
     expect(take().items.map((p) => p.text)).toEqual(["Marées", "Prix"]);

@@ -451,6 +451,8 @@ export function startWatching(): void {
     }
     for (const id of [...offered.keys()]) if (!tabOf(id)) offered.delete(id);
     const o = translateOffer.peek();
+    // Looking at another tab is no answer: the line is there again when the person comes back to the page.
+    if (o && front?.id !== o.tabId) offered.delete(o.tabId);
     if (o && (front?.id !== o.tabId || docOf(o.tabId) !== offered.get(o.tabId))) translateOffer.value = null;
     if (!front || !shown || !mayTranslate(front)) return;
     const doc = docOf(front.id);
