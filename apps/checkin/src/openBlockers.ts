@@ -10,13 +10,14 @@
 // people who offer at once never write over each other. "cleared": one for each blocker, and it counts only when the Portal
 // recorded it from the person who wrote the blocker. They know best whether it still holds them up, and a real problem that
 // somebody else takes off the list is worse than one that stays until their next check-in. Both hold for the blocker as it stood
-// then: the same words in a later check-in are open again, and need a new offer. Two more kinds are in askHelp.ts: whom the person
-// who is blocked asked, and what those people said.
+// then: the same words in a later check-in are open again, and need a new offer. More kinds are in askHelp.ts, whom the person who is
+// blocked asked and what those people said, and in meet.ts, the meeting it will be talked about in.
 import { isCapped, parseCheckin, sameWords } from "./checkinBody";
 import type { Update } from "./core";
 import { blockersOf, hash, type BlockerTask, type Thread } from "./replies";
 import { listNames, written } from "./round";
 import type { AskValue, AnswerValue } from "./askHelp";
+import type { MeetValue, StillValue } from "./meet";
 
 export const ROOM = "blockers";
 /** Whoever has not checked in for this long says nothing about today. */
@@ -26,8 +27,8 @@ const NAME_MAX = 80, WORDS_MAX = 400, ID_MAX = 200;
 /** `who` wrote the blocker, `words` is how sameWords() reads it. `name`: what to call whoever wrote this entry. */
 export interface WayValue { kind: "help" | "cleared"; who: string; words: string; name: string }
 export interface WayEntry { id: string; value: WayValue; seq: number; by: string; at: number; pending?: true }
-/** The room also holds whom somebody asked for help and what they said (askHelp.ts). */
-export type RoomValue = WayValue | AskValue | AnswerValue;
+/** The room also holds whom somebody asked for help and what they said (askHelp.ts), and the meetings it was brought to (meet.ts). */
+export type RoomValue = WayValue | AskValue | AnswerValue | MeetValue | StillValue;
 export interface RoomEntry extends Omit<WayEntry, "value"> { value: RoomValue }
 /** When an entry was written. What is still on its way was pressed just now, whatever this device's clock says. */
 export const when = (e: Pick<RoomEntry, "at" | "pending">): number => e.pending ? Infinity : e.at;
@@ -55,6 +56,8 @@ export interface OpenBlocker {
   since: number;
   /** What was written about it before this is about an earlier time it was in the way. */
   from: number;
+  /** When its writer last said that it is in the way: their latest check-in. */
+  told: number;
   /** In the order they offered. */
   helpers: Helper[];
   /** The check-ins in a row that list it, the newest first. */
@@ -86,7 +89,7 @@ export function openBlockers(feed: readonly Update[], entries: readonly RoomEntr
       const from = stop < 0 && capped ? cleared : first.u.createdAt;
       const helpers = (helps.get(key) ?? []).filter(e => e.by !== who && when(e) >= from).sort((a, b) => when(a) - when(b) || a.id.localeCompare(b.id))
         .map(e => ({ id: e.by, name: nameOf(e.by) || e.value.name || "Someone", mine: e.by === me }));
-      out.open.push({ key, who, name: latest.author?.name.trim() || nameOf(who) || "Someone", mine: who === me, words, text: line, since: first.u.createdAt, from, helpers, updates: run.map(c => c.u.id) });
+      out.open.push({ key, who, name: latest.author?.name.trim() || nameOf(who) || "Someone", mine: who === me, words, text: line, since: first.u.createdAt, from, told: latest.createdAt, helpers, updates: run.map(c => c.u.id) });
     }
   }
   out.open.sort((a, b) => a.since - b.since || a.name.localeCompare(b.name) || a.text.localeCompare(b.text));

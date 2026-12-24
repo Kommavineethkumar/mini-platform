@@ -5,7 +5,8 @@
 // When the person changes a trip here, its days on their Schedule go along. When an assistant does, it is told what is left to change,
 // as calls that are ready to run (`also`): each goes through the person's own rules for what an assistant may do.
 //
-// Only a trip of the person's own is followed: a shared one also changes on teammates' computers, where nothing of theirs is asked.
+// A shared trip goes along when the person changes it themselves. After a teammate's change its page says that their Schedule shows it as it was,
+// and one press puts that right: nothing on anybody's Schedule moves because of what somebody else did.
 import type { Trip } from "./core";
 import { addDays, daysBetween, localDay } from "./days";
 
@@ -21,7 +22,7 @@ export type Invoke = <T>(action: string, input: unknown) => Promise<T>;
 /** A call to another app that belongs to what was just changed, and when to make it. */
 export interface Also { why: string; action: string; input: Record<string, unknown> }
 interface Days { date: string; until: string }
-interface OnSchedule extends Days { id: string }
+interface OnSchedule extends Days { id: string; /** Not said of an event that is only theirs. */ title?: string }
 type Dated = Pick<Trip, "id" | "name" | "from" | "to">;
 export interface CostsGroup { id: string; name: string; costs: number; payments: number; archived?: boolean; trip?: string; settleBy?: string; shared?: unknown }
 
@@ -41,12 +42,16 @@ export function eventsFor({ from, to }: Pick<Trip, "from" | "to">, today: string
 }
 const addInput = ({ id, name }: Dated, days: Days): Record<string, unknown> => ({ title: name, ...days, from: { app: ME, title: name, view: "main", params: { trip: id } } });
 
-/** The events for a trip that are on or still to come. Undefined when Schedule cannot say. */
+const HOUR = 3_600_000, DAY = 24 * HOUR;
+/** Whole days, also where the clock went an hour forward or back in between. Told by how long it is and not by midnight: the person may be in another time zone by now. */
+const wholeDays = ({ start, end }: { start: number; end: number }): boolean => { const days = Math.round((end - start) / DAY); return days > 0 && Math.abs(end - start - days * DAY) <= HOUR; };
+/** The days of a trip that are on or still to come there. An hour that the person set aside for something of the trip leads back to it
+ *  too (Schedule's "Time for your dates"). It is theirs, so only whole days count. Undefined when Schedule cannot say. */
 export async function onSchedule(invoke: Invoke | undefined, trip: string): Promise<OnSchedule[] | undefined> {
-  const r = await ask<{ events?: { id: string; start: number; end: number; repeats?: boolean }[] }>(invoke, SCHEDULE, { app: ME, params: { trip } });
+  const r = await ask<{ events?: { id: string; start: number; end: number; title?: string; repeats?: boolean }[] }>(invoke, SCHEDULE, { app: ME, params: { trip } });
   if (!Array.isArray(r?.events)) return undefined;
-  // The last moment of a whole day is still that day.
-  return r.events.filter((e) => !e.repeats).map((e) => ({ id: e.id, date: localDay(e.start), until: localDay(e.end - 1) })).sort((a, b) => (a.date < b.date ? -1 : 1));
+  // Noon of the first and of the last day: the same day in most time zones that the person may be in by now.
+  return r.events.filter((e) => !e.repeats && wholeDays(e)).map((e) => ({ id: e.id, date: localDay(e.start + DAY / 2), until: localDay(e.end - DAY / 2), ...(e.title ? { title: e.title } : {}) })).sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 const sameDays = (a: readonly Days[], b: readonly Days[]): boolean => a.length === b.length && a.every((x, i) => x.date === b[i]?.date && x.until === b[i]?.until);
 
@@ -74,39 +79,46 @@ async function run(invoke: Invoke | undefined, steps: readonly Step[]): Promise<
 
 // ---------------------------------------------------------------- when the person changes a trip
 
-/** What became of the trip's days on the person's Schedule, in a few words for the notice; undefined when none stood there. */
-export async function follow(invoke: Invoke | undefined, before: Dated, after: Dated, today: string): Promise<string | undefined> {
+/** What became of the trip's days on the person's Schedule, in a few words for the notice; undefined when none stood there. `off`: none is left. */
+export async function follow(invoke: Invoke | undefined, before: Dated, after: Dated, today: string): Promise<{ schedule: string; off?: true } | undefined> {
   if (before.from === after.from && before.to === after.to && before.name === after.name) return undefined;
   const there = await onSchedule(invoke, after.id);
   if (!there?.length) return undefined;
   // Days that the person changed on Schedule are theirs. They are only told.
-  if (!sameDays(there, eventsFor(before, today))) return "Its days on your Schedule are as you set them there";
+  if (!sameDays(there, eventsFor(before, today))) return { schedule: "Its days on your Schedule are as you set them there" };
   const steps = stepsTo(there, after, before.name !== after.name, today);
   if (!steps.length) return undefined;
-  if (!await run(invoke, steps)) return "Its days on your Schedule could not be changed";
-  return after.from ? "Changed on your Schedule too" : "Taken off your Schedule too";
+  if (!await run(invoke, steps)) return { schedule: "Its days on your Schedule could not be changed" };
+  return eventsFor(after, today).length ? { schedule: "Changed on your Schedule too" } : { schedule: "Taken off your Schedule too", off: true };
 }
 /** Takes a trip's days off the person's Schedule. True when some were there. */
 export async function takeOff(invoke: Invoke | undefined, trip: string): Promise<{ were: boolean; off: boolean }> {
   const there = (await onSchedule(invoke, trip)) ?? [];
   return { were: there.length > 0, off: there.length > 0 && await run(invoke, there.map(({ id }) => ({ action: REMOVE, input: { id } }))) };
 }
-/** Puts a trip's days on the person's Schedule, or moves the ones that are there. */
+/** Puts a trip's days on the person's Schedule, or gives the ones that are there its days and its name. */
 export async function putOn(invoke: Invoke | undefined, trip: Dated, today: string): Promise<boolean> {
-  return run(invoke, stepsTo((await onSchedule(invoke, trip.id)) ?? [], trip, false, today));
+  const there = (await onSchedule(invoke, trip.id)) ?? [];
+  return run(invoke, stepsTo(there, trip, there.some((e) => e.title !== trip.name), today));
+}
+/** The days that stand there for the trip `was` are for `trip` from now on, as they are: a shared trip ended, and what the person put in it is a trip of their own. */
+export async function handOn(invoke: Invoke | undefined, was: string, trip: Dated): Promise<void> {
+  // Taken off first: Schedule takes no second event with the same name and days.
+  for (const e of (await onSchedule(invoke, was)) ?? []) await run(invoke, [{ action: REMOVE, input: { id: e.id } }, { action: ADD, input: addInput(trip, { date: e.date, until: e.until }) }]);
 }
 /** How a trip stands on the person's Schedule: undefined when that cannot be said, or when it has no days ahead to put there. */
 export async function standing(invoke: Invoke | undefined, trip: Dated, today: string): Promise<"none" | "same" | "other" | undefined> {
   const wanted = eventsFor(trip, today), there = await onSchedule(invoke, trip.id);
   if (!there || (!wanted.length && !there.length)) return undefined;
-  return !there.length ? "none" : sameDays(there, wanted) ? "same" : "other";
+  // Without days of its own any more, what is there can only go.
+  return !there.length ? "none" : !wanted.length || (sameDays(there, wanted) && there.every((e) => !e.title || e.title === trip.name)) ? "same" : "other";
 }
 
 // ---------------------------------------------------------------- when an assistant does
 
-/** The trip's group in Shared costs: null for none, undefined when that app is not here. */
+/** The trip's group in Shared costs, also one in the archive: null for none, undefined when that app is not here. */
 async function groupOf(invoke: Invoke | undefined, trip: string): Promise<CostsGroup | null | undefined> {
-  const r = await ask<{ groups?: CostsGroup[] }>(invoke, GROUPS, {});
+  const r = await ask<{ groups?: CostsGroup[] }>(invoke, GROUPS, { archived: true });
   return Array.isArray(r?.groups) ? r.groups.find((g) => g.trip === trip) ?? null : undefined;
 }
 const said = (steps: readonly Step[], why: Record<Step["action"], string>): Also[] => steps.map((s) => ({ why: why[s.action], ...s }));
@@ -117,6 +129,7 @@ export async function besideNew(invoke: Invoke | undefined, trip: Dated, today: 
   return [
     ...(there ? eventsFor(trip, today).map((d): Also => ({ why: "Shows the trip's days on their Schedule. Only when they want that", action: ADD, input: addInput(trip, d) })) : []),
     ...(group === null ? [{ why: "Splits what the trip costs. Only when others share the costs: add their names as people", action: "sharedcosts.group.add.v1", input: { name: trip.name, trip: trip.id } }] : []),
+    ...(group?.archived && !group.shared ? [{ why: "Its group in Shared costs is in the archive. Take it out only when they still split what the trip costs", action: "sharedcosts.group.update.v1", input: { group: group.id, archived: false } }] : []),
   ];
 }
 /** After a trip got other dates or another name: what still says the old ones. */
@@ -125,7 +138,7 @@ export async function besideChanged(invoke: Invoke | undefined, before: Dated, a
   if (before.from === after.from && before.to === after.to && !renamed) return [];
   const [there, group] = await Promise.all([onSchedule(invoke, after.id), groupOf(invoke, after.id)]);
   const later = before.to && after.to ? daysBetween(before.to, after.to) : 0;
-  const costs = group && !group.shared ? { ...(renamed && group.name === before.name ? { name: after.name } : {}), ...(later && group.settleBy ? { settleBy: addDays(group.settleBy, later) } : {}) } : {};
+  const costs = group && !group.shared && !group.archived ? { ...(renamed && group.name === before.name ? { name: after.name } : {}), ...(later && group.settleBy ? { settleBy: addDays(group.settleBy, later) } : {}) } : {};
   return [
     ...said(there?.length ? stepsTo(there, after, renamed, today) : [], { [ADD]: "The trip is longer than one event on Schedule can be", [CHANGE]: "Its event on Schedule still has the old days or name", [REMOVE]: "The trip no longer has these days, and its event on Schedule does" }),
     ...(group && Object.keys(costs).length ? [{ why: "Its group in Shared costs still has the old name or the old day to settle up by", action: "sharedcosts.group.update.v1", input: { group: group.id, ...costs } }] : []),
@@ -137,7 +150,7 @@ export async function besideGone(invoke: Invoke | undefined, trip: string): Prom
   const used = !!group && group.costs + group.payments > 0;
   return [
     ...said((there ?? []).map(({ id }): Step => ({ action: REMOVE, input: { id } })), { [ADD]: "", [CHANGE]: "", [REMOVE]: "Its days are still on their Schedule" }),
-    ...(!group || group.shared ? [] : used ? [{ why: `Its group in Shared costs has costs in it${group.payments ? ", and money is still owed" : ", all settled"}. Tell the person. Archive it only when they say so`, action: "sharedcosts.group.update.v1", input: { group: group.id, archived: true } }]
+    ...(!group || group.shared || group.archived ? [] : used ? [{ why: `Its group in Shared costs has costs in it${group.payments ? ", and money is still owed" : ", all settled"}. Tell the person. Archive it only when they say so`, action: "sharedcosts.group.update.v1", input: { group: group.id, archived: true } }]
       : [{ why: "Its group in Shared costs is still there, with nothing in it", action: "sharedcosts.group.delete.v1", input: { group: group.id } }]),
   ];
 }
