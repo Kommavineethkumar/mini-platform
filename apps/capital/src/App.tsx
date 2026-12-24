@@ -168,9 +168,11 @@ export function App() {
     void refresh();
     const openCloseOut = (params: unknown) => { const id = closeHourFromParams(params); if (id) { setTab("Today"); setCloseHourId({ id }); } };
     const openRow = (params: unknown) => { const row = rowFromParams(params); if (row) { setTab(row.list); setShownRow(row); } };
+    // `{ startWith: "day" }` (a goal: "Plan today hour by hour"): today, whatever part is open.
+    const openToday = (params: unknown) => { if ((params as { startWith?: unknown } | undefined)?.startWith === "day") setTab("Today"); };
     openCloseOut(mini.view?.params);
     openRow(mini.view?.params);
-    const offParams = mini.on("command", ({ name, args }) => { if (name !== "view.params") return; openCloseOut(args); openRow(args); if (rowFromParams(args)) void refresh(); });
+    const offParams = mini.on("command", ({ name, args }) => { if (name !== "view.params") return; openToday(args); openCloseOut(args); openRow(args); if (rowFromParams(args)) void refresh(); });
     let offSettings = () => {};
     try { offSettings = mini.on("settings", (settings) => { setWords(capitalWordsOn(settings)); setPlanDay(planDayOn(settings)); setFill(fillOn(settings)); setWanting(targetsOn(settings)); }); } catch { /* a host without settings events */ }
     const off = mini.on("context", () => {

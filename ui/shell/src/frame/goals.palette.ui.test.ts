@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Start by goal from the command bar and from the choice shown after "Skip for now".
+import { GOALS_IN_SIGHT, START_GOALS, goalApps } from "@mini/types";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -8,7 +9,7 @@ import { emptyLayout } from "../state/layout";
 import { apps, firstRunChoice, layout, paletteOpen, skipOnboarding, toasts } from "../state/store";
 import { must } from "../testSupport";
 import { FirstRunChoice } from "./FirstRunChoice";
-import { GOALS_GROUP_KEY, withGoals } from "./goalCommands";
+import { GOALS_GROUP_KEY, startGoalFor, withGoals } from "./goalCommands";
 import { Palette } from "./Palette";
 
 const { install, list, catalog } = vi.hoisted(() => ({ install: vi.fn(), list: { ids: [] as string[] }, catalog: vi.fn() }));
@@ -50,7 +51,7 @@ it("finds a goal by its words, opens its apps side by side, and lists none in th
   act(() => must(goals()[0]).click());
   await flush();
   expect(paletteOpen.value).toBe(false);
-  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample" }], ["dev.mini.notes", null]]);
+  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample" }], ["dev.mini.notes", { startWith: "note", title: "Notes from my reading" }]]);
 });
 
 it("stays silent for a goal that cannot start here, and for words that are not one", async () => {
@@ -78,6 +79,47 @@ it("keeps a row the words name above the goals", () => {
   const goal = { id: "goal.focus", kind: "view" as const, title: "Get an hour of quiet work" };
   expect(withGoals([g("Apps", ["Focus"]), g("Other", ["Something"])], [goal], "focus").map((x) => x.title)).toEqual(["Apps", "Get something done", "Other"]);
   expect(withGoals([g("Apps", ["Canvas"])], [goal], "quiet hour").map((x) => x.title)).toEqual(["Get something done", "Apps"]);
+});
+
+it("keeps six in sight after Skip for now, and the rest one press away in two groups", async () => {
+  apps.value = [];
+  catalog.mockResolvedValue(START_GOALS.flatMap(goalApps).map((id) => entry(id, id)));
+  act(() => { render(h(FirstRunChoice, {}), root); });
+  act(() => { skipOnboarding(); });
+  await flush();
+  const seen = () => [...root.querySelectorAll<HTMLElement>("[data-goal]")];
+  expect(seen()).toHaveLength(GOALS_IN_SIGHT);
+  expect(root.textContent).toContain("Press 1 to 6");
+  act(() => must([...root.querySelectorAll("button")].find((b) => b.textContent === "More things to do")).click());
+  await flush();
+  expect(seen()).toHaveLength(START_GOALS.length);
+  expect([...root.querySelectorAll("h3")].map((x) => x.textContent)).toEqual(["At work", "At home"]);
+  expect(document.activeElement).toBe(seen()[GOALS_IN_SIGHT]);
+});
+
+it("opens the goal although another read of the app list overtakes its own", async () => {
+  act(() => { render(h(FirstRunChoice, {}), root); });
+  act(() => { skipOnboarding(); });
+  await flush();
+  install.mockImplementation(async () => { setTimeout(() => { list.ids = ["dev.mini.schedule"]; }, 60); return { status: "installed", app: { id: "dev.mini.schedule" } }; });
+  await act(() => { must(root.querySelector<HTMLElement>('[data-goal="week"]')).click(); });
+  await vi.waitFor(() => expect(open()).toEqual([["dev.mini.schedule", { startWith: "week" }]]));
+});
+
+it("adds and opens a goal for the Dashboard's first card, and for nobody else", async () => {
+  expect(startGoalFor("dev.mini.dashboard", "library", { goal: "week" })).toBe(true);
+  expect(startGoalFor("dev.mini.notes", "library", { goal: "week" })).toBe(false);
+  expect(startGoalFor("dev.mini.dashboard", "settings", { goal: "week" })).toBe(false);
+  expect(startGoalFor("dev.mini.dashboard", "library", { goal: "nope" })).toBe(false);
+  expect(startGoalFor("dev.mini.dashboard", "library", { goal: "write" })).toBe(false); // its app is here: nothing to add
+  install.mockImplementation(async () => { list.ids = ["dev.mini.schedule"]; return { status: "installed", app: { id: "dev.mini.schedule" } }; });
+  await flush();
+  expect(install).toHaveBeenCalledTimes(1);
+  expect(open()).toEqual([["dev.mini.schedule", { startWith: "week" }]]);
+  // One that does not come with this Mini: the Library, as asked.
+  expect(startGoalFor("dev.mini.dashboard", "library", { goal: "idea" })).toBe(true);
+  await flush();
+  expect(layout.value.items.some((i) => i.appId === "core" && i.viewId === "library")).toBe(true);
 });
 
 it("after Skip for now offers goals in place of a blank page, and adds what one needs", async () => {

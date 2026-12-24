@@ -63,3 +63,10 @@ it("does not take the focus again when the person comes back to the section", as
   await go("Backlog");
   expect(document.activeElement?.textContent).toBe("Backlog");
 });
+
+it("shows today for a goal that plans the day, whatever section is open", async () => {
+  mocks.view.params = { backlogId: "b1" };
+  await mount();
+  await hand({ startWith: "day" });
+  expect(section()).toBe("Today");
+});

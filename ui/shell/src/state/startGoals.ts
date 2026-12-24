@@ -69,8 +69,13 @@ export async function startGoalNow(g: StartGoal): Promise<string | null> {
   announce(`Adding ${goalAdds(g)}.`);
   const problem = (await Promise.all(missing.map(addApp))).find((p) => p);
   if (problem) return problem;
-  await refreshApps().catch(() => {});
-  return openGoal(g) ? null : `Mini could not open ${goalApps(g).length > 1 ? "its apps" : "its app"}. Try again.`;
+  // The host's own news of an added app starts a newer read of the list, and ours gives way to it: ask again until the app is in.
+  for (let tries = 0; tries < 5; tries++) {
+    if (tries) await new Promise((r) => setTimeout(r, 100 * tries));
+    await refreshApps().catch(() => {});
+    if (openGoal(g)) return null;
+  }
+  return `Mini could not open ${goalApps(g).length > 1 ? "its apps" : "its app"}. Try again.`;
 }
 
 /** Start a goal from a place that is gone by the time it opens (the command bar): what happens is said in toasts. True once it is open. */
