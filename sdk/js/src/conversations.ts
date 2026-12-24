@@ -3,6 +3,7 @@
 // hand (remote ones only when the org exchanges mail outside), and paging a thread back. Pure (unit-tested).
 import { addressParts, noticeText, parseAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem } from "@mini/types";
 import { conversationWords } from "@mini/types/itemDiscussion";
+import { withoutItemLinks } from "@mini/types/itemLink";
 
 export type Names = Partial<Record<Address, string>>;
 /** Someone to mention, message or mail: a person of the org (or a member of the conversation) by name. */
@@ -80,9 +81,9 @@ export function conversationTitle(c: MailItem, names: Names, me: Address): strin
 
 export const KIND_LABEL: Record<ConversationKind, string> = { channel: "Channel", dm: "Direct message", mail: "Mail" };
 
-/** A body as one line, with each `@{address}` as `@Name`. */
+/** A body as one line, with each `@{address}` as `@Name` and each link to a shared item in words. */
 export function previewText(body: string, names: Names, max = 140): string {
-  const flat = body.replace(TOKEN, (_, a: string) => `@${addressLabel(a, names).name}`).replace(/\s+/g, " ").trim();
+  const flat = withoutItemLinks(body).replace(TOKEN, (_, a: string) => `@${addressLabel(a, names).name}`).replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 

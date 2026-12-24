@@ -251,7 +251,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion"; export { itemLink, itemLinkParts } from "@mini/types/itemLink"; export { itemLinkContext } from "../../ui/shell/src/state/openLink.ts"; export { firstPos, moved, parseShelfEntry, shelfOrder, shelfValue } from "../../ui/shell/src/state/teamShelfLogic.ts"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -3544,6 +3544,19 @@ async function sharedItems() {
   must((await org(B, "GET", `conversations/${enc(made.id)}/messages?limit=50`)).json.messages.some((x) => x.id === said.id), "B cannot read A's comment");
   const note = await until("B's notification", async () => ((await org(B, "GET", "notifications")).json.notifications ?? []).find((n) => n.messageId === said.id), 10000, 200);
   must(note.title === title, "the notification does not name the item's channel", note);
+
+  // A link to the item, sent in a message: it comes back whole, holds nothing that only A's Mini knows, and leads B to B's own copy
+  // of the workspace (each Mini has another account id in front of it). A workspace B is not in leads nowhere.
+  const link = sdk.itemLink({ app: APP, key, workspace: A.wsId });
+  must(link && A.acct !== B.acct && !link.includes(A.acct), "the link names A's own account", link);
+  const sent = (await org(A, "POST", `conversations/${enc(made.id)}/messages`, { body: `See ${link}, please.`, clientId: `lnk-${run}` })).json.message;
+  const got = (await org(B, "GET", `conversations/${enc(made.id)}/messages?limit=50`)).json.messages.find((x) => x.id === sent.id);
+  const read = sdk.itemLinkParts(got?.body ?? "").find((p) => p.link)?.link;
+  must(read?.key === key && read.app === APP && read.workspace === WS, "B does not read the link A sent", got);
+  const treeB = (await B.call("GET", "/api/v1/contexts")).json;
+  const there = sdk.itemLinkContext(treeB, null, { workspace: read.workspace });
+  must(there?.workspace === B.wsId && there.account === B.acct, "the link does not lead B to the workspace", there);
+  must(sdk.itemLinkContext(treeB, null, { workspace: `${WS}-none` }) === null, "a link leads to a workspace B is not in");
 
   // Two people change the entry at once: the second is told what is there now, and puts its change on top.
   const seq = wrote.applied[0].seq;

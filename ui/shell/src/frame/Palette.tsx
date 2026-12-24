@@ -80,6 +80,7 @@ import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
 import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPictures";
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, failureNotice, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
+import { titleOfLink } from "../state/itemLinks";
 import { openLink, openUrl } from "../state/openUrl";
 import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
 import { readSetting, paletteScoped, peerWindows } from "../state/store";
@@ -696,7 +697,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // A Mini deep link in the field (`mini://open?app=…`, state/openLink.ts): one leading row that opens what it names,
   // or says why Mini cannot use it. Not a lab: a link a teammate sent has to open.
   const installedApps = appById.value;
-  const linkItem = useMemo<PaletteItem | null>(() => (locked ? null : linkRow(q, installedApps)), [locked, q, installedApps]);
+  const linkItem = useMemo<PaletteItem | null>(() => (locked ? null : linkRow(q, installedApps, titleOfLink)), [locked, q, installedApps]);
   // In-window ⇧⌘K (lab on): the bar for the whole window, not a pane: window-centred, no app leads, the window dims as
   // today. Tab with nothing typed brings it down onto the focused pane.
   const wholeWindow = barOn && barWholeWindow.value;

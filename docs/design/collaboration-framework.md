@@ -130,6 +130,18 @@ Added 2026-12-24. The few items a workspace or project is working from, on one s
 - **Where.** View options ("Keep for the team", "Take off the team shelf"), the command bar (the same two, "Team shelf", and each item by name) and the sheet. Another page shows it from `shelfRows`: rows in order, each with `open()`, empty in a personal workspace.
 - **Known limit.** A title is the one the item had when it was kept, last changed its line, or is on show in this window.
 
+### Links to an item
+
+Added 2026-12-24. One link for any item an app names with `mini.shared.show`, and it reads as the item wherever teammates talk. No app takes part. An app with a richer link of its own (Canvas, to a frame) keeps it.
+
+- **The link** is `mini://open?app=<app>&view=<view>&item=<key>&ws=<workspace>&prj=<project>`; `view` is there only when it is not the app's first. `sdk/types/itemLink.ts` is the one place that writes and reads it. It holds no title: a name in a link would be the sender's word, and would tell anyone who sees the link what the item is called.
+- **It works on a teammate's computer.** `ws` and `prj` are the Portal's own ids. Inside Mini a workspace is `<account>/<workspace>`, and the account's id is made on each computer, so it is never in the link. `itemLinkContext` (`ui/shell/src/state/openLink.ts`) finds the reader's own copy of the place.
+- **Copying.** "Copy link" in the view's options, and "Copy link to Launch plan" in the command bar (`ui/shell/src/state/itemLinks.ts`). The notice says who it opens for. Someone who may only look has it too.
+- **Opening.** Pasted in the command bar, pressed in a message, or followed from anywhere the shell opens an address. It goes through `openShared`: the app gets the key and nothing else. A workspace or project that is not the reader's opens nothing, with the same words whether or not it exists.
+- **In a message** (an item's discussion, and Portal's Messages, both of its layouts) the link is drawn as "Launch plan · Canvas", a button that opens it. The name comes from this computer: what a view shows, the index of discussions, the shelf, or who is here; each is checked as always. When none has it, it says "An item in Canvas". The key is never shown. Portal reads the index and the shelf of a place once when a link to it comes on show.
+- **Anything else stays text.** A link that is not whole and right (too long, a hidden character, a name said twice, another param) is shown exactly as it was written. Nothing in a message is ever markup, and the box one writes in stays plain text.
+- **Known limits.** A link clicked in another program opens only a view that takes links from outside (`outsideLinks`), as any Mini link; the others are pasted into Mini's search. The app must be installed where the reader is when they press it, also when the link is for another of their workspaces. Portal knows only the workspaces of the account it is signed in with, opens the app's first view, and reads names only for the organisation on show.
+
 ## Membership
 
 - A member reads a conversation while they can still see its scope. Guests, and viewers of a workspace or project, read the conversations they are in but cannot start one or send, as with rooms and tasks.

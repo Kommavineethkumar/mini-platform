@@ -14,6 +14,8 @@ import { addToSplit, splitAddChoices, splitRoom } from "../state/splitAdd";
 import { openDiscussion } from "../state/itemDiscussions";
 import { DiscussionButton } from "./DiscussionButton";
 import { discussable } from "./discussionCommands";
+import { copyItemLink, linkOf } from "../state/itemLinks";
+import { sharedViews } from "../state/sharedItems";
 import { keepForTeam, keptEntry, takeOffShelf } from "../state/teamShelf";
 import { arrange, arrangeOps } from "./Panes";
 import { PaperMenuItems, paperMenuRows } from "./PassingPaper";
@@ -56,20 +58,25 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
   // The rows that place the view, Add a web page, Open in new window and the two ways to close it always show (at most 9, so
   // More… still fits the budget); Add a note, Add a chat, Move left and Move right wait behind More… with the less-used rows.
   const fixed = [slots.includes("full-page"), true, !!addPage, toPane, toDock, span, toSide, true, asApp, true, isApp].filter(Boolean).length;
-  // Discuss, Hand to a teammate and Keep for the team, for an item the team can open too: they show before the rows that place
+  // Discuss, Hand to a teammate, Keep for the team and Copy link, for an item the team can open too: they show before the rows that place
   // the view for as long as the menu keeps its budget with More… in it, and what does not fit waits behind More….
   const talk = discussable(item.id);
   const kept = talk && keptEntry(talk);
+  const shown = sharedViews.value.get(item.id);
+  const copy = shown && linkOf(shown) ? <MenuItem key="link" icon="link" onClick={run(() => { void copyItemLink(shown); })}>Copy link</MenuItem> : null;
   const talkRows = talk ? [
     <MenuItem key="discuss" icon="chat" onClick={run(() => openDiscussion(talk))}>Discuss</MenuItem>,
     ...(talk.scope.capabilities.canWrite ? [
       <MenuItem key="hand" icon="users" onClick={run(() => openDiscussion(talk, { hand: true }))}>Hand to a teammate…</MenuItem>,
       <MenuItem key="shelf" icon="bookmark" onClick={run(() => { void (kept ? takeOffShelf(talk.scope, kept.id) : keepForTeam(talk)); })}>{kept ? "Take off the team shelf" : "Keep for the team"}</MenuItem>,
     ] : []),
+    ...(copy ? [copy] : []),
   ] : [];
+  // Someone who may only look has nothing to discuss yet, but can still pass the item on.
+  const lone = talk ? null : copy;
   const talkShown = Math.min(talkRows.length, Math.max(0, MENU_BUDGET - 1 - fixed));
   const core = fixed + talkShown;
-  const rest = talkRows.length - talkShown + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + 1;
+  const rest = talkRows.length - talkShown + (lone ? 1 : 0) + addMore.length + (split ? 2 : 0) + peers.length + paperMenuRows(item) + chromeMenuRows() + paneTouchMenuRows(item) + 1;
   const [more, setMore] = useState(false);
   const folded = !more && folds(core, rest);
   // After More…, the keyboard lands on the first row it showed, never on the page (the More… row itself is gone).
@@ -100,6 +107,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
         <>
           <span ref={mark} hidden />
           {talkRows.slice(talkShown)}
+          {lone}
           {addMore.map((c) => <MenuItem key={c.kind} icon={c.icon} onClick={run(() => { addToSplit(c.kind); })}>{c.label}</MenuItem>)}
           {split && (
             <>
