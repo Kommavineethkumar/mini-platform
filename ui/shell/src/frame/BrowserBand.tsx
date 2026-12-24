@@ -336,7 +336,7 @@ function ReloadButton({ view }: { view: BandView }) {
   );
 }
 
-const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe", ask: "agent", site: "search", team: "users" };
+const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe", ask: "agent", job: "clock", site: "search", team: "users" };
 
 /** One key hint in the suggestions' footer: the keys as this computer writes them (⌘↵ on a Mac, Ctrl+Enter elsewhere), then what they do. */
 const KeyHint = ({ keys, children }: { keys: readonly string[]; children: ComponentChildren }) => (
@@ -344,7 +344,7 @@ const KeyHint = ({ keys, children }: { keys: readonly string[]; children: Compon
 );
 
 /** What the footer says Enter does with the row it would take: ask Mini on the Browser's "Ask Mini" row (BRW-02), open at the change, or go. */
-export const enterWord = (r: ToolbarSuggestion | undefined) => r?.scope ? `search ${r.scope.name}` : r?.kind === "ask" ? "ask Mini" : r?.note ? "open at the change" : "go";
+export const enterWord = (r: ToolbarSuggestion | undefined) => r?.scope ? `search ${r.scope.name}` : r?.kind === "ask" ? "ask Mini" : r?.kind === "job" ? "start it" : r?.note ? "open at the change" : "go";
 
 /** The panes stage: the area a page lives in, the shield's reach. */
 const stageOf = (shell: Element | null) => shell?.querySelector<HTMLElement>(".panes") ?? shell?.querySelector<HTMLElement>(".main") ?? null;
