@@ -2,7 +2,7 @@
 // the options (`widgets[].options`), the placement keeps the answers in its `input`, and the widget's own data says what was chosen.
 // Which sheet is open is here; frame/WidgetChoices.tsx draws it, for the sidebar, the top bar, the menu bar and the Widget Gallery alike.
 import { signal, untracked } from "@preact/signals";
-import { readWidgetChoices, readWidgetNone, withWidgetOption, type WidgetChoice, type WidgetData, type WidgetOption } from "@mini/types";
+import { readWidgetChoices, readWidgetMore, readWidgetNone, WIDGET_FIND_KEY, widgetTitleParts, withWidgetOption, type WidgetChoice, type WidgetData, type WidgetOption } from "@mini/types";
 import { api } from "../api/client";
 import { appById, dismissToast, toast } from "./store";
 import { audienceFilter } from "./widgetAudience";
@@ -33,12 +33,10 @@ function chosenOf(w: Ref): WidgetData["chosen"] {
   const f = audienceFilter(st.data, defOf(w)?.privacy, "sidebar");
   return f.level === "full" ? (f.data as unknown as WidgetData | undefined)?.chosen ?? undefined : undefined;
 }
-const TEXT_MAX = 60;
-/** "My open tasks · Website": the widget's title with what was chosen, where its data says so. */
-export function titleWithChoice(w: Ref, title: string): string {
-  const text = chosenOf(w)?.text?.trim();
-  return text ? `${title} · ${[...text].slice(0, TEXT_MAX).join("")}` : title;
-}
+/** What the widget is called, in two parts: its own title, and what was chosen where its data says so ("Packing for Goa" alone, for an option that is the title). */
+export const titleParts = (w: Ref, title: string) => widgetTitleParts(optionsOf(w), title, chosenOf(w)?.text);
+/** The same in one line: "My open tasks · Website". */
+export const titleWithChoice = (w: Ref, title: string): string => titleParts(w, title).said;
 
 const lower = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
 /** "Choose a recipe": the name of an option as the thing to choose. */
@@ -73,7 +71,7 @@ function setKeptInput(id: string, input: Ref["input"]): boolean {
 export const openChoices = (place: ChoicePlace, id: string): void => { choiceAsk.value = { kind: "placed", place, id }; };
 
 /** What `from` answered: the choices, and with none of them what makes there be some, in the app's words. */
-export interface Choices { list: WidgetChoice[]; none?: string }
+export interface Choices { list: WidgetChoice[]; none?: string; /** The app has others: what is typed is asked for too. */ more?: boolean }
 export const menubarId = (w: Pick<Ref, "app" | "widget">): string => `${w.app}/${w.widget}`;
 /** The widget a sheet is about, as it is placed now. Read inside a component it follows the change. */
 export function placedAt(place: ChoicePlace, id: string): Ref | undefined {
@@ -88,13 +86,16 @@ function setInput(place: ChoicePlace, id: string, input: Ref["input"]): boolean 
   return true;
 }
 
-/** What `from` answers for a widget that is set like this. Refused or failed is an error in words. */
-export async function askChoices(app: string, o: WidgetOption, input: Ref["input"]): Promise<Choices> {
+/** What `from` answers for a widget that is set like this, or for the words `typed` to find one. Refused or failed is an error in words. */
+export async function askChoices(app: string, o: WidgetOption, input: Ref["input"], typed?: string): Promise<Choices> {
   if (!o.from || !buttonAllowed(appById.peek().get(app), o.from)) return { list: [] };
-  const r = await api.invoke({ action: o.from, input: input ?? {} });
+  const r = await api.invoke({ action: o.from, input: { ...input, ...(typed ? { [WIDGET_FIND_KEY]: typed } : {}) } });
   if (r.status === "denied") throw new Error(r.error.message);
-  return r.status === "pending" ? { list: [] } : { list: readWidgetChoices(r.output), none: readWidgetNone(r.output) };
+  return r.status === "pending" ? { list: [] } : { list: readWidgetChoices(r.output), none: readWidgetNone(r.output), more: readWidgetMore(r.output) };
 }
+
+/** "Add another recipe" for a widget that is the thing chosen, else "Add another My open tasks". */
+export const anotherTitle = (w: Pick<Ref, "app" | "widget">, title: string): string => { const o = optionsOf(w).find((x) => x.title); return `Add another ${o ? lower(o.label) : title}`; };
 
 export const SAME_THERE = "You have one that shows this already.";
 let lastSaid: number | undefined;

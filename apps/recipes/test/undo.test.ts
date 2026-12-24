@@ -66,7 +66,7 @@ describe("pause and resume answer with one undo", () => {
 
   it("a resume answers with a pause, and offers none when the routine was already on", async () => {
     const { ctx, routine } = await made();
-    expect((await worker["recipes.routine.resume.v1"]({ id: routine.id }, ctx)).undo).toBeUndefined();
+    expect((await worker["recipes.routine.resume.v1"]({ id: routine.id }, ctx)).undo).toBeNull();
     await worker["recipes.routine.pause.v1"]({ id: routine.id }, ctx);
     const resumed = await worker["recipes.routine.resume.v1"]({ id: routine.id }, ctx);
     expect(must(resumed.undo).title).toBe("Pause “Morning sweep” again");
@@ -75,7 +75,7 @@ describe("pause and resume answer with one undo", () => {
   it("pausing a routine already paused offers no undo", async () => {
     const { ctx, routine } = await made();
     await worker["recipes.routine.pause.v1"]({ id: routine.id }, ctx);
-    expect((await worker["recipes.routine.pause.v1"]({ id: routine.id }, ctx)).undo).toBeUndefined();
+    expect((await worker["recipes.routine.pause.v1"]({ id: routine.id }, ctx)).undo).toBeNull();
   });
 
   it("refuses, changing nothing, once the routine changed since", async () => {

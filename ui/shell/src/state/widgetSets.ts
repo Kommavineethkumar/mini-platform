@@ -66,6 +66,22 @@ export function setOrder(all: readonly GalleryWidget[], side: readonly SidebarWi
   return WIDGET_SETS.flatMap((x) => { const s = setState(x, all, side); return s ? [s] : []; }).sort((a, b) => rank(a) - rank(b)).map((s) => s.set.id);
 }
 
+/** A set as one press adds it to an empty sidebar. */
+export interface OfferedSet { id: string; title: string; widgets: { app: string; widget: string; title: string; size: "s" | "m" }[] }
+/**
+ * The set for somebody who has no widgets yet: the one with the most apps they open, then the most opens, then the order above. `has`
+ * holds the sidebar widgets of the apps that are on, `opens` how often each app was opened. A set of fewer than two is not offered.
+ */
+export function setForApps(has: ReadonlyMap<string, { id: string; title: string; defaultSize?: string }>, opens: ReadonlyMap<string, number>): OfferedSet | null {
+  const all = WIDGET_SETS.flatMap((set) => {
+    const widgets = set.widgets.flatMap((key) => { const w = has.get(key), app = key.split("/")[0]; return w && app ? [{ app, widget: w.id, title: w.title, size: w.defaultSize === "s" ? "s" as const : "m" as const }] : []; });
+    if (widgets.length < 2) return [];
+    const used = [...new Set(widgets.map((w) => w.app))].map((a) => opens.get(a) ?? 0).filter((n) => n > 0);
+    return [{ offer: { id: set.id, title: set.title, widgets }, apps: used.length, opens: used.reduce((a, b) => a + b, 0) }];
+  });
+  return all.sort((a, b) => b.apps - a.apps || b.opens - a.opens)[0]?.offer ?? null;
+}
+
 /** Whether a search names this set ("coding", "my day"). Its widgets are found by their own words, so only the name counts here. */
 export function setMatches(set: WidgetSet, q: string): boolean {
   const words = searchWords(q);

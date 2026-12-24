@@ -162,7 +162,8 @@ export const taskOf = (o: Occurrence): string | null => boardTaskOf(o.value);
 // ------------------------------------------------------------------ words
 
 const NAME_MAX = 60;
-const name = (title: string): string => { const t = [...title.trim()]; return t.length > NAME_MAX ? `${t.slice(0, NAME_MAX - 1).join("").trimEnd()}…` : t.join(""); };
+/** A title as a line says it: cut when it is long. */
+export const name = (title: string): string => { const t = [...title.trim()]; return t.length > NAME_MAX ? `${t.slice(0, NAME_MAX - 1).join("").trimEnd()}…` : t.join(""); };
 const longDay = new Intl.DateTimeFormat(undefined, { weekday: "long" });
 const shortDay = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });

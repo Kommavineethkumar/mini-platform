@@ -4,7 +4,7 @@
 import { effect, signal, untracked } from "@preact/signals";
 import { lockedNow, presenting } from "./audience";
 import {
-  follows, freeSetName, keepSet, keptAs, placeProject, putBackSet, removeSet, renameSet, setProject, setsFull, setWhen, showingSet, switchSet, turnWidgets, undoSwitch, updateSet, whenWords,
+  freeSetName, keepSet, keptAs, placeProject, putBackSet, removeSet, renameSet, setProject, setsFull, setWhen, showingSet, switchSet, turnWidgets, undoSwitch, updateSet, whenWords,
   MY_SET_MIN_WIDGETS, MY_SETS_MAX, type MySet, type MySets, type SetWhen, type Shown,
 } from "./mySets";
 import { placeName, placeNow } from "./projectsStore";
@@ -12,6 +12,7 @@ import { unfold, WIDGETS_FOLD } from "./sidebar";
 import { appById, dismissToast, toast } from "./store";
 import { mySets, saveMySets, sidebarLoaded, sidebarStack, sidebarWidgets, widgetNow } from "./widgets";
 import { addSidebarWidget, type SidebarWidget } from "./widgetsModel";
+import { windowSlot } from "./windowSlot";
 
 /** What the sidebar shows now. */
 export const shownNow = (): Shown => ({ items: sidebarWidgets.value, one: sidebarStack.value });
@@ -42,6 +43,15 @@ export const keptNow = (): boolean => { const s = keptAs(mySets.value, shownNow(
 export const setsApply = (): boolean => mySets.value.sets.length > 0 || canKeepNow();
 export const FULL_WORDS = `You have ${MY_SETS_MAX} sets. Remove one to keep another.`;
 
+/** A notice that names a set or a project: the person's own words, so a shorter one is shown while anyone else may be looking. */
+const say = (text: string, o: Parameters<typeof toast>[1] = {}): number => toast(text, { private: true, ...o });
+let lastSaid: number | undefined;
+/** The sidebar shows another set. One notice for all of these: the one before it goes, so Undo is always for the last change. */
+function sayShown(text: string, onAction: () => void): void {
+  if (lastSaid !== undefined) dismissToast(lastSaid);
+  lastSaid = say(text, { undo: true, action: "Undo", onAction });
+}
+
 /** Put back the list from before, with what was added since after it. */
 function undoShow(wasSets: MySets, was: Shown, afterSets: MySets, after: Shown): void {
   const now = peekShown();
@@ -59,7 +69,7 @@ export function showSet(id: string): boolean {
   saveMySets(r.state, r.show);
   const after = mySets.peek();
   const kept = r.kept ? ` What was there is kept as ${r.kept.name}${r.lost ? `, in place of ${r.lost}` : ""}.` : "";
-  toast(`${r.set.name} is in the sidebar.${kept}`, { undo: true, action: "Undo", onAction: () => undoShow(wasSets, was, after, r.show) });
+  sayShown(`${r.set.name} is in the sidebar.${kept}`, () => undoShow(wasSets, was, after, r.show));
   return true;
 }
 
@@ -68,7 +78,7 @@ export function keepShown(name: string): void {
   const next = keepSet(mySets.peek(), peekShown(), name, true);
   if (next === mySets.peek()) return;
   saveMySets(next);
-  toast(`${next.sets[next.sets.length - 1]?.name} is kept. Show it again from the widget gallery or a widget's menu.`);
+  say(`${next.sets[next.sets.length - 1]?.name} is kept. Show it again from the widget gallery or a widget's menu.`);
 }
 /** Keep a ready-made set as one of the person's, without showing it. */
 export function keepReadyMade(title: string, items: SidebarWidget[]): void {
@@ -86,7 +96,7 @@ export function updateToShown(id: string): void {
   const was = mySets.peek().sets.find((x) => x.id === id), on = mySets.peek().on;
   if (!was) return;
   saveMySets(updateSet(mySets.peek(), id, peekShown()));
-  toast(`${was.name} is now what your sidebar shows`, { undo: true, action: "Undo", onAction: () => {
+  say(`${was.name} is now what your sidebar shows`, { undo: true, action: "Undo", onAction: () => {
     const now = mySets.peek();
     saveMySets({ ...now, ...(on ? { on } : {}), sets: now.sets.map((x) => (x.id === id ? { ...x, items: was.items, one: was.one } : x)) });
   } });
@@ -96,7 +106,11 @@ export function removeMySet(id: string): void {
   const was = mySets.peek(), index = was.sets.findIndex((x) => x.id === id), set = was.sets[index];
   if (!set) return;
   saveMySets(removeSet(was, id));
-  toast(`${set.name} removed. Your sidebar is as it was.`, { undo: true, action: "Undo", onAction: () => saveMySets(putBackSet(mySets.peek(), set, index, was)) });
+  say(`${set.name} removed. Your sidebar is as it was.`, { undo: true, action: "Undo", onAction: () => {
+    // Out of its project meanwhile: it is not waiting to be left any more.
+    const { place, placeBack, ...rest } = was, still = !!place && placeProject(place) === placeNow.peek();
+    saveMySets(putBackSet(mySets.peek(), set, index, still ? { ...rest, place, placeBack } : rest));
+  } });
 }
 /** When a set shows by itself: its times, and the project (`placeKey`) it belongs to. In that project now, it shows at once. */
 export function saveShows(id: string, o: { when: SetWhen | null; project: string | null }): void {
@@ -115,7 +129,7 @@ export function keepForProject(project: string, name: string, items: SidebarWidg
   saveMySets(setProject(kept, set.id, project));
   const here = placeNow.peek() === project;
   askTheClock(Date.now(), true);
-  if (!here) toast(`Your ${set.name} widgets are kept. They show while you are in ${name}.`, { icon: "check", undo: true, action: "Undo", onAction: () => removeAgain(set.id, was) });
+  if (!here) say(`Your ${set.name} widgets are kept. They show while you are in ${name}.`, { icon: "check", undo: true, action: "Undo", onAction: () => removeAgain(set.id, was) });
 }
 /** The Undo of keeping one: it goes, and a set that gave up its project for it has it back. */
 function removeAgain(id: string, was: MySets): void {
@@ -142,7 +156,6 @@ function inUse(): boolean {
  * a move in this window counts here, so they never pull the sidebar back and forth.
  */
 let dealt: string | null | undefined;
-let lastSaid: number | undefined;
 /** Test hook. */
 export const forgetPlace = (): void => { dealt = undefined; };
 
@@ -158,7 +171,11 @@ export function askTheClock(now = Date.now(), again = false): void {
   if (again) dealt = undefined;
   const wasSets = mySets.peek();
   if (!sidebarLoaded.peek() || lockedNow.peek() || presenting.peek()) return;
-  const here = placeNow.peek(), moved = here !== undefined && here !== dealt;
+  const slot = windowSlot();
+  if (typeof slot !== "string") { void slot.then(() => askTheClock(Date.now(), again)); return; }
+  const here = placeNow.peek();
+  // Starting in no project ends the set of the one that was open when Mini was closed. Not in a second window: the first is still in it.
+  const moved = here !== undefined && here !== dealt && !(dealt === undefined && here === null && !again && slot);
   if (!(wasSets.turn || wasSets.place || wasSets.sets.some((x) => x.when || x.project))) { dealt = here; return; }
   const was = peekShown();
   const t = turnWidgets(wasSets, was, now, moved ? here : placeProject(wasSets.place) ?? null);
@@ -168,14 +185,12 @@ export function askTheClock(now = Date.now(), again = false): void {
   if (!t.show) {
     saveMySets(t.state);
     const waits = t.waits;
-    if (waits) toast(`Your ${waits.name} widgets did not come: the ones there now are in no set.`, { action: "Show them", onAction: () => { showSet(waits.id); } });
+    if (waits) say(`Your ${waits.name} widgets did not come: the ones there now are in no set.`, { action: "Show them", onAction: () => { showSet(waits.id); } });
     return;
   }
   saveMySets(t.state, t.show);
   const after = mySets.peek(), show = t.show;
-  // In and out of a project is one notice, not a pile: Undo is always for the last change.
-  if (lastSaid !== undefined) dismissToast(lastSaid);
-  lastSaid = toast(whyWords(t), { undo: true, action: "Undo", onAction: () => undoShow(wasSets, was, after, show) });
+  sayShown(whyWords(t), () => undoShow(wasSets, was, after, show));
 }
 /** While the sidebar's widgets are on screen: once now, on coming into a project or leaving it, and with the clock that keeps "Updated 14 min ago" honest. */
 export const watchSetTimes = (): (() => void) => effect(() => {
@@ -183,4 +198,4 @@ export const watchSetTimes = (): (() => void) => effect(() => {
   untracked(() => askTheClock());
 });
 
-export { follows, setsFull };
+export { setsFull };

@@ -72,7 +72,8 @@ function paneBox(id: string | null): { x: number; y: number; w: number } | null 
   if (!id || typeof document === "undefined") return null;
   const el = document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`);
   const r = el?.getBoundingClientRect();
-  if (!r || r.width < 40 || r.height < 40) return null;
+  // A pane the window has no room for keeps its frame parked at its last place, which can be past the window's edge.
+  if (!r || r.width < 40 || r.height < 40 || r.left >= window.innerWidth || el?.closest(".fl-host[data-hidden]")) return null;
   return { x: r.left, y: r.bottom, w: r.width };
 }
 
@@ -119,7 +120,7 @@ function DeskTabGhost() {
 
   // Follow the window's size and where the keyboard is, so the ghost stays in its pane and its hint stays true.
   useEffect(() => {
-    const re = () => setTick((n) => n + 1);
+    const re = () => { setTick((n) => n + 1); requestAnimationFrame(() => setTick((n) => n + 1)); }; // and once the panes have taken their new places
     const focus = () => setTimeout(() => setInPane(keyboardInPane()), 0);
     window.addEventListener("resize", re);
     window.addEventListener("blur", focus);

@@ -124,6 +124,12 @@ describe("ready-made sets", () => {
   });
 });
 
+it("has one main button on the page: the first set with something to add", async () => {
+  await open();
+  const main = [...root.querySelectorAll<HTMLElement>("[data-widget-set] .btn")].filter((b) => b.classList.contains("primary"));
+  expect(main).toHaveLength(1);
+});
+
 describe("finding a widget", () => {
   const cards = () => Array.from(root.querySelectorAll(".wg-card")).map((c) => c.getAttribute("data-widget"));
 
@@ -153,7 +159,7 @@ describe("finding a widget", () => {
     expect(cards()).toEqual(["dev.mini.focus/active"]);
   });
 
-  it("says on a card what it does in place and that it is in the sidebar, with Remove there", async () => {
+  it("says on a card what it does in place and that it is in the sidebar, with Remove in its menu", async () => {
     await open();
     const card = () => must(root.querySelector<HTMLElement>('.wg-card[data-widget="dev.mini.schedule/next"]'));
     expect(card().querySelector(".wg-does")?.textContent).toContain("Tick off");
@@ -162,7 +168,8 @@ describe("finding a widget", () => {
     await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((m) => m.textContent === "Add to sidebar")).click(); });
     expect(card().textContent).toContain("In your sidebar");
     expect(button(card(), "Add to sidebar")).toBeUndefined();
-    await press(card(), "Remove from sidebar");
+    await act(async () => { must(card().querySelector<HTMLButtonElement>('button[aria-label="More for Up next"]')).click(); });
+    await act(async () => { must([...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((m) => m.textContent === "Remove from sidebar")).click(); });
     expect(keys()).toEqual([]);
   });
 });

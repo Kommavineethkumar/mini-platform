@@ -206,3 +206,21 @@ describe("the setting", () => {
     expect(mySets.value.sets).toEqual([set]);
   });
 });
+
+it("has one notice for one switch after another, so an Undo never mixes in the widgets of the set between", async () => {
+  sidebarWidgets.value = [w(0)];
+  mySets.value = { sets: [{ id: "a", name: "A", items: [w(1)], one: false }, { id: "b", name: "B", items: [w(2), w(3)], one: false }] };
+  await open();
+  await press(row("A"), "Show");
+  await press(row("B"), "Show");
+  expect(toasts.value.filter((t) => t.action === "Undo").map((t) => t.text)).toEqual(["B is in the sidebar."]);
+  await undo();
+  expect(keys()).toEqual(["my-open"]);
+});
+
+it("says a set's name as private words, which nobody else looking gets to read", async () => {
+  mySets.value = { sets: [{ id: "a", name: "Divorce", items: [w(2)], one: false }] };
+  await open();
+  await press(row("Divorce"), "Show");
+  expect(said().private).toBe(true);
+});

@@ -86,6 +86,9 @@ product tour (`state/welcomeTour.ts`), which shows Mini itself.
   Whoever made the place is not welcomed to it, nor is somebody alone in it.
 * **How long.** Until "Got it", or three days from when it first showed. The page's other suggestions wait while it is up.
 * **What a teammate left** for them (see "Someone joined" below) comes first.
+* **A guest or a viewer** is told on the same card what they can do here: open and read everything that is shared, but not change it,
+  and for a guest that they cannot write messages either. "Ask for access…" is next to it ("Who can see this" in
+  [collaboration-framework.md](collaboration-framework.md)). No task is offered to take, since the Portal would refuse it.
 * **It only reads.** Nothing is written for the team, so nobody can see who has or has not looked. It is held back while Mini is
   locked or the person is presenting. A read that fails shows nothing, and it is tried again when Home next comes up.
 
@@ -326,6 +329,25 @@ the place, viewers too ("Read the story so far…").
 
 What is told is decided in `state/storySoFar.ts` (pure), read in `state/storySoFarStore.ts`. `storySoFar.e2e.test.ts` has one person work
 in a project and another read it.
+
+## Goals
+
+What the team here is working toward, in words, and how far it is (`frame/GoalsDialog.tsx`, "Goals…" in the command bar and behind "More" in
+"Here now"). Five at a time, so that they stay goals.
+
+* **How far comes from the work.** A goal is linked to tasks and milestones of this place, and says "3 of 7 done" from them. Nobody types a
+  number in. A milestone brings every task in it, and a task linked twice counts once. A goal with no work linked says so and has no bar.
+* **It is about the work, not about people.** Nobody's name stands on a goal, and nothing is counted for a person.
+* **What is on the team shelf can be linked too,** to have at hand. It counts for nothing, and is only on the shelf because its owner put it there.
+* **Reached is a person's word.** All the work done does not mean the goal is, so "Mark as reached" is a press. Reached goals stay under "Reached
+  lately" for sixty days, with "Open again".
+* **On Home** the first three are a section of their own, for everybody in the place (`frame/HomeGoals.tsx`, [home.md](home.md)).
+* **Everybody who may write here may change them,** and each change has "Undo". When a teammate changed the same goal a moment before, the
+  dialog says so and keeps what was typed. Somebody who may only look sees them without the buttons.
+
+A goal is an entry `goal-<id>` in the room `goals` of the place (Mini's own, app id `core`): its words, its day and the ids of what it is linked to. No title
+of a task or an item is copied there, so a name that changes or is taken back is not left behind. The rules are in `state/goals.ts` (pure), the reads and
+writes in `state/goalsStore.ts`, and `goals.e2e.test.ts` has one person set a goal, another move it by finishing a task, and a third only look.
 
 ## Kick off a project
 
