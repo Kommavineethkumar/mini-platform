@@ -14,7 +14,7 @@ import type { GivenThing } from "./listFile";
 import { keptList, NOTHING_KEPT } from "./kept";
 import { type Bin, binKey, COVER, type Cover, type Cut, CUT, cutKey, isPhoto, type Photo, photoKey, THUMB_MAX, URL_MAX } from "./photos";
 import { answerText, coming, countsOf, FILTERS, placesOf, rowOf, search, summaryText, type Coming, type Counts, type Filter, type ThingRow } from "./rows";
-import { morningOf, readReminded, reminder } from "./reminder";
+import { keepMorning, morningOf, readReminded, reminder } from "./reminder";
 import { readCopies, readHere } from "./teamCopy";
 import { type SharedList, sharedList, type TeamCopy } from "./teamGlance";
 import {
@@ -396,7 +396,10 @@ export default defineWorker<Actions>({
 
   async "belongings.remind.v1"(_input, ctx) {
     if (ctx.actor.kind !== "app" || ctx.actor.appId !== APP || ctx.task) throw problem("Only Belongings itself can send its morning reminder.", "forbidden");
-    if (!morningOf(ctx.settings).on) return { sent: false };
+    const m = morningOf(ctx.settings), now = new Date();
+    await keepMorning(ctx.cap, m);
+    // A run missed yesterday and caught up in the small hours, or one set before a clock change, waits for its own time today.
+    if (!m.on || `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}` < m.at) return { sent: false };
     // What the team's list says must not keep the person from hearing about their own things.
     const day = today(), [was, { rows }, teams] = await Promise.all([get(ctx, REMINDED), dated(ctx, day), readCopies<Value>(ctx, ROOM, entryProblem, day).catch(() => [])]);
     const due = reminder(rows, readReminded(was), day, teams.map((t) => teamMorning(t.entries, t.me, day)));
