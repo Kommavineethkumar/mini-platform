@@ -972,8 +972,8 @@ export function App() {
   const takeBrought = useRef<(file: File) => unknown>(() => false);
   takeBrought.current = () => false;
   useEffect(() => onBroughtFile(mini, (file) => takeBrought.current(file)), []);
-  // An app takes back the event it just added (askedEvent.ts): bound the same way.
-  const undoer = useRef<((input: unknown, app: string) => Promise<UndoAnswer | null>) | null>(null);
+  // An app, or the person, takes back the event just added (askedEvent.ts): bound the same way.
+  const undoer = useRef<((input: unknown, app: string | null) => Promise<UndoAnswer | null>) | null>(null);
   undoer.current = null;
   useEffect(() => {
     bindUndoer((input, app) => (undoer.current ? undoer.current(input, app) : Promise.resolve(null)));

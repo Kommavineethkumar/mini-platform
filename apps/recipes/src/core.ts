@@ -290,7 +290,7 @@ export const SKIPPED_NOTE = "Skipped, as you asked";
 export const MAX_HISTORY = 20;
 /** A routine that fails this many times in a row is switched off (the host counts, see schedule.rs `pauseAfterFailures`). */
 export const PAUSE_AFTER_FAILURES = 5;
-export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", team: "team:", teamRuns: "team-runs:" } as const;
+export const KEY = { recipe: "recipe:", routine: "routine:", history: "history:", hidden: "hidden", recent: "recent", device: "device", deferral: "deferral:", manual: "manual:", starts: "when-starts:", slots: "when-slots:", told: "when-told:", misses: "when-misses", again: "when-again:", running: "running:", kept: "kept-routine:", noteRuns: "note-runs:", noteRunning: "note-running:", noteStop: "note-stop:", noteDef: "note-def:", draft: "draft:", last: "last-answers:", team: "team:", teamRuns: "team-runs:", teamDealt: "team-dealt:" } as const;
 
 export const CATEGORIES: { value: Category | "all" | "mine"; label: string }[] = [
   { value: "all", label: "All" },

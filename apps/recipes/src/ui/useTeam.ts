@@ -6,6 +6,7 @@ import { type Recipe, KEY } from "../core";
 import { type Offer, type Suggestion, personName } from "../suggestions";
 import type { NewResult, TeamResult } from "../teamResults";
 import type { TeamRunner } from "../teamRuns";
+import { type DealtWith, keepDealt, readDealt } from "../teamReady";
 import { type TeamLink, type TeamLinks, type TeamRecipe, type TeamRecipes, keepTold, openTeamRecipes, readLinks, readTold, recipeDigest, teamKey } from "../teamRecipes";
 
 export interface Team {
@@ -31,6 +32,8 @@ export interface Team {
   me: string;
   /** The keys of the shared recipes this person said on this computer that they run. */
   told: ReadonlySet<string>;
+  /** Up to when the runs of a shared recipe were shared or put away on this computer. */
+  dealt: DealtWith;
   retry(): void;
   /** The person's recipe as they shared it. */
   own(recipeId: string): TeamRecipe | undefined;
@@ -43,8 +46,10 @@ export interface Team {
   withdraw(s: Suggestion): Promise<void>;
   answer(s: Suggestion, did: "taken" | "declined" | null): Promise<void>;
   shareInstead(item: TeamRecipe, recipe: Recipe): Promise<() => Promise<void>>;
-  /** Share what a run made, in place of the person's own `instead`. */
-  shareResult(r: NewResult, instead: readonly TeamResult[]): Promise<void>;
+  /** Share what the run at `ranAt` made, in place of the person's own `instead`. */
+  shareResult(r: NewResult, instead: readonly TeamResult[], ranAt: number): Promise<void>;
+  /** Say no more that the result of the run at `ranAt` is ready. */
+  putAway(item: TeamRecipe, ranAt: number): Promise<void>;
   stopResult(r: TeamResult): Promise<void>;
   /** Say that this person runs `item`, and `when` in words. */
   tellRuns(item: TeamRecipe, when: string): Promise<void>;
@@ -56,6 +61,7 @@ export interface Team {
 }
 
 const NONE: ReadonlySet<string> = new Set();
+const NOTHING: DealtWith = new Map();
 
 const readScope = (): CollabScope | null => {
   try { const s = mini.collab.scope(); return s.kind === "personal" || !s.self?.id ? null : s; } catch { return null; }
@@ -77,7 +83,7 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
     let live = true;
     let room: TeamRecipes | null = null;
     let off = () => {};
-    openTeamRecipes(mini.collab).then((r) => {
+    openTeamRecipes(mini.collab, (words, item) => mini.shared?.did?.(words, item)).then((r) => {
       if (!live) { r?.close(); return; }
       room = r;
       if (r) off = r.onChange(() => setVersion((n) => n + 1));
@@ -94,12 +100,12 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
   const runners = useMemo(() => room?.runners() ?? [], [room, version]);
 
   // Read together: what was told is only out of date for someone whose copies are known.
-  const [read, setRead] = useState<{ id: string; links: TeamLinks; told: ReadonlySet<string> }>({ id: "", links: {}, told: NONE });
+  const [read, setRead] = useState<{ id: string; links: TeamLinks; told: ReadonlySet<string>; dealt: DealtWith }>({ id: "", links: {}, told: NONE, dealt: NOTHING });
   const [kept, setKept] = useState(0);
   useEffect(() => {
     if (!scope || !recipes) return;
     let live = true;
-    Promise.all([readLinks(mini.kv, scope.key, recipes, scope.workspaceId), readTold(mini.kv, scope.key, scope.workspaceId)]).then(([links, told]) => { if (live) setRead({ id, links, told }); }, () => undefined);
+    Promise.all([readLinks(mini.kv, scope.key, recipes, scope.workspaceId), readTold(mini.kv, scope.key, scope.workspaceId), readDealt(mini.kv, scope.key, scope.workspaceId)]).then(([links, told, dealt]) => { if (live) setRead({ id, links, told, dealt }); }, () => undefined);
     return () => { live = false; };
   }, [id, recipes, kept]);
 
@@ -107,6 +113,7 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
   const links = read.id === id ? read.links : {};
   /** Without the mark a line that is out of date is only offered on the shared recipe itself. */
   const mark = async (item: TeamRecipe, on: boolean) => { await keepTold(mini.kv, scope.key, item.key, on, scope.workspaceId).catch(() => undefined); setKept((n) => n + 1); };
+  const deal = async (item: string, ranAt: number) => { await keepDealt(mini.kv, scope.key, item, ranAt, scope.workspaceId); setKept((n) => n + 1); };
   const keep = async (recipe: Recipe, link: Omit<TeamLink, "scope" | "made">) => {
     const row: TeamLink = { ...link, scope: scope.key, ...(recipe.createdAt === undefined ? {} : { made: recipe.createdAt }) };
     await mini.kv.set(KEY.team + recipe.id, row, scope.workspaceId);
@@ -120,6 +127,7 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
     me: personName(scope.self?.name) || "A teammate",
     linked: read.id === id,
     told: read.id === id ? read.told : NONE,
+    dealt: read.id === id ? read.dealt : NOTHING,
     name: scope.label.project || scope.label.workspace || "your team",
     offline: status === "offline",
     // Until the room is open the shell's word on the role stands, so nothing jumps in later.
@@ -133,7 +141,9 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
     withdraw: async (s) => ready().withdraw(s),
     answer: async (s, did) => ready().answer(s, did),
     shareInstead: async (item, recipe) => ready().shareInstead(item.key, recipe),
-    shareResult: async (r, instead) => ready().shareResult(r, instead.map((x) => x.key)),
+    // Shared already, whatever becomes of the mark: without it the result is only offered once more.
+    shareResult: async (r, instead, ranAt) => { await ready().shareResult(r, instead.map((x) => x.key)); if (r.from) await deal(r.from, ranAt).catch(() => undefined); },
+    putAway: (item, ranAt) => deal(item.key, ranAt),
     stopResult: async (r) => ready().stopResult(r.key),
     tellRuns: async (item, when) => { await ready().tellRuns(item.key, when); await mark(item, true); },
     stopRuns: async (item) => { await ready().stopRuns(item.key); await mark(item, false); },
