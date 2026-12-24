@@ -228,7 +228,7 @@ describe("a pin of a teammate", () => {
 
   it("can be removed by who looks after the team, after a question, and by no other teammate", async () => {
     await kimPins(text("42"));
-    await hers.shareRun(id, { v: 1, mark: "m", scripts: 1, failed: [], checks: [] }); await settle();
+    await hers.shareRun(id, { v: 1, mark: "m", scripts: 1, failed: [], stopped: 0, examples: 0, passed: 0 }); await settle();
     await open();
     expect([button("Remove Kim’s pin…"), button("Remove how it ran for Kim…")]).toEqual([undefined, undefined]);
     must(current).unmount();
