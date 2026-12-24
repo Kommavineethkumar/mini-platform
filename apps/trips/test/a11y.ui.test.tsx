@@ -96,6 +96,14 @@ it("the days are second headings, said in full, and what stands on them are list
   expect(root.querySelector("ul")?.getAttribute("role")).toBe("list");
 });
 
+it("a thing on the plan with nothing more to say has no empty line under it", async () => {
+  const id = await tuscany();
+  await run("trips.plan.add.v1", { trip: id, text: "Uffizi", day: "2027-05-15" });
+  await mount({ trip: id });
+  expect(nameOf(root.querySelector("li button"))).toBe("Uffizi");
+  expect(root.querySelector(".tr-lines")).toBeNull();
+});
+
 it("what is typed onto the plan or the list is said, and what is there already is an error of the line", async () => {
   const id = await tuscany();
   await run("trips.packing.add.v1", { trip: id, items: ["Hat"], group: "Clothes" });

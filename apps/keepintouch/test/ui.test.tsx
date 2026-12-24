@@ -194,6 +194,30 @@ describe("home", () => {
     expect(text()).toContain("Hannah's birthday is today");
     expect(shell.setTitle).toHaveBeenLastCalledWith("Keep in touch", "Birthday today");
   });
+  it("shows a birthday that just passed until there is a talk, and takes what was said from the message", async () => {
+    const id = await add("Ines", { birthday: "1990-12-22" });
+    await mount();
+    expect(group("Just passed")).toContain("Ines's birthday");
+    expect(group("Just passed")).toContain("2 days ago · turned 36");
+    await press("Talked to Ines today");
+    expect(group("Just passed")).toBe("");
+    await press("Add what was said");
+    await key(await type("What was said", "Loved the card"), "Enter");
+    expect(dialog()).toBeNull();
+    const talks = async () => (await host.run<{ person: { talks: { date: string; note?: string }[] } }>(worker, "keepintouch.person.get.v1", { id })).person.talks.map((t) => [t.date, t.note]);
+    expect(await talks()).toEqual([["2026-12-24", "Loved the card"]]);
+    await press("Undo");
+    expect(await talks()).toEqual([["2026-12-24", undefined]]);
+  });
+  it("shows someone who was just added, whatever circle was looked at", async () => {
+    await add("Omar", { circles: ["Family"] }); await add("Lina", { circles: ["Work"] });
+    await mount();
+    await press("Family");
+    expect(group("Family")).not.toContain("Lina");
+    await press("Add person");
+    await key(await type("Name", "Noor"), "Enter");
+    expect(group("Everyone")).toContain("Noor");
+  });
   it("shows the host's words when the list cannot be read, and when a change fails", async () => {
     const real = shell.call;
     shell.call = () => Promise.reject(new Error("Keep in touch has not been allowed to use storage.kv."));

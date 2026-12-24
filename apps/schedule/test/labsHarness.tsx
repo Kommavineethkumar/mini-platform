@@ -47,7 +47,7 @@ export class FakeRoom {
 /** A room beside the schedule (the answers, the busy times): entries carry who wrote them, as the Portal records it, and a batch writes. */
 export class RepliesFake extends FakeRoom {
   write = (ops: { op: "set" | "del"; id: string; value?: unknown }[], by = "u1") => {
-    for (const o of ops) this.rows = [...this.rows.filter((r) => r.id !== o.id), ...(o.op === "set" ? [{ id: o.id, value: o.value, seq: ++this.seq, by }] : [])];
+    for (const o of ops) this.rows = [...this.rows.filter((r) => r.id !== o.id), ...(o.op === "set" ? [{ id: o.id, value: o.value, seq: ++this.seq, by, at: Date.now() }] : [])];
     this.tell();
   };
   batch = vi.fn(async (ops?: Parameters<RepliesFake["write"]>[0]) => { this.write(ops ?? []); });
@@ -104,6 +104,9 @@ export const lab = {
   opened: [] as string[],
   /** Set to refuse the Only me room, as when it cannot be opened. */
   privateError: undefined as Error | undefined,
+  /** The item the view names for the team, each time it said another, and whoever opens a teammate's key. */
+  sharedItems: [] as ({ key: string; title: string } | null)[],
+  onShared: undefined as ((key: string) => void) | undefined,
   kv: new Map<string, unknown>(),
   kvFails: false,
   cap: vi.fn(async (_cap: string, op: string, input: { key: string; value?: unknown }): Promise<unknown> => {
@@ -170,6 +173,10 @@ export const sdkMock = (real: object) => ({
       scope: () => lab.shared.scope,
     },
     get ui() { return { setTitle: () => {}, openView: lab.openView, ...(lab.toast ? { toast: lab.toast } : {}) }; },
+    shared: {
+      show: (item: { key: string; title: string } | null) => { lab.sharedItems.push(item); },
+      onOpen: (fn: (key: string) => void) => { lab.onShared = fn; return () => { lab.onShared = undefined; }; },
+    },
     activeInterval: (fn: () => void, _ms: number, o?: { immediate?: boolean }) => { if (o?.immediate) fn(); return () => {}; },
     cap: lab.cap,
     call: (action: string, input: unknown) => lab.call(action, input),
@@ -220,6 +227,8 @@ export function setUp(now: number, width = 1200) {
   lab.busyError = undefined;
   lab.opened = [];
   lab.privateError = undefined;
+  lab.sharedItems = [];
+  lab.onShared = undefined;
   lab.kv.clear();
   lab.kvFails = false;
   lab.cap.mockClear();

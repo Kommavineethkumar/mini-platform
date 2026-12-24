@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { packageIconSource } from "./PackageIcon";
 import { catalogLine, greetName } from "./sections/Home";
-import { viaWords } from "./sections/Messages";
+import { viaWords } from "@mini/sdk/conversations";
 import { projectsLine } from "./sections/Projects";
 import { greeting } from "./util";
 
@@ -30,6 +30,8 @@ it("counts the projects in words", () => {
 it("names an app that wrote a message by its name, and Portal not at all", () => {
   expect(viaWords("dev.mini.portal")).toBeUndefined();
   expect(viaWords("dev.mini.agent")).toBe("Agent");
+  expect(viaWords("dev.mini.checkin")).toBe("Check-ins");
+  expect(viaWords("com.acme.notes")).toBe("Notes (not from Mini)");
   expect(viaWords("scout")).toBe("scout");
   expect(viaWords(undefined)).toBeUndefined();
 });

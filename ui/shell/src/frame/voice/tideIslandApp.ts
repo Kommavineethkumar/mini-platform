@@ -26,6 +26,7 @@ import { labTide } from "../../state/labSignals";
 import { glanceRequest } from "../../state/glanceSafe";
 import { glanceAudience } from "../../state/glanceSafeStore";
 import { audienceContext } from "../../state/audience";
+import { askSentence } from "../../state/askWords";
 import { dismissedRequests, islandEntries, livePending } from "../../state/store";
 import { quietHeldRequests } from "../../state/quietSignals";
 import { focusHeldRequests, unionHeld } from "../../state/focusDimSignals";
@@ -74,7 +75,7 @@ const guardClock = signal(0);
 export function showsWords(r: ApprovalRequest): boolean {
   const ctx = audienceContext.value;
   if (ctx.locked || ctx.presenting) return false;
-  const seen = glanceRequest({ summary: r.summary, actor: "", kindLabel: r.kind }, glanceAudience.value);
+  const seen = glanceRequest({ summary: askSentence(r), actor: "", kindLabel: r.kind }, glanceAudience.value);
   return seen.inPlace && !seen.reduced;
 }
 

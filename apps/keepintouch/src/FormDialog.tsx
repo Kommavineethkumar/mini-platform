@@ -53,6 +53,12 @@ export function TalkDialog({ name, talk, today, onSave, ...rest }: Entry<{ date:
   );
 }
 
+/** What was said in the talk that was noted a moment ago. */
+export function SaidDialog({ name, onSave, onClose }: Pick<Entry<string>, "name" | "onSave" | "onClose">) {
+  const [note, setNote] = useState("");
+  return <FormDialog title="What was said" sub={name} save="Save" onSave={() => onSave(note)} onClose={onClose}><Field ariaLabel="What was said" value={note} onInput={setNote} placeholder="The new job starts in March" autoFocus /></FormDialog>;
+}
+
 export function NoteDialog({ name, note, onSave, today: _today, ...rest }: Entry<string> & { note: Note }) {
   const [text, setText] = useState(note.text);
   return <FormDialog title="Change this note" sub={name} save="Save changes" onSave={() => onSave(text)} {...rest}>{(wrong) => <TextArea label="Worth remembering" {...wrong} invalid={wrong.invalid && !text.trim()} value={text} onInput={setText} rows={4} />}</FormDialog>;

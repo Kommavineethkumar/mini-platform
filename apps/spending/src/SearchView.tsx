@@ -28,7 +28,7 @@ export function SearchView({ desk, version, onClose }: { desk: Desk; version: nu
 
   const sum = found && desk.money.say(minorOf(found.total, desk.money));
   return (
-    <search class="search" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}>
+    <search class="search" onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}>
       <div ref={field} class="search-bar">
         <Field icon="search" ariaLabel="Search all months" placeholder="Search all months" value={query} onInput={setQuery} />
         <IconButton icon="x" label="Close search" onClick={onClose} />

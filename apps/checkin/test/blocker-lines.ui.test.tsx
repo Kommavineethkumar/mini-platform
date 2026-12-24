@@ -143,3 +143,36 @@ it("leaves a project's shared check-ins to the row under each one, which everyon
     expect(root.querySelector(".blocker-line")).toBeNull();
   } finally { request.mockImplementation(inner); delete (fake as unknown as { kv?: unknown }).kv; }
 });
+
+const BRING = ["schedule.meetings.next.v1", "notes.meeting.add.v1", "notes.meeting.undo.v1"];
+it("puts a blocker on the list of one of the person's next meetings, with or without the Board here", async () => {
+  const start = Date.now() + 3_600_000, asks: [string, unknown][] = [], toast = vi.fn();
+  const host = fake as unknown as { invoke?: unknown; ui: Record<string, unknown> };
+  host.invoke = async (action: string, input: unknown) => {
+    asks.push([action, input]);
+    return { status: "ok", output: action === "schedule.meetings.next.v1" ? { meetings: [{ key: "ev1", title: "Design review", start, end: start + 1, others: true }] } : { id: "b_1", added: true, waiting: true } };
+  };
+  host.ui.toast = toast;
+  try {
+    installed = [...installed, ...BRING];
+    saveLocal([blocked("- Waiting for the contract\n  The venue has it\n- No access to photos")]);
+    await mount(App);
+    expect(acts()).toEqual(["Bring up in a meeting…", "Make a task", "Bring up in a meeting…", "Make a task"]);
+    expect(asks).toEqual([]);
+    await click("Bring up in a meeting…");
+    must([...document.querySelectorAll<HTMLButtonElement>('.mini-menu [role="menuitem"]')].find(b => b.textContent?.includes("Design review")), "Design review").click();
+    await settle();
+    expect(asks.map(([a]) => a)).toEqual(["schedule.meetings.next.v1", "notes.meeting.add.v1"]);
+    // Only the line itself goes along, not what was written under it.
+    expect(asks[1]?.[1]).toMatchObject({ key: "ev1", text: "Waiting for the contract", from: { app: "dev.mini.checkin", label: "Check-ins" } });
+    expect(JSON.stringify(asks)).not.toContain("venue");
+    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/^Added to Design review, /), "Undo");
+    expect(made).toEqual([]);
+    await reset();
+    installed = BRING;
+    saveLocal([blocked("- Waiting for the contract")]);
+    await mount(App);
+    expect(acts()).toEqual(["Bring up in a meeting…"]);
+    expect(root.textContent).not.toContain("A task goes on");
+  } finally { delete host.invoke; delete host.ui.toast; }
+});

@@ -41,8 +41,8 @@ export function PhotoRow({ name, count, photos, onOpen }: { name: string; count:
   );
 }
 
-export function PhotoDialog({ name, photos, start, onFirst, onRemove, onClose }: {
-  name: string; photos: readonly Shown[]; start: number; onFirst: (photo: string) => void; onRemove: (photo: string) => void; onClose: () => void;
+export function PhotoDialog({ name, photos, start, onFirst, onRemove, onSaved, onClose }: {
+  name: string; photos: readonly Shown[]; start: number; onFirst: (photo: string) => void; onRemove: (photo: string) => void; onSaved: (words: string) => void; onClose: () => void;
 }) {
   const [shown, setShown] = useState(photos[start]?.id);
   /** What a press changed, for a screen reader: the focus stays on the button. */
@@ -74,7 +74,7 @@ export function PhotoDialog({ name, photos, start, onFirst, onRemove, onClose }:
       footer={<>
         <Button kind="ghost" class="bl-foot-start" onClick={() => onRemove(photo.id)}>Remove photo</Button>
         {index > 0 && <Button onClick={() => { onFirst(photo.id); setSaid("This photo shows in the list now"); }}>Show in the list</Button>}
-        <Button onClick={() => saveFile(`${name}${photos.length > 1 ? ` ${index + 1}` : ""}.jpg`.replace(/[\\/:*?"<>|]/g, "-"), jpegOf(photo.url), "image/jpeg")}>Save to a file</Button>
+        <Button onClick={() => onSaved(saveFile(`${name}${photos.length > 1 ? ` ${index + 1}` : ""}.jpg`.replace(/[\\/:*?"<>|]/g, "-"), jpegOf(photo.url), "image/jpeg"))}>Save to a file</Button>
         <Button onClick={zoom}>{large ? "Zoom out" : "Zoom in"}</Button>
       </>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys do what the two buttons do */}

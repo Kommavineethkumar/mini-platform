@@ -101,7 +101,7 @@ it("deleted things are a list; bringing one back and emptying it are said", asyn
 
 it("a large photo has one name, and the next one and the one for the list are said", async () => {
   const photos = [{ id: "a", url: "data:,a" }, { id: "b", url: "data:,b" }];
-  await act(async () => { render(<PhotoDialog name="Drill" photos={photos as never} start={0} onFirst={() => {}} onRemove={() => {}} onClose={() => {}} />, root); });
+  await act(async () => { render(<PhotoDialog name="Drill" photos={photos as never} start={0} onFirst={() => {}} onRemove={() => {}} onSaved={() => {}} onClose={() => {}} />, root); });
   expect(document.querySelector("img")?.getAttribute("alt")).toBe("Drill");
   expect(said()).toEqual([]);
   await press("Next photo");
