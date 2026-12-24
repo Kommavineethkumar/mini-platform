@@ -57,20 +57,22 @@ export function CardCode({ contact, mine, show, onShow, onSaveFile, onClose }: C
     timer.current = window.setTimeout(() => setSaid(""), 1600);
   };
   return (
-    <Dialog title={mine ? "Your card" : <bdi>{name}</bdi>} label={mine ? "Your card" : `Card of ${name}`} sub="Point a phone’s camera at the code to save this card." width={400} onClose={onClose}
+    <Dialog title={mine ? "Your card" : <bdi>{name}</bdi>} label={mine ? "Your card" : `Card of ${name}`} sub="Point a phone’s camera at the code to save this card." width={640} onClose={onClose}
       footer={<>
         <Button onClick={() => void copy()}>{said || "Copy as text"}</Button>
         <Button onClick={() => onSaveFile(pickCard(card, on))}>Save as a file</Button>
       </>}>
-      {problem
-        ? <div class="pp-code pp-code-none"><Icon name="qr" size={28} /><p>{problem}</p></div>
-        : <Code text={codeText(card, on)} label={`Code to scan: the card of ${name}`} />}
-      <fieldset class="pp-code-parts">
-        <legend class="pp-h2">What is in it</legend>
-        <Checkbox checked disabled label={<bdi>{name}</bdi>} sub="Name, always in" />
-        {parts.map((p) => <Checkbox key={p.key} checked={on.has(p.key)} onChange={(yes) => tick(p.key, yes)} label={<bdi>{p.value}</bdi>} sub={<bdi>{p.label}</bdi>} />)}
-      </fieldset>
-      <p class="pp-quiet">What you wrote under About, tags and days to talk again never go in.</p>
+      <div class="pp-code-both">
+        {problem
+          ? <div class="pp-code pp-code-none"><Icon name="qr" size={28} /><p>{problem}</p></div>
+          : <Code text={codeText(card, on)} label={`Code to scan: the card of ${name}`} />}
+        <fieldset class="pp-code-parts">
+          <legend class="pp-h2">What is in it</legend>
+          <Checkbox checked disabled label={<bdi>{name}</bdi>} sub="Name, always in" />
+          {parts.map((p) => <Checkbox key={p.key} checked={on.has(p.key)} onChange={(yes) => tick(p.key, yes)} label={<bdi>{p.value}</bdi>} sub={<bdi>{p.label}</bdi>} />)}
+          <p class="pp-quiet">What you wrote under About, tags and days to talk again never go in.</p>
+        </fieldset>
+      </div>
       <span class="sr-only" role="status">{problem ?? said}</span>
     </Dialog>
   );

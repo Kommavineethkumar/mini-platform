@@ -432,7 +432,7 @@ export function App() {
           )}
           {!wanted && !tagNow && (near.length > 0 || pairs.length > 0) && (
             <div class="pp-lines">
-              {near.length > 0 && <button type="button" class="pp-line" aria-current={place.at === "coming" || (place.at === "none" && !narrow) ? "true" : undefined} onClick={() => open({ at: "coming" })}><Icon name="cal" size={14} /><span class="pp-line-text"><b>Coming up</b><span class="pp-row-under"><bdi>{soonSaid(near)}</bdi></span></span></button>}
+              {near.length > 0 && <button type="button" class="pp-line" aria-current={!picks.on && (place.at === "coming" || (place.at === "none" && !narrow)) ? "true" : undefined} onClick={() => open({ at: "coming" })}><Icon name="cal" size={14} /><span class="pp-line-text"><b>Coming up</b><span class="pp-row-under"><bdi>{soonSaid(near)}</bdi></span></span></button>}
               {pairs.length > 0 && place.at !== "same" && <div class="pp-line pp-line-same"><Icon name="usercopy" size={14} /><span class="pp-line-text">{sameSaid(pairs)}</span><Button size="sm" label={`Look: ${sameSaid(pairs)}`} onClick={() => open({ at: "same" })}>Look</Button></div>}
             </div>
           )}
