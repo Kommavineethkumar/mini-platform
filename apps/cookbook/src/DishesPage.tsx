@@ -5,7 +5,7 @@ import { aboutRow } from "./answers";
 import type { Desk } from "./api";
 import { type DishRow, findDishes, flat } from "./dish";
 import { useScrolledOn } from "./motion";
-import { More, type MoreItem, Words } from "./parts";
+import { Dots, More, type MoreItem, Words } from "./parts";
 import { moveRows } from "./rowStops";
 import { counted } from "./sentences";
 
@@ -43,6 +43,7 @@ export function DishesPage({ dishes, tags, desk, onAdd, onSamples }: {
           action={<Button kind="primary" onClick={() => onAdd(false)}>Add a dish</Button>} />
         <div class="starters">
           <Button icon="copy" onClick={() => onAdd(true)}>Paste a whole recipe</Button>
+          <Button icon="upload" onClick={desk.bringIn}>Import recipes</Button>
           <Button icon="plus" onClick={onSamples}>Add three simple dishes to try</Button>
         </div>
       </div>
@@ -52,9 +53,11 @@ export function DishesPage({ dishes, tags, desk, onAdd, onSamples }: {
   return (
     <>
       <header class="head">
-        <h1 aria-live="polite">{narrowed ? `${counted(found.length, "dish", "dishes")} found` : counted(dishes.length, "dish", "dishes")}</h1>
+        <h1>{narrowed ? `${counted(found.length, "dish", "dishes")} found` : counted(dishes.length, "dish", "dishes")}</h1>
         <Button kind="primary" icon="plus" onClick={() => onAdd(false)}>Add a dish</Button>
-        <More label="More" items={[{ label: "Paste a whole recipe", icon: "copy", onSelect: () => onAdd(true) }]} />
+        <More label="More" items={[
+          { label: "Paste a whole recipe", icon: "copy", onSelect: () => onAdd(true) }, { label: "Import", icon: "upload", onSelect: desk.bringIn }, { label: "Export", icon: "download", onSelect: () => desk.takeOut() },
+        ]} />
       </header>
       {(dishes.length >= SEARCH_FROM || tags.length > 0) && (
         <div class="finders" ref={search}>
@@ -67,12 +70,14 @@ export function DishesPage({ dishes, tags, desk, onAdd, onSamples }: {
           )}
         </div>
       )}
+      {/* Nothing found is said by the panel below, and a dish added or deleted by its message. */}
+      <p class="sr-only" role="status">{narrowed && found.length > 0 ? `${counted(found.length, "dish", "dishes")} found` : ""}</p>
       {found.length === 0 && <EmptyPanel size="compact" announce title="No dish has all of these" secondary={{ label: "Show all dishes", onClick: () => { setQuery(""); setChosen(null); search.current?.querySelector("input")?.focus(); } }} />}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul ref={list} class="rows" role="list" aria-label="Dishes" onKeyDown={moveRows}>
         {found.slice(0, chunk.shown).map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={aboutRow(d)} data-dish={d.id} data-col="open" onClick={() => desk.openDish(d.id)} actions={<span data-col="menu"><More label={`More for ${d.name}`} items={dishMenu(d, desk)} /></span>} />
+            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={aboutRow(d)} />} data-dish={d.id} data-col="open" onClick={() => desk.openDish(d.id)} actions={<span data-col="menu"><More label={`More for ${d.name}`} items={dishMenu(d, desk)} /></span>} />
           </li>
         ))}
       </ul>

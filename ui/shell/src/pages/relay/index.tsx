@@ -93,6 +93,9 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const statusText = status.state === "running" ? "Other devices can open this Mini."
     : status.state === "starting" ? "Getting an address…"
     : needs.length ? "Finish the steps below first." : "Nobody can reach this Mini from outside.";
+  const on = status.state === "running";
+  const devicesNow = <Setting id="relay-protocol" title="Devices now" sub={pairedSessionsText(status.sessions ?? 0)} />;
+  const pairing = <RelayPairing key={`${status.state}:${status.url}:${pairEpoch}:${!!load.error}`} enabled={!blocked && on && !!status.url} toast={props.toast} />;
   return <>
     <SectionHead title="Use Mini remotely" sub="Open this Mini from your phone or another computer."
       right={<Button size="sm" onClick={() => props.navigate(props.dedicated ? "settings" : "relay", props.dedicated ? { section: "relay" } : undefined)}>{props.dedicated ? "Show in Settings" : "Open on its own page"}</Button>} />
@@ -116,10 +119,6 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         {/* With something unsaved, it is said in the bar at the bottom, which stays in sight. */}
         {!dirty && <ErrorNote error={act.error} />}
       </div>}
-      {status.url && status.state === "running" && (
-        <Setting id="relay-url" title="Address" sub={<><Code>{status.url}</Code><div style={{ marginTop: "var(--sp-1)" }}>{data.config.mode === "direct" ? "Open it in a browser on the other device to sign in or pair." : "To let a new device in, use Pair another device below. For a bookmark that keeps working, use Persistent link."}</div></>}
-          control={<Button icon="copy" disabled={blocked} onClick={() => void copy(status.url!, "Address copied")}>Copy address</Button>} />
-      )}
       {/* The steps are for while it starts, or to see where it stopped; once it is on, the line above says so. */}
       {prog.visible && status.state !== "running" && <div class="set-row" style={{ display: "block" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--fill)", border: "1px solid var(--hair)" }}>
@@ -148,8 +147,19 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
           </div>
         </div>
       </div>}
-      <Setting id="relay-protocol" title="Devices now" sub={pairedSessionsText(status.sessions ?? 0)} />
+      {!on && devicesNow}
     </SettingGroup>
+    {/* On: letting a device in is what comes next, so it is straight after Turn off; how it is reached is set up by then. */}
+    {on && <>
+      {pairing}
+      <SettingGroup id="relay-address">
+        {status.url && (
+          <Setting id="relay-url" title="Address" sub={<><Code>{status.url}</Code><div style={{ marginTop: "var(--sp-1)" }}>{data.config.mode === "direct" ? "Open it in a browser on the other device to sign in or pair." : "To let a new device in, use Pair another device above. For a bookmark that keeps working, use Persistent link."}</div></>}
+            control={<Button icon="copy" disabled={blocked} onClick={() => void copy(status.url!, "Address copied")}>Copy address</Button>} />
+        )}
+        {devicesNow}
+      </SettingGroup>
+    </>}
     <SettingGroup id="relay-kind" title="How devices reach this computer">
       {/* Arrow keys choose between the cards, as in any radio group, skipping one the host cannot run; the choice is a
           draft until Save or Start, so moving through them costs nothing. */}
@@ -175,7 +185,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         <Code>{status.originPort || config.originPort ? `http://127.0.0.1:${status.originPort || config.originPort}` : "Shown once Mini knows it."}</Code>
       </div>}
     </SettingGroup>
-    <RelayPairing key={`${status.state}:${status.url}:${pairEpoch}:${!!load.error}`} enabled={!blocked && status.state === "running" && !!status.url} toast={props.toast} />
+    {!on && pairing}
     {(status.state === "running" || (status.sessions ?? 0) > 0) && !load.error && <RelaySessions count={status.sessions ?? 0} onRevoke={load.reload} />}
     <RelayDevices sessions={status.sessions ?? 0} />
     <SettingGroup id="relay-startup" title="When Mini runs">

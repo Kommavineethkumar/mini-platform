@@ -89,7 +89,13 @@ export interface LiveHooks {
   onLogChange?(): void;
   /** Labs, What to do after a command fails: its Run again and Ask the Agent were pressed in this session. */
   onRunAgain?(id: string): void;
+  /** Run only the tests that failed again: the runner's own command for them, in the folder they ran in. */
+  onRunOnly?(id: string, command: string, cwd: string): void;
   onAskLast?(id: string): void;
+  /** ... and its words, which go to where the command started. */
+  onShowLast?(id: string): void;
+  /** That line came or went. */
+  onAfterLine?(): void;
   /** The chat that waits for the command that ended last here (sameChat.ts). */
   tellOf?(id: string): Tell | null;
   /** Open (or close) the list of the errors of the last command. */
@@ -489,12 +495,16 @@ export class LiveSession {
       ask: () => h.onAskLast?.(this.id),
       tell: () => h.tellOf?.(this.id) ?? null,
       again: () => h.onRunAgain?.(this.id),
+      only: (command, cwd) => h.onRunOnly?.(this.id, command, cwd),
       list: () => (this.settings.labsOpenErrors && h.onListErrors ? () => h.onListErrors?.() : null),
       moved: () => { this.refreshCopilot(); this.refreshAskPill(); },
-      shown: () => h.onLogChange?.(),
+      start: () => h.onShowLast?.(this.id),
+      shown: () => { h.onLogChange?.(); h.onAfterLine?.(); },
     });
     this.afterFail.schedule();
   }
+  /** The line after a failure is on screen and says that it failed. */
+  get failureInLine(): boolean { return this.afterFail?.saysFailed ?? false; }
   /** The line after a failure offers its errors, so the tab bar does not count them a second time. */
   get errorsInLine(): boolean { return this.afterFail?.offersErrors ?? false; }
 

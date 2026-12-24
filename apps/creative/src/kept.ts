@@ -22,7 +22,7 @@ export const KEPT_SESSIONS = 300;
 /** The longest value that is stored. */
 export const KEPT_LONGEST = 64_000;
 /** Keys that hold something about one session, so they add up; the others are one each. */
-const PER_SESSION = /^creative\.(seen|looked|last|arrived|screenPeek|order|together|recap\.shown)\./;
+const PER_SESSION = /^creative\.(seen|looked|last|arrived|screenPeek|order|together|came|recap\.shown|along\.try|heard\.hidden|hostnotes\.seen|namesOff\.mine)\./;
 
 const prefixOf = (who: KeptFor): string => `${KEPT_PREFIX}${JSON.stringify([who.person])}:`;
 /** Where a value is stored for this person. */

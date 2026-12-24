@@ -7,6 +7,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { mini, type MiniShared, type ShownItem } from "@mini/sdk";
 import { CANVAS_ROOM, type CanvasRoom } from "./collab";
+import type { DocOp } from "./model";
 
 /** What Canvas says for a teammate's board it does not have. */
 export const SHARED_BOARD_GONE = "That board is not shared here any more. The board you had open is unchanged.";
@@ -21,6 +22,23 @@ export function sharedBoardOf(room: Pick<CanvasRoom, "name" | "scope" | "status"
   if (!room || board !== null || room.name !== CANVAS_ROOM || room.scope.kind === "personal" || room.status === "closed" || room.status === "access-removed") return null;
   const where = (room.scope.kind === "project" && room.scope.label.project) || room.scope.label.workspace;
   return { key: CANVAS_ROOM, title: `${where} board`, discussion: false };
+}
+
+/** What an edit did, for the team's "What changed" list, after the person's name. Never what a shape says. */
+export function editWords(ops: readonly DocOp[]): string {
+  if (ops.some((o) => o.op === "create")) return "added to the board";
+  return ops.length > 0 && ops.every((o) => o.op === "delete") ? "removed things from the board" : "changed the board";
+}
+
+/** A drag is written many times a second, and Mini puts calls this close together into one line anyway. */
+const SAME_MS = 2000;
+let last = { words: "", at: 0 };
+/** This person changed the board on screen by hand and it is saved. Nothing is sent for a board that is not the team's. */
+export function boardDid(ops: readonly DocOp[]): void {
+  const words = editWords(ops), at = Date.now();
+  if (words === last.words && at - last.at < SAME_MS) return;
+  last = { words, at };
+  sharedApi()?.did?.(words);
 }
 
 export function useSharedBoard(o: {

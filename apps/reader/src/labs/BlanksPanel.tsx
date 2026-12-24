@@ -99,7 +99,7 @@ export function BlanksPanel({ api, s, narrow }: { api: LabsApi; s: DocState; nar
         {unread}
         {got.cut && <p>This PDF has more fields than Reader can list, so some are missing here.</p>}
         {got.xfa && <p>Part of this form is of a kind Reader can’t read, so some fields may be missing.</p>}
-        <p>This goes by what is saved in the file. Reader does not fill in forms.</p>
+        <p>This goes by what is saved in the file.</p>
         <p>A box that is not ticked counts as blank only when it is required.</p>
         {deps.view() !== "page" && <p>The reading view has no fields, so going to one shows the pages.</p>}
       </div>

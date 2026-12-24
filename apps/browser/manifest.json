@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.37.0",
+  "version": "1.40.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3495,7 +3495,7 @@
     {
       "id": "browser.kept.list.v1",
       "title": "List kept things",
-      "description": "Lists bookmarks (and, for the person and Notes only, pages waiting on Read later, and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. Never history, open tabs or anything from a private tab.",
+      "description": "Lists bookmarks (and, for the person and Notes only, pages waiting on Read later, and highlighted pages when Labs' Gathered highlights is on) as kept.items rows for Notes, newest first. With a query, for the same two, it also looks in the words of highlights, in your notes on them and in the saved copies of Read later, and answers the line where the words stand. Never history, open tabs or anything from a private tab.",
       "input": {
         "type": "object",
         "properties": {
@@ -3589,6 +3589,29 @@
         "required": [
           "sections"
         ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.kept.item.v1",
+      "title": "One kept thing in full",
+      "description": "For Notes (kept.items 1.1): one row of browser.kept.list.v1 again, and for a highlight its whole words and your note on it. The same rule as the list: highlights and Read later only for you and Notes; any other caller gets item null for them. Read-only.",
+      "input": {
+        "type": "object",
+        "required": ["source", "id"],
+        "properties": {
+          "source": { "type": "string", "maxLength": 32 },
+          "id": { "type": "string", "maxLength": 128 }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": { "type": ["object", "null"] },
+          "text": { "type": "string" },
+          "facts": { "type": "array" }
+        }
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -3864,7 +3887,7 @@
   "capabilities": [
     {
       "id": "actions.invoke",
-      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests, and ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
+      "reason": "Read selected page text aloud with Voice when you ask, save a page to read later in Articles when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, keep a picture of a page, or the files on it that you pick, in Files when you ask, save a how-to guide you made to Notes when you press Save to Notes, say on a task in Board that a page check passes again when you press Say so on the task, ask the Agent which parts of a page to put on a live card when you say what it should show or let it pick for suggested cards (Labs), and, only if you turn it on, ask Focus which sites wait during your focus block and hand it the pages to keep for you (Labs)."
     },
     {
       "id": "host.webview",
@@ -3872,7 +3895,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
+      "reason": "Ask the Agent about the page you are reading, put highlights or a tab group on a board in Canvas, take the highlights of a page into a session in Creative, open your Dashboard or what a widget on the new tab page shows, and open Recipes with a page to run one on it or to save your open tabs in a note every week."
     },
     {
       "id": "condense",
@@ -4021,7 +4044,7 @@
       "key": "pdfLinks",
       "type": "enum",
       "title": "PDF links",
-      "description": "When a link downloads a PDF: open it in Reader, offer to, or only keep the download. Private and agent tabs only keep it.",
+      "description": "When a link downloads a PDF: open it in Reader, which keeps a copy in the PDFs folder of your workspace, offer to, or only keep the download. Private and agent tabs only keep it.",
       "options": [
         "reader",
         "ask",
@@ -4128,6 +4151,13 @@
       "default": false
     },
     {
+      "key": "labsCollect",
+      "type": "boolean",
+      "title": "Labs: Save what's on this page",
+      "description": "See every document, picture and recording a page holds in one list, tick what you want, and save it all to one folder in Files. Files get readable names from the page, nothing is replaced, and a note in the folder says where they are from. Come back later and Mini ticks only what is new. It reads the one page you are on. Private tabs leave nothing behind but the files. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsFrameRefused",
       "type": "boolean",
       "title": "Labs: This site does not allow embedding",
@@ -4168,6 +4198,27 @@
       "title": "Labs: Compare pages",
       "description": "Set 2 to 6 open tabs side by side: a column for each page and a row for each fact, like price, weight or check-in, read on this device from what the pages say about themselves. Press a value to see its place on the page. A price that changes while you look says what it was. Private tabs and the Agent's tabs are never compared, and what you compared stays on this device until you delete it or clear site data. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsNotices",
+      "type": "boolean",
+      "title": "Labs: Say no to cookie notices",
+      "description": "When a site opens with a box that asks to allow cookies, Mini presses the site's own \"Reject all\" or \"Only necessary\" for you, or switches the optional choices off and saves. It never says yes: a box with no way to say no stays for you. A hand at the top shows where it did, and Site information turns it off for a site. Private tabs are answered too, with nothing about them kept, and the Agent's tabs never are. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDarkPages",
+      "type": "boolean",
+      "title": "Labs: Dark websites",
+      "description": "While Mini is dark, websites that have no dark look of their own are shown dark, with their brand colours kept and photos untouched. The Browser's menu has Dark page to see a site as it was made, and remembers it for that site. A site that is dark already, private tabs, the Agent's tabs and printed pages stay as they are. Everything happens on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsDetails",
+      "type": "boolean",
+      "title": "Labs: Fill in your details",
+      "description": "Keep your name, address, phone and email once, and fill a form's fields in one press. You see every value and its field first, and untick what you don't want to give. Your details stay on this device, sealed, and no Agent or other app can read them. Card numbers, birth dates, ID numbers and passwords are never kept or filled. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
@@ -4177,10 +4228,11 @@
   "provides": [
     {
       "id": "kept.items",
-      "version": "1.0.0",
+      "version": "1.2.0",
       "features": [
         "list",
-        "about"
+        "about",
+        "item"
       ]
     }
   ]

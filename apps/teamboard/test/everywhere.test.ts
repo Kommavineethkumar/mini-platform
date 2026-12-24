@@ -1,6 +1,6 @@
 // My tasks everywhere: which places there are, what each may answer, and one list of it all. Everything read is untrusted.
 import { describe, expect, it } from "vitest";
-import { CHIPS_FROM, FOLD, MAX_DIGEST, contextOf, digestOf, everyGroups, folded, listed, localTasks, nameHere, onThisBoard, orgTasksOf, placeColours, placeLabels, placesWithTasks, readDigest, readPlaces, sameDigest, sourceHere, sourcesOf } from "../src/everywhere";
+import { CHIPS_FROM, FOLD, MAX_DIGEST, contextOf, everyGroups, folded, listed, localTasks, nameHere, onThisBoard, openDigest, orgTasksOf, placeColours, placeLabels, placesWithTasks, readDigest, readPlaces, sameDigest, sourceHere, sourcesOf } from "../src/everywhere";
 import { seedState } from "../src/personal";
 import type { PersonalState } from "../src/personal";
 import type { Task } from "../src/core";
@@ -95,7 +95,7 @@ describe("an organisation's answer", () => {
 describe("a personal board's digest", () => {
   it("holds what is open for the person and nothing private beyond it", () => {
     const starter = seedState("local:home", 5).tasks[0];
-    const d = must(digestOf(board([task("late"), task("due", { due: TODAY, column: "doing" }), task("done", { column: "done" }), task("bot", { assignee: "bot:me/b1" as Task["assignee"] }), starter]), 9));
+    const d = openDigest([task("late"), task("due", { due: TODAY, column: "doing" }), task("done", { column: "done" }), task("bot", { assignee: "bot:me/b1" as Task["assignee"] }), starter], 9);
     expect(d).toEqual({ v: 1, at: 9, total: 2, tasks: [
       { id: "due", title: "Task due", column: "Doing", due: TODAY, updatedAt: 2 }, { id: "late", title: "Task late", column: "To do", due: null, updatedAt: 2 },
     ] });
@@ -103,17 +103,16 @@ describe("a personal board's digest", () => {
   });
 
   it("keeps at most 200, dated ones first, and says how many there were", () => {
-    const d = must(digestOf(board([...Array.from({ length: 250 }, (_, n) => task(`t${n}`, { updatedAt: n })), task("dated", { due: TODAY })]), 1));
+    const d = openDigest([...Array.from({ length: 250 }, (_, n) => task(`t${n}`, { updatedAt: n })), task("dated", { due: TODAY })], 1);
     expect([d.tasks.length, d.total, d.tasks[0]?.id, d.tasks[1]?.id]).toEqual([MAX_DIGEST, 251, "dated", "t249"]);
   });
 
   it("is none for what is no board, and leaves out broken cards", () => {
-    for (const bad of [null, undefined, {}, { v: 2, tasks: [], comments: [] }, "x"]) expect(digestOf(bad, 1)).toBeNull();
-    expect(must(digestOf(board([null, 4, task("ok"), { id: "x" }]), 1)).tasks.map((t) => t.id)).toEqual(["ok"]);
+    expect(openDigest([null, 4, task("ok"), { id: "x" }], 1).tasks.map((t) => t.id)).toEqual(["ok"]);
   });
 
   it("is read back strictly", () => {
-    const d = must(digestOf(board([task("a")]), 1));
+    const d = openDigest([task("a")], 1);
     expect(readDigest(JSON.parse(JSON.stringify(d)))).toEqual(d);
     for (const bad of [null, 1, [], { v: 2, tasks: [] }, { v: 1 }, { v: 1, tasks: "x" }]) expect(readDigest(bad)).toBeNull();
     expect(readDigest({ v: 1, total: "many", tasks: [null, { id: "a", title: "" }, { id: "b", title: "B", due: 4 }] })).toEqual({ v: 1, at: 0, total: 1, tasks: [{ id: "b", title: "B", column: "", due: null, updatedAt: 0 }] });
@@ -121,9 +120,9 @@ describe("a personal board's digest", () => {
   });
 
   it("is the same when only the time it was made differs", () => {
-    const a = must(digestOf(board([task("a")]), 1));
+    const a = openDigest([task("a")], 1);
     expect(sameDigest(a, { ...a, at: 99 })).toBe(true);
-    expect(sameDigest(a, must(digestOf(board([task("a", { title: "Other" })]), 1)))).toBe(false);
+    expect(sameDigest(a, openDigest([task("a", { title: "Other" })], 1))).toBe(false);
   });
 });
 

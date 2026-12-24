@@ -5,7 +5,6 @@ import type { Ctx } from "./core";
 import { dropDigests, keepDigest } from "./digest";
 import type { PersonStore } from "./digest";
 import { EVERYWHERE_LAB, boardLab } from "./labs";
-import { personalKey } from "./personal";
 
 const WAIT_MS = 400;
 
@@ -24,8 +23,7 @@ export function boardSeen(workspace: string): void {
     waiting.delete(workspace);
     void (async () => {
       // Read again, past what this view knew: the worker may have changed the board since. Refused once the workspace changed.
-      const saved = await mini.kv.get(personalKey(workspace), workspace);
-      if (keeps()) await keepDigest(viewPerson, workspace, saved);
+      if (keeps()) await keepDigest(viewPerson, workspace, { get: (key) => mini.kv.get(key, workspace) as Promise<any> });
     })().catch(() => { /* not allowed, or an older Mini: the board works as before */ });
   }, WAIT_MS));
 }

@@ -34,7 +34,7 @@ export function AddFromMessage({ m, tools, stop }: { m: Message; tools: AddTools
     setAt(at ? null : { x: r.right - WIDTH, y: r.bottom + 4, draft: startOf(m, tools.names, isoDay(), said) });
   };
   return <>
-    <button type="button" class="msg-add" data-add="" tabIndex={stop ? 0 : -1} aria-haspopup="dialog" aria-expanded={!!at}
+    <button type="button" class="msg-add" data-add="add" tabIndex={stop ? 0 : -1} aria-haspopup="dialog" aria-expanded={!!at}
       aria-label={`Add to an app: the message from ${whoText(m.from, tools.names, tools.me)}`} title="Make a task, an event or a note from this message, or from the words you selected in it" onClick={press}>Add to…</button>
     {at && <Popover x={at.x} y={at.y} width={WIDTH} role="dialog" label="Add this message to an app" modal onClose={() => setAt(null)}>
       <AddForm m={m} tools={tools} draft={at.draft} onDone={() => setAt(null)} />
@@ -42,10 +42,10 @@ export function AddFromMessage({ m, tools, stop }: { m: Message; tools: AddTools
   </>;
 }
 
-/** Up and Down go from one message's button to the next. */
+/** Up and Down go from one message's button to the same one of the next. */
 export function moveBetweenAdds(e: KeyboardEvent) {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || !(e.target instanceof HTMLElement) || e.target.dataset.add === undefined) return;
-  const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("[data-add]")];
+  const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(`[data-add="${e.target.dataset.add}"]`)];
   const next = all[all.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1)];
   e.preventDefault();
   next?.focus();

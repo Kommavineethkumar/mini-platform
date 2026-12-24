@@ -10,7 +10,7 @@ import { bare, dueInfo, inOrganisation, isBotTask } from "./core";
 import type { Ctx, Task } from "./core";
 import { dueGroups } from "./dueGroups";
 import type { DueGroup } from "./dueGroups";
-import { PERSONAL_COLUMNS, validState, isUntouchedStarter, upgradeAssignee } from "./personal";
+import { PERSONAL_COLUMNS, isUntouchedStarter, upgradeAssignee } from "./personal";
 
 export interface Named { id: string; name: string }
 /** One workspace of the person's. `id` is the host's own (`acct_1/ws_2` for an organisation's). */
@@ -106,12 +106,7 @@ export interface Digest { v: 1; at: number; total: number; tasks: DigestTask[] }
 const byDue = (a: { due: string | null; updatedAt: number }, b: { due: string | null; updatedAt: number }) =>
   (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.updatedAt - a.updatedAt;
 
-/** What is open for the person on a saved personal board, as "My open tasks" counts it. Null when it is no board. */
-export function digestOf(saved: unknown, now: number): Digest | null {
-  return validState(saved) ? openDigest(saved.tasks, now) : null;
-}
-
-/** The same for the tasks of a personal board that was read already. */
+/** What is open for the person among the tasks of a personal board, as "My open tasks" counts it. */
 export function openDigest(tasks: readonly unknown[], now: number): Digest {
   const last = PERSONAL_COLUMNS.at(-1)?.id;
   const open = (tasks as Task[]).filter(isRecord as (t: unknown) => boolean).map(upgradeAssignee).filter((t) => t.column !== last && !isBotTask(t) && !isUntouchedStarter(t)).flatMap((t) => {

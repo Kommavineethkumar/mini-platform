@@ -1356,7 +1356,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         // Only the menu bar window may ask for a picture of the screen, one press at a time.
                         ShellIpc::MenubarPicture { want } if win == crate::native::MENUBAR_WINDOW => {
                             use crate::screen_picture::{self as picture, Outcome};
-                            if !picture::offered().contains(&want) {
+                            if !native.pictures_offered().contains(&want) {
                                 native.answer_picture(want, &Outcome::Failed);
                             } else if !picture::ask_permission() {
                                 native.answer_picture(want, &Outcome::NotAllowed);
@@ -1371,6 +1371,9 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                             native.hide_menubar();
                             crate::screen_picture::open_permission_settings();
                         }
+                        // Labs is the main window's to speak for.
+                        ShellIpc::MenubarPictureLab { on } if win == crate::registry::MAIN_WINDOW => native.set_picture_lab(on),
+                        ShellIpc::MenubarPictureLab { .. } => tracing::debug!(%win, "the switch for screen pictures from a window that is not the main one"),
                         ShellIpc::MenubarFiles if win == crate::native::MENUBAR_WINDOW => {
                             if native.step_aside(target).is_some() {
                                 let tx = proxy.clone();

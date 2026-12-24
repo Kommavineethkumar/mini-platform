@@ -7,7 +7,8 @@ import { boardWithDigest, dropDigests } from "../src/digest";
 import type { PersonStore } from "../src/digest";
 import { digestKey } from "../src/everywhere";
 import type { Digest } from "../src/everywhere";
-import { personalApi, personalKey } from "../src/personal";
+import { makeTask, personalApi, personalBoard, personalKey } from "../src/personal";
+import type { KvStore } from "../src/personal";
 import { fakePortal } from "./fake-portal";
 
 const WS = "local:ws_1", KEY = digestKey(WS), on = { labsEverywhere: true };
@@ -87,6 +88,28 @@ it("has the digest right after a file was imported by action, and taken back", a
   expect(w.titles()?.sort()).toEqual(["Buy soil, To do", "Call Sam, To do"]);
   await worker["teamboard.import.undo.v1"]({ id: done.id }, w.ctx);
   expect(w.titles()).toEqual([]);
+});
+
+it("has every open task of a board so long that it is kept in parts", async () => {
+  const kv = new Map<string, string>(), kept = new Map<string, unknown>();
+  const same = (key: string, expected: unknown) => kv.get(key) === (expected === undefined || expected === null ? undefined : JSON.stringify(expected));
+  const store: KvStore = {
+    get: async (key) => JSON.parse(kv.get(key) ?? "null"), set: async (key, value) => { kv.set(key, JSON.stringify(value)); },
+    compareExchange: async (key, expected, next) => same(key, expected) && !!kv.set(key, JSON.stringify(next)),
+    swapMany: async (key, expected, entries, gone) => {
+      if (!same(key, expected)) return false;
+      for (const [k, v] of Object.entries(entries)) kv.set(k, JSON.stringify(v));
+      for (const k of gone) kv.delete(k);
+      return true;
+    },
+  };
+  const person: PersonStore = async (op, a) => (op === "set" ? void kept.set(String(a.key), a.value) : { value: kept.get(String(a.key)) });
+  const notes = "n".repeat(2000);
+  await personalBoard(boardWithDigest(store, person, WS), { workspace: WS }).change((s, now) => {
+    s.tasks = Array.from({ length: 900 }, (_, n) => makeTask(WS, `t${n}`, now, { title: `Task ${n}`, notes, column: n < 3 ? "todo" : "done", order: n }));
+  });
+  expect(kv.size).toBeGreaterThan(1); // it is in parts
+  expect((kept.get(KEY) as Digest).tasks.map((t) => t.title).sort()).toEqual(["Task 0", "Task 1", "Task 2"]);
 });
 
 it("passes on a save that failed, and keeps no digest of it", async () => {

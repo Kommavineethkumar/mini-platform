@@ -78,6 +78,13 @@ describe("the model", () => {
     expect(runningWords("ask").sendLabel).toBe("Send: choose steer or queue");
     expect(runningWords("queue").sendLabel).toBe("Queue message");
     expect(runningWords("steer").sendLabel).toBe("Steer the run");
+    // The box says plain words; how it is sent, and the shortcut, are in its tooltip and the send button's.
+    expect(runningWords("ask").placeholder).toBe("Message while it works");
+    for (const how of ["ask", "queue", "steer"] as const) {
+      expect(runningWords(how).placeholder).not.toMatch(/Alt\+Enter/);
+      expect(runningWords(how).sendTitle).toContain("Alt+Enter");
+      expect(runningWords(how).title).toContain("Alt+Enter");
+    }
     expect(runningPlaceholder("ask")).toBe("Message while it works");
     expect(quoteOf("  a\n  b  ")).toBe("a b");
     expect(quoteOf("x".repeat(200))).toHaveLength(140);

@@ -13,6 +13,8 @@ export const BOARD_ACTIONS: readonly string[] = [TASKS, PEOPLE, FIELDS, CREATE];
 const MOST = 500;
 
 export const sentKey = (noteId: string): string => `board:${noteId}`;
+/** The ways back to what a note was made of in other apps (wayBack.ts). */
+export const wayKey = (noteId: string): string => `way:${noteId}`;
 /** Which board a place shows: a project's own, else the workspace's. */
 export const boardKey = (at: Pick<Context, "workspace" | "project">): string => `${at.workspace}/${at.project ?? ""}`;
 
@@ -64,7 +66,7 @@ export async function readBoard(deps: BoardDeps, personal: boolean): Promise<Boa
   return { ...tasks, personal, people, needs };
 }
 
-export const readSent = async (deps: BoardDeps, noteId: string, board: string): Promise<Sent[]> => sentOf(await deps.kv.get(sentKey(noteId))).filter((s) => s.board === board);
+export const readSent = async (deps: Pick<BoardDeps, "kv">, noteId: string, board: string): Promise<Sent[]> => sentOf(await deps.kv.get(sentKey(noteId))).filter((s) => s.board === board);
 
 /** Change the record from what is stored now. `change` answers null to leave it, and then so does this. */
 async function changeSent(deps: BoardDeps, noteId: string, change: (all: Sent[]) => Sent[] | null): Promise<Sent[] | null> {

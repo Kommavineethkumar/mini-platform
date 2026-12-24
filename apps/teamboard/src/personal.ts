@@ -1,11 +1,12 @@
 // The personal board: what Team board is in a local workspace, where there is no organisation portal to reach.
-// One `storage.kv` key per local workspace holds its columns' tasks and comments. It speaks the same `BoardApi` as the
-// portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
+// One `storage.kv` key per local workspace holds its columns' tasks and comments; a long board has more (boardParts.ts). It speaks
+// the same `BoardApi` as the portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
 // No DOM and no host calls here: the view and the worker each pass their own `KvStore`.
 import { addressParts, parseAddress, userAddress, workMoveAllowed, type BotAddress, type TaskAssignee } from "@mini/types";
 import { assigneeKind, bare, groupByColumn, isAssignedTo, isBotTask, moveLocal } from "./core";
 import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task, TaskWork, WorkState } from "./core";
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
+import { boardIsFull, type Kept, layOut, partKey, readKept } from "./boardParts";
 import { MAX_DEPENDENCIES } from "./plan";
 import { untouchedSample, type ProjectPlan } from "./projectPlan";
 import type { DecisionRecord, WorkDecision } from "./decisions";
@@ -21,6 +22,8 @@ export interface KvStore {
    * (`storage.kv` `compareExchange`): no write of one ever erases the other's.
    */
   compareExchange?(key: string, expected: unknown, replacement: unknown): Promise<boolean>;
+  /** Writes `entries` and deletes `gone` together, only while `key` is still `expected` (`storage.kv` `compareExchangeMany`). */
+  swapMany?(key: string, expected: unknown, entries: Record<string, unknown>, gone: string[]): Promise<boolean>;
 }
 
 /**
@@ -95,10 +98,6 @@ export function seedState(workspace: string, now = Date.now()): PersonalState {
 /** One of the board's own starting points that nobody has touched yet: it says what the board is for and is nothing to do. */
 export const isUntouchedStarter = (t: Task): boolean => !t.assignee && t.updatedAt === t.createdAt && seedState("").tasks.some((s) => s.title === t.title);
 
-/** Whether a stored value is a personal board. */
-export const validState = (v: unknown): v is PersonalState =>
-  !!v && typeof v === "object" && (v as PersonalState).v === 1 && Array.isArray((v as PersonalState).tasks) && Array.isArray((v as PersonalState).comments);
-
 /**
  * A task saved before assignees were addresses held `{kind: "user", id, name}` or `{kind: "agent", name}`: read as the address
  * and the name. The board is written back in the new shape on its next change.
@@ -112,17 +111,23 @@ export function upgradeAssignee(t: Task): Task {
   return { ...t, assignee: null, assigneeLabel: o.kind === "agent" ? name : null };
 }
 
+/** The board as it is saved, all of it, or null where none is. */
+export async function savedBoard(store: Pick<KvStore, "get">, workspace: string): Promise<PersonalState | null> {
+  const { state } = await readKept(store, personalKey(workspace));
+  return state && { ...state, tasks: state.tasks.map(upgradeAssignee) };
+}
+
 /** The workspace's board, seeded (and saved) the first time it is opened. */
 export async function loadPersonal(store: KvStore, workspace: string, now = Date.now()): Promise<PersonalState> {
   const key = personalKey(workspace);
-  const got = await store.get<PersonalState>(key);
-  if (validState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
+  const { raw: got, state } = await readKept(store, key);
+  if (state) return { ...state, tasks: state.tasks.map(upgradeAssignee) };
   const seeded = seedState(workspace, now);
   const swapped = store.compareExchange ? await store.compareExchange(key, got ?? undefined, seeded).catch((e) => { if ((e as { code?: unknown })?.code === "unsupported") return null; throw e; }) : null;
   if (swapped === null) await store.set(key, seeded);
   else if (!swapped) {
-    const again = await store.get<PersonalState>(key);
-    if (validState(again)) return { ...again, tasks: again.tasks.map(upgradeAssignee) };
+    const again = await savedBoard(store, workspace);
+    if (again) return again;
   }
   return seeded;
 }
@@ -374,29 +379,40 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       return true;
     }
   };
+  /** Writes the board while it is still what was read: as one value, or in parts once it is long. */
+  const save = async (was: Kept, next: PersonalState): Promise<boolean> => {
+    const split = !!(was.raw as { more?: unknown[] } | null)?.more?.length;
+    try {
+      if (atomic && store.swapMany) {
+        const l = layOut(next, was, LAST_COLUMN, () => newDriver().slice(4));
+        if (l) return await store.swapMany(key, was.raw, { [key]: l.main, ...Object.fromEntries([...l.add].map(([id, part]) => [partKey(key, id), part])) }, l.drop.map((id) => partKey(key, id)));
+      }
+      if (split) throw boardIsFull();
+      if (atomic) return await swap(was.raw ?? undefined, next);
+      await store.set(key, next);
+      return true;
+    } catch (e) { throw /larger than 1 MB|at most 4 MiB/i.test(e instanceof Error ? e.message : String(e)) ? boardIsFull() : e; }
+  };
   // The first read of an empty (or corrupt) key seeds it. Reads that overlap there (the view loads the board and its milestones
   // at once) share one seed: two seeds a millisecond apart get different task ids, and on a host without the atomic swap the
   // later one replaced the board the view already showed, so its first edit failed with "no longer on your personal board".
   let seeding: Promise<PersonalState> | undefined;
   const seed = () => (seeding ??= loadPersonal(store, ws, clock()).finally(() => { seeding = undefined; }));
   const read = async (): Promise<PersonalState> => {
-    const got = await store.get<PersonalState>(key);
-    if (validState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
-    return JSON.parse(JSON.stringify(await seed())) as PersonalState; // each reader its own copy
+    return (await savedBoard(store, ws)) ?? JSON.parse(JSON.stringify(await seed())) as PersonalState; // each reader its own copy
   };
   // One change at a time here; and against the other side (the view, the worker the host wakes), compare-and-set on the board's
   // one key, read again on a conflict. A change that changes nothing writes nothing, so the host is not woken for it.
   const change: ChangeBoard = <T>(fn: (s: PersonalState, now: number) => T | Promise<T>): Promise<T> => {
     const run = queue.then(async () => {
       for (let attempt = 0; ; attempt++) {
-        const raw = await store.get<PersonalState>(key);
-        const before = validState(raw) ? JSON.stringify({ ...raw, tasks: raw.tasks.map(upgradeAssignee) }) : JSON.stringify(await seed());
+        const kept = await readKept(store, key), { state } = kept;
+        const before = JSON.stringify(state ? { ...state, tasks: state.tasks.map(upgradeAssignee) } : await seed());
         const s = JSON.parse(before) as PersonalState; // the worker's runtime has no structuredClone
         const out = await fn(s, clock());
         const after = JSON.stringify(s);
-        if (after === before && validState(raw)) return out;
-        if (!atomic) { await store.set(key, s); return out; }
-        if (await swap(raw ?? undefined, JSON.parse(after))) return out;
+        if (after === before && state) return out;
+        if (await save(kept, JSON.parse(after) as PersonalState)) return out;
         if (attempt >= 30) throw Object.assign(new Error("The board kept changing while this was saved: try again."), { code: "conflict" });
       }
     });

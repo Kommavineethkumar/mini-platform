@@ -95,3 +95,13 @@ it("reports the clipboard failure instead of silently leaving the old clipboard 
   expect(quietToast).toHaveBeenCalledWith("Browser could not copy to the clipboard.");
   expect(copyText).toHaveBeenCalledWith("Documentation excerpt", expect.any(Function));
 });
+
+it("offers a live card from the part under the pointer only when live cards are on, and starts it there", async () => {
+  const onLiveCard = vi.fn(), label = "Make a live card from this…";
+  await show();
+  expect(labels()).not.toContain(label);
+  await act(async () => render(h(PageContextMenu, { menu: menu(), onClose: vi.fn(), onLiveCard }), root));
+  const row = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+  await act(async () => { row?.click(); });
+  await vi.waitFor(() => expect(onLiveCard).toHaveBeenCalledExactlyOnceWith({ x: 140, y: 320 }));
+});

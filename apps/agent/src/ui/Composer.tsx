@@ -26,9 +26,10 @@ import { readSettings } from "../core/settings";
 import { modelKey } from "../platform/common";
 import { notesAction, suggestNotes, useNoteMentions, type NotePick } from "./noteMentions";
 import { HeldMessage, connectModel, useHeldMessage } from "./NoModel";
-import { TodoList, attIcon, kTokens, openModelSettings, openView, toast, toastError } from "./common";
+import { TodoList, attIcon, checklistOverBox, kTokens, openModelSettings, openView, toast, toastError } from "./common";
 import { FILE_SEARCH_WAIT_MS, NO_FILE_FOUND, PAGE_SUMMARY_PROMPT, SLASH_FILTERS, VIDEO_SUMMARY_PROMPT, attachedLine, fileSearchQuery, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, suggestPages, type FileMatch, type OpenTab, type PagePick, type SlashFilter } from "./composerAdd";
 import { TOKEN_NOTE } from "./contextSummary";
+import { MemoryPop } from "./ChatMemory";
 import { besideRows, type BesideRow } from "./besideChips";
 import type { AttachSource, BotCancelState, Controller, ForeignRun, SkillOfferUi, UiState } from "./controller";
 import type { SkillAsk } from "./uiState";
@@ -417,17 +418,21 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   );
 }
 
-/** How full the model's context is. Click to summarize older messages now. */
-export function ContextMeter({ c, s }: { c: Controller; s: UiState }) {
+/** How full the chat's memory is. A press shows what fills it and what to do about it (ChatMemory.tsx). */
+export function ContextMeter({ c, s, inPlace }: { c: Controller; s: UiState; inPlace?: boolean }) {
+  const [open, setOpen] = useState(false);
   const m = c.contextMeter();
   if (!m) return null;
   const pct = Math.min(100, Math.round(m.ratio * 100));
-  const label = `Conversation memory ${m.estimated ? "about " : ""}${pct}% full (${kTokens(m.used)} of ${kTokens(m.window)} tokens)`;
+  const label = `Conversation memory ${m.estimated ? "about " : ""}${pct}% full`;
   return (
-    <button type="button" class={`meter${m.near ? " near" : ""}`} title={`${label}. ${m.near ? "Older messages are summarized automatically when you send." : "Click to summarize older messages now."}`} aria-label={`${label}. Summarize older messages`} disabled={s.session.running || s.compacting} onClick={() => void c.compact()}>
-      {s.compacting ? <Spinner size={10} /> : <span class="meter-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>}
-      <span>{pct}%</span>
-    </button>
+    <span style={{ position: "relative" }}>
+      <button type="button" class={`meter${m.near ? " near" : ""}`} title={`${label}. See what fills it.`} aria-label={`${label}. See what fills it`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {s.compacting ? <Spinner size={10} /> : <span class="meter-bar" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>}
+        <span>{pct}%</span>
+      </button>
+      {open && <Pop label="Conversation memory" onClose={() => setOpen(false)} width={300}><MemoryPop c={c} s={s} inPlace={inPlace} onClose={() => setOpen(false)} /></Pop>}
+    </span>
   );
 }
 
@@ -698,12 +703,22 @@ function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferU
 /** The room the lists that open upward from the box may use: as much as there is above the box, between a floor and `max`. */
 const LIST_MARGIN = 14;
 const LIST_FLOOR = 120;
+/** Where the room above `el` begins: the lowest top of the parts around it that cut off what goes past them (a new chat's box
+ *  is in the scrolling pane under the header), or the top of the window. */
+function clipTop(el: HTMLElement): number {
+  let top = 0;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowY)) top = Math.max(top, p.getBoundingClientRect().top);
+  }
+  return top;
+}
 function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number {
   const [room, setRoom] = useState(max);
   const measure = () => {
-    const top = ref.current?.parentElement?.getBoundingClientRect().top;
-    if (top === undefined || !Number.isFinite(top)) return;
-    setRoom(Math.max(LIST_FLOOR, Math.min(max, Math.floor(top - LIST_MARGIN))));
+    const box = ref.current?.parentElement;
+    const room = box ? box.getBoundingClientRect().top - clipTop(box) : Number.NaN;
+    if (!Number.isFinite(room)) return;
+    setRoom(Math.max(LIST_FLOOR, Math.min(max, Math.floor(room - LIST_MARGIN))));
   };
   // Measured after every render (the box grows as the person types, which moves its top), and again when the window resizes.
   // Setting the same number is a no-op, so this does not loop.
@@ -2022,11 +2037,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <Button size="sm" kind="ghost" disabled={busy} onClick={() => void resolveKept(r, "discard")}>Delete</Button>
     </>;
   };
+  const todo = c.todoItems();
+  const checklist = checklistOverBox(todo, c.todoRun?.());
   const notes = (
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
       <BoardStrip c={c} s={s} />
-      <TodoList items={c.todoItems()} folded={foldsWork(mode.preset)} />
+      {checklist && <TodoList items={todo} folded={checklist.folded || foldsWork(mode.preset)} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />
@@ -2300,7 +2317,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </>}
             <span style={{ flex: 1 }} />
             {!hero && <TextCount text={text} />}
-            <ContextMeter c={c} s={s} />
+            <ContextMeter c={c} s={s} inPlace={compact} />
             {dictationTarget && <DictateButton d={dict} onStart={() => dict.begin(text)} onEscape={() => ta.current?.focus()} />}
             {mode.preset === "vibe" && !s.conv?.bot && <TalkButton c={c} who={s.conv?.items.length ? { id: s.conv.id, title: s.conv.title, kind: "chat" } : undefined} />}
             {!compact && !hero && canReview && (
