@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.schedule",
   "name": "Schedule",
-  "version": "0.51.0",
+  "version": "0.52.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1609,6 +1609,13 @@
       "type": "boolean",
       "title": "Labs: Find what was said",
       "description": "The search in Schedule also looks through what was written down in the meetings of this schedule: decisions, next steps with who has them, and what there was to talk about. The latest meeting comes first, each line says which meeting it is from, and a press opens that meeting. It finds only what you can read in the events already, as far back as meetings keep it. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCatchUp",
+      "type": "boolean",
+      "title": "Labs: Catch up on meetings",
+      "description": "Adds “Catch up on meetings…” to More: what came of your meetings in the last two weeks, the latest first, with what was decided and who does what next. It marks what others wrote since you last closed the list, and the meetings you said you could not come to. It shows only what you can read in the events already. When you last looked stays on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
