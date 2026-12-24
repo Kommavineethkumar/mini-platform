@@ -4,8 +4,9 @@
 import { useEffect } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import { neededWords, toReadBy } from "../core/teamNeeded";
+import { addedToWords } from "../core/teamGroupNews";
 import { teamPageName } from "../core/teamPages";
-import { newTeamGroups } from "../teamGroups";
+import { newTeamGroups, teamGroupUntold } from "../teamGroups";
 import { teamWalks } from "../teamPages";
 import { teamNews } from "../teamPassages";
 import { walksNow, watchCalls } from "../walkthroughCall";
@@ -13,20 +14,22 @@ import { joinWalkthrough, walkthroughOn } from "./walkthroughState";
 
 const cut = (s: string) => (s.length > 40 ? `${s.slice(0, 39)}…` : s);
 const many = (n: number, what: string) => `${n} new ${what}${n === 1 ? "" : "s"}`;
-/** What is new, in one line: a tab group or a passage by name while it is the only news, the rest by their number. */
-function words({ pages, passages }: typeof teamNews.value, groups: readonly { name: string; by: { name: string } }[]): string {
-  const now = Date.now(), [due] = toReadBy(pages, now);
+/** What is new, in one line: a tab group, a passage or pages added to a group by name while they are the only news, the rest by their number. */
+function words({ pages, passages }: typeof teamNews.value, groups: readonly { name: string; by: { name: string } }[], added: typeof teamGroupUntold.value): string {
+  const now = Date.now(), [due] = toReadBy(pages, now), late = added.reduce((n, a) => n + a.pages.length, 0);
   // What somebody waits for comes before all other news.
   if (due) {
-    const more = pages.length - 1 + passages.length + groups.length, day = neededWords(due.needed, now);
+    const more = pages.length - 1 + passages.length + groups.length + late, day = neededWords(due.needed, now);
     return `“${cut(teamPageName(due))}” from ${due.by.name || "a teammate"}, ${day[0]!.toLowerCase()}${day.slice(1)}${more ? `, and ${more} more from the team` : ""}`;
   }
   const [g] = groups, [p] = passages;
-  if (!g && !pages.length && p && passages.length === 1) return `${p.passage.by.name || "A teammate"} points out a passage in “${cut(teamPageName(p.page))}”`;
+  if (!g && !pages.length && !passages.length) return addedToWords(added);
+  if (!g && !pages.length && !late && p && passages.length === 1) return `${p.passage.by.name || "A teammate"} points out a passage in “${cut(teamPageName(p.page))}”`;
   const list = [pages.length ? many(pages.length, "page") : "", passages.length ? many(passages.length, "passage") : ""].filter(Boolean).join(" and ");
-  if (!g) return `${list} on the team reading list`;
+  if (!g) return `${list} on the team reading list${late ? `, and ${late} more in shared tab groups` : ""}`;
   const shared = groups.length === 1 ? `${g.by.name || "A teammate"} shared the tab group “${cut(g.name)}”` : `${groups.length} new tab groups from the team`;
-  return list ? `${shared}, and ${list} to read` : shared;
+  const rest = [list, late ? `${late} more in ${added.length === 1 ? "another group" : "other groups"}` : ""].filter(Boolean).join(", ");
+  return rest ? `${shared}, and ${rest} to read` : shared;
 }
 
 /** The live walkthroughs teammates have open to everybody, one line each while they last. */
@@ -47,6 +50,6 @@ export function StartWalks() {
 }
 
 export function teamNewsLine(): string | null {
-  const news = teamNews.value, groups = newTeamGroups.value;
-  return news.pages.length || news.passages.length || groups.length ? words(news, groups) : null;
+  const news = teamNews.value, groups = newTeamGroups.value, added = teamGroupUntold.value;
+  return news.pages.length || news.passages.length || groups.length || added.length ? words(news, groups, added) : null;
 }

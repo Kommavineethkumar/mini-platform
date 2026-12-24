@@ -25,3 +25,21 @@
 .act-line { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
 .act-line > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .act-times { flex: none; color: var(--muted); font-size: var(--fs-meta); }
+
+/* A list or a line that lays itself out by its own width. */
+.act-find, .act-list { container-type: inline-size; min-width: 0; }
+@container (max-width: 480px) {
+  .act-folded > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
+  /* The list: who and when on one line, then what happened in full, then how it went, so nothing hides past the edge. */
+  .act-list .tbl, .act-list .tbl tbody { display: block; }
+  .act-list .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .act-list .tbl tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); padding: var(--sp-25) var(--sp-2); border-top: 1px solid var(--hair-0); }
+  .act-list .tbl tbody tr:first-child { border-top: 0; }
+  .act-list .tbl tbody tr td { display: block; max-width: 100%; height: auto; padding: 0; border: 0; border-radius: 0; background: none; }
+  .act-list .tbl tbody tr td:nth-child(1) { order: 2; }
+  .act-list .tbl tbody tr td:nth-child(2) { order: 1; flex: 1 1 0; min-width: 0; }
+  .act-list .tbl tbody tr td:nth-child(3) { order: 3; flex: 1 0 100%; white-space: normal; overflow-wrap: anywhere; }
+  .act-list .tbl tbody tr td:nth-child(4) { order: 4; }
+  .act-list .tbl tbody tr:not(.sel):hover { background: var(--hover); }
+  .act-list .tbl tbody tr.sel { background: var(--sel); }
+}

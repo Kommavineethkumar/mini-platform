@@ -76,6 +76,17 @@ afterEach(() => {
   expect(document.querySelector('[role="menu"]')).toBeNull();
 });
 
+it("saves a first login from three fields, named after its site", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => press("New item"));
+  const shown = [...host.querySelectorAll("form label.field")].filter(label => !label.closest("#vault-more-details, [aria-labelledby='vault-more-details-btn']")).map(label => label.firstChild?.textContent);
+  expect(shown.slice(0, 3)).toEqual(["Site", "Username", "Password"]);
+  await fill("Site", "www.example.com"); await fill("Username", "ava"); await fill("Password", "S3cure!-and-long");
+  await act(async () => { press("Save item"); }); await flush();
+  expect(mock.create).toHaveBeenCalledWith({ kind: "login", name: "example.com", site: "https://www.example.com", username: "ava", password: "S3cure!-and-long" });
+  expect(host.querySelector(".detail")?.getAttribute("aria-label")).toBe("Item details: example.com");
+});
+
 it("creates a Login with TOTP, refreshes the list, and selects the new metadata", async () => {
   await act(async () => render(<App />, host));
   await flush();
@@ -199,7 +210,7 @@ it("requires inline delete confirmation and removes the item after confirmation"
   expect(mock.remove).not.toHaveBeenCalled();
   await act(async () => press("Delete now")); await flush();
   expect(mock.remove).toHaveBeenCalledWith("v1");
-  expect(host.textContent).toContain("Your vault is ready for its first item");
+  expect(host.textContent).toContain("Keep your passwords here");
 });
 
 it("retires a canceled delete, requests one confirmed deletion, and keeps a later review open", async () => {
