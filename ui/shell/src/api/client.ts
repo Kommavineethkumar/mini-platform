@@ -672,6 +672,8 @@ export const api = {
   contexts: () => req<ContextsTree>("GET", "/api/v1/contexts"),
   setActive: (c: Context) => req<Context>("PUT", "/api/v1/contexts/active", c),
   createLocalWorkspace: (name: string, folder?: string, seedStarter?: boolean) => req<{ id: string; name: string; folder?: string }>("POST", "/api/v1/local/workspaces", { name, folder, seedStarter }),
+  /** Where `seedWorkspace` would make the folder. Makes nothing. */
+  seedPlace: (id: string) => req<{ folder: string }>("GET", `/api/v1/local/workspaces/${encodeURIComponent(id)}/seed`),
   seedWorkspace: (id: string) => req<{ id: string; name: string; folder?: string }>("POST", `/api/v1/local/workspaces/${encodeURIComponent(id)}/seed`, {}),
   /** The folder a team workspace has on this computer; null takes it away. */
   setTeamFolder: (context: Context, folder: string | null) => req<{ workspace: string; folder: string | null }>("PUT", "/api/v1/team/workspace-folder", { context, folder }),

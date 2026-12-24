@@ -1047,42 +1047,6 @@ impl HostState {
         Ok(())
     }
 
-    pub fn seed_starter_workspace(&self, ws_id: &str) -> MiniResult<LocalWorkspace> {
-        let missing = || MiniError::new(mini_contract::ErrorCode::NotFound, "That workspace does not exist.");
-        let ws = self.store.workspace_get(ws_id)?.ok_or_else(missing)?;
-        if ws.folder.as_deref().is_some_and(|folder| std::path::Path::new(folder).is_dir()) {
-            return Ok(ws);
-        }
-        let workspaces = self.profile.join("workspaces");
-        let dir = workspaces.join("personal");
-        let io_error = |e: std::io::Error| MiniError::new(mini_contract::ErrorCode::Internal, format!("Could not seed workspace: {e}"));
-        for path in [&workspaces, &dir] {
-            if !path.exists() {
-                std::fs::create_dir_all(path).map_err(io_error)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).map_err(io_error)?;
-                }
-            }
-        }
-        let dir = dir.canonicalize().unwrap_or(dir);
-        for (name, content) in [
-            ("Welcome to Mini.md", include_str!("starter/welcome.md")),
-            ("Scratchpad.md", include_str!("starter/scratchpad.md")),
-        ] {
-            use std::io::Write;
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(name)) {
-                Ok(mut file) => file.write_all(content.as_bytes()).map_err(io_error)?,
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {},
-                Err(e) => return Err(io_error(e)),
-            }
-        }
-        let folder = dir.to_string_lossy().into_owned();
-        self.store.workspace_update(ws_id, None, Some(Some(folder.as_str())))?;
-        self.store.workspace_get(ws_id)?.ok_or_else(missing)
-    }
-
     pub fn agent_mode(&self) -> String {
         match self.setting_cached("agent.mode") {
             Ok(Some(Value::String(s))) if matches!(s.as_str(), "ask" | "full" | "read") => s,
