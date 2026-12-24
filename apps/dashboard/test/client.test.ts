@@ -67,7 +67,7 @@ describe("other host data", () => {
     const row = (id: string, sideEffect: string, result = "ok", kind = "app") => ({ id, at: 1, kind: "action.invoke", summary: "dev.mini.notes: Tasks", result, actor: { kind, appId: "dev.mini.notes" }, appId: "dev.mini.teamboard", detail: { sideEffect } });
     const rows = parseActivity([row("read", "none"), row("wrote", "write"), row("broke", "none", "error"), row("mine", "none", "ok", "agent")]);
     expect(rows.map((r) => r.id)).toEqual(["wrote", "broke", "mine"]);
-    expect(rows.map((r) => [r.actorKind, r.byApp])).toEqual([["app", "dev.mini.notes"], ["app", "dev.mini.notes"], ["agent", undefined]]);
+    expect(rows.map((r) => [r.actorKind, r.byApp])).toEqual([["app", "dev.mini.notes"], ["app", "dev.mini.notes"], ["agent", "dev.mini.notes"]]);
   });
   it("activity rows read well", () => {
     const [a] = parseActivity({ events: [{ id: "e1", at: 9, kind: "action", summary: "dev.mini.notes: Create a note", result: "ok", actor: { kind: "agent" }, appId: "dev.mini.notes" }] });
