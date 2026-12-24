@@ -1890,6 +1890,7 @@ export function App() {
       {!compact && !lists.open && !team.open && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
           <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count"><RollingTally value={sessions.length} /></span>}</div>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys go between the rows inside it */}
           <div class="list" ref={sideListRef} onKeyDown={onRowKey} onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node) || !sideListRef.current?.contains(e.relatedTarget)) setRowStop(null); }} data-mini-region="sessions/list" data-mini-region-label="Session list">
             {rowsShown.map((s) => {
               const at = placeOf.get(s.id);
