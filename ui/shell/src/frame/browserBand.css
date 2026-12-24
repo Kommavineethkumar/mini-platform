@@ -129,7 +129,6 @@
 /* One column down the panel: every row's icon sits under the field's own search mark, and its words under what is typed. */
 .bb-row-ic { display: inline-flex; flex: none; color: var(--muted); }
 .bb-addr.centered .bb-sug > [role="option"] { padding-inline: calc(var(--sp-4) - var(--sp-15)); gap: var(--sp-3); }
-.bb-addr.centered .bb-foot { padding-inline: calc(var(--sp-4) - var(--sp-15)); }
 /* The no-match line starts where the typed words do (field padding, 14 px mark, gap). */
 .bb-addr .bb-none { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); }
 .bb-addr.centered .bb-none { padding: var(--sp-25) calc(var(--sp-4) + var(--fs-body) + var(--sp-3)); }
@@ -143,6 +142,7 @@
 }
 .bb-foot { display: flex; flex-wrap: wrap; gap: var(--sp-35); padding: var(--sp-15) var(--sp-25) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
 .bb-foot > span { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+.bb-addr.centered .bb-foot { padding-inline: calc(var(--sp-4) - var(--sp-15)); }
 
 /* Page items. A chip (zoom, reader) shows its text; a dot says something is in progress or unseen. */
 .bb-it { position: relative; display: inline-flex; }

@@ -14,7 +14,6 @@ body { overflow: hidden; background: var(--ground); }
 .br-bar .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .br-bar .ib:disabled { opacity: var(--op-disabled); }
 /* A saved page's star is filled in, so saved and not saved differ by shape and not by a tint alone. */
-.br-bar .ib[aria-label="Edit bookmark"] svg { fill: currentColor; }
 .br-bar .id-chip { height: 24px; border-radius: var(--c-chip-r, var(--r-sm)); }
 .br-bar .chip { margin: 0 var(--sp-05); }
 .tb-dl { position: relative; display: inline-flex; }
@@ -362,10 +361,10 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 /* Where rows take a pointer, the hidden controls of a bookmark, a folder or a download keep no room for themselves: the name uses the
    whole row, and they arrive over its end on the row's own ground. */
 @media (hover: hover) {
-  .dl-row .row-acts { position: absolute; right: var(--sp-1); top: var(--sp-15); border-radius: var(--r-sm); background: linear-gradient(var(--c-row-hov-c, var(--hover)), var(--c-row-hov-c, var(--hover))), var(--pop); }
+  .dl-row .row-acts { position: absolute; right: var(--sp-1); top: var(--sp-15); border-radius: var(--r-sm); background: linear-gradient(var(--hover), var(--hover)), var(--pop); }
   :is(.bm-layout .hist-row, .bm-folder):not(.renaming) { position: relative; }
   :is(.bm-layout .hist-row, .bm-folder):not(.renaming) .row-acts { position: absolute; right: var(--sp-1); }
-  .bm-layout .hist-row:not(.renaming) .row-acts { padding-left: var(--sp-2); background: linear-gradient(var(--c-row-hov-c, var(--hover)), var(--c-row-hov-c, var(--hover))), var(--ground); }
+  .bm-layout .hist-row:not(.renaming) .row-acts { padding-left: var(--sp-2); background: linear-gradient(var(--hover), var(--hover)), var(--ground); }
   /* The words under them fade out before the first button instead of being cut mid-letter. */
   :is(.bm-layout .hist-row:not(.renaming), .dl-row) .row-acts::before { content: ""; position: absolute; right: 100%; inset-block: 0; width: var(--sp-6); background: inherit; -webkit-mask-image: linear-gradient(to right, transparent, #000); mask-image: linear-gradient(to right, transparent, #000); /* style-ok: a mask's ink, never drawn */ }
   .bm-folder:not(.renaming):is(:hover, :focus-within) .row { padding-right: 60px; /* style-ok: the width of its two buttons */ }
@@ -989,3 +988,5 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .bm-suggest-chip { height: 24px; padding: 0 var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .bm-suggest-chip:hover { background: var(--hover); }
 .bm-suggest-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* A saved page: the star is filled in. Last in the file, after the plainer svg rules. */
+.br-bar .ib[aria-label="Edit bookmark"] svg { fill: currentColor; }
