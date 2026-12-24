@@ -55,6 +55,8 @@ export interface ToolbarInput {
   walkthroughOn: boolean;
   /** Point it out to the Agent (Labs) is on and this tab may be read: not private, not held by an agent. */
   designPick?: boolean;
+  /** Labs, Practice copy: the page can be copied to build an action on (core/practice.ts). */
+  practice?: boolean;
   /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
   lassoRegion?: boolean;
   /** Snooze: offered for a tab the person owns. */
@@ -107,6 +109,7 @@ const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walk
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
 const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "popout" };
+const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice copy of this page…", icon: "wand" };
 const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "send" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_FIND: ToolbarMenuEntry = { id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" };
@@ -209,6 +212,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   m.push(MENU_OPEN_SYSTEM);
   if (i.web && !i.standalone) m.push(MENU_POP_ELEMENT);
   if (i.web && !i.standalone && i.designPick) m.push(MENU_DESIGN_PICK);
+  if (i.web && !i.standalone && i.practice) m.push(MENU_PRACTICE);
   if (i.web && i.lassoRegion) m.push(MENU_LASSO_REGION);
   if (i.web) {
     for (const entry of MENU_PAGE_ENTRIES) m.push(entry);
