@@ -8,6 +8,7 @@ import { userAddress } from "@mini/types";
 import { boardDoneColumn, dayString, dueInfo, explain } from "./core";
 import type { BoardData, Ctx, Task } from "./core";
 import { dueGroups } from "./dueGroups";
+import { DueRead, useDueRead } from "./DueRead";
 import { nameHere, openDigest } from "./everywhere";
 import { EverywhereList, WhereChoice, WhereNote, countEverywhere } from "./EverywhereList";
 import { PERSONAL_ME, personalBoard } from "./personal";
@@ -28,6 +29,7 @@ export function PersonalTasks({ ctx, onOrganisation }: { ctx: Ctx; onOrganisatio
   const [last, setLast] = useState<UndoMove | null>(null);
   const [said, setSaid] = useState("");
   const live = useRef(true), ticket = useRef(0), adding = useRef(false);
+  const reading = useDueRead();
   const undoLine = useRef<HTMLParagraphElement>(null), scroll = useRef<HTMLDivElement>(null);
   /** Where focus goes once the row or the button that had it is gone. */
   const focusNext = useRef<string | null>(null);
@@ -95,13 +97,14 @@ export function PersonalTasks({ ctx, onOrganisation }: { ctx: Ctx; onOrganisatio
     } catch (e) { if (live.current) mini.ui.toastError(explain(e)); }
   };
   const add = async () => {
-    const title = text.trim(), to = userAddress(PERSONAL_ME.id);
+    const typed = text.trim(), read = reading.of(typed), title = read?.title ?? typed, to = userAddress(PERSONAL_ME.id);
     if (!title || !to || adding.current) return;
     adding.current = true;
     try {
-      await api.createTask({ title, assignee: to });
+      await api.createTask({ title, assignee: to, ...(read ? { due: read.due } : {}) });
       if (!live.current) return;
-      setText((now) => (now.trim() === title ? "" : now));
+      setText((now) => (now.trim() === typed ? "" : now));
+      reading.reset();
       setLast(null);
       setSaid(hereName ? `${title} was added in ${hereName}.` : `${title} was added.`);
       await load();
@@ -129,6 +132,7 @@ export function PersonalTasks({ ctx, onOrganisation }: { ctx: Ctx; onOrganisatio
               e.preventDefault();
               void add();
             }} />
+          <DueRead read={reading.of(text)} onKeep={reading.keep} />
         </div>
       )}
       <span class="sr-only" role="status">{said}</span>

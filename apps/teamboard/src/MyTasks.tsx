@@ -8,6 +8,7 @@ import { apiFor, whoAmI } from "./api";
 import { AssigneeMark, BotRun } from "./parts";
 import { onOpenRow, onSidebarActivate, publishSidebar } from "./sidebar";
 import { dueGroups } from "./dueGroups";
+import { DueRead, useDueRead } from "./DueRead";
 import { useLiveSync } from "./live";
 import { HandedOver } from "./HandedOver";
 import { nameHere } from "./everywhere";
@@ -27,6 +28,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const [tasks, setTasks] = useState<MyTask[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [quickAddUser, setQuickAddUser] = useState("");
+  const reading = useDueRead();
   const [meId, setMeId] = useState("");
   const [handing, setHanding] = useState(false);
   const [text, setText] = useState("");
@@ -119,14 +121,14 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   useEffect(() => { try { mini.ui?.setTitle?.("My tasks", "Board"); } catch { /* not hosted */ } }, []);
 
   const add = async (draft: string) => {
-    const title = draft.trim();
+    const typed = draft.trim(), read = reading.of(typed), title = read?.title ?? typed;
     const assignee = userAddress(quickAddUser);
     if (!scope.active || !title || submission.current || !assignee) return;
     const previousIds = new Set((scope.confirmed ?? tasks ?? []).map(task => task.id));
     submission.current = true;
     setAdding(true);
     try {
-      const created = await api.createTask({ title, assignee });
+      const created = await api.createTask({ title, assignee, ...(read ? { due: read.due } : {}) });
       if (!scope.active) return;
       const expectedTitle = title.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
       if (typeof created?.id !== "string" || !created.id.trim() || previousIds.has(created.id) ||
@@ -135,6 +137,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
         throw new Error("Team Board could not confirm this new task. Your draft is still here. Refresh My tasks before trying again.");
       }
       setText(current => current === draft ? "" : current);
+      reading.reset();
       mini.ui.toast(hereName ? `Task added in ${hereName}.` : "Task added.");
       void load();
     } catch (e) { if (scope.active) mini.ui.toastError(explain(e)); }
@@ -213,6 +216,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
               e.preventDefault();
               void add(e.currentTarget.value);
             }} />
+          <DueRead read={reading.of(text)} onKeep={reading.keep} />
         </div>
       )}
       <WhereNote every={every} />

@@ -73,6 +73,7 @@ import type { CopyFrom } from "./duplicate";
 import { applyDue } from "./dueAhead";
 import { DueStrip, useDayTurn, useDueAhead } from "./DueStrip";
 import { CardMenu, CardMenuButton, useCardMenu } from "./CardMenu";
+import { DueRead, useDueRead } from "./DueRead";
 import { HereAlreadyList } from "./HereAlreadyList";
 import { everyWords, roundKey, ruleOf } from "./comesRound";
 import { RoundList, RoundNotice, RoundSetting } from "./ComesRoundView";
@@ -1229,7 +1230,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
 
   // ---- adding
-  const quickAdd = async (column: string, title: string, values: FieldValues): Promise<boolean> => {
+  const quickAdd = async (column: string, title: string, values: FieldValues, dueOn?: string): Promise<boolean> => {
     const t = title.trim();
     if (!data || !t || quickAddFlight.current) return false;
     if (column === reviewWorkflow?.doneColumn) { mini.ui.toast("Create this task outside Done so it can be reviewed."); return false; }
@@ -1239,7 +1240,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     // …and while the list is filtered by a milestone, a new task joins it for the same reason
     const milestoneId = effMs && effMs !== "none" ? effMs : undefined;
     // …and while one day of Due dates ahead (Labs) is shown alone, it is due that day
-    const day = due.only && due.only !== "past" ? due.only : undefined;
+    const day = dueOn ?? (due.only && due.only !== "past" ? due.only : undefined);
     quickAddFlight.current = true;
     try {
       const result = await write(async () => ({
@@ -1260,7 +1261,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       addCard(made);
       void sync(true);
       if (made.milestoneId) void reloadMilestones();
-      say(`${made.title} added to ${columns.find((c) => c.id === column)?.name ?? "the board"}`);
+      say(`${made.title} added to ${columns.find((c) => c.id === column)?.name ?? "the board"}${dueOn ? `, due ${shortDay(dueOn)}` : ""}`);
       return true;
     } finally { quickAddFlight.current = false; }
   };
@@ -2093,7 +2094,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {view === "table" && (
         <TableView doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
           view={shownBy} filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} since={sinceOnly} several={several} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
-          addSlot={adding !== null ? <div class="tv-add"><QuickAdd already={already} draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v) => quickAdd(adding, t, v)} onClose={() => setAdding(null)} /></div> : undefined} />
+          addSlot={adding !== null ? <div class="tv-add"><QuickAdd already={already} draftProbe={quickAddDraft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v, d) => quickAdd(adding, t, v, d)} onClose={() => setAdding(null)} /></div> : undefined} />
       )}
 
       {view === "timeline" && (
@@ -2120,7 +2121,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
               roomOffered={room.offered(c.id)} room={room.of(c.id)} roomOpen={roomColumn?.id === c.id} onRoom={(opener) => setRoomAt((r) => (r ? null : { column: c.id, opener }))}
               heads={heads} cardDefs={groupedCardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
               filtered={filtering} nothingMatches={nothingMatches} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
-              canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v) => quickAdd(c.id, t, v)}
+              canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v, d) => quickAdd(c.id, t, v, d)}
               onOpen={(t) => setOpenId(t.id)} onMenu={cardMenu.openAt} onRun={onRun} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
           ))}
           </OpenBy.Provider>
@@ -2443,7 +2444,7 @@ function ColumnView(p: {
   onTalk?: (() => void) | undefined;
   /** Room in a column (Labs): whether this one can have a number, and the number. */
   roomOffered: boolean; room: number | null; roomOpen: boolean; onRoom: (opener: HTMLElement) => void;
-  canWrite: boolean; allowAdd: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; onQuickAdd: (title: string, values: FieldValues) => Promise<boolean>;
+  canWrite: boolean; allowAdd: boolean; adding: boolean; onAdd: () => void; onCloseAdd: () => void; onQuickAdd: (title: string, values: FieldValues, due?: string) => Promise<boolean>;
   onOpen: (t: Task) => void; onMenu: (id: string, by: Element) => void; onRun: (t: Task) => void; onDragStart: (e: DragEvent, t: Task) => void; onDragEnd: () => void; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void; onKey: (e: KeyboardEvent, t: Task) => void;
 }) {
   const body = useRef<HTMLDivElement>(null);
@@ -2472,6 +2473,11 @@ function ColumnView(p: {
     el.toggleAttribute("data-more-down", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
   }, []);
   useEffect(cue, [p.tasks, p.adding, drawn.head, cue]);
+  // A card that lands above the form pushes it down: whoever is typing the next one gets the whole form back.
+  useLayoutEffect(() => {
+    const form = body.current?.querySelector(".quick");
+    if (form?.contains(document.activeElement)) form.scrollIntoView?.({ block: "nearest" });
+  }, [p.tasks.length]);
   useEffect(() => {
     const el = body.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -2510,7 +2516,7 @@ function ColumnView(p: {
 
 function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draftProbe, already }: {
   already: Already | undefined;
-  column: string; defs: FieldDef[]; people: Person[]; agents: string[]; meId: string; onSubmit: (title: string, values: FieldValues) => Promise<boolean>; onClose: () => void;
+  column: string; defs: FieldDef[]; people: Person[]; agents: string[]; meId: string; onSubmit: (title: string, values: FieldValues, due?: string) => Promise<boolean>; onClose: () => void;
   draftProbe: { current: ReadQuickAddDraft | undefined };
 }) {
   const [text, setText] = useState("");
@@ -2542,6 +2548,9 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draft
   const box = useRef<HTMLDivElement>(null);
   const reveal = () => box.current?.scrollIntoView?.({ block: "nearest" });
   useEffect(() => { ref.current?.focus({ preventScroll: true }); reveal(); }, []);
+  const reading = useDueRead(), read = reading.of(text);
+  // The line with the day makes the form taller.
+  useLayoutEffect(() => { if (read) reveal(); }, [!!read]);
   const missing = missingRequired(defs, values);
   const ready = !!text.trim() && missing.length === 0;
   const submit = async () => {
@@ -2551,14 +2560,14 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draft
     submitting.current = true;
     setSending(true);
     try {
-      if (await onSubmit(title, fields)) {
+      const now = reading.of(title);
+      if (await onSubmit(now?.title ?? title, fields, now?.due)) {
+        reading.reset();
         currentTitle.current = ""; currentValues.current = {};
         setText(""); setValues({});
         const input = ref.current;
         const focus = document.activeElement;
         if (input && (focus === document.body || input.parentElement?.contains(focus))) input.focus();
-        // the new card pushed the form down: bring it back for the next one
-        requestAnimationFrame(reveal);
       }
     } finally {
       submitting.current = false;
@@ -2589,6 +2598,7 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose, draft
           if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void submit(); }
           else if (e.key === "Escape") { e.stopPropagation(); close(); }
         }} />
+      <DueRead read={read} onKeep={reading.keep} />
       {!sending && already?.(text, titleComposing)}
       {defs.map((d) => {
         const id = `qa-${column}-${d.id}`.replace(/\s+/g, "_");

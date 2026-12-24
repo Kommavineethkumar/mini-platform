@@ -1,0 +1,4 @@
+/* DueRead.tsx: the day read from a new task's words, under its box. */
+.due-read { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; }
+.due-read .due { padding: 1px var(--sp-15); border-radius: var(--r-xs); background: var(--fill2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.panel-add .due-read { margin-top: var(--sp-15); }

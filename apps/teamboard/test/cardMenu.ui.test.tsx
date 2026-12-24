@@ -18,6 +18,7 @@ vi.mock("../src/sidebar", () => ({ syncSidebar: vi.fn(async () => {}), onSidebar
 document.hasFocus = () => true;
 
 import { Board } from "../src/Board";
+import { PersonalTasks } from "../src/PersonalTasks";
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not on the page"); return v; };
 const WS = "local:ws_1", KEY = personalKey(WS);
@@ -110,5 +111,52 @@ describe("the menu of a task", () => {
     expect((await right(card("a"))).defaultPrevented).toBe(false);
     expect(menu()).toBeNull();
     expect(root.querySelector(".card-more")).toBeNull();
+  });
+});
+
+describe("the date in a new task's words", () => {
+  const type = async (el: HTMLInputElement, text: string) => { await act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+  const enter = async (el: HTMLElement) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); await settle(); };
+  const box = (sel: string) => must(root.querySelector<HTMLInputElement>(sel));
+  const titled = (title: string) => (h.kv.get(KEY) as PersonalState).tasks.find((t) => t.title === title);
+
+  it("is shown before the task is added, and becomes its due date", async () => {
+    await mount();
+    await press(root.querySelector<HTMLElement>(".col-add"));
+    await type(box(".quick input"), "Call the dentist");
+    expect(root.querySelector(".due-read")).toBeNull();
+    await type(box(".quick input"), "Call the dentist tomorrow");
+    expect(root.querySelector(".due-read .due")?.textContent).toContain("Due tomorrow");
+    await enter(box(".quick input"));
+    expect(titled("Call the dentist")?.due).toBe(day(1));
+    expect(box(".quick input").value).toBe("");
+  });
+
+  it("stays words when the person says so, for that task only", async () => {
+    await mount();
+    await press(root.querySelector<HTMLElement>(".col-add"));
+    await type(box(".quick input"), "Watch The Day After Tomorrow");
+    // "After" before it: not read at all. A film is where the words are kept by hand.
+    expect(root.querySelector(".due-read")).toBeNull();
+    await type(box(".quick input"), "Listen to Annie sing Tomorrow");
+    await press(root.querySelector<HTMLElement>(".due-read button"));
+    expect(document.activeElement).toBe(box(".quick input"));
+    expect(root.querySelector(".due-read")).toBeNull();
+    await enter(box(".quick input"));
+    expect(titled("Listen to Annie sing Tomorrow")?.due ?? null).toBeNull();
+    await type(box(".quick input"), "Buy bread tomorrow");
+    expect(root.querySelector(".due-read")).not.toBeNull();
+  });
+
+  it("works in My tasks too, and a task that could not be saved keeps what was typed", async () => {
+    h.kv.set(KEY, { v: 1, seq: 9, createdAt: 1, comments: [], tasks: [task("a", "todo", 0)] });
+    await act(async () => render(<PersonalTasks ctx={{ workspace: WS } as Ctx} onOrganisation={() => {}} />, root));
+    await vi.waitFor(() => expect(root.querySelector(".panel-add input")).toBeTruthy()); await settle();
+    await type(box(".panel-add input"), "Water the plants today");
+    h.broken = true; await enter(box(".panel-add input"));
+    expect(box(".panel-add input").value).toBe("Water the plants today");
+    h.broken = false; await enter(box(".panel-add input"));
+    expect(titled("Water the plants")?.due).toBe(day(0));
+    expect(box(".panel-add input").value).toBe("");
   });
 });
