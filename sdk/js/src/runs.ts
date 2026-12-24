@@ -31,6 +31,9 @@
 // An input's modifiers go in one pair of brackets at the end of its line, split by ";": `required`, `optional`,
 // `web address`, `path`, `note`, `folder`, `one of: a, b, c`, `default: x`. A step's input is a JSON object on the same line, or a fenced
 // ```json block on the lines after it; `(asks first)` at the end means it waits for the person's yes at every run.
+// Two more, each in brackets of its own at the end of the line: `(for each {{steps.0.output.files}})` does the step once for
+// each thing in a list a step before it found, with `{{item}}`, `{{item.name}}` and `{{itemNumber}}` in its input, and
+// `(only if some {{steps.0.output.files}})` leaves it out when there is nothing to do: `some`, `none`, `above 5` or `below 5`.
 //
 // Notebook notes are Moldable's own Markdown: prose, ```moldscript fences (scripts) and ```moldscript example fences
 // (examples). Moldable's `fromMarkdown` (apps/moldable/src/core/notebook.ts) reads the same cells in the same order; a
@@ -111,8 +114,13 @@ export type RecipeMode = "read" | "ask" | "full";
 export interface RecipeNoteInput {
   name: string; label: string; type: RecipeInputType; required?: boolean; default?: string; options?: string[];
 }
+export interface RecipeNoteWhen { value: string; is: "some" | "none" | "above" | "below"; than?: number }
 export interface RecipeNoteStep {
   action: string; label?: string; input?: Record<string, unknown>; ask?: boolean;
+  /** One template naming the list the step goes through. Checked by the engine. */
+  each?: string;
+  /** What has to fit for the step to run. */
+  when?: RecipeNoteWhen;
   /** 1-based line of the note the step is on. */
   line: number;
 }
@@ -133,6 +141,25 @@ const ACTION_IN_LINE = /`?([a-z0-9-]+(?:\.[a-z0-9-]+)+\.v\d+)`?/;
 const HEADING2 = /^##\s+(.+?)\s*#*\s*$/;
 const FENCE = /^\s*```/;
 const ASKS_FIRST = /\s*\((?:asks?|ask you|asks you) first\)\s*$/i;
+const FOR_EACH = /\s*\(for each\s+(\{\{[^{}()]{1,200}\}\})\)\s*$/i;
+const ONLY_IF = /\s*\(only if\s+(?:(some|none)|(above|below)\s+(-?\d+(?:\.\d+)?))\s+([^()\n]{1,500})\)\s*$/i;
+
+/** What a step's line says about it in brackets at its end, in any order, each once; `body` without them. */
+function stepMarks(text: string): { body: string } & Pick<RecipeNoteStep, "ask" | "each" | "when"> {
+  const out: { body: string } & Pick<RecipeNoteStep, "ask" | "each" | "when"> = { body: text };
+  for (;;) {
+    const each = out.each === undefined ? FOR_EACH.exec(out.body) : null;
+    const when = out.when === undefined ? ONLY_IF.exec(out.body) : null;
+    const ask = !out.ask && ASKS_FIRST.test(out.body);
+    if (each) { out.each = each[1] ?? ""; out.body = out.body.slice(0, each.index); }
+    else if (when) {
+      const is = (when[1] ?? when[2] ?? "some").toLowerCase() as RecipeNoteWhen["is"];
+      out.when = { value: (when[4] ?? "").trim(), is, ...(when[3] !== undefined ? { than: Number(when[3]) } : {}) };
+      out.body = out.body.slice(0, when.index);
+    } else if (ask) { out.ask = true; out.body = out.body.replace(ASKS_FIRST, ""); }
+    else return out;
+  }
+}
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 type Section = "prose" | "inputs" | "steps" | "agent";
@@ -282,8 +309,8 @@ export function parseRecipeNote(text: unknown): RecipeNoteParse {
       problems.push({ line: at, message: "a step names the action it runs, like `notes.create.v1`" });
       continue;
     }
-    const ask = ASKS_FIRST.test(body);
-    if (ask) body = body.replace(ASKS_FIRST, "");
+    const { body: said, ask, each, when } = stepMarks(body);
+    body = said;
     const before = body.slice(0, action.index).replace(/[\s:—–-]+$/, "").replace(CONTROL_G, " ").trim();
     let after = body.slice(action.index + action[0].length).trim();
     let input: Record<string, unknown> | undefined;
@@ -306,7 +333,7 @@ export function parseRecipeNote(text: unknown): RecipeNoteParse {
       if (Object.keys(v).length) input = v;
     }
     if (recipe.steps.length >= MAX_STEPS) { problems.push({ line: at, message: `a recipe can have at most ${MAX_STEPS} steps` }); continue; }
-    recipe.steps.push({ action: actionId, ...(before ? { label: before.slice(0, 60) } : {}), ...(input ? { input } : {}), ...(ask ? { ask: true } : {}), line: at });
+    recipe.steps.push({ action: actionId, ...(before ? { label: before.slice(0, 60) } : {}), ...(input ? { input } : {}), ...(ask ? { ask: true } : {}), ...(each ? { each } : {}), ...(when ? { when } : {}), line: at });
   }
   recipe.description = description.join(" ").replace(CONTROL_G, " ").replace(/\s+/g, " ").trim().slice(0, 300);
   recipe.prompt = promptLines.join("\n").trim();
@@ -322,7 +349,7 @@ export function parseRecipeNote(text: unknown): RecipeNoteParse {
 
 /** A recipe (as Recipes keeps one) as the text of a recipe note: `parseRecipeNote` reads it back the same. */
 export function recipeNoteText(r: {
-  title: string; description?: string; inputs?: readonly RecipeNoteInput[]; steps?: readonly { action: string; label?: string; input?: Record<string, unknown>; ask?: boolean }[];
+  title: string; description?: string; inputs?: readonly RecipeNoteInput[]; steps?: readonly Omit<RecipeNoteStep, "line">[];
   prompt?: string; mode?: RecipeMode; actions?: readonly string[];
 }): string {
   const out: string[] = [`# ${r.title.replace(/\s+/g, " ").trim()}`];
@@ -344,7 +371,7 @@ export function recipeNoteText(r: {
     r.steps.forEach((s, k) => {
       const label = s.label && !ACTION_IN_LINE.test(s.label) ? `${s.label.replace(/\s+/g, " ").trim()}: ` : "";
       const input = s.input && Object.keys(s.input).length ? ` ${JSON.stringify(s.input)}` : "";
-      out.push(`${k + 1}. ${label}\`${s.action}\`${input}${s.ask ? " (asks first)" : ""}`);
+      out.push(`${k + 1}. ${label}\`${s.action}\`${input}${s.each ? ` (for each ${s.each})` : ""}${s.when ? ` (only if ${s.when.is}${s.when.than !== undefined ? ` ${s.when.than}` : ""} ${s.when.value.replace(/[()\s]+/g, " ").trim()})` : ""}${s.ask ? " (asks first)" : ""}`);
     });
   }
   if (r.prompt?.trim()) out.push("", "## Ask the Agent", r.prompt.trim());
