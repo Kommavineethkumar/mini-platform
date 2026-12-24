@@ -1,0 +1,172 @@
+// Page watches ("Tell me when"): what a watch is, what one check found and what is told. The interface other parts of Mini build on;
+// docs/design/page-watch.md is its documentation, and a change here is a change there. Types only, no code but the limits.
+
+import { BACKGROUND_LIMITS } from "../../core/backgroundLimits";
+
+/** What a watch waits for, as Mini understood the person's words (core/rule.ts). */
+export type Rule =
+  /** Anything worth showing changed. Dates, counters and a paragraph that only moved do not count. */
+  | { kind: "change" }
+  /** The page says these words; with `not`, it no longer does. */
+  | { kind: "says"; words: string; not?: true }
+  /** Only a reader can tell: the person's own words go to their model, with the page's lines as data (core/meaning.ts). */
+  | { kind: "meaning" };
+
+/** on: checked on its schedule. paused: by the person. done: it matched, and was to tell once. ended: its last day passed. */
+export type WatchStatus = "on" | "paused" | "done" | "ended";
+
+/** Why a page could not be checked. Codes for programs; core/health.ts `problemWords` has the sentence for each. */
+export type ProblemCode =
+  | "offline"        // the site did not answer
+  | "site_error"     // it answered that it is not working (5xx)
+  | "gone"           // there is no page at the address any more (404, 410)
+  | "refused"        // it does not let Mini read the page (403, 451, a robot check)
+  | "slow_down"      // it asked to be checked less often (429)
+  | "sign_in"        // the page is behind a sign-in
+  | "not_a_page"     // a file, a picture, letters Mini cannot read
+  | "too_large"
+  | "empty"          // no words on it
+  | "looks_wrong"    // far less on it than usual: perhaps half loaded
+  | "not_public"     // an address on the person's own network
+  | "no_model"       // the words need a model, and none is set up or allowed
+  | "model_failed";
+
+export interface Problem {
+  code: ProblemCode;
+  /** When it was first seen in this run of failures. */
+  since: number;
+  at: number;
+  /** The `trouble` event was kept, so it is said once. */
+  told?: true;
+}
+
+/** How a page was read: a plain request without cookies, or opened out of sight in a page of its own that is signed in nowhere. */
+export type Via = "fetch" | "page";
+
+/** Who set the watch up. The server's word for the caller, never the caller's own. */
+export interface WatchOwner {
+  kind: "person" | "agent" | "app";
+  /** The app, when an app made it. An app sees and changes only its own watches. */
+  appId?: string;
+}
+
+export interface Watch {
+  id: string;
+  url: string;
+  /** The page's name: given, or its own title from the first check. Text from the page: draw it as text, never follow it. */
+  title: string;
+  /** What to look for, in the person's words. Empty: tell of any change. */
+  ask: string;
+  rule: Rule;
+  /** Minutes between checks. */
+  every: number;
+  /** "08:00": the time of day of the checks, on this computer's clock. Only with `every` of a day or more. */
+  at?: string;
+  /** Stop after the first match. */
+  once: boolean;
+  /** `notice`: Mini tells the person. `quiet`: only the event is kept, for a feature that tells in its own way. */
+  tell: "notice" | "quiet";
+  /** The person agreed that the page's text goes to their model for this watch. */
+  allowModel: boolean;
+  owner: WatchOwner;
+  /** The maker's own name for what this is about ("sub_42", a tab's id). Never shown. */
+  ref?: string;
+  /** An action of the app that made the watch, run with `{ event }` when it matches. */
+  call?: string;
+  status: WatchStatus;
+  createdAt: number;
+  updatedAt: number;
+  /** The last day of the watch. Every watch has one, so none is forgotten for good. */
+  until: number;
+  /** When the next check is due. Null unless `on`. */
+  nextAt: number | null;
+  /** The last check, and the last one that could read the page. */
+  lastAt?: number;
+  lastOkAt?: number;
+  /** When something worth showing last changed. */
+  lastChangeAt?: number;
+  /** Failed checks in a row. */
+  fails: number;
+  problem?: Problem;
+  /** Whether what was asked for held at the last good check. Absent before the first. */
+  met?: boolean;
+  matches: number;
+  lastMatch?: { at: number; quote?: string };
+  /** What worked last time, so the next check starts there. */
+  via?: Via;
+  /** A finding that waits for a second look before it counts (core/step.ts). */
+  confirm?: { why: "less" | "gone"; at: number };
+  /** Matches of "any change" in a row: a page that rewrites itself all day. From RESTLESS on, at most one notice a day. */
+  streak?: number;
+  /** Notices are held until then (restless pages). Events are still kept. */
+  quietUntil?: number;
+  /** Times the model was asked today. */
+  asked?: { day: string; n: number };
+}
+
+/** What one check found. The newest `CHECKS_KEPT` of each watch are kept. */
+export interface Check {
+  at: number;
+  /**
+   * match: what was asked for happened. true: it holds, as it did before. no: it does not. unsure: the model could not say.
+   * first: the page was read for the first time. again: a second look decides. failed: see `problem`.
+   */
+  result: "match" | "true" | "no" | "unsure" | "first" | "again" | "failed";
+  via?: Via;
+  ms: number;
+  /** Lines that are new and lines that are gone since the check before: the page's own words, a few and short. Untrusted. */
+  added?: string[];
+  gone?: string[];
+  /** The page's own words that made it a match. Untrusted. */
+  quote?: string;
+  problem?: ProblemCode;
+}
+
+/** Something that happened to a watch, for whatever tells of it. The newest `EVENTS_KEPT` are kept, oldest first. */
+export interface WatchEvent {
+  /** Rises by one with every event: ask for those after the last one you handled. */
+  seq: number;
+  /** match: tell the person. trouble: the page cannot be checked, said once. recovered: it can again. ended: the last day passed. */
+  kind: "match" | "trouble" | "recovered" | "ended";
+  at: number;
+  watch: { id: string; url: string; title: string; ask: string; ref?: string; appId?: string };
+  quote?: string;
+  added?: string[];
+  gone?: string[];
+  problem?: ProblemCode;
+}
+
+/** A page as one check read it. */
+export interface Reading {
+  /** The address after redirects. */
+  url: string;
+  title: string;
+  /** The page's own lines, in order. */
+  lines: string[];
+  /** Lines of menus and the foot of the page: searched for words, never counted as a change. */
+  extra: string[];
+  /** What the page says about itself for search engines (JSON-LD), as written. For readers of prices, dates and stock. */
+  data: string[];
+  /** There is a box for a password on it. */
+  password: boolean;
+  via: Via;
+}
+
+/** What a watch remembers of the page between checks. */
+export interface Memory { lines: string[]; at: number; via: Via }
+
+export const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+/** Minutes. The shortest pace is what a background page may cost (core/backgroundLimits.ts). */
+export const EVERY_MIN = BACKGROUND_LIMITS.everyMs / MINUTE, EVERY_MAX = 31 * 24 * 60;
+export const EVERY_WORDS = { hour: 60, day: 1440, week: 7 * 1440, month: 30 * 1440 } as const;
+export const WATCHES_MAX = 100, CHECKS_KEPT = 40, EVENTS_KEPT = 300;
+export const ASK_MAX = 300, TITLE_MAX = 120, REF_MAX = 120, URL_MAX = 2048;
+/** Characters of a page kept between two checks. */
+export const MEMORY_CHARS = 120_000;
+export const DEFAULT_DAYS = 90, DAYS_MAX = 366;
+/** Failed checks in a row before `trouble` is told; a page that is gone or behind a sign-in is told a check earlier. */
+export const TROUBLE_AFTER = 3;
+export const RESTLESS = 3;
+/** How soon a second look comes. */
+export const AGAIN_MS = BACKGROUND_LIMITS.everyMs;
+export const ASKS_A_DAY = 24;

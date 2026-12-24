@@ -1,0 +1,161 @@
+# Page watches: "Tell me when"
+
+A person says in plain words what they want to hear about on a page. Mini looks at the page on a schedule, also with no Browser view
+open, and tells them when it happens, with the page's own words.
+
+This page is the contract. The code is `apps/browser/src/watch/`; the types are `core/types.ts` there. The setup screens, picking one
+part of a page, reading prices and stock, the daily summary and what is said about a page that cannot be checked are built on top of
+it ([where each goes](#where-the-rest-goes)).
+
+## What Safari does, and what we do about it
+
+Safari's Notify Me (macOS 27, iOS 27): the page menu has Notify Me, you describe what to look for, it checks hourly, daily, weekly or
+monthly, and notifies on a match ([Apple's guide](https://support.apple.com/guide/safari/get-notified-when-a-website-changes-ak35p2kk9h5r/mac),
+[a hands-on review](https://pagecrawl.io/blog/how-to-set-up-notify-me-safari)).
+
+| Safari | Mini |
+| --- | --- |
+| Every sentence goes to Apple Intelligence: some languages, some regions, daily limits | "When it says “Sold out”" and "when anything changes" are checked on the computer, with no model, in any language. Only words that need a reader go to one, the person's own, and only after a yes |
+| The alert says that an update was found | The alert quotes the line that made it true and opens the page at it |
+| No history of what changed | The last 40 checks are kept, with the lines that were new and gone |
+| Silent when a page needs a sign-in or stops answering | Every failure has a reason, and one `trouble` event after a few in a row; another when it is back |
+| No published end for a forgotten watch | Every watch has a last day (90 days unless chosen), and says when it ends |
+| Once an hour at most | Every 15 minutes at most |
+| "It is on sale" is reported although it was so when you asked | The first look is at once: "This is so already" is said there and then |
+| One wrong page load can look like news | An error page, a robot check or half a page is never a change; words that disappear count on a second look |
+
+What no checker can do: see something that came and went between two checks. `lastAt` and `nextAt` are always there to show.
+
+## What a person can ask for
+
+`core/rule.ts` turns the sentence into a rule. `browser.watch.plan.v1` answers it before anything is set up, with a sentence that says
+what Mini will do (`means`).
+
+| Rule | From | Checked by |
+| --- | --- | --- |
+| `change` | nothing, "when this page changes", "any updates" | Comparing the page's lines with the check before. Dates, times, counters and a paragraph that moved do not count (the filter of [Look again](../../apps/browser/src/core/lookAgain.ts)) |
+| `says` | `when it says "Sold out"`, `"Sold out" is gone`, "when it mentions Priya Nair" | Looking for the words as whole words, whatever the case, accents, quotes or line breaks. Menus and the foot of the page are searched too |
+| `meaning` | everything else: "when tickets go on sale", and every sentence without quotes in another language than English | The person's model, only when the page is different from the last time it was asked |
+
+A watch tells when a rule **becomes** true. After a match it is done, unless `once` is false (the default for `change`): then it goes on,
+and tells again when it was false in between, or when a new line makes it true again.
+
+A page that rewrites itself all day would tell of a change at every check. From the third in a row, there is one notice a day; every
+event is still kept.
+
+## Reading the page
+
+`load.ts`. Nobody's Browser view is used, and none has to be open: the host's scheduler calls the Browser's worker.
+
+1. **A plain request** through `net.fetch`: public addresses only, no cookies, up to 20 seconds. Enough for most pages.
+2. **A page opened out of sight**, when the first brought an empty shell that its script would fill, or the site lets only a browser in.
+   The worker opens it with `host.webview` in a view instance of its own (`mini-page-watch`): hidden, muted, downloads held, in the
+   private store, so it is signed in nowhere and keeps nothing. It is read once its text holds still, and always closed. What worked
+   is remembered (`via`). The plain request still goes first: only it says that a page is gone.
+
+Under `mini serve`, which has no window, step 2 is not there and such a page is `empty` or `refused`.
+
+What a check may cost is [`core/backgroundLimits.ts`](../../apps/browser/src/core/backgroundLimits.ts): one page at a time, 30 seconds
+and 10 MB each, 500 MB a day, 15 minutes between checks. The watcher asks `admit` before each and keeps the ledger. Facts about the
+computer (battery, memory) go into `conditions` in `worker.ts`.
+
+The checks of all watches are one entry of the host's scheduler (`watch.tick`), every 15 minutes, or every 5 when something is
+checked more than once an hour, and there only while something is watched. "Pause background work" holds it as it does every routine.
+
+## The page is a stranger's text
+
+* **It never steers anything.** Rules without a model compare text. For `meaning`, the model gets no tools and no memory; the page goes in
+  as a JSON list of numbered lines that it is told is data; all it can answer is yes, no or unsure and the number of a line. A yes
+  counts only with a line it was sent. What a person sees is that line, in quotes, never a sentence the model wrote. So the worst a
+  page can do is to be reported when it should not have been.
+* **Private tabs are never watched.** `private: true` or a `tabId` the worker cannot see is refused.
+* **Sites whose pages Mini never keeps** (mail, sign-in, bank, health, and the person's own "Never keep this site") are refused.
+* **Addresses on the person's own network** are refused, by the watcher and again by the host.
+* The page's text stays on the device. It goes to a model only for a `meaning` watch with `allowModel`, at most 24 times a day, at most
+  12,000 characters.
+* `title`, `quote`, `added` and `gone` are the page's own words wherever they appear. Draw them as text, and in a prompt quote them as data.
+
+## Actions
+
+All `handler: "worker"`. The person and the Browser see every watch; an agent does too, after the person's yes (`reads: "sealed"`);
+another app sees and changes **only the watches it made**. The owner is the host's word for the caller.
+
+| Action | Input | Answer |
+| --- | --- | --- |
+| `browser.watch.plan.v1` | `{ask}` | `{rule, means, needsModel, modelReady}`. Sets nothing up |
+| `browser.watch.create.v1` | `{url, ask?, title?, every?, at?, once?, days?, tell?, allowModel?, ref?, call?, tabId?, private?, check?}` | `{watch, created, check?, alreadyTrue}`. Looks once right away (`check: false` leaves that to the schedule). The same page and words from the same maker are one watch (`created: false`) |
+| `browser.watch.edit.v1` | `{id, …the same}` | `{watch}`. Other words or another page start from a first look; one that was done goes on |
+| `browser.watch.pause.v1` | `{id, paused?}` | `{watch}`. `paused: false` goes on |
+| `browser.watch.remove.v1` | `{id}` | `{removed}`. What was kept of the page goes too |
+| `browser.watch.list.v1` | `{id?, url?, ref?}` | `{watches}`, those with a problem first |
+| `browser.watch.check.v1` | `{id}` | `{watch, check}`. Looks now; a match is told as usual |
+| `browser.watch.results.v1` | `{id, limit?}` | `{watch, checks}`, newest first |
+| `browser.watch.events.v1` | `{after?, limit?, kind?}` | `{events, next, more}`, oldest first |
+| `browser.watch.tick.v1` | `{}` | The scheduler's own. Refused for agents and other apps |
+
+* `every`: `hour` (default), `day`, `week`, `month`, `30m`, `6h`, `2d` or minutes; 15 minutes to 31 days. `at: "08:00"` with a day or more.
+* `days`: how long it lasts, 1 to 366, 90 unless given.
+* `tell`: `notice` (default) shows a notice, also as a system notification when no Mini window is in front; `quiet` keeps only the event.
+* `ref`: the maker's own name for what the watch is about, given back with each event.
+* `call`: for an app, one of **its own** actions; the Browser runs it with `{event}` on a match.
+
+A **watch** is `Watch` in `core/types.ts`, plus `means`, `when` ("every day at 08:00") and `problemSays`. `status` is `on`, `paused`, `done`
+(matched, and was to tell once) or `ended` (its last day passed). `met` is whether it held at the last good check.
+
+A **check** has a `result`: `match`, `true` (it holds, as before), `no`, `unsure` (the model could not say), `first`, `again` (a second look
+decides) or `failed` with a `problem`.
+
+An **event** is `match`, `trouble`, `recovered` or `ended`, with a `seq` that only rises. Keep the `next` of the last answer and ask with it
+as `after`: nothing is missed or handled twice. The newest 300 are kept.
+
+Errors: `invalid_input` with `detail.reason` `needs_model` (with `means`; ask the person, then call again with `allowModel: true`) or
+`not_public`; `forbidden` with `private` or `never_kept`; `conflict` with `too_many` (100 watches), `held` (`retryAt`) or `changed`; `not_found`.
+
+## When a page cannot be read
+
+Codes and one plain sentence for each are in `core/health.ts`: `offline`, `site_error`, `gone`, `refused`, `slow_down`, `sign_in`,
+`not_a_page`, `too_large`, `empty`, `looks_wrong`, `not_public`, `no_model`, `model_failed`.
+
+A failed check remembers nothing of what came, so what happens meanwhile is still found later. The next try comes after 20 minutes,
+then 40, then further and further apart up to a day; `Retry-After` is kept to. `trouble` is told once, after three failures, or two when
+waiting will not help (`gone`, `sign_in`).
+
+## One check, step by step
+
+`core/step.ts` decides and is pure; `worker.ts` does the rest.
+
+1. `loadPage` reads the page. `look` says whether it is the page at all, what is different and, without a model, the verdict.
+2. Far less text than last time, or words that disappeared, is `again`: a second look 15 minutes later decides.
+3. `settle` makes the new state, the check and the events. They are saved in **one** write, only if the watch is as it was when the check
+   began. A watch the person paused, changed or removed meanwhile keeps their word, and two checks at once are told of once.
+4. The notice (one for everything that matched in the same go), then every sink in `tell.ts`.
+
+Stored in `storage.kv`: `browser.watch.list`, `.events`, `.ledger`, `.page.<id>` (the lines of the last good check, 120,000 characters) and
+`.checks.<id>`.
+
+## Where the rest goes
+
+| Part | Where |
+| --- | --- |
+| Setup and managing screens | Call `plan`, `create`, `edit`, `pause`, `remove`, `list` and `results`. `alreadyTrue` and `needs_model` are the two answers to design for |
+| Watching one part of a page | A field on `Watch` and a step between `loadPage` and `look` that leaves only that part's lines in the `Reading` |
+| Prices, stock, dates | A kind in `Rule`, a pattern in `core/rule.ts` and a case in `judge`. `Reading.data` holds the page's JSON-LD |
+| What is said about failures | `Problem.code`, the `trouble` and `recovered` events, and `problemWords` |
+| A daily summary | `tell: "quiet"`, or the events of the day from `events` |
+| A recipe, a table, a tab that comes back | A `Sink` in a file of its own, added to `SINKS` in `tell.ts` |
+| Bills, Trips and other apps | `create` with `ref`, and `call` or `events` |
+| The agent | The actions as they are. Creating and checking ask first (`external`) |
+| Battery and memory | `conditions` in `worker.ts` |
+
+## Permissions
+
+The Browser asks for two new ones in 1.44.0: `net.fetch` (`publicOnly`) and `model`. A Mini that already has the Browser asks the person
+once before it takes this version.
+
+## Not done, and known
+
+* A page behind a sign-in cannot be watched: it is read as a visitor sees it. Reading it in the person's own tab while they have it open
+  would be a way.
+* The sentences are read in English. In other languages words in quotes are not enough by themselves unless they stand alone; the rest is `meaning`.
+* The built-in engine on macOS and Windows does not hold downloads, so a page that starts one by itself while it is opened out of sight
+  would put a file in Downloads.
