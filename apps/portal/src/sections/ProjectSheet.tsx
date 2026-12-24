@@ -7,10 +7,12 @@ import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, EmptyState, MoreMenu, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
+import { useSharedProject } from "../sharedProject";
 import {
   HEALTH, HEALTH_FROM_LABEL, HEALTH_KIND, HEALTH_LABEL, PROJECT_STATUSES, STATUS_KIND, STATUS_LABEL, canDeleteUpdate, canEditProject, canPostUpdate, dueText, isClosed,
   isBotTask, isHealth, isOverdue, milestoneErrors, milestoneOverdue, milestonePct, projectPatch, sortMilestones, updateErrors, UPDATE_MAX_BODY, type ProjectRow,
 } from "../projects";
+import { byMe } from "../sinceLooked";
 import { fmtDate, fmtTime, plural } from "../util";
 import { ProjectAccess } from "./ProjectAccess";
 import { MembershipEditor } from "./Memberships";
@@ -21,6 +23,8 @@ import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
 import { Panel, Rows } from "../moves";
+import { SEEN_AT_ONCE, SeenByLine } from "./SeenByLine";
+import { SinceLooked, milestoneByMe } from "./SinceLooked";
 
 type Tab = "home" | "overview" | "updates" | "milestones" | "search" | "reviews" | "access";
 const TABS: readonly Tab[] = ["home", "overview", "updates", "milestones", "search", "reviews"];
@@ -43,6 +47,7 @@ export function ProjectSheet(props: ProjectSheetProps) {
 function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose, onChanged }: ProjectSheetProps) {
   const s = useSession();
   const isProject = row.kind === "project" && !!row.projectId;
+  useSharedProject(row, s);
   const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? "home" : "overview");
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -68,6 +73,7 @@ function ProjectView({ row, tasks, today, initialTab, initialMilestone, onClose,
         </>}
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
       </div>
+      {isProject && <SinceLooked row={row} tasks={tasks} onTab={setTab} />}
       {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, { value: "reviews", label: "Reviews" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}
       <Panel shows={visibleTab}>
       {!isProject || visibleTab === "overview" ? <Overview row={row} tasks={tasks} today={today} />
@@ -95,7 +101,7 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
       <KV keyWidth={130} rows={[
         ...(countsKnown ? [
           ["Open", <span class="num">{row.open}</span>],
-          ["Overdue", <span class="num" style={{ color: row.overdue ? "var(--danger-ink)" : undefined }}>{row.overdue}</span>],
+          ["Overdue", <span class="num" style={{ color: row.overdue && !isClosed(row) ? "var(--danger-ink)" : undefined }}>{row.overdue}</span>],
         ] as [string, ComponentChildren][] : []),
         ...(tasks !== undefined ? [
           ...(row.countsFrom === "tasks" ? [["Due this week", <span class="num">{row.dueSoon}</span>] as [string, ComponentChildren]] : []),
@@ -261,6 +267,7 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
   const signal = useProjectConfirmationScope();
   const may = canPostUpdate(row, s.role);
   const missing = res.error && api.isMissingRoute(res.error);
+  const own = (visible.data ?? []).filter((u) => byMe(u, s.me.user.id)).map((u) => u.id);
   // Showing a check-in here counts as seeing it (CR P34-1), so a recurring check's "seen by" includes Portal readers.
   // Each check-in is recorded once per open list; a failed record stays silent and is tried again on the next read,
   // unless this portal has no such route.
@@ -295,6 +302,7 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
                   <UpdateBody u={u} />
                   <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{u.author?.name ?? s.nameOf(u.authorId)} · <time dateTime={new Date(u.createdAt).toISOString()}>{fmtTime(u.createdAt)}</time></span>
+                  {own.includes(u.id) && <SeenByLine update={u.id} atOnce={own.indexOf(u.id) < SEEN_AT_ONCE} />}
                 </div>
                 {canDeleteUpdate(u, s.me.user.id, row) && <IconButton icon="trash" label={`Delete check-in from ${fmtTime(u.createdAt)}`} onClick={() => void remove(u)} />}
               </li>
@@ -462,7 +470,7 @@ function Milestones({ row, today, fromRoadmap, onChanged }: { row: ProjectRow; t
     toggling.current = true;
     try {
       await wrap(() => run({ signal, done: m.status === "closed" ? `Reopened ${m.title}` : `Closed ${m.title}` },
-        () => api.patchMilestone(m.id, { status: m.status === "closed" ? "open" : "closed" }), after));
+        () => api.patchMilestone(m.id, { status: m.status === "closed" ? "open" : "closed" }).then(() => milestoneByMe(row.key, m.status === "closed" ? -1 : 1)), after));
     } finally { toggling.current = false; }
   };
   const remove = async (m: Milestone) => {

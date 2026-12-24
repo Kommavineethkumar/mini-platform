@@ -135,6 +135,8 @@
 /* "More options" (SettingsUi MoreOptions): whole cards inside keep the page's spacing; inside a card it is one more row,
    with the card's hairline above it. */
 .set-disc-groups { display: flex; flex-direction: column; gap: var(--sp-5); margin-top: var(--sp-3); }
+/* Fields under a "More details" in a dialog, spaced as the dialog spaces its own. */
+.set-disc-form { display: flex; flex-direction: column; gap: var(--sp-35); padding-top: var(--sp-1); }
 .set-group > .set-disc { border-top: 1px solid var(--hair); }
 .set-group > .set-disc:first-child { border-top: 0; }
 /* A narrow Settings (a half or third pane; styles.css puts the section list on top and each control under its words): every
@@ -181,7 +183,7 @@
 /* A list of checkboxes under its own title: the whole width, in as many columns as fit. */
 .set-wide { border-top: 1px solid var(--hair); }
 .set-wide .set-row > .tx { flex-basis: 100%; }
-.set-checks { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--sp-25) var(--sp-4); justify-items: start; padding-top: var(--sp-1); }
+.set-checks { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-25) var(--sp-4); justify-items: start; padding-top: var(--sp-1); }
 /* The accent's list is the kit's own (it can draw a colour per row), its field is a field among the selects beside it: the
    same chevron, in the same place. */
 .set-layout .mini-listbox { position: relative; }

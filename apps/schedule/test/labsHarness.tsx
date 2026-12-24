@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { vi } from "vitest";
 import type { ScheduleEvent } from "../src/model";
 
-type Row = { id: string; value: unknown; seq: number; by?: string; pending?: true };
+type Row = { id: string; value: unknown; seq: number; by?: string; at?: number; pending?: true };
 type Listener = () => void;
 
 export class FakeRoom {
@@ -18,6 +18,7 @@ export class FakeRoom {
   listeners = new Set<Listener>();
   constructor(readonly scope: Record<string, unknown>) {}
   tell() { for (const l of [...this.listeners]) l(); }
+  entries = () => this.rows;
   get = (id: string) => this.rows.find((r) => r.id === id);
   update = vi.fn(async (id: string, value: unknown): Promise<Row> => {
     const row = { id, value, seq: ++this.seq };
@@ -31,14 +32,20 @@ export class FakeRoom {
   close = () => {};
 }
 
-/** The answers' room: entries carry who wrote them, as the Portal records it, and a batch writes. */
+/** A room beside the schedule (the answers, the busy times): entries carry who wrote them, as the Portal records it, and a batch writes. */
 export class RepliesFake extends FakeRoom {
-  entries = () => this.rows;
   write = (ops: { op: "set" | "del"; id: string; value?: unknown }[], by = "u1") => {
     for (const o of ops) this.rows = [...this.rows.filter((r) => r.id !== o.id), ...(o.op === "set" ? [{ id: o.id, value: o.value, seq: ++this.seq, by }] : [])];
     this.tell();
   };
   batch = vi.fn(async (ops?: Parameters<RepliesFake["write"]>[0]) => { this.write(ops ?? []); });
+  /** As the Portal does: a version that was not the one seen is refused, and the writer is who this window belongs to. */
+  update = vi.fn(async (id: string, value: unknown, o?: { ifSeq?: number }): Promise<Row> => {
+    const had = this.get(id);
+    if (o?.ifSeq !== undefined && o.ifSeq !== (had?.seq ?? 0)) throw new Error("conflict");
+    this.write([{ op: "set", id, value }]);
+    return this.get(id) as Row;
+  });
   close = vi.fn();
 }
 
@@ -61,10 +68,18 @@ export const lab = {
   /** The shell's toast. Left out, the host has none, and what it would say is spoken in the page. */
   toast: undefined as ((text: string, action?: string) => void) | undefined,
   onCommand: undefined as ((c: { name: string; args?: unknown }) => void) | undefined,
+  /** Whoever listens for what the view is opened with. */
+  onViewParams: new Set<(p: Record<string, unknown>, h: { initial: boolean; resume: boolean }) => void>(),
   kind: "workspace",
   shared: new FakeRoom({}),
   mine: new FakeRoom({}),
   replies: new RepliesFake({}),
+  busy: new RepliesFake({}),
+  which: new RepliesFake({}),
+  /** Set to refuse the room of the times people ask about. */
+  whichError: undefined as Error | undefined,
+  /** Set to refuse the busy times' room. */
+  busyError: undefined as Error | undefined,
   /** Set to refuse the answers' room. */
   repliesError: undefined as Error | undefined,
   /** The rooms the page opened, by name. */
@@ -102,7 +117,12 @@ export const sdkMock = (real: object) => ({
       return () => { lab.onSettings = undefined; };
     },
     // Every reader hears the params, as in the host.
-    onViewParams: (cb: (p: unknown) => void) => { const was = lab.onParams; lab.onParams = (p) => { was?.(p); cb(p); }; return () => {}; },
+    onViewParams: (cb: (p: unknown, h?: unknown) => void) => {
+      const was = lab.onParams;
+      lab.onParams = (p) => { was?.(p); cb(p, { initial: false, resume: false }); };
+      lab.onViewParams.add(cb);
+      return () => { lab.onViewParams.delete(cb); };
+    },
     collab: {
       room: async (name: string) => {
         lab.opened.push(name);
@@ -110,6 +130,14 @@ export const sdkMock = (real: object) => ({
         if (name === "schedule-replies") {
           if (lab.repliesError) throw lab.repliesError;
           return lab.replies;
+        }
+        if (name === "schedule-busy") {
+          if (lab.busyError) throw lab.busyError;
+          return lab.busy;
+        }
+        if (name === "schedule-which-time") {
+          if (lab.whichError) throw lab.whichError;
+          return lab.which;
         }
         if (lab.privateError) throw lab.privateError;
         return lab.mine;
@@ -158,7 +186,11 @@ export function setUp(now: number, width = 1200) {
   lab.shared = new FakeRoom({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.mine = new FakeRoom({ key: "private", kind: "personal", label: { workspace: "Me" }, self: me });
   lab.replies = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.busy = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
+  lab.which = new RepliesFake({ key: "team", kind: "workspace", label: { workspace: "Team" }, self: me });
   lab.repliesError = undefined;
+  lab.whichError = undefined;
+  lab.busyError = undefined;
   lab.opened = [];
   lab.privateError = undefined;
   lab.kv.clear();
@@ -180,6 +212,9 @@ export async function tearDown() {
 
 export const buttons = (within: ParentNode = document) => [...within.querySelectorAll("button")];
 export const button = (text: string, within: ParentNode = document) => buttons(within).find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text);
+/** Mini hands the view its params, as when the launcher opens it at something. */
+export const handOver = (params: Record<string, unknown>, handoff: { initial?: boolean; resume?: boolean } = {}) =>
+  act(async () => { for (const fn of lab.onViewParams) fn(params, { initial: false, resume: false, ...handoff }); await new Promise((r) => setTimeout(r, 0)); });
 /** Click, then let what the press started (a write and its answer) settle. */
 export const click = async (el: HTMLElement | null | undefined, what: string) => {
   await act(async () => { need(el, what).click(); await new Promise((r) => setTimeout(r, 0)); });

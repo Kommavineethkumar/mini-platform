@@ -1,16 +1,15 @@
 // The project's shared room of replies, kept open while Check-ins shows a shared project. See replies.ts for what is in it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import { mini } from "@mini/sdk";
 import { useCollabRoom } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
-import { authorId } from "./checkinBody";
 import { makeTask, type Outcome } from "./blockerTask";
-import { doneTask, explain, type Context, type Update } from "./core";
+import { doneTask, type Context, type Update } from "./core";
 import { dateWords } from "./days";
-import { board, key, projectPeople, type Client } from "./service";
+import { board, key, type Client } from "./service";
 import { abandoned, MAKING_MS, nameToKeep, newReplyKey, outdated, readSeen, ROOM, seenTo, talkProblem, taskInput, threads, withSeen, type Blocker, type Reply, type ReplyValue, type Seen, type TalkEntry, type TalkValue, type Thread } from "./replies";
+import { useNames, useRoom, whyNot, type Room, type RoomSpec } from "./useRoom";
 
-type Room = CollabRoom<TalkValue, never>;
 export const MAKE_TASK = "teamboard.task.create.v1";
 /** Shorter than the time a blocker stays taken, so a task that waits for an approval is given up before someone else may start. */
 const CREATE_MS = MAKING_MS - 30_000;
@@ -39,79 +38,16 @@ export interface Talk {
   returned: { on: string } | null;
 }
 
-const collab = (): MiniCollab | undefined => { try { return (mini as { collab?: MiniCollab }).collab; } catch { return undefined; } };
-const codeOf = (e: unknown): string => String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
 export const FULL = `This project holds as many replies as it can (${COLLAB_LIMITS.roomEntries}). Deleting some of your own makes room.`;
-const why = (e: unknown, what: string): string => {
-  const code = codeOf(e);
-  if (code === "collab_too_large") return FULL;
-  if (code === "collab_forbidden") return `${what} Your access to this project is view only.`;
-  if (code === "collab_closed") return `${what} You have left this project.`;
-  return `${what} ${explain(e)}`;
-};
-
-/** The project's room, opened again when the shell names another project or account. Null while there is none. */
-function useRoom(on: boolean, ctx: Context): { room: Room | null; problem: string | null; retry(): void } {
-  const [state, setState] = useState<{ ctx: Context; room: Room | null; problem: string | null } | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const c = collab();
-    if (!on || !c) return;
-    let live = true, opened: Room | null = null, opening = 0;
-    // The shell tells the context and the scope apart. Only the room of the very project the check-ins are from will do.
-    const here = () => { const s = c.scope(); return s.kind === "project" && s.projectId === ctx.project && s.workspaceId === ctx.workspace && s.account === ctx.account ? s : null; };
-    const open = async () => {
-      const turn = ++opening;
-      opened?.close();
-      opened = null;
-      setState(null);
-      if (!here()) return;
-      try {
-        const room = await c.room<TalkValue, never>(ROOM, { scope: "team", validate: talkProblem, presenceMs: 0, notifySetConfirmation: true });
-        if (!live || turn !== opening || room.scope.key !== here()?.key) { room.close(); return; }
-        opened = room;
-        setState({ ctx, room, problem: null });
-      } catch (e) {
-        if (live && turn === opening) setState({ ctx, room: null, problem: `Replies could not be opened. ${explain(e)}` });
-      }
-    };
-    void open();
-    const off = c.onScope(s => { if (!opened || opened.status === "closed" || opened.scope.key !== s.key || opened.scope.self?.id !== s.self?.id) void open(); });
-    return () => { live = false; off(); opened?.close(); };
-  }, [on, ctx, attempt]);
-  const mine = on && state?.ctx === ctx ? state : null;
-  return { room: mine?.room ?? null, problem: mine?.problem ?? null, retry: () => setAttempt(n => n + 1) };
-}
-
-/** What to call the people who wrote: the project's people and the check-ins' authors by id. The people are asked for only when someone is missing. */
-function useNames(ctx: Context, client: Client, feed: readonly Update[] | null, entries: readonly TalkEntry[], self: { id: string; name: string } | undefined) {
-  const [people, setPeople] = useState<{ ctx: Context; names: Map<string, string> } | null>(null);
-  const asked = useRef(new Set<string>()), here = useRef(ctx);
-  here.current = ctx;
-  useEffect(() => { asked.current = new Set(); }, [ctx]);
-  const names = useMemo(() => {
-    const all = new Map<string, string>();
-    for (const u of feed ?? []) { const id = authorId(u); if (id && u.author?.name.trim() && !all.has(id)) all.set(id, u.author.name.trim()); }
-    if (people?.ctx === ctx) for (const [id, name] of people.names) all.set(id, name);
-    if (self?.name) all.set(self.id, self.name);
-    return all;
-  }, [ctx, feed, people, self?.id, self?.name]);
-  const missing = entries.map(e => e.by).filter(id => id && !names.has(id) && !asked.current.has(id));
-  const who = [...new Set(missing)].sort().join(" ");
-  useEffect(() => {
-    if (!who) return;
-    for (const id of who.split(" ")) asked.current.add(id);
-    projectPeople(client, ctx).then(list => { if (here.current === ctx && list) setPeople({ ctx, names: new Map(list.map(p => [p.id, p.name])) }); }, () => { /* the names in the entries do */ });
-  }, [who, client, ctx]);
-  return names;
-}
+const why = (e: unknown, what: string): string => whyNot(e, what, FULL);
+const REPLIES: RoomSpec = { name: ROOM, validate: talkProblem, failed: "Replies could not be opened." };
 
 export function useTalk({ on, ctx, client, feed }: { on: boolean; ctx: Context; client: Client; feed: Update[] | null }): Talk {
-  const { room, problem, retry } = useRoom(on, ctx);
+  const { room, problem, retry } = useRoom<TalkValue>(on, ctx, REPLIES);
   const state = useCollabRoom<TalkValue, never>(room);
   const entries = state.room === room ? state.entries as TalkEntry[] : [];
   const self = room?.scope.self, me = self?.id ?? "me";
-  const names = useNames(ctx, client, feed, entries, self);
+  const names = useNames(ctx, client, feed, entries.map(e => e.by), self);
   const [, tick] = useState(0), redraw = useCallback(() => tick(n => n + 1), []);
   const now = Date.now();
   const byCheckin = useMemo(() => threads(entries, me, id => names.get(id), Date.now()), [entries, me, names, Math.floor(now / 1000)]);
@@ -151,7 +87,7 @@ export function useTalk({ on, ctx, client, feed }: { on: boolean; ctx: Context; 
   const known = seen?.key === seenKey ? seen.value : null;
 
   const drafts = useRef(new Map<string, string>());
-  const [returned, setReturned] = useState<{ room: Room; on: string } | null>(null);
+  const [returned, setReturned] = useState<{ room: Room<TalkValue>; on: string } | null>(null);
   const at = (checkin: string) => `${room?.scope.key ?? ""}\n${me}\n${checkin}`;
   const setDraft = (checkin: string, text: string) => { if (text) drafts.current.set(at(checkin), text); else { drafts.current.delete(at(checkin)); setReturned(r => r?.on === checkin ? null : r); } redraw(); };
   /** The words that did not go, before any typed since. */
@@ -192,7 +128,7 @@ export function useTalk({ on, ctx, client, feed }: { on: boolean; ctx: Context; 
 
   // Room is made by letting go of my own replies under check-ins that are no longer listed. Once for each reading of the list.
   const canWrite = !!room && !state.readOnly && state.status !== "access-removed" && state.status !== "closed";
-  const tidied = useRef<{ room: Room; feed: Update[] } | null>(null);
+  const tidied = useRef<{ room: Room<TalkValue>; feed: Update[] } | null>(null);
   useEffect(() => {
     if (!room || !canWrite || state.status !== "live" || !feed?.length || (tidied.current?.room === room && tidied.current.feed === feed)) return;
     tidied.current = { room, feed };

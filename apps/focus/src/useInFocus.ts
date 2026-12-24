@@ -1,15 +1,17 @@
 // The team room behind "In focus now" (inFocus.ts), followed while Focus is open, and this person's own entry in it kept true to
 // their block. Everything follows events: the room's, the host's `storage.changed` for the block and for the choice, and one timer
 // for the next moment a line changes by itself. In a personal workspace nothing is opened, read or listened for.
-import { useCollabRoom } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import type { CollabRoom, CollabScope } from "@mini/sdk";
+import type { CollabScope } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { focusRows, nextChange, nextSpot, parseSharing, ROOM, runningUntil, shareIn, SHARING, spotProblem, type FocusRow, type Spot } from "./inFocus";
 import { readKey } from "./store";
 import { useKept } from "./useKept";
+import { newTag, useTeamRoom } from "./useTeamRoom";
 
 export interface InFocus {
+  /** The place's key, for what belongs to it alone. */
+  at: string;
   /** The people who can see and be seen: the project's or the workspace's name. */
   place: string;
   rows: FocusRow[];
@@ -22,49 +24,16 @@ export interface InFocus {
   unsaved: boolean;
   /** The workspace cannot be reached, so what is shown, and what others see, may be behind. */
   behind: boolean;
+  /** A block of the person's own runs on another computer of theirs, and they share it. */
+  elsewhere: boolean;
   /** Look at the clock again. */
   look: () => void;
 }
 
-const readScope = (): CollabScope | undefined => { try { return mini.collab?.scope(); } catch { return undefined; } };
-const newTag = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => (b % 36).toString(36)).join("");
-
 /** Undefined in a personal workspace, and for someone whose access here was removed. */
-export function useInFocus(workspace: string | undefined): InFocus | undefined {
-  const [scope, setScope] = useState(readScope);
-  useEffect(() => { setScope(readScope()); return mini.collab?.onScope(setScope); }, []);
-  // The scope and the context come in two messages: until both name the same workspace there is nothing to open.
-  const team = scope && scope.kind !== "personal" && scope.workspaceId === workspace ? scope : undefined;
-  const place = team?.key, me = team?.self?.id, myName = team?.self?.name ?? "";
-
-  const [room, setRoom] = useState<CollabRoom<Spot, never>>();
-  const [unopened, setUnopened] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    setRoom(undefined);
-    setUnopened(false);
-    if (!place) return;
-    let live = true, opened: CollabRoom<Spot, never> | undefined;
-    mini.collab.room<Spot, never>(ROOM, { validate: spotProblem, presenceMs: 0 }).then(
-      (r) => {
-        if (!live || r.scope.key !== place) { r.close(); return; }
-        opened = r;
-        setRoom(r);
-      },
-      () => { if (live) setUnopened(true); },
-    );
-    return () => { live = false; opened?.close(); };
-  }, [place, attempt]);
-  const rs = useCollabRoom<Spot, never>(room);
-  // Mini closes a room when the workspace changes. Back in the same one before this page drew, it is opened again.
-  const again = unopened || (!!room && rs.status === "closed");
-  useEffect(() => {
-    if (!again) return;
-    const retry = () => setAttempt((n) => n + 1);
-    if (!unopened) { retry(); return; }
-    const offs = [mini.on("hello", retry), mini.on("visibility", (v: boolean) => { if (v) retry(); })];
-    return () => { for (const off of offs) off(); };
-  }, [again]);
+export function useInFocus(team: CollabScope | undefined): InFocus | undefined {
+  const workspace = team?.workspaceId, place = team?.key, me = team?.self?.id, myName = team?.self?.name ?? "";
+  const { room, rs, unopened } = useTeamRoom<Spot>(ROOM, place, spotProblem);
 
   const mayShare = !!me && (room ? !rs.readOnly : !!team?.capabilities.canWrite);
   const kept = useKept(!!team && mayShare, workspace, SHARING);
@@ -142,7 +111,9 @@ export function useInFocus(workspace: string | undefined): InFocus | undefined {
 
   if (!team || !place || rs.status === "access-removed") return undefined;
   const rows = focusRows(rs.entries, me, now);
+  const mine = rs.entries.find((e) => e.id === me && e.by === me)?.value;
   return {
+    at: place,
     place: team.label.project ?? team.label.workspace,
     rows,
     sharing: on,
@@ -154,6 +125,8 @@ export function useInFocus(workspace: string | undefined): InFocus | undefined {
     },
     unsaved,
     behind: (on === true || rows.length > 0) && (unopened || unsent || rs.status === "offline"),
+    // What this computer wrote is its own block, which the page knows better. Until its tag is read, that cannot be told.
+    elsewhere: !!mine && mine.until > now && (!mayShare || kept.value?.from !== mine.from),
     look,
   };
 }

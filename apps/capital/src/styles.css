@@ -65,6 +65,7 @@ h2 { margin-top: 0; }
   transition: background var(--t-swap, 0ms), color var(--t-swap, 0ms);
 }
 .sections button:hover:not(:disabled) { background: var(--hover); color: var(--ink); box-shadow: none; }
+.sections button:focus-visible { outline-offset: -2px; } /* inside the tab: the strip scrolls, and cut a ring drawn outside it */
 .sections button[aria-current] {
   background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
@@ -163,6 +164,11 @@ section > label { margin-top: var(--sp-3); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 section > button + button, section > button + label { margin-left: 0; }
 
+/* Planning an hour is one line where there is room: the words take what is left beside the time and the button. */
+.plan-form { display: flex; flex-wrap: wrap; }
+.plan-form > :first-child { flex: 1 1 220px; min-width: 0; } /* style-ok: the least that shows a short plan whole */
+.plan-form > :nth-child(2) { flex: 0 1 150px; } /* style-ok: a time and its picker */
+
 /* Ledger rows */
 article {
   padding: var(--sp-3) var(--sp-2);
@@ -172,19 +178,30 @@ article {
 }
 article:hover { background: var(--c-row-hov-c, var(--hover)); }
 article strong { font-size: calc(13.5px * var(--text-scale)); font-weight: var(--fw-semibold); color: var(--ink); }
-article .time { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; color: var(--muted); font-weight: var(--fw-medium); }
+article .time { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: var(--fw-medium); }
 article p { margin: var(--sp-1) 0 var(--sp-2); font-size: calc(12.5px * var(--text-scale)); color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* A row that can be acted on: what it says, then its buttons at the end of the line; in a narrow pane the buttons go under it. */
 article.cap-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
 article.cap-row > .row-main { flex: 1 1 220px; min-width: 0; } /* style-ok: the least that keeps a title readable beside the buttons */
 article.cap-row > .row-main p { margin-bottom: 0; }
+/* What is already closed steps back, so the hours still open stand out. */
+article.is-done :is(strong, .time) { color: var(--muted); font-weight: var(--fw-medium); }
+/* The first row needs no line over it when nothing stands above, and the card ends where its last row does. */
+section > h2 + article.cap-row { border-top: 0; }
+section > article.cap-row:last-child { margin-bottom: calc(-1 * var(--sp-2)); }
 article.cap-row > form { flex: 1; }
+section > .mini-check { margin-top: 0; padding-bottom: var(--sp-25); }
+/* Between the hours behind and the ones to come: the time now, on a line. */
+.now-line { display: flex; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; color: var(--accent-text); }
+.now-line::before, .now-line::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: .4; }
+.now-line::before { flex: 0 0 var(--sp-2); }
+.now-line + article { border-top: 0; }
 .row-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); margin-inline-start: auto; }
 :is(.row-acts, .form-acts) button + button { margin-left: 0; }
 
-/* KPI cards: flat metric tiles with tabular Google Sans Code figures */
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: var(--sp-25); margin: var(--sp-35) 0 var(--sp-1); }
+/* KPI cards: flat metric tiles, three to a line at most, so six of them fill two lines and leave no hole. */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(30%, 130px), 1fr)); gap: var(--sp-25); margin: var(--sp-35) 0 var(--sp-1); }
 .kpi {
   display: flex;
   flex-direction: column;
@@ -197,8 +214,6 @@ article.cap-row > form { flex: 1; }
 }
 .kpi-l { font-size: var(--fs-sm); font-weight: var(--fw-medium); letter-spacing: 0; text-transform: none; color: var(--muted); }
 .kpi-v {
-  font-family: var(--mono);
-  font-feature-settings: var(--mono-features);
   font-variant-numeric: tabular-nums;
   font-size: calc(22px * var(--text-scale));
   font-weight: var(--fw-semibold);
@@ -220,7 +235,7 @@ article.cap-row > form { flex: 1; }
   color: var(--ink);
 }
 .cat:first-of-type { border-top: 0; }
-.cat-n { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--muted); }
+.cat-n { font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--muted); }
 progress { appearance: none; -webkit-appearance: none; max-width: 100%; height: 5px; border: 0; border-radius: var(--r-xs); overflow: hidden; background: var(--fill); accent-color: var(--ink2); }
 .cat progress { grid-column: 1 / -1; width: 100%; }
 .leverage { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
@@ -242,7 +257,7 @@ progress::-moz-progress-bar { background: var(--ink2); border-radius: var(--r-xs
   font-size: calc(12.5px * var(--text-scale));
   color: var(--muted);
 }
-.splits b { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--ink); }
+.splits b { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--ink); }
 
 .error { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); font-size: calc(12.5px * var(--text-scale)); }
 dialog {
@@ -257,7 +272,9 @@ dialog {
 dialog::backdrop { background: var(--scrim); }
 dialog form { align-items: start; }
 /* A form with a tall field (Agent queue's instructions): labels line up along the top, and the button sits level with the field's foot. */
-form.top-form { align-items: start; }
+form.top-form { display: flex; flex-wrap: wrap; align-items: start; }
+form.top-form > :first-child { flex: 1 1 180px; } /* style-ok: a short title */
+form.top-form > :nth-child(2) { flex: 2 1 260px; } /* style-ok: a line of instructions */
 form.top-form > button { align-self: end; }
 
 /* Capital in plain sentences (Labs): the week as a few sentences above the numbers; each number opens what it rests on. */
@@ -313,7 +330,7 @@ form.top-form > button { align-self: end; }
 /* "More options": a form's rarer fields, folded (MoreOptions.tsx), drawn like the "Show the numbers" fold above. Closed, it is
    one cell of the form's grid, its words level with the fields; open, it takes the whole row and lays its fields out as the form does. */
 .set-disc { min-width: 0; }
-.set-disc[open] { grid-column: 1 / -1; }
+.set-disc[open] { grid-column: 1 / -1; flex: 1 0 100%; }
 .set-disc > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: pointer; width: fit-content; line-height: var(--field-h); font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--link); }
 .set-disc-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--sp-3); align-items: end; }
 /* A row's second action shows on hover or keyboard focus, always on touch, and while it is busy. */
@@ -359,6 +376,8 @@ article button + button { margin-left: var(--sp-2); }
 
 /* The bar knows the pane: a dry run drawn while the command bar is open over Capital (BarDryRun.tsx). Only drawn: nothing in it
    takes a press, and it goes when the bar moves on. */
+/* The row Mini's launcher opened Capital at (showRow.ts) has the focus until the person moves on. */
+article[data-row]:focus { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
 article.dry-mark { outline: 2px dashed var(--accent); outline-offset: var(--sp-05); }
 article.dry-ghost { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); pointer-events: none; }
 article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
@@ -386,4 +405,4 @@ article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, trans
 .form-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .other-days-all { margin-top: var(--sp-2); }
 
-.timeline-count { margin-left: var(--sp-15); padding: .5px var(--sp-15); border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: 500; vertical-align: middle; color: var(--muted); border: 1px solid currentColor; }
+.timeline-count { margin-left: var(--sp-15); padding: .5px var(--sp-15); border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: 500; vertical-align: 1px; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--fill2); }

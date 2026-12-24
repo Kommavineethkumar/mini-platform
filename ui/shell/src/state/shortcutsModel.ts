@@ -239,6 +239,8 @@ export const workspaceGoCommand = (n: number): string => `workspaceGo.${n}`;
 export const LAST_APP = "openapps.last";
 export const NEXT_APP = "openapps.next";
 export const PREV_APP = "openapps.prev";
+/** The launcher on the list of every open view (frame/palette/openNow.ts). */
+export const GO_TO_OPEN = "openapps.goto";
 /** Into the sidebar with the keyboard, and back out (frame/sidebarKey.ts). */
 export const SIDEBAR_GO = "sidebar.go";
 export function platformKeys(os: Os): Readonly<Record<string, string>> {
@@ -270,6 +272,7 @@ export const HYPER_DEFAULTS: Readonly<Record<string, string>> = {
   "quickStyle.toggle": "Hyper+G",
   openInbox: "Hyper+I",
   "rooms.next": "Hyper+R",
+  [GO_TO_OPEN]: "Hyper+E",
   openShortcuts: "Hyper+/",
   ...Object.fromEntries(Array.from({ length: PANE_KEYS }, (_, i) => [paneFocusCommand(i + 1), `Hyper+${i + 1}`])),
 };
@@ -439,7 +442,7 @@ const ARRANGE_SPARE: readonly string[] = ["Ctrl+Alt+ArrowUp", "Ctrl+Alt+ArrowDow
 export function reservedChords(os: Os): Reserved[] {
   const r = (chord: string, owner: string, note: string): Reserved => ({ chord: canonical(chord, os) ?? chord, owner, note });
   const text = ["Mod+C", "Mod+V", "Mod+X", "Mod+A", "Mod+Z", "Mod+Shift+Z", ...(os === "mac" ? [] : ["Mod+Y"])].map((c) => r(c, TEXT, "Every text field uses it."));
-  const browser = ["Mod+T", "Mod+Shift+T", "Mod+Shift+N", "Mod+Shift+P", "Mod+L", "Mod+F", "Mod+R", "Mod+D", "Mod+[", "Mod+]", "Mod+=", "Mod+-", "Mod+0", "Mod+Alt+R", "Mod+Shift+R", "Mod+Shift+C", "Mod+Shift+[", "Mod+Shift+]", "F12", os === "mac" ? "Mod+Alt+I" : "Mod+Shift+I", "Mod+Alt+K", "Mod+Alt+Shift+T", "Mod+Alt+Shift+C", "Mod+Enter", ...(os === "mac" ? ["Mod+Alt+T"] : [])]
+  const browser = ["Mod+T", "Mod+Shift+T", "Mod+Shift+N", "Mod+Shift+P", "Mod+L", "Mod+F", "Mod+R", "Mod+D", "Mod+[", "Mod+]", "Mod+=", "Mod+-", "Mod+0", "Mod+Alt+R", "Mod+Shift+R", "Mod+Shift+C", "Mod+Shift+[", "Mod+Shift+]", "F12", os === "mac" ? "Mod+Alt+I" : "Mod+Shift+I", "Mod+Alt+K", "Mod+Alt+Shift+T", "Mod+Alt+Shift+C", "Mod+Shift+B", "Mod+Enter", ...(os === "mac" ? ["Mod+Alt+T"] : [])]
     .map((c) => r(c, BROWSER, "Mini does not change another app's keys."));
   const arrange = [...ARRANGE_CHORDS.map((c) => c.chord), ...ARRANGE_SPARE].map((c) => r(c, ARRANGE, "Ctrl and Alt with a key moves panes."));
   const workspace = ["Alt+Shift+ArrowLeft", "Alt+Shift+ArrowRight"].map((c) => r(c, "workspace switching", "It switches workspaces outside text fields."));
@@ -510,6 +513,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: SIDEBAR_GO, title: "Go to the sidebar", sub: "Then the arrow keys and Enter; the same key goes back", keywords: ["sidebar", "side bar", "focus", "keyboard", "tabs", "list"] },
   { name: "toggleAgent", title: "Show or hide the Agent", keywords: ["agent", "assistant", "chat"] },
   { name: LAST_APP, title: "Back to the last app", sub: "The app you were in before this one", keywords: ["switch app", "open apps", "last app", "previous", "recent"] },
+  { name: GO_TO_OPEN, title: "Go to something open", sub: "Every open view, the one used last first", keywords: ["switch app", "open apps", "open views", "switcher", "go to"] },
   { name: NEXT_APP, title: "Next open app", sub: "In the sidebar's order", keywords: ["switch app", "open apps"] },
   { name: PREV_APP, title: "Previous open app", sub: "In the sidebar's order", keywords: ["switch app", "open apps"] },
   { name: "focusMode", title: "Focus mode", sub: "Hide the sidebar to give panes the room", keywords: ["focus", "zen"] },

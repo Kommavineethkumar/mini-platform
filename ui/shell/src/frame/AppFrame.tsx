@@ -4,7 +4,7 @@ import { RAIL_W } from "./sidebarSlide";
 import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
-import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion } from "@mini/kit";
+import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion, useExit } from "@mini/kit";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import { useIconLayers } from "./launcher/tileIcon";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
@@ -45,6 +45,8 @@ import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced, type PlacedInfo } from "./layer/placed";
 import { mountedFrames, rememberTitle } from "../state/frames";
 import { viewForgot, viewSaid } from "../state/viewRows";
+import { NO_SHARED_INFO, SHARED_PARAM } from "@mini/types/sharedItem";
+import { askShared, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
@@ -539,6 +541,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let handoffDoc: { doc?: string; start?: HandoffInit; given?: { params: unknown }; settings?: ReturnType<typeof readSettings> } | undefined;
     /** The scope this frame was last told (serialised), so an unchanged one is not sent twice. */
     let scopeSent = "";
+    let sharedSent = "";
     /** The Room this frame was last told (Customs, labs; the Agent only): "" while it was told none. */
     let roomSent = "";
     /** The organisation this frame was last told it belongs to: "" while it was told none. */
@@ -565,6 +568,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // A (re)loaded page in the same window is a new document: whatever the old one was recording ends here.
           micBridge.release(micFrameOf(reg.ctx), "drop");
           glass.report([]); // ...and its glass panels went with it
+          sharedSent = ""; sharedForgot(item.id); // ...and the item it showed
           dropHold(); // ...and its menu: a reload mid-overlay must not leave the pages held
           setKeepClear(item.id, null); // ...and its message box
           clearLassoSelection(a.id); // ...and so did its selection
@@ -673,6 +677,22 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "sidebar.shows":
           viewSaid(it.id, msg.id);
           break;
+        case "shared.show":
+          sharedSaid(it.id, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
+          break;
+        case "shared.ask": // a hidden view opens nothing
+          if (!hid) askShared(it.id, msg.act);
+          break;
+        case "shared.open": {
+          if (hid) break;
+          // Opened as this app: the host checks its `shell.views` grant and that the item's app is in that workspace, picks the
+          // app's first view, and says why not in words. The key is all the item's app is given.
+          const context = msg.context ?? otherPaneOf(layout.peek(), it.id)?.other.context;
+          void tokenR.then((initial) => {
+            if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId: msg.app, params: { [SHARED_PARAM]: msg.key }, ...(context ? { context } : {}) });
+          }).catch((e) => failToast(e));
+          break;
+        }
         case "toolbar.state":
           // The Browser names its tab here. The band keeps the rest (state/toolbar.ts), but a window of its own has no band to keep it.
           if (msg.state?.tabId !== undefined) viewSaid(it.id, msg.state.tabId);
@@ -921,6 +941,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           setLassoSelection({
             app: a.id, appName: a.manifest.name, kind: "text", text: msg.text, url: msg.url, title: msg.title, item: it.id,
             rect: toShellRect(el.getBoundingClientRect(), { w: el.offsetWidth, h: el.offsetHeight }, msg.rect),
+            ...(msg.editable ? { editable: true } : {}),
             ...(place ? { place } : {}),
           });
           break;
@@ -948,6 +969,21 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       post(reg.ctx, { type: "collab.scope", ...scopes });
     }
     const stopScope = effect(() => pushScope());
+    // Shared items: what the team has on the item this view shows, for the app's own button.
+    const stopShared = effect(() => {
+      const view = sharedViews.value.get(item.id);
+      if (!view) {
+        // Into the personal copy, or no item: what was said about the last one no longer holds.
+        if (sharedSent) post(reg.ctx, { type: "shared.info", ...NO_SHARED_INFO, key: (JSON.parse(sharedSent) as { key: string }).key });
+        sharedSent = "";
+        return;
+      }
+      const info = { key: view.key, ...sharedInfoOf(view) };
+      const wire = JSON.stringify(info);
+      if (wire === sharedSent) return;
+      sharedSent = wire;
+      post(reg.ctx, { type: "shared.info", ...info });
+    });
     // The desktop refused a lift (a window that cannot lift a page): the app's boxes stop counting and the app is told, so it
     // puts its own page away like for any other pop-up. `liftsAtRest` reads the signal, so this runs when it flips.
     const stopLive = effect(() => {
@@ -1024,7 +1060,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
-      stop(); stopScope(); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopShared(); sharedForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);
@@ -1108,13 +1144,21 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   );
 }
 
-/** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). */
+/** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). Both fade off the
+ *  app's first picture (kit exit.ts), each from as much of it as had come in, so a quick start shows no icon at all. */
 function BootNote({ app }: { app: ShellApp }) {
   const layers = useIconLayers(app);
+  const ground = useRef<HTMLDivElement>(null);
+  const mark = useRef<HTMLDivElement>(null);
+  useExit(ground);
+  useExit(mark);
   return (
-    <div class="fl-boot" role="status" aria-label={`Opening ${app.manifest.name}`}>
-      <AppIcon src={api.iconUrl(app.id)} size={28} fallback="box" layers={layers} play="open" />
-      <Spinner size={14} color="var(--muted)" />
-    </div>
+    <>
+      <div ref={ground} class="fl-boot" role="status" aria-label={`Opening ${app.manifest.name}`} />
+      <div ref={mark} class="fl-boot-mark" aria-hidden="true">
+        <AppIcon src={api.iconUrl(app.id)} size={28} fallback="box" layers={layers} play="open" />
+        <Spinner size={14} color="var(--muted)" />
+      </div>
+    </>
   );
 }

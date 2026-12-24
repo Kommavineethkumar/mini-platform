@@ -7,13 +7,15 @@ import "./stage.css";
 import { mini } from "./host";
 import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { pageParam } from "./orgPages";
+import { projectOfKey } from "./sharedProject";
 import { SessionEnded } from "./SessionEnded";
 import { LiveUpdated } from "./LiveUpdated";
-import { ConfirmHost, CopyButton, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
+import { ConfirmHost, CopyButton, ErrorState, LoadingRows, ToastHost, toast, useWidth } from "./kitx";
 import { usePremended } from "./premended";
 import { PremendedSectionFailed } from "./premendedCard";
 import { AdminFold, FindPage, NarrowSectionBar, NarrowSectionList, useDrillFocus } from "./NarrowNav";
 import { useFold } from "./fold";
+import { useSlashKey } from "./pageSearch";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
 import { ADMIN_FOLD, groupLabel, hasTabs, isAdminItem, navFrom, type NavId, type NavItem } from "./nav";
@@ -110,6 +112,14 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
     setPending("knowledge");
   }), []);
 
+  // A project a teammate has open, wrote about or handed over. `at` opens it again after the person closed it.
+  useEffect(() => mini.shared?.onOpen((key) => {
+    const project = projectOfKey(key);
+    if (!project) { toast("Portal cannot find that item. It may have been removed.", "error"); return; }
+    setPendingParams({ project, at: String(Date.now()) });
+    setPending("projects");
+  }), []);
+
   if (boot.state === "loading") return <div style={{ padding: 26 }}><LoadingRows rows={5} /></div>;
   if (boot.state === "error" && boot.signedOut) return <SessionEnded onRetry={reload} />;
   // Loading who you are is a read; with Pre-mended on, the failure itself (not only its words) gives the three-part card.
@@ -126,6 +136,7 @@ function Connected({ account, orgHint, workspaceHint, initialSection, initialEnt
 
 export function Shell({ session: s, pendingSection, pendingParams, clearPending, answer }: { session: Session; pendingSection: string | null; pendingParams?: Record<string, string>; clearPending: () => void; answer?: AnswerLaunch }) {
   const allowed = useMemo(() => sectionsFor(s.role, s.isOperator), [s.role, s.isOperator]);
+  useSlashKey();
   useEffect(() => { if (pendingSection && isSectionId(pendingSection) && canOpenSection(pendingSection, s.role, s.isOperator)) s.go(pendingSection, pendingParams ?? {}); if (pendingSection) clearPending(); }, [pendingSection]);
 
   const [openedAnswer, setOpenedAnswer] = useState(false);
@@ -145,7 +156,8 @@ export function Shell({ session: s, pendingSection, pendingParams, clearPending,
   useSettle(page, section);
   useEffect(() => { try { mini.ui?.setTitle?.(sectionLabel, "Portal"); } catch { /* not ready */ } }, [sectionLabel]);
 
-  const badge = (id: SectionId): number => (id === "members" ? s.badges.members : id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0) || 0;
+  // Only what waits for someone: how many people there are is on Members itself, and as a count here it kept Admin open for everyone.
+  const badge = (id: SectionId): number => (id === "catalog" ? s.badges.catalog : id === "approvals" ? s.badges.approvals : id === "devices" ? s.badges.devices : 0) || 0;
   // The side nav lists nav items; each owns one or more of the allowed sections (`nav.ts`). The open section picks its item.
   const nav = useMemo(() => navFrom(allowed), [allowed]);
   const item = nav.find((n) => n.sections.some((x) => x.id === section)) ?? nav[0];

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.creative",
   "name": "Creative",
-  "version": "0.6.0",
+  "version": "0.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -32,7 +32,7 @@
     },
     {
       "id": "shell.views",
-      "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, and open the board or app a new session came from"
+      "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, open Notes when you choose Make a note, with the recap for you to save, open Board when you choose Add to a task, with the session's title and a way back to it, and open the board or app a new session came from"
     },
     {
       "id": "shell.sidebar",
@@ -71,13 +71,6 @@
       "default": false
     },
     {
-      "key": "labsFaces",
-      "type": "boolean",
-      "title": "Labs: Faces",
-      "description": "Everyone in a session wears a pebble in their own colour, each colour with a shape of its own. A newcomer drops into the people row with a ripple and a short tag saying they are here, someone who leaves rolls away, and the cards each person wrote carry their colour. Someone who steps away settles quietly with a small moon and hops back when they return. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
       "key": "labsLightUp",
       "type": "boolean",
       "title": "Labs: Cards light up with votes",
@@ -96,20 +89,6 @@
       "type": "boolean",
       "title": "Labs: Catch up on a session",
       "description": "Opening a session you have been in before says in one line what other people added since you were last here, and from whom: new cards are marked New, cards with new votes say how many, and Show me walks you through them one at a time. Votes are left out while they are hidden. When you were last here is kept on this device only. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
-      "key": "labsActivity",
-      "type": "boolean",
-      "title": "Labs: What's happening in a session",
-      "description": "While a session is on, one calm line at the top says the newest thing someone else did there (who joined, which card landed, who voted, who raised a hand) and counts a burst up in place instead of stacking it. Press it for the last few happenings; one about a card brings that card into view. Under a lane, Kenji is writing shows while someone types in its Add box, and a card someone is changing wears their colour and name. Coming back after a while, the line says what happened meanwhile. On the list, Live now shows the sessions others are in right now, who is there and what they are doing, with Hop in. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
-      "key": "labsWrapUp",
-      "type": "boolean",
-      "title": "Labs: Wrap-up when a session ends",
-      "description": "When a live session ends, everyone still in it sees the top three cards revealed one after another, a credit for each person and what they brought, what happens next ready for Builder, Canvas or a checklist, and How it filled up, the board coming together again over time to play or scrub through. Hidden votes stay hidden until they are shown. Wrap-up in the recap opens it again. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -138,13 +117,6 @@
       "type": "boolean",
       "title": "Labs: Card stacks",
       "description": "Similar cards can sit in a pile under one card, so a crowded lane reads as a few themes. Drag a card onto the middle of another, or use the card's menu › Stack onto. The top card says how many more are under it and their votes together; press that to look through the pile. Take a card back out, or spread the whole stack, from the menu. Name a stack from its top card's menu; the recap and the copied summary list the stacks as themes. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
-      "key": "labsProfile",
-      "type": "boolean",
-      "title": "Labs: Your Creative profile",
-      "description": "The avatar on the list of sessions opens your profile: a sky with a star for each session you were in (in its kind's colour, higher the more you did there, twinkling while it is on), what you made in each, twelve weeks of making, the people you made things with most and the remixes of your work. Press someone you made things with to open their profile. It shows only what people did in a session (starting it, writing, voting, reacting, stacking), read from the sessions themselves; nothing new is kept. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -190,38 +162,10 @@
       "default": false
     },
     {
-      "key": "labsHostPlan",
-      "type": "boolean",
-      "title": "Labs: Session plan",
-      "description": "A session plan in a live Creative session: whoever runs it lays the session out in a few steps (the usual ones for its kind, or their own), each with a length and, if they like, a lane of the board to call. Everyone sees the steps as a path under the live bar, each as long as its minutes, filling as the step's time goes; the lane the step calls is lit, and the live bar's timer counts the step down. Past its time the step turns warm instead of red, and the host moves everyone on with one button that names the next step. Moving on is a courtesy, not a lock. Off by default; also in Settings \u203a Labs.",
-      "default": false
-    },
-    {
-      "key": "labsFollowHost",
-      "type": "boolean",
-      "title": "Labs: Follow the host",
-      "description": "Follow the host in a live Creative session: whoever runs it can have everyone's board follow the card they are on, shown as a soft ring in the host's colour with their name that glides from card to card, and can bring everyone to one card with a single press, even people looking around. Following is never a lock: anyone who reaches for the board is left to look around on their own, with one button to follow again. Off by default; also in Settings \u203a Labs.",
-      "default": false
-    },
-    {
-      "key": "labsGiveFloor",
-      "type": "boolean",
-      "title": "Labs: Give the floor",
-      "description": "Give the floor in a live Creative session: whoever runs it can hand the floor to one person, raised hands first, and everyone sees a banner in that person's colour with how long they have had it. The room can go quiet while they speak: floating reactions rest and are saved, then rise together for the speaker when they pass the floor back. Off by default; also in Settings \u203a Labs.",
-      "default": false
-    },
-    {
       "key": "labsHoldMove",
       "type": "boolean",
       "title": "Labs: Move cards by holding them",
       "description": "Move cards by holding them in a Creative session on a touch screen, where cards could not be dragged before: rest a finger on a card for a moment and it lifts into a copy that follows the finger, leaning as it moves, while the lanes it can go to light up. Let go over another lane to move it there, or in its own lane to put it back. With one lane shown at a time, hold the card over another lane's name or at the side of the screen and that lane opens; near the top or bottom the board scrolls. Over the middle of another card it joins that card's stack when Card stacks is on. A finger that moves first scrolls as before, and a screen reader hears what was picked up and where it went. Under reduced motion the card moves without flying. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
-      "key": "labsWelcome",
-      "type": "boolean",
-      "title": "Labs: Welcome home",
-      "description": "Creative's Home greets you for the time of day, with who else has Creative open, and says in one sentence what is going on: a session on now, one starting soon, or who is here. Sessions on now, just started or with people inside become tiles to hop into, and sessions starting within 12 hours get a ring that fills as they near. A deck of templates (Quick retro, Wild ideas, Weekly check-in and more) fans out the cards each starts with when you point at it; one press opens the session with those cards in their lanes, ready to change. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -243,6 +187,76 @@
       "type": "boolean",
       "title": "Labs: Build an app together",
       "description": "In a build session, one person's Builder builds one app for the whole session while everyone watches. That person presses Build on my Builder; one person at a time steers, sending the most-voted To build card (or their own words) to be built, and the turn passes on after each build. Nothing builds until the person whose Builder it is presses Build it. Everyone sees the planned steps, what Builder is changing and a sketch of the screen as it grows. Press Finish to see who made it together. Builder's own Build together switch has to be on too. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTrail",
+      "type": "boolean",
+      "title": "Labs: Where work has been",
+      "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLiveAhead",
+      "type": "boolean",
+      "title": "Labs: Live sessions from the Schedule",
+      "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFaces",
+      "type": "boolean",
+      "title": "Labs: Faces",
+      "description": "Everyone in a session wears a pebble in their own colour, each colour with a shape of its own. A newcomer drops into the people row with a ripple and a short tag saying they are here, someone who leaves rolls away, and the cards each person wrote carry their colour. Someone who steps away settles quietly with a small moon and hops back when they return. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsActivity",
+      "type": "boolean",
+      "title": "Labs: What's happening in a session",
+      "description": "While a session is on, one calm line at the top says the newest thing someone else did there (who joined, which card landed, who voted, who raised a hand) and counts a burst up in place instead of stacking it. Press it for the last few happenings; one about a card brings that card into view. Under a lane, Kenji is writing shows while someone types in its Add box, and a card someone is changing wears their colour and name. Coming back after a while, the line says what happened meanwhile. On the list, Live now shows the sessions others are in right now, who is there and what they are doing, with Hop in. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWrapUp",
+      "type": "boolean",
+      "title": "Labs: Wrap-up when a session ends",
+      "description": "When a live session ends, everyone still in it sees the top three cards revealed one after another, a credit for each person and what they brought, what happens next ready for Builder, Canvas or a checklist, and How it filled up, the board coming together again over time to play or scrub through. Hidden votes stay hidden until they are shown. Wrap-up in the recap opens it again. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsProfile",
+      "type": "boolean",
+      "title": "Labs: Your Creative profile",
+      "description": "The avatar on the list of sessions opens your profile: a sky with a star for each session you were in (in its kind's colour, higher the more you did there, twinkling while it is on), what you made in each, twelve weeks of making, the people you made things with most and the remixes of your work. Press someone you made things with to open their profile. It shows only what people did in a session (starting it, writing, voting, reacting, stacking), read from the sessions themselves; nothing new is kept. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsHostPlan",
+      "type": "boolean",
+      "title": "Labs: Session plan",
+      "description": "A session plan in a live Creative session: whoever runs it lays the session out in a few steps (the usual ones for its kind, or their own), each with a length and, if they like, a lane of the board to call. Everyone sees the steps as a path under the live bar, each as long as its minutes, filling as the step's time goes; the lane the step calls is lit, and the live bar's timer counts the step down. Past its time the step turns warm instead of red, and the host moves everyone on with one button that names the next step. Moving on is a courtesy, not a lock. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFollowHost",
+      "type": "boolean",
+      "title": "Labs: Follow the host",
+      "description": "Follow the host in a live Creative session: whoever runs it can have everyone's board follow the card they are on, shown as a soft ring in the host's colour with their name that glides from card to card, and can bring everyone to one card with a single press, even people looking around. Following is never a lock: anyone who reaches for the board is left to look around on their own, with one button to follow again. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
+      "key": "labsGiveFloor",
+      "type": "boolean",
+      "title": "Labs: Give the floor",
+      "description": "Give the floor in a live Creative session: whoever runs it can hand the floor to one person, raised hands first, and everyone sees a banner in that person's colour with how long they have had it. The room can go quiet while they speak: floating reactions rest and are saved, then rise together for the speaker when they pass the floor back. Off by default; also in Settings \u203a Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWelcome",
+      "type": "boolean",
+      "title": "Labs: Welcome home",
+      "description": "Creative's Home greets you for the time of day, with who else has Creative open, and says in one sentence what is going on: a session on now, one starting soon, or who is here. Sessions on now, just started or with people inside become tiles to hop into, and sessions starting within 12 hours get a ring that fills as they near. A deck of templates (Quick retro, Wild ideas, Weekly check-in and more) fans out the cards each starts with when you point at it; one press opens the session with those cards in their lanes, ready to change. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -271,20 +285,6 @@
       "type": "boolean",
       "title": "Labs: Build-alongs",
       "description": "A build-along in a Creative session: whoever runs it writes the steps of something to build (one per line, or from the To build lane) and moves the room on with Next. Everyone ticks steps off at their own pace and sees where the room is on a trail of steps, with each person's dot under the step they are on. You can write your try privately on this device and show it to the room when ready; the host can put one try on show for everyone. I'm stuck shows the host a quiet count, Wait for everyone holds the room, and falling behind offers Catch up: the steps you missed with what others showed, and one press to join the host. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
-      "key": "labsTrail",
-      "type": "boolean",
-      "title": "Labs: Where work has been",
-      "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
-      "default": false
-    },
-    {
-      "key": "labsLiveAhead",
-      "type": "boolean",
-      "title": "Labs: Live sessions from the Schedule",
-      "description": "Live sessions planned in Schedule show at the top of Creative's home as tickets that warm up as the start nears. Say I'm in, Maybe or Can't make it and see who else is going; a quiet note comes five minutes before, and Starting now takes you straight in. Plan a live session opens Schedule with Live in Mini on. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

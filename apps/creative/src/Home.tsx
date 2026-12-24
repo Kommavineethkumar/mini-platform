@@ -16,6 +16,10 @@ import { UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { landOn } from "./landing";
+import { useWaitingFor } from "./WaitingLine";
+import type { Waiting } from "./waitingFor";
+import { TitleForm, type TitleDraft } from "./SessionTitle";
 import { LiveTiles, SoonTiles, TemplateDeck, useWelcomeLab, WelcomeHero } from "./WelcomeHome";
 import { freshRows, insideRows, placedCards, soonRows, templateTitle, type Template, type TemplateSeed } from "./welcome";
 import { KudosWallButton } from "./KudosWall";
@@ -102,6 +106,7 @@ function KindChoice({ value, onChange, back }: { value: Kind; onChange: (k: Kind
     </div>
   );
 }
+const RENAME_FAILED = "The title was not changed";
 /** Welcome home (Labs): at most this many sessions on now show as tiles; more stay a list. */
 const TILE_CAP = 6;
 /** A template's name and the cards it places once its session opens. */
@@ -192,26 +197,81 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, remix, gone, onOpen, onForget }: {
+function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, waiting, remix, gone, onOpen, onForget, onRename }: {
   row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
   /** A card this person was writing in the session is not finished: new words, or an edit. */
   unfinished: boolean;
+  /** Waiting for you (waitingFor.ts): what is new or waits in the session, when something does. */
+  waiting?: Waiting | null;
   /** Remix (Labs): a remix says which session it came from. */
   remix: boolean;
   /** The sessions that have just left the list, as Home last rendered it. */
   gone: { current: ReadonlySet<string> };
   onOpen: (row: Listed) => void; onForget: (row: Listed) => void;
+  /** Gives the session a new title, against the one the edit started from. Settles false when it was not changed (Home says why). */
+  onRename: (row: Listed, title: string, base: string) => Promise<boolean>;
 }) {
   const el = useRef<HTMLLIElement>(null);
   const session = row.session;
   useLayoutEffect(() => () => { if (gone.current.has(session)) fadeOutRow(el.current); }, [session, gone]);
+  // Renaming happens in the row itself. The keyboard goes into the field, and back to the row once it closes.
+  const [draft, setDraft] = useState<TitleDraft | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const renaming = draft !== null && !readOnly;
+  const moves = useRef(false);
+  useLayoutEffect(() => {
+    if (!moves.current) return;
+    moves.current = false;
+    if (renaming) { field.current?.focus(); if (draft?.text === draft?.base) field.current?.select(); }
+    else el.current?.querySelector<HTMLElement>(".session-open")?.focus();
+  }, [renaming]);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const begin = () => { if (readOnly) return; moves.current = true; setDraft({ base: row.title, text: row.title }); };
+  const close = () => { moves.current = true; setDraft(null); };
+  const save = () => {
+    if (!draft || draft.base !== row.title) return;
+    const text = draft.text.trim(), base = draft.base;
+    close();
+    if (text === "" || text === base) return;
+    // Not changed: the words come back in the field, unless another rename has begun.
+    void onRename(row, text, base).then((ok) => {
+      if (ok || !alive.current) return;
+      const opener = el.current?.querySelector(".session-open");
+      moves.current = !!opener && document.activeElement === opener;
+      setDraft((d) => d ?? { base, text });
+    });
+  };
   const seen = useMemo(() => (marks ? rememberedCards(session) : undefined), [marks, session]);
+  const mark = marks && <SessionMark session={session} kind={row.kind} cards={seen} when={markWhen(row, now, on)} />;
+  const meta = (
+    <span class="session-meta">
+      {/* A session on now says so in a word beside its dot, and how long it has left; its times stay in the tooltip. */}
+      {on && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
+      <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
+      {remix && row.from && <span class="remix-chip" title={`Remix of ${row.from.title}`}><Icon name="branch" size={12} /><span class="remix-chip-t">{`Remix of ${row.from.title}`}</span></span>}
+      {on && row.ends !== undefined && timeLeft(row.ends, now)
+        ? <span class="when" title={exactText(row)}>{timeLeft(row.ends, now)}</span>
+        : <span class={`when${row.starts !== undefined && startsSoon(row.starts, now) ? " soon" : ""}`} title={exactText(row)}>{whenText(row, now)}</span>}
+      {unfinished && <span class="unfinished" title="What you were writing here is kept on this device"><Icon name="edit" size={12} /><span class="ell">Unfinished card</span></span>}
+      {/* Sessions over days (Labs): the part that is on and what comes next, as this device last saw it. */}
+      <SessionDaysLine session={session} now={now} />
+    </span>
+  );
   return (
     <li ref={el} data-session={session} data-flip-key={flip} class={`session-row ${row.kind}${arrive ? " arrive" : ""}${marks ? " marked" : ""}`}>
-      <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => { hopFrom(el.current); onOpen(row); }}>
-        {marks && <SessionMark session={session} kind={row.kind} cards={seen} when={markWhen(row, now, on)} />}
+      {draft && renaming ? (
+        <div class="session-editing">
+          {mark}
+          <TitleForm draft={draft} title={row.title} input={field} onInput={(text) => setDraft({ ...draft, text })} onSave={save} onCancel={close} />
+          {meta}
+        </div>
+      ) : <>
+      <button type="button" class="session-open" title={`Started by ${row.by.name}`} aria-keyshortcuts={readOnly ? undefined : "F2"} onClick={() => { hopFrom(el.current); landOn(session, waiting?.to); onOpen(row); }}
+        onKeyDown={(e) => { if (e.key === "F2" && !readOnly) { e.preventDefault(); begin(); } }}>
+        {mark}
         <span class="session-title">
           <span class="t">{row.title}</span>
           {/* A session started in the last few minutes says so, so a newcomer to the list stands out. */}
@@ -219,22 +279,16 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, r
           {/* Only a session on now asks to be joined: the one clear next step on the list. */}
           {on && <span class="join">Join</span>}
         </span>
-        <span class="session-meta">
-          {/* A session on now says so in a word beside its dot, and how long it has left; its times stay in the tooltip. */}
-          {on && <span class="live-mark"><span class="live-dot" aria-hidden="true" />Live</span>}
-          <span class="kind-chip"><Icon name={KIND_ICON[row.kind]} size={12} />{KIND_LABEL[row.kind]}</span>
-          {remix && row.from && <span class="remix-chip" title={`Remix of ${row.from.title}`}><Icon name="branch" size={12} /><span class="remix-chip-t">{`Remix of ${row.from.title}`}</span></span>}
-          {on && row.ends !== undefined && timeLeft(row.ends, now)
-            ? <span class="when" title={exactText(row)}>{timeLeft(row.ends, now)}</span>
-            : <span class={`when${row.starts !== undefined && startsSoon(row.starts, now) ? " soon" : ""}`} title={exactText(row)}>{whenText(row, now)}</span>}
-          {unfinished && <span class="unfinished" title="What you were writing here is kept until you close Creative"><Icon name="edit" size={12} /><span class="ell">Unfinished card</span></span>}
-          {/* Sessions over days (Labs): the part that is on and what comes next, as this device last saw it. */}
-          <SessionDaysLine session={session} now={now} />
-        </span>
+        {meta}
+        {waiting && <span class="session-waiting">{waiting.text}</span>}
       </button>
       {/* Tell me when it's live (Labs): the session's bell; nothing while the lab is off. */}
       <FollowBell session={session} title={row.title} kind={row.kind} live={on} />
-      {!readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} /></span>}
+      {!readOnly && <span class="row-tools">
+        <IconButton icon="edit" label={`Rename ${row.title}`} onClick={begin} />
+        <IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} />
+      </span>}
+      </>}
     </li>
   );
 }
@@ -313,6 +367,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
 
   const all = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
   const count = sessionCount(all);
+  const waiting = useWaitingFor(room, all, now);
   // Live now (Labs, What's happening): the sessions others are in right now, from their presence on this list.
   const byId = useMemo(() => new Map([...all.now, ...all.next, ...all.earlier].map((r) => [r.session, r] as const)), [all]);
   const known = useMemo(() => new Set(byId.keys()), [byId]);
@@ -543,6 +598,13 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
       setNotice(`The session could not be removed from the list: ${explain(e)}`);
     });
   };
+  const renameRow = async (row: Listed, title: string, base: string): Promise<boolean> => {
+    const have = room?.get(row.session)?.value;
+    if (!room || !have || rs.readOnly) return false;
+    // Against the title the edit started from: a rename someone else made meanwhile is not overwritten.
+    try { await room.patch(row.session, { title }, { ...have, title: base }); setNotice((n) => (n?.startsWith(RENAME_FAILED) ? null : n)); return true; }
+    catch (e) { setNotice(`${RENAME_FAILED}: ${explain(e)}`); return false; }
+  };
   type UndoFocus = { from: HTMLButtonElement; fallback: HTMLElement | null; release(): void };
   const undoFocus = useRef<UndoFocus>();
   useLayoutEffect(() => () => undoFocus.current?.release(), [room]);
@@ -635,7 +697,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
-              marks={marks} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} remix={remix} gone={gone} onOpen={onOpen} onForget={forget} />
+              marks={marks} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} waiting={waiting.get(row.session)} remix={remix} gone={gone} onOpen={onOpen} onForget={forget} onRename={renameRow} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}

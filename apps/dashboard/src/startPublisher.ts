@@ -67,7 +67,7 @@ export function watchStart(store: StartSource, kv: Pick<Kv, "set">, o: StartOpti
     for (const inst of doc.items) {
       if (!handable(inst) || aside?.has(inst.id)) continue; // kept for another part of the day (Labs): not drawn
       const st = store.state(inst.id).value;
-      if (st.status === "loading" && st.data === undefined) loading = true;
+      if (st.status === "loading" && st.data === undefined && !st.late) loading = true;
       const one = drawnOf(store, inst, st, at);
       if (one) drawn.push(one);
     }

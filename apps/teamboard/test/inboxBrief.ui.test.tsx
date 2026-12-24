@@ -459,6 +459,7 @@ describe("a line given to a bot (Labs)", () => {
     expect(made[0]?.[2]).toBe("workspaces/ws1/tasks");
     expect(made[0]?.[3]).toMatchObject({ title: "Draft a reply: Can we move the tasting to 28 December?", assignee: SCOUT });
     expect(made[0]?.[3]).not.toHaveProperty("via");
+    expect(made[0]?.[3]).toMatchObject({ notes: expect.stringMatching(/^From message c1\/[\w-]+:\d+$/m) });
     expect(host.querySelector(".brief-given")?.textContent).toBe("Scout is on it");
     expect(host.querySelector(".brief-bot")?.textContent).toContain("Working on it");
     expect(fake.sent).toEqual([]);
@@ -472,5 +473,44 @@ describe("a line given to a bot (Labs)", () => {
     expect(host.querySelector(".brief-could-acts")).toBeNull();
     await open("c1");
     expect([...host.querySelectorAll(".brief-give")].every((b) => b.textContent === "Give to Scout")).toBe(true);
+  });
+
+  it("shows what was given in Portal's Messages", async () => {
+    const notes = `From message c1/${fake.hist.c1?.at(-2)?.id}:0`;
+    const task = { id: "t9", title: "Draft a reply: Can we move it?", notes, assignee: SCOUT, createdAt: Date.now(), createdBy: { id: ME.slice(5), name: "Me" }, via: null, work: { state: "waiting_owner", wait: "approval" } };
+    fake.portal = { ...fake.portal, "/orgs/org1/bots/members": { bots: [{ address: SCOUT, name: "Scout", mine: true, acceptsFrom: "owner" }] }, "/orgs/org1/tasks": { tasks: [task] }, "/tasks/t9": { task, comments: [] } };
+    await mount(TEAM);
+    expect(host.querySelector('[data-conversation="c1"] .brief-turn')?.textContent).toBe("Scout needs you");
+  });
+});
+
+describe("what moves in a brief, as the answer to a press", () => {
+  const animate = HTMLElement.prototype.animate;
+  let played: HTMLElement[] = [];
+  const moved = (selector: string) => played.filter((el) => el.matches(selector)).length;
+  beforeEach(async () => {
+    seed(); sdk.mini.settings = { labsInboxBrief: true };
+    played = [];
+    HTMLElement.prototype.animate = function (this: HTMLElement) { played.push(this); return { cancel() {}, finish() {}, onfinish: null, oncancel: null } as unknown as Animation; };
+  });
+  afterEach(async () => { HTMLElement.prototype.animate = animate; await leave(); });
+
+  it("settles a message just sent, and leaves one that comes by itself still", async () => {
+    await mount(TEAM);
+    await open("c3");
+    const box = need(host.querySelector<HTMLTextAreaElement>(".tb-in-input textarea"));
+    await type(box, "Good"); await key(box, "Enter"); await flush();
+    expect(moved(".brief-said")).toBe(1);
+    await say("c3", AVA, "See you there");
+    expect(host.textContent).toContain("See you there");
+    expect(moved(".brief-said")).toBe(1);
+  });
+
+  it("settles the questions that take the place of a conversation just done, and not when the Inbox opens", async () => {
+    await mount(TEAM);
+    expect(moved(".brief-firsts")).toBe(0);
+    await open("c1");
+    await click(host.querySelector('.tb-in-thread button[aria-label="Done"]'));
+    expect(moved(".brief-firsts")).toBe(1);
   });
 });

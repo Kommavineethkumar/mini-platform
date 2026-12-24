@@ -12,6 +12,7 @@ import type { HitTest } from "../webview";
 import { gravityOn } from "../gravity";
 import { pagePlaceItems } from "../core/pagePlace";
 import { peekLink } from "../peekLink";
+import { saveLinkForLater } from "../readLater";
 import { pagePlace } from "../pagePlaceRun";
 import { automationOf, engineById, engines } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -81,10 +82,13 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
   const hasLink = !!hit.linkUrl && isWebUrl(hit.linkUrl);
   const linkedImage = hasLink && !!imageSrc;
   const linkOpenAtRest = !linkedImage || !hit.selectionText;
+  const laterAtRest = !linkedImage && !hit.selectionText;
   // Peek (lab): a preview of the link without leaving the page.
   const previewRow = tab && !tab.agent ? <MenuItem icon="eye" onClick={() => run(() => peekLink(tabId, hit.linkUrl ?? ""))}>Preview link</MenuItem> : null;
   // parentId: the new tab remembers the page it was opened from (Kin), like a link that opens a new tab.
   const openLinkRow = <MenuItem onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open link in new tab</MenuItem>;
+  // Read later never holds a page of a private tab, so its links are not offered there either.
+  const laterLinkRow = tab && !privateTab ? <MenuItem onClick={() => run(() => saveLinkForLater(hit.linkUrl ?? "", tab))}>Read link later</MenuItem> : null;
   const copyLinkRow = <MenuItem onClick={() => copy(hit.linkUrl!)}>Copy link address</MenuItem>;
   return <Popup label="Page actions" x={menu.x} y={menu.y} width={280} onClose={claim}>
     <MenuItem disabled={info?.canBack === false} onClick={() => run(() => control(tabId, "back"))}>Back</MenuItem>
@@ -94,6 +98,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
       <MenuSep />
       {!linkedImage && previewRow}
       {linkOpenAtRest && openLinkRow}
+      {laterAtRest && laterLinkRow}
       {!linkedImage && copyLinkRow}
     </>}
     {imageSrc && <>
@@ -119,6 +124,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage }: { menu: PageM
       {previewRow}
       {copyLinkRow}
     </>}
+    {hasLink && !laterAtRest && laterLinkRow}
     {hasLink && <MenuItem onClick={() => run(async () => {
         if (tabs.peek().activeId !== tabId) return;
         let stayed = true;

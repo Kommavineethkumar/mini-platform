@@ -97,7 +97,7 @@ export function takenUp(entries: Iterable<{ id: string; value: unknown }>, card:
   for (const e of entries) {
     const v = rec(e.value);
     if (!v) continue;
-    if ((v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "park" || v.t === "call" || v.t === "agree" || v.t === "sealed") && (v.card === card || v.onto === card)) return true;
+    if ((v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "park" || v.t === "call" || v.t === "agree" || v.t === "sealed") && (v.card === card || v.onto === card)) return true;
   }
   return false;
 }

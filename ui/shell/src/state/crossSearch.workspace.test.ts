@@ -135,16 +135,16 @@ describe("opening a hit", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
   it("says a closed tab is no longer available instead of opening another one", async () => {
-    expect(await checkHit(tab("gone"), deps(host()))).toEqual({ ok: false, message: '"Release notes" is no longer available. The tab was closed.' });
+    expect(await checkHit(tab("gone"), deps(host()))).toEqual({ ok: false, message: '"Release notes" is no longer available. The tab was closed.', gone: true });
   });
   it("says a moved file is no longer available", async () => {
     const invoke = vi.fn(async () => ok({ files: [{ path: "docs/old.md", exists: false }] }));
-    expect(await checkHit(file("docs/old.md"), deps(invoke))).toEqual({ ok: false, message: "docs/old.md is no longer available. It was moved or deleted." });
+    expect(await checkHit(file("docs/old.md"), deps(invoke))).toEqual({ ok: false, message: "docs/old.md is no longer available. It was moved or deleted.", gone: true });
     expect(invoke).toHaveBeenCalledWith({ action: "editor.files.recent.v1", input: { path: "docs/old.md" }, context: A });
   });
   it("says a deleted chat is no longer available, after looking past the newest 200 by its title", async () => {
     const invoke = host({ "ws-a": { "agent.conversations.list.v1": { conversations: [] }, "agent.conversations.search.v1": { conversations: [{ id: "other", title: "Release plan" }] } } });
-    expect(await checkHit(chat("ca"), deps(invoke))).toEqual({ ok: false, message: 'The conversation "Release plan" is no longer available.' });
+    expect(await checkHit(chat("ca"), deps(invoke))).toEqual({ ok: false, message: 'The conversation "Release plan" is no longer available.', gone: true });
     expect(invoke.mock.calls.map(([r]) => r.action)).toEqual(["agent.conversations.list.v1", "agent.conversations.search.v1"]);
     const older = host({ "ws-a": { "agent.conversations.list.v1": { conversations: [] }, "agent.conversations.search.v1": { conversations: [{ id: "ca" }] } } });
     expect((await checkHit(chat("ca"), deps(older))).ok).toBe(true);

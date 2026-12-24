@@ -64,6 +64,7 @@ import { CorePage } from "./CorePage";
 import { isOtherItem } from "../state/otherWorkspaceModel";
 import { OtherWorkspacePane } from "./OtherWorkspacePane";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
+import { DiscussionButton } from "./DiscussionButton";
 import { MENU_W as PANE_MENU_W, PaneMenu, ViewActions } from "./ViewActions";
 import { PaneLeash } from "./PaneLeash";
 import { ForkPaneNote, ForkSlotNote } from "./ForkBranch";
@@ -78,7 +79,7 @@ import { entries as sidebarRows } from "../state/sidebar";
 import { paneAsking } from "../state/askPulse";
 import { paneEnvironment } from "../state/environments";
 import "./magnet.css";
-import { arrivePane, attachPane, measurePanes, reseatPanes, settlePane, shiftPanes, swipeInPane, type PaneBox } from "./paneSettle";
+import { arrivePane, attachPane, landPane, measurePanes, reseatPanes, settlePane, shiftPanes, swipeInPane, takesPlace, type PaneBox, type StageShape } from "./paneSettle";
 import { stepDir } from "../state/stepMotion";
 import { takeGlowPane } from "../state/glowOpen";
 import { playGlow } from "./glowOpen";
@@ -203,7 +204,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       <PaneEnvTag compact={compact} />
       {word && <span class="ph-state" data-kind={state?.kind}>{word}</span>}
       {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={11} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
-      {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><ViewActions item={item} /></>}
+      {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><DiscussionButton itemId={item.id} /><ViewActions item={item} /></>}
     </div>
   );
 }
@@ -351,7 +352,7 @@ export function startSoloMove(e: PointerEvent, item: ViewItem) {
   startPaneMove(e, item, document.querySelector<HTMLElement>(`.panes [data-pane="${esc}"]`));
 }
 
-export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, edge }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean; pos?: "first" | "mid" | "last"; /** Alone on the stage: the band names it, so it draws no header; under a frame there is no band, so the frame's head is still drawn. */ bare?: boolean; /** Rooms on a tablet (labs.tabletrooms): this pane waits as the slide-over, out or in. */ slideOver?: "open" | "shut"; /** The pane just before the Agent panel on the plane: it keeps the page card's rounded right corners (styles.css). */ edge?: boolean }) {
+export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, edge, took }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean; pos?: "first" | "mid" | "last"; /** Alone on the stage: the band names it, so it draws no header; under a frame there is no band, so the frame's head is still drawn. */ bare?: boolean; /** Rooms on a tablet (labs.tabletrooms): this pane waits as the slide-over, out or in. */ slideOver?: "open" | "shut"; /** The pane just before the Agent panel on the plane: it keeps the page card's rounded right corners (styles.css). */ edge?: boolean; /** It takes a place that was already on the stage (paneSettle.ts `takesPlace`). Read as it mounts. */ took?: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const onDown = (e: PointerEvent) => startPaneMove(e, item, ref.current);
   // A pane that opens settles into its place (paneSettle.ts). Not the tablet slide-over, a pane a sidebar drop snaps in or one
@@ -364,7 +365,7 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
     // Brought on screen by a swipe or an arrow step (state/stepMotion.ts): it comes in from the side the step came from.
     const dir = stepDir();
     if (dir && swipeInPane(el, dir)) return undefined;
-    arrivePane(el, glow);
+    arrivePane(el, glow, took);
     // An app asked that its pane arrives with the light (glowOpen.ts): it plays over the pane, and ends with it.
     return glow ? playGlow(el) : undefined;
   }, []);
@@ -427,10 +428,18 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
 
 // ---------------------------------------------------------------- empty slot
 /** An empty column. The first one is the home page (frame/Home.tsx); the others offer the apps. */
-function EmptySlot({ index, style, joinLeft = false, joinRight = false, home }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; home?: boolean }) {
+function EmptySlot({ index, style, joinLeft = false, joinRight = false, home, took }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; home?: boolean; took?: boolean }) {
   const note = <ForkSlotNote index={index} />;
+  const ref = useRef<HTMLDivElement>(null);
+  // A column that opens empty, or is left empty by the pane that closed, sits down as a pane does.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    arrivePane(el, false, took);
+    return () => landPane(el);
+  }, []);
   return (
-    <div class="slot-empty home-slot" data-slot={index} data-join-left={joinLeft ? "" : undefined} data-join-right={joinRight ? "" : undefined} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+    <div ref={ref} class="slot-empty home-slot" data-slot={index} data-join-left={joinLeft ? "" : undefined} data-join-right={joinRight ? "" : undefined} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
       {home ? <Home column={index} note={note} /> : <EmptyPaneApps column={index} note={note} />}
     </div>
   );
@@ -607,11 +616,13 @@ export function Panes() {
   // here, while the old arrangement is still drawn, and only on the render that changes it.
   const arrangement = `${lm}|${l.mode}|${columnSlots(l, l.mode).map((c) => c?.id ?? "").join(",")}|${dockOf(l)?.id ?? ""}|${l.dockSpan ?? ""}`;
   const filled = skinTarget.value?.kind === "view" ? skinTarget.value.id : null;
-  const seated = useRef<{ arrangement: string; filled: string | null; before: Map<string, PaneBox> | null }>({ arrangement, filled, before: null });
+  const shape: StageShape = { mode: l.mode, dock: !!dockOf(l), ids: [...columnSlots(l, l.mode), dockOf(l)].flatMap((c) => (c ? [c.id] : [])) };
+  const seated = useRef<{ arrangement: string; filled: string | null; before: Map<string, PaneBox> | null; shape: StageShape }>({ arrangement, filled, before: null, shape });
+  const took = takesPlace(seated.current.shape, shape);
   if (seated.current.arrangement !== arrangement && !seated.current.before) seated.current.before = measurePanes(stageElRef.current);
   useLayoutEffect(() => {
     const was = seated.current;
-    seated.current = { arrangement, filled, before: null };
+    seated.current = { arrangement, filled, before: null, shape };
     const stage = stageElRef.current;
     if (!stage) return;
     if (was.filled !== filled) reseatPanes(stage);
@@ -667,7 +678,7 @@ export function Panes() {
     const cell = { gridColumn: 1, gridRow: 1 };
     return (
       <div class="panes single" role="group" aria-label={`${modeInfo(lm).label} mode`} data-surface={lm} style={{ gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "minmax(0, 1fr)" }}>
-        {one ? <Pane key={one.id} item={one} focusedPane={false} multi={false} style={cell} /> : <NoSurface mode={lm} />}
+        {one ? <Pane key={one.id} item={one} focusedPane={false} multi={false} style={cell} took={took} /> : <NoSurface mode={lm} />}
       </div>
     );
   }
@@ -925,11 +936,11 @@ export function Panes() {
     {phone && <PhoneStrip steps={phoneList} shown={phoneShown} away={phoneAway} />}
     <div ref={stageRef} class={`panes${extOn ? " ext-drag" : ""}`} role="group" aria-label="Workspace" data-cols={tablet && n > 1 ? undefined : n} data-tablet={tablet ? n : undefined} data-narrow={narrow ? "" : undefined} data-phone={phone ? "" : undefined} data-away={phone && phoneAway.length ? "" : undefined} data-switch={switchable.length > 1 || phone ? "" : undefined} data-dock={dock ? (spanAll ? "all" : "first") : undefined} style={{ gridTemplateColumns: templateCols, gridTemplateRows: rowsTemplate }}>
       {rendered.map((it) => (
-        <Pane key={it.id} edge={planeAt > 0 && it.slot === "pane" && slotIndex.get(it.id) === planeAt - 1} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} pos={it.slot === "pane" ? colPos(slotIndex.get(it.id) ?? 0) : undefined} bare={it.id === soloId}
+        <Pane key={it.id} took={took} edge={planeAt > 0 && it.slot === "pane" && slotIndex.get(it.id) === planeAt - 1} item={it} focusedPane={it.id === focusId} multi={cols.length + (dock ? 1 : 0) > 1} pos={it.slot === "pane" ? colPos(slotIndex.get(it.id) ?? 0) : undefined} bare={it.id === soloId}
           style={it.slot === "dock" && dock ? dockStyle : it.id === slideItem?.id ? {} : place(slotIndex.get(it.id) ?? 0)} slideOver={it.id === slideItem?.id ? (slideOut ? "open" : "shut") : undefined} />
       ))}
       {/* The first-run choice stands in for the empty pane: never both, one on top of the other. */}
-      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} home={k === 0} />)}
+      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} home={k === 0} took={took} />)}
 
       {Array.from({ length: vis - 1 }, (_, i) => {
         const v = colValue(i);

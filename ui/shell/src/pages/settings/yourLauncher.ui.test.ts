@@ -7,6 +7,7 @@ import { NO_LAUNCHER_SETTINGS, type LauncherSettings } from "@mini/types/launche
 import { apps } from "../../state/store";
 import { labBar } from "../../state/labs";
 import { launcherSettings, loadLauncherSettings } from "../../state/launcherSettings";
+import { noteOpened, openedList, openedOn } from "../../state/openedLately";
 import { palettePins } from "../../frame/palette/pins";
 import { General } from "./General";
 import { YourLauncher, bringBack, launcherSummary } from "./YourLauncher";
@@ -52,6 +53,19 @@ beforeEach(() => {
 afterEach(() => { act(() => render(null, root)); root.remove(); apps.value = []; labBar.value = false; vi.unstubAllGlobals(); });
 
 describe("Settings › Your launcher", () => {
+  it("turns Pick up again off, which empties its list, and on again", async () => {
+    noteOpened({ id: "note:dev.mini.notes:1", kind: "note", title: "Budget", appId: "dev.mini.notes", ref: "1" }, "a");
+    expect(openedList.value).toHaveLength(1);
+    await mount(NO_LAUNCHER_SETTINGS);
+    const toggle = () => root.querySelector<HTMLElement>('[data-setting="launcher-pick-up"] [role="switch"]');
+    expect(toggle()?.getAttribute("aria-checked")).toBe("true");
+    act(() => toggle()?.click()); await settle();
+    expect(toggle()?.getAttribute("aria-checked")).toBe("false");
+    expect(openedList.value).toEqual([]);
+    expect(localStorage.getItem("mini.palette.opened")).toBeNull();
+    act(() => toggle()?.click()); await settle();
+    expect(openedOn.value).toBe(true);
+  });
   it("draws no empty list, and nothing to reset, when nothing was changed", async () => {
     await mount(NO_LAUNCHER_SETTINGS);
     expect(group("launcher")!.textContent).toContain("Nothing is changed.");

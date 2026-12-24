@@ -43,6 +43,15 @@ export function cleanNotes(notes: readonly string[]): string[] {
   return out;
 }
 
+/** Notes being changed when their dialog was closed without saving: the lines as typed, and the notes that were kept then. */
+export interface TypedNotes { rows: readonly string[]; from: readonly string[] }
+
+/** The lines to go on with: those typed before, with any note kept since (from the chat's own offer) that they do not have. */
+export function goOnTyping(typed: TypedNotes, notes: readonly string[]): string[] {
+  const since = notes.filter((n) => !hasNote(typed.from, n) && !hasNote(typed.rows, n));
+  return since.length > 0 ? [...since, ...typed.rows.filter((r) => r.trim())] : [...typed.rows];
+}
+
 /** Notes from storage that may be old or damaged: a list of strings, or nothing. */
 export function reviveNotes(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
