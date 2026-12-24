@@ -38,6 +38,14 @@ describe("Pinch to shorten: a reply as words", () => {
     expect(keep).toEqual(["const t = total(cart);", "total()"]);
   });
 
+  it("still shortens quoted prose and keeps quoted markers inside tracked code", () => {
+    expect(replyForZoom("> Check the total before checkout.")).toMatchObject({ text: "Check the total before checkout.", codeSafe: true });
+    const ticks = "```";
+    expect(replyForZoom([ticks + "txt", "> " + ticks + "literal", ticks].join("\n"))).toMatchObject({
+      keep: ["> " + ticks + "literal"], codeSafe: true,
+    });
+  });
+
   it("keeps no code block longer than a kept passage may be, and says the reply cannot be shortened safely", () => {
     const big = "x = 1\n".repeat(200);
     const fenced = replyForZoom(`\`\`\`\n${big}\`\`\``);
@@ -96,6 +104,31 @@ describe("Pinch to shorten: replies in a pinched chat", () => {
     expect(calls).toHaveLength(0);
     expect(root.querySelector(".zoom-text")).toBeNull();
     expect(root.querySelector(".msg-agent")?.textContent).toContain("x = 1");
+  });
+
+  it.each([
+    { level: "short", fence: "quoted" },
+    { level: "line", fence: "quoted" },
+    { level: "short", fence: "nested quote" },
+    { level: "line", fence: "nested quote" },
+    { level: "short", fence: "unfinished" },
+    { level: "line", fence: "unfinished" },
+  ] as const)("leaves $fence code untouched when changing to $level", async ({ level, fence }) => {
+    const code = '  const label = "**still code**";';
+    const ticks = "```";
+    const open = ticks + "js";
+    const quote = fence === "nested quote" ? "   >  >\t> " : "> ";
+    const block = fence === "unfinished" ? [open, code].join("\n") : [open, code, ticks].map((line) => quote + line).join("\n");
+    const reply = { id: "fixture-code", status: "done", steps: [], sources: [], segments: [{ type: "text", text: long + "\n\n" + block }] } as never;
+    const draw = (length: ZoomLevel) => act(async () => {
+      render(<ZoomRegion level={length} onLevel={() => undefined} condenser={condenser}><RunBody run={reply} c={{} as never} compact /></ZoomRegion>, root);
+    });
+    await draw("full");
+    expect(root.querySelector(".md-pre code")?.textContent).toBe(code);
+    await draw(level);
+    for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(calls).toEqual([]);
+    expect(root.querySelector(".md-pre code")?.textContent).toBe(code);
   });
 
   it("shows the reply untouched and offers a retry when the model cannot shorten it", async () => {

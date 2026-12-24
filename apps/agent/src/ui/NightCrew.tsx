@@ -194,7 +194,7 @@ function Board({ desk, board, view }: { desk: NightCrewDesk; board: CrewBoard; v
         return (
           <section class={`nc-col is-${state}`} aria-label={name}>
             <h3 class="nc-colh">{name}<span class="muted num">{cards.length}</span>{state === "done" && done && !desk.running && <button type="button" class="nc-link" onClick={() => desk.clearDone()}>Clear</button>}</h3>
-            {cards.length ? <ul>{cards.map((c) => <Card desk={desk} card={c} view={view} live={desk.running} source={c.from ? byId.get(c.from) : undefined} />)}</ul> : empty ? state === "queue" && <p class="muted nc-none">Nothing queued yet.</p> : <p class="muted nc-none">{state === "queue" ? "Nothing queued." : state === "need" ? "Nothing waits on you." : state === "working" ? "Nobody is on a card." : "Nothing yet."}</p>}
+            {cards.length ? <ul>{cards.map((c) => <Card key={c.id} desk={desk} card={c} view={view} live={desk.running} source={c.from ? byId.get(c.from) : undefined} />)}</ul> : empty ? state === "queue" && <p class="muted nc-none">Nothing queued yet.</p> : <p class="muted nc-none">{state === "queue" ? "Nothing queued." : state === "need" ? "Nothing waits on you." : state === "working" ? "Nobody is on a card." : "Nothing yet."}</p>}
           </section>
         );
       })}
