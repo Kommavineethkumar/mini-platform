@@ -41,15 +41,15 @@ describe("moving a chat to another model", () => {
     expect(t.s.modelCheck?.cost?.usd).toBeCloseTo(0.0009, 6);
     const before = JSON.stringify(await t.store.getConversation(t.id));
     await t.a.check();
-    const rows = t.s.modelCheck!.rows;
+    const rows = t.s.modelCheck?.rows ?? [];
     expect(t.s.modelCheck).toMatchObject({ phase: "compared", done: 4, stopped: false });
     expect(rows.map((r) => [r.text, r.now?.text, r.next?.text])).toEqual([["One", "One old", "One new"], ["Two", "Two old", ""]]);
-    expect(rows[0]!.verdict).toBe("same");
-    expect(rows[1]!.verdict).toBe("worse"); // it finished with no answer
+    expect(rows[0]?.verdict).toBe("same");
+    expect(rows[1]?.verdict).toBe("worse"); // it finished with no answer
     expect(t.p.requests.slice(2, 6).map((r) => r.model)).toEqual(["old", "new", "old", "new"]);
     // "One" ran as the first message: the chat as it stood then.
-    expect(JSON.stringify(t.p.requests[2]!.messages)).not.toContain("First.");
-    expect(JSON.stringify(t.p.requests[4]!.messages)).toContain("First.");
+    expect(JSON.stringify(t.p.requests[2]?.messages)).not.toContain("First.");
+    expect(JSON.stringify(t.p.requests[4]?.messages)).toContain("First.");
     expect(JSON.stringify(await t.store.getConversation(t.id))).toBe(before);
     expect(t.s.model).toBe("p::old");
   });
@@ -62,8 +62,8 @@ describe("moving a chat to another model", () => {
     t.p.gate = async () => { if (++calls === 3) { t.a.stop(); await new Promise(() => {}); } };
     await t.a.check();
     expect(t.s.modelCheck).toMatchObject({ phase: "compared", stopped: true });
-    expect(t.s.modelCheck!.rows[0]!.verdict).toBe("same");
-    expect(t.s.modelCheck!.rows[1]!.now).toBeUndefined();
+    expect(t.s.modelCheck?.rows[0]?.verdict).toBe("same");
+    expect(t.s.modelCheck?.rows[1]?.now).toBeUndefined();
   });
 
   it("clears an old comparison when another model is chosen", async () => {

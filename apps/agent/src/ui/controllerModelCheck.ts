@@ -112,7 +112,7 @@ export class ModelCheckActions {
     const rows: ModelCheckRow[] = this.messages.map((m) => ({ itemId: m.itemId, text: m.text }));
     this.patch({ phase: "checking", rows, done: 0, error: undefined });
     const base = this.h.runOptions(), table = this.table(), models = this.h.getState().models;
-    const show = (i: number, p: Partial<ModelCheckRow>) => { rows[i] = { ...rows[i]!, ...p }; if (live()) this.patch({ rows: [...rows] }); };
+    const show = (i: number, p: Partial<ModelCheckRow>) => { const row = rows[i]; if (row) rows[i] = { ...row, ...p }; if (live()) this.patch({ rows: [...rows] }); };
     let done = 0;
     try {
       // Read again: the chat may have grown while the sheet was open, and the cut has to be made on what it is now.
