@@ -89,7 +89,7 @@ function put(): string[] { try { const v: unknown = JSON.parse(ls?.getItem(KEY) 
 const placeOf = (s: CollabScope | null): string | null => (s?.self && s.account ? JSON.stringify([s.account, s.self.id, s.key]) : null);
 const found = signal<{ place: string; scope: CollabScope; who: Invited[] } | null>(null);
 /** People this person invited here who have not come yet, and for whom nobody has anything ready. */
-export const coming = computed(() => { const f = found.value; return f && f.who.length && f.place === placeOf(activeTeamScope.value) ? f : null; });
+export const coming = computed(() => { const f = found.value; return f?.who.length && f.place === placeOf(activeTeamScope.value) ? f : null; });
 export function notComingNow(): void {
   const f = found.peek();
   if (!f) return;

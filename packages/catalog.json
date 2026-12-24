@@ -15017,8 +15017,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.46.0",
-    "sha256": "a5673fadc786594636331acfe4fdab89ea0c9fcd20d088474db9541e2504dd6f",
-    "size": 1316374,
+    "sha256": "e5ae62e40fd4f43a1017e6931d10183073dc31476c5a6f6a55fa9263919278d6",
+    "size": 1316371,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -62726,14 +62726,14 @@
   },
   {
     "packageId": "dev.mini.schedule",
-    "version": "0.55.0",
+    "version": "0.56.0",
     "sha256": "f0e454c81da9f32be103a85a7c6745447026d1294e0db496bd8c9c8ed9bb7bdf",
     "size": 480436,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
       "name": "Schedule",
-      "version": "0.55.0",
+      "version": "0.56.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
