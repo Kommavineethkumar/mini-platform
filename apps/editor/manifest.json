@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -566,6 +566,11 @@
       "view": "main"
     },
     {
+      "intent": "commit.message",
+      "title": "Use as commit message",
+      "view": "main"
+    },
+    {
       "intent": "share.text",
       "title": "Edit as a draft",
       "view": "main"
@@ -1081,6 +1086,11 @@
   "consumes": [
     {
       "id": "coding.lastrun",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "coding.site",
       "range": "^1.0.0",
       "optional": true
     }

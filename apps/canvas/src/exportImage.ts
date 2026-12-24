@@ -72,6 +72,14 @@ export function exportPng(doc: Doc, scope: ExportScope, opts: PngOptions, ready 
   });
 }
 
+/** The size of that PNG in words, "1840 × 1400 px": null when there is nothing to draw. */
+export function pngSizeWords(doc: Doc, scope: ExportScope, font: string): string | null {
+  const scene = exportScene(doc, scope, canvasTextMeasure(font));
+  if (!scene) return null;
+  const { w, h } = pngSize(scene.bounds);
+  return `${w} × ${h} px`;
+}
+
 /** Starts a download of `blob` under `name`. False when the browser refuses. */
 export function download(blob: Blob, name: string): boolean {
   let url = "";

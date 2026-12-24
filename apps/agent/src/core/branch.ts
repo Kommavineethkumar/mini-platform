@@ -74,6 +74,12 @@ function cutThread(conv: Conversation, end: number): Cut {
   return { ok: true, items: clone(items), history };
 }
 
+/** Whether the chat can be cut to just before the person's message `itemId`: not once a summary has taken that part's place. */
+export function canCutBefore(conv: Conversation, itemId: string): boolean {
+  const idx = conv.items.findIndex((it) => it.id === itemId);
+  return idx >= 0 && conv.items[idx]?.kind === "user" && turnStarts(conv.items, conv.history).get(idx) !== undefined;
+}
+
 const lastRunId = (items: readonly ConvItem[]) => [...items].reverse().find((it): it is Extract<ConvItem, { kind: "run" }> => it.kind === "run")?.runId;
 
 /** Where a cut for `itemId` ends (exclusive): before a person's message unless `includeItem`, after a run or note. */
@@ -304,6 +310,7 @@ export async function forkConversation(store: AgentStore, convId: string, opts: 
     ...(src.worktree ? { worktree: { ...src.worktree } } : {}),
     ...(src.memoryOff ? { memoryOff: true } : {}),
     ...(src.canvas !== undefined ? { canvas: src.canvas } : {}),
+    ...(src.planFirst !== undefined ? { planFirst: src.planFirst } : {}),
     ...(src.pinnedContext?.length ? { pinnedContext: clone(src.pinnedContext) } : {}),
     ...(src.interactionMode ? { interactionMode: src.interactionMode } : {}),
     ...(src.setup ? { setup: src.setup } : {}),

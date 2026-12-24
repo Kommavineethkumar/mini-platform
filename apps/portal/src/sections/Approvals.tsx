@@ -13,7 +13,6 @@ import { WorkspaceAccessRequests } from "./WorkspaceAccessRequests";
 import type { AgentRequest, Device } from "../types";
 import { defaultKind, findDecided, jointToDecide, oldestFirst, reasonError, pendingDevices, totalWaiting, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
 import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips, QueueKeys } from "./ApprovalsQueue";
-import { Fold } from "../fold";
 import { stepTo, useDecline, usePageKeys } from "../approvalKeys";
 import "./admin.css";
 import { PORTAL_DECISION, PORTAL_OFFER_LABEL, decidedWords, noLineSentence, portalCard, type PortalOffer } from "../approvalCard";
@@ -107,8 +106,6 @@ export function Approvals() {
   else if (openKind.current === "project" && projectRows && !projectRows.length && others > 0) openKind.current = undefined;
   const kind = picked ?? openKind.current ?? defaultKind(counts, false);
   if (allRead && !picked && counts[kind] > 0) openKind.current = kind;
-  const kindsWaiting = Object.values(counts).filter((n) => n > 0).length;
-  const filtered = picked !== null || tab !== "waiting";
   const listed = (id: string) => listingList.some((l) => l.id === id);
   const wantedListing = [listingSel, openListing.current].find((id) => id && (listed(id) || (id === openListing.current && !decidedHere.current.has(id))));
   const curListing = wantedListing ? listingList.find((l) => l.id === wantedListing) : listingList[0];
@@ -162,18 +159,12 @@ export function Approvals() {
           <div class="pt-queue-head">
             {/* The line below says the count in words, so the head does not show it a second time. */}
             <PageHead title="Approvals" />
-            <p class="muted pt-queue-count">{waitingLine(counts, projectRows ? "known" : project.error ? "failed" : "checking")}</p>
+            <p class="muted pt-queue-count">{waitingLine(counts, projectRows ? "known" : project.error ? "failed" : "checking", tab === "waiting" ? kind : undefined)}</p>
             {((walks && tab === "waiting") || (kind === "devices" && deviceList.length > 0) || (kind === "project" && projectList.length > 0)) &&
               <QueueKeys yes={kind === "agent" ? "Allow once" : "Approve"} no={kind === "agent" ? "Don’t allow" : kind === "listings" ? "Send back" : "Deny"} />}
           </div>
-          {/* The kind chips and Waiting/Decided only matter when more than one kind waits or a filter is set; otherwise the
-              queue already shows the one kind with something in it, and the filters stay folded (still in the page). */}
-          <Fold id="approvals-filters" title="Filters" autoOpen={filtered || kindsWaiting > (counts[kind] > 0 ? 1 : 0)}>
-            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-              <QueueChips counts={counts} kind={kind} onPick={pickQueue} projectCountKnown={!!projectRows} />
-              {kind === "agent" && <Segmented label="Queue" value={tab} onChange={(t) => { setTab(t); setFind(""); setSel(""); openAgent.current = ""; }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />}
-            </div>
-          </Fold>
+          <QueueChips counts={counts} kind={kind} onPick={pickQueue} projectCountKnown={!!projectRows} projectFailed={!!project.error} />
+          {kind === "agent" && <Segmented label="Queue" value={tab} onChange={(t) => { setTab(t); setFind(""); setSel(""); openAgent.current = ""; }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />}
         </div>
         <Panel shows={kind}>
         {kind === "agent" ? (<>
@@ -186,18 +177,19 @@ export function Approvals() {
           {() => (
             <Rows as="div" keys={list.map((r) => r.id)} view={tab} role="list" aria-label="Requests" class="adm-queue-rows">
               {list.map((r) => (
-                <button key={r.id} type="button" role="listitem" data-queue-row="" aria-current={cur?.id === r.id ? "true" : undefined} onClick={() => setSel(r.id)}
+                // The button is inside the list item: a button that is one is not said to be a button.
+                <div key={r.id} role="listitem" style={{ display: "flex", flexDirection: "column" }}><button type="button" data-queue-row="" aria-current={cur?.id === r.id ? "true" : undefined} onClick={() => setSel(r.id)}
                   style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", borderRadius: "var(--r-lg)", boxShadow: cur?.id === r.id ? "var(--pill-shadow)" : "none", background: cur?.id === r.id ? "var(--raised)" : "transparent" }}>
                   {/* The face alone: the name is in the line beside it, and twice left no room for what was asked. */}
                   <Avatar name={r.user?.name ?? s.nameOf(r.userId)} size={28} />
-                  <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
+                  <span style={{ flex: 1, minWidth: 0, lineHeight: "var(--lh-tight)" }}>
                     <span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.summary}</span>
                     <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{(r.user?.name ?? s.nameOf(r.userId))}'s agent · {r.status === "pending" ? waitingWords(r.createdAt, now) : ago(r.decidedAt ?? r.createdAt)}</span>
                     {/* The oldest comes first, so one that is about to run out says so wherever it stands. */}
                     {r.status === "pending" && slaCountdown(r.createdAt, r.expiresAt, now).level !== "ok" && <span class="adm-queue-soon">{r.expiresAt > now ? `${formatDuration(r.expiresAt - now)} left` : "Past its deadline"}</span>}
                   </span>
                   {r.status === "pending" ? <RiskPill risk={r.risk} /> : <StatusPill status={r.status} />}
-                </button>
+                </button></div>
               ))}
             </Rows>
           )}
@@ -341,7 +333,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck, box }: {
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start" }}>
         <Tile icon="agent" size={36} color="var(--agent-ink)" />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 style={{ margin: 0, fontSize: "var(--pt-fs-title)", fontWeight: 650 }}>{card.title}</h2>
+          <h2 style={{ margin: 0, fontSize: "var(--pt-fs-title)", lineHeight: "var(--lh-tight)", fontWeight: "var(--fw-semibold)" }}>{card.title}</h2>
           <div class="muted" style={{ fontSize: "var(--pt-fs-sm)", marginTop: 3 }}>{card.askedBy} · Requested {ago(r.createdAt)} · {fmtTime(r.createdAt)}</div>
         </div>
         {pending ? <Pill kind={sla.level === "ok" ? "neutral" : sla.level === "warn" ? "warn" : "danger"} icon="clock">{sla.label}</Pill> : <StatusPill status={r.status} />}

@@ -13,7 +13,7 @@
 .onb-goal-art[data-n="2"] > span:first-child { z-index: 1; } /* style-ok: the first app over the second, inside one row */
 .onb-goal-art > span > * { width: 100% !important; height: 100% !important; }
 .onb-goal-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; } /* style-ok: two lines of one row */
-.onb-goal-tx > b { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: -.01em; }
+.onb-goal-tx > b { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 .onb-goal-tx > span { font-size: var(--fs-body); color: var(--muted); }
 .onb-goal-go { flex: none; display: flex; color: var(--muted); transition: transform var(--dur-fast) var(--ease); }
 .onb-goal:not(.on, .more):is(:hover, :focus-visible) .onb-goal-go { color: var(--ink); transform: translateX(2px); } /* style-ok: a nudge the way it goes */
@@ -22,7 +22,7 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .onb-goal-go { transition: none; } }
 .onb-goal.more { min-height: 44px; } /* style-ok: one line */
 .onb-goal.more .onb-goal-art { padding-inline-start: 7px; } /* style-ok: under the middle of the pictures */
-.onb-goal.more b { font-size: var(--fs-body); font-weight: var(--fw-medium, 500); color: var(--muted); }
+.onb-goal.more b { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--muted); }
 
 /* How far the starter apps are. It keeps its line when it is done, so the goals never move under the pointer. */
 .onb-goals-progress { margin-bottom: calc(-1 * var(--sp-1)); }
@@ -31,7 +31,7 @@
 /* What setup did, and what can wait: small, under the list, in a space it holds from the start. */
 .onb-later { min-height: 60px; align-content: flex-start; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-4); } /* style-ok: two rows of small words */
 .onb-later .onb-pills { gap: var(--sp-1) var(--sp-4); }
-.onb-later :is(.onb-pill, .onb-pills > .btn, summary) { min-height: 28px; padding: 0; border: 0; border-radius: var(--r-xs); background: none; box-shadow: none; color: var(--muted); font-size: var(--fs-body); font-weight: var(--fw-medium, 500); } /* style-ok: words to press, not buttons that compete with the goals */
+.onb-later :is(.onb-pill, .onb-pills > .btn, summary) { min-height: 28px; padding: 0; border: 0; border-radius: var(--r-xs); background: none; box-shadow: none; color: var(--muted); font-size: var(--fs-body); font-weight: var(--fw-medium); } /* style-ok: words to press, not buttons that compete with the goals */
 .onb-later :is(.onb-pill, .onb-pills > .btn):hover { color: var(--ink); background-image: none; }
 .onb-later .onb-pill .muted { display: none; }
 .onb-setup > summary { display: flex; align-items: center; gap: var(--sp-1); width: fit-content; list-style: none; cursor: pointer; }

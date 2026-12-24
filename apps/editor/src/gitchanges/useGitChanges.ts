@@ -11,6 +11,7 @@ import { type DiffRow, collapse, diffLines, splitLines } from "../diff";
 import { loadedEditorCore } from "../editorCoreLazy";
 import { explain, fsx } from "../files";
 import { useLabSwitch } from "../labSwitch";
+import { gitHere, repoHere } from "../repos/here";
 import type { GitSaid } from "../commit/job";
 import { changesOf } from "../commit/model";
 import type { CommitView } from "../commit/useCommit";
@@ -77,12 +78,12 @@ export function useGitChanges({ front, files: open, taken, other, commit, onShow
     busy.current = true;
     const mine = turn.current, late = () => mine !== turn.current;
     try {
-      const status = await mini.git.status();
+      const status = await gitHere.status();
       if (late()) return;
       if (!status.head) { setLook({ why: NO_COMMIT }); return; }
       setLook((l) => ({ status, ...(l.diff && l.status?.head === status.head ? { diff: l.diff } : {}) }));
       if (!was.current) return;
-      const diff = await mini.git.diff({ base: "HEAD", includeUntracked: true, stat: true });
+      const diff = await gitHere.diff({ base: "HEAD", includeUntracked: true, stat: true });
       if (!late()) setLook({ status, diff });
     } catch (e) {
       const why = whyNot(e);
@@ -96,6 +97,8 @@ export function useGitChanges({ front, files: open, taken, other, commit, onShow
 
   const said = useRef<GitSaid | null>(null), dropReview = useRef(() => {});
   const forget = useCallback(() => { turn.current++; said.current = null; dropReview.current(); bases.current.clear(); setLook({}); setShown(false); setAsked(null); setGuest(false); setVersion((v) => v + 1); }, []);
+  /** Another project of the folder came to the front (../repos): what is known is of the one before, and the list stays where it is. */
+  const moved = useCallback(() => { turn.current++; said.current = null; bases.current.clear(); setLook({}); setVersion((v) => v + 1); }, []);
   useEffect(() => {
     if (!asks) { if (began.current) forget(); return; }
     began.current = true;
@@ -103,7 +106,7 @@ export function useGitChanges({ front, files: open, taken, other, commit, onShow
     if (host) {
       const take = () => { const now = host.state().git; if (now !== said.current) { said.current = now; setLook(lookOf(now)); } };
       take();
-      const offs = [host.subscribe(take), mini.on("context", forget)];
+      const offs = [host.subscribe(take), mini.on("context", forget), repoHere.subscribe(moved)];
       return () => { said.current = null; for (const off of offs) off(); };
     }
     void refresh();
@@ -113,9 +116,10 @@ export function useGitChanges({ front, files: open, taken, other, commit, onShow
       mini.on("visibility", (v) => { if (v) void refresh(); }),
       mini.on("access", back),
       mini.on("context", () => { forget(); void refresh(); }),
+      repoHere.subscribe(() => { moved(); void refresh(); }),
     ];
     return () => { window.removeEventListener("focus", back); for (const off of offs) off(); };
-  }, [asks, fed, forget, refresh]);
+  }, [asks, fed, forget, moved, refresh]);
 
   // An open file was saved, or read again from disk: its time moved.
   const times = useRef(new Map<string, number>());
@@ -186,7 +190,7 @@ export function useGitChanges({ front, files: open, taken, other, commit, onShow
     const mine = turn.current;
     setHanding(true);
     try {
-      const d = await mini.git.diff({ base: "HEAD", includeUntracked: true, paths: reviewPaths(files) });
+      const d = await gitHere.diff({ base: "HEAD", includeUntracked: true, paths: reviewPaths(files) });
       if (mine !== turn.current) return;
       const ask = reviewAsk(d.patch ?? "", files);
       if (!ask) { mini.ui.toast("There is nothing left to review"); void refresh(); return; }

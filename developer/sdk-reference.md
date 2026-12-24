@@ -105,7 +105,8 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.shared: MiniShared` | Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`, with `ownPresence: true` while the app draws who has it open itself. CONTRACT § 5, "Shared items". |
 | `mini.pages: MiniPages` | Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". |
 | `mini.phone: MiniPhone` | A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". |
-| `mini.places: MiniPlaces` | This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". `mini.places.take({view, params, carries, what})` lets the person choose another place in Mini's own dialog and opens `view` there with `params`; CONTRACT § 5, "Taking something to another place". `mini.places.look(context, room)` reads one room of this app in one of those places, by their press, to bring something from it; CONTRACT § 5, "Looking into one room of another place". |
+| `mini.words: MiniWords` | The words the team uses and what each means, to mark them where this app shows what people wrote: `useTeamWords(mini.words)` of `@mini/kit`. Empty outside a team workspace. CONTRACT § 5, "The team's words". |
+| `mini.places: MiniPlaces` | This app's own shared room in the person's other workspaces and projects, read once by their press: `mini.places.read("sessions")`. Only for the apps Mini lists. CONTRACT § 5, "This app's own room in the person's other places". |
 | `mini.surface: MiniSurface` | One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". |
 | `mini.seam: SeamUi` | Living seams: say that something was pasted or dropped in from outside, kinds only: `mini.seam.crossed({ kind: "link" })`, or `mini.seam.watch()` for every paste and drop the app takes. CONTRACT § 5, "Seam crossings". |
 | `mini.links: MiniLinks` | Where this app's own items went with "Send to…" (labs): `mini.links.of(back)`, each with `open()`. Empty in an older Mini or with the lab off. CONTRACT § 3.8, "Went to". |
@@ -478,6 +479,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `newInstance?` | `boolean` |  |
 | `popout?` | `boolean` | Compatibility alias for slot: "window". |
 | `context?` | `Context` | Open the view in another workspace the person has (for example a project board in an org workspace while they are in Personal). The shell checks it is one of theirs, switches to it, then opens the view. Omit to stay here. |
+| `beside?` | `boolean` | With a `context` that is not the window's (shell 2026-12-24 or later; an older one switches there as usual): show the view in a pane beside what is open, and leave the window where it is. For "look at this", such as a task on another project's board; leave it out when the person asked to go there. It never takes the place of an open pane, so `slot`, `instance` and `newInstance` do not count. With no room Mini says so and offers to go there instead. With this window's own context it changes nothing. The pane says which workspace or project it shows. |
 | `undoName?` | `string` | The name of what opens (a task's title). The shell then says "Opened “name” in a pane" and, when the open put a new pane on screen, offers Undo while the panes are as it left them. Only for this app's own views and Mini's pages. |
 | `ifOpen?` | `boolean` | Only hand `params` to this view where it is already open (keep a panel you opened beside you current as the person moves on): the shell never opens it and never moves the focus for it. Nothing happens when it is not open. Ignored with `context` or `newInstance`. Another app's view still needs `shell.views`. |
 | `arrive?` | `"glow"` | How a pane this adds arrives (shell 2026-12-24 or later; an older one opens it as usual). `"glow"`: a line of light sweeps from the pane's outer edge to the divider, over a pane that is already there and usable. For a pane the app opens by itself, so the person sees where it came from; leave it out for one they pressed for. Never for a view that is already open, and nothing extra under reduced motion. |
@@ -719,12 +721,12 @@ export default defineMiniApp({ root: import.meta.dirname });
 | `hello` | `id?` (answered with `init`) |
 | `setTitle` | `title`, `subtitle?` |
 | `island` | `state`, `text`, `progress?` |
-| `openView` | `app?`, `view`, `slot?`, `params?` |
+| `openView` | `app?`, `view`, `slot?`, `params?`, `context?`, `beside?` |
 | `toast` | `text`, `action?` |
 | `contextMenu` | `id?`, `items`, `x?`, `y?` |
 | `requestRect` | `id?` |
 | `occlude` | `on` |
-| `intent.send` | `id`, `intent`, `data`, `choose?` (**New**) |
+| `intent.send` | `id`, `intent`, `data`, `choose?`, `beside?` (**New**) |
 | `commandResult` | `re`, `output?`, `error?` |
 
 | Shell to app | Fields |

@@ -107,6 +107,17 @@ describe("what the sheet does", () => {
     expect(p.onAsk).toHaveBeenCalledWith("In Deals, also keep ");
   });
 
+  it("calls each screen what its tab says, so its picture and Open are found", async () => {
+    const onScreen = vi.fn();
+    const names = ["Deal board", "Monthly report"];
+    await show({ names, pictures: names.map((name) => ({ name, doc: `<p>${name}</p>` })), onScreen });
+    const by = (label: string) => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+    expect(by("Open the Deal board screen")).toBeTruthy();
+    expect(by("Change the Monthly report screen")).toBeTruthy();
+    await act(async () => { by("Open the Monthly report screen")?.click(); });
+    expect(onScreen).toHaveBeenCalledWith("Monthly report");
+  });
+
   it("offers a small app its second screen", async () => {
     const p = await show({ app: { ...rich, turns: rich.turns.map((t) => ({ ...t, plan: undefined })) } });
     expect(root.textContent).toContain("give a part of it a screen of its own");
