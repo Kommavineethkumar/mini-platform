@@ -4,6 +4,7 @@ import type { CollabScope } from "@mini/sdk";
 import { createContext } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Asked, type DeviceKv, deviceFor, type Mine } from "../../core/team/device";
+import { type Kept, keptGuide } from "../../core/team/guide";
 import type { Controller } from "../controller";
 import { teamName, useTeam } from "./rooms";
 
@@ -15,6 +16,10 @@ export interface Door {
   share: (chatId: string) => void;
   /** Open the team's prompts, or the form that shares these words as one. It asks; it never shares by itself. */
   prompts: (words?: string) => void;
+  /** Open the team's guidelines. */
+  guide: () => void;
+  /** The guidelines this person's agent follows here. From this device's own notes. */
+  kept: Kept | undefined;
   /** What this device put to the team, by question. From its own notes: no room is opened to find out. */
   asks: Readonly<Record<string, Asked>>;
   /** Those notes changed. */
@@ -33,6 +38,9 @@ export interface DoorState {
   /** The team's prompts are open: the list, or the form for `words`. */
   prompting: { words?: string } | undefined;
   closePrompts: () => void;
+  /** The team's guidelines are open. */
+  guiding: boolean;
+  closeGuide: () => void;
   /** The shared chat to show, when a link named one. `n` counts the asks, so the same link works twice. */
   asked: { id: string; n: number } | undefined;
   /** What this device notes about its shares changed. */
@@ -69,6 +77,7 @@ export function useTeamDoor(c: Controller, showPage: () => void): DoorState {
   const scope = useTeam(c.mini);
   const [sharing, setSharing] = useState<{ chat: string; of: string }>();
   const [prompting, setPrompting] = useState<{ words?: string; of: string }>();
+  const [guiding, setGuiding] = useState<string>();
   const [asked, setAsked] = useState<DoorState["asked"]>();
   const [notes, setNotes] = useState(0), noted = useMemo(() => () => setNotes((n) => n + 1), []);
   const show = useRef(showPage);
@@ -87,7 +96,18 @@ export function useTeamDoor(c: Controller, showPage: () => void): DoorState {
     return () => { live = false; };
   }, [c, key, notes]);
   const mine = asks && asks.of === key ? asks.all : NO_ASKS;
-  const door = useMemo<Door | undefined>(() => scope && { scope, team: teamName(scope), share: (chat) => setSharing({ chat, of: scope.key }), prompts: (words) => setPrompting({ of: scope.key, ...(words === undefined ? {} : { words }) }), asks: mine, noted, see }, [scope, mine]);
+  const workspace = scope?.workspaceId, project = scope?.projectId;
+  const [guide, setGuide] = useState<{ of: string; kept: Kept | undefined }>();
+  useEffect(() => {
+    if (key === undefined) return;
+    let live = true;
+    void keptGuide({ get: (k) => c.mini.kv.get(k, c.mini.context?.workspace) }, { workspace, project }).then((kept) => {
+      if (live) setGuide((now) => now?.of === key && now.kept?.text === kept?.text && now.kept?.on === kept?.on ? now : { of: key, kept });
+    });
+    return () => { live = false; };
+  }, [c, key, workspace, project, notes]);
+  const kept = guide && guide.of === key ? guide.kept : undefined;
+  const door = useMemo<Door | undefined>(() => scope && { scope, team: teamName(scope), share: (chat) => setSharing({ chat, of: scope.key }), prompts: (words) => setPrompting({ of: scope.key, ...(words === undefined ? {} : { words }) }), guide: () => setGuiding(scope.key), kept, asks: mine, noted, see }, [scope, mine, kept]);
   // A dialog belongs to the workspace it was opened in, and goes with it.
-  return { door, sharing: sharing && sharing.of === key ? sharing.chat : undefined, closeSharing: () => setSharing(undefined), prompting: prompting && prompting.of === key ? prompting : undefined, closePrompts: () => setPrompting(undefined), asked, noted, notes, see };
+  return { door, sharing: sharing && sharing.of === key ? sharing.chat : undefined, closeSharing: () => setSharing(undefined), prompting: prompting && prompting.of === key ? prompting : undefined, closePrompts: () => setPrompting(undefined), guiding: guiding !== undefined && guiding === key, closeGuide: () => setGuiding(undefined), asked, noted, notes, see };
 }

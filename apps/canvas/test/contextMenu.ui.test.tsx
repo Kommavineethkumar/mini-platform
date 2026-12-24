@@ -122,6 +122,13 @@ describe("the rows", () => {
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [F], readOnly: false }, acts))).toEqual(expect.arrayContaining(["Name this frame", "Copy link to this frame"]));
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [L], readOnly: false }, acts))[0]).toBe("Edit label");
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A, F], readOnly: false }, acts))[0]).toBe("Cut");
+    // Time for the shape waits behind "More…", first there; a view-only board has no "More…", and it is in the open.
+    const time = { label: "Plan time…", run: () => {} }, task = { label: "Make a task", run: () => {} };
+    const timed = selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: false, task, time }, acts);
+    expect(names(timed)).toHaveLength(9);
+    expect(names(timed)).not.toContain("Plan time…");
+    expect(behind(timed).slice(0, 2)).toEqual(["Plan time…", "Copy link to selection"]);
+    expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A], readOnly: true, time }, acts))[0]).toBe("Plan time…");
     // Two or more that can be put in rows: that comes first.
     expect(names(selectionRows({ doc, order: [...doc.keys()], selection: [A, F], readOnly: false, loose: 2 }, acts))[0]).toBe("Tidy up");
     // One frame with shapes in it: they are what is tidied.

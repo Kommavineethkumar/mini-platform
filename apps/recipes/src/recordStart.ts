@@ -1,8 +1,7 @@
 // "When something happens in an app you made" (docs/design/recipes-made-apps.md): what a routine waits for in one table of such an
 // app, kept on the routine as `record`, and the words for it. Looking whether it happened is recordLook.ts. Pure.
 import { besideList, type MadeField, type MadeTable, type MadeType, an, appLine } from "./made";
-import { type EventThing, type KnownEvent, RECORD } from "./events";
-import type { Routine } from "./core";
+import type { EventThing, KnownEvent } from "./events";
 
 /** How often a table is looked at, in minutes. */
 export const LOOK_EVERY = 5;
@@ -124,6 +123,11 @@ export function recordPast(r: RecordStart): string {
   if (r.kind === "added") return `${an(r.one)} was added`;
   return recordWhen(r).replace(" becomes ", " became ").replace(/ is ((?:due )?(?:today|tomorrow|in ))/, " was $1");
 }
+/** Why a run started: "Because a customer’s stage became “Customer”: Ada Obi". */
+export function recordWhy(r: RecordStart, payload: unknown): string {
+  const name = appLine((payload as Record<string, unknown> | null)?.[r.title], 80);
+  return `Because ${recordPast(r)}${name ? `: ${name}` : ""}`;
+}
 /** One row in the list of things to wait for. */
 export const recordLabel = (t: MadeTable, kind: RecordKind): string => {
   const s = recordStart(t, kind), a = an(t.one).replace(/^a/, "A");
@@ -146,12 +150,6 @@ export function recordEvent(r: RecordStart, may = true): KnownEvent {
     ...(may ? { causes: (["add", "update", "import", "change-shared"] as const).map((v) => besideList(r.list, v)) } : {}),
   };
 }
-/** What a routine waits for, as events.ts takes it. */
-export const eventOf = (r: Partial<Pick<Routine, "triggerOnEvent" | "record">>): string | KnownEvent | undefined => {
-  if (r.triggerOnEvent !== RECORD) return r.triggerOnEvent;
-  const start = readRecordStart(r.record);
-  return start ? recordEvent(start, false) : r.triggerOnEvent;
-};
 /** Why this recipe can’t run for this, or null: only an agent part that may change the same table could start it again and again. */
 export function recordItself(r: RecordStart, recipe: { prompt: string }, may: (action: string) => boolean): string | null {
   return recipe.prompt.trim() && recordEvent(r).causes?.some(may) ? `The agent part of this recipe can change ${r.many} itself, so it could keep starting itself again. Untick that under “Actions it may use”, or pick something else to wait for.` : null;

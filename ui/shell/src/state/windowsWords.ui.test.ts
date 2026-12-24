@@ -41,10 +41,10 @@ describe("Labs cards", () => {
   });
   it("Copy as call says to hold a key only where holding it does something", () => {
     on("windows");
-    expect(lab("copycall").sentence).toBe("Press Show calls in the command bar's footer (Ctrl+Shift+.) to see the command line behind each one, ready to copy.");
-    expect(lab("copycall").where).toBe("Command bar (Ctrl+K) and top-bar actions, with Show calls");
+    expect(lab("copycall").sentence).toBe("Press Show commands in the command bar's footer (Ctrl+Shift+.) to see the command line behind each one, ready to copy.");
+    expect(lab("copycall").where).toBe("Command bar (Ctrl+K) and top-bar actions, with Show commands");
     on("mac");
-    expect(lab("copycall").sentence).toMatch(/^Hold Option in the command bar or over an app's top-bar actions, or press Show calls/);
+    expect(lab("copycall").sentence).toMatch(/^Hold Option in the command bar or over an app's top-bar actions, or press Show commands/);
   });
 });
 

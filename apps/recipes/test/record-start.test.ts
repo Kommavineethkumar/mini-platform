@@ -6,7 +6,8 @@ import { fillFor } from "../src/events";
 import { madeTables, madeTitle } from "../src/made";
 import { madeIdeas } from "../src/madeIdeas";
 import { RECORD } from "../src/events";
-import { type RecordKind, type RecordStart, eventOf, recordEvent, recordProblem, recordStart, recordWhen } from "../src/recordStart";
+import { waitsOn as eventOf } from "../src/when";
+import { type RecordKind, type RecordStart, recordEvent, recordProblem, recordStart, recordWhen } from "../src/recordStart";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
@@ -107,7 +108,7 @@ it("starts when a customer becomes one, whichever door it came through, once for
   expect(t.tasks).toEqual([]);
   expect(t.kept()).toEqual([]); // a look that finds nothing leaves no line
   await t.act(UPDATE, { id: ada.id, stage: "Customer" });
-  expect(await t.look()).toMatchObject({ status: "ok", because: "a customer’s stage became “Customer”" });
+  expect(await t.look()).toMatchObject({ status: "ok", why: "Because a customer’s stage became “Customer”: Ada" });
   expect(t.tasks).toEqual(["Follow up: Ada"]);
   await t.look(); await t.act(UPDATE, { id: ada.id, email: "ada@a.example" }); await t.look();
   expect(t.tasks).toHaveLength(1);

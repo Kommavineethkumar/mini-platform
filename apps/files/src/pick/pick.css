@@ -4,8 +4,8 @@
    something is picked the icon moves over to stand beside it. */
 .file-row.pickable { position: relative; }
 .pick-box { position: absolute; left: 0; top: 0; bottom: 0; width: 30px; display: grid; place-items: center; opacity: 0; cursor: pointer; transition: opacity var(--dur-fast) var(--ease); }
-.pick-box > i { width: 16px; height: 16px; display: grid; place-items: center; border-radius: var(--r-xs); background: var(--ground); box-shadow: inset 0 0 0 1.5px var(--hair3); /* style-ok: the ring of the kit check box */ }
-.pick-box:hover > i { box-shadow: inset 0 0 0 1.5px var(--muted); /* style-ok: the ring of the kit check box */ }
+.pick-box > i { width: 16px; height: 16px; display: grid; place-items: center; border-radius: var(--r-xs); background: var(--ground); box-shadow: inset 0 0 0 var(--bw-md) var(--hair3); /* style-ok: the ring of the kit check box */ }
+.pick-box:hover > i { box-shadow: inset 0 0 0 var(--bw-md) var(--muted); /* style-ok: the ring of the kit check box */ }
 .pick-box[data-picked] > i { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
 .file-row.pickable:hover .pick-box, .file-row.pickable:focus-visible .pick-box, .file-row.pickable.at-cursor .pick-box, .picking .file-row.pickable .pick-box { opacity: 1; }
 .file-row.pickable:hover > .ficon, .file-row.pickable:focus-visible > .ficon, .file-row.pickable.at-cursor > .ficon { visibility: hidden; }

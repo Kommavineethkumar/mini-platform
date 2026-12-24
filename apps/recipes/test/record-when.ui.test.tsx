@@ -40,7 +40,7 @@ async function show(el: any) {
   return { save, keep, kept, saved: () => save.mock.calls.at(-1)?.[0] as Routine };
 }
 /** What is read after the first paint. */
-const soon = (see: () => void) => act(() => vi.waitFor(see));
+const soon = (see: () => void) => vi.waitFor(see);
 const press = async (name: string) => { const b = [...root.querySelectorAll<HTMLElement>("button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent)?.trim() === name || x.textContent?.trim() === name); if (!b) throw new Error(`No “${name}”`); await act(async () => { b.click(); await new Promise((r) => setTimeout(r, 0)); }); };
 const sheet = (o: object = {}) => <RoutineSheet recipe={recipe} actions={actions} installed={new Set(["app.customers", "dev.mini.teamboard"])} onSaved={vi.fn()} onClose={vi.fn()} {...o} />;
 
@@ -70,7 +70,7 @@ it("says so when the app is gone, and saves nothing", async () => {
 
 it("shows an idea before anything is kept, and keeps its recipe with the routine on Save", async () => {
   const idea = madeIdeas(madeTables(actions), () => true, [])[0]!;
-  const t = await show(sheet({ recipe: { ...idea.recipe, id: "x" }, unsaved: true, start: idea.start }));
+  const t = await show(sheet({ recipe: { ...idea.recipe, id: "x" }, idea: true, onKeep: () => api.keepNew(idea.recipe), start: idea.start }));
   expect(root.textContent).toContain("Nothing runs until you save it.");
   expect(root.textContent).toContain("Add a task to Board");
   expect(t.keep).not.toHaveBeenCalled();

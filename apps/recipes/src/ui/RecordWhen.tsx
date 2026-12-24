@@ -52,7 +52,7 @@ export function RecordFields({ value, table, onChange }: { value: RecordStart; /
         <>
           <div class="rc-two">
             {dates.length > 1 && <Select<string> label="Which date" value={value.field ?? ""} options={dates.map((f) => ({ value: f.name, label: upper(f.words) }))} onChange={(field) => set({ field })} />}
-            <Select<string> label="When" value={String(value.days ?? 0)} options={DAYS_BEFORE.map((n) => ({ value: String(n), label: daysWords(n) }))} onChange={(v) => set({ days: Number(v) })} />
+            <Select<string> label="Which day" value={String(value.days ?? 0)} options={DAYS_BEFORE.map((n) => ({ value: String(n), label: daysWords(n) }))} onChange={(v) => set({ days: Number(v) })} />
             <TimeField label="At" value={value.at ?? ""} onInput={(at) => set({ at })} />
           </div>
           {outs.length > 0 && <Select<string> label="Leave out the ones where" value={value.but ? JSON.stringify([value.but.field, value.but.value]) : ""} options={[{ value: "", label: "Leave none out" }, ...outs]}

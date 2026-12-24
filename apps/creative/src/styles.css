@@ -89,7 +89,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app.home .live-ahead { margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
 /* So do a notice and a line in place of the form ("Opening…", or that a role cannot start one). */
 .creative-app.home > .hint, .creative-app.home .creative-notice, .creative-app.home > .creative-notice-exit > * { margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
-.creative-app .new { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-25); margin: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+.creative-app .new { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-25); margin: var(--sp-3); padding: calc(var(--sp-3) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .creative-app .new > :first-child { flex: 1 1 220px; min-width: 0; }
 /* The kind of a new session: one row of four choices under the title, a sliding indicator behind the chosen one, its one-line hint below. */
 .creative-app .kind-pick { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
@@ -141,7 +141,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Both searches are pills, as the chips beside them are. */
 .creative-app :is(.session-search, .card-find) .inp { border-radius: var(--r-pill); }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }
-.creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: var(--sp-15); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+.creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: calc(var(--sp-15) + 1px); border: 0; padding-block: 1px; border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .creative-app .session-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
 /* Renamed in place: the field takes the title's line, and the rest of the row stays. */
 .creative-app .session-editing { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15) var(--sp-25); }
@@ -166,8 +166,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @media (max-width: 860px) { .creative-app .kinds-guide { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 480px) { .creative-app .kinds-guide { grid-template-columns: minmax(0, 1fr); } .creative-app .kind-start { min-height: 0; } }
 .creative-app .kind-guide { display: flex; animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
-.creative-app .kind-start { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-height: 112px; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); font: inherit; text-align: start; cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.creative-app .kind-start:hover:not(:disabled) { border-color: var(--k); box-shadow: var(--hover-shadow); }
+.creative-app .kind-start { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-height: 112px; padding: calc(var(--sp-2) + 1px) calc(var(--sp-25) + 1px) calc(var(--sp-2) + 1px) var(--sp-25); border: 0; border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; text-align: start; cursor: pointer; transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.creative-app .kind-start:hover:not(:disabled) { box-shadow: var(--card-lift), inset 0 0 0 1px var(--k); }
 .creative-app .kind-start:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .creative-app .kind-start:disabled { opacity: .6; cursor: default; }
 .creative-app .kind-start-go { display: inline-flex; align-items: center; gap: var(--sp-05); margin-top: auto; color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
@@ -193,7 +193,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .live-dot { position: relative; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--danger); }
 .creative-app .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: var(--r-round); background: var(--danger); opacity: 0; }
 /* White ink sits on --accent-fill (the kit's accent, darkened where it is too light for white), never on the bare accent. */
-.creative-app .join { flex: none; margin-inline-start: auto; padding: 1px var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-app .join { flex: none; margin-inline-start: auto; padding: 1px var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--fill-sheen), var(--accent-fill); box-shadow: var(--fill-shadow); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 
 /* ---------------------------------------------------------------- a session */
 .creative-app .start { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px dashed var(--hair); border-radius: var(--c-card-r, var(--r-md)); }
@@ -310,7 +310,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Forced colours drop the warm wash of a raised hand, leaving only a hairline: the pressed hand fills with Highlight. */
 @media (forced-colors: active) { .creative-app .live-bar .live-hand[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; } }
 .creative-app .react-float-line { padding: 1px var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
-.creative-app .lane { min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); transition: background-color var(--dur-fast) var(--ease); }
+.creative-app .lane { min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: calc(var(--sp-25) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); transition: background-color var(--dur-fast) var(--ease); }
 /* The session's colour, used sparingly: a small dot before each lane's name (the kind is said in words in the header). */
 .creative-app .lane > h2::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--k); }
 .creative-app .lanes.one > .lane > h2::before { display: none; }
@@ -463,7 +463,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .vote-n { display: inline-flex; overflow: hidden; }
 .creative-app .vote-n > span { display: inline-block; }
 
-.creative-app .people { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+.creative-app .people { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: calc(var(--sp-25) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 /* When the session goes live the people column fades in beside the board rather than snapping into place. */
 .creative-app .people { animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .creative-app .people { animation: none; } }
@@ -474,7 +474,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* The recap: folded under the board, one quiet row until it is opened. It never takes the board's place: open, it
    keeps to a share of the height and scrolls on its own. */
-.creative-app .recap { flex: none; margin: 0 var(--sp-3) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }
+.creative-app .recap { flex: none; margin: 0 var(--sp-3) var(--sp-2); border: 0; padding: 1px; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 /* With the board's first card, the recap row eases in under it: the lanes give it room over the same moment instead of
    their add fields jumping up. A board that opens with cards shows it as it is. */
 .creative-app .recap.arrive { overflow: hidden; animation: creative-recap-in var(--dur-enter) var(--ease, ease-out) backwards; }
@@ -624,7 +624,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 }
 /* The press itself is motion, so it is left out under reduced motion (the system's setting or Mini's own). */
 @media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion="reduced"]) .creative-app :is(.card:not(:has(.card-edit)):active:not(:has(button:active)), .vote:active:not(:disabled), .lane-switch > button:active, .starter:active) { transform: scale(.98); }
+  :root:not([data-motion="reduced"]) .creative-app :is(.card:not(:has(.card-edit)):active:not(:has(button:active)), .vote:active:not(:disabled), .lane-switch > button:active, .starter:active, .warm-side:active:not(:disabled), .warm-opt:active:not(:disabled)) { transform: scale(.98); }
 }
 /* The add field and a card's edit form (its Save and Cancel too) stay clear of an on-screen keyboard when they are
    brought into view (CardField scrolls the form; --bottom-inset, kit tokens.css). */
@@ -651,7 +651,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card[data-in]:not(.back) { animation: none; }
 .creative-app .session-row { transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 /* Lifts under a pointer that can hover only: a phone keeps :hover on the last thing tapped, so it would stay lifted. */
-@media (hover: hover) { .creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--hover-shadow); } }
+@media (hover: hover) { .creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--card-lift); } }
 /* A session that leaves the list: a still picture of its row (slide.ts) fades and sinks a little where it was, while the
    rows below move up into its place (useFlip in Home). Opacity and transform only, so nothing else is laid out again. */
 @keyframes creative-row-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.97); } }
@@ -692,7 +692,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app.session.slide-out { display: none; }
 /* While the board loads (after a short wait, so a fast load shows nothing): three lane shapes that breathe softly. */
 @keyframes creative-skel { from { opacity: 1; } to { opacity: .45; } }
-.creative-app .lane-skel { min-height: 180px; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); animation: creative-skel var(--dur-loop) ease infinite alternate; }
+.creative-app .lane-skel { min-height: 180px; display: flex; flex-direction: column; gap: var(--sp-2); padding: calc(var(--sp-25) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); animation: creative-skel var(--dur-loop) ease infinite alternate; }
 .creative-app .lane-skel .skel-bar { display: block; height: 44px; border-radius: var(--r-sm); background: var(--fill2); }
 .creative-app .lane-skel .skel-bar.head { width: 40%; height: 12px; margin-bottom: var(--sp-1); }
 .creative-app .lane-skel .skel-bar.short { width: 70%; }
@@ -818,7 +818,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-offer .offer-kind { display: flex; flex-direction: column; gap: var(--sp-1); }
 .creative-offer .offer-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 .creative-offer .offer-cards { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-.creative-offer .offer-cards legend { padding: 0; }
 .creative-offer .offer-count { margin: 0; font-size: var(--fs-sm); }
 .creative-offer .offer-list { list-style: none; margin: 0; padding: var(--sp-1) 0; display: flex; flex-direction: column; gap: var(--sp-1); max-height: 40vh; overflow: hidden auto; }
 .creative-offer .offer-why { margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); }
@@ -879,7 +878,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- catch up (Labs, catchUp.ts) */
 /* One quiet line over the board: the faces of who added things, what came in since you were here, and the walk. */
-.creative-app .catch-up { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-15) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-sm); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
+.creative-app .catch-up { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); margin: var(--sp-2) var(--sp-3) 0; padding: calc(var(--sp-15) + 1px) calc(var(--sp-25) + 1px); border: 0; box-shadow: var(--card-shadow); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-sm); animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .catch-text { flex: 1 1 16em; min-width: 0; }
 .creative-app .catch-actions { display: inline-flex; align-items: center; gap: var(--sp-1); margin-inline-start: auto; }
 .creative-app .catch-faces { display: inline-flex; flex: none; }
@@ -1046,3 +1045,259 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .creative-app .round-line { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .card.turning, :root:not([data-motion="full"]) .creative-app .face-back.drop { animation: none; } :root:not([data-motion="full"]) .creative-app .round-line { transition: none; } }
 @media (forced-colors: active) { .creative-app .round-bar { border: 1px solid CanvasText; } .creative-app .round-line { background: Highlight; } .creative-app .face-back { background: Canvas; border: 1px solid CanvasText; } .creative-app.round-on .lane:not(:focus-within) > :not(.lane-add, h2, .face-pile) { opacity: 1; } }
+
+/* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
+@media (forced-colors: active) { .creative-app .new, .creative-app .lane, .creative-app .people, .creative-app .recap, .creative-app .lane-skel, .creative-app .catch-up, .creative-app .session-row, .creative-app .kind-start { border: 1px solid CanvasText; } }
+
+/* Rewind (Labs, rewind.ts): a line of fine ticks under the header, each as tall as the writing in its slice of the session.
+   Moving along it puts the board back as it was then; the tick under the thumb stands tallest, like the hand on a dial,
+   and the session's moments sit above the ticks as small marks. The range input lies over the ticks for keys and readers. */
+.creative-app .rewind-bar { flex: none; display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--accent) 7%, var(--raised)); font-size: var(--fs-sm); }
+.creative-app .rewind-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.creative-app .rewind-icon { display: inline-grid; place-items: center; color: var(--accent); }
+.creative-app .rewind-when { font-variant-numeric: tabular-nums; }
+.creative-app .rewind-moment { color: var(--accent-text); font-size: var(--fs-meta); }
+.creative-app .rewind-track { position: relative; height: 40px; }
+.creative-app .rewind-ticks { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 var(--sp-05); }
+.creative-app .rewind-tick { flex: none; width: 2px; height: calc(4px + var(--h, 0) * 22px); border-radius: var(--r-xs); background: var(--muted); opacity: .35; transition: height var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); }
+.creative-app .rewind-tick.past { background: var(--ink); opacity: .7; }
+.creative-app .rewind-tick.here { height: 34px; background: var(--accent); opacity: 1; }
+.creative-app .rewind-mark { position: absolute; top: 0; left: calc(var(--sp-05) + var(--at, 0) * (100% - 2 * var(--sp-05))); width: 6px; height: 6px; translate: -50% 0; border-radius: var(--r-round); background: var(--warn); box-shadow: 0 0 0 2px var(--raised); /* style-ok: a ring in the bar colour keeps the mark apart from the ticks */ }
+.creative-app .rewind-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.creative-app .rewind-track:has(.rewind-range:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+.creative-app .rewind-ends { display: flex; justify-content: space-between; font-size: var(--fs-micro); }
+.creative-app.rewinding .lanes { background-image: linear-gradient(color-mix(in srgb, var(--accent) 4%, transparent), color-mix(in srgb, var(--accent) 4%, transparent)); }
+:root[data-motion="reduced"] .creative-app .rewind-tick { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .rewind-tick { transition: none; } }
+@media (forced-colors: active) { .creative-app .rewind-bar { border: 1px solid CanvasText; } .creative-app .rewind-tick { background: CanvasText; } .creative-app .rewind-tick.here, .creative-app .rewind-mark { background: Highlight; } .creative-app .rewind-tick.past { opacity: 1; } }
+
+/* Parking lot (Labs, park.ts): a tray under the lanes that holds the parked cards as numbered tickets, each with a
+   perforated line between its number and its words, set a little askew like tickets dropped in a tin. Bringing one
+   back sends it into its lane; under full motion the newest ticket drops into the tray. */
+.creative-app .park-lot { flex: none; margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--warn) 6%, var(--raised)); font-size: var(--fs-sm); }
+.creative-app .park-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.creative-app .park-toggle { display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
+.creative-app .park-toggle:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.creative-app .park-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.creative-app .park-toggle:disabled { cursor: default; }
+.creative-app .park-icon { display: inline-grid; place-items: center; color: var(--warn); }
+.creative-app .park-title { font-weight: var(--fw-semibold); }
+.creative-app .park-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.creative-app .park-call { margin: var(--sp-1) 0 0; color: var(--warn-ink); }
+.creative-app .park-tickets { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: var(--sp-3); }
+.creative-app .park-ticket { position: relative; display: grid; grid-template-columns: 1fr auto; gap: var(--sp-05) var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--raised); rotate: -.6deg; transition: rotate var(--dur-base) var(--ease), translate var(--dur-base) var(--ease); }
+.creative-app .park-ticket:nth-child(even) { rotate: .6deg; }
+.creative-app .park-ticket:hover, .creative-app .park-ticket:focus-within { rotate: 0deg; translate: 0 -2px; }
+.creative-app .park-no { font-variant-numeric: tabular-nums; font-size: var(--fs-meta); letter-spacing: .06em; color: var(--warn-ink); font-weight: var(--fw-semibold); }
+.creative-app .park-lane { justify-self: end; font-size: var(--fs-micro); color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.creative-app .park-text { grid-column: 1 / -1; margin: 0; padding-top: var(--sp-1); border-top: 1px dashed var(--hair); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.creative-app .park-by { font-size: var(--fs-micro); align-self: center; }
+.creative-app .park-ticket .btn { justify-self: end; }
+.creative-app .park-ticket { animation: creative-ticket-in var(--dur-slow) var(--ease) calc(min(var(--i, 0), 6) * var(--t-stagger) * 3) both; }
+@keyframes creative-ticket-in { from { opacity: 0; translate: 0 -12px; } }
+:root[data-motion="reduced"] .creative-app .park-ticket, :root[data-motion="reduced"] .creative-app .park-ticket:nth-child(even) { transition: none; animation: none; rotate: 0deg; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .park-ticket, :root:not([data-motion="full"]) .creative-app .park-ticket:nth-child(even) { transition: none; animation: none; rotate: 0deg; } }
+@media (forced-colors: active) { .creative-app .park-lot { border: 1px solid CanvasText; } .creative-app .park-ticket { border-color: CanvasText; } }
+
+/* Agree together (Labs, agree.ts): the card on the table, and a hold button cut into one segment per person here.
+   Each person's segment fills as they agree; the one being held fills over the hold time. */
+.creative-app .agree-bar { flex: none; display: grid; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); font-size: var(--fs-sm); transition: border-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
+.creative-app .agree-bar.all { border-color: color-mix(in srgb, var(--ok) 55%, var(--hair)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 14%, transparent); /* style-ok: the room's agreement as a soft halo */ }
+.creative-app .agree-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.creative-app .agree-mark { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--r-round); background: var(--ok-wash); color: var(--ok-ink); }
+.creative-app .agree-words { display: grid; gap: var(--sp-05); min-width: 0; }
+.creative-app .agree-label { font-size: var(--fs-meta); }
+.creative-app .agree-card { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.creative-app .agree-row { display: grid; gap: var(--sp-05); }
+.creative-app .agree-hold, .creative-app .agree-meter { position: relative; display: grid; place-items: center; min-height: 40px; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); color: var(--ink); font: inherit; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.creative-app .agree-hold { cursor: pointer; }
+.creative-app .agree-hold:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .agree-segs { position: absolute; inset: var(--sp-05); display: flex; gap: var(--sp-05); }
+.creative-app .agree-seg { position: relative; flex: 1; border-radius: var(--r-sm); background: color-mix(in srgb, var(--ink) 5%, transparent); overflow: hidden; }
+.creative-app .agree-seg::after { content: ""; position: absolute; inset: 0; background: var(--ok-fill, var(--ok)); transform: scaleX(0); transform-origin: left center; transition: transform var(--dur-base) var(--ease); transition-delay: calc(min(var(--i, 0), 11) * var(--t-stagger)); }
+.creative-app .agree-seg.part::after { transform: scaleX(var(--part, 0)); opacity: .6; }
+.creative-app .agree-seg.yes::after { transform: scaleX(1); }
+.creative-app .agree-seg.mine { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 45%, transparent); /* style-ok: marks this person's own segment */ }
+.creative-app .agree-seg.filling::after { transition: transform 900ms linear; transform: scaleX(1); /* style-ok: the hold time, HOLD_MS in agree.ts */ }
+.creative-app .agree-hold-words { position: relative; display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); border-radius: var(--r-pill); background: color-mix(in srgb, var(--raised) 82%, transparent); font-weight: var(--fw-semibold); }
+.creative-app .agree-how:empty { display: none; }
+.creative-app .agree-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+.creative-app .agree-count { font-variant-numeric: tabular-nums; color: var(--muted); }
+.creative-app .agree-bar.all .agree-count { color: var(--ok-ink); font-weight: var(--fw-semibold); }
+.creative-app .seal-mark { display: inline-flex; align-items: center; gap: var(--sp-05); flex: none; max-width: 100%; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--ok-wash); color: var(--ok-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-flat); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:root[data-motion="reduced"] .creative-app .agree-seg:not(.filling)::after { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .agree-seg:not(.filling)::after { transition: none; } }
+@media (forced-colors: active) { .creative-app .agree-bar, .creative-app .agree-hold, .creative-app .agree-meter { border: 1px solid CanvasText; } .creative-app .agree-seg { border: 1px solid CanvasText; } .creative-app .agree-seg::after { background: Highlight; } .creative-app .seal-mark { border: 1px solid CanvasText; } }
+
+/* Several votes on a card (Labs, coins.ts). The vote line's dots read as coins in a purse: each unspent one is a full
+   coin and a spent one leaves an empty ring where it was. On a card, this person's votes sit as a small stack of coins
+   in the vote, the newest dropping in last, and a round + beside it puts another on. */
+.creative-app .vote-meter.coins .vote-dot { width: 12px; height: 12px; background: var(--k); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--k-ink) 35%, transparent); } /* style-ok: the inset ring draws the coin's rim, not a raised shadow */
+.creative-app .vote-meter.coins .vote-dot.on { background: none; border-style: dashed; box-shadow: none; transform: scale(.85); }
+.creative-app .coin-stack { display: inline-flex; align-items: center; }
+.creative-app .coin { width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--k-ink); border-radius: var(--r-round); background: var(--k); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--raised) 45%, transparent); animation: creative-coin-in var(--dur-base) var(--ease, ease-out) both; animation-delay: calc(min(var(--i, 0), 2) * var(--t-stagger) * 4); } /* style-ok: the inset ring draws the coin's rim, not a raised shadow */
+.creative-app .coin + .coin { margin-left: calc(var(--sp-1) * -1); }
+.creative-app .vote-more { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-left: calc(var(--sp-1) * -1); padding: 0; border: 1px dashed var(--k); border-radius: var(--r-round); background: none; color: var(--k-ink); cursor: pointer; transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.creative-app .vote-more:hover { background: var(--k-wash); border-style: solid; }
+.creative-app .vote-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .vote-more.spent { border-color: var(--hair); color: var(--muted); cursor: default; }
+.creative-app .vote-more.spent:hover { background: none; border-style: dashed; }
+@keyframes creative-coin-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (pointer: coarse) { .creative-app .vote-more { width: 44px; height: 44px; margin-left: 0; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app .coin { animation: none; } :root:not([data-motion="full"]) .creative-app .vote-more { transition: none; } }
+:root[data-motion="reduced"] .creative-app .coin { animation: none; }
+:root[data-motion="reduced"] .creative-app .vote-more { transition: none; }
+@media (forced-colors: active) {
+  .creative-app .coin, .creative-app .vote-meter.coins .vote-dot { forced-color-adjust: none; background: CanvasText; border-color: CanvasText; box-shadow: none; }
+  .creative-app .vote-meter.coins .vote-dot.on { background: Canvas; }
+  .creative-app .vote-more { border-color: ButtonText; color: ButtonText; }
+}
+
+/* ---------------------------------------------------------------- warm-ups (Labs, WarmPanel.tsx) */
+/* One panel above the board: it drops in with a little bounce, everyone's picks move it as they happen, and its result
+   leaves for the board when it is over. Accent, so it never reads as the writing round's amber. */
+.creative-app .warm { position: relative; flex: none; display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3) var(--sp-3); border-radius: var(--r-lg); background: radial-gradient(140% 120% at 0% 0%, color-mix(in srgb, var(--accent) 14%, var(--raised)), var(--raised) 70%); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 22%, var(--hair)), var(--card-shadow); overflow: hidden; animation: creative-warm-in var(--dur-enter) var(--ease-pop, var(--ease)) both; transform-origin: 50% 0; }
+.creative-app .warm.over { background: var(--raised); box-shadow: 0 0 0 1px var(--hair); }
+.creative-app .warm-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; font-size: var(--fs-sm); }
+.creative-app .warm-badge { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05, 2px) var(--sp-2); border-radius: var(--r-pill, 999px); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-weight: var(--fw-semibold); font-size: var(--fs-meta); }
+.creative-app .warm.on .warm-badge > :first-child { animation: creative-warm-glint calc(var(--dur-slow) * 6) var(--ease-in-out, ease-in-out) infinite; }
+.creative-app .warm-clock { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); color: var(--accent-text); }
+.creative-app .warm.last .warm-clock { color: var(--warn-ink); animation: creative-warm-tick var(--dur-slow) var(--ease) infinite alternate; }
+.creative-app .warm-ask { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); line-height: var(--lh-tight); color: var(--ink); text-wrap: balance; }
+.creative-app .warm-you { margin: 0; font-size: var(--fs-sm); min-height: 1.4em; }
+.creative-app .warm-line { position: absolute; inset: auto 0 0 0; height: 3px; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 50%, var(--ok))); transform: scaleX(var(--warm-left, 1)); transform-origin: left center; transition: transform 1s linear; /* style-ok: follows the one-second clock */ }
+.creative-app .warm.last .warm-line { background: var(--warn); }
+.creative-app .warm-faces { display: inline-flex; align-items: center; }
+.creative-app .warm-face { display: inline-flex; margin-left: calc(var(--sp-1) * -1); border-radius: var(--r-round); outline: 2px solid var(--raised); animation: creative-warm-face var(--dur-base) var(--ease-pop, var(--ease)) both; }
+.creative-app .warm-face:first-child { margin-left: 0; }
+.creative-app .warm-more { margin-left: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); }
+
+/* This or that: two big sides, and a knot on a rope that the room pulls one way or the other. */
+.creative-app .warm-pair { display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch; gap: var(--sp-2); }
+.creative-app .warm-or { align-self: center; font-size: var(--fs-meta); color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.creative-app .warm-side { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); min-height: 84px; padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised2); color: var(--ink); font: inherit; cursor: pointer; transition: transform var(--t-press, var(--dur-fast)) var(--ease), border-color var(--dur-base) var(--ease), background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
+.creative-app .warm-side:hover:not(:disabled) { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.creative-app .warm-side:disabled { cursor: default; }
+.creative-app .warm-side-word { font-size: var(--fs-lg); font-weight: var(--fw-semibold); text-align: center; }
+.creative-app .warm-side-n, .creative-app .warm-opt-n { font-variant-numeric: tabular-nums; font-weight: var(--fw-semibold); animation: creative-warm-bump var(--dur-base) var(--ease-pop, var(--ease)); }
+.creative-app .warm-side-n { font-size: var(--fs-head); color: var(--accent-text); }
+.creative-app .warm-side.mine, .creative-app .warm-opt.mine { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--raised2)); box-shadow: 0 0 0 1px var(--accent) inset; }
+.creative-app .warm-side.mine::after, .creative-app .warm-opt.mine::after { content: "✓"; position: absolute; top: var(--sp-1); right: var(--sp-2); font-size: var(--fs-meta); color: var(--accent-text); }
+.creative-app .warm-side.won, .creative-app .warm-opt.won { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok) inset, var(--hover-shadow); animation: creative-warm-win calc(var(--dur-slow) * 2) var(--ease-pop, var(--ease)) both; }
+.creative-app .warm-rope { position: relative; height: 18px; margin: 0 var(--sp-3); }
+.creative-app .warm-rope::before { content: ""; position: absolute; inset: 50% 0 auto; height: 3px; translate: 0 -50%; border-radius: var(--r-pill, 999px); background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 45%, var(--line)) 0 6px, color-mix(in srgb, var(--accent) 20%, var(--line)) 6px 9px); }
+.creative-app .warm-rope-mid { position: absolute; left: 50%; top: 2px; bottom: 2px; width: 1px; background: var(--muted); opacity: .5; }
+.creative-app .warm-knot { position: absolute; top: 50%; left: calc(50% - var(--lean, 0) * 50%); width: 14px; height: 14px; translate: -50% -50%; border-radius: var(--r-round); background: var(--accent-fill, var(--accent)); outline: 3px solid color-mix(in srgb, var(--accent) 25%, transparent); transition: left var(--dur-layout) var(--ease-pop, var(--ease)); animation: creative-warm-tug var(--dur-base) var(--ease-pop, var(--ease)); }
+
+/* Quick poll: rows whose bar grows with the room's picks. */
+.creative-app .warm-poll { display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
+.creative-app .warm-opt { position: relative; display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 40px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--raised2); color: var(--ink); font: inherit; text-align: left; cursor: pointer; overflow: hidden; transition: transform var(--t-press, var(--dur-fast)) var(--ease), border-color var(--dur-base) var(--ease); }
+.creative-app .warm-opt > :not(.warm-bar) { position: relative; }
+.creative-app .warm-opt:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.creative-app .warm-opt:disabled { cursor: default; }
+.creative-app .warm-bar { position: absolute; inset: 0; background: color-mix(in srgb, var(--accent) 18%, transparent); transform: scaleX(var(--share, 0)); transform-origin: left center; transition: transform var(--dur-layout) var(--ease-pop, var(--ease)); }
+.creative-app .warm-opt.won .warm-bar { background: color-mix(in srgb, var(--ok) 22%, transparent); }
+.creative-app .warm-opt-word { flex: 1; min-width: 0; font-weight: var(--fw-medium, 500); }
+.creative-app .warm-opt.mine::after { content: none; }
+.creative-app .warm-opt.mine .warm-opt-word::after { content: " ✓"; color: var(--accent-text); }
+
+/* One word: say it, and watch the room's words gather; a word said again grows. */
+.creative-app .warm-say { display: flex; gap: var(--sp-2); }
+.creative-app .warm-say .inp { flex: 1; min-width: 0; }
+.creative-app .warm-change { align-self: flex-start; }
+.creative-app .warm-cloud { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: var(--sp-1) var(--sp-3); margin: 0; padding: var(--sp-2) 0; list-style: none; }
+.creative-app .warm-word { display: inline-flex; align-items: baseline; gap: var(--sp-05, 2px); color: color-mix(in srgb, var(--accent) calc(40% + var(--n, 1) * 12%), var(--ink2)); font-size: calc(var(--fs-sm) + (var(--n, 1) - 1) * var(--sp-1)); font-weight: var(--fw-semibold); line-height: var(--lh-flat); }
+.creative-app .warm-word-in { display: inline-block; animation: creative-warm-word var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .warm-word-n { font-size: var(--fs-micro); color: var(--muted); font-weight: var(--fw-regular, 400); }
+.creative-app .warm-word.mine .warm-word-in { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 60%, transparent); text-underline-offset: 3px; }
+
+/* Dealing one: the prompt turns over like a dealt card on each Shuffle. */
+.creative-app .warm-hint { font-size: var(--fs-meta); }
+.creative-app .warm-dealt { display: grid; gap: var(--sp-2); animation: creative-warm-deal var(--dur-slow) var(--ease-pop, var(--ease)) both; transform-origin: 50% 0; }
+.creative-app .warm-ask-field { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.creative-app .warm-deal-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-2); }
+.creative-app .warm-foot { display: flex; align-items: center; gap: var(--sp-2); }
+.creative-app .warm-problem { margin: 0; font-size: var(--fs-sm); color: var(--danger); }
+
+/* Over: the result goes on the board, and a copy of it drops towards the board. */
+.creative-app .warm-landed { display: flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-sm); color: var(--ok-ink); animation: creative-fade var(--dur-base) var(--ease) both; }
+.creative-app .warm-fly { position: absolute; left: 50%; bottom: var(--sp-2); display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 60%; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--raised2); box-shadow: var(--pop-shadow); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; animation: creative-warm-fly calc(var(--dur-slow) * 2.5) var(--ease-in-out, ease-in-out) both; }
+
+/* Idea sprint: one meter the room fills together, a dot in its writer's colour for each idea; reaching the goal glows. */
+.creative-app .warm-goal { position: relative; height: 14px; border-radius: var(--r-pill, 999px); background: var(--raised2); box-shadow: 0 0 0 1px var(--hair) inset; overflow: hidden; }
+.creative-app .warm-goal-fill { position: absolute; inset: 0; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--ok))); transform: scaleX(var(--share, 0)); transform-origin: left center; transition: transform var(--dur-layout) var(--ease-pop, var(--ease)); }
+.creative-app .warm-goal.reached .warm-goal-fill { background: linear-gradient(90deg, var(--ok), color-mix(in srgb, var(--ok) 60%, var(--accent))); }
+.creative-app .warm-goal.cheer { animation: creative-warm-cheer calc(var(--dur-slow) * 3) var(--ease-pop, var(--ease)) both; }
+.creative-app .warm-goal-dots { position: absolute; inset: 0; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-1); overflow: hidden; }
+.creative-app .warm-dot { flex: none; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--peer, var(--accent)); outline: 1px solid var(--raised); animation: creative-warm-dot var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .warm-goal-text { margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.creative-app .warm-goal-n { display: inline-block; font-size: var(--fs-head); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; color: var(--accent-text); animation: creative-warm-bump var(--dur-base) var(--ease-pop, var(--ease)); }
+.creative-app .warm-goal.reached + .warm-goal-text .warm-goal-n { color: var(--ok-ink); }
+.creative-app .warm-tally { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); color: var(--ink2); }
+.creative-app .warm-tally li { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.creative-app .warm-tally li.mine { color: var(--ink); font-weight: var(--fw-semibold); }
+.creative-app .warm-tally-n { display: inline-block; font-variant-numeric: tabular-nums; color: var(--accent-text); animation: creative-warm-bump var(--dur-base) var(--ease-pop, var(--ease)); }
+
+/* Pass the pen: the faces in turn, the pen sliding from one to the next, and the lines growing into one piece. */
+.creative-app .warm-turns { --face: 22px; --gap: var(--sp-2); position: relative; display: flex; flex-wrap: nowrap; gap: var(--gap); margin: 0; padding: var(--sp-3) 0 0; list-style: none; overflow-x: auto; }
+.creative-app .warm-turns li { position: relative; display: inline-flex; border-radius: var(--r-round); opacity: .7; transition: opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease-pop, var(--ease)); }
+.creative-app .warm-turns li.done { opacity: 1; }
+.creative-app .warm-turns li.passed { opacity: .35; }
+.creative-app .warm-turns li.now { opacity: 1; transform: translateY(-2px) scale(1.12); outline: 2px solid var(--accent); outline-offset: 2px; }
+.creative-app .warm-turns li.me:not(.now) { outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
+.creative-app .warm-pen { position: absolute; top: 0; left: calc(var(--at, 0) * (var(--face) + var(--gap)) + var(--face) / 2); display: inline-flex; padding: var(--sp-05); border-radius: var(--r-round); background: var(--accent-fill, var(--accent)); color: var(--on-accent, var(--raised)); translate: -50% -55%; /* style-ok: pen sits on the face's top edge */ transition: left var(--dur-layout) var(--ease-pop, var(--ease)); animation: creative-warm-pen calc(var(--dur-slow) * 4) var(--ease-in-out, ease-in-out) infinite; }
+.creative-app .warm-lines { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--raised2); list-style: none; font-size: var(--fs-sm); line-height: var(--lh); }
+.creative-app .warm-lines:empty { display: none; }
+.creative-app .warm-line-in { display: flex; align-items: baseline; gap: var(--sp-2); animation: creative-warm-line var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .warm-line-in > :first-child { flex: 1; min-width: 0; color: var(--ink); }
+.creative-app .warm-line-by { flex: none; font-size: var(--fs-micro); }
+.creative-app .warm-line-skip { font-size: var(--fs-meta); font-style: italic; }
+.creative-app .warm-line-wait { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); }
+.creative-app .warm-dots { display: inline-flex; gap: var(--sp-05); }
+.creative-app .warm-dots i { width: 4px; height: 4px; border-radius: var(--r-round); background: currentColor; animation: creative-warm-typing calc(var(--dur-slow) * 3) var(--ease-in-out, ease-in-out) infinite; }
+.creative-app .warm-dots i:nth-child(2) { animation-delay: calc(var(--dur-slow) * .4); }
+.creative-app .warm-dots i:nth-child(3) { animation-delay: calc(var(--dur-slow) * .8); }
+
+/* Once the result is on the board the panel folds to one line: the body closes upwards and the line that says what
+   it came to fades in. The arrow opens it again. */
+.creative-app .warm-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--dur-layout) var(--ease-in-out, var(--ease)), opacity var(--dur-base) var(--ease); }
+.creative-app .warm-fold-in { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; overflow: hidden; }
+.creative-app .warm.folded { gap: var(--sp-1); padding-bottom: var(--sp-2); }
+.creative-app .warm.folded .warm-fold { grid-template-rows: 0fr; opacity: 0; }
+.creative-app .warm-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: 0; font-size: var(--fs-sm); color: var(--ink); animation: creative-fade var(--dur-base) var(--ease) both; }
+.creative-app .warm-summary > :first-child { align-self: center; color: var(--ok-ink); }
+.creative-app .warm-summary-text { flex: 1 1 16em; min-width: 0; font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .warm-summary-where { font-size: var(--fs-meta); }
+
+/* A quiet board with people on it offers a warm-up: their faces, one plain question, three games. */
+.creative-app .warm-offer { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent) 7%, var(--raised)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 20%, var(--hair)); animation: creative-warm-in var(--dur-slow) var(--ease-pop, var(--ease)) both; }
+.creative-app .warm-offer-faces { display: inline-flex; align-items: center; }
+.creative-app .warm-offer-faces .warm-face { outline-color: var(--peer, var(--raised)); animation-delay: calc(var(--i, 0) * var(--dur-fast)); }
+/* While people gather for a planned session, their faces sway gently in turn: a doorway, not a board. */
+.creative-app .warm-offer.waiting .warm-face { animation: creative-warm-face var(--dur-base) var(--ease-pop, var(--ease)) both, creative-warm-wait var(--dur-loop-slow) var(--ease-in-out, ease-in-out) infinite; animation-delay: calc(var(--i, 0) * var(--dur-fast)), calc(var(--dur-base) + var(--i, 0) * var(--dur-loop-slow) / -5); }
+@keyframes creative-warm-wait { 0%, 100% { translate: 0 0; } 50% { translate: 0 calc(var(--sp-05) * -1); } }
+.creative-app .warm-offer-text { flex: 1 1 14em; margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.creative-app .warm-offer-text strong { color: var(--ink); font-weight: var(--fw-semibold); }
+.creative-app .warm-offer-games { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1); }
+
+@keyframes creative-warm-cheer { 0% { transform: scale(1); filter: none; } 30% { transform: scale(1.02); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ok) 50%, transparent)); } 100% { transform: scale(1); filter: none; } }
+@keyframes creative-warm-dot { from { opacity: 0; transform: translateY(-8px) scale(.2); } to { opacity: 1; transform: none; } }
+@keyframes creative-warm-pen { 0%, 100% { rotate: 0deg; } 50% { rotate: -10deg; } }
+@keyframes creative-warm-line { from { opacity: 0; transform: translateY(6px); clip-path: inset(0 100% 0 0); } to { opacity: 1; transform: none; clip-path: inset(0 0 0 0); } }
+@keyframes creative-warm-typing { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
+@keyframes creative-warm-in { from { opacity: 0; transform: translateY(-10px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes creative-warm-bump { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
+@keyframes creative-warm-tug { 0% { scale: 1; } 40% { scale: 1.4; } 100% { scale: 1; } }
+@keyframes creative-warm-face { from { opacity: 0; transform: translateY(6px) scale(.6); } to { opacity: 1; transform: none; } }
+@keyframes creative-warm-word { from { opacity: 0; transform: scale(.4) rotate(-6deg); } 60% { opacity: 1; transform: scale(1.12) rotate(2deg); } to { opacity: 1; transform: none; } }
+@keyframes creative-warm-deal { from { opacity: 0; transform: perspective(700px) rotateX(-55deg); } to { opacity: 1; transform: none; } }
+@keyframes creative-warm-win { 0% { transform: scale(1); } 35% { transform: scale(1.04); } 100% { transform: scale(1); } }
+@keyframes creative-warm-glint { 0%, 80%, 100% { transform: none; } 88% { transform: rotate(-12deg) scale(1.15); } }
+@keyframes creative-warm-tick { from { opacity: 1; } to { opacity: .55; } }
+@keyframes creative-warm-fly { 0% { opacity: 0; transform: translate(-50%, 0) scale(.9); } 20% { opacity: 1; transform: translate(-50%, -6px) scale(1); } 85% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(-50% + var(--fly-x, 0px)), var(--fly-y, 90px)) scale(.6); } }
+:root[data-motion="reduced"] .creative-app :is(.warm, .warm-face, .warm-word-in, .warm-dealt, .warm-side-n, .warm-opt-n, .warm-knot, .warm-side.won, .warm-opt.won, .warm-badge > :first-child, .warm-clock, .warm-goal.cheer, .warm-dot, .warm-goal-n, .warm-tally-n, .warm-pen, .warm-line-in, .warm-dots i, .warm-offer, .warm-summary), :root[data-frame-hidden] .creative-app :is(.warm, .warm-face, .warm-word-in, .warm-dealt, .warm-badge > :first-child, .warm-clock, .warm-pen, .warm-dots i) { animation: none; }
+:root[data-motion="reduced"] .creative-app .warm-fly { display: none; }
+:root[data-motion="reduced"] .creative-app :is(.warm-line, .warm-knot, .warm-bar, .warm-goal-fill, .warm-pen, .warm-turns li, .warm-fold) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .creative-app :is(.warm, .warm-face, .warm-word-in, .warm-dealt, .warm-side-n, .warm-opt-n, .warm-knot, .warm-side.won, .warm-opt.won, .warm-badge > :first-child, .warm-clock, .warm-goal.cheer, .warm-dot, .warm-goal-n, .warm-tally-n, .warm-pen, .warm-line-in, .warm-dots i, .warm-offer, .warm-summary) { animation: none; } :root:not([data-motion="full"]) .creative-app .warm-fly { display: none; } :root:not([data-motion="full"]) .creative-app :is(.warm-line, .warm-knot, .warm-bar, .warm-goal-fill, .warm-pen, .warm-turns li, .warm-fold) { transition: none; } }
+@media (forced-colors: active) { .creative-app .warm { border: 1px solid CanvasText; } .creative-app :is(.warm-side, .warm-opt) { border-color: ButtonText; } .creative-app :is(.warm-side.mine, .warm-opt.mine) { outline: 2px solid Highlight; } .creative-app :is(.warm-line, .warm-knot) { background: Highlight; } .creative-app .warm-bar { background: Highlight; opacity: .35; } .creative-app :is(.warm-goal-fill, .warm-pen) { background: Highlight; } .creative-app .warm-turns li.now { outline-color: Highlight; } }
+@media (max-width: 520px) { .creative-app .warm-pair { grid-template-columns: 1fr; } .creative-app .warm-or { justify-self: center; } }
