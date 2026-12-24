@@ -9,18 +9,23 @@ import { maskSecrets } from "../readable";
 import { RESULTS_MOST, RESULT_TEXT_MOST, RESULT_TITLE_MOST, type TeamResult, cleanLine, cleanText, madeBy, makingRoom, secretIn, seriesOf } from "../teamResults";
 import { DiscussButton, copyText } from "./parts";
 import { useFocusStays } from "./focus";
+import { MAY_NAME_ONLY_ME, useOnlyMeSaid } from "./onlyMeSaid";
 import type { Discuss } from "./sharedItem";
 import { StopSharing, useTrying } from "./Suggest";
 import type { Team } from "./useTeam";
 
 const dayOf = (at: number) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 /** "3:10 PM" for today, else the day. */
-const when = (at: number) => (new Date(at).toDateString() === new Date().toDateString() ? new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : dayOf(at));
+export const when = (at: number) => (new Date(at).toDateString() === new Date().toDateString() ? new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : dayOf(at));
 /** "Kim, 3:10 PM, from Weekly summary" */
 const resultLine = (r: TeamResult) => [r.mine ? "You" : r.by, when(r.at), r.recipe && `from ${r.recipe}`].filter(Boolean).join(", ");
 const WhoWhen = ({ r }: { r: TeamResult }) => <><bdi>{r.mine ? "You" : r.by}</bdi>, {when(r.at)}</>;
 /** The same on screen, where a name written from right to left leaves the time after it in place. */
 const ResultLine = ({ r }: { r: TeamResult }) => <><WhoWhen r={r} />{r.recipe && <>, from <bdi>{r.recipe}</bdi></>}</>;
+
+/** What looks like a password or key is not to go. `secret`: the line it is in, with it hidden; `what`: what can't be done with it. */
+export const SecretNote = ({ secret, what, onHide }: { secret: string | null; what: "shared" | "sent"; onHide: () => void }) => (secret
+  ? <div class="rf-note" role="status"><Icon name="warn" size={14} /><span class="rt-say">This looks like a password or key, so it can’t be {what} yet: {secret}</span><Button size="sm" onClick={(e) => { const box = (e.currentTarget as HTMLElement).closest(".rf"); onHide(); box?.querySelector("textarea")?.focus(); }}>Hide it</Button></div> : null);
 
 // ---------------------------------------------------------------- sharing one
 
@@ -35,14 +40,13 @@ export function ShareResultDialog({ team, recipe, run, onDone }: { team: Team; r
   const [made] = useState(() => madeBy(run));
   const [title, setTitle] = useState(() => `${cleanLine(recipe.title)}, ${dayOf(run.at)}`);
   const [text, setText] = useState(made?.text ?? "");
-  const box = useRef<HTMLDivElement>(null);
   const { busy, trying, error } = useTrying();
   const name = cleanLine(maskSecrets(recipe.title));
   const from = team.own(recipe.id) ?? team.origin(recipe.id);
   const secret = secretIn(cleanLine(title)) ?? secretIn(cleanText(text));
   const longTitle = [...title.trim()].length > RESULT_TITLE_MOST;
   const over = cleanText(text).length - RESULT_TEXT_MOST;
-  const old = makingRoom(team.results);
+  const old = makingRoom(team.results), onlyMe = useOnlyMeSaid(run, recipe);
   const share = () => trying(async () => {
     await team.shareResult({ title, recipe: name, text, ...(from ? { from: from.key } : {}) }, old, run.at);
     mini.ui.toast(team.offline ? `“${cleanLine(title)}” will be shared with ${team.name} once you are back online` : `Shared “${cleanLine(title)}” with ${team.name}`);
@@ -52,8 +56,9 @@ export function ShareResultDialog({ team, recipe, run, onDone }: { team: Team; r
   return (
     <Dialog title={`Share this result with ${team.name}`} label="Share a result" width={540} onClose={cancel}
       sub={`Everyone in ${team.name} can read and copy it, with your name. Only what you see here is shared.`}
-      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="share" onClick={() => void share()} disabled={busy || !!secret || longTitle || over > 0 || !cleanLine(title) || !cleanText(text)}>{busy ? "Sharing…" : "Share result"}</Button></>}>
-      <div class="rf" ref={box}>
+      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="share" onClick={() => void share()} disabled={busy || onlyMe === "asking" || !!secret || longTitle || over > 0 || !cleanLine(title) || !cleanText(text)}>{busy ? "Sharing…" : "Share result"}</Button></>}>
+      <div class="rf">
+        {onlyMe === "yes" && <div class="rf-note" role="status"><Icon name="warn" size={13} /><span class="rt-say">{MAY_NAME_ONLY_ME}</span></div>}
         <Field label="Title" value={title} onInput={setTitle} error={longTitle ? "This title is too long. Shorten it first." : undefined} />
         <TextArea label="Result" value={text} onInput={setText} rows={10} resizable error={over > 0 ? `This is ${over.toLocaleString()} ${over === 1 ? "character" : "characters"} too long to share. Shorten it first.` : undefined} />
         {!!made?.steps.length && (
@@ -73,7 +78,7 @@ export function ShareResultDialog({ team, recipe, run, onDone }: { team: Team; r
           </details>
         )}
         <div class="rc-sub rv-text">It says that it came from “{name}”.{from ? " Teammates can open that shared recipe from it." : ""}</div>
-        {secret && <div class="rf-note" role="status"><Icon name="warn" size={14} /><span class="rt-say">This looks like a password or key, so it can’t be shared yet: {secret}</span><Button size="sm" onClick={() => { setTitle(maskSecrets(cleanLine(title))); setText(maskSecrets(cleanText(text))); box.current?.querySelector("textarea")?.focus(); }}>Hide it</Button></div>}
+        <SecretNote secret={secret} what="shared" onHide={() => { setTitle(maskSecrets(cleanLine(title))); setText(maskSecrets(cleanText(text))); }} />
         {old.length > 0 && <div class="rf-note"><Icon name="warn" size={14} /><span class="rt-say">You already share {RESULTS_MOST} results, the most one person can. Sharing this one stops sharing your oldest: {old.map((r) => `“${r.title}” from ${when(r.at)}`).join(", ")}.</span></div>}
         {error}
       </div>

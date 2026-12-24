@@ -25,7 +25,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .top h1 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); overflow-wrap: break-word; }
 /* These take the focus from the app, so that they are read out, and are no controls: no ring. */
 .flashcards :is(h1, .answer):is(:focus, :focus-visible) { outline: none; }
-.flashcards h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.flashcards h2 { font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
+:where(.flashcards, .mini-dialog) :where(b, strong) { font-weight: var(--fw-semibold); }
 
 /* What is ready, with the one main button. */
 .due-now {
@@ -33,12 +34,12 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
   padding: var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow);
 }
 .due-now > div { flex: 1 1 200px; min-width: 0; }
-.due-title { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.due-title { font-size: var(--fs-lead); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 
 .rows { display: flex; flex-direction: column; }
-.rows > * + * { border-top: var(--bw) solid var(--hair); }
+.rows > * + * { border-top: var(--bw) solid var(--hair-0); }
 .rows .mini-lr { min-height: calc(var(--sp-10) + var(--sp-4)); padding-block: var(--sp-2); }
-.rows .mini-lr-title { font-size: var(--fs-title); }
+.rows .mini-lr-title { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 /* Review is what a deck is for: its button does not wait for the pointer. */
 .decks .mini-lr-actions { opacity: 1; }
 .narrow { display: none; }
@@ -59,15 +60,17 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .added:empty { display: none; }
 .block { display: flex; flex-direction: column; gap: var(--sp-2); }
 /* Two columns, front and back, with a line between cards. */
-.pairs > li { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-15) 0; border-top: var(--bw) solid var(--hair); }
+.pairs > li { display: grid; grid-template-columns: 1fr 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-15) 0; }
+.pairs > li + li { border-top: var(--bw) solid var(--hair-0); }
 
 .unread { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--warn-wash); }
 /* Not a mistake: somebody else may know them. */
 .unread[data-ask] { background: var(--field); }
 .unread li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); padding-top: var(--sp-1); }
-.preview { width: 100%; table-layout: fixed; border-collapse: collapse; }
-.preview th { text-align: start; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
-.preview :is(th, td) { padding: var(--sp-15) var(--sp-3) var(--sp-15) 0; vertical-align: top; border-bottom: var(--bw) solid var(--hair); }
+.preview { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.preview th { text-align: start; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
+.preview :is(th, td) { padding: var(--sp-15) var(--sp-3) var(--sp-15) 0; vertical-align: top; }
+.preview td { border-top: var(--bw) solid var(--hair-0); }
 .preview [data-out] .lines { color: var(--muted); text-decoration: line-through; }
 .tag { font-size: var(--fs-sm); color: var(--muted); }
 
@@ -90,7 +93,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .side[data-size="m"] { font-size: calc(var(--fs-head) * 1.15); font-weight: var(--fw-medium); }
 .side[data-size="s"] { font-size: var(--fs-lg); line-height: var(--lh); font-weight: var(--fw-regular); letter-spacing: normal; text-wrap: wrap; }
 .side[data-size="s"] > .lines { text-align: start; max-width: 60ch; margin: 0 auto; }
-.answer { padding-top: var(--sp-5); border-top: var(--bw) solid var(--hair2); }
+.answer { padding-top: var(--sp-5); border-top: var(--bw) solid var(--hair); }
 /* What teammates left to remember it by: quieter than the answer, which is what is being learned. */
 .ways-in { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
 .ways { display: grid; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
@@ -132,7 +135,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .when > * { flex: 1 1 140px; }
 .review-top .presence-stack { flex: none; margin-inline-start: var(--sp-2); }
 .lobby { min-height: 0; flex: 1; }
-.lobby h1 { font-size: var(--fs-head); line-height: var(--lh-tight); }
+.lobby h1, .column > h1 { font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
 .round-stage { min-height: clamp(140px, calc(100 * var(--dvh) - 300px * var(--text-scale)), 340px); }
 .round-stage:is(:focus, :focus-visible) { outline: none; }
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -151,7 +154,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .choices button[data-right] { background: linear-gradient(var(--ok-wash), var(--ok-wash)) border-box, var(--raised) border-box; border-color: var(--ok); color: var(--ok-ink); }
 .round-line { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit-lg); }
 .round-line p { min-width: 0; }
-.finish > p { font-size: var(--fs-lead); }
+.finish > p { max-width: 68ch; font-size: var(--fs-lead); }
 .done-count { display: inline-block; }
 .finish .pairs > li { grid-template-columns: 1fr 1fr minmax(96px, auto); align-items: start; justify-items: start; }
 .finish .pairs .btn { justify-self: end; margin-block: calc(-1 * var(--sp-1)); }

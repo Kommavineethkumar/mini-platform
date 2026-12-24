@@ -122,7 +122,7 @@ describe("the setting", () => {
     expect(showsTitles({ titlesInApps: false })).toBe(false);
     const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { settings: { key: string; type: string; title: string; description: string; default: unknown }[]; actions: { id: string; sideEffect: string; handler: string; input: { properties: object } }[] };
     const s = manifest.settings.find((x) => x.key === "titlesInApps");
-    expect(s).toMatchObject({ type: "boolean", default: true, title: "Show my event titles in Focus, Capital, Check-ins and the Dashboard" });
+    expect(s).toMatchObject({ type: "boolean", default: true, title: "Show my event titles in Focus, Capital, Check-ins, People and the Dashboard" });
     expect(s?.description).toMatch(/^They stay on this device\./);
     expect(manifest.actions.find((a) => a.id === "schedule.day.v1")).toMatchObject({ sideEffect: "none", handler: "worker", input: { properties: { from: {}, to: {}, limit: {} } } });
   });

@@ -6,6 +6,7 @@ import { mini, type CollabOp, type CollabRoom, type CollabScope } from "@mini/sd
 import { COLLAB_LIMITS } from "@mini/types";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "./core";
+import { type Offer, offerKey } from "./keeper";
 import { clean, ended, entryProblem, leftOver, type Me, newId, pastAfter, planned, pricesKey, questionKey, ROOM, type Row, rowsOf, runsOn, sameValue, sameWords, type Sub, subKey, tell, seatsKey, type Told, useKey, type Value, type Wish } from "./teamSubs";
 import { explain } from "./useBills";
 import { ask, askedAgain, oldNos, refused, type WishRow, wishesOf } from "./wishes";
@@ -50,7 +51,11 @@ export interface TeamSubs {
   planCancel: (row: Row) => Promise<Back>;
   cancelled: (row: Row) => Promise<Back>;
   resume: (row: Row) => Promise<Back>;
+  /** I look after it from now on. Whoever asked for that has their answer. */
   lookAfter: (row: Row) => Promise<Back>;
+  /** Says that each of these needs somebody else to look after it. */
+  offer: (rows: readonly Row[]) => Promise<Back>;
+  endOffer: (row: Row) => Promise<Back>;
   stop: (row: Row) => Promise<Back>;
   wish: (told: Told) => Promise<{ key: string; back: Back }>;
   rewish: (row: WishRow, told: Told) => Promise<Back>;
@@ -82,6 +87,9 @@ async function write(r: Room, key: string, value: Sub | Wish, ifSeq: number, { p
   await r.batch(ops, { onApplied: (i, n) => { if (i === 0) seq = n; } });
   return seq;
 }
+
+/** Says once more that it needs somebody, unless somebody said so meanwhile. */
+const again = async (r: Room, key: string, offer: Offer): Promise<void> => { if (!r.get(offerKey(key))) await r.update(offerKey(key), offer, { ifSeq: 0 }).catch(() => { /* it was just said */ }); };
 
 /** Puts a change in the team's "What changed" list, under the name of the subscription. Everybody there reads it: what was done, never an amount or a note. */
 const did = (key: string, sub: Sub | Wish, words: string): void => { mini.shared?.did?.(words, { key, title: sub.name }); };
@@ -170,12 +178,30 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     planCancel: (row) => put(seen(row), planned(row, "cancel", me), "plans to cancel it"),
     cancelled: (row) => put(seen(row), ended(row.sub, today), "said it is cancelled"),
     resume: (row) => put(seen(row), runsOn(row.sub), "said it is in use again"),
-    lookAfter: (row) => put(seen(row), { ...row.sub, owner: { id: me.id, name: me.name } }, "looks after it now"),
+    // The subscription first: when a teammate was quicker, the ask that they answered is theirs to have cleared away.
+    lookAfter: (row) => run(async (r) => {
+      const { seq } = await r.update(row.key, { ...row.sub, owner: { id: me.id, name: me.name } }, { ifSeq: seqOf(r, seen(row)) }), { offer } = row;
+      if (offer) await r.remove(offerKey(row.key)).catch(() => { /* it is about somebody who no longer looks after it, so nobody reads it */ });
+      did(row.key, row.sub, "looks after it now");
+      return () => run(async (q) => { await q.update(row.key, row.sub, { ifSeq: seq }); did(row.key, row.sub, UNDID); if (offer) await again(q, row.key, offer); });
+    }),
+    offer: (all) => run(async (r) => {
+      const ops = all.map((row) => ({ op: "set" as const, id: offerKey(row.key), value: { kind: "offer" as const, id: me.id, name: me.name, on: today, of: row.sub.owner.id } })), [one] = all, words = "asked for someone else to look after";
+      if (entries.length + ops.length > COLLAB_LIMITS.roomEntries) throw Object.assign(new Error(), { collabCode: "collab_too_large" });
+      await r.batch(ops);
+      if (all.length === 1 && one) did(one.key, one.sub, `${words} it`); else mini.shared?.did?.(`${words} ${all.length} subscriptions`);
+      return () => run(async (q) => { for (const { id } of ops) if (q.get(id)) await q.remove(id); if (all.length === 1 && one) did(one.key, one.sub, UNDID); });
+    }),
+    endOffer: (row) => run(async (r) => {
+      const { offer } = row;
+      if (r.get(offerKey(row.key))) await r.remove(offerKey(row.key));
+      return () => run(async (q) => { if (offer) await again(q, row.key, offer); });
+    }),
     stop: (row) => run(async (r) => {
       await r.remove(row.key, { ifSeq: seqOf(r, seen(row)) });
-      for (const id of [pricesKey(row.key), seatsKey(row.key), questionKey(row.key)]) if (r.get(id)) await r.remove(id).catch(() => { /* whoever wrote it clears it away */ });
+      for (const id of [pricesKey(row.key), seatsKey(row.key), questionKey(row.key), offerKey(row.key)]) if (r.get(id)) await r.remove(id).catch(() => { /* whoever wrote it clears it away */ });
       did(row.key, row.sub, "took it off the list");
-      return () => run(async (q) => { await write(q, row.key, row.sub, q.get(row.key)?.seq ?? 0, row); did(row.key, row.sub, UNDID); });
+      return () => run(async (q) => { await write(q, row.key, row.sub, q.get(row.key)?.seq ?? 0, row); did(row.key, row.sub, UNDID); if (row.offer) await again(q, row.key, row.offer); });
     }),
     // Whoever asks for it would use it: that is said with it, and can be taken back like any other answer.
     wish: (told) => run(async (r) => {
