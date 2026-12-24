@@ -1,5 +1,6 @@
 // Amounts as the person's own computer writes them: `Intl` of the browser, in their language. Where it cannot (a currency it
 // does not know, no `Intl` at all) the worker's plain form stands in, so an amount is never missing.
+import { homeNumbers } from "@mini/types/region";
 import { decimalsToShow, plainMoney, toDecimal } from "./money";
 import { needsCode } from "./words";
 
@@ -10,7 +11,7 @@ export type SayIn = (minor: number, code: string, decimals?: number) => string;
 const localeFor = (code: string, language: string | undefined): string | undefined => (code === "INR" && /^en\b/.test(language ?? "en") ? "en-IN" : language);
 
 /** How amounts are written beside those of a group in the currency `home`. Whole amounts have no decimals. */
-export function moneyIn(home: string, language: string | undefined = typeof navigator === "undefined" ? undefined : navigator.language): SayIn {
+export function moneyIn(home: string, language: string | undefined = homeNumbers()): SayIn {
   const formats = new Map<string, Intl.NumberFormat | null>();
   return (minor, code, fixed) => {
     const byCode = needsCode(code, home), decimals = fixed ?? decimalsToShow(minor, code), key = `${code} ${decimals}`;
