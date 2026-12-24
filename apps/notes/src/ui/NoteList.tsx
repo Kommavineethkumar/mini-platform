@@ -134,7 +134,7 @@ export function NoteListNotices({ moreNotes, todayRow, inTrash, railOn, kinds, k
       {!inTrash && tags.length > 0 && (
         <div ref={tagsRef} class="tags" role="group" aria-label="Filter by tag" data-mini-region="note-list/tags" data-mini-region-label="Tag filters">
           {shownTags.map((t) => (
-            <Chip key={t.tag} pressed={tag === t.tag} count={counted(t.count)} pressed={tagsOn.includes(t.tag)} count={t.count > 0 ? t.count : undefined} onClick={() => pickTag(t.tag)}>#{t.tag}</Chip>
+            <Chip key={t.tag} pressed={tagsOn.includes(t.tag)} count={counted(t.count)} onClick={() => pickTag(t.tag)}>#{t.tag}</Chip>
           ))}
           {hiddenTags > 0 && <Chip expanded={false} title={`Show all ${tags.length} tags`} onClick={() => foldTags(true)}>+{hiddenTags} more</Chip>}
           {allTags && tags.length > TAG_LIMIT + 1 && <Chip expanded onClick={() => foldTags(false)}>Show fewer</Chip>}
