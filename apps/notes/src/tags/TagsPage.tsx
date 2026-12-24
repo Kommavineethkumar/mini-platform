@@ -212,8 +212,7 @@ function Nearly({ pairs, kept, onJoin, onKeep, onAskAgain }: { pairs: readonly P
               <div class="near-words">
                 <div class="near-pair">
                   {same ? p.to.ways.slice(1).reverse().map((w) => <span key={w.name} class="near-tag"><Tag name={w.name} /><span class="near-count">{w.count}</span></span>) : <span class="near-tag"><Tag name={p.from.name} /><span class="near-count">{p.from.count.toLocaleString()}</span></span>}
-                  <span class="near-to"><Icon name="right" size={12} /><span class="sr-only">to</span></span>
-                  <span class="near-tag"><Tag name={p.to.name} /><span class="near-count">{(same ? p.to.ways[0]?.count ?? 0 : p.to.count).toLocaleString()}</span></span>
+                  <span class="near-tag"><span class="near-to"><Icon name="right" size={12} /><span class="sr-only">to</span></span><Tag name={p.to.name} /><span class="near-count">{(same ? p.to.ways[0]?.count ?? 0 : p.to.count).toLocaleString()}</span></span>
                 </div>
                 <div class="near-why">{p.why}</div>
               </div>

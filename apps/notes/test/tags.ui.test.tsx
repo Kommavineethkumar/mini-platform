@@ -191,7 +191,7 @@ describe("nearly the same", () => {
     expect(host.querySelector(".tags-near")?.textContent).toContain("One is the plural of the other");
     await press(button("Join #meetings into #meeting"));
     expect(button("Join in 1 note")).toBeTruthy();
-    await press([...(dialog()?.querySelectorAll('[role="radio"]') ?? [])][1]);
+    await press([...(dialog()?.querySelectorAll('input[type="radio"]') ?? [])][1]);
     await press(button("Join in 2 notes"));
     expect([text("n_1"), text("n_2"), text("n_4")]).toEqual(["Kickoff with Asha\nAgenda #meetings #proj", "Budget\nnumbers #meetings", "Standup #meetings"]);
     expect(host.querySelector(".tags-near")).toBeNull();

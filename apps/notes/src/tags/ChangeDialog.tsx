@@ -1,7 +1,7 @@
 // One change to a tag, before it is made: the new name or the tag to join, and every note it touches with the line as it is and as
 // it will be. A note can be left out. Nothing is written until the button that says what it does is pressed.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Checkbox, Dialog, Field, ProgressLine, Segmented, Skeleton } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, Field, ProgressLine, Radio, Skeleton } from "@mini/kit";
 import { MAX_TEXT, type Note } from "../core";
 import { explain } from "../api";
 import { walkRows } from "../shelf/ShelfRail";
@@ -123,8 +123,9 @@ export function ChangeDialog({ ask, rows, library, read, running, stop, run, onC
         <Checkbox checked={under} onChange={setUnder} label={`Also rename the ${children.length === 1 ? "tag" : `${children.length} tags`} under it, such as #${children[0]?.name}`} />
       )}
       {ask.kind === "join" && ask.pair && target && (
-        <Segmented kind="choice" label="The name that stays" value={swapped ? "from" : "to"} onChange={(v) => { setSwapped(v === "from"); setPicked(new Map()); }}
-          items={[{ value: "to", label: `#${target.name}` }, { value: "from", label: `#${ask.tag.name}` }]} />
+        <div class="tags-stay" role="radiogroup" aria-label="The name that stays">
+          {[target, ask.tag].map((r, i) => <Radio key={r.tag} name="tags-stay" checked={swapped === (i === 1)} onChange={() => { setSwapped(i === 1); setPicked(new Map()); }} label={<><strong>#{r.name}</strong> <span class="muted">{many(r.count, "note")}</span></>} />)}
+        </div>
       )}
       {ask.kind === "join" && !ask.pair && (target ? (
         <div class="tags-into"><span>It becomes part of <strong>#{target.name}</strong>, which is on {many(target.count, "note")}.</span><button type="button" class="tags-link" onClick={() => { setTarget(null); setPicked(new Map()); }}>Choose another</button></div>

@@ -62,7 +62,7 @@
 .notes .near-tag { display: inline-flex; align-items: baseline; gap: var(--sp-1); min-width: 0; font-weight: var(--fw-medium); }
 .notes .near-tag .tag-name { overflow-wrap: anywhere; }
 .notes .near-count { font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); font-variant-numeric: tabular-nums; }
-.notes .near-to { display: inline-flex; color: var(--muted); }
+.notes .near-to { display: inline-flex; align-self: center; margin-right: var(--sp-05); color: var(--muted); }
 .notes .near-why { font-size: var(--fs-sm); color: var(--muted); }
 .notes .near-acts { flex: none; display: flex; gap: var(--sp-1); }
 .notes .near-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-1) 0; }
@@ -88,9 +88,8 @@
 .tags-pick .pick-tag:hover { background: var(--hover); }
 .tags-pick .pick-tag:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .tags-pick .pick-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-/* Two long names side by side are cut, not pushed out of the dialog: both stand in full in the lines below. */
-.tags-dialog .mini-seg { align-self: flex-start; max-width: 100%; }
-.tags-dialog .mini-seg button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Two short names stand side by side, long ones under each other. */
+.tags-stay { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); overflow-wrap: anywhere; }
 .review-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
 .review-note { padding: var(--sp-25) 0; }
 .review-note + .review-note { border-top: 1px solid var(--hair-0); }

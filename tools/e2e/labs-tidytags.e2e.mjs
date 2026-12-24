@@ -145,7 +145,7 @@ try {
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("cooking");
     await page.keyboard.press("Enter");
-    assert.equal(await frame.evaluate(() => document.activeElement?.textContent), "Rename in 3 notes");
+    await frame.waitForFunction(() => document.activeElement?.textContent === "Rename in 3 notes");
     await page.keyboard.press("Escape");
     await dialog(frame).waitFor({ state: "detached" });
     assert.match(await frame.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.dataset.tag ?? ""), /recipes/);
