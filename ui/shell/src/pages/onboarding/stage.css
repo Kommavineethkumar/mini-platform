@@ -28,7 +28,7 @@
   box-shadow: 0 0 0 1px rgba(10, 14, 40, .1), 0 4em 7em -1.5em rgba(16, 20, 60, .45); animation: onb-win-in 800ms var(--onb-move) backwards; } /* style-ok: the drawn window's own shade; it arrives once */
 @keyframes onb-win-in { from { opacity: 0; transform: translate(4%, 3%); } to { opacity: 1; transform: none; } }
 .onb-win :is(h2, p) { margin: 0; } .onb-win em { font-style: normal; } .onb-win small { font-size: .95em; /* style-ok: the drawing is sized in em with its frame */ color: var(--w-soft); }
-.onb-win-art { flex: none; display: block; width: 100%; height: 100%; overflow: hidden; } .onb-win-art > * { width: 100% !important; height: 100% !important; } .onb-win-art > :not(.mini-app-icon) { visibility: hidden; }
+.onb-win-art { flex: none; display: block; width: 100%; height: 100%; overflow: hidden; } .onb-win-art > * { width: 100% !important; height: 100% !important; } .onb-win-art > .mini-icon-stack > img { width: 100%; height: 100%; } .onb-win-art > :not(.mini-app-icon, .mini-icon-stack) { visibility: hidden; }
 .onb-win-art:empty { display: none; } /* an app that was not picked leaves no gap */
 .onb-win-side { padding: 1.2em 1.1em; background: var(--w-side); min-width: 0; } /* style-ok: the drawing, in em */
 .onb-win-name { display: flex; align-items: center; gap: .55em; font-weight: 650; } /* style-ok: the drawing, in em */

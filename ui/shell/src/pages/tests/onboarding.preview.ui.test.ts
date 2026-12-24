@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 // The picture beside setup (pages/onboarding/Preview.tsx): it shows the name being typed and the apps that are picked, each
 // step shows the part of Mini it is about, and it stays a picture: hidden from screen readers, with nothing to press.
+import { readFileSync } from "node:fs";
 import { h, render } from "preact";
 import { afterEach, describe, expect, it } from "vitest";
 import { greeting, Preview, type PreviewApp, previewView } from "../onboarding/Preview";
+import { AppIcon } from "../common/ui";
 import { appLine, DEFAULT_APPS } from "../onboarding/logic";
 
 let host: HTMLElement | undefined;
@@ -42,6 +44,18 @@ describe("setup's picture", () => {
     expect(el.querySelector('.onb-win-apps [data-state="busy"] [data-art="files"]')).not.toBeNull();
     cleanup();
     expect(show("apps", []).textContent).toContain("None picked yet");
+  });
+
+  it("draws an app's icon at the drawing's size, and leaves out only a stand-in tile", () => {
+    const css = document.head.appendChild(document.createElement("style"));
+    css.textContent = readFileSync("src/pages/onboarding/stage.css", "utf8");
+    try {
+      const art = (packId: string) => h(AppIcon, { packId, name: "App", size: 64 });
+      const el = show("apps", [{ ...app("files"), art: art("dev.mini.files") }, { ...app("later"), art: art("com.example.later") }]);
+      const [files, later] = [...el.querySelectorAll(".onb-win-apps .onb-win-art > *")].map((e) => getComputedStyle(e).visibility);
+      expect([files === "hidden", later]).toEqual([false, "hidden"]);
+      expect(getComputedStyle(el.querySelector(".onb-win-apps img") as Element).width).toBe("100%");
+    } finally { css.remove(); }
   });
 
   it("is a picture: hidden from screen readers, with no control and nothing to focus", () => {
