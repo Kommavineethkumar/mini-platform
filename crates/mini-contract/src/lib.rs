@@ -48,7 +48,7 @@ pub mod workspace; // docs/design/workspaces.md: personal or team, the one rule 
 pub use workspace::{is_personal_workspace_id, workspace_name, WorkspaceKind, PERSONAL_ACCOUNT_ID, WORKSPACE_NAME_MAX};
 pub mod relay_access; // shared phone/relay pairing scope policy and snapshot filtering
 pub use action_preview::ActionPreview;
-pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
+pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, PrivateFact, PrivateNote, RuleConstraints, Stain, StainValue, StainValueKind, StainWashed, STAIN_FOUND_BY_HOST, UndoCell, UndoState};
 
 pub const MANIFEST_SCHEMA: &str = "mini.app/v1";
 pub const HOST_API_VERSION: &str = "v1";
@@ -1601,6 +1601,10 @@ pub struct InvokeRequest {
     /// the host (`Stain::parse`); a stained call is never covered by a rule or a task yes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stain: Option<Value>,
+    /// What the task read in the person's own apps and this call would show to others, `{ facts: [{ text, from }], more?, seenBy }`
+    /// (`PrivateNote::parse`). Counted only from Mini's own Agent; it can only add a question, never take one away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private: Option<Value>,
     /// Trust (TRUST-HOST.md Part 5): what an external agent says the call is for (MCP `_meta.reason`). The card quotes it
     /// in its because line as the agent's words (`Claude Code says: "…"`), never in a cell and never in Mini's voice.
     #[serde(default, skip_serializing_if = "Option::is_none")]

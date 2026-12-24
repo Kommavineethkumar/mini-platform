@@ -17,11 +17,11 @@ export type UndoState = "undoable" | "partly" | "no" | "readonly";
 export type RiskClass = "read" | "write_local" | "write_external" | "send_publish" | "destructive" | "credential";
 /**
  * `stained` (TRUST-HOST.md Part 2, "Stain"): the call carries text from one site that would reach another. It acts exactly like
- * `injection`: only Allow once and Don't allow.
+ * `injection`: only Allow once and Don't allow. So does `private`: it would show others something only the person sees now.
  */
-export type CardFlag = "injection" | "stained" | "outside_org" | "public" | "sudo" | "new_site" | "mixed_script" | "legacy_expired";
+export type CardFlag = "injection" | "stained" | "private" | "outside_org" | "public" | "sudo" | "new_site" | "mixed_script" | "legacy_expired";
 /** Flags that leave only a one-time yes (Once and Deny). */
-export const ONCE_ONLY_FLAGS: readonly CardFlag[] = ["injection", "stained"];
+export const ONCE_ONLY_FLAGS: readonly CardFlag[] = ["injection", "stained", "private"];
 /**
  * Where stained text came from and where it would go (`detail.stain`, TRUST-HOST.md Part 2), and on a host-found stain the
  * values the host matched (`values`, at most 8, with `more` past them).
@@ -71,6 +71,8 @@ export interface ApprovalCard {
   expiresAt: number;
   /** The host's line under the cells for a flag that needs words (a stained call: "Has text from … that would be sent to …"). */
   note?: string;
+  /** The host's line for the flag `private`: which fact, from which app, and who would see it. */
+  private?: string;
   /**
    * Shell only: the request's `detail.stain`, which the card's `stained` note names. `cardFor` fills it from the request; the
    * host does not need to send it on the card.
@@ -1174,7 +1176,7 @@ export function alwaysLimits(o: Offer, expiresInMs: number, bindToPlace: boolean
 
 /** The reasons the host gives when it refuses a decision on a request (`invalid_input`, `detail.reason`). */
 export type DecideRefusalReason =
-  | "blocked" | "stained" | "lasting_needs_ledger" | "task_yes_not_offered" | "task_yes_needs_place" | "no_place_to_bind" | "where_not_a_parent"
+  | "blocked" | "stained" | "private" | "lasting_needs_ledger" | "task_yes_not_offered" | "task_yes_needs_place" | "no_place_to_bind" | "where_not_a_parent"
   | "once_only_here" | "needs_full_card";
 
 /** A refused decision: what to say on the card, and the offers still left (Don't allow always among them). */
@@ -1186,6 +1188,7 @@ const DECIDE_REFUSALS: Record<DecideRefusalReason, Omit<DecideRefusal, "reason">
   blocked: { text: "Mini won't let anything spend without a stated amount. This can only be declined.", keep: ["deny"] },
   // A stained request acts like `injection`: only Allow once and Don't allow.
   stained: { text: "This has text from other sites, so it can only be allowed once.", keep: ["deny", "once"] },
+  private: { text: "This shows others something private, so it can only be allowed once.", keep: ["deny", "once"] },
   lasting_needs_ledger: { text: "A lasting permission for this is added in Settings › Agent. You can allow it once here.", keep: ["deny", "once", "task"] },
   task_yes_not_offered: { text: "This can only be allowed once.", keep: ["deny", "once"] },
   task_yes_needs_place: { text: "Mini can't name the one place this reaches, so it can only be allowed once.", keep: ["deny", "once", "always"] },

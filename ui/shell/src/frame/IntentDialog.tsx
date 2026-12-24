@@ -11,6 +11,7 @@ import type { PreviewLine } from "../state/intentPreview";
 import { MOST_PLACES, togglePlace } from "../state/sendSeveral";
 import { onlyYou } from "../state/projectsStore";
 import { type Ask, nextAsk } from "./intentAsk";
+import { listJump } from "./picker/listKeys";
 import { useIconLayers } from "./launcher/tileIcon";
 
 /** With more apps than this the field that finds one is in sight from the start; with fewer it shows once something is typed. */
@@ -100,6 +101,8 @@ export function IntentDialog({ ask }: { ask: Ask }) {
     setSel(j);
     list.current?.querySelectorAll('[role="option"]')[j]?.scrollIntoView?.({ block: "nearest" });
   };
+  // The apps used before are set apart from the rest, when there are enough to look through.
+  const apart = !q && ask.handlers.length > FIND_ROWS && ask.known > 0 && ask.known < ask.handlers.length ? ask.known : 0;
   const copy = copyable(ask.intent, ask.data);
   const copyInstead = () => {
     if (!copy) return;
@@ -114,14 +117,18 @@ export function IntentDialog({ ask }: { ask: Ask }) {
     const k = pickIndex(e);
     // Not the shell's own key for one, two or three panes as well.
     if (k !== null) { e.preventDefault(); e.stopPropagation(); const by = shown[k]; if (by) press(by); return; }
+    const jump = listJump(e, { at, count: shown.length, starts: [0, ...(apart ? [apart] : [])], list: list.current });
+    if (jump !== null) { e.preventDefault(); e.stopPropagation(); move(jump); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); move(at + 1); return; }
     if (e.key === "ArrowUp") { e.preventDefault(); move(at - 1); return; }
-    if (e.target !== find.current) return;
+    if (e.target !== find.current) {
+      // Letters typed on one of the buttons go to the field, which finds an app by them.
+      if (e.key.length === 1 && e.key !== " " && !e.metaKey && !e.ctrlKey && !e.altKey) find.current?.focus();
+      return;
+    }
     if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) go(); }
     else if (e.key === "Escape" && q) { e.preventDefault(); e.stopPropagation(); search(""); }
-    // With nothing typed there is no text to move or copy in: Home and End go through the list, and copy takes what is being sent.
-    else if (!q && e.key === "Home") { e.preventDefault(); move(0); }
-    else if (!q && e.key === "End") { e.preventDefault(); move(shown.length - 1); }
+    // With nothing typed there is no text to move or copy in: copy takes what is being sent.
     else if (!q && e.key === " ") { e.preventDefault(); if (picked && cur && !e.repeat) press(cur); }
     else if (!q && copy && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "c" && !window.getSelection?.()?.toString()) { e.preventDefault(); copyInstead(); }
   };
@@ -130,8 +137,6 @@ export function IntentDialog({ ask }: { ask: Ask }) {
   const site = (ask.intent === "open.url" || (ask.intent === "share.url" && !sent.address)) && linkKind(ask.data.url) !== null ? summarize(ask.intent, { url: ask.data.url }) : "";
   const quiet = !q && ask.handlers.length <= FIND_ROWS;
   const mod = isMac ? "⌘" : "Ctrl+";
-  // The apps used before are set apart from the rest, when there are enough to look through.
-  const apart = !q && ask.handlers.length > FIND_ROWS && ask.known > 0 && ask.known < ask.handlers.length ? ask.known : 0;
   return (
     <Dialog title={title} sub={<><span class="ic-from">From {ask.from}</span>{site && <> · <span class="ic-what">{site}</span></>}</>} width={440}
       onClose={() => finish(null)} canEscape={() => !find.current?.value || document.activeElement !== find.current} label={`${title}: choose an app`}>

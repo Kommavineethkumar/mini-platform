@@ -1,5 +1,5 @@
 // "Shared files": what the team put here, newest first, and the one that is picked beside it. Narrow, it is one or the other.
-import { Banner, Button, EmptyPanel, Field, Icon, Sheet, useListMotion } from "@mini/kit";
+import { Banner, Button, EmptyPanel, Icon, Sheet, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fileIcon, fileTone, relativeTime } from "../core";
@@ -15,6 +15,7 @@ import type { ShelfHost } from "./host";
 import { MARK_ALL_FROM } from "./look";
 import { MarkWord, Needed } from "./Needed";
 import { useSaid } from "./said";
+import { SearchField } from "../SearchField";
 import { FILTER_FROM, filterRows, plural, type SharedFile } from "./shelf";
 import { type Apart, groupWords, useGroups } from "./useGroups";
 
@@ -163,7 +164,7 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
               : <div class="shelf-split">
                 {(both || !detail) && <div ref={side} class="shelf-side">
                   <div class="shelf-top">
-                    {wantsFilter && <Field ariaLabel="Filter shared files" icon="search" value={query} onInput={setQuery} placeholder={sorted.length ? "Filter by name, group or person" : "Filter by name, person or why"} />}
+                    {wantsFilter && <SearchField label="Filter shared files" value={query} onInput={setQuery} placeholder={sorted.length ? "Filter by name, group or person" : "Filter by name, person or why"} />}
                     {askFor && <Button size="sm" kind="ghost" icon={askFor.icon} haspopup="dialog" onClick={askFor.onClick}>{askFor.label}</Button>}
                     {host.news.length >= MARK_ALL_FROM && <Button size="sm" kind="ghost" icon="check" onClick={() => { host.look(host.news); setQuiet("All files marked as seen"); }}>Mark all as seen</Button>}
                   </div>

@@ -3,7 +3,7 @@ import { Badge, Button, Dialog, ErrorNote, MenuItem, MenuSep, TextArea } from "@
 import { useState } from "preact/hooks";
 import { explain, openAddress } from "../api";
 import { readersText, sharedAddress, type TeamArticle, waiting, WHY_MAX } from "../core/teamReading";
-import { Filter, has, LONG } from "./Filter";
+import { Filter, focusFilter, has, LONG } from "./Filter";
 import { MoreMenu } from "./Menu";
 import { Heading, Row } from "./Row";
 import { Rows } from "./Rows";
@@ -76,7 +76,7 @@ export function TeamPage({ store, team, current, onOpen, onBack }: { store: Stor
           </section>
         ))}
       </Rows>
-      {all.length > 0 && !found.length && <div class="end blank" role="status"><p class="end-title">No article matches</p><Button onClick={() => setQuery("")}>Clear search</Button></div>}
+      {all.length > 0 && !found.length && <div class="end blank" role="status"><p class="end-title">No article matches</p><Button onClick={() => { focusFilter(); setQuery(""); }}>Clear search</Button></div>}
     </div>
   );
 }

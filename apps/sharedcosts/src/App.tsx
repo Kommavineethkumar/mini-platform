@@ -8,7 +8,7 @@ import { asksFirstStep, EmptyPanel, ErrorNote, Skeleton, ToastStack, UNDO_WINDOW
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CostForm } from "./CostForm";
 import { DeletedCosts } from "./DeletedCosts";
-import { guessCurrency } from "./currencies";
+import { guessCurrency } from "@mini/types/currencies";
 import { BudgetDialog, DayDialog, EditGroupDialog, NewGroupDialog, PeopleDialog } from "./GroupDialogs";
 import type { FirstCostValues } from "./readFirst";
 import { GroupPage, type Ask } from "./GroupPage";
@@ -258,7 +258,7 @@ export function App() {
     <main ref={root} class="page mini-root" data-page-scroll>
       <div ref={column} class="column" data-wide={group?.entries.length ? "" : undefined} aria-busy={!lists && !error}>
         {!openId && <h1 class="sr-only">{TITLE}</h1>}
-        {!lists || (openId && !group) ? (error ? <EmptyPanel kind="error" title="Your groups could not be read" body={error} action={{ label: "Try again", onClick: () => void refresh() }} /> : <div class="waiting"><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></div>) : (
+        {!lists || (openId && !group) ? (error ? <EmptyPanel fill kind="error" title="Your groups could not be read" body={error} action={{ label: "Try again", onClick: () => void refresh() }} /> : <div class="waiting"><Skeleton width="40%" height={24} /><Skeleton height={48} radius={10} /><Skeleton height={48} radius={10} /></div>) : (
           <>
             <ErrorNote error={error} />
             {group ? (

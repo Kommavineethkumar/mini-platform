@@ -29,7 +29,7 @@ export const SET_QUIET_AFTER = 3;
 // ---------------------------------------------------------------- as it is kept
 
 /** The colour of the nth set that has no group to take one from. */
-export const setColor = (n: number): string => GROUP_COLORS[n % GROUP_COLORS.length] ?? "#2f6fe4";
+export const setColor = (n: number): string => GROUP_COLORS[n % GROUP_COLORS.length] ?? "#2f6fe4"; // style-ok: only when the list of group colours is empty; a set keeps its colour as a value, as groups do
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const TAB_ID = /^[A-Za-z0-9_-]{1,120}$/;
 const isDay = (v: unknown): v is string => typeof v === "string" && momentOf(v, "12:00") !== null;

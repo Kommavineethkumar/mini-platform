@@ -101,7 +101,7 @@ export type Step =
   /** The task went, its note did not. `gone`: somebody else has the task by now, so the note has nobody to tell. */
   | { at: "unsent"; error: string; unsure: boolean; gone?: boolean }
   /** Nothing was changed. `retry`: the same press may work later. */
-  | { at: "kept"; why: string; retry: boolean };
+  | { at: "kept"; why: string; retry: boolean; /** The answer was lost, so it may have gone after all. */ unsure?: boolean };
 export type PassApi = Pick<BoardApi, "task" | "updateTask" | "addComment" | "comments">;
 
 /** Whether what went wrong says something about this one task only, so that the next may still go. */
@@ -129,7 +129,7 @@ const given = (t: Task, p: Pass): boolean => assignedUserId(t) === p.to && (!t.a
  * done a second time. `goOn` is false when the next task would fail the same way.
  */
 export async function passOne(api: PassApi, p: Pass, nameOf: (id: string) => string, again = false): Promise<{ step: Step; goOn: boolean }> {
-  const kept = (why: string, retry = false, goOn = true) => ({ step: { at: "kept" as const, why, retry }, goOn });
+  const kept = (why: string, retry = false, goOn = true, unsure = false) => ({ step: { at: "kept" as const, why, retry, ...(unsure ? { unsure } : {}) }, goOn });
   const to = userAddress(p.to);
   if (!to) return kept("That person cannot take it.");
   let here = false;
@@ -142,14 +142,14 @@ export async function passOne(api: PassApi, p: Pass, nameOf: (id: string) => str
       const why = p.unless?.(task, comments ?? []);
       if (why) return kept(why);
       const refused = await give(api, p, task, to);
-      if (refused) return "now" in refused ? kept(nowWith({ assignee: refused.now as Address | null, assigneeLabel: null }, p.me, nameOf)) : kept(refused.why, refused.retry, refused.goOn);
+      if (refused) return "now" in refused ? kept(nowWith({ assignee: refused.now as Address | null, assigneeLabel: null }, p.me, nameOf)) : kept(refused.why, refused.retry, refused.goOn, refused.unsure);
     }
   } catch (e) { return kept(whyKept(e), !thisOneOnly(e), thisOneOnly(e)); }
   return { step: await note(api, p, here), goOn: true };
 }
 
 /** Null once the task went, else who has it `now`, or why it did not go. */
-async function give(api: PassApi, p: Pass, task: Task, to: Address): Promise<null | { now: string | null } | { why: string; retry: boolean; goOn: boolean }> {
+async function give(api: PassApi, p: Pass, task: Task, to: Address): Promise<null | { now: string | null } | { why: string; retry: boolean; goOn: boolean; unsure?: boolean }> {
   try { await handOver(api, task, to); return null; }
   catch (e) {
     const now = takenBy(e);
@@ -160,8 +160,8 @@ async function give(api: PassApi, p: Pass, task: Task, to: Address): Promise<nul
   const unsure = "The portal did not confirm it, so it may not have gone. Try again: nothing is done twice.";
   try {
     const { task: t } = await api.task(p.id);
-    return given(t, p) ? null : assignedUserId(t) === p.from ? { why: unsure, retry: true, goOn: true } : { now: t.assignee ?? null };
-  } catch { return { why: unsure, retry: true, goOn: false }; }
+    return given(t, p) ? null : assignedUserId(t) === p.from ? { why: unsure, retry: true, goOn: true, unsure: true } : { now: t.assignee ?? null };
+  } catch { return { why: unsure, retry: true, goOn: false, unsure: true }; }
 }
 
 const note = async (api: PassApi, p: Pass, check: boolean): Promise<Step> => {
@@ -176,14 +176,16 @@ export async function noteAgain(api: PassApi, p: Pass, was: Extract<Step, { at: 
 }
 
 /** One comment to the person a task is with, or from them: nothing about the task changes. `there` is null when it is no longer needed. */
-export async function sayOne(api: PassApi, p: { id: string; holder: string; me: string; body: string; since: number; again: boolean; there?: (task: Task, comments: Comment[]) => boolean }, nameOf: (id: string) => string): Promise<{ step: Step; goOn: boolean }> {
+export async function sayOne(api: PassApi, p: { id: string; holder: string; me: string; body: string; since: number; again: boolean; there?: (task: Task, comments: Comment[]) => boolean; /** Why it should not be said after all. */ unless?: Pass["unless"] }, nameOf: (id: string) => string): Promise<{ step: Step; goOn: boolean }> {
   try {
     const { task, comments } = await api.task(p.id);
     if (assignedUserId(task) !== p.holder) return { step: { at: "kept", why: nowWith(task, p.me, nameOf), retry: false }, goOn: true };
     if (p.there?.(task, comments ?? [])) return { step: { at: "done" }, goOn: true };
+    const why = p.unless?.(task, comments ?? []);
+    if (why) return { step: { at: "kept", why, retry: false }, goOn: true };
   } catch (e) { return { step: { at: "kept", why: whyKept(e), retry: !thisOneOnly(e) }, goOn: thisOneOnly(e) }; }
   const said = await tellOnce(api, { taskId: p.id, body: p.body, meId: p.me, since: p.since, check: p.again });
-  return { step: said.ok ? { at: "done" } : { at: "kept", why: said.error, retry: true }, goOn: true };
+  return { step: said.ok ? { at: "done" } : { at: "kept", why: said.error, retry: true, ...(said.unsure ? { unsure: true } : {}) }, goOn: true };
 }
 
 // ---------------------------------------------------------------- one after another

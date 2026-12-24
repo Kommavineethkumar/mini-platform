@@ -387,6 +387,12 @@ A task in "Waiting on you" says its date first in its last line, and what is due
 
 **What no longer waits leaves by itself.** When a task is done or goes to somebody else, the Portal marks the assignment and the hand-over note read (`notifications_settle` in `mini-portal`), and "I have this" said on the board does the same for the person who said it. A mention stays until it is read or answered: a question is still a question when the task is done. What a teammate wrote to the reader in a comment is read once that comment was in sight in the task on Team Board (`apps/teamboard/src/inboxSeen.ts`, `notifications_looked`), and nobody is told; a question, a hand-over and a request stay, because they wait for an answer. A snoozed task that settled meanwhile does not come back.
 
+### Stuck, and who can help
+
+Whoever has a task says how it goes from its sheet in Board, asked or not: on track, slower than planned, or stuck with a few words. Unasked, the comment names whoever gave them the task, and nobody when nobody did. **Stuck** is on the card for everybody on the board and under "Where help is needed" on the project's Home in Portal. **I can help** is one comment under it that names the holder ("I can help. @Ben"), so it is in their inbox; everybody else then reads "Cy is helping". It gives nobody the task, and a second person can still offer.
+
+It is over when the holder says anything else about how it goes, finishes the task, asks for a review or hands it on. Moving the card to another column does not end it, except to the review column, and it is shown for 30 days at most. The one reader is `stuckOf` in `@mini/briefs/handover`; the press is `@mini/briefs/help`. Portal reads the comments of at most 20 open tasks of the project, what changed last first, and only once that part of the page is on screen. It never says that nobody is stuck.
+
 ### Waiting on others
 
 The other side of "Waiting on you" is under what is new and above "Earlier", folded: "Waiting on others · 5, 1 past its date" (`frame/InboxGiven.tsx`, `state/inboxGiven.ts`, words in `state/inboxGivenLogic.ts`). It lists the open tasks the reader gave a teammate (`GET /orgs/{o}/tasks/given`), with where each stands: not answered, taken, or who wrote last. The ones past their date come first, then the ones that have waited longest.

@@ -3,10 +3,11 @@
 import { ago, Button, Empty, Icon, LinkButton, Skeleton, Spinner, useDelayed, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Place } from "./api";
+import { FindFile } from "./FindFile";
 import type { Recent } from "./keep";
 import type { Made } from "./made";
 import { basename, folderOf } from "./policy";
-import { moveRows, useRowStops } from "./rowStops";
+import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import type { Listed } from "./teamTables";
 import type { TeamTables } from "./useTeamTables";
 import { findTables, type Found, type Walked } from "./walk";
@@ -96,8 +97,7 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
         <div><h1>Open a table</h1><p>CSV and Excel files. You can also drop one here.</p></div>
         <div class="start-ways"><Button onClick={onNew} icon="plus">New table</Button><Button onClick={onPaste}>Paste cells</Button><Button onClick={onPick}>From this computer</Button></div>
       </header>
-      {total >= FILTER_FROM && <div class="start-find"><Icon name="search" size={14} />
-        <input class="inp" type="text" value={words} placeholder="Find a file" aria-label="Find a file" spellcheck={false} onInput={(e) => setWords(e.currentTarget.value)} /></div>}
+      {total >= FILTER_FROM && <FindFile words={words} onWords={setWords} list=".start" />}
       {team && sharedShown.length > 0 && <section aria-label={`Shared with ${team.place}`}><h2>Shared with {team.place}</h2><ul class="files" onKeyDown={moveRows}>
         {sharedShown.map((t) => <li key={t.id}>
           <button type="button" class="files-open" data-col="open" onClick={() => onTeam(t)}>

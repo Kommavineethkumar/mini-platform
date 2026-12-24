@@ -2422,7 +2422,6 @@ impl EventHub {
         });
         (cid, drain)
     }
-
     /// Captures replay events after `since` while resetting a lagged connection's push watermark atomically.
     fn catch_up_stream(&self, org_id: &str, conn: &StreamConn, since: u64) -> (Vec<Arc<Event>>, u64, bool) {
         let bus = self.org_log(org_id);
