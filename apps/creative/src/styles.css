@@ -387,6 +387,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* The card keys, said once in one quiet line after a card is reached from the keyboard. */
 .creative-app .keys-line { flex: none; margin: 0 var(--sp-3) var(--sp-2); font-size: var(--fs-sm); animation: creative-fade var(--dur-enter) var(--ease, ease-out) both; }
 .creative-app .card-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* An address in a card's words (CardWords.tsx): its site and page, underlined like any link in text. */
+.creative-app .card-link { border-radius: var(--r-xs); color: inherit; text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: 2px; cursor: pointer; }
+.creative-app .card-link:hover { text-decoration-color: currentColor; }
+.creative-app .card-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 /* A long card shows its first six lines; "Show more" under them opens the rest in place (no height animation: the
    card just grows, and the cards below slide down with the lane's reorder motion). Words, not a colour, say it. */
 .creative-app .card-text.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }

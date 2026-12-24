@@ -66,6 +66,7 @@ import { copiesOf, copyTargets, inSession, type CopyTarget } from "./copyCards";
 import { useHoldPick } from "./holdPick";
 import { NEXT_FAILED, OPEN_NEXT, START_NEXT } from "./nextSession";
 import { FrontRows, RestRows, rowsOf, type MenuRow } from "./menuRows";
+import { CardWords, namedLink, shortLinks } from "./CardWords";
 import { topLine } from "./topLine";
 import { useHoldPress, WhoVoted } from "./WhoVoted";
 import { NoticeSlot, RENAMED, RENAME_PASSED, RENAME_UNDO_FAILED, UndoBanner, useUndo } from "./undo";
@@ -992,7 +993,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
       <CardInk card={view.id} />
       {draft === null ? (
         <>
-          <p ref={textEl} id={textId} class={`card-text${open ? "" : " clamped"}`}>{card.text}</p>
+          <p ref={textEl} id={textId} class={`card-text${open ? "" : " clamped"}`}><CardWords text={card.text} /></p>
           {(long || open) && (
             <button type="button" class="card-text-toggle" aria-expanded={open} aria-controls={textId} onClick={() => setOpen(!open)}>
               {open ? "Show less" : "Show more"}
@@ -1385,6 +1386,14 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
     const pasted = replacesDraft && !e.defaultPrevented ? e.clipboardData?.getData("text/plain") ?? "" : "";
     const lines = pastedCards(pasted);
     const list = lines.length >= PASTE_CARDS.min;
+    // A link copied with its page's name goes in as both, so the card reads as the page and not as an address.
+    const named = pasted !== "" && !list ? namedLink(pasted, e.clipboardData?.getData("text/html") ?? "") : null;
+    if (named !== null && named.length <= LIMITS.text) {
+      e.preventDefault();
+      setOffer(null);
+      setText(named);
+      return;
+    }
     pasting.current = list;
     setOffer(list ? { lines, cut: pasted.length > LIMITS.text } : null);
   };
@@ -2149,7 +2158,7 @@ const rowIn = (i: number) => ({ "--i": Math.min(i, RECAP_STAGGER_ROWS - 1) } as 
 /** One card in the recap: words, app source where applicable, where its task stands, label, lane (when asked) and votes. */
 function RecapLine({ c, lane = false, veiled = false, taken, task }: { c: RecapCard; lane?: boolean; veiled?: boolean; taken?: string; task?: TaskOutcome }) {
   return <>
-    <span class="recap-text">{c.text}</span>
+    <span class="recap-text">{shortLinks(c.text)}</span>
     {(c.origin || taken || task || c.label || lane || (!veiled && c.votes > 0)) && <span class="recap-meta muted">
       {c.origin && <span class="recap-origin">{c.origin}</span>}
       {taken && <span class="recap-origin">Taken up in {taken}</span>}
@@ -2898,7 +2907,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const shownCard = shown?.value.t === "card" ? shown.value : undefined;
   const shownPending = shown?.pending === true;
   const stageView = useMemo<StageView | null>(
-    () => shownCard && spot !== null ? { id: spot, text: shownCard.text, lane: laneOf(shownCard, kind).title, by: writerOf(shownCard) } : null,
+    () => shownCard && spot !== null ? { id: spot, text: shortLinks(shownCard.text), lane: laneOf(shownCard, kind).title, by: writerOf(shownCard) } : null,
     [shownCard, spot, kind],
   );
   const stageLeaving = useStageExit(stageView);
