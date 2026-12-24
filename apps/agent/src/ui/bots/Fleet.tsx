@@ -1,7 +1,7 @@
 // Fleet Home: every bot's state at a glance, ready-made bots in one click, and packs in and out as `.bot.json`.
 // AGT-48: the chips Needs you / Idle / Scheduled filter the list, and a "Next run" column says when each bot runs next;
 // each row keeps its detailed state (Circuit open, Needs attention, Recovering, Paused, On demand, Healthy).
-import { Button, Checkbox, Chip, ChipGroup, EmptyPanel, Icon, Spinner } from "@mini/kit";
+import { Button, Checkbox, Chip, ChipGroup, EmptyPanel, Icon, Spinner, useListMotion } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BOT_ARCHETYPES } from "../../core/bot-pack";
 import type { BotPackV2 } from "../../core/types";
@@ -270,6 +270,8 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
     return { b, next, group: fleetGroup(b, next, !!s.sessions[b.id]?.waiting) };
   });
   const shown = only ? rows.filter((r) => r.group === only) : rows;
+  const bots = useRef<HTMLUListElement>(null);
+  useListMotion(bots, shown.map((r) => r.b.id), { view: only ?? "" });
   return (
     <div class="bsx-fleet">
       <section class="bs-card" aria-label="Fleet health">
@@ -289,11 +291,11 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
         {failed !== undefined ? <LoadFailed what="your bots" reason={failed} onRetry={() => setRev((n) => n + 1)} /> : !fleet ? <div class="muted" role="status"><Spinner size={10} /> Loading the fleet…</div> : list.length ? shown.length ? (
           <>
             <div class="bsx-fleet-head" aria-hidden="true"><span>Bot and state</span><span>Next run</span></div>
-            <ul class="bsx-list bsx-fleet-list">
+            <ul ref={bots} class="bsx-list bsx-fleet-list">
               {shown.map(({ b, next, group }) => {
                 const t = fleetTone(b);
                 return (
-                  <li key={b.id}>
+                  <li key={b.id} data-flip-key={b.id}>
                     <button type="button" class="bsx-fleet-row" data-bot={b.id} data-circuit={b.circuitState} data-group={group} onClick={() => onSelect(b.id)}>
                       <span class={`bs-dot ${t.tone}`} aria-hidden="true" />
                       <FleetFace s={s} b={b} />
