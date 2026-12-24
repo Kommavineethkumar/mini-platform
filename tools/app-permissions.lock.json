@@ -318,7 +318,7 @@
     }
   },
   "dev.mini.moldable": {
-    "version": "0.20.0",
+    "version": "0.21.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -597,7 +597,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.26.0",
+    "version": "1.27.0",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -669,7 +669,7 @@
     }
   },
   "dev.mini.voice": {
-    "version": "2.13.0",
+    "version": "2.14.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
