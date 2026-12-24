@@ -35,7 +35,7 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSteps, onSources, onAddToTask, onStickies, layOut, onSession, onMakeApp, onGather, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, going, selected, sendTo }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSteps, onSources, onAddToTask, onStickies, layOut, onSession, onMakeApp, onGather, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, going, selected, sendTo, onForSomeone }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
@@ -93,6 +93,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onConnections?: () => void;
   /** Put the open note on a task of Board (addWork.ts). Absent where nobody else on that board could open it. */
   onAddToTask?: () => void;
+  /** One page of this note and the ones around it, to hand to somebody (forsomeone/). Absent for a note not saved yet. */
+  onForSomeone?: () => void;
 }) {
   const [at, setAt] = useState<At | null>(null);
   const [open, setOpen] = useState(false);
@@ -128,7 +130,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     count(onFollowUp, onTemplate, onRunRecipe, onSteps, onSources, onPublish && current),
     count(onArrange, onMoveWords, onBringBack, onConnections, files.print),
   ];
-  const front = count(going, find, onGather, comments, onAskRead, true, true, locked, canDelete);
+  const front = count(going, find, onGather, comments, onAskRead, onForSomeone, true, true, locked, canDelete);
   let wait = 0;
   let shown = front + groups.reduce((n, g) => n + g, 0);
   for (; shown + (wait ? 1 : 0) > MENU_MOST && wait < groups.length; wait++) shown -= groups[wait] ?? 0;
@@ -215,6 +217,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {!long && noteRows}
           {wait < 4 && printRow}
           {!long && fileRows}
+          {onForSomeone && <MenuItem icon="file" disabled={!draft.trim()} onClick={() => { close(); setTimeout(onForSomeone, 0); }}>Make a page for someone…</MenuItem>}
           <MenuItem icon="send" disabled={!draft.trim() || deleting !== null} sub={selection.trim() ? "The selected text" : undefined} onClick={() => { close(); sendTo(selection); }}>Send to…</MenuItem>
           {wait < 3 && makeRows}
           {!long && stickyRow}
