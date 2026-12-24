@@ -296,6 +296,19 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-facilitate:empty { display: none; }
 .canvas-app .wk-section > ul:not(.wk-list) { margin: 0; padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-8); }
 .canvas-app .wk-form .chat-note { padding-inline: 0; }
+/* What stands in a section without a form or a row round it (kept drafts, an unpublished decision, earlier outcomes, a retry) lines up
+   with the section's heading and notes instead of touching the panel's edge. */
+.canvas-app .wk-section .wk-field:not(:is(.wk-form, .wk-item) *) { box-sizing: border-box; padding: var(--sp-1) var(--sp-3); }
+.canvas-app .wk-section > textarea.inp { display: block; box-sizing: border-box; width: calc(100% - 2 * var(--sp-3)); height: auto; margin: 0 var(--sp-3); }
+.canvas-app .wk-section h4 { margin: 0; padding: var(--sp-2) var(--sp-3) 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.canvas-app .wk-section > section > p:not(.chat-note) { margin: 0; padding: var(--sp-1) var(--sp-3); overflow-wrap: anywhere; }
+.canvas-app .wk-section > section > ul:not(.wk-list) { margin: 0; padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-8); }
+.canvas-app .wk-list > li:not(.wk-item) { padding: var(--sp-05) var(--sp-3); overflow-wrap: anywhere; }
+.canvas-app .wk-list > li:not(.wk-item) > .btn { max-width: calc(100% + var(--sp-2)); margin-inline-start: calc(-1 * var(--sp-2)); white-space: normal; text-align: start; }
+.canvas-app .wk-section .group { display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-1) var(--sp-3); }
+.canvas-app .wk-section .group > .chat-note { flex: 1 0 100%; padding: 0; }
+.canvas-app .wk-section > .btn:not(.flush), .canvas-app .wk-section > section > .btn, .canvas-app .wk-section > div:not([class]) > div:not([class]) > .btn { margin: var(--sp-1) 0 var(--sp-1) var(--sp-3); }
+.canvas-app .wk-section > .btn + .btn, .canvas-app .wk-section > section > .btn + .btn { margin-inline-start: var(--sp-1); }
 /* A narrow pane: the action groups give their buttons to the bar, so they wrap one by one and the status pills share the last row. */
 @media (max-width: 560px) { .canvas-app .bar .group:not(:first-child) { display: contents; } .canvas-app .workshop { width: auto; } }
 /* A narrow bar: closer columns so the everyday row (Undo, zoom, Export, Comments, the workspace) keeps More beside it, and
