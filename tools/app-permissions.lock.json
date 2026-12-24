@@ -583,7 +583,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.19.0",
+    "version": "0.19.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -718,7 +718,7 @@
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.21.0",
+    "version": "0.21.1",
     "permissions": {
       "actions.invoke": {
         "actions": [

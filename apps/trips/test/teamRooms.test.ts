@@ -1,6 +1,6 @@
 // Several people's Minis over one team: what sharing a trip does to each one's storage, and what happens when two of them change
 // something at once, lose the connection, or lose the trip.
-import { handOver, takeBack } from "../src/leaving";
+import { giveUpSeats, handOver, takeBack, takeSeats } from "../src/leaving";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import manifest from "../manifest.json";
@@ -1011,7 +1011,20 @@ describe("whom a booking is for", () => {
     await asha.here("trips.booking.update.v1", { trip: lisbon, item, freeSeats: 1 });
     expect(await there(other, "Van")).toMatchObject({ freeSeats: 1 });
     await asha.here("trips.booking.update.v1", { trip: lisbon, item, freeSeats: 0 });
-    expect(await there(other, "Van")).not.toHaveProperty("freeSeats");
+    // Whoever has a seat still comes with it.
+    expect(await there(other, "Van")).toMatchObject({ freeSeats: 0 });
+    // Who stays at home leaves it, and takes it again only while it is free. Whose car it is stays in it, whoever booked it.
+    const seats = await other.trips.run((ctx) => giveUpSeats(ctx, lisbon));
+    expect(seats).toEqual([{ id: item, title: "Van" }]);
+    expect(await asha.trips.run((ctx) => giveUpSeats(ctx, lisbon))).toEqual([]);
+    await there(has, "Van");
+    await take(has);
+    await there(other, "Van");
+    expect(await other.trips.run((ctx) => takeSeats(ctx, lisbon, seats))).toBe("No seat is free any more in “Van”.");
+    await has.here("trips.booking.update.v1", { trip: lisbon, item, forMe: false });
+    await there(other, "Van");
+    expect(await other.trips.run((ctx) => takeSeats(ctx, lisbon, seats))).toBeUndefined();
+    expect((await there(other, "Van"))?.for).toHaveLength(2);
     // It is only about a car that is for some of them.
     await asha.here("trips.booking.update.v1", { trip: lisbon, item, freeSeats: 2 });
     await asha.here("trips.booking.update.v1", { trip: lisbon, item, for: [] });
