@@ -393,6 +393,25 @@ describe("on Notes' shelf", () => {
   });
 });
 
+describe("cookbook.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" } as const;
+  const ask = async (input: Actions["cookbook.linked.items.v1"]["input"], caller: Parameters<TestHost["run"]>[3]) => {
+    const out = JSON.parse(JSON.stringify(await host.run(worker, "cookbook.linked.items.v1", input, caller)));
+    expect(mismatch(out, manifest.actions.find((a) => a.id === "cookbook.linked.items.v1")?.output)).toBeNull();
+    return out;
+  };
+  it("names dishes by their key or by words, and leaves out one that is gone", async () => {
+    const dal = await add("Dal", ["1 cup dal"], { minutes: 30 }), toast = await add("Toast");
+    const row = { key: `mine:${dal}`, title: "Dal", kind: "Dish", detail: "30 minutes" };
+    expect(await ask({ keys: [`mine:${dal}`, dal, "mine:gone"] }, { actor: PERSON })).toEqual({ items: [row] });
+    expect(await ask({ query: "dal" }, { actor: { kind: "agent", runId: "run_1", appId: "dev.mini.assistant" } })).toEqual({ items: [row] });
+    expect(await ask({ query: "toast" }, { actor: PERSON })).toEqual({ items: [{ key: `mine:${toast}`, title: "Toast", kind: "Dish" }] });
+    await run("cookbook.dish.delete.v1", { id: dal });
+    expect(await ask({ keys: [`mine:${dal}`] }, { actor: PERSON })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "dal" }, { actor: { kind: "app", appId: "dev.acme.spy" } })).rejects.toMatchObject({ code: "forbidden" }); });
+});
+
 describe("the pages dishes came from, for the Browser", () => {
   const BROWSER = { kind: "app", appId: "dev.mini.browser" } as const;
   const links = async () => {
