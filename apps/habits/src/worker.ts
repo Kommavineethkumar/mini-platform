@@ -4,13 +4,15 @@ import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { findScreen, tickScreen, todayWidget } from "./cards";
 import { type Habit, type HabitView, type HistoryView, historyView, reminderText, tally, type Tally } from "./core";
 import { dateText, localDay, longDate } from "./days";
-import { checkNameFree, cleanDay, conflict, type Details, edited, findHabit, invalid, newHabit, paused, pausedUntil, skipped, stopped, ticked, type TickInput, type Which } from "./edits";
+import { backTo, checkNameFree, cleanDay, conflict, type Details, edited, findHabit, invalid, newHabit, paused, pausedUntil, skipped, stopped, ticked, type TickInput, type Undo, type Which } from "./edits";
 import { type FileActions, fileActions } from "./fileActions";
 import { follow, type Followed } from "./follow";
 import { remind } from "./remind";
 import { addHabit, allMarks, changeHabit, changeMark, deletedHabits, readHabits, removeHabit, restoreHabit, viewsOf, writeOrder } from "./store";
 
 type OneHabit = { habit: HabitView };
+/** `undo: null`: it was so already, and there is nothing to take back. */
+type Marked = OneHabit & { undo: Undo | null };
 export interface Deleted { id: string; name: string; when: string }
 /** Which habit, for an action whose `name` is a new name. */
 type Update = Omit<Details, "name"> & { id?: string; habit?: string; name?: string; paused?: boolean; pausedUntil?: string; stopped?: boolean };
@@ -20,8 +22,8 @@ export type Actions = FileActions & {
   "habits.history.v1": { input: Which & { weeks?: number }; output: HistoryView };
   "habits.add.v1": { input: Details; output: OneHabit };
   "habits.update.v1": { input: Update; output: OneHabit };
-  "habits.tick.v1": { input: Which & TickInput & { date?: string }; output: OneHabit };
-  "habits.skip.v1": { input: Which & { date?: string; skip?: boolean }; output: OneHabit };
+  "habits.tick.v1": { input: Which & TickInput & { date?: string }; output: Marked };
+  "habits.skip.v1": { input: Which & { date?: string; skip?: boolean }; output: Marked };
   "habits.order.v1": { input: { ids: string[] }; output: { ids: string[] } };
   "habits.delete.v1": { input: Which; output: { id: string; name: string } };
   "habits.deleted.v1": { input: Record<string, never>; output: { habits: Deleted[] } };
@@ -91,13 +93,13 @@ export default defineWorker<Actions>({
   },
   async "habits.tick.v1"(input, ctx) {
     const today = localDay(), h = findHabit(await readHabits(ctx), input ?? {}), day = cleanDay(input?.date, today);
-    await changeMark(ctx, h, day, (was) => ticked(h, day, was, input ?? {}));
-    return one(ctx, h, today);
+    const { was, now } = await changeMark(ctx, h, day, (mark) => ticked(h, day, mark, input ?? {}));
+    return { ...await one(ctx, h, today), undo: backTo(h, dateText(day), was, now, input?.add !== undefined) };
   },
   async "habits.skip.v1"(input, ctx) {
     const today = localDay(), h = findHabit(await readHabits(ctx), input ?? {}), day = cleanDay(input?.date, today);
-    await changeMark(ctx, h, day, (was) => skipped(h, day, was, input?.skip !== false, today));
-    return one(ctx, h, today);
+    const { was, now } = await changeMark(ctx, h, day, (mark) => skipped(h, day, mark, input?.skip !== false, today));
+    return { ...await one(ctx, h, today), undo: backTo(h, dateText(day), was, now, false) };
   },
   async "habits.order.v1"(input, ctx) {
     const wanted = Array.isArray(input?.ids) ? input.ids : [], have = (await readHabits(ctx)).map((h) => h.id);

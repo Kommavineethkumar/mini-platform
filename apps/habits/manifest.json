@@ -765,7 +765,8 @@
               "recent",
               "note"
             ]
-          }
+          },
+          "undo": {"type": ["object", "null"], "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {"id": {"type": "string"}, "date": {"type": "string"}, "amount": {"type": "integer"}, "add": {"type": "integer"}, "skip": {"type": "boolean"}}}, "title": {"type": "string"}}, "required": ["action", "input", "title"], "description": "How to take this change back: one of Habits' own actions and its input. Null when it was so already."}
         },
         "required": ["habit"]
       },
@@ -857,7 +858,8 @@
               "recent",
               "note"
             ]
-          }
+          },
+          "undo": {"type": ["object", "null"], "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {"id": {"type": "string"}, "date": {"type": "string"}, "amount": {"type": "integer"}, "add": {"type": "integer"}, "skip": {"type": "boolean"}}}, "title": {"type": "string"}}, "required": ["action", "input", "title"], "description": "How to take this change back: one of Habits' own actions and its input. Null when it was so already."}
         },
         "required": ["habit"]
       },

@@ -232,6 +232,27 @@ describe("the widget", () => {
     expect((await press(untick?.undo)).habit.today.state).toBe("done");
     expect((await press(less)).habit.today.amount).toBe(1);
   });
+  it("takes back what a press really did, also from a card that had not caught up", async () => {
+    await add({ name: "Read" }); await add({ name: "Drink water", amount: 8 });
+    type Back = { action: string; input: unknown } | null;
+    const press = async (a: { id: string; input?: unknown } | undefined) => run((a?.id ?? "") as "habits.skip.v1", a?.input as Actions["habits.skip.v1"]["input"]);
+    const undo = async (u: Back) => (await run((u?.action ?? "") as "habits.skip.v1", u?.input as Actions["habits.skip.v1"]["input"])).habit.today;
+    const row = async (title: string) => (await widget()).items?.find((i) => i.title === title);
+    const read = await row("Read"), water = await row("Drink water");
+    // Done in the app meanwhile, then skipped from the old card: the skip takes the tick away, and Undo brings it back.
+    await run("habits.tick.v1", { name: "Read" });
+    expect(await undo((await press(read?.more?.[0])).undo)).toMatchObject({ state: "done", amount: 1 });
+    await run("habits.tick.v1", { name: "Drink water", amount: 8 });
+    expect(await undo((await press(water?.more?.[0])).undo)).toMatchObject({ state: "done", amount: 8 });
+    // Ticked twice: the second press changed nothing, so it has no Undo that would take the first away.
+    expect((await press(read?.action)).undo).toBeNull();
+    await run("habits.tick.v1", { name: "Drink water", amount: 0 });
+    expect((await press({ id: "habits.tick.v1", input: { name: "Drink water", add: -1 } })).undo).toBeNull();
+    // One added, two more since: Undo takes only its own one off.
+    const { undo: one } = await press(water?.action);
+    await run("habits.tick.v1", { name: "Drink water", add: 2 });
+    expect(await undo(one)).toMatchObject({ amount: 2 });
+  });
   it("ticks and counts in place, and Undo puts back exactly what was there", async () => {
     await add({ name: "Read" }); await add({ name: "Drink water", amount: 8 });
     const press = async (a: { id: string; input?: unknown } | undefined) => run((a?.id ?? "") as "habits.tick.v1", a?.input as Actions["habits.tick.v1"]["input"]);
