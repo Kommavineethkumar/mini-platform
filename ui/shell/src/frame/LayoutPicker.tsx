@@ -185,8 +185,8 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
     if (!d.ok) { toast(d.message, { icon: "warn" }); return; }
     saveCopy(d);
   };
-  // Simple first: the first saved layouts, then one More… row for the rest: older layouts and templates, Shared with me,
-  // Proposed changes, the arrangements, the layout editor and layout files.
+  // Simple first: the first saved layouts, then one More… row for the rest: older layouts and templates, the arrangements,
+  // the layout editor and layout files. What someone shared or proposed is news, so it stays in sight.
   const [moreOpen, reveal] = useMoreFold();
   const folded = !moreOpen;
   const shownSaved = folded ? saved.slice(0, SAVED_SHOWN) : saved;
@@ -195,7 +195,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
   useLayoutEffect(() => {
     if (!moreOpen) return;
     const next = list.current?.querySelectorAll<HTMLElement>(".lp-apply")[SAVED_SHOWN]
-      ?? afterMore.current?.parentElement?.querySelector<HTMLElement>(".lp-shared [role=\"menuitem\"]:not(:disabled), .lp-preset:not(:disabled)");
+      ?? afterMore.current?.parentElement?.querySelector<HTMLElement>(".lp-preset:not(:disabled)");
     next?.focus({ preventScroll: true });
   }, [moreOpen]);
   const doPropose = (s: SavedLayout) => () => { void propose(s).then((r) => toast(r.message, { icon: r.ok ? "check" : "warn" })); };
@@ -282,20 +282,20 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
             <button type="submit" class="lp-savebtn">Save layout</button>
           </div>
         </form> : <MenuItem icon="plus" onClick={() => setSaving(true)}>Save this layout…</MenuItem>}
-        {folded && <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem>}
-        <span ref={afterMore} hidden />
-        {!folded && portal && shared.length > 0 && (
+        {portal && shared.length > 0 && (
           <>
             <div class="lp-h">Shared with me</div>
             <div class="lp-shared" role="group" aria-label="Shared with me">{shared.map((r) => <ReceivedRow key={r.id} r={r} run={run} />)}</div>
           </>
         )}
-        {!folded && portal && props.length > 0 && (
+        {portal && props.length > 0 && (
           <>
             <div class="lp-h">Proposed changes</div>
             <div class="lp-shared" role="group" aria-label="Proposed changes">{props.map((r) => <ReceivedRow key={r.id} r={r} run={run} manager />)}</div>
           </>
         )}
+        {folded && <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem>}
+        <span ref={afterMore} hidden />
         {/* Simple first: how many panes, what was saved and saving are in sight; the arrangements, the editor and layout files wait
             behind the same More… row. */}
         {!folded && <>
