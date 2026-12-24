@@ -133,6 +133,26 @@ describe("the cards", () => {
     await show(digest([], { last: { cmd: "c3", ok: true, say: "Ben has your reply." } }));
     expect([root.querySelector("textarea"), said()]).toEqual([null, "Ben has your reply."]);
   });
+  it("keeps what is being written when nothing waits any more, and while another one is answered first", async () => {
+    const other: TeamEntry = { ...ask, id: "t-9", who: "Cy", words: "Who has the key?" };
+    await show(digest([ask]));
+    await act(async () => { button("Reply").click(); });
+    await type("Half a thou");
+    // The computer sends nothing at all once nothing waits.
+    await show(null);
+    expect(root.querySelector("textarea")?.value).toBe("Half a thou");
+    await show(digest([other, ask]));
+    await act(async () => { button("Reply").click(); });
+    await type("I do");
+    await act(async () => { button("Send").click(); });
+    await show(digest([ask], { last: { cmd: `c${n}`, ok: true, say: "Cy has your reply." } }));
+    expect(root.querySelector("textarea")).toBeNull();
+    await act(async () => { button("Reply").click(); });
+    expect(root.querySelector("textarea")?.value).toBe("Half a thou");
+    await act(async () => { button("Cancel").click(); });
+    await act(async () => { button("Reply").click(); });
+    expect(root.querySelector("textarea")?.value).toBe("");
+  });
   it("offers I have this for a task, without Mark read where it is the person's to do, and no Send where nobody may write", async () => {
     await show(digest([{ ...ask, read: undefined, take: true, closed: "This conversation is closed." } as TeamEntry]));
     expect([...root.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["I have this", "Reply"]);
