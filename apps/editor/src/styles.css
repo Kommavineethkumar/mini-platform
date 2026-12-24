@@ -407,7 +407,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .rep-hit { align-items: center; gap: var(--sp-2); padding-left: var(--sp-8); }
 .ed .rep-hit .tx { flex: 1; }
 .ed .rep-hit del { text-decoration-thickness: 1px; background: var(--danger-wash); color: var(--danger-ink); border-radius: var(--r-2xs); }
-.ed .rep-hit ins { margin-left: 2px; text-decoration: none; background: var(--ok-wash); color: var(--ok-ink); border-radius: var(--r-2xs); font-weight: var(--fw-semibold); }
+.ed .rep-hit ins { margin-left: var(--sp-05); text-decoration: none; background: var(--ok-wash); color: var(--ok-ink); border-radius: var(--r-2xs); font-weight: var(--fw-semibold); }
 .ed .rep-hit.off { color: var(--muted); }
 .ed .rep-hit.off del { text-decoration: none; background: transparent; color: inherit; }
 .ed .fif-file .odd { flex: none; color: var(--warn-ink); font-size: var(--fs-meta); }

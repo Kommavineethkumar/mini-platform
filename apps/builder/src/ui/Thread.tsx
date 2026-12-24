@@ -380,6 +380,20 @@ export function lastAsk(turns: readonly Pick<Turn, "ask">[]): string | undefined
   return undefined;
 }
 
+/** The words last handed in to a box. Kept outside the component, since the chat goes away while another screen shows. */
+let lastHandedIn = "";
+
+/**
+ * What the box holds once `ask` is handed in. Words handed in before and left as they were are replaced; words the person
+ * typed stay, with the new ones on a line under them. A box that already has the ask in it stays as it is.
+ */
+export function handIn(text: string, ask: string): string {
+  const kept = lastHandedIn && text.endsWith(lastHandedIn) ? text.slice(0, text.length - lastHandedIn.length).trimEnd() : text.trimEnd();
+  if (kept.includes(ask.trim())) return text;
+  lastHandedIn = ask;
+  return kept ? `${kept}\n${ask}` : ask;
+}
+
 export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, fill: fillAsk, onFilled, words, top, ask, lineUp, question: planQuestion, where, unsent }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() ?? "");
   const wordsRef = useRef(words);
@@ -461,21 +475,17 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
     setFilled(idea);
     boxRef.current?.querySelector("textarea")?.focus();
   };
-  // Words handed in from outside the chat (a note that came back, a part to change from About this
-  // app): they wait for Send. Words the person typed stay above them; only words handed in the same way are replaced.
+  // Words handed in from outside the chat (a note that came back, a part to change from About this app): they wait for Send.
+  // What the person typed is never lost: `handIn` says what the box holds after it.
   const fillKey = fillAsk?.key;
   const fillRef = useRef(fillAsk);
   fillRef.current = fillAsk;
   const onFilledRef = useRef(onFilled);
   onFilledRef.current = onFilled;
-  const handedIn = useRef("");
   useEffect(() => {
     const fillAsk = fillRef.current;
     if (fillKey === undefined || !fillAsk) return;
-    const typed = text.trim() && text !== handedIn.current && text.trim() !== fillAsk.ask.trim();
-    const next = typed ? `${text.trimEnd()}\n${fillAsk.ask}` : fillAsk.ask;
-    handedIn.current = next;
-    setText(next);
+    setText(handIn(text, fillAsk.ask));
     onFilledRef.current?.(fillKey);
     setFilled(null);
     boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true });
