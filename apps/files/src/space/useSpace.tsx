@@ -2,6 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { api } from "../api";
+import { COPIES_KEY } from "../copies/useCopies";
 import { useLabSwitch } from "../labSwitch";
 import type { MoreRow } from "../MoreMenu";
 import { SpaceSheet } from "./SpaceSheet";
@@ -23,10 +24,12 @@ export interface SpaceNeeds {
   gone: (path: string) => void;
   /** Read the folder on screen again. */
   refresh: () => void;
+  /** Go through the copies in this folder, while Labs' Clear out copies is on. */
+  copies: (folder: string) => void;
 }
 
 export function useSpace(needs: SpaceNeeds): { rows: MoreRow[]; layer: ComponentChildren } {
-  const on = useLabSwitch(SPACE_KEY);
+  const on = useLabSwitch(SPACE_KEY), clears = useLabSwitch(COPIES_KEY);
   const [open, setOpen] = useState<{ folder: string; workspace: string | undefined }>();
   const mine = on && open && open.workspace === needs.workspace ? open : undefined;
   useEffect(() => { if (open && !mine) setOpen(undefined); }, [open, mine]);
@@ -35,6 +38,7 @@ export function useSpace(needs: SpaceNeeds): { rows: MoreRow[]; layer: Component
     rows: [{ key: "space", label: "What takes up space", icon: "chart", onSelect: () => setOpen({ folder: needs.folder, workspace: needs.workspace }) }],
     layer: mine && <SpaceSheet folder={mine.folder} onClose={() => setOpen(undefined)} host={{
       busy: needs.busy,
+      copies: clears ? (folder) => { setOpen(undefined); needs.copies(folder); } : undefined,
       open: (path, kind) => needs.guard(() => { setOpen(undefined); needs.show(path, kind); }),
       trash: (path, done, failed) => {
         if (!needs.available()) { failed("Files is busy with another change. Try again in a moment."); return; }
