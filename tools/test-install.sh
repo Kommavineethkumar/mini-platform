@@ -115,7 +115,7 @@ linux_suite() {
   check "desktop entry points at the installed binary" grep -q "^Exec=$home/.local/bin/mini %u\$" "$home/.local/share/applications/mini.desktop"
   check "icons installed" test -f "$home/.local/share/icons/hicolor/256x256/apps/mini.png"
   check "SHA-256 was checked" grep -q 'SHA-256 ok' <<<"$out"
-  check "next steps are printed" grep -q 'Next:' <<<"$out"
+  check "next steps are printed" grep -q '^Open it from your applications menu' <<<"$out"
   check "no temporary files left behind" test -z "$(ls -A "$work/tmp")"
   check "no stray .mini.new file" test -z "$(find "$home/.local/bin" -mindepth 1 ! -name mini)"
 
