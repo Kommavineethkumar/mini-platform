@@ -7,7 +7,7 @@ import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, Field, Icon, MenuItem, MenuSep, useListMotion } from "@mini/kit";
 import { inspectTeamRoomRecovery, type TeamRoomRecoveryState } from "@mini/sdk";
-import { followPhase, followTarget, landingProblem, stepFrom, stepTab, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
+import { followPhase, followTarget, landingProblem, personLabel, stepFrom, stepTab, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
 import { hostOf } from "../core/url";
 import { mini } from "../mini";
 import { evalIn, findIn, navigate, pages, waitLoaded, webviewIdOf } from "../pages";
@@ -1013,9 +1013,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
             </Button>}
           {presentationFence && manageGuests && !guestReview && presentationCanRemove && !!presentationGuests?.length && <ul aria-label="Invited guests">
             {presentationGuests.map((person) => {
-              const name = person.name || person.id;
-              const label = presentationGuests.some((other) => other.id !== person.id && other.name === person.name)
-                ? `${name} (${person.id})` : name;
+              const label = personLabel(presentationGuests, person);
               return <li key={person.id}><Button disabled={savedBusy || busy} onClick={() => setGuestReview({ mode: "remove", person, label })}>
                 Review removing {label}
               </Button></li>;
@@ -1028,9 +1026,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
             {candidateList && <>
               {candidateList.candidates.length ? <ul aria-label="Eligible teammates">
                 {candidateList.candidates.map((person) => {
-                  const name = person.name || person.id;
-                  const label = candidateList.candidates.some((other) => other.id !== person.id && other.name === person.name)
-                    ? `${name} (${person.id})` : name;
+                  const label = personLabel(candidateList.candidates, person);
                   return <li key={person.id}><Button disabled={savedBusy || busy} onClick={() => {
                     if (candidateList.draft === guestDraft.current) setGuestReview({ mode: "invite", person, label });
                   }}>

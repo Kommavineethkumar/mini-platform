@@ -239,6 +239,8 @@ export function filterActions(actions: ActionInfo[], f: ToolFilter): ActionInfo[
     }
     // A run draws on its own board with its own tools (core/liveboard/). These are how the apps carry that, how agents from outside draw, and how a person keeps their kits.
     if (/^canvas\.((live)?board|kit)\./.test(a.id)) return false;
+    // The person's own limit on the app (Settings › Agent). The host refuses such a call anyway; not offering it saves the try.
+    if (a.agentUse === "off" || (a.agentUse === "read" && a.sideEffect !== "none")) return false;
     if (isTableRead(a) && f.tables !== true) return false;
     if (isConnectAction(a)) {
       // Starting a program is not a read, and its side effect is "none" only because the host asks the person itself.

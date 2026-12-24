@@ -4,7 +4,7 @@
 // this" applies it with one undo step. Only structure is on the tape, never what was in the panes, and the dialog says so.
 // The dialog wears the Share layout dialog's look (frame/shareLayout.css); the diagram is deskTape.css.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, RewindScrubber, useFocusScope, useOverlayHold } from "@mini/kit";
+import { Icon, RewindScrubber, useFocusScope, useOverlayHold, useLeaving } from "@mini/kit";
 import "./shareLayout.css";
 import "./layoutPicker.css";
 import "./deskTape.css";
@@ -68,6 +68,7 @@ function mainBox(): Box | null {
 
 /** While a Tape frame is previewed, the panes become a diagram of that moment. Takes no pointer and no focus. */
 export function TapePreviewMount() {
+  const leaving = useLeaving<HTMLDivElement>();
   const id = labTape.value ? tapePreview.value : null;
   void deskTape.value;
   const m = tapeMoment(id);
@@ -75,7 +76,7 @@ export function TapePreviewMount() {
   if (!m) return null;
   const box = mainBox() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
   return (
-    <div class="dt-preview" data-testid="tape-preview" aria-hidden="true" style={{ left: box.left, top: box.top, width: box.width, height: box.height }}>
+    <div ref={leaving} class="dt-preview" data-testid="tape-preview" aria-hidden="true" style={{ left: box.left, top: box.top, width: box.width, height: box.height }}>
       <div class="dt-preview-head"><Icon name="history" size={12} />{momentWhen(m.at, Date.now())} · Enter puts the desk back like this</div>
       <DeskDiagram m={m} big />
     </div>
