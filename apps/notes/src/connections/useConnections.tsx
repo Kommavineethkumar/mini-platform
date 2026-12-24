@@ -40,6 +40,8 @@ interface Done { words: string; texts: { id: string; title: string; before: stri
 
 export interface Connections {
   shown: boolean;
+  /** Close the page: another one takes its place. */
+  hide: () => void;
   row: ComponentChildren; page: ComponentChildren;
   /** One line at the foot of the app: links left on an old title, or what was just changed, with Undo. */
   notice: ComponentChildren;
