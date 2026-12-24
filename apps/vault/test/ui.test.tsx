@@ -271,6 +271,8 @@ it("leaves look-alikes out, or adds capitals and a number, when asked", async ()
   await act(async () => clickOn('[aria-label="Reveal generated secret"]'));
   expect(shown()).toMatch(/^[^lI1Oo0]{20}$/);
   await act(async () => press("Passphrase"));
+  expect(host.querySelector(".gen-worth")?.textContent).toContain("as hard to guess as 10 random characters");
+  expect(host.querySelector(".strength")?.textContent).toContain("Strong");
   await act(async () => option("Add capitals and a number").click());
   await act(async () => clickOn('[aria-label="Reveal generated secret"]'));
   expect(shown()).toMatch(/^([A-Z][a-z]+-){6}\d$/);

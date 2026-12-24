@@ -3,7 +3,7 @@ import { Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButt
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, generatePassphrase, generatePassword, kindLabel, passphraseEntropy, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { alphabets, entropy, filterItems, noMatchTitle, siteUrl, generatePassphrase, generatePassword, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
 import { clearCopied, copyText } from "./clipboard";
 import { createReuseTracker, type ReuseTracker } from "./reuse";
@@ -262,6 +262,7 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage, onSaid }: {
         <span>Leave out look-alikes <small>No l, I, 1, O, o or 0, so it is easy to type by hand.</small></span>
       </label>
     </Disclosure>}
+    {mode === "phrase" && <p class="gen-worth">{passphraseWorth(count, forSites)}</p>}
     {mode === "phrase" && <label class="gen-option">
       <input type="checkbox" checked={forSites} onChange={() => setForSites(!forSites)} />
       <span>Add capitals and a number <small>For sites that ask for them.</small></span>
