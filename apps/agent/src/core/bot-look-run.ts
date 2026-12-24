@@ -7,6 +7,7 @@ import { BgCapReached, type BgReservation, releaseBackground, reserveBackground,
 import {
   type BotLooks, comingUp, compareLook, gather, isQuiet, localClock, lookHoursOpen, lookPrompt, lookQuestion, looksOf, nextOpenAt, readLookAnswer, type Seen,
 } from "./bot-looks";
+import { jobDueNow, jobNow, readBotJobs } from "./bot-jobs";
 import { type Added, addBotUpdate, type BotUpdate, parseUpdate, readBotUpdates, takeDueUpdates } from "./bot-updates";
 import { askDiagnosis } from "./diagnose";
 import type { AgentSettings } from "./settings";
@@ -16,6 +17,8 @@ import type { CompleteRequest, Conversation, KvStore, ModelChunk, ModelInfo } fr
 /** The most each call may use. The short question is small on purpose: it is asked for every change. */
 export const LOOK_TOKENS = { askIn: 4_000, askOut: 200, runIn: 36_000, runOut: 3_000, runSteps: 10 } as const;
 const ASK_MS = 45_000;
+/** How many times a day a bot goes on with its own jobs when nothing changed; a change can always bring one on. */
+const JOB_TURNS = 4;
 /** `Run.triggerSource` of the closer look, by which the views tell it from a turn somebody asked for. */
 export const LOOK_SOURCE = "look";
 
@@ -40,6 +43,8 @@ export interface LookState {
   seen?: Seen;
   /** The day the first, wider glance was made: dates come closer though nothing changed. */
   wide?: string;
+  /** Times that day it went on with a job by itself, though nothing changed. */
+  jobTurns?: number;
   /** What was worth a closer look when the day's limit was used up: taken up the next day. */
   left?: string;
 }
@@ -111,16 +116,17 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
   const was = lookStateOf(await d.kv.get<unknown>(key));
 
   /** Written once, at the end: what this look adds to the day, and what the next one compares with. */
-  const spent = { asked: 0, micros: 0 };
+  const spent = { asked: 0, micros: 0, jobTurns: 0 };
   const end = async (outcome: LookOutcome, p: Partial<Pick<LookState, "seen" | "wide" | "left" | "why">> = {}, more: Partial<LookResult> = {}): Promise<LookResult> => {
     await updateKvAtomic<LookState>(d.kv, key, (raw) => {
       const cur = lookStateOf(raw);
       const same = cur?.day === day ? cur : undefined;
       const left = "left" in p ? p.left : cur?.left;
       const seen = p.seen ?? cur?.seen, wide = p.wide ?? cur?.wide;
+      const jobTurns = (same?.jobTurns ?? 0) + spent.jobTurns;
       return {
         v: 1, day, looks: (same?.looks ?? 0) + 1, asked: (same?.asked ?? 0) + spent.asked, micros: (same?.micros ?? 0) + spent.micros, lastAt: at, last: outcome,
-        ...(p.why ? { why: p.why } : {}), ...(seen ? { seen } : {}), ...(wide ? { wide } : {}), ...(left ? { left } : {}),
+        ...(p.why ? { why: p.why } : {}), ...(seen ? { seen } : {}), ...(wide ? { wide } : {}), ...(jobTurns ? { jobTurns } : {}), ...(left ? { left } : {}),
       };
     });
     return { outcome, updates: [], ...more };
@@ -140,7 +146,11 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
   const { changes, seen } = compareLook(was?.seen, got);
   // the first glance of a day is made though nothing changed: dates came a day closer
   const wide = was?.wide !== day;
-  if (!changes.length && !wide && !o.asked) return end("nothing_new", { seen });
+  // a longer job goes on when its day came or its own step is next, a few times a day at most: no question is needed for it
+  const jobs = (await readBotJobs(d.kv, bot.id).catch(() => [])).filter((j) => j.state === "going");
+  const turns = was?.day === day ? was.jobTurns ?? 0 : 0;
+  const goOn = o.asked || turns >= JOB_TURNS ? undefined : jobs.find((j) => jobDueNow(j, day) && (wide || jobNow(j)?.who === "me"));
+  if (!changes.length && !wide && !o.asked && !goOn) return end("nothing_new", { seen });
 
   const found = resolveBackground({ setting: l.model, models: await d.models(), modelPrices: d.settings.modelPrices });
   if (found.kind === "none") return end("no_model", { why: found.reason });
@@ -172,10 +182,11 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
   };
 
   const told = await readBotUpdates(d.kv, bot.id);
-  let about = "";
-  if (!o.asked) {
+  let about = goOn ? `Go on with the job "${goOn.title}": ${jobNow(goOn)?.text ?? "look at it again"}.` : "";
+  if (goOn) spent.jobTurns = 1;
+  else if (!o.asked) {
     const q = lookQuestion({
-      bot, looks: l, day, changes, coming: comingUp(got.items, day), already: told.slice(0, 15).map((u) => u.title), first: !was?.seen, ...(was?.left ? { follow: was.left } : {}),
+      bot, looks: l, day, changes, coming: comingUp(got.items, day), already: told.slice(0, 15).map((u) => u.title), jobs, first: !was?.seen, ...(was?.left ? { follow: was.left } : {}),
     });
     const r = await held(lookAskUsd(model), async () => {
       const a = await askDiagnosis(d.complete, { model, system: q.system, user: q.user, signal: d.signal ?? new AbortController().signal, timeoutMs: ASK_MS, maxTokens: LOOK_TOKENS.askOut });
@@ -196,7 +207,7 @@ export async function runLook(d: LookDeps, bot: Conversation, o: { asked?: boole
     const usd = lookRunUsd(model);
     const r = await held(usd, async () => {
       const out = await d.run({
-        prompt: lookPrompt(l, l.perDay !== undefined ? { left: l.perDay } : {}),
+        prompt: lookPrompt(l, { ...(l.perDay !== undefined ? { left: l.perDay } : {}), jobs: jobs.length > 0 }),
         payload: { ...(about ? { lookInto: about } : {}), changed: changes.slice(0, 24), comingUp: comingUp(got.items, day), laterYouCan: (await d.laterYouCan?.().catch(() => [])) ?? [] },
         model, looks: l, ...(model.free ? {} : { usd }), tokens: LOOK_TOKENS.runIn + LOOK_TOKENS.runOut,
         bring: async (input, runId) => {

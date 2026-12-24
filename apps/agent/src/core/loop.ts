@@ -1,6 +1,8 @@
 import { pathName } from "@mini/kit/src/nativePath";
 import { readWorkspaceRules, withWorkspaceRules } from "./workspace-rules";
 import { parseAddress } from "@mini/types";
+import { jobsBlock, keepJob, keepJobSpec, readBotJobs } from "./bot-jobs";
+import { looksOf } from "./bot-looks";
 import { bringUpdateSpec, broughtBlock, readBotUpdates } from "./bot-updates";
 import { execWakeTool, WAKE_CANCEL, WAKE_LIST, WAKE_SET, WAKE_TOOLS, wakeToolSpecs } from "./bot-wakes";
 import { costPlatform, CostLimit, addCost, priceKnown, prices, validateCostOptions, type AbandonReason, type MeteredIterator } from "./pricing";
@@ -106,6 +108,7 @@ import {
   BOT_MEMORY_TOOLS,
   BOT_STATE_SET,
   BRING_UPDATE,
+  KEEP_JOB,
   DELEGATE_PARALLEL_TOOL,
   DELEGATE_TOOL,
   ESCALATE_MODEL,
@@ -310,7 +313,7 @@ const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
   TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, PROJECT_ASK, MAIL_SEND_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
-  WAKE_SET, WAKE_LIST, WAKE_CANCEL, BRING_UPDATE,
+  WAKE_SET, WAKE_LIST, WAKE_CANCEL, BRING_UPDATE, KEEP_JOB,
 ]);
 /** Checkpoints kept per chat, files per checkpoint, and characters of inline file previews over all of a chat's checkpoints. */
 const MAX_CHECKPOINTS = 10;
@@ -1418,6 +1421,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   let botStateText = await botStatePrompt();
   // What it brought its person by itself, for the turns after it (a look itself is told apart, in its question).
+  const jobsText = async () => (carries ? jobsBlock(await readBotJobs(p.store, conv!.id).catch(() => [])) : "");
   const broughtText = conv.bot && !isSub && !opts.look && !workRun ? broughtBlock(await readBotUpdates(p.store, conv.id).catch(() => []), now()) : "";
   // Memory (D16): the chat's scopes, the core block for the system prompt and the per-turn recall (MEM3). A chat with memory
   // off neither reads nor writes it.
@@ -1635,8 +1639,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // Labs (Wake me later, off by default): a bot's own run may set its next one (core/bot-wakes.ts).
   const wakeTools = opts.labsWakeLater === true && !!conv.bot && !isSub;
   const wakeConversationId = conv.id;
+  /** This turn put work in a longer job that goes on after it. */
+  let jobKept = false;
   // The bot is looking around by itself (core/bot-look-run.ts): it may bring its person something.
   const looking = conv.bot && !isSub ? opts.look : undefined;
+  // One its person started can carry a longer job (core/bot-jobs.ts): its looks are what goes on with it.
+  const carries = !!conv.bot && !isSub && !workRun && interaction === "act" && !!looksOf(conv.botLooks);
   // Labs (Live board, off by default): the run draws its thinking on a Canvas board and answers people's edits there.
   if (opts.liveBoard?.canvas !== undefined && !isSub) conv.canvas = opts.liveBoard.canvas;
   const board = opts.liveBoard && !isSub
@@ -1653,7 +1661,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let noteSpend: () => void = () => {};
   await board?.readKit();
   const makeSpecs = () =>
-    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(looking ? [bringUpdateSpec(looking.level)] : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+    [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv?.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv?.goal }), ...(wakeTools ? wakeToolSpecs() : []), ...(looking ? [bringUpdateSpec(looking.level)] : []), ...(carries ? [keepJobSpec()] : []), ...(board?.specs() ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
   // Set once a connect call (the host's start of a tool that was set up but not started) went through: the next model turn
   // lists the tools again so the new tool's actions are there.
@@ -2397,6 +2405,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const r = await execWakeTool(tu.name, tu.input, botMem, wakeConversationId, { now: now(), newId, runId });
       if (r?.changed && !botMemSandboxed) await opts.onBotWakesChanged?.().catch(() => undefined);
       return r ? res(botMemSandboxed && r.changed ? `${r.content} (Dry run: nothing was saved.)` : r.content, r.isError) : undefined;
+    }
+    if (tu.name === KEEP_JOB) {
+      if (!carries) return res("Longer jobs are kept by a bot its person started. Do what you can now, and say what is left.", true);
+      if (botMemSandboxed) return res("Dry run: the job was not kept.");
+      const r = await keepJob(p.store, conv!.id, tu.input, now(), newId);
+      if ("error" in r) return res(r.error, true);
+      jobKept = r.job.state === "going";
+      return res(`${r.job.state === "done" ? "The job is finished." : r.made ? "Kept. They see its steps, and you go on with it by yourself." : "Kept."} Its id is ${r.job.id}.`);
     }
     if (tu.name === BRING_UPDATE) {
       if (!looking) return res("Updates are only brought when you look around by yourself. Say it in your answer.", true);
@@ -4458,7 +4474,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const prefixCatalog = catalog && turnMessage && conv.history.includes(turnMessage);
         const prefix = prefixCatalog ? [catalog, recalled.text].filter(Boolean).join("\n\n") : recalled.text;
         const messages = walled(withRecalled(conv.history, turnMessage, prefix));
-        const tailContext = [todo, prefixCatalog ? "" : catalog, botStateText, broughtText, verifyBlock()].filter(Boolean).join("\n\n");
+        const tailContext = [todo, prefixCatalog ? "" : catalog, botStateText, await jobsText(), broughtText, verifyBlock()].filter(Boolean).join("\n\n");
         if (tailContext && messages.length) {
           const last = messages[messages.length - 1];
           const content: ContentBlock[] = typeof last.content === "string" ? [{ type: "text", text: last.content }] : last.content;
@@ -4709,11 +4725,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           else await saveRun();
           continue;
         }
+        // (Not after `keep_job`: "I'll look again on Monday" is then what will happen, by the bot's own looks.)
         // A reply whose last words announce an action ("Let me do that now.") with no tool call behind it leaves the
         // task undone while reading as if it were under way. One nudge: make the call, or say what was not done.
         const skippedBot = awaitingHandoff && requestedBotId && guard.mode === "read" &&
           run.steps.length === 1 && !/[?？؟]/u.test(turn.text);
-        if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && (skippedBot || promisesAction(turn.text))) {
+        if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && (skippedBot || (!jobKept && promisesAction(turn.text)))) {
           promiseNudged = true;
           if (skippedBot) {
             // A discarded draft can otherwise contradict the bot's report in every later turn.

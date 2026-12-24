@@ -4,6 +4,7 @@
 import { Button, Chip, Disclosure, Icon, IconButton, LinkButton, Radio, RadioGroup, Select, Sheet, useFieldId } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { type BotLooks, isQuiet, localClock, LOOK_APPS, LOOK_LIMITS, looksDraft, looksOf } from "../../core/bot-looks";
+import { type BotJob, jobNow } from "../../core/bot-jobs";
 import type { BotUpdate } from "../../core/bot-updates";
 import type { Conversation } from "../../core/types";
 import { BotFace } from "../BotFace";
@@ -13,7 +14,7 @@ import { toast, toastError } from "../common";
 import { copyText } from "../copy";
 import type { Controller, UiState } from "../controller";
 import { errText } from "./actions";
-import { APP_WORDS, appsWords, clock, comesLine, costLine, dayLine, hoursLine, levelLine, lookedWords, lookLine, modelLine, waitingOf } from "./lookWords";
+import { APP_WORDS, appsWords, clock, comesLine, costLine, dayLine, hoursLine, jobLine, levelLine, lookedWords, lookLine, modelLine, turnWords, waitingOf } from "./lookWords";
 import { botByline, botName } from "./Thread";
 
 const offsetNow = () => -new Date().getTimezoneOffset();
@@ -132,6 +133,29 @@ export function UpdateCard({ c, conv, u, locked }: { c: Controller; conv: Conver
   );
 }
 
+/** A longer job: its steps, whose turn it is, and the press that stops it. The plan is changed by saying so in the chat. */
+function JobCard({ c, conv, job }: { c: Controller; conv: Conversation; job: BotJob }) {
+  const [busy, save] = useSaving(c);
+  const now = jobNow(job);
+  return (
+    <section class="look-card look-job" aria-label={`Job: ${job.title}`}>
+      <div class="look-job-head"><div><h3 class="look-update-title">{job.title}</h3><div class="muted">{jobLine(job)}</div></div>
+        <Button size="sm" kind="ghost" label={`Stop: ${job.title}`} disabled={busy} onClick={() => void save("It could not be stopped", async () => { await c.stopBotJob(conv.id, job.id); toast(c, `${botName(conv)} stopped. What it got ready is still here.`); })}>Stop</Button></div>
+      <Disclosure title="Steps" defaultOpen>
+        <ol class="look-steps">{job.steps.map((st, i) => {
+          const at = st === now;
+          return (
+            <li key={`${i}:${st.text}`} data-state={st.done ? "done" : at ? st.who : "ahead"} aria-current={at ? "step" : undefined}>
+              <span class="look-step-dot" aria-hidden="true">{st.done ? <Icon name="check" size={12} /> : at && st.who === "you" ? <Icon name="hand" size={12} /> : at && st.who === "wait" ? <Icon name="clock" size={12} /> : null}</span>
+              <span><span class="look-step-t">{st.text}</span>{st.done && <span class="sr-only"> (done)</span>}{(st.note || at) && <span class="look-step-n">{st.note || turnWords(st)}</span>}</span>
+            </li>
+          );
+        })}</ol>
+      </Disclosure>
+    </section>
+  );
+}
+
 const BECAME: Record<BotUpdate["state"], string> = { done: "Done", dropped: "Not needed", later: "Later", new: "" };
 
 /** At the end of a bot's chat: what it brought and is still open, what it is doing about looking now, and what became of the rest. */
@@ -144,7 +168,8 @@ export function LookThread({ c, s, conv, locked }: { c: Controller; s: UiState; 
   const earlier = (v?.updates ?? []).filter((u) => !waiting.includes(u) && u.showAt <= now).slice(0, 12);
   const words = v?.state ? lookedWords(v.state.last, l) : "";
   const first = !!l && !looking && !waiting.length && !!words && !!v?.state && now - v.state.lastAt < 10 * 60_000 && now - l.startedAt < 10 * 60_000;
-  if (!looking && !waiting.length && !earlier.length && !first) return null;
+  const jobs = (v?.jobs ?? []).filter((j) => j.state === "going");
+  if (!looking && !waiting.length && !earlier.length && !first && !jobs.length) return null;
   return (
     <div class="look-thread">
       {earlier.length > 0 && (
@@ -152,6 +177,7 @@ export function LookThread({ c, s, conv, locked }: { c: Controller; s: UiState; 
           <ul>{earlier.map((u) => <li key={u.id}><span>{u.title}</span><span class="muted">{u.state === "later" ? `Back ${whenText(u.backAt, now)}` : BECAME[u.state]}</span></li>)}</ul>
         </Disclosure>
       )}
+      {jobs.map((j) => <JobCard key={j.id} c={c} conv={conv} job={j} />)}
       {waiting.map((u) => (
         <div class="look-said" key={u.id}><BotFace s={s} bot={conv} size="sm" still /><UpdateCard c={c} conv={conv} u={u} locked={locked} /></div>
       ))}

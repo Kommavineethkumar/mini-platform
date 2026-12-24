@@ -1,4 +1,5 @@
 // The words for a bot that looks around by itself: its terms, when it looks next, how the last look ended, what it cost. Pure.
+import { type BotJob, jobDone, jobNow, type JobStep } from "../../core/bot-jobs";
 import { type BotLooks, isQuiet, type LookApp, nextLookAt, nextOpenAt } from "../../core/bot-looks";
 import { type BotUpdate, isWaiting } from "../../core/bot-updates";
 import { money, noModelWords } from "../backgroundWords";
@@ -64,6 +65,18 @@ export function lookedWords(outcome: string | undefined, l: BotLooks | undefined
     case "failed": return "I couldn't finish looking. I'll try again at the next look.";
     default: return `I looked at ${l ? appsWords(l) : "your apps"}. Nothing needs you right now.`;
   }
+}
+
+/** "Thursday 2 April", for a day a job names. */
+export const dayWords = (day: string, locale?: string): string => new Date(`${day}T12:00:00`).toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
+/** Whose turn a step is, for the line under it when nothing else was said about it. */
+export const turnWords = (s: Pick<JobStep, "who">): string => (s.who === "you" ? "Your turn" : s.who === "wait" ? "Waiting for this" : "Next, by itself");
+/** A longer job in one line: how far it is, and whose turn it is. */
+export function jobLine(j: BotJob, locale?: string): string {
+  const now = jobNow(j);
+  const far = `${jobDone(j)} of ${j.steps.length} steps done`;
+  const turn = now?.who === "you" ? "your turn" : now?.who === "wait" ? "waiting" : "";
+  return [far, turn, j.due ? `by ${dayWords(j.due, locale)}` : ""].filter(Boolean).join(" · ");
 }
 
 export const waitingOf = (v: BotLookView | undefined, now: number): BotUpdate[] => (v?.updates ?? []).filter((u) => isWaiting(u, now));
