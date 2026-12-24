@@ -94,7 +94,7 @@ export function SharedPanel(p: SharedPanelProps) {
       footer={p.canShare && all.length > 0 && !shut && <>
         <Button size="sm" icon="list" onClick={p.onBookOfCommands}>Make a runbook from commands…</Button>
         <Button size="sm" icon="plus" onClick={p.onNewBook}>New runbook…</Button>
-        <Button size="sm" icon="share" onClick={p.onShareLast}>Share the last command…</Button>
+        <Button size="sm" icon="users" onClick={p.onShareLast}>Share the last command…</Button>
       </>}>
       <div ref={body}>{all.length > 0 && !shut && p.state !== "failed" ? <>
           {books.length > 0 && <h3 class="spanel-group">Runbooks</h3>}

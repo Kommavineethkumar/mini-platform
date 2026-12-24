@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren, RefObject } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, ago, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { MAX_NAME } from "../core/draftCreate";
 import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
@@ -23,6 +23,7 @@ import { StarterPicture } from "./StarterPictures";
 import { READY, READY_CARDS } from "../core/ready";
 import { ReadyChoice, useReadyChoice } from "./ReadyChoice";
 import { KeysDialog, START_KEYS } from "./WorkingSheets";
+import { agoInside } from "./when";
 
 /** Whether the person has worked on this draft, so Start offers "Continue <name>": a saved project, or a blueprint they changed. */
 export function hasRecentWork(d: Draft): boolean {
@@ -35,8 +36,7 @@ export const appName = (p: Pick<ProjectInfo, "name" | "ask">): string => p.name.
 
 /** "Edited 5 min ago", "Edited yesterday", "Edited Dec 3", from the kit's `ago`. */
 export function editedAgo(at: number, now = Date.now()): string {
-  const when = ago(at, now);
-  return `Edited ${/^[A-Z][a-z]+ \d/.test(when) ? when : when.charAt(0).toLowerCase() + when.slice(1)}`;
+  return `Edited ${agoInside(at, now)}`;
 }
 
 /** How long an app counts as new on Start: a day from when it was first kept. */
