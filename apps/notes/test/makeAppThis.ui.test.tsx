@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { showWords } from "./showWords";
 import { makeAppSwitch } from "@mini/kit";
 import type { MiniCollab } from "@mini/sdk";
 
@@ -89,6 +90,8 @@ describe(MAKE, () => {
     sdk.params = back.params;
     await act(async () => { render(<App />, host); });
     await tick();
+    expect(host.querySelector(".editor .panes")?.textContent).toContain("our words");
+    await showWords(host);
     expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]')?.value).toBe("Team plan\nour words");
   });
 });
