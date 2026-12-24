@@ -42,7 +42,9 @@ to drop on, so loose things are sorted without going back and forth. What is put
 ## In the apps
 
 While the sidebar is a project, the apps that list things show the project's first, under "In <its name>": the notes in Notes, the apps in
-Builder, the sessions in Creative (after what is on now), and its pages on the Browser's new tab page, closed ones too. A search still
+Builder, the sessions in Creative (after what is on now), the PDFs in Reader, the files on the Editor's welcome screen, and its pages on
+the Browser's new tab page. The Browser and the Editor show closed ones too. Canvas and Files keep no list of their own: their boards and
+places are the sidebar's rows, which the project already lists. A search still
 looks through everything. The shell tells each of these apps only its own ids (`frame/projectFrames.ts`, `@mini/kit` `projectHere.ts`),
 says nothing to an app with nothing in the project, and takes it back while presenting, locked or watched. The Agent is not told.
 
@@ -54,9 +56,9 @@ card and the person accepts them; here it belongs to the project.
 | Part | What it does |
 | --- | --- |
 | Kind of work | Research, development or something else. Sets the words it starts with and the apps that join the project. |
-| How the Agent should work here | Goes with the project when the person asks the Agent about it. |
-| Folder | Where the setup's Terminal starts. |
-| Variables | Set before the setup commands. One that reads as a password or key is refused, with a pointer to Vault. |
+| How the Agent should work here | Goes with the project in every chat started from it. |
+| Folder | Where the setup and every terminal started from the project begin. |
+| Variables | Set in those terminals. One that reads as a password or key is refused, with a pointer to Vault. |
 | Setup commands | One a line, run in order in a Terminal the person sees, only on "Save and run setup". |
 
 * **Asked once.** A project the person made, with something in it, asks "Set up an environment for it?" with the likelier kind first, and
@@ -65,6 +67,9 @@ card and the person accepts them; here it belongs to the project.
   It asks what it needs, then proposes a block the chat draws as a card. "Review and save" opens the project's own sheet filled in
   with it, and only the person saves. The Agent gets no new permission or action: it writes an answer, and a block with anything
   that would be refused by hand is not drawn as a card.
+* **Work started here has it.** Under the environment's line are two presses: "New chat", with the project attached as the chip the person
+  sees, and "New terminal", in its folder with its variables set, or "New note" for research. The plus beside Agent and Terminal in the
+  project does the same. What is made goes in the project. A chat started anywhere else is told nothing.
 * **What the Agent is told** is the names of the variables, not their values.
 * **What it is not.** It is not a sandbox: Mini does not limit the network for a project, so there is no setting that says it does. Which
   computer the work runs on is still the window's own environment in the account menu. The commands are written for a Unix shell and
@@ -113,5 +118,4 @@ project with a team, and the Agent reading a project by itself.
 ## Next
 
 1. The pane arrangement of a project, kept and brought back with it.
-2. The project's things first in Canvas, Reader, the Editor and Files.
-3. New chats and terminals started from inside a project using its environment without being asked about it.
+2. With the owner's say: sharing what is in a project, the Agent reading a project by itself, and one project asking another.
