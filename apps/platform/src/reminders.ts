@@ -5,16 +5,16 @@ import { minutesAhead, wallAt, type InZone } from "@mini/types/reminderDays";
 import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { readWidgetWhen } from "@mini/types/widgetWhen";
 import { REMINDER_ACTION, REMINDER_PREFIX, bounded, coded, reminderAgain, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen } from "./core";
-import { CAME_KEY, CAME_MOST, LATER, MIN, MISSED_MS, WATCH_KEY, goingTimer, isHabit, laterAt, laterTimes, longerTimer, moved, nextOf, onward, passed, pausedTimer, readCame, readKept, readWatch, repeating, timerLength, timerWords, turnWatch, unknown, type Came, type Kept, type Later, type LaterTimes, type Watch } from "./reminderKeep";
+import { CAME_KEY, CAME_MOST, LATER, MIN, MISSED_MS, WATCH_KEY, goingTimer, isHabit, laterAt, laterTimes, longerTimer, moved, nextOf, onward, passed, pausedTimer, readCame, readKept, readWatch, repeating, skipping, timerLength, timerWords, turnWatch, unknown, type Came, type Kept, type Later, type LaterTimes, type Watch } from "./reminderKeep";
 
 type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
 export type Reminder = {
   id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[];
   /** With a moment: again each month or year, on this day of the month. */ repeats?: "month" | "year"; day?: number; timeZone?: string;
-  /** This one time was moved: when it would have come. */ movedFrom?: number;
+  /** This one time was moved: when it would have come. */ movedFrom?: number; /** Its next time was left out, and `nextAt` is the one after it. */ skipped?: true;
   /** A timer of this many minutes; `leftMs` while it is paused. */ timer?: number; leftMs?: number; about?: ReminderAbout;
 };
-export type SetInput = { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string; timer?: number; about?: ReminderAbout };
+export type SetInput = { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string; timer?: number; /** Leave out only its next time. */ skip?: boolean; about?: ReminderAbout };
 /** What takes a change back, as the bar and a widget's notice offer it. */
 export interface Undo { action: "platform.reminder.restore.v1"; input: { id: string; kept?: Kept | null; came?: Came | null }; /** What it does, in a line. */ title: string }
 
@@ -85,7 +85,7 @@ function said(id: string, k: Kept, s?: Schedule): Reminder {
     id, text: k.text, when: k.again ? `Every ${k.again.repeats}` : k.every || k.daily ? (k.at === undefined ? s?.describe : undefined) ?? k.every ?? `Daily at ${k.daily}` : k.at === undefined && k.left === undefined ? s?.describe ?? "" : "Once", nextAt: at,
     ...(k.every ? { every: k.every } : {}), ...(k.daily ? { daily: k.daily, ...(k.days ? { days: k.days } : {}) } : {}),
     ...(k.again ? { repeats: k.again.repeats, day: k.again.day, ...zoned(k.again.zone) } : {}),
-    ...(k.from !== undefined && k.from !== k.at ? { movedFrom: k.from } : {}), ...(timer && !repeating(k) ? { timer: Math.max(1, Math.round(timer / MIN)) } : {}), ...(k.left === undefined ? {} : { leftMs: k.left }),
+    ...(k.from !== undefined && k.from !== k.at ? { movedFrom: k.from } : {}), ...(k.skip !== undefined && k.skip > Date.now() ? { skipped: true as const } : {}), ...(timer && !repeating(k) ? { timer: Math.max(1, Math.round(timer / MIN)) } : {}), ...(k.left === undefined ? {} : { leftMs: k.left }),
     ...(k.about ? { about: k.about } : {}),
   };
 }
@@ -133,7 +133,10 @@ function wanted(input: SetInput, now: number): Kept {
   return { text: words, ...when, ...(when.daily ? { zone: off === undefined || off === minutesAhead(now, here) ? here : off } : {}), ...more };
 }
 export async function setReminder(ctx: WorkerCtx, input: SetInput): Promise<Reminder> {
-  const now = Date.now(), k = wanted(input, now), id = reminderId(input.id, now);
+  const now = Date.now(), asked = wanted(input, now), id = reminderId(input.id, now);
+  if (input.skip === true && (!repeating(asked) || asked.again?.repeats === "year")) throw coded("invalid_input", "skip goes with every, daily or a reminder for every month.");
+  const was = input.id ? await keptOf(ctx, id) : null;
+  const k = skipping(asked, was, input.skip === true, was && input.skip === true && was.at === undefined ? (await find(ctx, id)).at : null, now, zoneHere());
   return said(id, k, await keep(ctx, id, k));
 }
 

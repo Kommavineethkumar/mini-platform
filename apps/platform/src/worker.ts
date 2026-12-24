@@ -5,7 +5,7 @@ import { STORE_PREFIX, bareKey, bounded, clip, coded, commandRun, modelAnswer, n
 import { logAnswer, logPlan, type LogAsk, noProject } from "./commits";
 import { notForOtherApps } from "./teamCallers";
 import { joinDiscussion, listItems, readDiscussion, type Asked, type TeamDiscussion, type TeamItems, type TeamQuestion } from "./team";
-import { laterTimes, type Came, type Watch } from "./reminderKeep";
+import { USUAL, laterTimes, type Came, type LaterTimes, type Watch } from "./reminderKeep";
 import { addReminder, beforeEvening, changeReminder, changeTimer, doneReminder, fireReminder, moveReminder, remindersOf, removeReminder, restoreReminder, setWatch, startTimer, waitingOf, watchOf, type Reminder, type SetInput } from "./reminders";
 import { remindersWidget } from "./remindersWidget";
 import { timersWidget } from "./timersWidget";
@@ -73,7 +73,7 @@ export type Actions = {
   "platform.launcher.show.v1": { input: LauncherShownList; output: { shown: boolean } };
   "platform.reminder.set.v1": { input: SetInput; output: Answer<typeof changeReminder> };
   "platform.reminder.add.v1": { input: Parameters<typeof addReminder>[1]; output: Answer<typeof addReminder> };
-  "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[]; came?: Came[]; stopwatch?: Watch } };
+  "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[]; came?: Came[]; stopwatch?: Watch; later?: LaterTimes } };
   "platform.widget.reminders.v1": { input: Empty; output: ReturnType<typeof remindersWidget> };
   "platform.widget.timers.v1": { input: Empty; output: ReturnType<typeof timersWidget> };
   "platform.reminder.remove.v1": { input: { id: string }; output: Answer<typeof removeReminder> };
@@ -291,8 +291,8 @@ export default defineWorker<Actions>(notForOtherApps({
   "platform.reminder.set.v1": (input, ctx) => changeReminder(ctx, input),
   "platform.reminder.add.v1": (input, ctx) => addReminder(ctx, input),
   async "platform.reminder.list.v1"(_input, ctx) {
-    const reminders = await remindersOf(ctx), came = await waitingOf(ctx), stopwatch = await watchOf(ctx);
-    return { reminders, ...(came.length ? { came } : {}), ...(stopwatch ? { stopwatch } : {}) };
+    const reminders = await remindersOf(ctx), came = await waitingOf(ctx), stopwatch = await watchOf(ctx), later = laterTimes(ctx.settings);
+    return { reminders, ...(later.evening !== USUAL.evening || later.morning !== USUAL.morning ? { later } : {}), ...(came.length ? { came } : {}), ...(stopwatch ? { stopwatch } : {}) };
   },
   async "platform.widget.reminders.v1"(_input, ctx) {
     const now = Date.now(), times = laterTimes(ctx.settings);

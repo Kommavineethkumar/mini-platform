@@ -13,6 +13,8 @@ export interface Kept {
   text: string; at?: number; from?: number; every?: string; daily?: string; days?: number[]; again?: Again;
   /** The zone of a `daily`, so its time stays when the clocks change. */
   zone?: InZone;
+  /** The one time it was asked not to come at, with `at` the one after it. */
+  skip?: number;
   timer?: number; left?: number; about?: ReminderAbout;
 }
 /** One that has been shown and that nobody has answered yet. It is no longer set, unless it repeats. */
@@ -35,8 +37,11 @@ export function readKept(v: unknown): Kept | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const k = v as Record<string, unknown>, g = k.again as Partial<Again> | null | undefined, about = readAbout(k.about);
   if (!words(k.text)) return null;
+  // Written for some hours of December 2026 as the time left out and the one after it, beside the host's own repeat.
+  const pair = k.skip as { at?: unknown; next?: unknown } | null | undefined;
+  if (pair && typeof pair === "object") return readKept({ ...k, skip: undefined, ...(isMs(pair.at) && isMs(pair.next) ? { at: pair.next, from: pair.next, skip: pair.at } : {}) });
   return {
-    text: k.text, ...(isMs(k.at) ? { at: k.at } : {}), ...(isMs(k.from) ? { from: k.from } : {}),
+    text: k.text, ...(isMs(k.at) ? { at: k.at } : {}), ...(isMs(k.from) ? { from: k.from } : {}), ...(isMs(k.at) && isMs(k.skip) ? { skip: k.skip } : {}),
     ...(typeof k.every === "string" && /^\d{1,4}[mhd]$/.test(k.every) ? { every: k.every } : {}),
     ...(typeof k.daily === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(k.daily) ? { daily: k.daily, ...(readDays(k.days) ? { days: readDays(k.days) } : {}), ...(isZone(k.zone ?? k.tzOffsetMinutes) ? { zone: (k.zone ?? k.tzOffsetMinutes) as InZone } : {}) } : {}),
     ...(g && (g.repeats === "month" || g.repeats === "year") && isZone(g.zone) && Number.isInteger(g.day) && Number.isInteger(g.minute) ? { again: { repeats: g.repeats, day: Number(g.day), minute: Number(g.minute), zone: g.zone } } : {}),
@@ -73,7 +78,7 @@ export function nextOf(k: Kept, shown: number, after: number, here: InZone): num
 /** What is kept once it has been shown (or its time let go by), or null when that was all. `at` alone: the host's own repeat runs it. */
 export function onward(k: Kept, shown: number, now: number, here: InZone): Kept | null {
   if (!repeating(k)) return null;
-  const { at: _a, from: _f, ...rest } = k;
+  const { at: _a, from: _f, skip: _s, ...rest } = k;
   const next = nextOf(k, shown, Math.max(now, k.from ?? shown), here);
   if (next === null) return rest;
   if (k.again) return { ...rest, at: next };
@@ -84,11 +89,25 @@ export function onward(k: Kept, shown: number, now: number, here: InZone): Kept 
 }
 /** This one time let go by, before it came: the next one. */
 export function passed(k: Kept, shown: number, now: number, here: InZone): Kept | null {
-  const { at: _a, from: _f, ...rest } = k, next = nextOf(k, shown, Math.max(now, k.from ?? shown), here);
+  const { at: _a, from: _f, skip: _s, ...rest } = k, next = nextOf(k, shown, Math.max(now, k.from ?? shown), here);
   return next === null ? null : { ...rest, at: next, ...(k.again ? {} : { from: next }) };
 }
+/** Set again with the same repeat, so what was done to its next time still holds. */
+const sameRepeat = (a: Kept, b: Kept): boolean => a.every === b.every && a.daily === b.daily && String(a.days) === String(b.days) && !a.again && !b.again;
+/**
+ * `k` as it is set again over `was`. With `skip` its next time (`due`, when the host has one) is left out, and a skip that still
+ * stands is kept; without it, one that was left out is back.
+ */
+export function skipping(k: Kept, was: Kept | null, skip: boolean, due: number | null, now: number, here: InZone): Kept {
+  const held = was && sameRepeat(k, was) ? was : null, left = held?.skip !== undefined && held.skip > now ? held.skip : null;
+  if (!skip) return left !== null && k.every ? { ...k, at: left, from: left } : k;
+  if (left !== null) return { ...k, at: held?.at, from: held?.from, skip: left };
+  const shown = k.at ?? (held ? held.at ?? due : null) ?? nextOf(k, now, now, here) ?? now;
+  const next = passed(held?.from === undefined ? k : { ...k, from: held.from }, shown, now, here) ?? k;
+  return k.again ? next : { ...next, skip: shown };
+}
 /** This one time at another moment. */
-export const moved = (k: Kept, shown: number, to: number): Kept => (repeating(k) ? { ...k, at: to, from: k.from ?? shown } : { ...k, at: to });
+export const moved = (k: Kept, shown: number, to: number): Kept => { const { skip: _s, ...rest } = k; return repeating(k) ? { ...rest, at: to, from: k.from ?? shown } : { ...rest, at: to }; };
 
 export type Later = "hour" | "evening" | "morning";
 export const LATER: readonly Later[] = ["hour", "evening", "morning"];

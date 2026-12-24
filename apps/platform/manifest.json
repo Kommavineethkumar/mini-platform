@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.platform",
   "name": "Platform tools",
-  "version": "1.42.1",
+  "version": "1.43.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1890,6 +1890,10 @@
             "maxLength": 64,
             "description": "With repeats: the person's time zone, such as \"Asia/Kolkata\", so the time stays when the clocks change."
           },
+          "skip": {
+            "type": "boolean",
+            "description": "With every, daily or repeats month: leave out only its next time and go on as before after it. To skip one that is set, give its id and what it has now, with this. Set again without it, the next time is back."
+          },
           "about": {
             "type": "object",
             "description": "What it is about, which the reminder can open again: a view of an app by its params, or a web page by its address.",
@@ -1988,6 +1992,9 @@
           "timeZone": {
             "type": "string"
           },
+          "skipped": {
+            "type": "boolean"
+          },
           "about": {
             "type": "object",
             "properties": {
@@ -2079,6 +2086,9 @@
                 "timeZone": {
                   "type": "string"
                 },
+                "skipped": {
+                  "type": "boolean"
+                },
                 "about": {
                   "type": "object",
                   "properties": {
@@ -2116,6 +2126,18 @@
                 "id",
                 "text"
               ]
+            }
+          },
+          "later": {
+            "type": "object",
+            "description": "Minutes of the day that this evening and tomorrow morning mean, when the person set their own.",
+            "properties": {
+              "evening": {
+                "type": "number"
+              },
+              "morning": {
+                "type": "number"
+              }
             }
           },
           "came": {
