@@ -32,15 +32,15 @@
 .ph-tile[data-mark="leave"] > img { opacity: .38; }
 .ph-plain { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-15); width: 100%; height: 100%; box-sizing: border-box; padding: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
 .ph-plain > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ph-tag { position: absolute; top: var(--sp-15); right: var(--sp-15); display: flex; align-items: center; gap: var(--sp-1); height: 20px; padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--pop); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; box-shadow: 0 0 0 1px var(--hair); }
-.ph-mark { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-05); min-width: 20px; height: 20px; box-sizing: border-box; border-radius: var(--r-pill); background: var(--pop); color: var(--muted); box-shadow: 0 0 0 1px var(--hair); font-size: var(--fs-meta); }
+.ph-tag { position: absolute; top: var(--sp-15); right: var(--sp-15); display: flex; align-items: center; gap: var(--sp-1); height: 20px; padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--pop); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; box-shadow: var(--card-shadow); }
+.ph-mark { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-05); min-width: 20px; height: 20px; box-sizing: border-box; border-radius: var(--r-pill); background: var(--pop); color: var(--muted); box-shadow: var(--card-shadow); font-size: var(--fs-meta); }
 .ph-mark > b { padding-inline-end: var(--sp-05); }
 .ph-mark[data-mark="keep"] { background: var(--ok-fill); color: var(--on-accent); box-shadow: none; }
 .ph-mark[data-mark="unsure"] { color: var(--warn-ink); }
 .ph-tile > .ph-mark { position: absolute; right: var(--sp-15); bottom: var(--sp-15); }
 .ph-tile > .ph-mark:has(b) { padding: 0 var(--sp-15); }
 /* The rest of a pile looks out from under its first photo. */
-.ph-under > i { position: absolute; inset: 2px; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 1px var(--hair2); transform: rotate(1.1deg); transition: transform var(--dur-slow) var(--ease); }
+.ph-under > i { position: absolute; inset: 2px; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--card-shadow); transform: rotate(1.1deg); transition: transform var(--dur-slow) var(--ease); }
 .ph-under > i:last-child { transform: rotate(-.9deg); }
 .ph-cell:hover .ph-under > i { transform: rotate(2.6deg); }
 .ph-cell:hover .ph-under > i:last-child { transform: rotate(-2.2deg); }
@@ -57,7 +57,7 @@
 .ph-cant { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-15); margin: 0; padding: var(--sp-4); text-align: center; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .ph-cant > strong { color: var(--ink); font-weight: var(--fw-medium); }
 .ph-film { position: absolute; inset: 0; width: 100%; height: 100%; }
-.ph-step { position: absolute; top: 50%; display: grid; place-items: center; width: 40px; height: 56px; margin-top: calc(-1 * var(--sp-6)); padding: 0; border: 0; border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: 0 0 0 1px var(--hair); opacity: 0; transition: opacity var(--dur-base) var(--ease); cursor: pointer; }
+.ph-step { position: absolute; top: 50%; display: grid; place-items: center; width: 40px; height: 56px; margin-top: calc(-1 * var(--sp-6)); padding: 0; border: 0; border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--card-shadow); opacity: 0; transition: opacity var(--dur-base) var(--ease); cursor: pointer; }
 .ph-step.prev { left: var(--sp-3); }
 .ph-step.next { right: var(--sp-3); }
 .ph-stage:hover > .ph-step, .ph-step:focus-visible { opacity: .92; }

@@ -58,7 +58,7 @@ it("are told to an agent as words of teammates, with the day they were read", as
   });
 });
 it("are in the widget when they are due and it is my turn, before my own and in its count", async () => {
-  expect(await widget()).toMatchObject({ kind: "list", subtitle: "due", glance: { text: "1 due" }, items: [{ title: "Water the plants", subtitle: "Your turn · due 2 days ago", open: { params: { shared: "plants" } } }] });
+  expect(await widget()).toMatchObject({ kind: "list", subtitle: "due", glance: { text: "1 due" }, items: [{ title: "Water the plants", subtitle: "Your turn · due 2 days ago · as of 23 Dec", open: { params: { shared: "plants" } } }] });
   for (let n = 0; n < 14; n++) await run("chores.add.v1", HERE, { name: `Chore ${n}`, rhythm: "1 month" });
   const full = await widget();
   expect(full).toMatchObject({ glance: { text: "15 due" }, footer: { text: "3 more" } });

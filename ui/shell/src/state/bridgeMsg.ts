@@ -22,13 +22,15 @@ import { parseBarPreviewShown, type BarPreviewShownMessage } from "@mini/types/b
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
 import { parsePagesInto, type PagesInto } from "@mini/types/pageDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
-import { SHARED_ASKS, parseDid, parseShownItem, parseSharedKey, type SharedAsk, type ShownItem } from "@mini/types/sharedItem";
+import { PLACE_ROOM } from "@mini/types/places";
+import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseShownItem, type SharedAsk, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { NAMES_ASKED, PAIR_ASKED } from "@mini/types/projectNames";
+import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type PickItem } from "@mini/types/projectPick";
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
 import { GRAVITY_PLACE, parseGravityPlace, type GravityPlaceMessage } from "./gravityPlacePaneMsg";
@@ -59,7 +61,8 @@ export type AppMessage =
   | { type: "sidebar.shows"; id: string | null }
   /** The item this view shows that teammates can open too, or null (state/sharedItems.ts). */
   | { type: "shared.show"; item: ShownItem | null }
-  | { type: "shared.did"; words?: string }
+  /** The person changed the item on show, or the one named here (a row of a list). */
+  | { type: "shared.did"; words?: string; item?: SharedItem }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
   | { type: "shared.ask"; act: SharedAsk }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
@@ -144,6 +147,10 @@ export type AppMessage =
   | { type: "project.names"; id: string; project?: string; workspace?: string }
   /** Projects (labs): the Agent asks whether a chat in one project may ask another (frame/projectNamesFrames.ts). */
   | { type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
+  /** Projects (labs): the person pressed "Add to project…" in an app, on these things of its own (frame/projectPickFrames.ts). */
+  | ({ type: "project.pick" } & PickAsk)
+  /** Projects (labs): what a drag that started in an app's list stands for; no items when it is over (frame/projectPickFrames.ts). */
+  | { type: "project.carry"; items: PickItem[] }
   /** Stain (labs): a press on a mark in a Notes or Editor Preview, the value and site the shell told that frame (frame/stainNotes.ts). */
   | { type: "stain.show"; value: string; origin: string }
   /** Stain (labs, round one hundred and one): the Agent's memory sheet forgot a value it put into Mini; the relays ask again (frame/stainNotes.ts). */
@@ -193,6 +200,10 @@ export type AppMessage =
   // (`beside.note`, null when none); the shell keeps it in memory only.
   | { type: "beside.list"; id: string }
   | { type: "beside.note"; note: { id: string; title: string } | null }
+  // An app's own shared room in the person's other places (state/elsewhereStore.ts checks the app, the room, the frame and who may be
+  // looking). Answered with `places.count.result {re, count}` and `places.read.result {re, answer}`.
+  | { type: "places.count"; id: string }
+  | { type: "places.read"; id: string; room: string }
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -384,8 +395,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "shared.did": {
       // Words that cannot be shown read as none: the change still happened.
-      const words = parseDid(d.words);
-      return { type: "shared.did", ...(words ? { words } : {}) };
+      const words = parseDid(d.words), item = d.item === undefined ? undefined : parseSharedItem(d.item);
+      return item === null ? null : { type: "shared.did", ...(words ? { words } : {}), ...(item ? { item } : {}) };
     }
     case "ui/engineAction": {
       const request = parseEngineAction(d);
@@ -509,11 +520,19 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (typeof d.id !== "string" || !/^[\w-]{1,40}$/.test(d.id) || !named(d.chat) || !named(d.project) || (d.workspace !== undefined && !named(d.workspace)) || (d.allow !== undefined && d.allow !== true)) return null;
       return { type: PAIR_ASKED, id: d.id, chat: d.chat, project: d.project, ...(d.workspace === undefined ? {} : { workspace: d.workspace }), ...(d.allow ? { allow: true } : {}) };
     }
+    case PICK_ASKED: { // Projects (labs): read only from the apps that may, with the lab on; only opens the shell's own picker (frame/projectPickFrames.ts)
+      const ask = parsePick(d);
+      return ask ? { type: PICK_ASKED, ...ask } : null;
+    }
+    case CARRY_SAID: { // Projects (labs): the same apps; adds nothing until the drag is dropped on a project in the sidebar
+      const items = parsePickItems(d.items, 0);
+      return items ? { type: CARRY_SAID, items } : null;
+    }
     case "stain.show": // Stain (labs): read only from Notes or the Editor, with the lab on, for a value the shell told that frame (frame/stainNotes.ts)
       return stainValue(d.value) && stainOrigin(d.origin) ? { type: "stain.show", value: d.value, origin: d.origin } : null;
     case "stain.forgot": // Stain (labs): carries nothing; heard only from an Agent frame, and only makes the Notes and Editor relays ask the Agent again (frame/stainNotes.ts)
       return { type: "stain.forgot" };
-    case "files.moved": // Kin (labs): read only from Files, with the lab on, and passed to the Editor only (frame/kinMoves.ts)
+    case "files.moved": // Kin (labs): read only from Files, with the lab on, and passed to the Editor only (frame/kinMoves.ts). Projects (labs) goes by it too, and tells no app (frame/projectMoves.ts)
       return movedPath(d.from) && movedPath(d.to) && d.from !== d.to ? { type: "files.moved", from: d.from, to: d.to } : null;
     case GRAVITY_FRONT: // Gravity (labs): the note open in a Notes pane, read only from Notes with the lab on (frame/gravityBrowser.ts)
       return parseGravityFront(d);
@@ -675,6 +694,9 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return id && text ? { type: "room.paste", id, text } : null;
     }
     case "beside.list": return id ? { type: "beside.list", id } : null; // the answer is `beside.list.result {re}`
+    case "places.count": return id ? { type: "places.count", id } : null; // the answer is `places.count.result {re}`
+    case "places.read": // a room name goes into an address and a storage key, so nothing but a plain one passes
+      return id && typeof d.room === "string" && PLACE_ROOM.test(d.room) ? { type: "places.read", id, room: d.room } : null;
     case "beside.note": { // an id and a title, both bounded and free of control characters; null says no note is open
       if (d.note === null) return { type: "beside.note", note: null };
       if (!isObj(d.note)) return null;

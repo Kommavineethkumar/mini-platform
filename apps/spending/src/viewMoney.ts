@@ -27,5 +27,8 @@ export function moneyIn(cash: Cash, language: string | undefined = typeof naviga
   return { cash, column, say: (minor) => column(minor, decimalsToShow(minor, cash, true)) };
 }
 
+/** For a screen reader: "minus $5", since many leave out the sign of "-$5". */
+export const spokenMoney = (money: Money, minor: number): string => (minor < 0 ? `minus ${money.say(-minor)}` : money.say(minor));
+
 /** How many decimals a column of amounts needs: none when all are whole. */
 export const columnDecimals = (minors: readonly number[], cash: Cash): number => minors.reduce((most, n) => Math.max(most, decimalsToShow(n, cash, true)), 0);

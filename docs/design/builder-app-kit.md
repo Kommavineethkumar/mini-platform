@@ -122,8 +122,10 @@ block for what is particular to the app and to leave the base classes and colour
 
 The numbers were changed together; the comment above `MIN_TOKENS` in `core/app/prompt.ts` has the sums. In short: a
 new app's reply budget is 16,000 tokens (at most 22,000 for a large file being rewritten), the whole build prompt is
-kept inside 24,000 tokens, and the prompts name 20-35 KB as the usual size. The checks warn over 48 KB and treat over
-96 KB as an error. The kit and the style element are put in by Mini, so none of those bytes count against the app.
+kept inside 24,000 tokens, and the prompts name 20-35 KB as the usual size. The checks warn over 48 KB and treat
+more than an app may hold as an error: 160 KB, or 96 KB with an AI model that takes in less than 100,000 tokens at once
+(`prompt.ts` `sourceLimit`). A change to a file over 60 KB is told its size and what is left. The kit and the style
+element are put in by Mini, so none of those bytes count against the app.
 
 ## Not done
 
