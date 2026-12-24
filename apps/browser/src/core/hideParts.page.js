@@ -29,9 +29,9 @@
   );
   const LETTERS = any("newsletter", "infolettre", "boletín", "nyhetsbrev", "nyhedsbrev", "メールマガジン", "(?:in|to) your inbox", "email updates", "\\d ?% (?:off|discount|rabatt)");
   const PAID = any("per (?:month|week|year)", "free trial", "sign ?in", "log ?in\\b", "anmelden", "se connecter", "iniciar sesión", "accedi", "inloggen");
-  const WALL_NAME = /pay-?wall|reg-?wall|meter(?:ed)?-?wall|(?:^|[\s_-])tp-(?:modal|container|backdrop)|tinypass|piano\.io|poool|zephr|(?:subscri(?:be|ption)|log-?in|sign-?in|sign-?up)[-_]?(?:wall|modal|overlay|gate|popup)/i;
+  const WALL_NAME = /pay-?wall|reg-?wall|meter(?:ed)?-?wall|(?:^|[\s_-])tp-(?:modal|container|backdrop)|tinypass|piano\.io|poool|zephr|(?:subscri(?:be|ption)|log-?in|sign-?in)[-_]?(?:wall|modal|overlay|gate|popup)/i;
   const PAY_FRAME = /^https:\/\/(?:[\w-]+\.)*(?:stripe\.com|adyen\.com|braintreegateway\.com|paypal\.com|checkout\.com|squareup\.com|klarna\.com|razorpay\.com|worldpay\.com|mollie\.com|pay\.google\.com)\//i;
-  const CONSENT_FRAME = /consent|\bcmp\b|sp_message|cookie/i;
+  const CONSENT_NAME = /onetrust|cookiebot|cybot|usercentrics|didomi|qc-cmp|trustarc|truste|sp_message|cookieyes|\bcky-|cmplz|iubenda|klaro|borlabs|\bcmp\b|cookie-?(?:banner|notice|consent|bar|law)|consent-?(?:banner|manager|modal|dialog|frame)?\b/i;
   const PASS = "input[type=password],[autocomplete*=password],[autocomplete=one-time-code]";
   const CARD = /card[-_ ]?(?:number|no\b|cvc|cvv)|\b(?:cvc|cvv|iban)\b/i;
 
@@ -42,7 +42,7 @@
   const styleOf = (el) => window.getComputedStyle(el);
   /** What a part says, without what somebody types and without asking for a layout. */
   function says(el, n) {
-    if (el.closest(TYPED)) return "";
+    if (el.closest?.(TYPED)) return "";
     let out = "", seen = 0;
     const walk = document.createTreeWalker(el, 5, { acceptNode: (x) => (x.nodeType === 3 ? 1 : MUTE.test(x.localName) || fits(x, TYPED) ? 2 : 3) });
     for (let t = walk.nextNode(); t && out.length < n && seen++ < 3000; t = walk.nextNode()) { const s = cut(t.nodeValue, n * 2).replace(/\s+/g, " "); if (s.trim()) out += (out && !out.endsWith(" ") ? " " : "") + s; }
@@ -172,16 +172,25 @@
   const TEXT = "p,li,h1,h2,h3,td,dd,blockquote,pre";
   const bulk = (el) => { let n = 0; for (const x of all(el, TEXT, 3000)) n += (x.textContent || "").length; return n + (fits(el, TEXT) ? (el.textContent || "").length : 0); };
   const drawn = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
-  const inside = (el, sel, max) => (fits(el, sel) ? [el] : []).concat(all(el, sel, max));
+  /** A part and what its open shadow roots draw. */
+  function trees(el) {
+    const out = [el];
+    for (let i = 0; i < out.length && out.length < 20; i++) { const from = out[i]; for (const x of (from.nodeType === 1 ? [from] : []).concat(all(from, "*", 1500))) if (x.shadowRoot && out.length < 20 && !out.includes(x.shadowRoot)) out.push(x.shadowRoot); }
+    return out;
+  }
+  const inside = (el, sel, max) => (fits(el, sel) ? [el] : []).concat(...trees(el).map((t) => all(t, sel, max)));
+  /** What a part says, with what its open shadow roots say. */
+  const saysAll = (el, n) => cut(trees(el).map((t) => says(t, n)).join(" "), n);
   const passes = (el) => inside(el, PASS, 50);
   const cards = (el) => inside(el, "input,select", 200).filter((x) => /^(?:.* )?cc-/i.test(x.getAttribute("autocomplete") || "") || CARD.test(`${x.getAttribute("name")} ${x.id} ${x.getAttribute("aria-label")}`));
   const secrets = (el) => passes(el).length + cards(el).length;
   const namesOf = (el) => { const out = []; for (let n = el, i = 0; n && n !== document.body && i < 3; n = n.parentElement, i++) out.push(n.id, n.getAttribute("class")); for (const f of inside(el, "iframe", 8)) out.push(f.id, f.getAttribute("class"), f.getAttribute("src"), f.getAttribute("title")); return cut(out.filter(Boolean).join(" "), 3000); };
   /** A wall that asks to subscribe, to pay or to sign in. A newsletter box is not one. */
   function wall(el) {
-    const said = says(el, 3000);
-    if (ASKS.test(said) || WALL_NAME.test(namesOf(el))) return true;
-    return HINTS.test(said) && layOf(el) === "over" && covers(el) >= 0.25 && !(LETTERS.test(said) && !PAID.test(said));
+    const said = saysAll(el, 3000);
+    if (ASKS.test(said)) return true;
+    if (LETTERS.test(said) && !PAID.test(said)) return false;
+    return WALL_NAME.test(namesOf(el)) || (HINTS.test(said) && layOf(el) === "over" && covers(el) >= 0.25);
   }
   /** What lies over the page now, from the front: the outermost part of each layer. */
   function layers() {
@@ -198,10 +207,11 @@
   }
   const label = (el) => low(el.textContent || el.value || el.getAttribute("aria-label")).replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
   function notice(el) {
-    if (inside(el, "iframe", 8).some((f) => CONSENT_FRAME.test(`${f.id} ${f.getAttribute("class")} ${f.getAttribute("title")}`))) return true;
-    const said = says(el, 6000);
-    if (!W.ABOUT.test(said) || (says(document.body, 9000).length <= said.length * 1.2 && layOf(el) === "flow")) return false;
-    return all(el, "button,[role=button],input[type=button],input[type=submit],a", 200).some((b) => { const t = label(b); return t && t.length <= 90 && (W.NO.test(t) || W.NO_HERE.test(t) || (W.MORE.test(t) && W.ALSO.test(said))); });
+    const said = saysAll(el, 6000), named = CONSENT_NAME.test(namesOf(el));
+    if (!named && (!W.ABOUT.test(said) || (layOf(el) === "flow" && says(document.body, 9000).length <= said.length * 1.2))) return false;
+    const labels = inside(el, "button,[role=button],input[type=button],input[type=submit],a", 200).map(label).filter((t) => t && t.length <= 90);
+    // A consent tool's box that can't be read may well have a no in it.
+    return labels.length ? labels.some((t) => W.NO.test(t) || W.NO_HERE.test(t) || (W.MORE.test(t) && W.ALSO.test(said))) : named;
   }
   /** Why this part must stay, or "". */
   function keeps(el) {
@@ -322,7 +332,7 @@
           p.size = size;
           if (all(p.el, "main,[role=main]", 1).length) { back(p); p.state = "kept"; p.why = "main"; }
           else if (secrets(p.el) > p.asked) { back(p); const why = keeps(p.el); if (why) { p.state = "kept"; p.why = why; } else put(p, p.el); }
-          else if (ASKS.test(says(p.el, 3000))) { back(p); p.state = "kept"; p.why = "asks"; }
+          else if (ASKS.test(saysAll(p.el, 3000))) { back(p); p.state = "kept"; p.why = "asks"; }
           continue;
         }
         if (p.state === "hidden") { p.el = null; p.forced = undefined; }

@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PATH_FN } from "../elementView";
 import { type HiddenPart, readPage, readTaken, SAY_SCRIPT, setScript, showScript, stepScript, STOP_SCRIPT, takeScript } from "./hideParts";
 
-const run = (s: string): unknown => (0, eval)(s);
+/** The value, or a test that says it is not there. */
+const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
+const run = (s: string): unknown => new Function(`return ${s}`)();
 const HOST = () => location.host.toLowerCase();
 const $ = (s: string) => document.querySelector(s) as HTMLElement;
 /** Where parts stand: by selector, in a window of 1000 by 800. Everything else has 600 by 60 in the flow. */
@@ -15,9 +17,9 @@ let places: Record<string, [number, number, number, number]> = {};
 const page = (name: string, hash = "aB3dE77") => {
   const html = readFileSync(resolve(import.meta.dirname, `../../test-pages/hide-parts/${name}.html`), "utf8");
   let n = 0;
-  const css = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!;
+  const css = must(/<style>([\s\S]*?)<\/style>/.exec(html)?.[1]);
   document.head.innerHTML = `<style>${css}</style>`;
-  document.body.innerHTML = /<body>([\s\S]*?)<\/body>/.exec(html)![1]!.replace(/<script>[\s\S]*?<\/script>/g, "").replace(/%HASH%/g, () => `${hash}${n++}`);
+  document.body.innerHTML = must(/<body>([\s\S]*?)<\/body>/.exec(html)?.[1]).replace(/<script>[\s\S]*?<\/script>/g, "").replace(/%HASH%/g, () => `${hash}${n++}`);
 };
 /** Where an element is, as the picker says it. */
 const pathOf = (sel: string) => { const el = $(sel); if (!el) throw new Error(`no ${sel}`); return (run(`(function(el){${PATH_FN};return path(el)})`) as (e: Element) => string)(el); };
@@ -98,7 +100,7 @@ describe("hiding and finding again", () => {
     const card = part(A, "li:nth-of-type(2)");
     run(STOP_SCRIPT); page("news"); set([card]);
     expect([...document.querySelectorAll("li")].map(hidden)).toEqual([false, true, false, false]);
-    run(STOP_SCRIPT); page("news"); document.querySelectorAll("li")[1]!.textContent = "Snow on the pass";
+    run(STOP_SCRIPT); page("news"); must(document.querySelectorAll("li")[1]).textContent = "Snow on the pass";
     expect(set([card])?.parts[A]?.state).not.toBe("hidden");
   });
   it("wider takes the part around, narrower goes back", () => {
@@ -125,7 +127,7 @@ describe("what never goes", () => {
     expect(no(".account")).toBe("password"); expect(no(".checkout")).toBe("pay"); expect(no(".cookies")).toBe("notice");
     expect(document.querySelector("[data-mini-hidden]")).toBeNull();
     // One with nothing but yes has no choice to lose.
-    $(".cookies").querySelectorAll("button")[1]!.remove();
+    must($(".cookies").querySelectorAll("button")[1]).remove();
     expect(no(".cookies")).toBe("hidden");
   });
   it("a header with a search field may go", () => { page("news"); expect(no("header")).toBe("hidden"); });
@@ -138,6 +140,19 @@ describe("what never goes", () => {
     places = { ".gate, .gate iframe": [0, 0, 1000, 800] };
     Object.defineProperty($(".gate iframe"), "contentDocument", { value: null });
     expect(no(".gate")).toBe("closed");
+  });
+  it("a wall, a password box and a notice drawn in a web component, and a consent tool Mini can't look into", () => {
+    page("news");
+    for (const [cls, html, why] of [["a1", "<p>Subscribe to continue reading</p>", "asks"], ["a2", "<input type=password>", "password"], ["a3", "<p>We use cookies and share them with partners</p><button>Reject all</button>", "notice"]] as const) {
+      const el = document.body.appendChild(document.createElement("x-box")); el.className = cls; el.attachShadow({ mode: "open" }).innerHTML = html;
+      expect(no(`.${cls}`)).toBe(why);
+    }
+    const tool = document.body.appendChild(document.createElement("div")); tool.id = "usercentrics-root";
+    expect(no("#usercentrics-root")).toBe("notice");
+  });
+  it("a box for a newsletter is no wall, whatever the site calls it", () => {
+    page("offer"); places = { ".letter": [0, 0, 1000, 800] }; $(".letter").classList.add("subscribe-modal");
+    expect(no(".letter")).toBe("hidden");
   });
   it("shows a hidden part again when it turns into one that asks for a password", async () => {
     page("news"); part(A, ".sticky-bar");

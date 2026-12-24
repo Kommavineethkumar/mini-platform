@@ -26,7 +26,6 @@ function Bar({ h }: { h: Hiding }) {
   useEffect(() => { bar.current?.focus(); }, []);
   const n = h.done.length, name = lastName(h);
   return (
-    // biome-ignore lint/a11y/noNoninteractiveTabindex: the bar takes the focus first, so that the arrow keys outline parts of the page at once.
     <section ref={bar} tabIndex={-1} class="cp-bar hp-bar" aria-label="Hide parts of this page" data-mini-region="hide-parts" data-mini-region-label="Hide parts of this page"
       onKeyDown={(e) => {
         if (e.isComposing) return;

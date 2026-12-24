@@ -31,10 +31,12 @@ const { pages } = await import("./pages") as unknown as { pages: { value: unknow
 const lab = await import("./hidePartsLab");
 const live = await import("./hideParts");
 const pick = await import("./hidePartsPick");
+/** The value, or a test that says it is not there. */
+const must = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("missing"); return v; };
 const id = (n: number) => `p${n.toString(16).padStart(12, "0")}`;
-const part = (n: number, extra: Partial<HiddenPart> = {}): HiddenPart => ({ id: id(n), d: readMark(mark(`Part ${n}`))!, kind: "box", at: n, ...extra });
+const part = (n: number, extra: Partial<HiddenPart> = {}): HiddenPart => ({ id: id(n), d: must(readMark(mark(`Part ${n}`))), kind: "box", at: n, ...extra });
 const news = { id: "a", url: "https://news.example/today", private: false, agent: false };
-const put = (list: object[]) => { tabs!.value = { tabs: list, activeId: "a" }; activeTab!.value = list[0]; pages.value = Object.fromEntries(list.map((t) => [(t as { id: string }).id, { wvId: `w-${(t as { id: string }).id}` }])); };
+const put = (list: object[]) => { must(tabs).value = { tabs: list, activeId: "a" }; must(activeTab).value = list[0]; pages.value = Object.fromEntries(list.map((t) => [(t as { id: string }).id, { wvId: `w-${(t as { id: string }).id}` }])); };
 const what = (t: string) => h.evals.filter((e) => e.id === `w-${t}`).map((e) => e.what);
 const last = (t: string, w: string) => h.evals.filter((e) => e.id === `w-${t}` && e.what === w).at(-1)?.script ?? "";
 vi.useFakeTimers();
@@ -44,7 +46,7 @@ let stop: () => void = () => {};
 beforeEach(() => {
   pick.stopHiding(); stop(); live.resetHidePartsForTests();
   Object.assign(h, { evals: [], fail: false, answer: undefined, stopped: 0, workspace: "w", taken: { ok: true, part: { d: mark("Winter sale"), kind: "box", box: { x: 0, y: 0, w: 1, h: 0.05 } } } }); h.kv.clear();
-  settings!.value = { labsHideParts: true }; put([news]);
+  must(settings).value = { labsHideParts: true }; put([news]);
 });
 const begin = async () => { stop = live.startHideParts(); await settle(); };
 
@@ -79,7 +81,7 @@ describe("which pages", () => {
   });
   it("takes every page back when the switch goes off", async () => {
     h.kv.set("browser.hiddenParts", { "news.example": [part(1)] }); await begin();
-    settings!.value = { labsHideParts: false }; await settle();
+    must(settings).value = { labsHideParts: false }; await settle();
     expect(what("a").at(-1)).toBe("stop"); expect(lab.hiddenHere("a")).toBeNull(); expect(lab.holdStart(news as never)).toEqual({});
   });
   it("pauses a site and goes on", async () => {
@@ -90,21 +92,21 @@ describe("which pages", () => {
   it("lays the parts out of sight while an agent reads, and puts them away after, also when the reading fails", async () => {
     h.kv.set("browser.hiddenParts", { "news.example": [part(1)] }); await begin(); h.evals = [];
     expect(await lab.readWhole("a", async () => { h.evals.push({ id: "w-a", what: "read", script: "" }); return 7; })).toBe(7);
-    expect(h.evals.map((e) => e.what)).toEqual(["show", "read", "show"]); expect(h.evals[0]!.script).toContain("aside"); expect(h.evals[2]!.script).toContain('"on"');
-    await expect(lab.readWhole("a", async () => { throw new Error("no"); })).rejects.toThrow("no"); expect(h.evals.at(-1)!.script).toContain('"on"');
+    expect(h.evals.map((e) => e.what)).toEqual(["show", "read", "show"]); expect(h.evals[0]?.script).toContain("aside"); expect(h.evals[2]?.script).toContain('"on"');
+    await expect(lab.readWhole("a", async () => { throw new Error("no"); })).rejects.toThrow("no"); expect(h.evals.at(-1)?.script).toContain('"on"');
   });
 });
 
 describe("pointing at parts", () => {
-  const press = async (n: number) => { h.pick!.onChange({ parts: [], hand: { path: "#x", n } }); await settle(); };
+  const press = async (n: number) => { must(h.pick).onChange({ parts: [], hand: { path: "#x", n } }); await settle(); };
   it("hides one after another, keeps them for the site, and undoes the last", async () => {
     await begin(); expect(await pick.startHiding("a")).toBe(true);
-    await press(1); h.pick!.onChange({ parts: [], hand: { path: "#x", n: 1 } }); await settle(); await press(2);
+    await press(1); must(h.pick).onChange({ parts: [], hand: { path: "#x", n: 1 } }); await settle(); await press(2);
     expect(h.evals.filter((e) => e.what === "take")).toHaveLength(2);
     const kept = () => (h.kv.get("browser.hiddenParts") as Record<string, HiddenPart[]>)["news.example"] ?? [];
     expect(kept()).toHaveLength(2); expect(kept()[0]).toMatchObject({ d: { words: "Winter sale" } }); expect(kept()[0]).not.toHaveProperty("page");
     await pick.undoHide(); expect(kept()).toHaveLength(1);
-    await pick.setOnly(true); expect(kept()[0]!.page).toBe("/today"); await pick.setOnly(false); expect(kept()[0]).not.toHaveProperty("page");
+    await pick.setOnly(true); expect(kept()[0]?.page).toBe("/today"); await pick.setOnly(false); expect(kept()[0]).not.toHaveProperty("page");
     pick.stopHiding(); expect(h.stopped).toBe(1); expect(kept()).toHaveLength(1);
   });
   it("says why a part stays, and keeps nothing", async () => {
@@ -123,7 +125,7 @@ describe("pointing at parts", () => {
   it("starts nowhere it may not", async () => {
     put([{ ...news, agent: true }]); expect(await pick.startHiding("a")).toBe(false);
     put([{ ...news, url: "mini://history" }]); expect(await pick.startHiding("a")).toBe(false);
-    put([news]); settings!.value = { labsHideParts: false }; expect(await pick.startHiding("a")).toBe(false);
+    put([news]); must(settings).value = { labsHideParts: false }; expect(await pick.startHiding("a")).toBe(false);
   });
 });
 

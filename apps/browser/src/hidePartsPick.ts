@@ -6,7 +6,7 @@
 import { signal } from "@preact/signals";
 import { type HiddenPart, newPartId, NO_WORDS, pageMark, partName, readTaken, stepScript, takeScript, type TakeNo } from "./core/hideParts";
 import { hostOf } from "./core/url";
-import { changeParts, lookNow } from "./hideParts";
+import { changeParts, isPaused, lookNow, setPaused } from "./hideParts";
 import { hidePartsOn, mayHideParts } from "./hidePartsLab";
 import { evalIn } from "./pages";
 import { pickParts, type PartsPick } from "./partsPicker";
@@ -62,6 +62,8 @@ export async function startHiding(tabId: string): Promise<boolean> {
   if (turn !== mine) { got?.stop(); return true; }
   if (!got) { hiding.value = null; return false; }
   pick = got;
+  // Hiding something is no use while the site shows everything.
+  if (isPaused(tab)) setPaused(tab, false);
   return true;
 }
 
