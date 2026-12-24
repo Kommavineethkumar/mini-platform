@@ -16,6 +16,7 @@ import { planColumn, spanIn } from "./secondClock";
 import { ClockHead, ZoneHours, type SecondClock } from "./SecondClockView";
 import { listWords } from "./river";
 import type { DayLoad } from "./dayLoad";
+import type { Ghost } from "./weekBlocks";
 import { REPLACED, countedKeys, placeSig } from "./gridMotion";
 import type { TimeMark } from "./whichTime";
 import { CANT, askSaid, askWords, hasOthers, type Turnout } from "./replies";
@@ -73,6 +74,8 @@ export interface WeekGridProps {
   loads?: { days: DayLoad[]; said: string | null } | undefined;
   /** Who is coming to an event of a shared schedule. Left out where nobody answers here. */
   turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
+  /** Blocks being chosen and not added yet ("Block out my week"): drawn where they would be, and the first one brought into sight. */
+  planned?: readonly Ghost[] | undefined;
   /** This person leads it (turns.ts). */
   leads?: ((o: Occurrence) => boolean) | undefined;
   /** The whole grid, for the settle when another view takes its place. */
@@ -109,7 +112,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, leads, rootRef, search = "", ghosts, onLeaveOut, ghostSaid, taskSaid }: WeekGridProps) {
+export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, turnout, leads, rootRef, search = "", ghosts, planned, onLeaveOut, ghostSaid, taskSaid }: WeekGridProps) {
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
   /** How many events a day's column holds: what is only proposed is not one. */
@@ -139,6 +142,10 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
     el.scrollTop = px(minute);
     // Only when the days shown change: scrolling back while someone reads would be rude.
   }, [firstDay, days.length]);
+
+  // Blocks to choose from start in the morning, wherever the grid was: from the first one's half hour on.
+  const firstPlanned = planned?.length ? Math.min(...planned.map((g) => minuteOfDay(g.start))) : null;
+  useLayoutEffect(() => { if (firstPlanned !== null && scroller.current) scroller.current.scrollTop = px(Math.max(0, firstPlanned - 30)); }, [firstPlanned]);
 
   /** The day column and the minute under a pointer, or null when the days are not laid out. */
   const locate = (x: number, y: number, cached?: DOMRect | null): { day: number; minute: number } | null => {
@@ -533,6 +540,12 @@ export function WeekGrid({ days, entries: events, overlays, marks, onOpenMark, s
               >
                 {plan && <ZoneHours own labels={plan.own.find((o) => o.day === d)?.labels ?? []} hourPx={HOUR_PX} />}
                 {(layouts[i] ?? []).map((b) => block(b, d))}
+                {planned?.filter((g) => startOfDay(g.start) === d).map((g) => (
+                  <div key={g.id} class="ev ghost" style={{ top: px(minuteOfDay(g.start)), height: px((g.end - g.start) / MINUTE), left: 0, width: "100%" }}>
+                    <span class="ev-title"><span class="t">{g.title}</span></span>
+                    {g.end - g.start >= 60 * MINUTE && <span class="ev-time">{rangeLabel(g.start, g.end, hour12)}</span>}
+                  </div>
+                ))}
                 {gesture?.kind === "draw" && gesture.live && gesture.day === d && (
                   <div class="ev ghost" style={{ top: px(gesture.from), height: Math.max(px(gesture.to - gesture.from), 14), left: 0, width: "100%" }}>
                     <span class="ev-time">{rangeLabel(atMinute(d, gesture.from), atMinute(d, Math.max(gesture.to, gesture.from + STEP)), hour12)}</span>
