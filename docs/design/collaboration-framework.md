@@ -103,6 +103,22 @@ Added 2026-12-24. The faces in the top bar open "Here now": each teammate in thi
 - Opt out: "Show teammates what I have open" (Settings, Privacy and data; also at the foot of the list; core setting `privacy.showOpenToTeam`, on by default). Off, or not read yet, the heartbeat has no `live`: the person is online and nothing else is said.
 - What comes in is checked field by field. An app that is not in this workspace reads "Online". Following opens items only through `openShared`, waits until the person has not typed or pressed for 3 s, and ends when they go elsewhere by hand.
 
+### Status
+
+Added 2026-12-24. A person can say in a few words how things are with them ("Out today", "Back on Monday"), and teammates see it where they look for people. Rules in `ui/shell/src/state/teamStatusLogic.ts`, signals and calls in `state/teamStatus.ts`, the person's own row in `frame/MyStatus.tsx`.
+
+- **Setting it.** "Say how you are" at the top of "Here now", or "Set your status" in the command bar: one line of up to 60 characters, then for an hour, until tomorrow, until it is cleared, or until a day the person picks within a year. Four ready ones take one press. "Clear" and "Clear your status" take one press too.
+- **Seeing it.** In "Here now" it stands under the name of whoever is online; below, "Away" lists those who are not online and have said something. With nobody online, the faces become one quiet icon while there is a status to see. Asking someone to join (in the list and the command bar), handing over and mentioning say it beside the choice, as "Leo says: Back on Monday". It informs and stops nobody.
+- **The room.** `status` under app id `core`, one entry per person with the id `status:<their Portal user id>`: `{ v: 1, text, at, until?, day? }`. `until` is a moment. `day` ("2026-12-28") stands beside it when the status ends as that day begins, so it reads "until Monday" in every time zone.
+- **Whose it is.** The Portal stamps every entry with the user who wrote it (`by`), and an entry counts only when that is the person its id names. So nobody can say something for somebody else. What a changed Mini of a teammate who may write here can do is write over or delete another's entry: the status is then gone, never different, and its owner can say it again. Only a rule in the Portal could prevent that.
+- **Checked.** Text is one line without hidden characters, cut at 60. An end that is not a time drops the entry, one further away than a year is brought nearer, and a `day` that does not fit `until` is left out.
+- **It ends by itself.** Every Mini stops showing it at its end (looked at every 30 s). The owner's own Mini deletes it, with `ifSeq`, so a newer one stays, when that workspace is next in front.
+- **Where it shows.** One room per workspace; a project shows the statuses of its workspace, because whoever is in a project in Mini is in its workspace. Setting or clearing writes to the workspace in front, and what that answers is what the person is told. Then it goes, one write each, to the other workspaces of the same organisation where they are a member and may write, 12 in all at most. The form names who sees it. One that cannot be reached is kept on this computer for a day and tried again when the Portal is back; if the person has said something newer there since, that stays.
+- **Names** come from the Portal's list of the workspace's members (then of the organisation's owners and admins), never from the entry. Someone who has left is not shown.
+- **Privacy.** Setting it is an act of telling, so it shows also with "Show teammates what I have open" off, and the form says so then. Mini never makes a status from a calendar, a focus block, idleness or being offline. Focus has its own "In focus now" inside its app, from its own room; the two do not read each other, and the ready ones here do not use the word.
+- **Viewers and guests** see it and have no row of their own. A personal workspace has none.
+- **Offline**, setting or clearing says that it did not go through and keeps the words in the form. What was read before stays, with a line that says it cannot be read now.
+
 ### Asking teammates to come and look
 
 Added 2026-12-24. "Go there" and "Follow" let a person go to a teammate; this lets them ask a teammate to come. With a shared item in front, "Here now" has one more button, "Ask to join you": the rows then offer "Ask", and "Ask everyone" stands below them. The command bar has the same ("Ask Priya to join you in Launch plan", "Ask everyone here to join you"). The teammate gets a notice, "Priya asks you to join them in Launch plan in Canvas", with "Go there" and "Not now", and the row of whoever asked reads "Asked", then "Coming" or "Not now", for about a minute. Rules in `ui/shell/src/state/joinMeLogic.ts`, signals in `state/joinMe.ts`.
@@ -139,6 +155,17 @@ Added 2026-12-24. "Add a task or project" in Portal's Messages puts one or more 
 - **Now, not then.** A card reads the item again when the Portal says its board or project changed, so it says "Done" once it is. A card that could not be read again keeps what it last knew; one that was refused shows nothing of it until a read succeeds.
 - **In words.** Lists, quotes and notifications say "Shared a task", with the person's own words before it if there are any (`previewText`). A link in the middle of a sentence stays a link.
 - **Between portals.** Offered only when everyone in the conversation is on this portal: an item of one portal does not open on another.
+
+### Answering in the inbox
+
+`frame/InboxAnswer.tsx` draws it, `state/inboxAnswer.ts` sends, `state/inboxAnswerLogic.ts` holds the rules.
+
+- **The row says what was said.** An unread mention, or something handed over, shows its words under the title: two lines, and all of them while it is answered. Ids are never shown: the reader is "@you", anyone else "@teammate".
+- **Reply** (or R on the row) opens a box under the row. The line under the box says who is told and who can read the answer, from the conversation or the task as it is now. A reply alone tells nobody on the Portal, so the answer mentions whoever wrote; a direct message needs no mention, and a bot gets none.
+- **I have this** shows for a task given to the reader and for a task or an item handed over to them. It says so in the task's comments or the item's discussion, to whoever gave it. The task is read first: one that has moved on to somebody else says who has it, and nothing is sent.
+- **Nothing is sent twice.** A message keeps one `clientId` for the same words. A task's comment has none, so after a lost answer the task is read for it before it is sent again.
+- **Closing the box keeps the words** while the window is open. Escape closes the box and then the inbox. When something newer about the same work arrives, the row stays on what is being answered, and the newer one is still unread afterwards.
+- **Reviews are not answered here.** Approving needs the work in view, so the row opens it.
 
 ### Team shelf
 

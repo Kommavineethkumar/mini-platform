@@ -22,6 +22,7 @@ import { tasksScreen } from "./launcherScreen";
 import { boardReport, type BoardReport } from "./report";
 import { roomEntries, tasksOfWork, workAsked, type WorkTasks } from "./workTasks";
 import type { LauncherAnswer } from "@mini/types";
+import { isMiniAppId } from "@mini/types/appNames";
 import type { BoardApi, PortalClient } from "./portal";
 import { PERSONAL_ME, drivePersonalWork, noSwap, personalApi, personalBoard, personalKey } from "./personal";
 
@@ -118,10 +119,11 @@ export function capClient(ctx: Pick<WorkerCtx, "cap" | "context">): PortalClient
  */
 export function viaOf(actor: Actor): string | undefined {
   // the portal takes at most 60 characters, without control characters
-  const fit = (s: string) => [...s.replace(/\p{Cc}/gu, " ").trim()].slice(0, 60).join("").trim() || "An agent";
-  if (actor.kind === "external") return fit(actor.name || actor.agentId || "");
+  const short = (s: string) => [...s.replace(/\p{Cc}/gu, " ").trim()].slice(0, 60).join("").trim() || "An agent";
+  // An agent picks its own name, so one that calls itself by the id of a Mini app must not be shown as that app.
+  if (actor.kind === "external") return isMiniAppId(actor.name || actor.agentId || "") ? "An agent" : short(actor.name || actor.agentId || "");
   if (actor.kind === "agent") return "Mini agent";
-  if (actor.kind === "app") return fit(actor.appId || "An app");
+  if (actor.kind === "app") return short(actor.appId || "An app");
   return undefined;
 }
 
