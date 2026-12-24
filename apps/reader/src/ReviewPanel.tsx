@@ -11,6 +11,7 @@ import { useSeen, useSteady } from "./live/panelHooks";
 import { noteKey, replyKeyOf } from "./live/people";
 import type { FollowPerson } from "./live/useFollowPerson";
 import type { LiveReview } from "./live/useLiveReview";
+import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
 import { matchesReply, matchesReplyDraft, replyReceiptStore, savedReplyStore, type PendingReply, type SavedReply } from "./replyReceipts";
 
 export interface ActiveReview {
@@ -63,6 +64,8 @@ export interface ReviewPanelProps {
   unsent?: { current: boolean };
   /** Who else is reading and what is new (live/). Left out, the panel is as it is with nobody else and no room. */
   live?: { review: LiveReview; follow: FollowPerson; pages: number; go(page: number): void };
+  /** Review notes on the page (Labs): each comment's mark, and the comment whose mark was chosen. */
+  marks?: ReviewMarks | null;
 }
 
 type OpenDraft = Draft & { savedId?: string };
@@ -700,6 +703,16 @@ function ReviewPane(p: ReviewPanelProps) {
   const fresh = live?.fresh ?? NOTHING_NEW;
   useSteady(body, `${live?.connection}/${people.map(x => x.id).join()}/${active ? stamp(active.view) : 0}/${fresh.size > 0}`);
   useSeen(body, fresh, live?.seen);
+  // A mark was chosen on the page: its comment comes into view and takes the focus. Once, also when the panel opened for it.
+  const { marks } = p;
+  const revealId = marks?.reveal?.id;
+  useEffect(() => {
+    if (!revealId || !marks) return;
+    const row = [...body.current?.querySelectorAll<HTMLElement>("li[data-note]") ?? []].find(el => el.dataset.note === revealId);
+    row?.scrollIntoView({ block: "center", inline: "nearest" });
+    row?.querySelector<HTMLElement>(".note-go")?.focus({ preventScroll: true });
+    marks.revealed();
+  }, [marks?.reveal]);
   const showNew = () => {
     const first = [...body.current?.querySelectorAll<HTMLElement>("[data-news]") ?? []].find(el => fresh.has(el.dataset.news ?? ""));
     first?.scrollIntoView({ block: "center", inline: "nearest" });
@@ -950,11 +963,13 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; linked?: 
         const saved = p.savedReply(n);
         const message = p.replyMessage(n.id);
         const matchingPage = p.matchingPage?.forNote(n);
+        const mark = p.marks?.index.of(n.id);
         return (
-          <li key={n.id} data-flip-key={n.id} class={n.outdated ? "note old" : "note"} ref={n === p.linked ? p.linkedRow : undefined}
+          <li key={n.id} data-flip-key={n.id} data-note={n.id} data-shown={mark && mark.key === p.marks?.current ? "" : undefined} class={n.outdated ? "note old" : "note"} ref={n === p.linked ? p.linkedRow : undefined}
             aria-current={n === p.linked ? "true" : undefined}>
             {n === p.linked && <strong class="note-status">Linked review note</strong>}
-            <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}`}>{n.cites.text}</button>
+            <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}${mark ? `, mark ${mark.n}` : ""}`}>
+              {mark && <span class="note-marker" aria-hidden="true">{mark.n}</span>}{n.cites.text}</button>
             <p class="note-status">{noteStatus(n, p.active?.view.revisions.find((r) => r.revision === n.onLatest.revision)?.pages)}</p>
             {matchingPage !== undefined && <LinkButton size="inline" disabled={p.busy} onClick={() => p.matchingPage?.go(n, matchingPage)}>
               View matching page {matchingPage} in this revision
