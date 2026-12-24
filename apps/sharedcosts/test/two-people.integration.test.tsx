@@ -24,8 +24,8 @@ async function pageOf(mini: Mini): Promise<Page> {
   document.body.append(root);
   await acting(async () => { render(h(App, {}), root); });
   const name = (b: Element): string => b.getAttribute("aria-label") ?? b.textContent?.trim() ?? "";
-  // Menus and dialogs are drawn at the end of the body, and one person presses at a time.
-  const button = (want: string | RegExp): HTMLElement | undefined => [...root.querySelectorAll<HTMLElement>("button"), ...document.querySelectorAll<HTMLElement>("[role=menuitem], .mini-dialog button")].find((b) => (typeof want === "string" ? name(b) === want : want.test(name(b))));
+  // Menus and dialogs are drawn at the end of the body, and one person presses at a time. An open one comes first: its button can have the words of the one that opened it.
+  const button = (want: string | RegExp): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>("[role=menuitem], .mini-dialog button"), ...root.querySelectorAll<HTMLElement>("button")].find((b) => (typeof want === "string" ? name(b) === want : want.test(name(b))));
   const page: Page = {
     root, shown, did, button,
     // Settled once the keyboard is on the group's name: that move would close a menu opened a moment before it.

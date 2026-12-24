@@ -3,6 +3,7 @@
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
 import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
+import { withWholeText } from "@mini/sdk/wholeText";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { backKey } from "./bringback/model";
@@ -25,7 +26,8 @@ import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
 import { aboutAnswer, aboutAsk, mayAskAbout, meetingDays, todosAbout, type AboutFound } from "./todos/about";
 import { MEETING_KEY } from "./meeting/record";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
-import { appendAsk, appendText, foldName, foldedTitle, newRunningNote } from "./append";
+import { appendAsk, appendPut, foldName, foldedTitle, newRunningNote } from "./append";
+import { NOTE_GONE, ONLY_READ, addedLines, linesHint, markOf, takeOut, undoAppend } from "./appendUndo";
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
@@ -585,7 +587,7 @@ async function noteTitled(ctx: WorkerCtx, title: string): Promise<Note | undefin
   return found;
 }
 
-const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
+const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActions>({
   // region create
   async "notes.create.v1"(input, ctx) {
     if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
@@ -715,14 +717,36 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     const id = ask.title === undefined ? requireId(ask.id) : (await noteTitled(ctx, ask.title))?.id;
     if (id === undefined) {
       const made = await worker["notes.create.v1"]({ text: newRunningNote(ask), kind: "note", ...guard }, ctx);
-      return { id: made.id, created: true, note: made.note, ...(made.undo ? { undo: made.undo } : {}) };
+      // More may be added to it and taken out again: then it reads as it was made, and its undo still knows it by that.
+      return { id: made.id, created: true, note: made.note, ...(made.undo ? { undo: { ...made.undo, input: { ...made.undo.input, expectedMark: markOf(made.note.text) } } } : {}) };
     }
     for (let attempt = 1; ; attempt++) {
       const cur = await kv.get(ctx, id, input.expectedWorkspace);
       if (!cur) throw new Error(`No note with id ${id}`);
       try {
-        const saved = await worker["notes.update.v1"]({ id, text: appendText(cur.text, ask), expectedUpdatedAt: cur.updatedAt, ...guard, ...(ask.replace ? { keepVersion: true } : {}) }, ctx);
-        return { id, created: false, note: saved.note, ...(saved.undo ? { undo: saved.undo } : {}) };
+        const put = appendPut(cur.text, ask), lines = linesHint(cur.text, put);
+        const saved = await worker["notes.update.v1"]({ id, text: put.text, expectedUpdatedAt: cur.updatedAt, ...guard, ...(ask.replace ? { keepVersion: true } : {}) }, ctx);
+        const undo = lines ? undoAppend(id, saved.note.updatedAt, saved.note.text, lines) : saved.undo;
+        return { id, created: false, note: saved.note, ...(undo ? { undo } : {}) };
+      } catch (e) {
+        if ((e as Error)?.message !== CHANGED_SINCE || attempt === APPEND_ATTEMPTS) throw e;
+      }
+    }
+  },
+  /** Takes the lines one append added out again (appendUndo.ts), and leaves the rest. Saved by the update action, with its rules. */
+  async "notes.append.undo.v1"(input, ctx) {
+    if (input?.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw new Error("Workspace changed; return to the original workspace to save.");
+    const id = requireId(input?.id), added = addedLines(input);
+    for (let attempt = 1; ; attempt++) {
+      const cur = await kv.get(ctx, id, input.expectedWorkspace);
+      if (!cur) throw Object.assign(new Error(NOTE_GONE), { code: "not_found" });
+      if (isTrashed(cur)) throw new Error("That note is in Trash, so it was left as it is.");
+      if (agentsOnlyRead(cur) && !fromPerson(ctx.actor)) throw new Error(ONLY_READ);
+      const left = takeOut(cur.text, added, cur.updatedAt === added.updatedAt);
+      if ("why" in left) throw Object.assign(new Error(left.why), { code: "conflict" });
+      try {
+        const { note, undo } = await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
+        return { note, removed: true, ...(undo ? { undo } : {}) };
       } catch (e) {
         if ((e as Error)?.message !== CHANGED_SINCE || attempt === APPEND_ATTEMPTS) throw e;
       }
@@ -941,7 +965,8 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     if (!cur) return { deleted: false };
     mayChange(cur, ctx);
     // An undo from the bar names the note as the change left it: one edited since is left alone.
-    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw changedSince();
+    // One an append made may have been added to and be back as it was made since: then it is still that note (`expectedMark`).
+    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt && (cur.pinned || input.permanent === true || typeof input.expectedMark !== "string" || markOf(cur.text) !== input.expectedMark)) throw changedSince();
     if (input.expectedTrashedAt !== undefined) {
       const expected = input.expectedTrashedAt;
       if (input.permanent !== true || !Number.isSafeInteger(expected) || expected < 0) throw new Error("A reviewed deletion needs its original Trash timestamp.");
@@ -1019,6 +1044,7 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     const format = exportFormat(input?.format);
     const note = await kv.get(ctx, id);
     if (!note) throw new Error(`No note with id ${id}`);
+    if (isTrashed(note)) throw new Error("That note is in Trash, so it can't be saved as a file. Restore it first.");
     return exportNote(note, format);
   },
 
@@ -1131,6 +1157,6 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     await eachWindow(manyReader(ctx), await opening(ctx), (rows) => found.offer(rows.map((row) => row.value)));
     return found.answer();
   },
-});
+}));
 
 export default worker;

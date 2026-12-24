@@ -86,7 +86,7 @@
     {
       "id": "recipes.find.v1",
       "title": "Find a ready-made recipe",
-      "description": "The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. Say what should be done, not when: 'put my week in one note', 'tidy my downloads', 'add it to my log'. Look here before building something new or setting up a chore that repeats. match is all when the recipe holds every word that matters and some when only part fits: read its description before offering it. Reads and changes nothing.",
+      "description": "The recipes that do what is asked for in plain words, best first, with what each needs filled in, a schedule that suits it and what it could start on. Say what should be done, not when: 'put my week in one note', 'tidy my downloads', 'add it to my log'. Look here before building something new or setting up a chore that repeats. match is all when the recipe holds every word that matters and some when only part fits: read its description before offering it. Asked in general what Mini can do by itself ('what can you automate', 'set up my week'), it answers with setUp instead: one sheet that offers a few routines to choose from. Reads and changes nothing.",
       "input": {
         "type": "object",
         "properties": {
@@ -148,6 +148,24 @@
                   "type": "array",
                   "description": "What it could start on: triggerOnEvent, when (in words) and the eventInputs it can fill from what happened"
                 }
+              }
+            }
+          },
+          "setUp": {
+            "type": "object",
+            "description": "Only for a general question: Set up my week, with text to pass on, examples and open, the view that shows it",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "examples": {
+                "type": "array"
+              },
+              "open": {
+                "type": "object"
               }
             }
           }
@@ -324,6 +342,36 @@
               "type": "integer"
             },
             "description": "Indexes of the steps that ask first which the person said yes to for this run (taken only from the person or Recipes' own view)"
+          },
+          "list": {
+            "type": "object",
+            "description": "The list this run is one of, so that all of its runs are kept to undo together (taken only from the person or Recipes' own view)",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "n": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Its place in the list, from 0"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "What this run is for, by name"
+              }
+            },
+            "required": [
+              "id",
+              "n",
+              "name"
+            ]
+          },
+          "next": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The id of an earlier run of this recipe that left out part of a long list: this run does the ones that one did not come to (taken only from the person or Recipes' own view)"
           },
           "fromTeam": {
             "type": "array",
@@ -746,6 +794,8 @@
         "properties": {
           "day": {
             "type": "string",
+            "title": "Which day",
+            "description": "The day to sum up. Today when left out",
             "enum": [
               "today",
               "yesterday"
@@ -782,27 +832,33 @@
         "type": "object",
         "properties": {
           "items": {
+            "title": "What to list",
             "description": "The list, or the JSON text of one. In a recipe's step: {{steps.0.output.todos}}"
           },
           "line": {
+            "title": "How a line reads",
             "type": "string",
             "description": "How a line reads, with {{item}}, {{item.title}} (any field) and {{itemNumber}}. Left out: \"- {{item}}\", the thing's title or name"
           },
           "groupBy": {
             "type": "string",
-            "description": "A field to put the things under headings by"
+            "title": "Put under headings by",
+            "description": "A detail (a field) of each thing to group them by, like note"
           },
           "sortBy": {
             "type": "string",
-            "description": "A field to sort by, smallest, earliest or A first"
+            "title": "Sort by",
+            "description": "A detail (a field) of each thing to sort by, like title or date: smallest, earliest or A first"
           },
           "newestFirst": {
             "type": "boolean",
-            "description": "The other way round: newest, latest or biggest first. Without sortBy, by the field that says when"
+            "title": "Turn the order round",
+            "description": "Newest, latest or biggest first. Without a detail to sort by, by the one that says when"
           },
           "limit": {
             "type": "integer",
-            "description": "The most lines, 1 to 1000. 100 when left out, and then a last line says how many more there are"
+            "title": "At most this many lines",
+            "description": "From 1 to 1000. 100 when left out, and then a last line says how many more there are"
           },
           "where": {
             "description": "Only the things whose field fits, or a list of these that must all fit",
@@ -834,14 +890,16 @@
           },
           "empty": {
             "type": "string",
-            "description": "The text when nothing is left. Nothing when left out"
+            "title": "If there is nothing",
+            "description": "What to write when the list is empty. Nothing when left out"
           },
           "dateFields": {
             "type": "array",
+            "title": "Write these as dates",
             "items": {
               "type": "string"
             },
-            "description": "Fields that hold a date or a time, to write as 24 Dec or 24 Dec 14:30"
+            "description": "Details (fields) that hold a date or a time, to write as 24 Dec or 24 Dec 14:30"
           },
           "tzOffsetMinutes": {
             "type": "integer",
@@ -885,18 +943,21 @@
         "properties": {
           "text": {
             "type": "string",
-            "description": "The text, one thing on each line. Empty lines and lines that are there twice are left out, and a \"- \" at the start of one is taken off"
+            "title": "Text to split",
+            "description": "One thing on each line. Empty lines and lines that are there twice are left out, and a \"- \" at the start of one is taken off"
           },
           "kind": {
             "type": "string",
+            "title": "What each line is",
             "enum": [
               "text",
               "web address"
             ],
-            "description": "What each line is. text when left out: every line is kept"
+            "description": "text keeps every line, and is the usual"
           },
           "limit": {
             "type": "integer",
+            "title": "At most this many lines",
             "minimum": 1,
             "maximum": 1000,
             "description": "The most lines to keep. 50 when left out"
@@ -988,7 +1049,8 @@
           },
           "empty": {
             "type": "string",
-            "description": "The text when every part is empty. Nothing when left out"
+            "title": "If there is nothing",
+            "description": "What to write when every part is empty. Nothing when left out"
           }
         },
         "required": [
@@ -2120,6 +2182,24 @@
         ],
         "mode": "screen",
         "action": "recipes.launcher.routines.v1"
+      },
+      {
+        "id": "set-up",
+        "title": "Set up my week",
+        "subtitle": "Choose a few things Mini does by itself",
+        "icon": "cal",
+        "keywords": [
+          "routine",
+          "automatic",
+          "automation",
+          "by itself",
+          "get started"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "setUp": true
+        }
       }
     ]
   },
