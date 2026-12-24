@@ -156,7 +156,7 @@ try {
 
   const { page, frame } = await t.open(APP, { w: 1300, h: 800, shell: "Canvas" });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  const canvas = frame.getByRole("img", { name: /^Canvas with/ });
+  const canvas = frame.getByRole("application", { name: /^Canvas with/ });
   const label = async () => (await canvas.getAttribute("aria-label")) ?? "";
   const waitLabel = async (re) => {
     try { await frame.waitForFunction((src) => new RegExp(src).test(document.querySelector("canvas")?.getAttribute("aria-label") ?? ""), re.source, { timeout: 10000 }); }

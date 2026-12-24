@@ -124,6 +124,12 @@ describe("Page Down and Page Up go from shape to shape", () => {
     expect(count()).toContain("1 selected");
   });
 
+  it("is a board that takes its own keys, so a screen reader passes them on instead of reading with them", async () => {
+    await mount();
+    expect(canvas().getAttribute("role")).toBe("application");
+    expect(count()).toBe("Canvas with 5 shapes");
+  });
+
   it("leaves Tab alone, and the keys that act on a selection act on it", async () => {
     await mount();
     expect(await key("Tab")).toBe(false);

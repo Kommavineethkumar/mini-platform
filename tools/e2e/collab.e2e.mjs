@@ -1233,25 +1233,25 @@ async function openCanvas(browser, host, tag) {
   say(`${tag}: ${host.label} sidebar loaded`);
   await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Canvas", exact: true }).click({ timeout: 15000 });
   say(`${tag}: ${host.label} clicked Canvas`);
-  await (await until("the Canvas frame", () => canvasFrame(page), 30000, 100)).waitForSelector("canvas[role=img]", { timeout: 20000 });
+  await (await until("the Canvas frame", () => canvasFrame(page), 30000, 100)).waitForSelector("canvas[role=application]", { timeout: 20000 });
   await sleep(1500);
   const v = { page };
   Object.defineProperty(v, "f", { get: () => canvasFrame(page) });
-  await v.f.waitForSelector("canvas[role=img]", { timeout: 20000 });
+  await v.f.waitForSelector("canvas[role=application]", { timeout: 20000 });
   return v;
 }
 
 async function canvasUiLive() {
   const browser = await canvasBrowser();
   const m = (metrics.scenarios["canvas-ui-live"] = {});
-  const shapes = async (f) => Number(/with (\d+) shape/.exec((await f.getAttribute("canvas[role=img]", "aria-label")) ?? "")?.[1] ?? NaN);
+  const shapes = async (f) => Number(/with (\d+) shape/.exec((await f.getAttribute("canvas[role=application]", "aria-label")) ?? "")?.[1] ?? NaN);
   const open = (host) => openCanvas(browser, host, "canvas-ui");
   try {
     const a = await open(A), b = await open(B);
     await sleep(1500);
     const before = await shapes(b.f);
     await a.f.getByRole("tab", { name: "Rectangle" }).click({ timeout: 10000 });
-    const box = await (await a.f.$("canvas[role=img]")).boundingBox();
+    const box = await (await a.f.$("canvas[role=application]")).boundingBox();
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
     await a.page.mouse.move(cx - 80, cy - 50); await a.page.mouse.down(); await a.page.mouse.move(cx + 80, cy + 50, { steps: 8 }); await a.page.mouse.up();
     const t0 = now();
@@ -1345,7 +1345,7 @@ async function canvasFeedback() {
 
     await postOps(A, CANVAS_ROOM_NAME, [{ op: "set", id: X, value: frame(0, "zzzzzzzz1") }, { op: "set", id: Y, value: frame(400, "zzzzzzzz2") }]);
     const a = await openCanvas(browser, A, "canvas-feedback"), b = await openCanvas(browser, B, "canvas-feedback");
-    const box = await (await a.f.$("canvas[role=img]")).boundingBox();
+    const box = await (await a.f.$("canvas[role=application]")).boundingBox();
     // The view opens at HOME (x -40, y -40, zoom 1): world (wx, wy) is that many pixels from the canvas's corner, plus 40.
     const at = (wx, wy) => [box.x + wx + 40, box.y + wy + 40];
     const pin = (v, id) => v.f.locator(`.fb-pin[data-frame="${id}"]`);
