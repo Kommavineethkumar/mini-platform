@@ -20,7 +20,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* The Filters row sits under the toolbar, hidden until "Filters" is pressed or a filter is on. */
 .tb-filters { gap: var(--sp-2); }
 .tb-filters[hidden] { display: none; }
-.tb-team { display: flex; gap: var(--sp-25); align-items: center; flex-wrap: wrap; }
+/* Who else is here, in the head's own line and never taller than it: it gives way instead of taking a second line. */
+.tb-team { position: relative; flex: 0 1 auto; min-width: 0; display: flex; gap: var(--sp-2); align-items: center; margin-block: calc(-1 * var(--sp-05)); }
+.tb-team > .presence-stack { flex: none; }
+.tb-team > .inp.collab-follow { flex: 0 1 auto; min-width: 0; }
+.tb-team-said { flex: 0 1 auto; min-width: 0; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-team-log { position: absolute; right: 0; top: 100%; z-index: 6; /* style-ok: over the board's sticky heads, under its panels (10) */ width: max-content; max-width: min(320px, 80vw); max-height: 40vh; overflow-y: auto; box-sizing: border-box; padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-6); overflow-wrap: anywhere; border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); outline: none; }
 .tb-notice-more { padding: 0 var(--sp-5) var(--sp-2); }
 .tb-empty { flex: 1; display: flex; align-items: center; justify-content: center; text-wrap: balance; }
 
@@ -116,6 +121,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .sheet-title:focus { outline: none; box-shadow: 0 0 0 2px var(--progress); background: transparent; }
 .sheet-sub { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .sheet-body { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* Headings in an open task read like "Steps" and "Linked work": words as written, not capitals. */
+.sheet-body .cap { font-size: var(--fs-sm); letter-spacing: normal; text-transform: none; color: var(--ink); }
 /* The decision buttons, the Notes label and its box are spaced like every other field. */
 /* Labels already used on the board, one press each. */
 .lbl-pick { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
@@ -151,6 +158,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .hand-line > .btn { margin-left: calc(-1 * var(--sp-2)); }
 .kv select.inp, .kv input.inp { height: 30px; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
+/* An empty date says so. Some systems draw today in it, in grey, which reads as a date that is set. The day, month and year to type
+   in are there once the field has the keyboard or its calendar is open. */
+.inp[type="date"][data-empty]:not(:focus)::before { content: "No date"; position: absolute; inset-block: 0; left: var(--sp-25); display: flex; align-items: center; color: var(--muted); pointer-events: none; }
+.inp[type="date"][data-empty]:not(:focus)::-webkit-datetime-edit { opacity: 0; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; font: inherit; line-height: var(--lh); font-size: var(--fs-body); }
 .comments { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
 .cm-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); }
@@ -236,6 +247,7 @@ select.pf-pick { appearance: none; -webkit-appearance: none; cursor: default; pa
   background-size: 4px 4px; background-repeat: no-repeat; background-position: calc(100% - 16px) 50%, calc(100% - 13px) 50%; }
 .inp.sm.collab-follow { max-width: 15rem; }
 .collab-disclosure { font-size: var(--fs-sm); color: var(--ink2); }
+.tb-team > .collab-disclosure { flex: none; }
 .tb-mentions { max-height: 40vh; overflow-y: auto; }
 .tb-mentions > .tb-mention-row { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0; padding: var(--sp-15) var(--sp-05); border-top: 1px solid var(--hair); }
 .tb-mention-text { flex: 1; min-width: 0; max-width: 80ch; line-height: var(--lh); overflow-wrap: anywhere; }
@@ -243,6 +255,7 @@ select.pf-pick { appearance: none; -webkit-appearance: none; cursor: default; pa
 .tb-mention-row > .btn { flex: none; margin-left: auto; }
 .collab-disclosure > summary { cursor: pointer; min-height: var(--icon-hit); display: inline-flex; align-items: center; gap: var(--sp-1); }
 .collab-disclosure[open] > :not(summary) { margin: var(--sp-1) 0; }
+@media (max-width: 720px) { .tb-team > .collab-disclosure > summary > span, .tb-team-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 
 .t-cf { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
 .cf { font-size: var(--fs-meta); color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -982,8 +995,8 @@ button.tb-in-mention:focus-visible { outline: 2px solid var(--focus-ring); outli
 }
 
 /* Cards gone quiet (Labs): one muted line on a card, and what the filter goes by while it is on. */
-.t-quiet { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-meta); }
-.t-quiet > svg { flex: none; }
+.t-quiet { display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-meta); }
+.t-quiet > svg { flex: none; margin-top: var(--sp-05); }
 .tb-quiet-hint { flex: 1 1 100%; font-size: var(--fs-sm); }
 
 /* Since you last looked (Labs): one line on coming back, and what changed on the cards while only those are shown. */

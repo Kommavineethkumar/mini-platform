@@ -47242,14 +47242,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.50.0",
+    "version": "1.50.1",
     "sha256": "dcef7029a3dfd1875ac17a02f2e2886058ff694156bebf088fd013a3977189ba",
     "size": 878638,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.50.0",
+      "version": "1.50.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -74651,14 +74651,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.34.0",
+    "version": "1.34.1",
     "sha256": "0c1455479333dd2fcc7954145030eefee4c876a98cab9733b40bbc4963045352",
     "size": 698347,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.34.0",
+      "version": "1.34.1",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -74718,21 +74718,28 @@
             "properties": {
               "assignee": {
                 "type": "string",
-                "description": "\"me\", \"unassigned\", \"bots\" (any bot or agent), \"mybots\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), or \"agent:<name>\""
+                "title": "Whose tasks",
+                "description": "me, unassigned, or a person’s name or email. For bots and agents: \"bots\" (any), \"mybots\", an address (user:<id> or bot:<ownerId>/<botId>) or \"agent:<name>\""
               },
               "column": {
                 "type": "string",
-                "description": "Column name or id, e.g. \"Doing\""
+                "title": "Only in this column",
+                "description": "A column by its name, like Doing, or its id"
               },
               "label": {
-                "type": "string"
+                "type": "string",
+                "title": "Only with this label",
+                "description": "A label on the task"
               },
               "query": {
                 "type": "string",
-                "description": "Words that must appear in the title or notes"
+                "title": "Words to look for",
+                "description": "Words that must be in the title or the notes"
               },
               "limit": {
                 "type": "integer",
+                "title": "At most this many",
+                "description": "The most tasks to list",
                 "minimum": 1,
                 "maximum": 500
               },
@@ -74930,17 +74937,20 @@
             "properties": {
               "days": {
                 "type": "integer",
+                "title": "How many days",
                 "minimum": 1,
                 "maximum": 90,
-                "description": "How many days back for finished tasks and ahead for due ones. Default 7. 1 is today for finished tasks, today and tomorrow for due ones."
+                "description": "How many days back for finished tasks and ahead for due ones. 7 when left out. 1 is today for finished tasks, today and tomorrow for due ones."
               },
               "project": {
                 "type": "string",
-                "description": "A project id from teamboard.projects.list.v1. Default the current board. Leave out on a personal board."
+                "title": "Project",
+                "description": "A project id from teamboard.projects.list.v1. Left out, the board that is open. A personal board has none."
               },
               "assignee": {
                 "type": "string",
-                "description": "\"me\", or a person's name or email: only their tasks. Default everyone's. On a personal board every task is yours."
+                "title": "Whose tasks",
+                "description": "me, or a person’s name or email. Left out, everyone’s. On a personal board every task is yours."
               }
             }
           },
@@ -75134,6 +75144,35 @@
           "handler": "worker"
         },
         {
+          "id": "teamboard.page.links.v1",
+          "title": "Pages your tasks link to",
+          "description": "For the Browser's count of what links to the page in front: the tasks on the current board that name a web page, and which pages. Answers only the Browser acting for you; everyone else hears nothing.",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "more": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "items"
+            ]
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "teamboard.portfolio.schedule.v1",
           "title": "Read shared Portfolio dates for Schedule",
           "description": "Schedule only: list Portfolios available to the current organization, or read one explicitly selected Portfolio's live open milestone dates for one week. Does not post, plan, or change anything.",
@@ -75242,25 +75281,33 @@
             "properties": {
               "title": {
                 "type": "string",
-                "description": "What needs doing (up to 200 characters)"
+                "title": "What needs doing",
+                "description": "The task in a few words, up to 200 characters"
               },
               "notes": {
-                "type": "string"
+                "type": "string",
+                "title": "Notes",
+                "description": "Anything else to know about the task"
               },
               "column": {
                 "type": "string",
-                "description": "Column name or id (default: the first column, To do)"
+                "title": "Column",
+                "description": "A column by its name or id. Left out, the first one, To do"
               },
               "assignee": {
                 "type": "string",
-                "description": "\"me\", a person's name or email, an address (user:<id> or bot:<ownerId>/<botId>), or \"agent:<name>\""
+                "title": "Who does it",
+                "description": "me, or a person’s name or email. For bots and agents: an address (user:<id> or bot:<ownerId>/<botId>) or \"agent:<name>\""
               },
               "due": {
                 "type": "string",
-                "description": "Due date, YYYY-MM-DD, or today, tomorrow or in a week"
+                "title": "Due",
+                "description": "A day like 2026-12-24 (YYYY-MM-DD), or today, tomorrow or in a week"
               },
               "labels": {
                 "type": "array",
+                "title": "Labels",
+                "description": "Words to find the task by, one in each line",
                 "items": {
                   "type": "string"
                 }
@@ -76073,6 +76120,40 @@
           "handler": "worker"
         },
         {
+          "id": "teamboard.today.todo.tick.v1",
+          "title": "Tick a to-do you picked for today",
+          "description": "Ticks a to-do from a note that is in the person's Plan today list, in its note, or opens it again with done false. If the note no longer has the line, nothing is changed. Only for the person, and for the Dashboard when they press for it; agents and other apps are refused.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "The to-do's id in the list"
+              },
+              "done": {
+                "type": "boolean",
+                "description": "true to tick it (the default), false to open it again"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "done"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
           "id": "teamboard.launcher.tasks.v1",
           "title": "Search tasks in the launcher",
           "description": "The board's tasks as a screen of Mini's launcher. To read tasks, use teamboard.tasks.list.v1.",
@@ -76345,6 +76426,7 @@
               "id": "teamboard.task.create.v1",
               "label": "Add a task for today",
               "field": "title",
+              "day": "due",
               "input": {
                 "due": "today"
               },
@@ -76493,6 +76575,7 @@
               "id": "teamboard.task.create.v1",
               "label": "Add a task",
               "field": "title",
+              "day": "due",
               "input": {
                 "assignee": "me"
               },
@@ -76503,7 +76586,7 @@
         {
           "id": "today",
           "title": "Today's tasks",
-          "description": "The tasks you picked for today with Plan today (Labs)",
+          "description": "The tasks and to-dos you picked for today with Plan today (Labs). Tick one to finish it",
           "action": "teamboard.widget.today.v1",
           "sizes": [
             "s",
@@ -76528,10 +76611,15 @@
                 "title": "Send the invoice",
                 "subtitle": "30 min · To do",
                 "icon": "kanban"
+              },
+              {
+                "title": "Call the bank",
+                "subtitle": "15 min · Notes",
+                "icon": "note"
               }
             ],
             "footer": {
-              "text": "0 of 2 done"
+              "text": "0 of 3 done"
             }
           }
         }
@@ -76804,7 +76892,14 @@
         "desktop",
         "server"
       ],
-      "minHost": "0.1.0"
+      "minHost": "0.1.0",
+      "provides": [
+        {
+          "id": "page.links",
+          "version": "1.0.0",
+          "features": []
+        }
+      ]
     }
   },
   {

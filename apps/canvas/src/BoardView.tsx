@@ -315,6 +315,8 @@ export interface BoardViewProps {
   /** What the board's right-click menu (BoardContextMenu.tsx) needs beside the rest: what is under the pointer, the clipboard, and adding a shape there. */
   pressMenu?: { under(e: MouseEvent): { at: { x: number; y: number }; shape: ShapeId | null; locked?: ShapeId | null }; clipboard: BoardClipboard; duplicate(): void; add(kind: "sticky" | "text", at: { x: number; y: number }): void; frame(): void; unframe(): void; reshape(kind: ReshapeKind): void };
   setToast: Dispatch<StateUpdater<string | null>>;
+  /** The words of `toast` when it tells of something done. */
+  goodToast?: string | null;
   setTool: (t: Tool) => void;
   setWorkshopOpen: (on: boolean) => void;
   shapeExists: (id: ShapeId) => boolean;
@@ -698,7 +700,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
             if (focused) canvas.focus({ preventScroll: true });
           }} />}
         </div>}
-        {toast && <Toast icon="warn" text={toast} onDismiss={() => setToast(null)} />}
+        {toast && <Toast icon={toast === p.goodToast ? "check" : "warn"} text={toast} onDismiss={() => setToast(null)} />}
       </> }
     : p.landed ? { key: "landed", cls: "toast-wrap", node: <ArrivalNotice {...p.landed} onUndo={p.undoLanded} onBack={p.openLandedBack} onDismiss={p.dismissLanded} /> }
     : p.pasteOffer ? { key: "pasted", cls: "toast-wrap", node: <Toast icon="note" text={p.pasteOffer.words} action={p.pasteOffer.make} onAction={p.takePasteOffer} onDismiss={p.dropPasteOffer} /> }
@@ -802,8 +804,10 @@ export function BoardView(p: BoardViewProps): JSX.Element {
     const end = moreDaily.at(-1);
     if (end) end.last = true;
   }
-  if (p.newBoard) moreDaily.push({ label: "New board", icon: "plus", run: p.newBoard });
+  // Beside "New team board" the other one says whose it is.
+  if (p.newBoard) moreDaily.push({ label: p.newTeamBoard ? "New private board" : "New board", icon: "plus", run: p.newBoard });
   if (p.newTeamBoard) moreDaily.push({ label: "New team board", icon: "users", run: p.newTeamBoard });
+  if (p.shareBoard) moreDaily.push({ label: "Share with the team", icon: "send", run: p.shareBoard });
   if (nav.canPresent) moreDaily.push({ label: "Present frames as slides", icon: "present", run: nav.startPresent });
   // With something selected those rows come first, and the ones that start something new wait behind "More…" to keep the menu short.
   const starting: MoreRow[] = readOnly ? [] : [
@@ -893,7 +897,6 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   } : null;
   const toggleCommenting = () => { setCommenting(!commenting); setComposeFor(null); };
   if (canAnnotate) moreRest.push({ label: "Comment for the Agent", icon: "agent", check: commenting, run: toggleCommenting });
-  if (p.shareBoard) moreRest.push({ label: "Share with the team", icon: "send", run: p.shareBoard });
   if (placeBoard(room) && kv) moreRest.push({ label: "Pin this board", icon: "bookmark", check: pinnedNow, run: () => void togglePin() });
   moreRest.push({ label: "Keyboard shortcuts", icon: "keyboard", shortcut: "?", run: keysHelp.show });
 
