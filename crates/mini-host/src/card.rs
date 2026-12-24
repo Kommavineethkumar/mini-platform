@@ -323,6 +323,16 @@ fn duration_words(ms: u64) -> String {
 
 // ---------------------------------------------------------------- what the host can see in a request
 
+/// "Mon, Dec 28, 2026 at 14:00, for 30 minutes", when the input is a `start` on this computer's clock and `minutes`.
+fn meeting_time(input: &Value) -> Option<String> {
+    let minutes = input["minutes"].as_u64()?;
+    let at: jiff::civil::DateTime = input["start"].as_str()?.trim().parse().ok()?;
+    let (h, m) = (minutes / 60, minutes % 60);
+    let many = |n: u64, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
+    let long = match (h, m) { (0, _) => many(m, "minute"), (_, 0) => many(h, "hour"), _ => format!("{} {}", many(h, "hour"), many(m, "minute")) };
+    Some(format!("{}, for {long}", at.strftime("%a, %b %-d, %Y at %H:%M")))
+}
+
 fn text_of(v: &Value) -> Option<String> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from)
 }
@@ -1135,6 +1145,15 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
                     // The answers are what is said yes to: a question and five of them fit whole.
                     (None, answers) => words_up_to(&format!("{t}{answers}"), 800),
                 });
+                // A time others are asked to keep is said yes to first of all: when, how long, and that somebody is busy then.
+                if let Some(when) = meeting_time(input) {
+                    let busy = if input["anyway"] == true { "\nAlso if somebody is busy then" } else { "" };
+                    preview = Some(words_up_to(&format!("{when}{busy}{}", s.text.as_deref().map(|t| format!("\n{t}")).unwrap_or_default()), 800));
+                    if let Some(all) = input["to"].as_array().filter(|l| l.len() > 1) {
+                        let names: Vec<String> = all.iter().filter_map(text_of).map(|n| middle_ellipsis(&n, 40)).collect();
+                        where_ = cell(&format!("{app} · {}", names.join(", ")), None, false, 400);
+                    }
+                }
                 preview = preview.or_else(|| written(def, input, &["title", "name", "to"], inp.known));
             } else {
                 what = about(&titled(title_word.as_deref().unwrap_or(&r.summary)));
@@ -1860,6 +1879,11 @@ mod tests {
         assert_eq!(words(json!({ "text": "Blue or green?", "pick": [] })).as_deref(), Some("Blue or green?\nTakes your answer back"));
         assert_eq!(words(json!({ "text": "See you Thursday", "was": "See you Tursday" })).as_deref(), Some("Instead of “See you Tursday”:\nSee you Thursday"));
         assert_eq!(words(json!({ "was": "See you Thursday" })).as_deref(), Some("See you Thursday"));
+        // A meeting others are asked to: when and how long stand above the note, and everybody it goes to is named.
+        let meet = json!({ "to": ["Ben", "Vic"], "title": "Launch check", "start": "2026-12-28T14:00", "minutes": 90, "note": "Bring the list" });
+        assert_eq!(words(meet.clone()).as_deref(), Some("Mon, Dec 28, 2026 at 14:00, for 1 hour 30 minutes\nBring the list"));
+        assert_eq!(card_for(&team, &hand, meet, Some("run_1"), None, &Own::default()).r#where.text, "Platform tools · Ben, Vic");
+        assert_eq!(words(json!({ "to": ["Ben"], "title": "T", "start": "2026-12-28T09:05", "minutes": 60, "anyway": true })).as_deref(), Some("Mon, Dec 28, 2026 at 09:05, for 1 hour\nAlso if somebody is busy then"));
         // However long the old words are, the new ones are in sight.
         assert!(words(json!({ "text": "Short", "was": "x".repeat(900) })).unwrap().ends_with("x”:\nShort"));
         assert_eq!(ids(&c), OD);

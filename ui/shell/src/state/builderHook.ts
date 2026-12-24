@@ -166,6 +166,8 @@ export function tellBuilderSent(appId: string, version: string, to: "shared" | "
 }
 /** An app the Builder asks to share: the shell's Share window takes it from here, and nothing is sent before a press there. */
 export const builderShareRequest = signal<{appId:string;version:string;name:string;base64:string;records:boolean}|null>(null);
+/** An installed app the Builder asks to settle in (docs/design/builder-settle-in.md). It names the app and no more: Mini reads what the app has, draws the switches, and changes nothing before a press on one. */
+export const builderSettleRequest = signal<{appId:string}|null>(null);
 /** The Builder pane that sent this message, or null: only its own frame, in a pane that is the Builder app, while it is on. */
 const fromBuilderFrame = (source: MessageEventSource | null): boolean => {
   const frame=[...document.querySelectorAll<HTMLIFrameElement>("iframe[data-item]")].find(frame=>frame.contentWindow===source);
@@ -207,6 +209,16 @@ if (typeof window !== "undefined") window.addEventListener("message", (event:Mes
     const ok=typeof v.base64==="string"&&typeof v.appId==="string"&&APP_ID.test(v.appId)&&typeof v.version==="string"&&/^\d+\.\d+\.\d+$/.test(v.version);
     if (ok) noteHome(v.appId);
     if (ok) builderShareRequest.value={appId:v.appId as string,version:v.version as string,name:typeof v.name==="string"&&v.name.trim()?v.name.trim().slice(0,80):"Your app",base64:v.base64 as string,records:v.records===true};
+    return;
+  }
+  if (value.type==="mini.builder.settle") {
+    const appId="appId" in value?value.appId:undefined;
+    if (!fromBuilderFrame(event.source)||typeof appId!=="string"||!APP_ID.test(appId)) return;
+    const app=appById.peek().get(appId);
+    // Only an app that came from outside Mini, and is here: Mini's own have their places already.
+    if (app?.firstParty===true) return;
+    if (!app?.enabled) { toast("That app is not in your Mini, or it is off."); return; }
+    builderSettleRequest.value={appId};
     return;
   }
   if (value.type!=="mini.builder.install" || !("base64" in value) || typeof value.base64!=="string" || value.base64.length>8*1024*1024) return;

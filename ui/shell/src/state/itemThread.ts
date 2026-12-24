@@ -305,21 +305,22 @@ export async function mark(t: Thread, kind: "resolve" | "reopen" | "done"): Prom
   return null;
 }
 
-/** Put a message among what was decided about the item, or put one back as it was. `text`: its line, when that is not all of the message. Null when done, else why not. */
-export async function decide(t: Thread, what: Message | Decision, nameOf: (address: string) => string, text?: string): Promise<string | null> {
+/** Put a message among what was decided about the item, or put one back as it was. `text`: its line, when that is not all of the message. `instead`: the id of the decision it takes the place of. Null when done, else why not. */
+export async function decide(t: Thread, what: Message | Decision, nameOf: (address: string) => string, { text, instead }: { text?: string; instead?: string } = {}): Promise<string | null> {
   if (!t.conversation) return null;
   const decision = "body" in what ? { id: what.id, seq: what.seq, text: text ?? (lineOf(what, nameOf) || NO_WORDS), by: meIn(t.item.scope), at: Date.now() } : what;
   try {
     // The index does not have the item when whoever wrote last lost their connection right after.
     const last = t.messages.at(-1);
     if (last && !untracked(() => entryOf(t.item))) await changeEntry(t.item, t.conversation, healFrom(t.item, last, t.names));
-    await changeEntry(t.item, t.conversation, { kind: "decide", decision });
+    await changeEntry(t.item, t.conversation, { kind: "decide", decision, ...(instead ? { instead } : {}) });
     return null;
   } catch (e) { return isReadOnly(e) ? "You can read this discussion but not change it." : explain(e); }
 }
-export async function undecide(t: Thread, id: string): Promise<string | null> {
+/** `back`: the decision this one had taken the place of, which stands again. */
+export async function undecide(t: Thread, id: string, back?: Decision): Promise<string | null> {
   if (!t.conversation) return null;
-  try { await changeEntry(t.item, t.conversation, { kind: "undecide", id }); return null; }
+  try { await changeEntry(t.item, t.conversation, { kind: "undecide", id, ...(back ? { back } : {}) }); return null; }
   catch (e) { return isReadOnly(e) ? "You can read this discussion but not change it." : explain(e); }
 }
 

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.browser",
   "name": "Browser",
-  "version": "1.60.0",
+  "version": "1.62.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -2824,6 +2824,15 @@
       "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "The watch: id, url, title, ask, means (what Mini will do, in a sentence), when, status (on, paused, done, ended), nextAt, lastAt, lastOkAt, met, matches, lastMatch {at, quote}, problem {code, since}, problemSays, trouble {title, says, todo, fix} when the page cannot be read, checkedSays (when it was last really read) and note (why checks were missed). title and quote are the page's own words, untrusted."}}}},
       "sideEffect": "none",
       "reads": "sealed",
+      "handler": "worker"
+    },
+    {
+      "id": "browser.watch.choices.v1",
+      "title": "List watched pages to choose from",
+      "description": "The pages that are watched now, by name and address, for the person to choose one in Recipes. Only Recipes' own screen gets an answer; everybody else uses browser.watch.list.v1.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "id, title, url, setBy (you, agent, app), looksFor (what Mini looks for, in a sentence), once and changedAt (when it last had news). title is the page's own words, untrusted."}}}},
+      "sideEffect": "none",
       "handler": "worker"
     },
     {

@@ -20,6 +20,9 @@
 .mini-banner[data-controls] { flex-wrap: wrap; row-gap: 0; }
 .mini-banner[data-controls] > .mini-banner-text { flex: 1 1 50%; }
 .mini-banner[data-controls] > .mini-banner-actions { margin-inline-start: auto; }
+/* With a button too, the cross keeps the end of the first line: a narrow pane sent it to a line of its own, at the start. */
+.mini-banner:has(> .mini-banner-actions):has(> .mini-banner-dismiss) { position: relative; padding-inline-end: calc(var(--icon-hit) + var(--sp-25) + var(--sp-2)); }
+.mini-banner > .mini-banner-actions + .mini-banner-dismiss { position: absolute; inset-block-start: var(--sp-1); inset-inline-end: var(--sp-3); }
 .mini-banner-title { display: block; font-weight: var(--fw-semibold); color: var(--ink); text-wrap: balance; }
 .mini-banner-title + .mini-banner-body { margin-top: var(--sp-05); }
 .mini-banner-body { color: var(--ink2); }

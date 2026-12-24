@@ -47,25 +47,29 @@ export function taskNotes(m: Said, nameOf: (address: string) => string, o: { tit
 }
 
 /** A decision's line: the message's own words. Of a question, which of its answers it was comes from whoever marked it. */
-function decidedWords(d: Decision, m: Message, nameOf: (address: string) => string): string {
+function decidedWords(d: Pick<Decision, "text">, m: Message, nameOf: (address: string) => string): string {
   const q = parseQuestion(m), answer = q && answerIn(q, d.text);
   return q && answer !== null ? decidedLine(m, q, answer, nameOf) : lineOf(m, nameOf) || NO_WORDS;
 }
 
 /**
  * A decision as it may be shown. `message`: here is the message, and the line is its own words. `noted`: it could not be read, so the
- * line is only what whoever marked it left. One whose message is not in the discussion is no decision and is left out.
+ * line is only what whoever marked it left. One whose message is not in the discussion is no decision and is left out. `before`: the
+ * same of the one it took the place of.
  */
-export type ShownDecision = { d: Decision; line: string; from: "message" | "noted" };
+export type ShownDecision = { d: Decision; line: string; from: "message" | "noted"; before?: string };
 /** What was found when a message was looked for: itself, null when the discussion has no such message, `unread` when nobody could say. */
 export type Looked = Readonly<Record<string, Message | null | "unread">>;
 export function shownDecisions(decided: readonly Decision[], messages: readonly Message[], looked: Looked, nameOf: (address: string) => string): { shown: ShownDecision[]; look: Decision[] } {
   const shown: ShownDecision[] = [], look: Decision[] = [];
-  for (const d of decided) {
+  const read = (d: Decision): Omit<ShownDecision, "d"> | null => {
     const m = messages.find((x) => x.id === d.id) ?? (Object.hasOwn(looked, d.id) ? looked[d.id] : undefined);
     if (m === undefined) look.push(d);
-    else if (m === "unread") shown.push({ d, line: d.text, from: "noted" });
-    else if (m) shown.push({ d, line: decidedWords(d, m, nameOf), from: "message" });
+    return m === "unread" ? { line: d.text, from: "noted" } : m ? { line: decidedWords(d, m, nameOf), from: "message" } : null;
+  };
+  for (const d of decided) {
+    const now = read(d), was = d.was && read(d.was);
+    if (now) shown.push({ d, ...now, ...(was ? { before: was.line } : {}) });
   }
   return { shown, look };
 }
