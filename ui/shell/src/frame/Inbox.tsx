@@ -12,7 +12,9 @@ import { StainHint } from "../pages/common/StainHint";
 import { useRowMotion } from "../pages/common/hooks";
 import { agentInbox, denyRequest, dismissFinished, openAgent, requestedInboxTab, wireAgentAttention } from "../state/agentAttention";
 import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, teammatesOnline, wireInbox } from "../state/inbox";
+import { answering, closeAnswer, heldRows, keepOpenRow, withHeld } from "../state/inboxAnswer";
 import { contexts, reviewRequestId } from "../state/store";
+import { InboxAnswer, InboxAnswerButton, InboxSaid, answerRow } from "./InboxAnswer";
 import { focusOrigin, returnFocus } from "./focusReturn";
 import { BAND_ICON } from "./PaneCount";
 import "./inbox.css";
@@ -89,7 +91,9 @@ const J_K: Record<string, string> = { j: "ArrowDown", k: "ArrowUp" };
 function InboxPanel({ onClose }: { onClose: () => void }) {
   const team = inboxTeam.value;
   const items = inboxItems.value;
-  const groups = group(contexts.value, items, Date.now());
+  // A row somebody answers, or just answered, stays where it is while the news comes in.
+  const groups = group(contexts.value, withHeld(items, heldRows(), team), Date.now());
+  useEffect(() => { keepOpenRow(); return keepOpenRow; }, [team?.org]);
   const agents = agentInbox.value;
   const agentRows = agents.flatMap((g) => g.rows);
   // With no team to show, an agent that wants something is the better thing to open on.
@@ -97,7 +101,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   // "Agents" from the palette asks for the tab, also while the inbox is already open on Team.
   const asked = requestedInboxTab.value;
   useEffect(() => { if (asked) { setTab(asked); requestedInboxTab.value = null; } }, [asked]);
-  const rows = tab === "agents" ? agentRows : flatten(groups);
+  const views = flatten(groups), rows = tab === "agents" ? agentRows : views;
   const list = useRef<HTMLDivElement>(null);
   // The rows scroll under a fixed header; rows past the panel's edge fade (kit .mini-scroll-fade) instead of being cut.
   const body = useRef<HTMLDivElement>(null);
@@ -113,11 +117,14 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
    * Mark a row read and keep the keyboard in the queue: the row moves to "Earlier" and its "Mark read" button goes, so focus
    * moves to the next unread row below it (else the first unread, else the row itself) once the panel has redrawn.
    */
-  const triage = (key: string) => {
+  const triage = (key: string) => { onward(key); closeAnswer(); void markInboxRead(key); };
+  const onward = (key: string) => {
     const before = rowEls();
     const at = before.findIndex((el) => el.dataset.inboxRow === key);
+    // Answered while the person went on to another row: the keyboard stays there.
+    const on = document.activeElement;
+    if (on && on !== document.body && !before[at]?.contains(on)) return;
     const below = before.slice(at + 1).filter((el) => el.classList.contains("unread")).map((el) => el.dataset.inboxRow);
-    void markInboxRead(key);
     requestAnimationFrame(() => {
       const els = rowEls();
       const byKey = (k: string | undefined) => els.find((el) => el.dataset.inboxRow === k);
@@ -125,6 +132,8 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
       next?.focus();
     });
   };
+  /** Closes the open answer; what was typed in it stays. The keyboard goes back to its row. */
+  const shut = () => { const key = answering.peek()?.item.key; closeAnswer(); requestAnimationFrame(() => rowEls().find((el) => el.dataset.inboxRow === key)?.focus()); };
   /** Everything under New at once; focus stays in the panel, on the first row. */
   const readAll = () => {
     for (const v of flatten(groups)) if (v.unread) void markInboxRead(v.item.key);
@@ -145,7 +154,9 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
     void denyRequest(r.requestId).then(() => requestAnimationFrame(() => { const els = rowEls(); (els[Math.min(at, els.length - 1)] ?? els[0])?.focus(); }));
   };
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); return; }
+    if (e.key === "Escape") { if (e.isComposing) return; e.preventDefault(); e.stopPropagation(); if (tab === "team" && answering.peek()) shut(); else onClose(); return; }
+    // In an open answer, typing is only typing, and Enter and the arrows belong to what they are pressed on.
+    if (typing(e.target) || (e.key.length > 1 && (e.target as HTMLElement).closest(".inbox-answer"))) return;
     // The tab strip answers its own arrow keys.
     if ((e.target as HTMLElement).closest('[role="tablist"]')) {
       // ...but down (or j) from a tab goes into the rows, so the list is reachable without Tab.
@@ -172,6 +183,9 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
     } else if (plain && tab === "team" && (e.key === "m" || e.key === "M") && i >= 0 && els[i].classList.contains("unread")) {
       e.preventDefault();
       if (rowKey) triage(rowKey);
+    } else if (plain && tab === "team" && (e.key === "r" || e.key === "R") && i >= 0) {
+      const open = views.find((v) => v.item.key === rowKey), box = els[i].querySelector<HTMLElement>(".inbox-answer input, .inbox-answer .primary");
+      if (box) { e.preventDefault(); box.focus(); } else if (open && answerRow(open).open) { e.preventDefault(); answerRow(open).open?.(); }
     } else if (plain && agent?.deniable && (e.key === "d" || e.key === "D")) {
       // Decline is the easy key; there is no key for allow. Allowing goes through the request's review.
       e.preventDefault();
@@ -182,7 +196,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   // First row takes focus once there is one, so the keyboard lands inside the panel.
   const focused = useRef(false);
   useEffect(() => {
-    if (focused.current) return;
+    if (focused.current || list.current?.querySelector(".inbox-answer")?.contains(document.activeElement)) return;
     const el = rowEls()[0] ?? list.current?.querySelector<HTMLElement>("button");
     if (el) { focused.current = true; el.focus({ preventScroll: true }); }
   }, [rows.length, team?.org]);
@@ -190,7 +204,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
   const waiting = needsCount(agents);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys belong to the rows inside; the dialog around it is the Popover's
-    <div class="inbox" onKeyDown={onKeyDown} ref={list}>
+    <div class="inbox" onKeyDown={onKeyDown} ref={list} data-own-escape={tab === "team" && answering.value ? "" : undefined}>
       <header class="inbox-head">
         <Tabs<InboxTab> label="Inbox" value={tab} onChange={setTab} items={[{ value: "team", label: "Team" }, { value: "agents", label: waiting ? `Agents · ${waiting}` : "Agents" }]} />
         {tab === "team" && team && <span class="muted inbox-org" title={team.orgName}>{team.orgName}</span>}
@@ -241,20 +255,26 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                   {g.id === "new" && g.items.length > 1 && <Button size="sm" kind="ghost" onClick={readAll}>Mark all read</Button>}
                 </div>
                 <ul class="inbox-list" role="list">
-                  {g.items.map((v) => (
-                    <li key={v.id} data-flip-key={v.item.key} class={`inbox-row${v.unread ? " unread" : ""}`} data-inbox-row={v.item.key} tabIndex={-1} aria-label={v.label} aria-keyshortcuts={v.unread ? "Enter M" : "Enter"} onClick={onRow(() => openInboxItem(v.item.key))}>
-                      <span class="inbox-lead" aria-hidden="true"><Avatar name={v.who} size={28} />{v.unread && <span class="inbox-dot" />}</span>
-                      <div class="inbox-text">
-                        <div class="inbox-line" title={`${v.who} ${v.what} ${v.title}`}>{v.who} {v.what}</div>
-                        <div class="inbox-title" title={v.title}>{v.title}</div>
-                        <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.where} · {v.when}{v.count > 1 && <> · {v.count} updates</>}</div>
-                      </div>
-                      <div class="inbox-actions">
-                        {v.unread && <IconButton icon="check" label="Mark read" size={15} onClick={() => triage(v.item.key)} />}
-                        <Button size="sm" label={v.openLabel} title={v.openLabel} onClick={() => openInboxItem(v.item.key)}>Open</Button>
-                      </div>
-                    </li>
-                  ))}
+                  {g.items.map((v) => {
+                    const { can, said, held } = answerRow(v), unread = v.unread && !said;
+                    return (
+                      <li key={v.id} data-flip-key={v.item.key} class={`inbox-row${unread ? " unread" : ""}${held ? " answering" : ""}`} data-inbox-row={v.item.key} tabIndex={-1} aria-label={v.label} aria-keyshortcuts={["Enter", unread && "M", can && "R"].filter(Boolean).join(" ")} onClick={onRow(() => openInboxItem(v.item.key))}>
+                        <span class="inbox-lead" aria-hidden="true"><Avatar name={v.who} size={28} />{unread && <span class="inbox-dot" />}</span>
+                        <div class="inbox-text">
+                          <div class="inbox-line" title={`${v.who} ${v.what} ${v.title}`}>{v.who} {v.what}</div>
+                          <div class="inbox-title" title={v.title}>{v.title}</div>
+                          {said ? <InboxSaid>{said}</InboxSaid> : <div class="inbox-meta" title={`${v.where} · ${v.when}`}>{v.where} · {v.when}{v.count > 1 && <> · {v.count} updates</>}</div>}
+                        </div>
+                        <div class="inbox-actions">
+                          {/* A row that can be answered has Mark read in its open part, and on M. */}
+                          {unread && !can && <IconButton icon="check" label="Mark read" size={15} onClick={() => triage(v.item.key)} />}
+                          <InboxAnswerButton v={v} />
+                          <Button size="sm" label={v.openLabel} title={v.openLabel} onClick={() => openInboxItem(v.item.key)}>Open</Button>
+                        </div>
+                        {held && <InboxAnswer key={v.item.key} held={held} onRead={unread ? () => triage(v.item.key) : undefined} onClose={shut} onDone={() => onward(v.item.key)} />}
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
             ))}

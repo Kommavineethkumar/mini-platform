@@ -9,7 +9,7 @@ import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { ProjectHome } from "./sections/ProjectHome";
 import { SessionProvider, type Session } from "./session";
 import { clearPortalGetCache, setAccount } from "./portal";
-import { forgetAnswers } from "./answerStore";
+import { forgetAnswers } from "@mini/briefs/answer-store";
 import { publishLive } from "./live";
 import { rollupProjects } from "./projects";
 import type { OrgTask } from "./types";

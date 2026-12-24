@@ -1332,6 +1332,9 @@ importers:
 
   ui/shell:
     dependencies:
+      '@mini/briefs':
+        specifier: workspace:*
+        version: link:../briefs
       '@mini/kit':
         specifier: workspace:*
         version: link:../kit

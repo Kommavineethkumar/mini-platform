@@ -3,6 +3,7 @@
 // The rows are the Portal's own (`GET /orgs/{org}/notifications`); nothing here invents a notification type.
 
 import { appNotificationWords, isAppNotification, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
+import { isHandoverNote } from "@mini/briefs/handover";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 export const PORTAL_APP = "dev.mini.portal";
@@ -142,20 +143,33 @@ export function placeText(tree: ContextsTree | null, item: InboxItem): string {
 
 const openLabelOf = (n: InboxNote): string => (n.kind === "app_shared" ? "See the app" : n.kind === "app_review" ? "Answer" : n.kind === "app_decided" ? "Open Builder" : isCanvasChat(n) ? "Open in Canvas" : n.kind === "message" ? "Open in Portal" : "Open in Board");
 
+/**
+ * The notification a row speaks for: the newest unread, else the newest. A hand-over tells its receiver twice, for the task and
+ * for the note on it; the row then says who gave the task, unless that part was read already.
+ */
+function leadOf(all: readonly InboxItem[]): InboxItem {
+  const item = all.find((i) => i.note.readAt === null) ?? all[0];
+  const n = item.note;
+  if (n.kind !== "task" || !isHandoverNote(n.body ?? "")) return item;
+  return all.find((i) => i.note.kind === "task_assigned" && (i.note.readAt === null) === (n.readAt === null)) ?? item;
+}
+
 /** A row for the notifications about one piece of work (`all`, newest first, at least one). */
 export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: number): InboxView {
-  const item = all.find((i) => i.note.readAt === null) ?? all[0];
+  const item = leadOf(all);
   const n = item.note;
   const { who, action } = isAppNotification(n) ? appNotificationWords(n) : notificationWords(n);
   const said = canvasWords(n);
   const title = said ? said : isCanvasChat(n) ? "the canvas chat" : n.title?.trim() || (isAppNotification(n) ? "an app" : n.kind === "message" ? "a message" : "a task");
   const where = placeText(tree, item);
   const when = whenText(n.createdAt, now);
-  const unreadCount = all.filter((i) => i.note.readAt === null).length;
+  // A hand-over's note came with the task: one update, not two.
+  const news = n.kind === "task_assigned" ? all.filter((i) => i.note.kind !== "task" || !isHandoverNote(i.note.body ?? "")) : all;
+  const unreadCount = news.filter((i) => i.note.readAt === null).length;
   const unread = unreadCount > 0;
-  const more = all.length > 1 ? ` ${all.length} updates${unreadCount > 1 ? `, ${unreadCount} unread` : ""}.` : "";
+  const more = news.length > 1 ? ` ${news.length} updates${unreadCount > 1 ? `, ${unreadCount} unread` : ""}.` : "";
   return {
-    id: workKey(item), item, keys: all.map((i) => i.key), count: all.length, unreadCount,
+    id: workKey(item), item, keys: all.map((i) => i.key), count: news.length, unreadCount,
     who, what: said ? `${action} the canvas chat:` : action, title, where, when, unread,
     label: `${unread ? "Unread. " : ""}${who} ${action} ${said ? "the canvas chat: " : ""}${ended(title)} ${where}. ${when}.${more}`,
     openLabel: openLabelOf(n),
@@ -217,7 +231,7 @@ export function arrivals(known: ReadonlySet<string> | null, items: readonly Inbo
 /** One polite sentence for new rows: the newest in words, then how many more. */
 export function arrivalSentence(tree: ContextsTree | null, fresh: readonly InboxItem[], now: number): string {
   if (!fresh.length) return "";
-  const v = view(tree, [fresh[0]], now);
+  const v = view(tree, fresh.filter((i) => workKey(i) === workKey(fresh[0])), now);
   const head = ended(`${v.who} ${v.what} ${v.title}`);
   // "more" counts other pieces of work, not repeated notifications about the same one
   const others = new Set(fresh.map(workKey)).size - 1;
