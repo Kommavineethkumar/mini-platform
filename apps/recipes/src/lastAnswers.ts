@@ -49,6 +49,7 @@ const looksLikeKey = (word: string): boolean => word.split(/[-_./\\@:]/).some((w
 
 /** Does this look like something to keep to oneself? Better one plain answer forgotten than one key written down. */
 export function secretValue(v: string): boolean {
+  if (v.includes("\n")) return v.split("\n").some(secretValue); // several addresses, each looked at as one
   if (maskSecrets(v) !== v || SECRET_ADDRESS.test(v)) return true;
   // A plain address often holds a long id (a shared document, say): only its named parts above count.
   if (/^https?:\/\/\S+$/i.test(v)) return false;
@@ -61,7 +62,7 @@ export function answersToKeep(recipe: Recipe, given: Record<string, string>): La
   let size = 0;
   for (const i of recipe.inputs) {
     const v = (given[i.name] ?? "").trim();
-    if (!v || v === i.default || v.length > MAX_ANSWER || size + v.length > MAX_ANSWERS || secretInput(i) || secretValue(v)) continue;
+    if (!v || v === i.default || v.length > (i.multiline ? MAX_ANSWERS : MAX_ANSWER) || size + v.length > MAX_ANSWERS || secretInput(i) || secretValue(v)) continue;
     size += v.length;
     values[i.name] = v;
   }

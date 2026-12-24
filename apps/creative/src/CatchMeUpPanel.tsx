@@ -10,6 +10,7 @@ import {
   AWAY_MS, CATCH_ME_UP_LABEL, catchMeUpLab, IDLE_MS, lateSince, playheadText, replayPlan, ribbonAt, storyOf,
   type Coming, type LiveFacts, type Mode, type Story,
 } from "./catchMeUp";
+import { onDevice } from "./kept";
 import { hashOf } from "./lightUp";
 import type { Board, Entry, Item } from "./model";
 import type { Round } from "./round";
@@ -20,10 +21,11 @@ const ARRIVED = (scope: string, session: string) => `creative.arrived.${scope}.$
 /** Whether this person has been in the session on this device before (either catch-up lab remembers it). */
 function arrivedBefore(scope: string, session: string): boolean {
   if (lastSeen(scope, session) !== null) return true;
-  try { return localStorage.getItem(ARRIVED(scope, session)) !== null; } catch { return true; /* no storage: never call anyone late */ }
+  // Not known (what was kept could not be read): never call anyone late.
+  return !onDevice.known || onDevice.getItem(ARRIVED(scope, session)) !== null;
 }
 function rememberArrived(scope: string, session: string): void {
-  try { localStorage.setItem(ARRIVED(scope, session), String(Date.now())); } catch { /* no storage */ }
+  onDevice.setItem(ARRIVED(scope, session), String(Date.now()));
 }
 
 /** The lab's switch, followed live. */

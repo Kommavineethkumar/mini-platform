@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -34,6 +34,39 @@
     {
       "id": "storage.kv",
       "reason": "Keep your bills, on this computer"
+    },
+    {
+      "id": "schedule",
+      "reason": "Tell you in the morning when something is due"
+    },
+    {
+      "id": "notify",
+      "reason": "Show the morning reminder"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Write a payment into Spending when you ask for it",
+      "actions": [
+        "spending.add.v1",
+        "spending.linked.v1",
+        "spending.linked.update.v1"
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "key": "remind",
+      "type": "boolean",
+      "title": "Remind me in the morning",
+      "description": "Says how many bills are to pay, and when a free trial or a last day to cancel is near. Nothing on other days. Only while Mini is open.",
+      "default": false
+    },
+    {
+      "key": "remindAt",
+      "type": "string",
+      "title": "Time of the reminder",
+      "description": "On a 24-hour clock, like 09:00.",
+      "default": "09:00"
     }
   ],
   "actions": [
@@ -436,6 +469,10 @@
                 },
                 "cancelledOn": {
                   "type": "string"
+                },
+                "intoSpending": {
+                  "type": "string",
+                  "description": "Each payment is written into Spending by itself, since this day"
                 }
               },
               "required": [
@@ -674,6 +711,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -718,6 +759,10 @@
                 },
                 "paidOn": {
                   "type": "string"
+                },
+                "inSpending": {
+                  "type": "boolean",
+                  "description": "True when it was written into Spending"
                 }
               },
               "required": [
@@ -957,6 +1002,10 @@
           "note": {
             "type": "string",
             "maxLength": 1000
+          },
+          "intoSpending": {
+            "type": "boolean",
+            "description": "For a bill that pays itself: write each payment into the Spending app from today on. False turns it off."
           }
         },
         "required": [
@@ -1118,6 +1167,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -1164,6 +1217,10 @@
               "title"
             ],
             "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -1270,6 +1327,10 @@
           "correction": {
             "type": "boolean",
             "description": "The old amount was a mistake, not a price that changed"
+          },
+          "intoSpending": {
+            "type": "boolean",
+            "description": "For a bill that pays itself: write each payment into the Spending app from today on. False turns it off."
           }
         },
         "required": [
@@ -1429,6 +1490,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -1475,6 +1540,10 @@
               "title"
             ],
             "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -1675,6 +1744,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -1728,6 +1801,10 @@
               "type": "string"
             },
             "description": "The payments that were marked"
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -1914,6 +1991,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -1960,6 +2041,10 @@
               "title"
             ],
             "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -2145,6 +2230,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -2191,6 +2280,10 @@
               "title"
             ],
             "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -2376,6 +2469,10 @@
               },
               "cancelledOn": {
                 "type": "string"
+              },
+              "intoSpending": {
+                "type": "string",
+                "description": "Each payment is written into Spending by itself, since this day"
               }
             },
             "required": [
@@ -2422,6 +2519,10 @@
               "title"
             ],
             "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -2532,6 +2633,10 @@
           },
           "message": {
             "type": "string"
+          },
+          "spending": {
+            "type": "string",
+            "description": "What became of the entries written into Spending, when the change touched any."
           }
         },
         "required": [
@@ -2606,6 +2711,189 @@
       "preview": {
         "kind": "text",
         "template": "Shows all amounts in {currency}; the numbers stay, nothing is converted"
+      }
+    },
+    {
+      "id": "bills.spending.state.v1",
+      "title": "See what is in Spending",
+      "description": "Whether payments can be written into the Spending app, and why not. With a bill's id, also which of its payments are there.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The bill's id"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "why": {
+            "type": "string",
+            "description": "Why not"
+          },
+          "differs": {
+            "type": "boolean",
+            "description": "True when Spending keeps another currency"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The days of the bill's payments that are in Spending"
+          }
+        },
+        "required": [
+          "ready",
+          "dates"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "bills.spending.set.v1",
+      "title": "Put a payment into Spending",
+      "description": "Writes payments of a bill that are paid into the Spending app, each once, or takes them out again. Use this when the person wants a bill they paid counted as spending. An entry they changed there stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The bill's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "The bill's name, or enough words of it to fit only one"
+          },
+          "dates": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            },
+            "description": "The days of the payments, YYYY-MM-DD. Left out: the last one that is paid."
+          },
+          "there": {
+            "type": "boolean",
+            "description": "False takes them out of Spending"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "id",
+          "dates",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Writes a payment of {name} into Spending, or takes it out"
+      }
+    },
+    {
+      "id": "bills.spending.write.v1",
+      "title": "Write due payments into Spending",
+      "description": "For the bills that are set to it, writes the payments since then into the Spending app, each once. Bills does this by itself when it is opened.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "written": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string",
+            "description": "Empty when there was nothing to write"
+          },
+          "more": {
+            "type": "boolean",
+            "description": "There is more to write: call it again"
+          }
+        },
+        "required": [
+          "written",
+          "message",
+          "more"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Writes payments into Spending for the bills set to it"
+      }
+    },
+    {
+      "id": "bills.remind.v1",
+      "title": "Send the morning reminder",
+      "description": "Scheduled once a day while the person has the morning reminder on: tells them how many bills are to pay, and that a free trial or a last day to cancel is near, at most once a day. Only Bills itself can run it.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sent": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sent"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Tells you what is to pay and what to decide soon"
       }
     },
     {
