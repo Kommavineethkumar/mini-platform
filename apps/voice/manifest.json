@@ -278,7 +278,7 @@
       "key": "wake",
       "type": "enum",
       "title": "When a session starts",
-      "description": "listen: start listening at once. tap: open Voice and wait until you tap the orb. (A spoken wake word is not available yet.)",
+      "description": "listen: start listening at once. tap: open Voice and wait until you tap the microphone. (A spoken wake word is not available yet.)",
       "options": [
         "listen",
         "tap"
