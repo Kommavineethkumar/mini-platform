@@ -2,7 +2,7 @@
 // files by paths that do not exist here, so they are found by the end of their path, and the list says so. A place whose file is
 // not found is counted, never guessed from its name alone when the text says which folder it is in. Pure. Loaded with the list.
 import type { TextPlace, TextPlaces } from "@mini/kit/src/places";
-import { foldersUp, PROJECT_FILES } from "@mini/kit/src/projectScripts";
+import { foldersUp, PROJECT_FILES } from "@mini/kit/src/projectNames";
 
 export interface HerePlace { /** From the workspace folder. */ file: string; line: number; column?: number; words: string; warning: boolean }
 export interface PlacesHere {

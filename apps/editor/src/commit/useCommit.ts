@@ -7,8 +7,9 @@ import { useLabSwitch } from "../labSwitch";
 import { toHostPath } from "../paths";
 import { repoHere } from "../repos/here";
 import { useRepoDir } from "../repos/useRepoHere";
-import { type CommitHost, type CommitState, type EditorSide, makeCommitHost } from "./job";
-import { foldersOf, marksOf, MOST_FOLDERS, NO_TICKS, type Ticks, type TreeMarks } from "./model";
+import { lateCommitHost } from "./host";
+import type { CommitHost, CommitState, EditorSide } from "./job";
+import { foldersOf, marksOf, MOST_FOLDERS, NO_TICKS, type Ticks, type TreeMarks } from "./changes";
 
 const GIT_CAP = "host.git";
 /** git writes several files for one command: look once they have settled. */
@@ -49,7 +50,7 @@ export function useCommit(side: EditorSide & { taken: boolean; covered: boolean;
   const on = useLabSwitch("labsCommit"), { taken, covered, rev } = side;
   const now = useRef(side);
   now.current = side;
-  const host = useMemo(() => makeCommitHost(() => now.current), []);
+  const host = useMemo(() => lateCommitHost(() => now.current), []);
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(false);
   const [marked, setMarked] = useState<{ key: string; marks: TreeMarks | undefined; folders: string[] }>({ key: "", marks: undefined, folders: [] });

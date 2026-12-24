@@ -69,7 +69,7 @@ export function gitHost(at_?: string) {
     commit: (subject = "x") => { run("add", "-A"); run("commit", "-qm", subject); },
     git: { status, diff, log },
     fs: {
-      list: async (p: string) => readdirSync(at(p), { withFileTypes: true }).filter((e) => e.name !== ".git").map((e) => ({ name: e.name, path: e.name, kind: e.isDirectory() ? "dir" : "file", size: 1, mtime: 1 })),
+      list: async (p: string) => readdirSync(at(p), { withFileTypes: true }).filter((e) => e.name !== ".git").map((e) => ({ name: e.name, path: e.name, kind: e.isDirectory() ? "dir" : "file", size: 1, mtime: statSync(join(at(p), e.name), { throwIfNoEntry: false })?.mtimeMs ?? 1 })),
       stat: async (p: string) => { if (!existsSync(at(p))) return { exists: false }; const s = statSync(at(p)); return { exists: true, kind: s.isDirectory() ? "dir" : "file", size: s.size, mtime: s.mtimeMs }; },
       read: async (p: string) => { if (!existsSync(at(p))) throw refusal("not_found", "that file does not exist"); return readFileSync(at(p), "utf8"); },
       write: async (p: string, text: string) => { put(p, text); },

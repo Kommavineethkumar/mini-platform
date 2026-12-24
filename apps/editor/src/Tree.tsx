@@ -7,7 +7,7 @@ import { fileIcon } from "./fileIcon";
 import { FileName } from "./fileName";
 import { useFolds } from "./motion";
 import { dirname, join } from "./paths";
-import type { TreeMarks } from "./commit/model";
+import type { TreeMarks } from "./commit/changes";
 
 /** How far in a level starts. Past the fourth a step is smaller, so the names of a deep folder keep room to be read. */
 const inset = (depth: number): number => Math.min(depth, 4) * 14 + Math.max(0, depth - 4) * 8;

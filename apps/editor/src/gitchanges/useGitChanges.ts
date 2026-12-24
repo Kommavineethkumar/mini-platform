@@ -7,48 +7,27 @@ import type { RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Text } from "@codemirror/state";
 import { mini } from "@mini/sdk";
-import { type DiffRow, collapse, diffLines, splitLines } from "../diff";
+import { splitLines } from "../diff";
 import { loadedEditorCore } from "../editorCoreLazy";
-import { explain, fsx } from "../files";
+import { explain } from "../files";
 import { useLabSwitch } from "../labSwitch";
 import { gitHere, repoHere } from "../repos/here";
 import type { GitSaid } from "../commit/job";
-import { changesOf } from "../commit/model";
+import { changesOf } from "../commit/changes";
 import type { CommitView } from "../commit/useCommit";
 import { inListOrder, type Look, lookOf } from "./gitFeed";
-import { committed, patchFor, textIn } from "./gitRead";
-import { type ChangedFile, changedFiles, NO_COMMIT, reviewAsk, reviewPaths, type Why, whyNot } from "./model";
-import { textBefore, breaksChanged, firstLine, type PathPatch, rowsOf } from "./patch";
-import { readMark, useReview } from "./useReview";
+import type { Compared } from "./compare";
+import { type ChangedFile, changedFiles, NO_COMMIT, reviewPaths, type Why, whyNot } from "./files";
+import { useReview } from "./useReview";
 
-/** One file against the last commit, for the Diff view: rows, or in words why there are none. `mark`: which change it was (looked.ts). */
-export interface Compared { rows: DiffRow[]; note?: string; title?: string; mark: string }
+export type { Compared } from "./compare";
+
 /** `key`: the commit, and the name the file had in it. `text`: null when there is none to compare with, for the reason in `says`. */
 interface Base { key: string; text: Text | null; says?: string; again?: boolean }
 
 const NOT_IN = "This file is not in your last commit, so it has no lines to compare with", NOT_KNOWN = "What changed in this file since your last commit can't be worked out line by line";
 
 const TAKEN: Why = { kind: "access", words: "The Editor's access to your folder was taken back, so it can't read what changed. You can put it back on the Editor's page in the Library." };
-
-/** A change as rows, or in words why there are none. */
-async function inWords(path: string, p: PathPatch, name?: string): Promise<Omit<Compared, "mark">> {
-  const part = p.now ?? p.gone;
-  if (!part) return (await committed(path)) ? { rows: [], title: "No changes since your last commit" } : { rows: [], title: "Not in your last commit", note: "Git leaves this file out, so there is nothing to compare it with." };
-  if (part.binary) return { rows: [], title: "Its lines can't be compared", note: "It is not text now, or was not in the last commit." };
-  if ((p.now && p.gone) || (p.now && breaksChanged(p.now))) {
-    const text = await fsx.read(path), old = textBefore(text, p);
-    if (old !== null && old !== "new") {
-      const rows = collapse(diffLines(old, text));
-      return rows.length ? { rows } : { rows, title: "Only the line breaks changed", note: "Every line reads as it did in the last commit." };
-    }
-  }
-  const rows = rowsOf(part);
-  if (part.cut) return { rows, note: "This change is very long, so only its first part is shown." };
-  if (rows.length) return { rows };
-  return part.renamed ? { rows, title: "Only its name changed", ...(name ? { note: `It was ${name}.` } : {}) }
-    : part.mode ? { rows, title: "Only its permissions changed" }
-    : { rows, title: part.deleted ? "The file was empty" : "The file is new and empty" };
-}
 
 /** `front`: the file in front, when it is a text file of the folder. `files`: the open ones with the time they were last read or saved. `commit`: Review and commit. */
 export function useGitChanges({ front, files: open, taken, other, commit, onShow }: { commit: RefObject<CommitView>; front: string | null; files: readonly { path: string; mtime: number }[]; taken: boolean; other: boolean; onShow(): void }) {
@@ -163,7 +142,7 @@ export function useGitChanges({ front, files: open, taken, other, commit, onShow
       if (text !== old) setVersion((v) => v + 1);
     };
     void (async () => {
-      const got = await textIn(path, "HEAD", from), core = loadedEditorCore();
+      const { committed, textIn } = await import("./gitRead"), got = await textIn(path, "HEAD", from), core = loadedEditorCore();
       if (!got) keep({ key, text: null, says: NOT_KNOWN, again: true });
       else if (got.absent || (!got.patch.now && !got.patch.gone && !(await committed(path)))) keep({ key, text: null, says: NOT_IN });
       else if (got.text === null || !core) keep({ key, text: null, says: NOT_KNOWN });
@@ -173,15 +152,12 @@ export function useGitChanges({ front, files: open, taken, other, commit, onShow
   }, [ready, front, head, from, status]);
 
   /** One file against the last commit, as it is on disk. */
-  const compare = useCallback(async (path: string, name?: string): Promise<Compared> => {
-    const p = await patchFor(path, name);
-    return { mark: await readMark(path, p), ...(await inWords(path, p, name)) };
-  }, []);
+  const compare = useCallback(async (path: string, name?: string): Promise<Compared> => (await import("./compare")).compared(path, name), []);
 
   /** Where the first change of `f` is, or undefined: then the file opens where the person last was. */
   const placeOf = useCallback(async (f: ChangedFile): Promise<number | undefined> => {
     if (f.noLines || f.kind === "new") return undefined;
-    try { const p = await patchFor(f.path, f.from); return firstLine(p.now); } catch { return undefined; }
+    try { return await (await import("./compare")).firstChangeIn(f.path, f.from); } catch { return undefined; }
   }, []);
 
   const [handing, setHanding] = useState(false);
@@ -190,7 +166,7 @@ export function useGitChanges({ front, files: open, taken, other, commit, onShow
     const mine = turn.current;
     setHanding(true);
     try {
-      const d = await gitHere.diff({ base: "HEAD", includeUntracked: true, paths: reviewPaths(files) });
+      const [{ reviewAsk }, d] = await Promise.all([import("./model"), gitHere.diff({ base: "HEAD", includeUntracked: true, paths: reviewPaths(files) })]);
       if (mine !== turn.current) return;
       const ask = reviewAsk(d.patch ?? "", files);
       if (!ask) { mini.ui.toast("There is nothing left to review"); void refresh(); return; }

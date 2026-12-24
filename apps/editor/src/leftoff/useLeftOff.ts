@@ -5,14 +5,14 @@ import type { Text } from "@codemirror/state";
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { explain, fsx } from "../files";
-import { changedFiles, reviewPaths } from "../gitchanges/model";
+import { changedFiles, reviewPaths } from "../gitchanges/files";
 import { fileDraftKey } from "../hostDrafts";
 import { useLabSwitch } from "../labSwitch";
 import type { LastWorkStore } from "../lastWork";
 import { basename, MAX_OPEN_BYTES } from "../paths";
 import { loadPlaces } from "../place";
 import { spotNow } from "../sameLine";
-import { catchUpAsk, due, type LeftOff, worthSaying } from "./model";
+import { due, type LeftOff, worthSaying } from "./found";
 
 const linesOf = (text: string) => { const all = text.split(/\r\n?|\n/); return { lines: all.length, line: (n: number) => ({ text: all[n - 1] ?? "" }) }; };
 const orNothing = <T,>(p: Promise<T>): Promise<T | undefined> => p.catch(() => undefined);
@@ -103,6 +103,7 @@ export function useLeftOff(d: LeftOffDeps) {
       if (!about || asking) return;
       setAsking(true);
       try {
+        const { catchUpAsk } = await import("./model");
         const patch = about.git?.files.length ? (await mini.git.diff({ base: "HEAD", includeUntracked: true, paths: reviewPaths(about.git.files) })).patch ?? "" : "";
         const r = await mini.intents.send(catchUpAsk(about, patch, Date.now())); // what went wrong there, Mini has said itself
         if (r?.ok) close();

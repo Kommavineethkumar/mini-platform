@@ -164,7 +164,7 @@ export class AfterFail {
   }
 
   /** What this command says of tests. Null when it ran none that are known by name. */
-  private async readTests(e: CmdEntry, lines: string[] | null): Promise<TestTry | null> {
+  private async readTests(e: CmdEntry, lines: readonly string[] | null): Promise<TestTry | null> {
     if (!lines) return null;
     const m = this.tests ?? await Promise.all([import("./testTries"), import("./testList")]).then(([a, b]) => ({ ...a, ...b }), () => null);
     if (!m) return null;

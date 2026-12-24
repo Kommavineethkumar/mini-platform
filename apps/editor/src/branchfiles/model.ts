@@ -1,7 +1,7 @@
 // Files for each branch (Labs, `labsBranchWork`): the words, the order of the list of branches, and the one command it hands to
 // Terminal. Pure; useBranchFiles.ts finds things out, BranchLine.tsx and BranchMenu.tsx draw them.
 import type { GitBranch } from "@mini/types";
-import { whenWords } from "../leftoff/model";
+import { whenWords } from "../leftoff/found";
 import type { BranchFile, BranchSet } from "./sets";
 
 /** What is said after the branch changed. */

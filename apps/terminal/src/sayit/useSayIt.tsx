@@ -12,11 +12,10 @@ import type { LiveSession } from "../live";
 import type { Snippet } from "../profiles";
 import type { SessionView } from "../sessions";
 import type { OsKind, TermSettings } from "../settings";
-import { familyOf } from "./ask";
 import { commandLine, isRemote, promptBusy, somethingTyped } from "./line";
 import type { Pane } from "./parts";
 import type { Failed } from "./WrongView";
-import { namesIn, worthAsking } from "./wrong";
+import { familyOf, namesIn, worthAsking } from "./look";
 import "./sayit.css";
 
 type Views = { SayView: ComponentType<{ pane: Pane }>; WrongView: ComponentType<{ pane: Pane; failed: Failed }> };

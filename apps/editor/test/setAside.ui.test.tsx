@@ -177,3 +177,14 @@ it("with the labs off, or where git can't do it, there is nothing", async () => 
   mocks.git = { ...mocks.git, stashList: async () => { throw refusal("invalid_input", "unknown op"); } };
   await mount(); await changesOpen(); await wait(200); expect(find("Set these aside…")).toBeUndefined();
 });
+
+it("asks git for the list again when something was set aside, not with every save", async () => {
+  await setAside(); await wait(300);
+  const asked = () => mocks.stash.filter((x) => x === "list").length, before = asked();
+  for (const text of ["one\n2\n", "one\n3\n"]) { h().put("a.txt", text); await back(); await soon(() => expect(root.querySelector(".ed-branch")?.textContent).toContain("1 changed")); await wait(200); }
+  expect(asked()).toBe(before); expect(kept()).toHaveLength(1);
+  h().run("stash", "push", "-q", "-m", "from Terminal"); await back();
+  await soon(() => expect(kept()).toHaveLength(2)); expect(kept()[0]).toContain("from Terminal");
+  h().run("stash", "drop", "-q", "stash@{1}"); await back();
+  await soon(() => expect(kept()).toHaveLength(1)); expect(kept()[0]).toContain("from Terminal");
+});
