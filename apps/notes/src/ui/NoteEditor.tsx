@@ -47,6 +47,7 @@ import { HistoryPanel } from "./NoteHistory";
 import { useModeSettle } from "./motion";
 import { EditorMore, StartFromMenu } from "./EditorMenus";
 import type { NoteFiles } from "./NoteFiles";
+import { FirstNote } from "./FirstNote";
 import { KindMenu } from "./KindMenu";
 import { RunBlock } from "../runs/RunBlock";
 import { useRecipeThis } from "../runs/recipeThis";
@@ -60,7 +61,9 @@ export interface NoteEditorProps {
   error: string | null; setError: (e: string | null) => void;
   /** The note in Trash being looked at, if it is still there. */
   trashed: NoteView | undefined; purging: boolean; restoreNote: (id: string) => Promise<void>; setConfirmPurge: (choice: PurgeChoice | null) => void;
-  back: () => Promise<boolean>; startNew: () => Promise<boolean>; startFrom: (text: string) => Promise<boolean>;
+  /** Who sees the notes of this library, for an empty one. */
+  whereKept: string;
+  back: () => Promise<boolean>; startNew: () => Promise<boolean>; startFrom: (text: string, caret?: number) => Promise<boolean>;
   /** "New recipe" / "New notebook": a new note of that kind holding a starter (App.tsx `startKind`). Absent: not offered. */
   startKind?: (kind: NoteKind, text: string) => Promise<void>;
   /** The open note as the list has it (undefined for a new note not saved yet). */
@@ -132,7 +135,7 @@ function useSaveWords(note: string, save: SaveState, err: string): string {
 export function NoteEditor({
   refs: { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer },
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashed, purging, restoreNote, setConfirmPurge,
-  back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, files,
+  whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, files,
   surface, baton, history, actionItems, handOff, changeTicked, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
   toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, found, onFoundOver, rewindLook, onHideRewind, stainHere, stainMarks, backlinks, openNote, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
@@ -201,10 +204,12 @@ export function NoteEditor({
         <div class="center">
           {inTrash ? (
             <span class="muted">Pick a deleted note to look at it, restore it, or delete it for good.</span>
+          ) : !readOnly && notes?.length === 0 ? (
+            <FirstNote where={whereKept} startNew={startNew} startFrom={startFrom} startKind={startKind} onImport={files.pick} templates={templates.menu} />
           ) : (
             <EmptyPanel fill icon="note" level={2}
-              title={readOnly ? (notes?.length ? "Pick a note to read" : room?.status === "offline" ? "No cached notes to show" : "No notes here yet") : notes?.length ? "Capture a thought" : "Write your first note"}
-              body={readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the list, or start from a template." : "Write in Markdown, or start from a template."}
+              title={readOnly ? (notes?.length ? "Pick a note to read" : room?.status === "offline" ? "No cached notes to show" : "No notes here yet") : "Capture a thought"}
+              body={readOnly ? "Notes in this space are view only." : "Open a note from the list, or start from a template."}
               actions={!readOnly && (<>
                 <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>{formatShortcut("Mod+N")}</Kbd></Button>
                 <StartFromMenu startFrom={startFrom} startKind={startKind} onImport={files.pick} templates={templates.menu} />
