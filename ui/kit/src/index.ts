@@ -50,6 +50,7 @@ export * from "./acted";
 export * from "./listMotion";
 export * from "./unfold";
 export * from "./keepClear";
+export * from "./firstKey";
 export * from "./zoom";
 export * from "./collab";
 export * from "./live";
