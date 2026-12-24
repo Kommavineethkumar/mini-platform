@@ -159,7 +159,6 @@ body { background: var(--ground); overflow: hidden; }
 /* "Can't be undone" is a band with room around its words; its words keep the other lines' edges. */
 .req.mini-approval[data-variant="compact"] .mini-approval-cell[data-undo="no"] { margin-inline: calc(var(--sp-2) * -1); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); }
 /* Review, when it leads the row, is pulled back by its side padding: its icon stands on the labels' edge. */
-.req.mini-approval .mini-approval-verbs > .btn.ghost[data-action="review"]:first-child { margin-inline-start: calc(var(--sp-2) * -1); padding-inline: var(--sp-2); }
 /* A request in the thread (TRUST-SPEC 5.11): the compact card, then what it would change (diff, stained values, preview). */
 .req-thread { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 /* Agent IDs (Labs): who an MCP call signs in as, on its own line above the card's note. Information only. */
