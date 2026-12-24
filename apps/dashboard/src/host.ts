@@ -3,7 +3,7 @@ import { oneAsk } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { Context } from "@mini/types";
 import type { Bridge } from "./bridge";
-import { BLOCKS_ACTION, DAY_ACTION, HOURS_ACTION, DashError, asDashError, hasApp, parseActions, parseActivity, parseRequests, parseWidgets, widgetsFromApps, type AppSummary, type HostApi, type OpenArgs, type PressOptions, type RequestsResult, type WidgetList } from "./client";
+import { BLOCKS_ACTION, DAY_ACTION, HOURS_ACTION, OUTCOMES_ACTION, DashError, asDashError, hasApp, parseActions, parseActivity, parseRequests, parseWidgets, widgetsFromApps, type AppSummary, type HostApi, type OpenArgs, type PressOptions, type RequestsResult, type WidgetList } from "./client";
 
 const code = (e: unknown) => (e as { code?: string })?.code ?? "";
 
@@ -56,7 +56,7 @@ export function createHost(bridge: Bridge): HostApi {
 
   /** Every action a tile, the widget builder or a pinned button names goes through here. */
   const named = (action: string, input: unknown, wait: boolean, o?: PressOptions, at?: Context) =>
-    action === BLOCKS_ACTION ? Promise.reject(new DashError("forbidden", "The time you set aside for tasks cannot be shown in a widget.")) : action === HOURS_ACTION ? Promise.reject(new DashError("forbidden", "Your working hours cannot be shown in a widget.")) : action === DAY_ACTION ? Promise.reject(new DashError("forbidden", "The day with its titles cannot be shown in a widget. Use Schedule's Up next widget.")) : unwrap(action, input, wait, o, at);
+    action === OUTCOMES_ACTION ? Promise.reject(new DashError("forbidden", "What came of your meetings cannot be shown in a widget.")) : action === BLOCKS_ACTION ? Promise.reject(new DashError("forbidden", "The time you set aside for tasks cannot be shown in a widget.")) : action === HOURS_ACTION ? Promise.reject(new DashError("forbidden", "Your working hours cannot be shown in a widget.")) : action === DAY_ACTION ? Promise.reject(new DashError("forbidden", "The day with its titles cannot be shown in a widget. Use Schedule's Up next widget.")) : unwrap(action, input, wait, o, at);
   /** A card that needs a few of them (the day, the working hours, the time set aside) asks each by itself: one list answers all. */
   const listed = () => oneAsk(mini, `listed ${JSON.stringify(mini.context ?? null)}`, async () => parseActions(await get("/api/v1/actions?context=current")));
 
@@ -80,12 +80,13 @@ export function createHost(bridge: Bridge): HostApi {
       catch (e) { throw asDashError(e); }
     },
     async widgetWatch(list) { try { await post("/api/v1/widgets/watch", { holder: "dashboard", keys: list }); } catch { /* an older host: nothing to watch */ } },
-    async actions() { try { return (await listed()).filter((a) => a.id !== DAY_ACTION && a.id !== HOURS_ACTION && a.id !== BLOCKS_ACTION); } catch (e) { throw asDashError(e); } },
+    async actions() { try { return (await listed()).filter((a) => a.id !== DAY_ACTION && a.id !== HOURS_ACTION && a.id !== BLOCKS_ACTION && a.id !== OUTCOMES_ACTION); } catch (e) { throw asDashError(e); } },
     invokeRead: (a, i, at) => named(a, i, false, undefined, at),
     invokePerson: (a, i, o) => named(a, i, true, o),
     async readDay(input) { return (await listed().catch(() => [])).some((a) => a.id === DAY_ACTION) ? unwrap(DAY_ACTION, input, false) : null; },
     async readHours(input) { return (await listed().catch(() => [])).some((a) => a.id === HOURS_ACTION) ? unwrap(HOURS_ACTION, input, false) : null; },
     async readBlocks(input) { return (await listed().catch(() => [])).some((a) => a.id === BLOCKS_ACTION) ? unwrap(BLOCKS_ACTION, input, false) : null; },
+    async readOutcomes(input) { return (await listed()).some((a) => a.id === OUTCOMES_ACTION) ? unwrap(OUTCOMES_ACTION, input, false) : null; },
     async activity(limit) { try { return parseActivity(await mini.activity.list({ limit })); } catch (e) { throw asDashError(e); } },
     async requests(): Promise<RequestsResult> {
       // An app token may not read requests today (CHANGE_REQUESTS DB3): ask once, then stop knocking.

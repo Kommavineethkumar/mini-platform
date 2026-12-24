@@ -1777,6 +1777,20 @@ its own part. The one thing kept is the Monday of the week the person hid it for
 | `apps/dashboard/src/core/weekahead.ts` `openDay` | a day's row | view params `{ day, at }` | Schedule, which shows that day | everything else of the day | `weekahead.test.ts` |
 | the same file `openFit`, read by `apps/schedule/src/fitTasks.ts` `readFitAsk` | "Find time for 4 tasks", only while Fit my tasks is on | view params `{ fit: JSON.stringify({ tasks: [{ id, title, minutes? }] }), at }`, at most 20 due tasks with no time set aside, no day named | Schedule, which opens Fit my tasks on the week and proposes times. Nothing is saved until the person adds them | notes, people, labels and dates; an ask older than two minutes is ignored | `weekahead.test.ts`, `weekahead.ui.test.tsx`, `apps/schedule/test/fit-tasks.ui.test.tsx` |
 
+## Your week in review
+
+The Dashboard's "Your week in review" card (Labs, `labsWeekreview`) looks back on the week that ends, from noon of the person's last
+working day until noon of the next week's first day. It asks the host which actions are here, then reads when it opens and when the
+Dashboard comes back to the front; there is no timer. An app that is missing, refuses or is slow leaves out its own part. Kept for one
+week, in that workspace (`weekreview.v1`): that it was hidden, the note's id, and marks of the lines left out,
+never their words.
+
+| Exit (file) | Entry points | What crosses, exactly | To | What is kept back, and when it is refused | Tests |
+|---|---|---|---|---|---|
+| `apps/dashboard/src/weekReviewState.ts` `read` (`teamboard.tasks.list.v1`, `notes.search.v1`, `notes.todos.ticked.v1`, `focus.digest.list.v1`, `capital.hour.list.v1`, `schedule.hours.read.v1`) | the card | asked with `{ limit: 500 }` (and `assignee: "me"` on a team's board), `{ query: "deci", limit: 100 }`, `{ since }`, `{ sinceDays, limit: 200 }`, `{ limit: 400 }`, `{ from, to }` | the Dashboard's own card, in memory only, hidden while presenting | of a note only its title and the lines that say something was decided are used; of an hour its name and day, never its ratings | `apps/dashboard/test/weekreview.test.ts`, `weekreview.ui.test.tsx` |
+| `apps/schedule/src/outcomes.ts` `outcomesOf` (`schedule.meetings.outcomes.v1`) | the same card | asked with `{ from, to }`, at most 31 days; the answer is `{ meetings: [{ event, day, title, decided: [{ id, text, about? }], steps: [{ id, text, due?, task? }] }], incomplete?, problem? }` | `dev.mini.dashboard` and the person alone (`mayAskToday`) | meetings the person was not on or said no to, everybody else's next steps and those ticked off, who said what, notes, links and people. Refused to every other app and every agent. Like the day, it is read by the card alone (`readOutcomes` in `apps/dashboard/src/host.ts`): no tile, pinned action or widget may name it | `apps/schedule/test/outcomes.test.ts`, `apps/dashboard/test/host-day.test.ts` |
+| `apps/dashboard/src/weekReviewState.ts` `write` (`notes.create.v1`) | "Write it up in Notes", the person's press; the card says before it that only they can read the note | `{ text, kind: "note", expectedWorkspace }`: the title "Week of Dec 21", the sentence, and the ticked lines in sight | the person's own notes, on this device | lines that were unticked; folded ones are said as "and 4 more". Made once for a week: a later press reads `notes.get.v1` and opens it, and nothing here ever changes it. Undo is Notes' own (`notes.delete.v1` with the version it had), which Notes refuses once the note was changed | `weekreview.ui.test.tsx` |
+
 ## Habits, Flashcards and Focus: a habit that ticks itself
 
 A habit can be ticked by what was done in another app: "Tick it for me" under More details, when cards were answered in Flashcards or a block

@@ -812,6 +812,14 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .wu-carried-t { min-width: 0; margin-inline: var(--sp-1); }
 @media (max-width: 560px) { .wu-card { padding: var(--sp-35) var(--sp-3) var(--sp-4); } .wu-tomorrow { grid-template-columns: minmax(0, 1fr); } .wu-tomorrow > .wu-end { margin-top: 0; } }
 @media (forced-colors: active) { .wu-card, .wu-morning { border: 1px solid CanvasText; } .wu-card::before { display: none; } .wu-check { border: 1px solid CanvasText; } }
+/* Your week in review (Labs, ui/WeekReviewCard.tsx): the two cards' own head, groups and foot; a line is a tick and what it opens. */
+.rv-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4) var(--sp-8); }
+@media (max-width: 700px) { .rv-parts { grid-template-columns: minmax(0, 1fr); } }
+.rv-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rv-line { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.rv-line > .mini-check { flex: none; margin-inline-end: calc(-1 * var(--sp-2)); padding-block: calc(var(--sp-1) + 1px); }
+.rv-line > .wu-line { flex: 1 1 0; width: auto; min-width: 0; margin: 0; }
+.rv-line[data-out] .wu-line-t { color: var(--muted); text-decoration: line-through; }
 /* The week ahead (Labs, ui/WeekAheadCard.tsx): one sentence, then a row for each working day. The bar only repeats the words beside
    it, so a narrow window leaves it out and the rows read as a list. */
 .wk-card { box-sizing: border-box; max-width: 1400px; margin: 0 auto var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); animation: mini-fade var(--dur-enter) var(--ease) both; }
