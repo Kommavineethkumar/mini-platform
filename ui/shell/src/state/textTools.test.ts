@@ -61,6 +61,13 @@ describe("spaces and lines", () => {
     expect(ok(sortLines("2,000, 1,000"))).toBe("1,000, 2,000");
     expect(why(sortLines("only one"))).toMatch(/only one line/);
   });
+  it("keeps a part in quotes whole, and the commas as they were written", () => {
+    expect(ok(sortLines('"Smith, John", "Doe, Jane"'))).toBe('"Doe, Jane", "Smith, John"');
+    expect(ok(bulletList('"Smith, John", Ann'))).toBe('- "Smith, John"\n- Ann');
+    expect(ok(sortLines('6", 5"'))).toBe('5", 6"');
+    expect(ok(sortLines("b,c,a"))).toBe("a,b,c");
+    expect(ok(dropRepeats("茶、水、茶"))).toBe("茶、水");
+  });
   it("takes out repeated lines, says how many, and leaves the empty lines", () => {
     const r = dropRepeats("a\nb\n\na\n\nb ");
     expect(ok(r)).toBe("a\nb\n\n");
@@ -77,6 +84,7 @@ describe("spaces and lines", () => {
   it("takes the Markdown marks off and keeps the words, code as written", () => {
     const md = "# Plan\n\nThe **total** is _4_ in [the sheet](https://x.test/a).\n\n- [x] Venue\n1. Flyers\n\n> Quoted\n\n```js\nconst a = **b**;\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |";
     expect(ok(withoutMarks(md, wordsOf))).toBe("Plan\n\nThe total is 4 in the sheet.\n\nVenue\nFlyers\n\nQuoted\n\nconst a = **b**;\n\nA\tB\n1\t2");
+    expect(ok(withoutMarks("# Plan\r\n\r\n**One**\r\n\r\n\r\nTwo", wordsOf))).toBe("Plan\r\n\r\nOne\r\n\r\nTwo");
     expect(note(withoutMarks("plain words, 2 * 3 * 4", wordsOf))).toBe("There was no formatting in it.");
   });
   it("makes a name for a web address, in any script", () => {

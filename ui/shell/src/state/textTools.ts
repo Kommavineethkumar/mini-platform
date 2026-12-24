@@ -27,14 +27,25 @@ const breakOf = (text: string): string => BREAK.exec(text)?.[0] ?? "\n";
 const linesOf = (text: string): string[] => text.split(BREAK);
 const eachLine = (text: string, f: (line: string) => string): string => linesOf(text).map(f).join(breakOf(text));
 
-/** What the line and list tools act on: the lines that hold something, or, for one line, its parts between commas. */
-function partsOf(text: string): { parts: string[]; commas: boolean } {
-  const lines = linesOf(text).map((l) => l.trimEnd()).filter((l) => l.trim());
-  if (lines.length !== 1) return { parts: lines, commas: false };
-  const line = lines[0] ?? "";
+/** One line's parts between commas, and what stands between them. A comma inside double quotes that open a part parts nothing. */
+function commaParts(line: string): { parts: string[]; between: string } {
+  const at: number[] = [];
+  let quoted = false, from = 0;
+  for (let i = 0; i < line.length; i++) {
+    const c = line.charAt(i);
+    if (c === '"') quoted = !quoted && !line.slice(from, i).trim() && line.includes('"', i + 1);
+    else if (!quoted && /[,，、]/.test(c)) { at.push(i); from = i + 1; }
+  }
   // "1,000, 2,000" is two numbers: where commas have a space after them, only those part anything.
-  const commas = line.split(/[,，、]\s/.test(line) ? /[,，、]\s+/ : /[,，、]/).map((p) => p.trim()).filter(Boolean);
-  return commas.length > 1 ? { parts: commas, commas: true } : { parts: lines, commas: false };
+  const spaced = at.filter((i) => /\s/.test(line.charAt(i + 1))), cuts = spaced.length ? spaced : at;
+  return { parts: [...cuts, line.length].map((end, i) => line.slice(i ? (cuts[i - 1] ?? 0) + 1 : 0, end).trim()).filter(Boolean), between: `${line.charAt(cuts[0] ?? line.length)}${spaced.length ? " " : ""}` };
+}
+
+/** What the line and list tools act on: the lines that hold something, or, for one line, its parts and the comma `between` them. */
+function partsOf(text: string): { parts: string[]; between?: string } {
+  const lines = linesOf(text).map((l) => l.trimEnd()).filter((l) => l.trim());
+  const one = lines.length === 1 ? commaParts(lines[0] ?? "") : null;
+  return one && one.parts.length > 1 ? one : { parts: lines };
 }
 
 let order: Intl.Collator | undefined;
@@ -42,21 +53,21 @@ let order: Intl.Collator | undefined;
 export function sortLines(text: string): TextResult {
   order ??= new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   const sorts = order;
-  const { parts, commas } = partsOf(text);
+  const { parts, between } = partsOf(text);
   if (parts.length < 2) return no("There is only one line, so there is nothing to sort.");
-  return yes([...parts].sort((a, b) => sorts.compare(a.trim(), b.trim())).join(commas ? ", " : breakOf(text)));
+  return yes([...parts].sort((a, b) => sorts.compare(a.trim(), b.trim())).join(between ?? breakOf(text)));
 }
 
 export function dropRepeats(text: string): TextResult {
-  const { parts, commas } = partsOf(text);
+  const { parts, between } = partsOf(text);
   if (parts.length < 2) return no("There is only one line, so nothing is repeated.");
   // The empty lines stay where they are.
-  const all = commas ? parts : linesOf(text);
+  const all = between ? parts : linesOf(text);
   const seen = new Set<string>();
   const kept = all.filter((l) => { const k = l.trim(); if (!k) return true; if (seen.has(k)) return false; seen.add(k); return true; });
   const gone = all.length - kept.length;
-  const what = commas ? "word" : "line";
-  return yes(kept.join(commas ? ", " : breakOf(text)), gone ? `Took out ${many(gone, `repeated ${what}`)}.` : `No ${what} is repeated.`);
+  const what = between ? "word" : "line";
+  return yes(kept.join(between ?? breakOf(text)), gone ? `Took out ${many(gone, `repeated ${what}`)}.` : `No ${what} is repeated.`);
 }
 
 const MARK = /^(\s*)(?:[-*+•‣◦–]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/;
@@ -176,7 +187,7 @@ export function withoutMarks(text: string, inline: (line: string) => string): Te
     const cells = /^\s*\|.*\|\s*$/.test(words) ? words.trim().slice(1, -1).split(/(?<!\\)\|/).map((c) => c.trim()).join("\t") : words;
     out.push(inline(cells));
   }
-  const done = out.join(breakOf(text)).replace(/((?:\r\n|\r|\n){2})(?:\r\n|\r|\n)+/g, "$1").replace(/^(?:\r\n|\r|\n)+|(?:\r\n|\r|\n)+$/g, "");
+  const done = out.join(breakOf(text)).replace(/((?:\r\n|\r(?!\n)|\n){2})(?:\r\n|\r|\n)+/g, "$1").replace(/^(?:\r\n|\r|\n)+|(?:\r\n|\r|\n)+$/g, "");
   return yes(done, done === text ? "There was no formatting in it." : undefined);
 }
 
