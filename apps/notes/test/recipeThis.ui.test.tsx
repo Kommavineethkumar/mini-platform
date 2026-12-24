@@ -77,7 +77,7 @@ describe("a long More menu", () => {
     await mount();
     expect(names()).toEqual(["Change kind…", "Find in this note", "Copy with formatting", "Copy as Markdown", "Send to…", "Write a follow-up…", RUN, "Agents can only read", "More…", "Delete note"]);
     await press(row("More…"));
-    expect(names()).toEqual(["Change kind…", "Find in this note", "Copy with formatting", "Copy as Markdown", "Send to…", "Write a follow-up…", RUN, "Agents can only read", "Export as Markdown", "Export as web page", "Export as slides", "Import Markdown files…", "Also on…", "Open Team board", "Delete note"]);
+    expect(names()).toEqual(["Change kind…", "Find in this note", "Copy with formatting", "Copy as Markdown", "Send to…", "Write a follow-up…", RUN, "Agents can only read", "Export as Markdown", "Export as web page", "Export as slides", "Export all notes", "Import notes…", "Also on…", "Open Team board", "Delete note"]);
     expect(document.activeElement).toBe(row("Export as Markdown"));
     // Opened again, it is short again.
     await press(host.querySelector('[aria-label="More"]'));
