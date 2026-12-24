@@ -8,7 +8,7 @@ import { Halted } from "./make";
 import type { CoverSave, Ready } from "./open";
 
 const pagesOf = (n: readonly number[]) => `${n.length === 1 ? "Page" : "Pages"} ${pageList(n)}`;
-export const checkedLine = (n: number): string => (n === 1 ? "Checked: the covered detail can’t be found in the copy." : `Checked: none of the ${n} covered details can be found in the copy.`);
+export const checkedLine = (n: number, elsewhere = false): string => (elsewhere ? "Checked: what you covered is gone from every place you covered it." : n === 1 ? "Checked: the covered detail can’t be found in the copy." : `Checked: none of the ${n} covered details can be found in the copy.`);
 const and = (all: readonly string[]) => (all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : all[0] ?? "");
 
 export function SaveSheet({ desk, to, onClose, onDone }: { desk: CoverDesk; to: CoverSave; onClose(): void; onDone(): void }) {
@@ -33,7 +33,7 @@ export function SaveSheet({ desk, to, onClose, onDone }: { desk: CoverDesk; to: 
     return (
       <Dialog title={path ? "Your covered copy is saved" : "Your covered copy is downloading"} width={460} onClose={onDone} class="cover-dialog" footer={<><Button kind={path ? "ghost" : "primary"} onClick={onDone}>Done</Button>{path && <Button kind="primary" onClick={() => { onDone(); to.open(path); }}>Open the copy</Button>}</>}>
         <p class="cover-file"><Icon name="file" size={18} /><span><b>{saved.name}</b><span class="muted">{path ? `${to.folder ? `In ${to.folder}, beside` : "Beside"} the original, which is as it was.` : "Look in your downloads. The original is as it was."}</span></span></p>
-        <p class="cover-checked"><Icon name="check" size={15} /><span>{checkedLine(n)}</span></p>
+        <p class="cover-checked"><Icon name="check" size={15} /><span>{checkedLine(n, !!copy?.still.length)}</span></p>
       </Dialog>
     );
   }
@@ -48,7 +48,7 @@ export function SaveSheet({ desk, to, onClose, onDone }: { desk: CoverDesk; to: 
   return (
     <Dialog title="Save a covered copy" width={480} onClose={saving ? undefined : onClose} class="cover-dialog"
       footer={<><Button kind="ghost" disabled={saving} onClick={onClose}>Keep covering</Button><Button kind="primary" disabled={saving || !!tells} onClick={() => void save()}>{saving ? <><Spinner size={12} label="" /> Saving…</> : download ? "Download the copy" : "Save a covered copy"}</Button></>}>
-      <p class="cover-checked"><Icon name="check" size={15} /><span>{checkedLine(n)}</span></p>
+      <p class="cover-checked"><Icon name="check" size={15} /><span>{checkedLine(n, copy.still.length > 0)}</span></p>
       {copy.still.slice(0, 3).map((s) => <p key={s.text} class="cover-warn"><Icon name="warn" size={15} /><span>“{s.text}” still shows on {s.pages.length === 1 ? "page" : "pages"} {pageList(s.pages)}, where you did not cover it. <LinkButton onClick={() => { desk.coverName(s.text); setRound((r) => r + 1); }}>Cover it there too</LinkButton></span></p>)}
       {!copy.still.length && way && <p class="cover-warn"><Icon name="info" size={15} /><span>“{way.text}” still shows in {way.count === 1 ? "one place" : `${way.count} places`}. <LinkButton onClick={() => { desk.coverName(way.text); setRound((r) => r + 1); }}>Cover it too</LinkButton></span></p>}
       <Field label="Name" value={name} onInput={setName} trailing={<span class="muted">.pdf</span>} disabled={saving} />

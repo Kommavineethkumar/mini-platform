@@ -120,6 +120,7 @@ describe("the last step", () => {
   });
   it("warns of a covered word left elsewhere, and refuses a name that says one", async () => {
     await sheet({ make: async () => ready({ still: [{ text: "£40.00", pages: [2] }], buried: [1] }), tells: () => "Zoë Łukasz" });
+    expect(said()).toContain("Checked: what you covered is gone from every place you covered it.");
     expect(said()).toContain("“£40.00” still shows on page 2, where you did not cover it.");
     expect(said()).toContain("Page 1 already had words hidden under something drawn over them. They are gone from the copy too.");
     expect(said()).toContain("This name still says “Zoë Łukasz”, which you covered. Choose another.");
