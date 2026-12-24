@@ -245,14 +245,12 @@ function InboxRows({ s, org, rows, extra }: { s: Session; org: string; rows: Res
       title={NEEDS_TITLE}
       sub={waiting > 0 ? <output class="num" aria-label={`${waiting} waiting`}>{waiting}</output> : undefined}
     >
-      {room && state.status !== "closed" && (
+      {/* Who else is here, once somebody is. How this place is shared is on the title bar's own button, so it is not said again. */}
+      {room && state.status !== "closed" && (state.status === "access-removed" || state.peers.some((p) => bare(p.id) !== bare(s.me.user.id))) && (
         <div class="pt-need-presence">
-          <CollabStatusPill
-            scope={room.scope}
-            peers={state.peers}
-            status={state.status}
-          />
-          <CollabAvatarStack peers={state.peers} />
+          {state.status === "access-removed"
+            ? <CollabStatusPill scope={room.scope} peers={state.peers} status={state.status} />
+            : <><span class="muted">Here now</span><CollabAvatarStack peers={state.peers} /></>}
         </div>
       )}
       <BlockedEscalation org={org} routedToMe hideEmpty onSummary={setDecisions} />

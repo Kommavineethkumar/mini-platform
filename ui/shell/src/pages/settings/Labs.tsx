@@ -203,6 +203,7 @@ export function Labs(props: PageProps) {
     const sub = (
       <>
         {state && `${state} `}Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
+        {base && on && <span class="lab-update"><Button size="sm" onClick={() => void flip(base, true)}>Turn on {base.name} too</Button></span>}
         {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
         {failed[lab.id] && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed[lab.id]}</span>}
         {owner && (
