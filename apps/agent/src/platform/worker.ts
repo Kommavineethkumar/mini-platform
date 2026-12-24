@@ -95,7 +95,6 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
       const key = { ...(extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {}), ...(extra?.mustAsk ? { mustAsk: true } : {}) };
       return bounded(ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs, ...(mode ? { mode } : {}), ...(extra?.stain ? { stain: extra.stain } : {}), ...key }));
     },
-<<<<<<< HEAD
     async callOutcome(task, idempotencyKey) {
       try {
         return asCallOutcome(await ctx.cap("actions.invoke", "outcome", { task, idempotencyKey }));
@@ -103,9 +102,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number;
         return undefined; // an older host cannot say
       }
     },
-=======
     changeTogether: (task, o) => bounded(ctx.cap("actions.invoke", "together", { task, ...o })),
->>>>>>> origin/main
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => bounded(ctx.cap("actions.invoke", "ask", args)), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
     },

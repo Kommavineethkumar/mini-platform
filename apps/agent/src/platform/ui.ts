@@ -166,7 +166,6 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       if (!mode && !extra?.idempotencyKey && !extra?.mustAsk && !extra?.attended) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
       return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, ...here });
     },
-<<<<<<< HEAD
     async callOutcome(task, idempotencyKey) {
       try {
         return asCallOutcome(await mini.cap("actions.invoke", "outcome", { task, idempotencyKey }));
@@ -174,10 +173,8 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         return undefined; // an older host cannot say
       }
     },
-=======
     changeTogether: (task, o, context) =>
       mini.cap("actions.invoke", "together", { task, ...o, ...(context?.workspace || context?.project ? { context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } } : {}) }),
->>>>>>> origin/main
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => mini.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
     },
