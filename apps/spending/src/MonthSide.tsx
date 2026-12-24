@@ -1,11 +1,11 @@
 // The month in numbers: the total, how it compares, what is left of the limit, and a bar for each category that filters the
 // list when pressed.
-import { LinkButton, RollingTally, useListMotion } from "@mini/kit";
+import { LinkButton, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import type { MonthOut } from "./answers";
 import { monthName } from "./days";
 import { compareWords, limitShort, limitWords } from "./month";
-import { Figures, useChanged } from "./motion";
+import { Figures, Sum, useChanged } from "./motion";
 import { type Desk, minorOf } from "./shared";
 
 /** Bars that show in a narrow window before "All categories" (styles.css hides the rest there), so the entries stay near. */
@@ -24,7 +24,7 @@ export function MonthSide({ desk, data, filter, setFilter }: { desk: Desk; data:
   useListMotion(bars, (few ? data.byCategory.slice(0, NARROW_BARS) : data.byCategory).map((c) => c.name), { still: useChanged(data.month) });
   return (
     <section class="side" aria-label={`${monthName(data.month, today)} in numbers`}>
-      <p class="total"><b class="num"><RollingTally key={data.month} value={money.say(total)} /></b> <span class="muted">spent</span></p>
+      <p class="total"><b class="num"><Sum key={data.month} money={money} minor={total} /></b> <span class="muted">spent</span></p>
       {data.compared && <p class="side-line muted"><Figures key={data.month} text={compareWords(minor(data.compared.now), minor(data.compared.before), data.month, today, money.say)} /></p>}
       {limit !== null && (
         <div class="limit" data-over={total > limit || undefined}>
@@ -33,14 +33,15 @@ export function MonthSide({ desk, data, filter, setFilter }: { desk: Desk; data:
         </div>
       )}
       {data.byCategory.length > 0 && (
-        <ul ref={bars} class="bars" aria-label="Categories" data-all={all || data.byCategory.findIndex((c) => c.name === filter) >= NARROW_BARS || undefined}>
+        // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+        <ul ref={bars} role="list" class="bars" aria-label="Categories" data-all={all || data.byCategory.findIndex((c) => c.name === filter) >= NARROW_BARS || undefined}>
           {data.byCategory.map((c, i) => {
             const sum = minor(c.total), cap = c.limit === null ? null : minor(c.limit);
             return (
               <li key={c.name} data-flip-key={few && i >= NARROW_BARS ? undefined : c.name}>
                 <button type="button" class="bar" aria-pressed={filter === c.name} disabled={c.count === 0} onClick={() => setFilter(filter === c.name ? null : c.name)}>
                   <span class="bar-name ell">{c.name}</span>
-                  <span class="num"><RollingTally key={data.month} value={money.say(sum)} /></span>
+                  <span class="num"><Sum key={data.month} money={money} minor={sum} /></span>
                   <span class="track" aria-hidden="true"><span style={{ width: `${Math.max(0, (sum / most) * 100)}%` }} /></span>
                   {cap !== null && <span class="bar-limit muted num"><Figures key={data.month} text={limitShort(sum, cap, money.say)} /></span>}
                 </button>

@@ -229,7 +229,7 @@ describe("mini.ready and the shell messages", () => {
     const f = makeFetch(() => Promise.reject(new Error("write failed")));
     const mini = createMini({ bridge: s.bridge, fetch: f.fetch, root: fakeRoot() });
     await mini.ready();
-    await expect(mini.updateSettings({ sort: "name" })).rejects.toThrow("write failed");
+    await expect(mini.updateSettings({ sort: "name" })).rejects.toMatchObject({ code: "network_error", detail: { cause: "write failed" } });
     expect(mini.settings).toEqual({ sort: "recent" });
   });
 

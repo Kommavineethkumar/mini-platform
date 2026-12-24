@@ -91,7 +91,8 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
   // Mini lists what is said about the item on show only. A first version is on show a moment after it was shown.
   const onShow = useRef<string>(), soon = useRef<{ key: string; words: string; at: number }>();
   const tell = useCallback<TellDid>((key, words) => { if (onShow.current === key) host.shared?.did?.(words); else soon.current = { key, words, at: Date.now() }; }, [host]);
-  useEffect(() => host.onTeam?.(() => { setTeam(null); setPlace((n) => n + 1); }), [host]);
+  // An app that was open there is no app here, and in a person's own copy there is none at all.
+  useEffect(() => host.onTeam?.(() => { setTeam(null); view(null); setPlace((n) => n + 1); }), [host]);
   useEffect(() => {
     if (!host.teamApps) return;
     let gone = false, stop: (() => void) | undefined, mine: TeamApps | null = null;
@@ -103,6 +104,7 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
         // What was read while this was on its way stays read.
         setSeen((now) => ({ ...readSeen(kept), ...now }));
         if (opened) stop = opened.onChange(() => redraw((n) => n + 1));
+        else view(null);
         setTeam(told);
       }, () => { if (!gone) view(null); /* no team to show: Builder is as it is for one person */ });
     }, 0);
@@ -148,7 +150,10 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
   }, [team, seen]);
   const read = useCallback((k: string) => {
     const app = team?.list().find((a) => a.key === k);
-    const last = Math.max(app?.at ?? 0, app?.used?.at ?? 0, team?.hand(k)?.next?.at ?? 0, ...(team ? [...team.comments(k), ...team.answers(k), ...team.picks(k), ...team.suggested(k)] : []).map((c) => c.at));
+    // What the person wrote themselves is no news to them, and has this computer's time until it is sent: with a clock that is ahead,
+    // what a teammate says after it would count as read.
+    const taken = team?.hand(k)?.next, others = [...(app ? [app] : []), ...(taken ? [taken] : []), ...(team ? [...team.comments(k), ...team.answers(k), ...team.picks(k), ...team.suggested(k)] : [])].filter((c) => !c.mine);
+    const last = Math.max(app?.used?.at ?? 0, ...others.map((c) => c.at));
     if (!last || last <= (seen[k] ?? 0)) return;
     const next = { ...seen, [k]: last };
     setSeen(next);

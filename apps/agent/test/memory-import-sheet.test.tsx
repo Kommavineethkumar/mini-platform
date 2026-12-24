@@ -188,9 +188,9 @@ describe("the Memory sheet's Import form", () => {
   });
 
   it("shows the sentence after an import", async () => {
-    const { ui } = make({ notice: "Added 2 notes to Suggested. Check each one before Mini keeps it." });
+    const { ui } = make({ notice: "Added 2 notes under To check. Look at each one before Mini keeps it." });
     await show(ui);
-    expect(document.body.textContent).toContain("Added 2 notes to Suggested.");
+    expect(document.body.textContent).toContain("Added 2 notes under To check.");
   });
 
   it("hides Import and the form where memory is off, so the sheet shows the switch instead", async () => {
@@ -209,12 +209,12 @@ describe("the Memory sheet's Import form", () => {
   it("picking another view leaves the form, and does nothing while an import runs", async () => {
     const a = make({ importing: true });
     await show(a.ui);
-    await act(() => button("Items")?.click());
+    await act(() => button("Notes")?.click());
     expect(a.c.closeMemoryImport).toHaveBeenCalledOnce();
     render(null, root);
     const b = make({ importing: true, importBusy: true });
     await show(b.ui);
-    await act(() => button("Items")?.click());
+    await act(() => button("Notes")?.click());
     expect(b.c.closeMemoryImport).not.toHaveBeenCalled();
   });
 

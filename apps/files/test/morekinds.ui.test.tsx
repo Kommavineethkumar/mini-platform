@@ -68,10 +68,54 @@ it("shows a document as a page, says what is left out, and copies its text", asy
 it("Find in this file looks through a document, and is not offered before there is one", async () => {
   h.files = { "lease.docx": office(word(p("The rent is due. Rent rises."))) };
   await mount("The rent is due");
-  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true })); });
-  const field = must<HTMLInputElement>(".find-bar input");
+  // The page learns that the document can be searched a moment after its words are drawn; until then the keys do nothing.
+  const field = await vi.waitFor(async () => {
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true })); });
+    return must<HTMLInputElement>(".find-bar input");
+  });
   await act(async () => { field.value = "rent"; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await vi.waitFor(() => expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2"));
+});
+
+const cells = (...words: string[]) => words.map((w, i) => `<row r="${i + 1}"><c r="A${i + 1}" t="inlineStr"><is><t>${w}</t></is></c></row>`).join("");
+const look = async (words: string) => {
+  if (!root.querySelector(".find-bar")) await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true })); });
+  const field = must<HTMLInputElement>(".find-bar input");
+  await act(async () => { field.value = words; field.dispatchEvent(new Event("input", { bubbles: true })); });
+};
+const count = () => root.querySelector(".find-count")?.textContent;
+const sheet = () => root.querySelector('.kd-tabs [aria-selected="true"]')?.textContent;
+const go = async (label: string) => { await act(async () => { root.querySelector<HTMLElement>(`.find-bar [aria-label="${label}"]`)?.click(); }); await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
+
+it("Find goes through every sheet, to the one a match is in, on and back and round, and leaves the keyboard in the field", async () => {
+  h.files = { "plan.xlsx": office(book([{ name: "Budget", rows: cells("Paint", "Lamps") }, { name: "Empty", rows: "" }, { name: "Rooms", rows: cells("Hall tiles", "Tiles, more tiles") }, { name: "Old", state: "hidden", rows: cells("tiles", "paint") }])) };
+  await mount("Lamps");
+  await look("tiles");
+  await vi.waitFor(() => expect([sheet(), count()]).toEqual(["Rooms", "1 of 4"]));
+  expect(document.activeElement).toBe(root.querySelector(".find-bar input"));
+  await go("Next match"); await go("Next match"); expect([sheet(), count()]).toEqual(["Rooms", "3 of 4"]);
+  await go("Next match"); expect([sheet(), count()]).toEqual(["Old (hidden)", "4 of 4"]);
+  await go("Next match"); expect([sheet(), count()]).toEqual(["Rooms", "1 of 4"]);
+  await go("Previous match"); expect([sheet(), count()]).toEqual(["Old (hidden)", "4 of 4"]);
+  await go("Previous match"); expect([sheet(), count()]).toEqual(["Rooms", "3 of 4"]);
+  // A match on the sheet that is open keeps it open; a sheet chosen by hand is not left again.
+  await press("Budget"); await look("paint");
+  await vi.waitFor(() => expect([sheet(), count()]).toEqual(["Budget", "1 of 2"]));
+  await press("Empty"); await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+  expect(sheet()).toBe("Empty");
+  await look("nowhere");
+  await vi.waitFor(() => expect(count()).toBe("No matches"));
+  // The words Files itself puts around the sheet are none of the workbook's.
+  await look("excel");
+  await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+  expect(count()).toBe("No matches");
+});
+
+it("Find says when only the first rows of a long sheet were looked through", async () => {
+  h.files = { "plan.xlsx": office(book([{ name: "Visits", rows: cells(...Array.from({ length: 600 }, (_, i) => `n${i}`)) }, { name: "Notes", rows: cells("x") }])) };
+  await mount("n1");
+  await look("n599");
+  await vi.waitFor(() => expect(count()).toBe("No matches in the rows shown"));
 });
 
 it("reads through the older way where a host has no ranged route", async () => {
