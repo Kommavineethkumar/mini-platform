@@ -1,5 +1,6 @@
 // The trips: the one that is on, or the next one, large; the others under it; past ones folded away.
-import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, IconButton, ListRow } from "@mini/kit";
+import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, IconButton, ListRow, useListMotion } from "@mini/kit";
+import type { RefObject } from "preact";
 import type { TripRow } from "./core";
 import { whenOf } from "./cards";
 import { moveRows, type Tab } from "./shared";
@@ -12,7 +13,7 @@ const STARTERS = ["Weekend away", "Summer holiday", "Family visit"];
 function MainTrip({ row, list, onOpen }: { row: TripRow; list: TripList; onOpen: (id: string, tab?: Tab) => void }) {
   const next = list.next?.id === row.id ? list.next : undefined;
   return (
-    <section class="tr-main" aria-label={row.name} data-id={row.id}>
+    <section class="tr-main" aria-label={row.name} data-id={row.id} data-flip-key={`first ${row.id}`}>
       <button type="button" class="tr-main-open" onClick={() => onOpen(row.id)}>
         <span class="tr-when">{row.when}</span>
         <span class="tr-name">{row.name}</span>
@@ -31,11 +32,13 @@ function MainTrip({ row, list, onOpen }: { row: TripRow; list: TripList; onOpen:
   );
 }
 
-export function TripsPage({ list, onOpen, onAdd, onMore }: { list: TripList; onOpen: (id: string, tab?: Tab) => void; onAdd: (name?: string) => void; onMore: (e: MouseEvent) => void }) {
+export function TripsPage({ list, column, onOpen, onAdd, onMore }: { list: TripList; /** What holds this page, and stays. */ column: RefObject<HTMLElement>; onOpen: (id: string, tab?: Tab) => void; onAdd: (name?: string) => void; onMore: (e: MouseEvent) => void }) {
   const { trips } = list, first = trips[0], main = first && first.status !== "past" ? first : undefined;
   const others = trips.filter((t) => t !== main && t.status !== "past"), past = trips.filter((t) => t.status === "past");
+  // The first one is drawn large. The trip that takes its place there settles in: its small row does not grow into it.
+  useListMotion(column, [...(main ? [`first ${main.id}`] : []), ...[...others, ...past].map((t) => t.id)]);
   const rows = (some: readonly TripRow[]) => (
-    <ul class="tr-card" onKeyDown={moveRows}>{some.map((t) => <li key={t.id} data-id={t.id}><ListRow size="lg" wrap data-col="open" title={t.name} onClick={() => onOpen(t.id)} sub={dots(t.status !== "past" && t.when, t.dates, t.places)} /></li>)}</ul>
+    <ul class="tr-card" onKeyDown={moveRows}>{some.map((t) => <li key={t.id} data-id={t.id} data-flip-key={t.id}><ListRow size="lg" wrap data-col="open" title={t.name} onClick={() => onOpen(t.id)} sub={dots(t.status !== "past" && t.when, t.dates, t.places)} /></li>)}</ul>
   );
   const more = list.deleted.length > 0 && <IconButton icon="more" label="More" haspopup="menu" onClick={onMore} />;
   if (!trips.length) return (

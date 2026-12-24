@@ -266,6 +266,12 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 @media (forced-colors: active) { .signs-own { border-color: CanvasText; } }
 /* The menu is the only way to rename or remove a line, so it shows at rest. */
 .signoff .sign-more .ib { opacity: 1; }
+/* What is in the way: the words and who is helping, then one thing to press. It drops under the words in a narrow pane. */
+.way { overflow-wrap: anywhere; }
+.way-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) 0; }
+.way-words { flex: 1 1 calc(200px * var(--text-scale)); }
+.way-help { color: var(--ink2, var(--ink)); }
+.way-acts, .way-undo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); min-width: 0; }
 /* Going round the check-ins together: a quiet line at the top of the feed, and one person at a time over the whole page. */
 .round-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); margin: 0; font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2, var(--ink)); overflow-wrap: anywhere; }
 .round-problem { flex: 1 1 100%; min-width: 0; }
