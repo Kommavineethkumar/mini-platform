@@ -29,7 +29,10 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
   padding-bottom: var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
-.composer-foot { justify-content: space-between; }
+/* Health on the left; the word count, the key hint and Post together at the end, so a count that appears moves nothing. */
+.composer-foot > span { order: 1; }
+.composer-foot > .post-checkin { order: 2; }
+.composer-foot > span:not(.post-hint), .composer-foot > .post-hint:not(span:not(.post-hint) ~ *) { margin-inline-start: auto; }
 /* The word count and the key hint sit on the button's middle, not on its bottom edge. */
 .composer-foot > span { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); }
 .composer-foot > .mini-check { margin-block-end: max(0px, (var(--hit) - 1lh) / 2); }
@@ -117,6 +120,8 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .feed-search .inp { border-radius: var(--r-pill); }
 /* Copy as text rests hidden on a past check-in and shows on hover or keyboard focus; touch screens always show it. */
 .entry .entry-head strong { flex: 1; min-width: 0; }
+/* The health pill ends the row: after the hidden buttons it stood off the card's edge as if something were missing. */
+.entry .entry-head > strong + span:not(.entry-copy, .sr-only) { order: 1; }
 .entry-copy { display: inline-flex; opacity: 0; transition: opacity var(--t-swap, 0ms); }
 .entry:hover .entry-copy, .entry:focus-within .entry-copy { opacity: 1; }
 @media (hover: none) { .entry-copy { opacity: 1; } }
