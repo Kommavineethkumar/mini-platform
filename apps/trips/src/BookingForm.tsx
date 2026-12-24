@@ -82,7 +82,7 @@ export function PasteBooking({ trip: first, trips, people, text: given = "", onS
   const [found, setFound] = useState<Suggestion | null>(null);
   if (found) return <BookingForm found={found} trip={trip} people={people} onSave={(v) => onSave(v, trip)} onBack={() => setFound(null)} onClose={onClose} />;
   return (
-    <Dialog title={trips ? "Add to a trip" : "Paste a booking"} width={480} onClose={leave}
+    <Dialog title={trips ? "Add to a trip" : "Paste a booking"} width={480} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!text.trim()} onClick={() => setFound(readBooking(text, trip))}>Read the text</Button></>}>
       <div class="tr-form">
         {trips && <Select label="Trip" value={trip.id} onChange={(id) => setTrip(trips.find((t) => t.id === id) ?? trip)} options={trips.map((t) => ({ value: t.id, label: t.dates ? `${t.name}, ${t.dates}` : t.name }))} />}

@@ -1001,6 +1001,46 @@
               },
               "note": {
                 "type": "string"
+              },
+              "shared": {
+                "type": "object",
+                "description": "Only for a trip shared with a workspace or project. Its plan and bookings can only be changed in Trips itself; the packing list is the person's own",
+                "properties": {
+                  "with": {
+                    "type": "string",
+                    "description": "Where it is shared"
+                  },
+                  "by": {
+                    "type": "string",
+                    "description": "Who shared it"
+                  },
+                  "mine": {
+                    "type": "boolean",
+                    "description": "Whether the person shared it"
+                  },
+                  "iGo": {
+                    "type": "boolean",
+                    "description": "Whether the person is going"
+                  },
+                  "going": {
+                    "type": "array",
+                    "description": "The others who are going",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "unread": {
+                    "type": "boolean",
+                    "description": "Only its name and dates are known here yet"
+                  }
+                },
+                "required": [
+                  "with",
+                  "by",
+                  "mine",
+                  "iGo",
+                  "going"
+                ]
               }
             },
             "required": [

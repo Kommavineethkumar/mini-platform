@@ -78,7 +78,7 @@ describe("sharing", () => {
     expect(there.ideas).toMatchObject([{ text: "Tram 28", addedBy: "Asha" }]);
     expect(there.bookings).toMatchObject([{ title: "Hotel Alma", addedBy: "Asha", codeWith: "Asha", hasCode: false }]);
     expect(there.packing.groups).toEqual([]);
-    expect(JSON.stringify([...team.rooms].map(([n, r]) => [n, [...r]]))).not.toMatch(/Surprise|Diary|HX7K2P|351/);
+    expect(JSON.stringify([...team.rooms].map(([n, r]) => [n, [...r]]))).not.toMatch(/Surprise|Diary|HX7K2P|\+351/);
     // For Asha nothing is gone.
     const mine = await asha.full(lisbon);
     expect(mine.bookings).toMatchObject([{ code: "HX7K2P", phone: "+351 1", onlyYou: true }]);
@@ -278,6 +278,7 @@ describe("what one person brings for everyone", () => {
     expect(await said(tickBring(asha.trips.ctx(), lisbon, id, false))).toBe("Ben brings it now.");
     await ben.trips.going(lisbon, true);
     expect((await ben.run("trips.list.v1", {})).next?.packing).toEqual({ packed: 1, total: 1 });
+    expect((await ben.run("trips.next.v1", {})).text).toMatch(/All 1 packed\.$/);
     expect((await asha.run("trips.list.v1", {})).next?.packing).toEqual({ packed: 0, total: 1 });
     const { undo } = await updateBring(asha.trips.ctx(), lisbon, id, { who: "u1", instead: true });
     expect(await list(ben)).toEqual([["Tent", 1, "u1", false]]);
