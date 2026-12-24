@@ -22,11 +22,17 @@ describe("tabsWidget", () => {
       expect(d.glance.text).toBe("No tabs");
     }
   });
-  it("says when every tab is snoozed", () => {
-    const d = asRec(tabsWidget(state([tab("a", { snoozedUntil: NOW + 1000 })]), NOW));
+  it("lists the snoozed tabs with when they come back when every tab is snoozed, so one can be opened early", () => {
+    const d = asRec(tabsWidget(state([tab("b", { snoozedUntil: NOW + 9000 }), tab("a", { snoozedUntil: NOW + 1000 })]), NOW));
     valid(d);
-    expect(d.kind).toBe("empty");
-    expect(d.empty.text).toContain("snoozed");
+    expect(d).toMatchObject({ kind: "list", value: 2, subtitle: "snoozed", glance: { text: "2 snoozed" } });
+    expect((d.items as { id: string; icon: string; time: number; open: { params: { tabId: string } } }[]).map((i) => [i.id, i.icon, i.time, i.open.params.tabId])).toEqual([["a", "clock", NOW + 1000, "a"], ["b", "clock", NOW + 9000, "b"]]);
+  });
+  it("offers the last closed tab, also when nothing is open, only when one is kept", () => {
+    const back = { text: "Reopen the last closed tab", open: { app: "dev.mini.browser", view: "main", params: { reopen: "last" } } };
+    expect(asRec(tabsWidget(state([tab("a")]), NOW, true)).footer).toEqual(back);
+    expect(asRec(tabsWidget(state([]), NOW, true)).footer).toEqual(back);
+    expect(asRec(tabsWidget(state([tab("a")]), NOW)).footer.text).toBe("All tabs");
   });
   it("lists the active tab first, then the most recent; counts snoozed and leaves private ones out", () => {
     const d = asRec(tabsWidget(state([
@@ -34,11 +40,11 @@ describe("tabsWidget", () => {
       tab("pv", { private: true, title: "Secret" }), tab("sn", { snoozedUntil: NOW + 5000 }), tab("ag", { agent: true, lastActive: 5 }), tab("pin", { pinned: true, lastActive: 4 }),
     ], "act"), NOW));
     valid(d);
-    expect(d.items.map((i: any) => i.id)).toEqual(["act", "new", "ag", "pin", "old"]);
+    expect(d.items.map((i: any) => i.id)).toEqual(["act", "new", "ag", "pin", "old", "sn"]);
     expect(d.items[0]).toMatchObject({ tint: "accent", icon: "globe", subtitle: "act.example.com", private: true, open: { app: "dev.mini.browser", view: "main", params: { tabId: "act" } } });
     expect(d.items[2]).toMatchObject({ icon: "agent", tint: "agent" });
     expect(d.items[3].icon).toBe("pin");
-    expect(d.subtitle).toBe("5 tabs");
+    expect([d.value, d.subtitle, d.glance.text]).toEqual([5, "tabs", "5 tabs"]);
     expect(d.footer.text).toBe("1 snoozed");
     expect(JSON.stringify(d)).not.toContain("Secret");
     expect(JSON.stringify(d)).not.toContain("token=abc");
@@ -47,7 +53,7 @@ describe("tabsWidget", () => {
     const d = asRec(tabsWidget(state(Array.from({ length: 20 }, (_, i) => tab(`t${i}`, { lastActive: i }))), NOW));
     valid(d);
     expect(d.items).toHaveLength(6);
-    expect(d.footer.text).toBe("14 more");
+    expect(d.value).toBe(20);
     expect(d.glance.text).toBe("20 tabs");
   });
   it("copes with one tab, long, empty, hostile and control-character titles", () => {
@@ -89,7 +95,7 @@ describe("recentPagesWidget", () => {
     const d = asRec(recentPagesWidget([...hist, null as any, { url: 5 } as any, h("", 1), h("https://z.example/", Number.NaN)], null, NOW));
     valid(d);
     expect(d.items).toHaveLength(6);
-    expect(d.footer.text).toMatch(/^45 more|^4\d more/);
+    expect(d.value).toBe(51);
     expect(d.glance.text.length).toBeLessThanOrEqual(24);
     expect(JSON.stringify(d).length).toBeLessThan(50 * 1024);
   });
@@ -102,12 +108,13 @@ function ctx(initial: Record<string, unknown> = {}) {
 }
 
 describe("worker handlers", () => {
-  it("tabs widget reads only the tabs key (never the private one) and returns valid data", async () => {
+  it("tabs widget reads the shared tabs and whether one was closed (never the private key) and returns valid data", async () => {
     const c = ctx({ [KV.tabs]: state([tab("a")], "a"), [KV.private]: state([tab("p", { private: true, title: "Hidden" })]) });
     const d = await worker["browser.widget.tabs.v1"]({}, c);
     valid(d);
     expect(d.kind).toBe("list");
-    expect(c.calls).toEqual([`storage.kv.get:${KV.tabs}`]);
+    expect(c.calls.sort()).toEqual([`storage.kv.get:${KV.closed}`, `storage.kv.get:${KV.tabs}`]);
+    expect(asRec(d).footer.text).toBe("All tabs");
     expect(JSON.stringify(d)).not.toContain("Hidden");
   });
   it("is empty with nothing stored", async () => {
@@ -144,7 +151,7 @@ describe("the manifest's widgets", () => {
   });
   it("preview items open a view the app has", () => {
     const views = new Set(m.views.map((v: any) => v.id));
-    for (const w of m.widgets) for (const i of [...w.preview.items, w.preview.footer]) expect(views.has(i.open.view)).toBe(true);
+    for (const w of m.widgets) for (const i of [...w.preview.items, ...(w.preview.footer ? [w.preview.footer] : [])]) expect(views.has(i.open.view)).toBe(true);
   });
 });
 

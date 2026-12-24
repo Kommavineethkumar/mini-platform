@@ -18,7 +18,7 @@ export function PeopleHere(p: { people: Reader[]; connection: Connection; revisi
     <section class="readers" aria-labelledby="readers-h">
       <h3 class="notes-h" id="readers-h">Reading now ({people.length})</h3>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list">
+      <ul role="list" class="readers-list">
         {shown.map((person) => {
           const page = pageHere(person, p.revision, p.pages), where = placeWords(person, p.revision, p.pages);
           const followed = p.follow.on?.id === person.id;
@@ -50,7 +50,7 @@ export function FollowStrip({ follow }: { follow: FollowPerson }) {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form fields; this is a line of words and its button
     <div class="follow-strip" role="group" aria-label={`Following ${name}`} data-mini-region="following" data-mini-region-label="Following">
-      <p><span class="follow-name">Following {name}</span>{waiting && <span class="follow-wait"> {waiting}</span>}</p>
+      <p class="follow-text"><span class="follow-name">Following {name}</span>{waiting && <span class="follow-wait"> {waiting}</span>}</p>
       <Button size="sm" title="Stop following (Esc)" onClick={follow.stop}>Stop</Button>
     </div>
   );

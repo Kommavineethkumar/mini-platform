@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
@@ -24,7 +24,8 @@ export function MyRequests() {
 function ScopedMyRequests() {
   const s = useSession();
   const org = bare(s.org.id);
-  const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">("all");
+  const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">(s.nav.params.tab === "agent" ? "agent" : "all");
+  useEffect(() => { if (s.nav.params.tab === "agent") setTab("agent"); }, [s.nav]);
   const [filter, setFilter] = useState<SubmissionFilter>("all");
   const [withdrawalChecks, setWithdrawalChecks] = useState<Record<string, string>>({});
   const rememberWithdrawal = (key: string, notice: string) => setWithdrawalChecks(current => ({ ...current, [key]: notice }));
