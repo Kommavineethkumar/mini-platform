@@ -6,7 +6,8 @@ import { toggleSurface } from "../core/edit";
 import { previewTabs } from "../core/preview";
 import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft, SentTo } from "../core/types";
-import { keptAfter, liveLine, liveVersion, markedOut, putBack } from "../core/published";
+import { FIELDS_SAY, readFields } from "../core/fieldsEdit";
+import { keptAfter, liveLine, livePage, liveVersion, markedOut, putBack } from "../core/published";
 import { History, type ProjectInfo, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
 import { WidgetDesigner } from "./WidgetDesign";
@@ -1264,6 +1265,19 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setProblem(e instanceof Error ? e.message : String(e));
     }
   };
+  // Fields: what the app keeps, changed by hand in the page's own declaration (core/fieldsEdit.ts), as one step.
+  const keepFields = async (html: string, ask: string) => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current || html === base.app.html) return;
+    try {
+      const app = await commit(base.app, { html, ask, say: FIELDS_SAY, status: "done" });
+      if ((currentDraft.current ?? draft) !== base) return;
+      setProblem(undefined);
+      update(withApp(base, app));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    }
+  };
   const retextApp = async (r: Retext) => {
     const base = currentDraft.current ?? draft;
     if (!base.app || runCtl.current) return;
@@ -2010,6 +2024,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // the app opens and when Builder is shown again; not while a change runs, when the box is for lining up the next one.
   const [changeNote, setChangeNote] = useState<string | null>(null);
   useEffect(() => { if (running) setChangeNote(null); }, [running]);
+  const kept = useMemo(() => (noCode && draft.app ? readFields(draft.app.html) : null), [noCode, draft.app?.html]);
+  const [fieldsOpen, setFieldsOpen] = useState<{ key: number; table?: string } | undefined>(undefined);
   const lookForChange = useRef(() => {});
   lookForChange.current = () => {
     const id = draft.projectId;
@@ -2182,6 +2198,9 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     const askInBox = (ask: string) => { setSide("chat"); fillBox(ask); };
     const versions = draft.app?.turns.length ?? 0;
     const askFor = (words: string) => { fillBox(words); };
+    // A page Mini did not compose is changed by the model, so without one there is nothing to offer for it.
+    const fields = noCode && draft.app && kept && (kept.byHand || (host.model && modelStatus?.access !== "none")) ? kept : null;
+    const openFields = (list: string) => { setMapOn(false); setSide("app"); setFieldsOpen((o) => ({ key: (o?.key ?? 0) + 1, table: fields?.tables.find((t) => t.many.toLowerCase() === list.toLowerCase())?.name })); };
     const showScreen = (name: string) => { setMapOn(false); setOpenView((o) => ({ key: (o?.key ?? 0) + 1, name })); };
     const view = host.openView;
     const access = modelStatus?.access;
@@ -2300,6 +2319,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(sizesLab ? { sizes: { onFix: (ask: string) => fillBox(ask) } } : {})}
                     {...(wordsLab ? { words: { on: editingWords, onToggle: setEditingWords, onRetext: (r: Retext) => { void retextApp(r); }, busy: Boolean(running) } } : {})}
                     {...(lookLab ? { look: { onKeep: (l: Look) => { void lookApp(l); }, busy: Boolean(running) } } : {})}
+                    {...(fields ? { fields: {
+                      html: draft.app.html, pages: () => Object.values((currentDraft.current ?? draft).app?.snapshots ?? {}), live: livePage(draft), open: fieldsOpen,
+                      onKeep: keepFields, onAsk: (ask: string) => { setSide("chat"); fillBox(ask); }, busy: Boolean(running),
+                    } } : {})}
                     {...(whereLab ? { where: {
                       ...(tour ? { tour: { key: tour.key, before: tour.before } } : {}),
                       onToured: (key: number, t: Toured) => { if (tour && tour.key === key) setToured({ sha: tour.sha, t }); },
@@ -2313,7 +2336,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                     {...(noCode ? { views: { onViews: setViews, ...(openView ? { open: openView } : {}) } } : {})}
                     {...(noCode && views.names.length > 1 ? { map: { on: mapOn, onToggle: setMapOn, node: (
                       <ScreenMap screens={views.names.map((name) => ({ name, about: aboutScreen(name, planned) }))} at={views.at} pictures={pictures0} links={links} keeps={keeps}
-                        onOpen={showScreen} onChange={(name) => askFor(`On the ${name} screen, `)} onAdd={() => askFor("Add a screen that shows ")} onKeep={(list) => askFor(`In ${list}, also keep `)} />
+                        onOpen={showScreen} onChange={(name) => askFor(`On the ${name} screen, `)} onAdd={() => askFor("Add a screen that shows ")} onKeep={(list) => { if (fields) openFields(list); else askFor(`In ${list}, also keep `); }} byHand={Boolean(fields)} />
                     ) } } : {})}
                     {...(trailLab ? { pointAt: { words: running ? null : pointedPart } } : {})}
                     {...(sketchBeside ? { beside: sketchBeside } : {})}
@@ -2369,7 +2392,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {keysOpen && <KeysDialog onClose={() => setKeysOpen(false)} />}
         {aboutOpen && draft.app && (
           <AppDetails name={activeTitle} face={faceOf(draft)} onName={() => { void naming.open(); }} version={`Version ${versionNow}`} description={draft.app.header.description || draft.description} app={draft.app} check={smokeOnce} {...(noCode ? { pictures: pictures0, onScreen: showScreen } : {})}
-            onAsk={(ask) => { setSide("chat"); fillBox(ask); }}
+            onAsk={(ask) => { setSide("chat"); fillBox(ask); }} {...(fields ? { onFields: openFields } : {})}
             // A copy to give away is a version like one that is shared: its own number, and kept, so a later one is an update to it.
             onDownload={() => {
               const d = currentDraft.current;

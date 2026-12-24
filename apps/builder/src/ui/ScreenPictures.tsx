@@ -150,9 +150,11 @@ const MAP_COLUMNS = 3;
  * The map: every screen of the app on one board, each with what it is for. Pressing one opens it; Change starts an ask about it
  * in the box. A line joins two screens whose records belong together (a contact and its company), and only those.
  */
-export function ScreenMap({ screens, at, pictures, links, keeps, onOpen, onChange, onAdd, onKeep }: {
+export function ScreenMap({ screens, at, pictures, links, keeps, onOpen, onChange, onAdd, onKeep, byHand = false }: {
   screens: readonly MapScreen[]; at: number; pictures: readonly ScreenPicture[]; links: readonly ScreenLink[]; keeps: readonly Kept[];
   onOpen: (name: string) => void; onChange: (name: string) => void; onAdd: () => void; onKeep: (list: string) => void;
+  /** Pressing a list opens its fields; otherwise it starts an ask. */
+  byHand?: boolean;
 }) {
   const board = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -218,7 +220,7 @@ export function ScreenMap({ screens, at, pictures, links, keeps, onOpen, onChang
           <h2 class="bd-rail-h">What it keeps</h2>
           <ul>
             {keeps.map((k) => (
-              <li key={k.name}><button type="button" class="bd-map-keep" title={`${k.fields}. Press to keep one more detail.`} onClick={() => onKeep(k.name)}>{k.name}</button></li>
+              <li key={k.name}><button type="button" class="bd-map-keep" title={`${k.fields}. Press to ${byHand ? "change them" : "keep one more detail"}.`} onClick={() => onKeep(k.name)}>{k.name}</button></li>
             ))}
           </ul>
         </div>
