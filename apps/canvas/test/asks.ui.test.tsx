@@ -200,13 +200,13 @@ describe("when something is in the way", () => {
     await asha.press("Ask Ben");
     const id = asha.room.entries()[0]?.id ?? "", stale = ben.asks, seen = threads(ben.room.entries(), () => true)[0];
     const cur = asha.room.get(id);
-    if (!cur || cur.value.kind !== "thread" || !cur.value.ask || !seen) throw new Error("no ask");
+    if (cur?.value.kind !== "thread" || !cur.value.ask || !seen) throw new Error("no ask");
     const cleo = { ...cur.value.ask, to: { id: "u_cleo", name: "Cleo" }, note: "99999999-2222-4333-8444-555555555555" };
     await act(async () => { await asha.room.update(id, { ...cur.value, ask: cleo } as Note, { ifSeq: cur.seq }); });
     await act(async () => { await stale?.onIt(seen); });
     await tick();
     expect(asha.room.get(id)?.value).toMatchObject({ ask: { to: { id: "u_cleo" } } });
-    expect((asha.room.get(id)?.value as { ask: object }).ask).not.toHaveProperty("on");
+    expect(asha.room.get(id)?.value).not.toHaveProperty("ask.on");
     expect(ben.text()).toContain("This thread changed meanwhile.");
   });
 });

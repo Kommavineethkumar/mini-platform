@@ -717,8 +717,8 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   ) });
 
   // What teammates did here since you last looked waits for its turn too, and only while no note under the toolbar needs reading
-  // and, on a narrow pane, no panel lies where it would.
-  const covered = narrow && (feedbackOpen || chatOpen || workshopOpen || reviewOpen || layersOpen);
+  // and no panel is open whose message box it could lie over.
+  const covered = feedbackOpen || chatOpen || workshopOpen || reviewOpen || (narrow && layersOpen);
   const boardSince = p.boardSince && !covered && (p.boardSince.going || notes.length === 0) ? { ...p.boardSince, cls: "toast-wrap" } : null;
   const bottomNotice = useLeavingValue(notice ?? news ?? boardSince ?? since, unavailable || reducedMotion() ? 0 : NOTICE_EXIT_MS);
 

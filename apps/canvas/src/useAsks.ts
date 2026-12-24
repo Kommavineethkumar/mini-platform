@@ -11,7 +11,7 @@ import type { CollabScope } from "@mini/types";
 import { askable, askedIn, askState, forMe, noticeOf, readMembers, type Askable, type AskPerson } from "./asks";
 import { botLabel, type BoardBot } from "./boardBots";
 import { channelScope } from "./chat";
-import type { Ask, Author, Note, ReplyId, Thread, ThreadId, ThreadView } from "./feedback";
+import type { Ask, Author, ReplyId, Thread, ThreadId, ThreadView } from "./feedback";
 import type { ShapeId } from "./model";
 import type { CanvasChat, FeedbackRoom } from "./panelHooks";
 import type { PortalRequest } from "./workshopIo";

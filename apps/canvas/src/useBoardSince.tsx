@@ -7,7 +7,7 @@
 // they saw the line or there was none, and only to what they were there for: a board left open on an empty chair stays news.
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { frameHidden, onFrameHidden, reducedMotion } from "@mini/kit";
+import { frameHidden, onFrameHidden } from "@mini/kit";
 import type { Kv } from "@mini/sdk";
 import { userAddress, type Address, type CollabScope } from "@mini/types";
 import { goneWords, placesOf, placeWords, readVisit, sinceLine, sinceVisit, visitKey, visitOf, type Place, type PlacesIn, type Since, type Stand } from "./boardSince";
@@ -49,6 +49,8 @@ export function namesHere(from: {
     },
   };
 }
+
+const GONE = "No longer on the board";
 
 interface Walk { places: Place[]; gone: Since["gone"]; at: number }
 type Shown = { key: string; since: Since; text: string; walk: Walk | null };
@@ -157,16 +159,20 @@ export function useBoardSince(o: {
     const p = w.places[w.at];
     if (!p) return { title: w.gone.length === 1 ? "1 thing went away" : `${w.gone.length} things went away`, words: goneWords(w.gone) };
     const first = p.comments[0];
-    return { title: p.title, words: placeWords(p), ...(first ? { read: () => { end(); live.current.read(first.thread); } } : {}) };
+    return { title: p.title, words: onBoard(p).length ? placeWords(p) : GONE, ...(first ? { read: () => { end(); live.current.read(first.thread); } } : {}) };
   };
+  /** What a place shows: its shapes that are still there, or the frame its comments are on. */
+  function onBoard(p: Place): ShapeId[] {
+    const { doc } = live.current.layout(), here = [...p.added, ...p.changed].filter((id) => doc.has(id));
+    return here.length || !p.frame || !doc.has(p.frame) ? here : [p.frame];
+  }
   const go = (s: Shown, w: Walk) => {
     put({ ...s, walk: w });
-    const p = w.places[w.at], h = live.current, on = h.layout(), here = p ? [...p.added, ...p.changed].filter((id) => on.doc.has(id)) : [];
-    const ids = here.length || !p?.frame || !on.doc.has(p.frame) ? here : [p.frame], box = boundsOfAll({ bounds: (id) => on.bounds(id) }, ids);
+    const p = w.places[w.at], h = live.current, on = h.layout(), ids = p ? onBoard(p) : [], box = boundsOfAll({ bounds: (id) => on.bounds(id) }, ids);
     if (box) h.show(box);
     h.halo(ids);
     const stop = stopAt(w);
-    h.say(`${stop.title}. ${p && !ids.length ? "It is no longer on the board" : stop.words}.`);
+    h.say(`${stop.title}. ${stop.words}.`);
   };
   const end = () => {
     const was = up.current;

@@ -32,7 +32,7 @@ export interface SinceStop { title: string; words: string; read?: (() => void) |
 
 /** One place of several: what is there, and the ways on, back and out. */
 export function SinceSteps({ stop, at, of, onGo, onEnd }: { stop: SinceStop; at: number; of: number; onGo(at: number): void; onEnd(): void }) {
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLElement>(null);
   // Show me went away as it was pressed: the keyboard goes on with Next, or with Done when there is one place only.
   useEffect(() => { box.current?.querySelector<HTMLButtonElement>(of > 1 ? '[aria-label="Next place"]' : "[data-done]")?.focus({ preventScroll: true }); }, []);
   // At either end the button that was pressed has nowhere further to go: the keyboard moves to Done, never to nothing.
@@ -41,7 +41,7 @@ export function SinceSteps({ stop, at, of, onGo, onEnd }: { stop: SinceStop; at:
     if (doc && (on === doc.body || (on instanceof HTMLButtonElement && on.disabled && box.current?.contains(on)))) box.current?.querySelector<HTMLButtonElement>("[data-done]")?.focus({ preventScroll: true });
   }, [at]);
   return (
-    <div ref={box} role="group" aria-label="What changed since you last looked" class="mini-toast board-since board-since-steps" data-mini-region="board-since" data-mini-region-label="What changed since you last looked">
+    <section ref={box} aria-label="What changed since you last looked" class="mini-toast board-since board-since-steps" data-mini-region="board-since" data-mini-region-label="What changed since you last looked">
       <span class="tt"><strong class="ell">{stop.title}</strong><span class="ts">{stop.words}</span></span>
       {stop.read && <button type="button" class={linkButtonClass("accent", "inline", "hover")} onClick={stop.read}>Read</button>}
       {of > 1 && <span class="board-since-go">
@@ -50,6 +50,6 @@ export function SinceSteps({ stop, at, of, onGo, onEnd }: { stop: SinceStop; at:
         <IconButton icon="right" label="Next place" disabled={at === of - 1} onClick={() => onGo(at + 1)} />
       </span>}
       <button type="button" class={linkButtonClass("accent", "inline", "hover")} data-done="" onClick={onEnd}>Done</button>
-    </div>
+    </section>
   );
 }
