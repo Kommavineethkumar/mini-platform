@@ -1,8 +1,9 @@
-// Blocks of time made for Board tasks ("Fit my tasks", and the River's planned blocks): which task each one is for, and what has
-// become of it. Pure. A block is an ordinary Only me event that carries `taskId` (model.ts); the Board says whether the task is
+// Blocks of time made for Board tasks ("Fit my tasks", the River's planned blocks, Board's "Plan time"): which task each one is for, and what has
+// become of it. Pure. A block is an ordinary Only me event whose `about` names the task (model.ts); the Board says whether the task is
 // done. What the Board does not say is never guessed: a task that is not in its answer has no state at all.
-import { deadlineOf } from "./fitTasks";
-import { MINUTE, dayFromKey, daysBetween, eventProblem, startOfDay, taskIdOf, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
+import { BOARD_APP, boardTaskOf } from "./about";
+import { FIT_DAYS, deadlineOf } from "./fitTasks";
+import { MINUTE, addDays, dayFromKey, daysBetween, eventProblem, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
 import { boardRows, type BoardRow } from "./overlays";
 import { listWords } from "./river";
 import { holdLabel } from "./holdFocus";
@@ -31,14 +32,21 @@ export function boardTasks(all: unknown, mine: unknown | null): BoardTask[] | nu
   });
 }
 
-export interface TaskBlock { id: string; taskId: string; value: ScheduleEvent; private: boolean }
+export interface TaskBlock {
+  id: string; taskId: string; value: ScheduleEvent; private: boolean;
+  /** One time of an event that repeats: it is time for the task, but it neither slips nor is moved or freed by itself. */
+  repeating?: true;
+}
 
-/** Every block of time made for a task that is still a single event, soonest first. `allMine`: a schedule of this person's alone. */
-export function blocksOf(stored: Stored[], allMine: boolean): TaskBlock[] {
-  return stored.flatMap((s): TaskBlock[] => {
-    const taskId = s.private || allMine ? taskIdOf(s.value) : null;
-    return taskId === null ? [] : [{ id: s.id, taskId, value: s.value, private: s.private }];
-  }).sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : 1));
+/** Every block of time made for a task, soonest first; of one that repeats, its times in the weeks ahead. `allMine`: a schedule of this person's alone. */
+export function blocksOf(stored: Stored[], allMine: boolean, now: number): TaskBlock[] {
+  const own = stored.filter((s) => (s.private || allMine) && boardTaskOf(s.value) !== null);
+  const block = (id: string, s: { value: ScheduleEvent; private: boolean }): TaskBlock => ({ id, taskId: boardTaskOf(s.value) ?? "", value: s.value, private: s.private });
+  const repeats = (s: Stored) => (s.value.repeat ?? "none") !== "none";
+  return [
+    ...own.filter((s) => !repeats(s)).map((s) => block(s.id, s)),
+    ...expandEvents(own.filter(repeats), { start: startOfDay(now), end: addDays(startOfDay(now), FIT_DAYS) }).map((o) => ({ ...block(o.id, o), repeating: true as const })),
+  ].sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : 1));
 }
 
 /** The time set aside for a task that is still ahead, or going on now. */
@@ -53,18 +61,18 @@ export const SLIPPED_DAYS = 28;
  */
 export function slippedBlocks(blocks: TaskBlock[], tasks: BoardTask[], now: number): TaskBlock[] {
   const open = new Set(tasks.filter((t) => !t.done).map((t) => t.id));
-  return blocks.filter((b) => b.value.end <= now && daysBetween(b.value.end, now) <= SLIPPED_DAYS && open.has(b.taskId) && setAside(blocks, b.taskId, now).length === 0);
+  return blocks.filter((b) => !b.repeating && b.value.end <= now && daysBetween(b.value.end, now) <= SLIPPED_DAYS && open.has(b.taskId) && setAside(blocks, b.taskId, now).length === 0);
 }
 
 /** Blocks still to come whose task is finished: time that can be freed. */
 export function freeable(blocks: TaskBlock[], tasks: BoardTask[], now: number): TaskBlock[] {
   const done = new Set(tasks.filter((t) => t.done).map((t) => t.id));
-  return blocks.filter((b) => b.value.start > now && done.has(b.taskId));
+  return blocks.filter((b) => !b.repeating && b.value.start > now && done.has(b.taskId));
 }
 
 /** What a block in the grid says of its task: finished, or not (once its time has passed). Null when there is nothing to say. */
 export function blockSaid(e: ScheduleEvent, tasks: BoardTask[], now: number): { done: boolean; words: string } | null {
-  const id = taskIdOf(e);
+  const id = boardTaskOf(e);
   const t = id === null ? undefined : tasks.find((x) => x.id === id);
   if (!t) return null;
   if (t.done) return { done: true, words: "Task done" };
@@ -134,7 +142,8 @@ export const FIT_NOTE = "Set aside for a Board task with Fit my tasks.";
 
 /** The event a proposed time becomes: an Only me block with nobody else on it, like the River's. Null when it could not be stored. */
 export function fitBlock(o: { taskId: string; title: string; me: Person; at: Span }): ScheduleEvent | null {
-  const value: ScheduleEvent = { title: o.title.trim().slice(0, 120) || "Planned task", kind: "build", start: o.at.start, end: o.at.end, host: o.me, attendees: [], notes: FIT_NOTE, taskId: o.taskId };
+  const title = o.title.trim().slice(0, 120) || "Planned task";
+  const value: ScheduleEvent = { title, kind: "build", start: o.at.start, end: o.at.end, host: o.me, attendees: [], notes: FIT_NOTE, about: { app: BOARD_APP, task: o.taskId, title } };
   return eventProblem(value) === null ? value : null;
 }
 

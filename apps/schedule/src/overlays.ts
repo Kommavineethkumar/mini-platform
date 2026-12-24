@@ -89,11 +89,8 @@ export function dueMinuteOf(due: string): number | undefined {
  */
 export function boardOverlays(out: unknown): OverlayItem[] | null {
   return boardRows(out)?.flatMap((t): OverlayItem[] => t.done || !t.due ? []
-    : [{ id: `board:${t.id}`, source: "board", title: t.title, day: t.due, ...(t.dueMinute !== undefined ? { dueMinute: t.dueMinute } : {}), detail: t.column || undefined, open: taskTarget(t.id) }]) ?? null;
+    : [{ id: `board:${t.id}`, source: "board", title: t.title, day: t.due, ...(t.dueMinute !== undefined ? { dueMinute: t.dueMinute } : {}), detail: t.column || undefined, open: { ...TARGET.board, params: { task: t.id } } }]) ?? null;
 }
-
-/** Where a task opens. */
-export const taskTarget = (taskId: string): OpenTarget => ({ ...TARGET.board, params: { task: taskId } });
 
 /** A task as the Board tells it, whether or not it is finished or has a date. */
 export interface BoardRow { id: string; title: string; column: string; done: boolean; assignee: string; due?: string; dueMinute?: number }

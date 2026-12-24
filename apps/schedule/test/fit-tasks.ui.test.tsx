@@ -35,13 +35,21 @@ const choose = async (id: string, minutes: number) => {
   await act(async () => { s.value = String(minutes); s.dispatchEvent(new Event("change", { bubbles: true })); });
 };
 const open = async () => { await press("Fit my tasks", need(line(), "the line")); };
-const written = () => lab.mine.rows.map((r) => r.value as ScheduleEvent).filter((v) => v.taskId);
-const mineBlock = (id: string, taskId: string, start: number, o: Partial<ScheduleEvent> = {}) => row(id, { title: `Work on ${taskId}`, kind: "build", start, end: start + 3_600_000, taskId, ...o });
+const written = () => lab.mine.rows.map((r) => r.value as ScheduleEvent).filter((v) => v.about);
+const taskOf = (v: ScheduleEvent) => v.about?.task;
+const forTask = (task: string, title = expect.any(String) as string) => ({ about: { app: "dev.mini.teamboard", task, title } });
+/** The Undo in the shell's message, as the person presses it. */
+const undo = async () => { await act(async () => { need(lab.onCommand, "the command listener")({ name: "toast.action", args: { action: "Undo" } }); await new Promise((r) => setTimeout(r, 0)); }); };
+const toast = vi.fn<(text: string, action?: string) => void>();
+const toasted = () => toast.mock.lastCall;
+const mineBlock = (id: string, taskId: string, start: number, o: Partial<ScheduleEvent> = {}) => row(id, { title: `Work on ${taskId}`, kind: "build", start, end: start + 3_600_000, about: { app: "dev.mini.teamboard", task: taskId, title: `Work on ${taskId}` }, ...o });
 
 beforeEach(() => {
   setUp(on(7, 9, 5));
   lab.settings = { labsFitTasks: true };
-  lab.actions = [TASKS, FOCUS];
+  lab.actions = [{ id: TASKS }, { id: FOCUS }];
+  toast.mockReset();
+  lab.toast = toast;
   tasks = [
     { id: "t1", title: "Write the launch note", due: "2024-02-08", columnId: "todo" },
     { id: "t2", title: "Review the budget", due: "2024-02-09", columnId: "todo" },
@@ -99,16 +107,18 @@ it("finds times around my events, shows them dashed, adds them as Only me blocks
   expect(lab.shared.batch).not.toHaveBeenCalled();
   expect(lab.shared.update).not.toHaveBeenCalled();
   expect(written()).toEqual([
-    { title: "Write the launch note", kind: "build", start: on(7, 12), end: on(7, 13), host: me, attendees: [], notes: expect.any(String), taskId: "t1" },
-    { title: "Review the budget", kind: "build", start: on(7, 13, 15), end: on(7, 14, 15), host: me, attendees: [], notes: expect.any(String), taskId: "t2" },
+    { title: "Write the launch note", kind: "build", start: on(7, 12), end: on(7, 13), host: me, attendees: [], notes: expect.any(String), ...forTask("t1", "Write the launch note") },
+    { title: "Review the budget", kind: "build", start: on(7, 13, 15), end: on(7, 14, 15), host: me, attendees: [], notes: expect.any(String), ...forTask("t2", "Review the budget") },
   ]);
   expect(ghosts()).toHaveLength(0);
-  expect(panel()?.textContent).toContain("Added 2 blocks, only on this device.");
+  // One message says it, with one Undo for both.
+  expect(toasted()).toEqual(["Added 2 blocks, only on this device", "Undo"]);
+  expect(button("Undo")).toBeUndefined();
   expect(taskRow("t1").textContent).toContain("Set aside Wed 12 – 1 PM");
   expect(box("t1").checked).toBe(false);
-  await press("Undo");
+  await undo();
   expect(written()).toEqual([]);
-  expect(panel()?.textContent).toContain("Undone for 2 blocks.");
+  expect(toasted()).toEqual(["Undone for 2 blocks"]);
 });
 
 it("moves a dashed block with the keyboard, says what it lies over, and leaves one out with Delete", async () => {
@@ -130,7 +140,7 @@ it("moves a dashed block with the keyboard, says what it lies over, and leaves o
   expect(ghosts()).toHaveLength(1);
   expect(box("t2").checked).toBe(false);
   await press("Add 1 block");
-  expect(written()).toMatchObject([{ taskId: "t1", start: on(8, 11, 45), end: on(8, 12, 45) }]);
+  expect(written()).toMatchObject([{ ...forTask("t1"), start: on(8, 11, 45), end: on(8, 12, 45) }]);
 });
 
 it("offers other times, and says which are after the task's date", async () => {
@@ -183,7 +193,7 @@ it("splits a long task in two and says so", async () => {
   expect(taskRow("t1").textContent).toContain("so it is split in two");
   expect(times()).toEqual(["Wed 4 – 5 PM Part 1 of 2", "Thu 9 – 10 AM Part 2 of 2"]);
   await press("Add 2 blocks");
-  expect(written().map((v) => v.taskId)).toEqual(["t1", "t1"]);
+  expect(written().map((v) => taskOf(v))).toEqual(["t1", "t1"]);
 });
 
 it("brings up a block that passed with its task still open, and moves or drops it with an undo", async () => {
@@ -199,17 +209,17 @@ it("brings up a block that passed with its task still open, and moves or drops i
   expect(said("gone")).toContain("task done");
   expect(said("other")).not.toContain("task");
   await press("Move Write the launch note to the next open time");
-  expect(lab.mine.get("p1")?.value).toMatchObject({ start: on(7, 12), end: on(7, 13), taskId: "t1" });
-  expect(panel()?.textContent).toContain("Moved “Work on t1” to Wed 12 – 1 PM.");
-  await press("Undo");
+  expect(lab.mine.get("p1")?.value).toMatchObject({ start: on(7, 12), end: on(7, 13), ...forTask("t1") });
+  expect(toasted()).toEqual(["Moved “Work on t1” to Wed 12 – 1 PM", "Undo"]);
+  await undo();
   expect(lab.mine.get("p1")?.value).toMatchObject({ start: on(6, 10) });
   await press("Drop all");
   expect(lab.mine.get("p1")).toBeUndefined();
   expect(lab.mine.get("p2")).toBeUndefined();
   expect(lab.mine.get("other")).toBeTruthy();
   expect(slipped()).toBeNull();
-  await press("Undo");
-  expect(lab.mine.get("p2")?.value).toMatchObject({ start: on(6, 14), taskId: "t2" });
+  await undo();
+  expect(lab.mine.get("p2")?.value).toMatchObject({ start: on(6, 14), ...forTask("t2") });
   await press("Move all to open times");
   expect(written().filter((v) => v.start > on(7, 9)).map((v) => v.start)).toEqual([on(7, 12), on(7, 13, 15)]);
 });
@@ -222,7 +232,7 @@ it("offers to free the time kept for a finished task", async () => {
   await press("Review");
   await press("Free up 2 blocks");
   expect(lab.mine.rows.map((r) => r.id)).toEqual(["past"]);
-  await press("Undo");
+  await undo();
   expect(lab.mine.rows.map((r) => r.id).sort()).toEqual(["f1", "f2", "past"]);
 });
 
@@ -233,9 +243,10 @@ it("an undo leaves alone what changed since", async () => {
   await press("Add 2 blocks");
   const first = need(lab.mine.rows[0], "the first");
   await act(async () => { lab.mine.rows = lab.mine.rows.map((r) => (r === first ? { ...r, seq: 900 } : r)); lab.mine.tell(); });
-  await press("Undo");
+  await undo();
   expect(lab.mine.rows.map((r) => r.id)).toEqual([first.id]);
-  expect(panel()?.textContent).toContain("Undone for 1 block. 1 block changed since, so it was left as it is.");
+  expect(toasted()).toEqual(["Undone for 1 block"]);
+  expect(root.querySelector(".notice")?.textContent).toContain("1 of 2 blocks changed since, so it was left as it is.");
 });
 
 it("says when the room refuses, and keeps what was not saved as a proposal", async () => {
@@ -248,11 +259,6 @@ it("says when the room refuses, and keeps what was not saved as a proposal", asy
   expect(ghosts()).toHaveLength(2);
 });
 
-it("hears when what it saved is confirmed, so a block just added opens at once", async () => {
-  await start();
-  for (const name of ["schedule", "schedule-private"]) expect(lab.opened.get(name)).toMatchObject({ notifySetConfirmation: true });
-});
-
 it("a task planned in the River counts as having time set aside", async () => {
   lab.mine.rows = [mineBlock("r1", "t1", on(8, 10)), mineBlock("r2", "t2", on(8, 14))];
   await start();
@@ -263,20 +269,23 @@ it("a block opens to its task and to Focus, and says which task it is for", asyn
   lab.mine.rows = [mineBlock("b1", "t1", on(8, 10))];
   await start();
   await click(root.querySelector<HTMLElement>('[data-event="b1"]'), "the block");
-  expect(document.querySelector(".task-row")?.textContent).toContain("Time for a Board task. Due tomorrow.");
+  // The task is named and opened in one place: the line every event set aside for a task has.
+  expect(document.querySelector(".about-line")?.textContent).toBe("For a task on Board: Work on t1");
+  expect(button("Open task")).toBeUndefined();
+  expect(document.querySelector(".task-row")?.textContent).toContain("Due tomorrow.");
   await press("Start focus");
   expect(lab.sendIntent).toHaveBeenCalledExactlyOnceWith({ intent: "focus.start", data: { title: "Work on t1", minutes: 60, linkedTaskId: "t1", expectedWorkspace: "team:first" } });
   expect(document.querySelector(".task-row")?.textContent).toContain("Focus started.");
-  await press("Open task");
+  await press("Work on t1", need(document.querySelector(".about-line"), "the line"));
   expect(lab.openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "t1" } });
 });
 
 it("offers no Focus where it is not installed, and nothing on other events", async () => {
-  lab.actions = [TASKS];
+  lab.actions = [{ id: TASKS }];
   lab.mine.rows = [mineBlock("b1", "t1", on(8, 10)), row("x", { title: "Dentist", start: on(8, 12), end: on(8, 13) })];
   await start();
   await click(root.querySelector<HTMLElement>('[data-event="b1"]'), "the block");
-  expect(button("Open task")).toBeTruthy();
+  expect(document.querySelector(".about-line")).toBeTruthy();
   expect(button("Start focus")).toBeUndefined();
   await press("Cancel");
   await click(root.querySelector<HTMLElement>('[data-event="x"]'), "another event");
@@ -292,25 +301,25 @@ it("which task a block was for never reaches the team's schedule", async () => {
   await settle();
   const shared = need(lab.shared.get("b1"), "the shared copy").value as ScheduleEvent;
   expect(shared.title).toBe("Work on t1");
-  expect(shared).not.toHaveProperty("taskId");
+  expect(shared).not.toHaveProperty("about");
   // And saved again as Only me, or moved in the grid, a block keeps it.
   lab.mine.rows = [mineBlock("b2", "t2", on(8, 14))];
   await act(async () => { lab.mine.tell(); });
   await key(need(root.querySelector<HTMLElement>('[data-event="b2"]'), "the block"), "ArrowDown", { altKey: true });
   await settle();
-  expect(lab.mine.get("b2")?.value).toMatchObject({ taskId: "t2", start: on(8, 14, 15) });
+  expect(lab.mine.get("b2")?.value).toMatchObject({ ...forTask("t2"), start: on(8, 14, 15) });
 });
 
 it("a shared event that carries a task id is moved without it, and says nothing about a task", async () => {
-  lab.shared.rows = [row("s1", { title: "Odd one", start: on(6, 10), end: on(6, 11), taskId: "t1" })];
+  lab.shared.rows = [row("s1", { title: "Odd one", start: on(6, 10), end: on(6, 11), ...forTask("t1", "Odd one") })];
   await start();
   expect(root.querySelector('[data-event="s1"]')?.getAttribute("aria-label")).not.toContain("task not done");
   await key(need(root.querySelector<HTMLElement>('[data-event="s1"]'), "it"), "ArrowDown", { altKey: true });
   await settle();
-  expect(lab.shared.get("s1")?.value).not.toHaveProperty("taskId");
+  expect(lab.shared.get("s1")?.value).not.toHaveProperty("about");
 });
 
-const askFor = async (fit: unknown, h?: { resume: boolean }) => { await act(async () => { for (const cb of [...lab.viewParams]) cb({ fit: JSON.stringify(fit) }, h); }); await settle(); };
+const askFor = async (fit: unknown, h?: { resume: boolean }, at?: { at: number }) => { await act(async () => { for (const cb of [...lab.onViewParams]) cb({ fit: JSON.stringify(fit), ...at }, { initial: false, resume: false, ...h }); }); await settle(); };
 
 it("opens with just the tasks another app asks for, on that day, with times found", async () => {
   await start();
@@ -323,7 +332,7 @@ it("opens with just the tasks another app asks for, on that day, with times foun
   expect(ghosts()).toHaveLength(2);
   expect(lab.mine.batch).not.toHaveBeenCalled();
   await press("Add 2 blocks");
-  expect(written().map((v) => [v.taskId, v.start])).toEqual([["t1", on(9, 8)], ["new", on(9, 9)]]);
+  expect(written().map((v) => [taskOf(v), v.start])).toEqual([["t1", on(9, 8)], ["new", on(9, 9)]]);
   await press("Show all my tasks");
   expect([...root.querySelectorAll("[data-task]")].map((x) => x.getAttribute("data-task"))).toEqual(["t1", "t2", "t3"]);
 });
@@ -332,6 +341,9 @@ it("ignores an ask that is not one, or that was already carried out, and says so
   await start();
   await askFor({ tasks: "all of them" });
   await askFor({ tasks: [{ id: "t1", title: "x", minutes: 30 }] }, { resume: true });
+  expect(panel()).toBeNull();
+  // Nor one a restored window comes back with, when it says how old it is.
+  await askFor({ tasks: [{ id: "t1", title: "x", minutes: 30 }] }, undefined, { at: on(6, 9) });
   expect(panel()).toBeNull();
   await setLabs({});
   await askFor({ tasks: [{ id: "t1", title: "x", minutes: 30 }] });
@@ -350,6 +362,22 @@ it("keeps proposals when the panel closes, and says they are not added", async (
   await vi.waitFor(() => expect(document.activeElement).toBe(button("Review")));
   await click(ghosts()[1], "a dashed block");
   await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toContain("Other times for Review the budget"));
+});
+
+it("shares the one line above the grid with time to hold and with what a search found", async () => {
+  lab.settings = { labsFitTasks: true, labsHoldFocus: true, labsDayLoad: true };
+  lab.shared.rows = [...lab.shared.rows, row("far", { title: "Board offsite", start: on(20, 10), end: on(20, 11) })];
+  await start();
+  const lines = () => [...root.querySelectorAll(".hold-line, .elsewhere, .load-said")].map((x) => x.getAttribute("aria-label") ?? x.textContent);
+  expect(lines()).toEqual(["Fit my tasks"]);
+  const search = need(root.querySelector<HTMLInputElement>('input[aria-label="Search events"]'), "the search");
+  await act(async () => { search.value = "offsite"; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(lines()).toEqual(["Matches at other times"]);
+  await act(async () => { search.value = ""; search.dispatchEvent(new Event("input", { bubbles: true })); });
+  // With time set aside for every task, the line is for holding time again.
+  lab.mine.rows = [mineBlock("r1", "t1", on(8, 10)), mineBlock("r2", "t2", on(8, 14))];
+  await act(async () => { lab.mine.tell(); });
+  expect(lines()).toEqual(["Focus time"]);
 });
 
 it("says why there is nothing to list", async () => {
@@ -377,7 +405,7 @@ it("is a sheet in a narrow pane", async () => {
   await tearDown();
   setUp(on(7, 9, 5), 420);
   lab.settings = { labsFitTasks: true };
-  lab.actions = [TASKS];
+  lab.actions = [{ id: TASKS }];
   lab.call.mockImplementation(async (action) => (action === TASKS ? answer(tasks) : {}));
   await start();
   await open();

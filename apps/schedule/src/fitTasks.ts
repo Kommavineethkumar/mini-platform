@@ -9,7 +9,8 @@
 //  - in one piece when it can be, else in two, neither under half an hour.
 // What does not fit before its date is never put after it unasked: it comes back with the nearest time after, for the person to take.
 import { openStretches, overlaps, quarterFrom } from "./freeTime";
-import { LIMITS, MINUTE, addDays, atMinute, dayFromKey, dayKey, isTaskId, startOfDay, type Span } from "./model";
+import { LIMITS, MINUTE, addDays, atMinute, dayFromKey, dayKey, startOfDay, type Span } from "./model";
+import { askedNow, isTaskId } from "./about";
 import { clean } from "./reminders";
 
 /** The lengths a task can be given, in minutes, and the one it starts with. */
@@ -217,6 +218,8 @@ const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "obj
  */
 export function readFitAsk(params: unknown, now: number): AskedFit | null {
   if (!isRecord(params) || typeof params.fit !== "string" || params.fit.length > ASK_CHARS) return null;
+  // A restored window comes back with what it was opened with: an app that says when it asked is not obeyed twice (about.ts).
+  if (params.at !== undefined && !askedNow(params.at, now)) return null;
   let v: unknown;
   try { v = JSON.parse(params.fit); } catch { return null; }
   if (!isRecord(v) || !Array.isArray(v.tasks)) return null;

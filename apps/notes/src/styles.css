@@ -13,6 +13,9 @@ body { overflow: hidden; background: var(--ground); }
 /* The pill's own border tells its states apart (dashed, double), so it stays; drawn in the chip's hairline weight it no longer
    reads as a second, darker outline around a chip. */
 .notes .notes-head .collab-pill:not([aria-expanded="true"]) { border-color: var(--hair3); }
+.notes .own-notes { justify-content: space-between; }
+.notes .own-words { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.notes .own-words svg { flex: none; }
 .notes .view-only { flex: none; }
 .notes .peer-editing { flex: none; margin-right: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair)); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); white-space: nowrap; }
 .notes textarea.body[aria-readonly="true"] { color: var(--ink2); }
@@ -36,6 +39,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .rows { list-style-type: ""; margin: 0; padding: 0; }
 /* The caption starts where the rows' titles do: the row's own margin and padding. */
 .notes .sec { margin: 0; font-family: inherit; line-height: inherit; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-25) var(--sp-4) var(--sp-1); font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-semibold); letter-spacing: -0.005em; text-transform: none; color: var(--muted); }
+.notes .sec:has(> .mini-project-dot) { align-items: center; justify-content: flex-start; }
 .notes .sec-order { font-size: var(--fs-meta); font-weight: var(--fw-regular); letter-spacing: 0; }
 
 .notes .item { position: relative; display: block; width: calc(100% - 12px); margin: 0 var(--sp-15) 1px; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-row-r, 7px); border: 0; background: transparent; box-shadow: none; text-align: left; color: var(--ink); transition: background-color var(--dur-fast) var(--ease); }
@@ -219,8 +223,12 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md thead th:first-child { border-top-left-radius: calc(var(--r-md) - var(--bw)); } .notes .md thead th:last-child { border-top-right-radius: calc(var(--r-md) - var(--bw)); }
 .notes .md-wiki, .notes .md-tag { border: 0; background: transparent; padding: 0; font: inherit; min-height: 0; min-width: 0; color: var(--link); }
 .notes .md-wiki { text-decoration: underline; text-underline-offset: 2px; }
+/* A button, as a tag is, so the kit's hover for a link never reached it. */
+.notes .md-wiki:hover { color: color-mix(in srgb, var(--link) 80%, var(--ink)); }
 .notes .md-wiki.missing { color: var(--muted); text-decoration-style: dashed; }
+.notes .md-wiki.missing:hover { color: var(--ink); }
 .notes .md-tag { background: var(--fill2); color: var(--ink2); border-radius: var(--r-pill); padding: 0 7px; font-size: calc(12.5px * var(--text-scale)); }
+.notes button.md-tag:hover { background: linear-gradient(var(--hover), var(--hover)), var(--fill2); color: var(--ink); }
 /* Stain (Labs, round seventy-eight): a value the Agent wrote here from a web page. A quiet dotted underline, never a fill;
    its tooltip says where it came from. Forced colours keep the underline in the text's own colour. */
 .notes .md .md-stain { background: none; color: inherit; text-decoration: underline dotted var(--warn); text-decoration-thickness: var(--bw-md); text-underline-offset: var(--sp-05); cursor: help; }

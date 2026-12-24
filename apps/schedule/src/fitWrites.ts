@@ -1,5 +1,5 @@
-// Writes several blocks as one change that one press takes back: adding what was proposed, moving blocks that slipped, freeing
-// time. An undo touches only what is still exactly as it was written, as the River's and Hold focus time's do.
+// Writes several blocks as one change: adding what was proposed, moving blocks that slipped, freeing time. What was written goes to
+// undo.ts as one change to take back, with the deletes and moves made in the grid.
 import type { CollabRoom } from "@mini/sdk";
 import type { ScheduleEvent } from "./model";
 
@@ -19,14 +19,4 @@ export async function write(room: BlockRoom, changes: Change[]): Promise<{ writt
     await room.batch(changes.map(opOf), { onApplied: (i, seq) => { const c = changes[i]; if (c) written.push({ ...c, seq }); } });
     return { written };
   } catch (error) { return { written, error }; }
-}
-
-/** What undoes them now. A block that was changed, or came back, since is left as it is and counted in `left`. */
-export function undoOf(room: BlockRoom, written: Written[]): { changes: Change[]; left: number } {
-  const changes = written.flatMap((w): Change[] => {
-    const now = room.get(w.id);
-    if (w.after === null) return now ? [] : [{ id: w.id, before: null, after: w.before, ifSeq: 0 }];
-    return now && now.seq === w.seq ? [{ id: w.id, before: w.after, after: w.before, ifSeq: w.seq }] : [];
-  });
-  return { changes, left: written.length - changes.length };
 }

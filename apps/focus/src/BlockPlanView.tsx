@@ -78,7 +78,7 @@ export function useBlockPlan(on: boolean, workspace: string | undefined, timer: 
 export type BlockPlanLab = ReturnType<typeof useBlockPlan>;
 
 /** The minute it is now, followed only while the times depend on it. */
-function useMinute(live: boolean): number {
+export function useMinute(live: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!live) return;

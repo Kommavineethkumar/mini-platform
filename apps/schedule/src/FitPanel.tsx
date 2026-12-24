@@ -5,11 +5,10 @@ import { Button, Checkbox, Disclosure, Icon, IconButton, LinkButton, MenuItem, P
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LENGTHS } from "./fitTasks";
 import { shortLength } from "./lengths";
-import { MINUTE, taskIdOf, type ScheduleEvent } from "./model";
-import { taskTarget } from "./overlays";
+import { BOARD_APP, boardTaskOf } from "./about";
+import { MINUTE, type ScheduleEvent, type Span } from "./model";
 import { dueSaid, focusMinutes, noTimeSaid, shortSaid, slippedSaid, timesSaid, whenSaid, type BoardTask, type TaskBlock } from "./taskBlocks";
 import { isLate, isThisWeek, type Fit, type Proposal } from "./useFitTasks";
-import type { Span } from "./model";
 
 /** Narrower than this the panel would leave the days no room, so it is a sheet over them. */
 export const PANEL_NARROW = 760;
@@ -20,7 +19,7 @@ const OTHERS_SHOWN = 20;
 
 interface Common { fit: Fit; now: number; hour12: boolean }
 
-const openBoard = (taskId?: string) => mini.ui.openView(taskId ? taskTarget(taskId) : { app: "dev.mini.teamboard", view: "main" });
+const openBoard = () => mini.ui.openView({ app: BOARD_APP, view: "main" });
 
 /** One proposed time: when, what is wrong with it if anything, and the two things to do about it. */
 function ProposalLine({ fit, p, task, now, hour12 }: Common & { p: Proposal; task: BoardTask }) {
@@ -101,15 +100,6 @@ function Slipped({ fit, now, hour12 }: Common) {
   );
 }
 
-function Receipts({ fit }: { fit: Fit }) {
-  return (
-    <div class="fit-said">
-      <span class="fit-words" role="status">{[fit.receipt?.said, fit.note].filter(Boolean).join(" ")}</span>
-      {fit.receipt && <Button size="sm" disabled={fit.writing} onClick={fit.undo}>Undo</Button>}
-    </div>
-  );
-}
-
 function Body({ fit, now, hour12, goesBy, thisWeek }: Common & { goesBy: string; thisWeek: boolean }) {
   const [most, setMost] = useState(OTHERS_SHOWN);
   const heading = useId();
@@ -169,7 +159,7 @@ function Foot({ fit }: { fit: Fit }) {
   }, [found]);
   return (
     <div class="fit-foot" ref={box}>
-      <Receipts fit={fit} />
+      <p class="fit-said" role="status">{fit.note}</p>
       {listed && <div class="fit-do">
         {n > 0 ? <Button key="add" kind="primary" disabled={fit.writing} onClick={fit.add}>{fit.writing ? "Adding…" : `Add ${n} ${n === 1 ? "block" : "blocks"}`}</Button>
           : <Button key="find" kind="primary" disabled={!chosen || fit.writing} onClick={fit.find}>Find times</Button>}
@@ -203,38 +193,42 @@ export function FitPanel({ fit, now, hour12, narrow, week, goesBy, onClose }: Fi
   );
 }
 
-/** One quiet line above the grid while the panel is closed: what is most worth a press, or nothing at all. */
-export function FitLine({ fit, now, week }: { fit: Fit; now: number; week: Span }) {
+export interface FitLineSays { said: string; press: "Review" | "Fit my tasks"; clear?: true }
+/** What is most worth a press while the panel is closed, or null: then the line is not there at all. */
+export function fitLineSays(fit: Fit, now: number, week: Span): FitLineSays | null {
   const thisWeek = isThisWeek(week, now);
   const n = fit.proposals.length;
-  const [said, press, more] = fit.receipt || (fit.note && n === 0) ? [[fit.receipt?.said, fit.note].filter(Boolean).join(" "), fit.receipt ? "Undo" : null, "Done"]
-    : n > 0 ? [fit.note ?? `${n} proposed ${n === 1 ? "block is" : "blocks are"} not added yet.`, "Review", "Clear"]
-    : fit.board !== "ok" ? [null, null, null]
-    : fit.noTime > 0 ? [noTimeSaid(fit.noTime, thisWeek), "Fit my tasks", null]
-    : fit.slipped.length > 0 && thisWeek ? [slippedSaid(fit.slipped.length), "Fit my tasks", null]
-    : fit.freeable.length > 0 && thisWeek ? [`${fit.freeable.length} ${fit.freeable.length === 1 ? "block is for a task that is" : "blocks are for tasks that are"} done.`, "Review", null]
-    : [null, null, null];
-  if (!said) return null;
+  if (n > 0) return { said: fit.note ?? `${n} proposed ${n === 1 ? "block is" : "blocks are"} not added yet.`, press: "Review", clear: true };
+  if (fit.board !== "ok") return null;
+  if (fit.noTime > 0) return { said: noTimeSaid(fit.noTime, thisWeek), press: "Fit my tasks" };
+  if (fit.slipped.length > 0 && thisWeek) return { said: slippedSaid(fit.slipped.length), press: "Fit my tasks" };
+  if (fit.freeable.length > 0 && thisWeek) return { said: `${fit.freeable.length} ${fit.freeable.length === 1 ? "block is for a task that is" : "blocks are for tasks that are"} done.`, press: "Review" };
+  return null;
+}
+
+export function FitLine({ fit, says }: { fit: Fit; says: FitLineSays }) {
   return (
     <section class="hold-line fit-line" aria-label="Fit my tasks">
       <Icon name="kanban" size={13} />
-      <span class="hold-said" role="status">{said}</span>
-      {press && <Button size="sm" disabled={fit.writing} haspopup={press === "Undo" ? undefined : "dialog"} onClick={() => (press === "Undo" ? fit.undo() : fit.setOpen(true))}>{press}</Button>}
-      {more && <Button size="sm" kind="ghost" disabled={fit.writing} onClick={() => (more === "Done" ? fit.dismiss() : fit.clear())}>{more}</Button>}
+      <span class="hold-said" role="status">{says.said}</span>
+      <Button size="sm" disabled={fit.writing} haspopup="dialog" onClick={() => fit.setOpen(true)}>{says.press}</Button>
+      {says.clear && <Button size="sm" kind="ghost" disabled={fit.writing} onClick={fit.clear}>Clear</Button>}
     </section>
   );
 }
 
-/** In the event dialog of a task's block: which task it is for, and the way to it. */
-export function TaskBlockRow({ value, tasks, focusHere, now }: { value: ScheduleEvent; tasks: BoardTask[]; focusHere: boolean; now: number }) {
+/**
+ * In the event dialog, after the line that names the task and opens it: how the task stands, and a focus block for it. Only what
+ * the Board said: a task that is not in its answer has nothing said about it.
+ */
+export function TaskBlockMore({ value, tasks, focusHere, now }: { value: ScheduleEvent; tasks: BoardTask[]; focusHere: boolean; now: number }) {
   const [said, setSaid] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const id = taskIdOf(value);
-  if (id === null) return null;
+  const id = boardTaskOf(value);
   const task = tasks.find((t) => t.id === id);
-  const openTask = () => { try { openBoard(id); } catch { setSaid("Board could not be opened. Try again."); } };
+  if (id === null || !task) return null;
   const start = async () => {
     const workspace = mini.context?.workspace;
     if (starting || !workspace) return;
@@ -253,9 +247,8 @@ export function TaskBlockRow({ value, tasks, focusHere, now }: { value: Schedule
   };
   return (
     <div class="task-row">
-      <span class="task-row-said"><Icon name={task?.done ? "check" : "kanban"} size={13} />{!task ? "Time for a Board task" : task.done ? "Time for a Board task. The task is done." : value.end <= now ? "Time for a Board task. The task is still open." : `Time for a Board task. ${dueSaid(task, now)}.`}</span>
-      <Button size="sm" onClick={openTask}>Open task</Button>
-      {focusHere && !task?.done && <Button size="sm" icon="play" disabled={starting} onClick={() => void start()}>{starting ? "Starting…" : "Start focus"}</Button>}
+      <span class="task-row-said">{task.done && <Icon name="check" size={13} />}{task.done ? "The task is done." : value.end <= now ? "The task is still open." : `${dueSaid(task, now)}.`}</span>
+      {focusHere && !task.done && <Button size="sm" icon="play" disabled={starting} onClick={() => void start()}>{starting ? "Starting…" : "Start focus"}</Button>}
       <span class="task-row-note" role="status">{said}</span>
     </div>
   );

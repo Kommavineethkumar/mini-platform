@@ -10,7 +10,7 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
-import { leaveRow } from "./exit";
+import { leaveRow, type RowPlace } from "./exit";
 import { land, play, toMs } from "./flight";
 import { motionLevel } from "./motion";
 import { SETTLE_SM, settle } from "./settle";
@@ -31,7 +31,12 @@ export interface ListMotionOptions {
   layout?: string;
 }
 
-interface Row { el: HTMLElement; parent: HTMLElement | null; x: number; y: number; w: number; h: number }
+interface Row extends RowPlace {
+  el: HTMLElement;
+  parent: HTMLElement | null;
+  /** A row about to go, as it looks now: a table that numbers its rows shows the next row in the same element a moment later. */
+  look?: HTMLElement;
+}
 
 /** Pure: the keys that kept their order relative to each other (a longest increasing run); the others overtook them. */
 export function keptOrder(before: readonly string[], after: readonly string[]): Set<string> {
@@ -53,7 +58,8 @@ export function keptOrder(before: readonly string[], after: readonly string[]): 
 
 const rowsOf = (root: HTMLElement, selector: string) => [...root.querySelectorAll<HTMLElement>(selector)].filter((el) => !el.closest("[data-exit]"));
 
-function measure(root: HTMLElement, selector: string, keys: readonly string[]): Map<string, Row> {
+/** Where every row is. `next`, before a change, are the rows about to be drawn: one that is not among them also keeps its look, and a table's its cells. */
+function measure(root: HTMLElement, selector: string, keys: readonly string[], next?: readonly string[]): Map<string, Row> {
   const out = new Map<string, Row>();
   rowsOf(root, selector).forEach((el, i) => {
     const k = el.dataset.flipKey ?? keys[i];
@@ -61,6 +67,13 @@ function measure(root: HTMLElement, selector: string, keys: readonly string[]): 
     const r = el.getBoundingClientRect();
     out.set(k, { el, parent: el.parentElement, x: r.left, y: r.top, w: r.width, h: r.height });
   });
+  if (!next) return out;
+  const stay = new Set(next), gone = [...out].filter(([k]) => !stay.has(k));
+  if (gone.length <= LIST_FEW) for (const [, row] of gone) {
+    if (row.el.tagName === "TR") row.cells = [...row.el.children].map((c) => c.getBoundingClientRect().width);
+    land(row.el);
+    row.look = row.el.cloneNode(true) as HTMLElement;
+  }
   return out;
 }
 
@@ -118,7 +131,7 @@ function run(root: HTMLElement, before: Map<string, Row>, after: Map<string, Row
 
   for (const k of left) {
     const r = before.get(k) as Row;
-    if (seen(r.y, r.h)) leaveRow(r.el, r.parent?.isConnected ? r.parent : root, r);
+    if (seen(r.y, r.h)) leaveRow(r.look ?? r.el, r.parent, r, root);
   }
   // Work out every flight before starting one: lifting a row must not disturb what the next one measures.
   const flights: (() => void)[] = [];
@@ -158,7 +171,7 @@ export function useListMotion(container: RefObject<HTMLElement | null>, keys: re
   // reach the document. Rows under way are read where they are drawn, so a second change carries on from there.
   if (sig !== last.current.sig && !before.current) {
     const root = container.current;
-    if (root && keys.length <= LIST_MAX && last.current.keys.length <= LIST_MAX && motionLevel() !== "off" && personActed()) before.current = measure(root, selector, last.current.keys);
+    if (root && keys.length <= LIST_MAX && last.current.keys.length <= LIST_MAX && motionLevel() !== "off" && personActed()) before.current = measure(root, selector, last.current.keys, keys);
   }
   useLayoutEffect(() => {
     const swapped = last.current.view !== view;

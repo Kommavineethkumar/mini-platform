@@ -10,7 +10,9 @@ import { SELECTION_GROUP_KEY } from "./barRows";
 import { UNDO_GROUP_KEY } from "./barUndo";
 import { WORDS_GROUP_KEY, wordsReasons } from "./barWords";
 import { PASTED_GROUP_KEY } from "./pasteCall";
+import { PICK_UP_GROUP_KEY } from "./pickUp";
 import { PINNED_GROUP_KEY } from "./pins";
+import { QUICK_GROUP_KEY } from "./quickAdd";
 
 /** At most this many reasons are given, most telling first. */
 export const WHY_MAX = 3;
@@ -41,6 +43,7 @@ const quote = (w: string) => `"${[...w].length > WORD_MAX ? `${[...w].slice(0, W
 const FOUND_IN: Partial<Record<PaletteKind, string>> = {
   tab: "your open tabs", bookmark: "your bookmarks", history: "your history", recent: "the files open in the Editor",
   chat: "your agent chats", note: "your notes", file: "your files", task: "your board tasks", recipe: "your recipes", bot: "your bots",
+  event: "your schedule", document: "your recent PDFs", notebook: "your Moldable pages", capital: "your Capital lists", session: "your terminal sessions", routine: "your routines",
 };
 
 /** Why one typed word matches the row: where it matched (its name, a keyword, the line under it) and how well. */
@@ -115,6 +118,9 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       add(query ? "You pinned it, and every word you typed matches it well." : "You pinned it, so it leads the bar.");
       if (query) add(...queryReasons(query, item));
       return out;
+    case PICK_UP_GROUP_KEY:
+      add("You opened it from here lately.", "The list is kept on this device only.");
+      return out;
     case SELECTION_GROUP_KEY:
       add(`It works on the text you selected${app ? ` in ${app}` : ""}.`, "It shows only while that text rides along, and runs only when you press it.");
       return out;
@@ -128,6 +134,9 @@ export function whyHere(item: PaletteItem, ctx: WhyContext): string[] {
       if (app) add(query ? `${app} offers it and you are in ${app}, so it gets a small lift.` : `${app} offers it, and ${app} is the pane you are in.`);
       if (query) add(...queryReasons(query, item));
       else if (used) add("You used it lately on this device, so it comes early among them.");
+      return out;
+    case QUICK_GROUP_KEY:
+      add("What you typed says what to make or when it is, so making it comes first.", "Nothing is made until you press it.");
       return out;
     default:
       break;

@@ -6,9 +6,9 @@
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { GAP, LENGTHS_KEY, deadlineOf, fitRange, fitTasks, lengthOf, nextOpen, overWhat, parseLengths, readFitAsk, withLength, type AskedFit, type AskedTask, type FitTask, type Short, type Slot } from "./fitTasks";
-import { openTimesOf } from "./findTime";
-import { undoOf, write, type BlockRoom, type Change, type Written } from "./fitWrites";
-import { takesTimeOf } from "./freeTime";
+import { boardTaskOf } from "./about";
+import { write, type BlockRoom, type Change, type Written } from "./fitWrites";
+import { spacedTimes, takesTimeOf } from "./freeTime";
 import { MINUTE, dayKey, daysBetween, expandEvents, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
 import { blocksOf, fitBlock, freeable, setAside, slippedBlocks, sortTasks, whenSaid, withoutTime, type BoardTask, type TaskBlock } from "./taskBlocks";
 import { useBoardTasks, type BoardState } from "./useBoardTasks";
@@ -17,6 +17,8 @@ import { useBoardTasks, type BoardState } from "./useBoardTasks";
 export interface Proposal extends Slot { key: string; title: string; byHand?: true }
 /** How many other times one proposal offers. */
 const OTHER_TIMES = 6;
+/** How many days are looked through for them. */
+const OTHER_DAYS = 28;
 /** The ids of the dashed blocks in the grid. */
 const GHOST = "fit:";
 export const isGhost = (id: string): boolean => id.startsWith(GHOST);
@@ -45,9 +47,9 @@ export interface FitArgs {
   onShowDay: (day: number, ask?: true) => void;
   /** Said above the grid when an ask cannot be carried out here. */
   onCannot: (why: string) => void;
+  /** Blocks were written: what to say, with an Undo that takes all of them back (undo.ts). */
+  onWritten: (written: Written[], said: string) => void;
 }
-
-export interface Receipt { said: string; undo: Written[]; room: BlockRoom }
 
 export interface Fit {
   open: boolean;
@@ -88,9 +90,6 @@ export interface Fit {
   moveOn: (blocks: TaskBlock[]) => void;
   drop: (blocks: TaskBlock[]) => void;
   free: () => void;
-  receipt: Receipt | null;
-  undo: () => void;
-  dismiss: () => void;
   /** What just happened or could not, in words. */
   note: string | null;
   writing: boolean;
@@ -111,7 +110,6 @@ export function useFitTasks(a: FitArgs): Fit {
   const [lengths, setLengths] = useState<Record<string, number>>({});
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [shorts, setShorts] = useState<ReadonlyMap<string, Short>>(new Map());
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
   const busyNow = useRef(false);
@@ -119,7 +117,7 @@ export function useFitTasks(a: FitArgs): Fit {
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   // Another schedule, or the switch off: nothing of the last one stays.
-  const reset = () => { setOpen(false); setAsked(null); setChosen(new Map()); setProposals([]); setShorts(new Map()); setReceipt(null); setNote(null); };
+  const reset = () => { setOpen(false); setAsked(null); setChosen(new Map()); setProposals([]); setShorts(new Map()); setNote(null); };
   const placeNow = useRef(place);
   useEffect(() => { if (placeNow.current !== place) { placeNow.current = place; reset(); } }, [place]);
 
@@ -142,7 +140,8 @@ export function useFitTasks(a: FitArgs): Fit {
     } catch { return undefined; /* not hosted yet */ }
   }, []);
 
-  const blocks = useMemo(() => (place === null ? [] : blocksOf(stored, a.allMine)), [stored, a.allMine, place]);
+  const today = startOfDay(now);
+  const blocks = useMemo(() => (place === null ? [] : blocksOf(stored, a.allMine, today)), [stored, a.allMine, place, today]);
   const slipped = useMemo(() => slippedBlocks(blocks, board.tasks, now), [blocks, board.tasks, now]);
   const free = useMemo(() => freeable(blocks, board.tasks, now), [blocks, board.tasks, now]);
   const known = useMemo(() => new Map(board.tasks.map((t) => [t.id, t])), [board.tasks]);
@@ -184,7 +183,7 @@ export function useFitTasks(a: FitArgs): Fit {
 
   const find = () => {
     if (!a.ready) return;
-    setReceipt(null);
+   
     const list = [...listed.values()].filter((t) => ticked(t.id));
     // Keep the choice as it was made, so that what is found does not change what is ticked.
     setChosen(new Map([...chosen, ...list.map((t) => [t.id, true] as const)]));
@@ -250,7 +249,7 @@ export function useFitTasks(a: FitArgs): Fit {
     const round = (s: Span): Span => ({ start: s.start - GAP * MINUTE, end: s.end + GAP * MINUTE });
     // Its own time now counts as taken, so what is offered is another one.
     const busy = [...taken().map((o) => o.value), ...blocks.map((b) => round(b.value)), ...proposals.map((x) => (x.key === key ? x : round(x)))];
-    return openTimesOf({ busy, length: p.end - p.start, fromDay: Math.max(startOfDay(at), only ?? 0), now: at, most: OTHER_TIMES });
+    return spacedTimes({ busy, length: p.end - p.start, from: Math.max(startOfDay(at), only ?? 0), now: at, days: OTHER_DAYS, most: OTHER_TIMES });
   };
   const clashes = useMemo(() => {
     if (proposals.length === 0) return new Map<string, string>();
@@ -261,13 +260,13 @@ export function useFitTasks(a: FitArgs): Fit {
     }));
   }, [proposals, stored, a.week.start]);
 
-  /** One write at a time. What came of it is said, and one press takes all of it back. */
+  /** One write at a time. What came of it is said, with an Undo for all of it. */
   const run = async (changes: Change[], said: (n: number) => string, after?: (done: Written[]) => void) => {
     const room = a.roomNow();
     if (busyNow.current || changes.length === 0) return;
     if (!room) { setNote("Your Only me events are not available right now, so nothing was changed."); return; }
     busyNow.current = true;
-    setWriting(true); setNote(null); setReceipt(null);
+    setWriting(true); setNote(null);
     const at = place;
     const { written, error } = await write(room, changes);
     busyNow.current = false;
@@ -275,7 +274,7 @@ export function useFitTasks(a: FitArgs): Fit {
     setWriting(false);
     if (placeNow.current !== at) return;
     after?.(written);
-    if (written.length > 0) setReceipt({ said: said(written.length), undo: written, room });
+    if (written.length > 0) a.onWritten(written, said(written.length));
     if (written.length < changes.length) setNote(`${changes.length - written.length} of ${blocksWord(changes.length)} could not be saved${error instanceof Error ? `: ${error.message}` : "."}`);
   };
   /** The version each block was read at: a block that changed since is refused by the room, not written over. */
@@ -295,11 +294,11 @@ export function useFitTasks(a: FitArgs): Fit {
       ids.set(id, p.key);
       return [{ id, before: null, after: value, ifSeq: 0 }];
     });
-    void run(changes, (n) => `Added ${blocksWord(n)}, only on this device.`, (done) => {
+    void run(changes, (n) => `Added ${blocksWord(n)}, only on this device`, (done) => {
       const gone = new Set(done.map((w) => ids.get(w.id)));
       setProposals((was) => was.filter((p) => !gone.has(p.key)));
       // Their boxes go back to what the time set aside says of them.
-      setChosen((was) => { const m = new Map(was); for (const w of done) if (w.after?.taskId) m.delete(w.after.taskId); return m; });
+      setChosen((was) => { const m = new Map(was); for (const w of done) { const id = w.after && boardTaskOf(w.after); if (id) m.delete(id); } return m; });
     });
   };
   const moveOn = (list: TaskBlock[]) => {
@@ -310,29 +309,11 @@ export function useFitTasks(a: FitArgs): Fit {
     if (changes.length === 0) { setNote("No open time was found in the coming weeks."); return; }
     void run(changes, (n) => {
       const one = n === 1 ? changes[0]?.after : null;
-      return one ? `Moved “${one.title}” to ${whenSaid(one, at, hour12)}.` : `Moved ${blocksWord(n)} to the next open times.`;
+      return one ? `Moved “${one.title}” to ${whenSaid(one, at, hour12)}` : `Moved ${blocksWord(n)} to the next open times`;
     }, (done) => show(done.flatMap((w) => (w.after ? [w.after] : []))));
   };
-  const drop = (list: TaskBlock[]) => void run(list.flatMap((b) => changeOf(b, null)), (n) => (n === 1 ? `Dropped the block for “${list[0]?.value.title ?? ""}”.` : `Dropped ${blocksWord(n)}.`));
-  const freeAll = () => void run(free.flatMap((b) => changeOf(b, null)), (n) => `Freed up ${blocksWord(n)}.`);
-
-  const undo = async () => {
-    if (!receipt || busyNow.current) return;
-    const { undo: written, room } = receipt;
-    if (a.roomNow() !== room) { setReceipt(null); return; }
-    const { changes, left } = undoOf(room, written);
-    busyNow.current = true;
-    setWriting(true); setNote(null);
-    const at = place;
-    const { written: back, error } = await write(room, changes);
-    busyNow.current = false;
-    if (!alive.current) return;
-    setWriting(false);
-    if (placeNow.current !== at) return;
-    setReceipt(null);
-    const stay = left + changes.length - back.length;
-    setNote([back.length > 0 ? `Undone for ${blocksWord(back.length)}.` : "", stay > 0 ? `${blocksWord(stay)} changed since, so ${stay === 1 ? "it was" : "they were"} left as ${stay === 1 ? "it is" : "they are"}.` : "", error instanceof Error && stay === 0 ? error.message : ""].filter(Boolean).join(" "));
-  };
+  const drop = (list: TaskBlock[]) => void run(list.flatMap((b) => changeOf(b, null)), (n) => (n === 1 ? `Dropped the block for “${list[0]?.value.title ?? ""}”` : `Dropped ${blocksWord(n)}`));
+  const freeAll = () => void run(free.flatMap((b) => changeOf(b, null)), (n) => `Freed up ${blocksWord(n)}`);
 
   // An ask from another app, once everything it needs has been read.
   const settled = board.state !== "loading";
@@ -378,7 +359,7 @@ export function useFitTasks(a: FitArgs): Fit {
     first, others, slipped: asked ? [] : slipped, freeable: asked ? [] : free,
     noTime: a.week.end > now ? withoutTime(board.tasks, blocks, a.week, now).length : 0,
     aside, ticked, tick, length, setLength, proposals, shorts: shorts as Map<string, Short>, find, clear, useNear, leaveOut: (id) => tick(id, false), move, otherTimes,
-    clash: (key) => clashes.get(key) ?? null, add, moveOn, drop, free: freeAll, receipt, undo: () => void undo(), dismiss: () => { setReceipt(null); setNote(null); }, note, writing, ghosts, only,
+    clash: (key) => clashes.get(key) ?? null, add, moveOn, drop, free: freeAll, note, writing, ghosts, only,
   };
 }
 

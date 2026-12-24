@@ -1,12 +1,14 @@
 // The person's own time blocks for the apps that work with them (the action schedule.blocks.list.v1): Focus, the Board and
 // Check-ins. Pure: the worker reads the rooms and says who asked.
 //
-// An Only me event is private, so this is narrow on purpose. A block is in the answer only when Schedule itself made it for a
-// Board task (it carries the task) or as "Focus time" held from an open stretch, untouched but for its time. Every other Only me
-// event, whatever it is called, is not in the answer, and neither is anything from a schedule that others share.
+// An Only me event is private, so this is narrow on purpose. A block is in the answer only when it was set aside for a
+// Board task (its `about` says which, whether Fit my tasks, the River or Board's own "Plan time" made it) or as "Focus time"
+// held from an open stretch, untouched but for its time. Every other Only me event, whatever it is called, is not in the answer,
+// and neither is anything from a schedule that others share.
 import type { Actor } from "@mini/types";
+import { boardTaskOf } from "./about";
 import { FOCUS_NOTE, FOCUS_TITLE } from "./holdFocus";
-import { addDays, dayFromKey, dayKey, daysBetween, expandEvents, startOfDay, taskIdOf, type ScheduleEvent, type Stored } from "./model";
+import { addDays, dayFromKey, dayKey, daysBetween, expandEvents, startOfDay, type ScheduleEvent, type Stored } from "./model";
 import { clean } from "./reminders";
 
 export interface ListedBlock { id: string; title: string; start: number; end: number; day: string; taskId?: string }
@@ -14,8 +16,6 @@ export interface BlockList { blocks: ListedBlock[]; now: number; /** There were 
 
 /** The bundled apps that need it. */
 const READERS: ReadonlySet<string> = new Set(["dev.mini.focus", "dev.mini.teamboard", "dev.mini.checkin"]);
-/** Entries read for it: more than for a widget, since a day's blocks must not go missing behind a year of other events. */
-export const BLOCKS_READ = 1000;
 const MAX_DAYS = 31;
 
 const refuse = (code: "forbidden" | "invalid_input", message: string) => Object.assign(new Error(message), { code });
@@ -48,12 +48,12 @@ const isHeld = (e: ScheduleEvent): boolean => e.title === FOCUS_TITLE && e.notes
 export function listBlocks(stored: Stored[], input: unknown, now: number, incomplete = false): BlockList {
   const { first, last } = rangeOf(input, now);
   const end = addDays(last, 1);
-  const own = stored.filter((s) => s.private && (taskIdOf(s.value) !== null || isHeld(s.value)));
+  const own = stored.filter((s) => s.private && (boardTaskOf(s.value) !== null || isHeld(s.value)));
   const blocks = expandEvents(own, { start: first, end })
     .filter((o) => o.value.start >= first && o.value.start < end)
     .sort((a, b) => a.value.start - b.value.start || (a.id < b.id ? -1 : 1))
     .map((o): ListedBlock => {
-      const taskId = taskIdOf(o.value);
+      const taskId = boardTaskOf(o.value);
       return {
         id: o.repeating ? `${o.eventId}@${o.day}` : o.eventId, title: clean(o.value.title, 120) || "Planned task",
         start: o.value.start, end: o.value.end, day: dayKey(o.value.start), ...(taskId !== null ? { taskId } : {}),

@@ -6,6 +6,7 @@ import { FOCUS_NOTE, FOCUS_TITLE } from "../src/holdFocus";
 import { PLANNED_NOTE } from "../src/river";
 import type { ScheduleEvent } from "../src/model";
 
+const forTask = (task: string) => ({ about: { app: "dev.mini.teamboard", task, title: "A task" } });
 const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
 const NOW = at(5, 9, 30);
 const event = (o: Partial<ScheduleEvent> = {}): ScheduleEvent => ({ title: "Therapy", kind: "meeting", start: at(5, 10), end: at(5, 11), host: { id: "u1", name: "Rico" }, attendees: [], ...o });
@@ -32,17 +33,19 @@ async function run(kv: Record<string, unknown>, o: { input?: unknown; actor?: Ac
 }
 
 const kv = {
-  [`${ONLY_ME}/e/task`]: saved({ title: "Write the launch note", taskId: "t1", start: at(5, 13), end: at(5, 14) }),
+  [`${ONLY_ME}/e/task`]: saved({ title: "Write the launch note", ...forTask("t1"), start: at(5, 13), end: at(5, 14) }),
   [`${ONLY_ME}/e/held`]: saved({ title: FOCUS_TITLE, notes: FOCUS_NOTE, start: at(5, 15), end: at(5, 17) }),
   [`${ONLY_ME}/e/therapy`]: saved({ notes: "Room 4" }),
   [`${ONLY_ME}/e/named`]: saved({ title: FOCUS_TITLE }),
   [`${ONLY_ME}/e/renamed`]: saved({ title: "Call the clinic", notes: FOCUS_NOTE }),
   [`${ONLY_ME}/e/oldriver`]: saved({ title: "An older block", notes: PLANNED_NOTE }),
-  [`${ONLY_ME}/e/badtag`]: { value: { ...event({ title: "Bad tag" }), taskId: "a b" }, seq: 1 },
+  [`${ONLY_ME}/e/badtag`]: { value: { ...event({ title: "Bad tag" }), ...forTask("a b") }, seq: 1 },
+  // Set aside for another app's task: that is between the person and that app.
+  [`${ONLY_ME}/e/another`]: saved({ title: "Another app's", about: { app: "dev.mini.notes", task: "n1", title: "A note" } }),
   [`${ONLY_ME}/e/gone`]: { tomb: true, seq: 3 },
   // Someone else's event with a task on it, however it came there, is not the person's own time.
-  [`${TEAM}/e/shared`]: saved({ title: "Shared with a tag", taskId: "t2" }),
-  [`${PERSONAL}/e/p1`]: saved({ title: "Elsewhere", taskId: "t3" }),
+  [`${TEAM}/e/shared`]: saved({ title: "Shared with a tag", ...forTask("t2") }),
+  [`${PERSONAL}/e/p1`]: saved({ title: "Elsewhere", ...forTask("t3") }),
 };
 
 describe("the person's time blocks", () => {
@@ -52,7 +55,7 @@ describe("the person's time blocks", () => {
       { id: "task", title: "Write the launch note", start: at(5, 13), end: at(5, 14), day: "2024-02-05", taskId: "t1" },
       { id: "held", title: FOCUS_TITLE, start: at(5, 15), end: at(5, 17), day: "2024-02-05" },
     ] });
-    expect(JSON.stringify(out)).not.toMatch(/Therapy|clinic|Room 4|older|Bad tag|Shared|Elsewhere/);
+    expect(JSON.stringify(out)).not.toMatch(/Therapy|clinic|Room 4|older|Bad tag|Another|Shared|Elsewhere/);
   });
 
   it("are read from the schedule itself in a workspace of the person's own", async () => {
@@ -79,7 +82,7 @@ describe("the person's time blocks", () => {
   });
 
   it("take a range of days, both included, by the day a block starts on", async () => {
-    const days = { [`${ONLY_ME}/e/a`]: saved({ taskId: "a", start: at(4, 23), end: at(5, 1) }), [`${ONLY_ME}/e/b`]: saved({ taskId: "b", start: at(7, 9), end: at(7, 10) }), [`${ONLY_ME}/e/c`]: saved({ taskId: "c", start: at(8, 9), end: at(8, 10) }) };
+    const days = { [`${ONLY_ME}/e/a`]: saved({ ...forTask("a"), start: at(4, 23), end: at(5, 1) }), [`${ONLY_ME}/e/b`]: saved({ ...forTask("b"), start: at(7, 9), end: at(7, 10) }), [`${ONLY_ME}/e/c`]: saved({ ...forTask("c"), start: at(8, 9), end: at(8, 10) }) };
     expect((await run(days, { input: { from: "2024-02-05", to: "2024-02-07" } })).out?.blocks.map((b) => b.id)).toEqual(["b"]);
     expect((await run(days, { input: { from: "2024-02-04" } })).out?.blocks.map((b) => b.id)).toEqual(["a"]);
     expect((await run(days)).out?.blocks).toEqual([]);
@@ -92,11 +95,16 @@ describe("the person's time blocks", () => {
   });
 
   it("are found past the entries a widget reads, and say so when there are too many", async () => {
-    const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${ONLY_ME}/e/e${String(i).padStart(4, "0")}`, saved(i === 400 ? { taskId: "t1" } : {})]));
+    const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${ONLY_ME}/e/e${String(i).padStart(4, "0")}`, saved(i === 400 ? forTask("t1") : {})]));
     const { out } = await run(many(600));
     expect(out?.blocks).toHaveLength(1);
     expect(out).not.toHaveProperty("incomplete");
-    expect((await run(many(1001))).out?.incomplete).toBe(true);
+    expect((await run(many(2001))).out?.incomplete).toBe(true);
+  });
+
+  it("a block that repeats for a task is there each day, with its task", async () => {
+    const { out } = await run({ [`${ONLY_ME}/e/r`]: saved({ ...forTask("t1"), repeat: "daily" }) }, { input: { from: "2024-02-05", to: "2024-02-06" } });
+    expect(out?.blocks.map((b) => [b.id, b.taskId])).toEqual([["r@2024-02-05", "t1"], ["r@2024-02-06", "t1"]]);
   });
 
   it("repeated focus time has an id for each day", async () => {

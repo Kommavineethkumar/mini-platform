@@ -1,4 +1,4 @@
-import { inShell, type TrailEntry } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
+import { inShell, watchProjectHere, type TrailEntry } from "@mini/kit"; // design tokens and base styles; light and dark follow the shell
 import { h, render } from "preact";
 import { mini, workFeedbackSource, workHereSource, type MiniLink } from "@mini/sdk";
 import { DEFAULT_BLUEPRINT, draftOf } from "./core/blueprints";
@@ -9,6 +9,7 @@ import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
 import { ASKS_KEY } from "./core/ask";
 import { canvasShelf } from "./core/kitShelf";
+import { START_PREFS_KEY, type StartPrefs } from "./core/startPrefs";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
 import { connect } from "./core/connect";
@@ -34,6 +35,8 @@ const root = document.getElementById("app")!;
 
 // What it can touch (Labs): the shell says whether the lab is on; until then the composer keeps its list.
 try { watchTouch(mini); } catch { /* outside Mini there is no shell to hear from */ }
+// Projects (Labs): the project the person is in, for its apps first on Start (@mini/kit projectHere.ts).
+try { watchProjectHere(mini); } catch { /* the same */ }
 
 async function probe(): Promise<FsState> {
   try { await mini.fs.list("."); return "ready"; } catch (e) {
@@ -164,6 +167,7 @@ async function boot() {
       // Hand-offs (core/handoff.ts): view params now and later, the ids already offered, and the installed apps.
       onViewParams: (f: (params: unknown) => void | Promise<void>) => mini.onViewParams((params) => f(params)),
       handoffsSeen: { get: () => mini.kv.get(HANDOFF_SEEN_KEY), set: (ids: string[]) => mini.kv.set(HANDOFF_SEEN_KEY, ids) },
+      startPrefs: { get: () => mini.kv.get(START_PREFS_KEY), set: (prefs: StartPrefs) => mini.kv.set(START_PREFS_KEY, prefs) },
       // Trail (Labs, core/trail.ts): the path each app made from a hand-off came by, kept on this device.
       trails: { get: () => mini.kv.get(TRAIL_BOOK_KEY), set: (book: TrailEntry[]) => mini.kv.set(TRAIL_BOOK_KEY, book) },
       // Trail (Labs): who is at a stop now, asked of Canvas and Creative over `work.here` while the trail is on screen.

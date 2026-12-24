@@ -30,7 +30,7 @@ export function docFromPart(part: unknown, available: WidgetDecl[], keep: Doc | 
   const built = teamDoc(team, available);
   const placed = new Set(built.items.map((i) => refKey(i.ref)));
   const skipped = team.items.filter((t) => !placed.has(refKey(t.ref))).map((t) => (t.ref.t === "app" ? t.ref.app : refKey(t.ref)));
-  // The person's custom widgets never travel, so they are kept, after the shared ones (there is no undo on the Dashboard).
+  // The person's custom widgets never travel, so they are kept, after the shared ones (Undo on the Dashboard lasts only while it is open).
   const mine = (keep?.items ?? []).filter((i) => i.ref.t === "custom" && keep!.customs[i.ref.id]);
   const items: Instance[] = [...built.items.map((i) => ({ ...i, id: uid() })), ...mine].slice(0, MAX_ITEMS);
   return { doc: { v: 1, items, customs: keep?.customs ?? {}, edited: true, seeded: keep?.seeded ?? [], ...(keep?.inboxSeen ? { inboxSeen: keep.inboxSeen } : {}) }, skipped };

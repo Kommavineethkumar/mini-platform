@@ -319,7 +319,9 @@ h1, h2, h3, p { margin: 0; }
   color: var(--ink2);
 }
 .masked-lock { color: var(--faint); display: inline-flex; }
-.fields dd.copyable { justify-content: space-between; }
+/* A row with a button in it stays as tall as the others, and the ring is drawn inside, where the field does not clip it. */
+.fields dd.copyable { justify-content: space-between; margin-block: calc(-1 * var(--sp-1)); }
+.fields dd.copyable button:focus-visible { outline-offset: -2px; }
 .fields dd .field-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .detail-close {
@@ -426,7 +428,7 @@ h1, h2, h3, p { margin: 0; }
   background: var(--fill2);
   box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair2));
 }
-.use-generated:hover:not(:disabled) { background: var(--hover); }
+.use-generated:hover:not(:disabled) { background: var(--sel-strong); }
 .use-generated:disabled { cursor: not-allowed; opacity: var(--op-disabled); }
 .form-actions {
   display: flex;
@@ -496,8 +498,8 @@ h1, h2, h3, p { margin: 0; }
   gap: var(--sp-1);
   box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair));
 }
-.inline-btn:hover, .secret-inline-actions .mk-swap:hover {
-  background: var(--hover);
+.inline-btn:hover, .secret-inline-actions .mk-swap:hover:not(:disabled) {
+  background: var(--sel-strong);
   color: var(--ink);
 }
 
@@ -568,6 +570,7 @@ h1, h2, h3, p { margin: 0; }
 .gen-option { display: flex; align-items: flex-start; gap: var(--sp-2); margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); cursor: pointer; }
 .gen-option input { flex: none; margin: var(--sp-05) 0 0; accent-color: var(--ink); }
 .gen-option small { display: block; font-size: var(--fs-meta); color: var(--muted); text-wrap: pretty; }
+.studio > .gen-option { margin-top: 0; }
 
 .strength {
   display: inline-flex;
@@ -597,13 +600,6 @@ h1, h2, h3, p { margin: 0; }
      second line before the password gets narrower than 12 characters. */
   .secret-box input { height: 28px; flex: 1 1 12ch; min-width: 12ch; }
   .input-action { flex-direction: column; align-items: stretch; }
-}
-
-/* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
-@media not ((forced-colors: active) or (prefers-contrast: more)) {
-  :where(:root[data-look]:not([data-contrast="more"])) .use-generated:hover:not(:disabled) { background: var(--sel-strong); }
-  :where(:root[data-look]:not([data-contrast="more"])) .inline-btn:hover { background: var(--sel-strong); }
-  :where(:root[data-look]:not([data-contrast="more"])) .secret-inline-actions .mk-swap:hover { background: var(--sel-strong); }
 }
 
 /* Import and export cards (Transfer.tsx) and the reused-password note */

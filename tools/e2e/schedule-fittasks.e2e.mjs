@@ -23,6 +23,10 @@ const times = (frame) => frame.locator(".fit-when").allTextContents();
 const more = async (frame) => { await frame.getByRole("button", { name: /^More/ }).first().click(); await frame.locator('[role="menu"]').waitFor(); };
 /** Asks again until it is so: with the page's clock standing still, waiting inside the page would too. */
 const until = async (what, ask, ms = 8000) => { const by = Date.now() + ms; while (!(await ask())) { if (Date.now() > by) throw new Error(`waited in vain for: ${what}`); await new Promise((r) => setTimeout(r, 50)); } };
+/** What the shell was last asked to say (its own message, with its button), and a press on that button. */
+const said = (page) => page.evaluate(() => window.__shell.messages.filter((m) => m.type === "toast").at(-1) ?? {});
+const saying = (page, words) => until(`the message ${words}`, async () => words.test((await said(page)).text ?? ""));
+const undo = async (page) => { assert.equal((await said(page)).action, "Undo"); await page.evaluate(() => window.__shell.send({ type: "command", name: "toast.action", id: crypto.randomUUID(), args: { action: "Undo" } })); };
 const active = (frame) => frame.evaluate(() => document.activeElement?.getAttribute("aria-label") || document.activeElement?.textContent || "");
 
 try {
@@ -78,11 +82,11 @@ try {
   });
   await check("Add writes them all, and one Undo takes them back", async () => {
     await fit.getByRole("button", { name: "Add 4 blocks" }).click();
-    await fit.getByText("Added 4 blocks, only on this device.").waitFor();
+    await saying(page, /^Added 4 blocks, only on this device$/);
     await until("no dashed blocks", async () => (await frame.locator(".ev.proposed").count()) === 0);
     await snap(page, "added-light");
-    await fit.getByRole("button", { name: "Undo" }).click();
-    await fit.getByText("Undone for 4 blocks.").waitFor();
+    await undo(page);
+    await saying(page, /^Undone for 4 blocks$/);
     await until("the blocks gone", async () => (await frame.locator('.ev-body[aria-label^="Write the launch"]').count()) === 0);
   });
   await check("the whole job by keyboard alone", async () => {
@@ -95,14 +99,21 @@ try {
     await page.keyboard.press("Enter");
     await until("focus on Add", async () => /^Add \d/.test(await active(frame)));
     await page.keyboard.press("Enter");
-    await fit.getByText(/Added 4 blocks/).waitFor();
+    await saying(page, /^Added 4 blocks/);
+    // The keys take it back too, and it is added again.
+    await until("the dashed blocks gone", async () => (await frame.locator(".ev.proposed").count()) === 0);
+    await page.keyboard.press("ControlOrMeta+z");
+    await saying(page, /^Undone for 4 blocks$/);
+    await fit.getByRole("button", { name: "Find times" }).click();
+    await fit.getByRole("button", { name: "Add 4 blocks" }).click();
+    await saying(page, /^Added 4 blocks/);
   });
   await check("a block opens to its task and to Focus", async () => {
     await frame.locator('.ev-body[aria-label^="Write the launch"]').first().click();
     await frame.locator(".task-row").waitFor();
     await frame.getByRole("button", { name: "Start focus" }).waitFor();
     await snap(page, "block-light");
-    await frame.getByRole("button", { name: "Open task", exact: true }).click();
+    await frame.locator(".about-line button").click();
     const asked = await (await page.waitForFunction(() => window.__shell.messages.find((m) => m.type === "openView" || m.type === "ui.openView"))).jsonValue();
     assert.match(JSON.stringify(asked), new RegExp(ids.launch));
     await frame.getByRole("button", { name: "Cancel" }).click();
@@ -118,9 +129,9 @@ try {
     await fit.getByText(/^Done already/).waitFor();
     await snap(page, "slipped-light");
     await fit.getByRole("button", { name: "Move Write the launch announcement to the next open time" }).click();
-    await fit.getByText(/Moved “Write the launch announcement” to/).waitFor();
+    await saying(page, /^Moved “Write the launch announcement” to/);
     await fit.getByRole("button", { name: /^Free up/ }).click();
-    await fit.getByText(/^Freed up/).waitFor();
+    await saying(page, /^Freed up/);
   });
   await check("the person can read the blocks from outside, and no other event is among them", async () => {
     const { blocks } = await act("schedule.blocks.list.v1", { from: iso(day(-2)), to: iso(day(5)) });
@@ -155,6 +166,7 @@ try {
     await n.page.keyboard.press("Space");
     await sheet.getByRole("button", { name: "Find times" }).click();
     await sheet.locator(".fit-when").first().waitFor();
+    await sheet.locator(".fit-when").first().scrollIntoViewIfNeeded();
     assert.equal(await n.frame.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     await snap(n.page, "sheet-narrow");
     await n.page.close();
