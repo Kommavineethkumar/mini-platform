@@ -815,7 +815,7 @@ export interface OrgNode {
 }
 /**
  * The organisation a team workspace belongs to, as an app may show it (CONTRACT § 5 `team`): on a report, a slide, a page it
- * shares. It marks what is the team's; the person's accent stays the colour of buttons and selections (DECISIONS D100).
+ * shares. It marks what is the team's; the person's accent stays the colour of buttons and selections (DECISIONS D120).
  */
 export interface TeamLook {
   name: string;

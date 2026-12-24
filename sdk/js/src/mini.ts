@@ -562,7 +562,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const next: TeamLook | null = !isRecord(t) || typeof t.name !== "string" || !t.name ? null : {
       name: t.name,
       ...(typeof t.color === "string" && /^#[0-9a-f]{6}$/i.test(t.color) ? { color: t.color } : {}),
-      ...(typeof t.logoSvg === "string" && /^\s*<(svg|\?xml)[\s>]/.test(t.logoSvg) ? { logoSvg: t.logoSvg } : {}),
+      ...(typeof t.logoSvg === "string" && /^\s*<(svg|\?xml)[\s/>]/.test(t.logoSvg) ? { logoSvg: t.logoSvg } : {}),
     };
     if (next?.name === team?.name && next?.color === team?.color && next?.logoSvg === team?.logoSvg) return false;
     team = next;
