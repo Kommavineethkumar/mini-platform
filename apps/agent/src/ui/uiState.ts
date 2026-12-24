@@ -14,6 +14,7 @@ import type { NoModelReason } from "../core/background-model";
 import type { BackgroundModelView } from "./backgroundWords";
 import type { Setup } from "../core/setups";
 import type { CheckSide, CheckVerdict, NoCheck } from "../core/chat-test";
+import type { BotMatch, BotProposal } from "../core/bot-offer";
 import type { SkillDraft } from "../core/skillDraft";
 import type { SkillInput } from "../core/skillSteps";
 import type { UsageAdvice } from "../core/usage-advice";
@@ -111,9 +112,13 @@ export interface SkillOfferUi {
   title: string;
   count: number;
   runIds: string[];
-  phase: "offer" | "drafting" | "preview" | "saving" | "saved";
+  phase: "offer" | "drafting" | "preview" | "saving" | "saved" | "meet" | "admitting";
   draft?: SkillDraft;
   error?: string;
+  /** A bot that could do this on its own, or one of theirs that already does (core/bot-offer.ts). It exists only once admitted. */
+  bot?: BotProposal | BotMatch;
+  /** False: skills cannot be saved here, so only the bot is offered. */
+  canSkill?: boolean;
 }
 
 export interface AttachSource {
