@@ -401,7 +401,7 @@ export const inviteGives = (o: { people: number; org: string; role: OrgRole; wor
   const places = [...o.workspaces.slice(0, 2), ...(o.workspaces.length > 2 ? [plural(o.workspaces.length - 2, "more workspace")] : []), ...(o.projects ? [plural(o.projects, "project")] : [])];
   const last = places.pop();
   const where = last ? `, in ${places.length ? `${places.join(", ")} and ${last}` : last}` : "";
-  return `${o.people > 1 ? `${o.people} people join` : "They join"} ${o.org} as ${ROLE_LABEL[o.role].toLowerCase()}${where}. ${o.people > 1 ? "Each link works" : "The link works"} for ${plural(o.days, "day")}.`;
+  return `${o.people > 1 ? `${o.people} people join` : "They join"} ${o.org} as ${/^[AEIOU]/.test(ROLE_LABEL[o.role]) ? "an" : "a"} ${ROLE_LABEL[o.role].toLowerCase()}${where}. ${o.people > 1 ? "Each link works" : "The link works"} for ${plural(o.days, "day")}.`;
 };
 
 type InviteFlowCallbacks = { onClose: () => void; onSent: (made: InviteCreated[]) => void; /** The workspace it was opened for, ticked to begin with. */ workspace?: string };

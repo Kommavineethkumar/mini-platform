@@ -1077,7 +1077,7 @@ it("says what people get before anything is made, and hands out every link at on
   try {
     await act(() => render(el(), root));
     await fill("one@acme.test two@acme.test");
-    expect(root.textContent).toContain("2 people join Team as member. Each link works for 7 days.");
+    expect(root.textContent).toContain("2 people join Team as a member. Each link works for 7 days.");
     expect(root.textContent).toContain("It sends no email itself.");
     await click("Create 2 invites");
     await text("2 invitations ready");
