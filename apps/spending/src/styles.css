@@ -9,7 +9,6 @@ body { overflow: hidden; background: var(--ground); }
 .page ul, .cats, .left { list-style: none; }
 .grow { flex: 1; }
 :where(.page, .mini-dialog) :where(b, strong) { font-weight: var(--fw-semibold); }
-.figure { white-space: nowrap; }
 .waiting { display: grid; gap: var(--sp-4); }
 
 /* ---------------------------------------------------------------- the entry line */

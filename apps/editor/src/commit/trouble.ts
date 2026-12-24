@@ -56,7 +56,7 @@ export function commitTrouble(e: unknown): Trouble {
     return { kind: "identity", text: "git does not know your name and email yet, and every commit carries them. Run these two in Terminal with your own, then commit again.", commands: ['git config --global user.name "Your name"', 'git config --global user.email "you@example.com"'] };
   }
   if (codeOf(e) === "timeout") return { kind: "slow", text: "The commit took more than half a minute and was stopped, most likely by a slow check that runs before it. Nothing was committed. Run git commit in Terminal, where it can take its time." };
-  if (/nothing (?:added )?to commit|no changes added/i.test(said)) return { kind: "nothing", text: "These files read as they did at the last commit, so there was nothing to commit." };
+  if (/nothing (?:added )?to commit|no changes added/i.test(said)) return { kind: "nothing", text: "These files read as they did at your last commit, so there was nothing to commit." };
   if (/gpg failed|failed to sign|signing failed/i.test(said)) return { kind: "other", text: "git is set up to sign commits and could not sign this one. Nothing was committed. Check your signing key, or commit in Terminal.", details: said };
   // git starts its own refusals with "fatal:" or "error:". A hook that stops a commit leaves only what it printed itself.
   const gits = /^(?:git: )?(?:fatal|error): /m.test(said) && !/hook/i.test(said);
