@@ -75,7 +75,7 @@ try {
 | [Moldable](app-actions/moldable.md) | For people who write a little code: run a small script, look at what comes out as tables, lists and charts, add views of your own, keep findings in linked notebook pages, and check them with examples. | 6 |
 | [Notes](app-actions/notes.md) | Markdown notes for each workspace, with checklists, #tags and [[links]]. | 37 |
 | [People](app-actions/people.md) | Your own contacts, kept on this device. | 1 |
-| [Platform tools](app-actions/platform.md) | Lets your agents use what Mini itself can do: read a web address, run a program, look at git, save small notes, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. | 55 |
+| [Platform tools](app-actions/platform.md) | Lets your agents use what Mini itself can do: read a web address, run a program, look at git, save small notes, ask a model, shorten a long text, read the activity log, see what your team keeps and says about its items, set reminders, arrange your launcher and show you a list to pick from there. | 57 |
 | [Portal](app-actions/portal.md) | Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit. | 3 |
 | [Reader](app-actions/reader.md) | Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a reflow reading view that fits narrow panes and phones. | 18 |
 | [Recipes](app-actions/recipes.md) | Reusable tasks for Notes, Browser, Terminal, Editor and the Board. | 25 |
@@ -84,8 +84,8 @@ try {
 | [Shared costs](app-actions/sharedcosts.md) | Write down who paid what in a group, and see who owes whom with the fewest payments. | 30 |
 | [Spending](app-actions/spending.md) | Write down what you spend in a few seconds, and see where the month's money goes. | 15 |
 | [System Monitor](app-actions/sysmon.md) | How much memory, processor and disk space Mini itself uses: a sidebar and Dashboard widget and a Diagnostics page in Settings that you can copy for support. | 5 |
-| [Tables](app-actions/tables.md) | Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. | 9 |
-| [Terminal](app-actions/terminal.md) | Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. | 11 |
+| [Tables](app-actions/tables.md) | Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. | 11 |
+| [Terminal](app-actions/terminal.md) | Real shells in Mini with tabs, split panes, profiles, snippets and shell integration. | 12 |
 | [Tests](app-actions/testing.md) | Send a request to a web API, read the answer, and turn what you see into checks that pass or fail. | 1 |
 | [Trips](app-actions/trips.md) | The plan, the bookings and the packing list of each trip, together in one place. | 28 |
 | [Vault](app-actions/vault.md) | Keep logins, API keys and private notes locked on this computer, make strong passwords, and get your 2FA codes. | 1 |

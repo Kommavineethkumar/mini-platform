@@ -1,6 +1,6 @@
 // The Dashboard's view of the host, as one typed interface. The real implementation talks HTTP with the app token and the
 // SDK; tests use a fake with the same shape. Everything the person could read as an error is turned into plain words here.
-import type { Context } from "@mini/types";
+import { widgetOptionProblems, type Context, type WidgetOption } from "@mini/types";
 import type { ActionDef, JsonSchema, Size, WidgetDecl } from "./core/types";
 import { MIN_REFRESH, SIZES } from "./core/types";
 import { normalizeWidgetData } from "./core/data";
@@ -114,6 +114,12 @@ function parseSizes(v: unknown): Size[] {
   return s.length ? SIZES.filter((z) => s.includes(z)) : ["m"];
 }
 
+/** What a person may choose about a widget, when it is all as the contract says; else nothing is offered. */
+function parseOptions(v: unknown): WidgetOption[] | undefined {
+  if (!Array.isArray(v) || !v.length) return undefined;
+  return widgetOptionProblems(v, v.filter(isObj).map((o) => ({ id: o.from, sideEffect: "none" }))).length ? undefined : (v as WidgetOption[]);
+}
+
 export function parseDecl(w: unknown, app?: { id: string; name: string; icon?: string }): WidgetDecl | null {
   if (!isObj(w)) return null;
   const appId = str(w.appId, 200) ?? app?.id, id = str(w.id, 100), title = str(w.title, 100);
@@ -124,7 +130,8 @@ export function parseDecl(w: unknown, app?: { id: string; name: string; icon?: s
   const sizes = parseSizes(w.sizes);
   const defaultSize = (SIZES as unknown[]).includes(w.defaultSize) && sizes.includes(w.defaultSize as Size) ? (w.defaultSize as Size) : sizes[0];
   const refresh = typeof w.refreshSec === "number" && w.refreshSec > 0 ? Math.max(MIN_REFRESH, w.refreshSec) : 300;
-  return { appId, appName: str(w.appName, 100) ?? app?.name ?? appId, icon: str(w.icon, 300) ?? app?.icon, id, title, description: str(w.description, 300), action, sizes, defaultSize, refreshSec: refresh, input: isObj(w.input) ? (w.input as JsonSchema) : undefined, privacy: str(w.privacy, 20), ...(placements ? { placements } : {}), ...(isObj(w.preview) && typeof w.preview.kind === "string" && JSON.stringify(w.preview).length <= 8192 ? { preview: normalizeWidgetData(w.preview) } : {}) };
+  const options = parseOptions(w.options);
+  return { appId, appName: str(w.appName, 100) ?? app?.name ?? appId, icon: str(w.icon, 300) ?? app?.icon, id, title, description: str(w.description, 300), action, sizes, defaultSize, refreshSec: refresh, input: isObj(w.input) ? (w.input as JsonSchema) : undefined, privacy: str(w.privacy, 20), ...(options ? { options } : {}), ...(placements ? { placements } : {}), ...(isObj(w.preview) && typeof w.preview.kind === "string" && JSON.stringify(w.preview).length <= 8192 ? { preview: normalizeWidgetData(w.preview) } : {}) };
 }
 
 /** `GET /api/v1/widgets` → `{widgets: [...]}` (or a bare array). */
