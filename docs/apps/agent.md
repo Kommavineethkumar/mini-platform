@@ -81,6 +81,10 @@ With unsaved changes on a bot's Behaviour tab, or a changed trigger on Automatio
 
 Under `Last 7 days` on the Tasks page, a week over 200,000 tokens shows where most of them went and up to three suggestions: a bot that runs on its own a lot, a chat that has grown long, short answers on a costly model, or runs that failed. Each opens the place to change; nothing is changed for you. The advice comes from the run list (counts, times, models, titles) with no model call. `Ask the Agent about this…` puts the numbers in a new chat, not sent. The code is `apps/agent/src/core/usage-advice.ts`; the tests are `test/usage-advice.test.ts` and `test/usage-advice-ui.test.tsx`.
 
+### What fills one chat, and what to shorten
+
+The percentage in the message box is how full the chat's memory is. Press it to see what fills it, and to summarize older messages. `See details` (or ⌘K, Inspect context) lists everything with its size, and `Ways to save`: the same page kept twice, old results that go out again with every message, a chat read again at full price after a break, answers that failed. Each says whether its size was measured or estimated and has one button. `Shorten` makes an old result short in what the model is sent; the chat still shows it in full. No model is called to find any of this. More: [What fills a chat's memory](../design/agent-ways-to-save.md).
+
 ## A bot that introduces itself
 
 When a task you type again and again also happens at about the same time on three different days, the card that offers a skill offers a bot too. `Meet the bot` shows its name, what it would be asked, when, which actions it would use and what each time has cost. `Add this bot` makes it; until then nothing exists. It may use only the actions those runs used, asking first, and it runs on its own only after `Turn on schedule` in its chat. If one of your bots already does this work, the card names that bot instead. No model call is made. The code is `apps/agent/src/core/bot-offer.ts`; the tests are `test/bot-offer.test.ts` and `test/bot-offer-card.test.tsx`.

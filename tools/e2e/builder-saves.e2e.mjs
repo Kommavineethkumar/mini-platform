@@ -114,6 +114,73 @@ await run(async () => {
     await has("Harbor Dental, Birch Street School, Lakeview Library, Hill Farm", "Short again.");
   });
 
+  const menu = async (page, item) => { await page.getByRole("button", { name: "View options", exact: true }).first().click(); await page.getByRole("menuitem", { name: item, exact: false }).first().click(); };
+  const dialog = (page, title) => page.getByRole("alertdialog", { name: title }).or(page.getByRole("dialog", { name: title }));
+
+  await check("Close and stop asks while something isn't saved, with Mini out of reach; Cancel keeps it all, and with everything saved nothing is asked", async () => {
+    await offline(true);
+    await note("Typed while Mini was gone.");
+    await until("Mini's line", async () => (await said()).includes("isn't saved"), 9000);
+    await menu(asha.view, "Close and stop the app");
+    const ask = dialog(asha.view, "Stop Site visits?");
+    await ask.waitFor({ timeout: 5000 });
+    must((await ask.innerText()).includes("Your latest changes in Site visits aren't saved. If you stop it now, you lose them."), await ask.innerText());
+    await sleep(300);
+    await asha.picture("6-close-and-stop");
+    await ask.getByRole("button", { name: "Cancel" }).click();
+    must((await app().getByLabel("Notes for the team").inputValue()) === "Typed while Mini was gone.", "the note is gone after Cancel");
+    await offline(false);
+    await until("the line to go", async () => (await said()) === "", 40000);
+    await note("Typed right before the stop.");
+    await menu(asha.view, "Close and stop the app");
+    await until("the app to go", async () => !app());
+    must((await dialog(asha.view, "Stop Site visits?").count()) === 0, "asked although all was saved");
+    await asha.view.reload();
+    await open();
+    await has("Harbor Dental, Birch Street School, Lakeview Library, Hill Farm", "Typed right before the stop.");
+  });
+
+  await check("in a window of its own: moving there waits until it is saved, and closing that window asks", async () => {
+    await offline(true);
+    await note("Before the move.");
+    await until("Mini's line", async () => (await said()).includes("isn't saved"), 9000);
+    await menu(asha.view, "Open in new window");
+    await until("why not", async () => (await asha.view.getByText("Site visits can't move to another window yet, because your latest changes in it aren't saved.").count()) > 0);
+    must(!!app(), "the app left the window");
+    await offline(false);
+    await until("the line to go", async () => (await said()) === "", 35000);
+    const [pop] = await Promise.all([asha.view.context().waitForEvent("page"), menu(asha.view, "Open in new window")]);
+    const inPop = () => pop.frames().find((f) => f.url().includes(`/apps/${id}/`));
+    await until("the app in its window", async () => (await inPop()?.locator("#list li").count()) === 4, 15000);
+    const popNote = () => inPop().getByLabel("Notes for the team");
+    must((await popNote().inputValue()) === "Before the move.", "the window opened without the note");
+    await offline(true);
+    await popNote().fill("Typed in the other window.");
+    await until("Mini's line", async () => (await inPop().locator("[data-mini-saves] section").innerText().catch(() => "")).includes("isn't saved"), 9000);
+    const closed = { yes: false, browser: "" };
+    pop.on("close", () => { closed.yes = true; });
+    pop.on("dialog", (d) => { closed.browser = d.type(); void d.dismiss(); });
+    await pop.getByRole("button", { name: "Window options" }).click();
+    await pop.getByRole("menuitem", { name: "Close window" }).click();
+    const ask = dialog(pop, "Close this window?");
+    await ask.waitFor({ timeout: 5000 });
+    await sleep(300);
+    await asha.picture("7-other-window", pop);
+    await ask.getByRole("button", { name: "Cancel" }).click();
+    must((await popNote().inputValue()) === "Typed in the other window.", "the note is gone after Cancel");
+    // The browser's own close button: the browser asks.
+    await pop.close({ runBeforeUnload: true });
+    await until("the browser's question", async () => closed.browser === "beforeunload", 5000);
+    must(!closed.yes, "the window closed");
+    await offline(false);
+    await until("the line to go", async () => (await inPop().locator("[data-mini-saves]").count()) === 0, 35000);
+    await pop.getByRole("button", { name: "Window options" }).click();
+    await pop.getByRole("menuitem", { name: "Close window" }).click();
+    await until("the window to close", async () => closed.yes, 5000);
+    await open();
+    await has("Harbor Dental, Birch Street School, Lakeview Library, Hill Farm", "Typed in the other window.");
+  });
+
   await check("an app made before this: Mini itself says that a change may be lost", async () => {
     if (old) {
       const r = await asha.call("POST", "/apps/install", { source: { kind: "file", path: old }, scope: { kind: "user" } });

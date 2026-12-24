@@ -146,6 +146,69 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
     } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
   }, 120_000);
 
+  it("Kim suggests a command for one of Sam's that failed, Sam has it at his own prompt and marks it, and Vic finds it in the list", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-terminal-tip-")), ran = join(dir, "ran");
+    const t = await team({ people: PEOPLE, apps: [APP] });
+    const rooms: { close(): void }[] = [];
+    try {
+      const [ms, mk, mv] = await Promise.all(["Sam", "Kim", "Vic"].map((n) => t.of(n).mini(APP))) as [Mini, Mini, Mini];
+      const held = await rawRoom(mv), changed = await rawRoom(mk);
+      rooms.push(held, changed);
+      const sam = await pageOf(ms), kim = await pageOf(mk), vic = await pageOf(mv);
+      for (const p of [sam, kim, vic]) await p.shell();
+      await sam.type("false\r");
+      await until("the command to end", async () => { const s = await sam.session(); return s?.commandRunning === false && s.lastExitCode === 1; });
+      await sam.press(/^Shared by your team/);
+      await sam.press("Share the last command…");
+      await until("Sam's dialog", () => dialog("Share this command"));
+      await sam.press("Share with Studio");
+      await until("the share", () => held.entries().length === 1);
+
+      // Nothing leaves Kim's Mini while she writes, and then what stands in the fields does.
+      await kim.press("Shared by your team, 1 new");
+      await kim.press(/^false/);
+      const hers = await until("Kim's dialog", () => dialog("Shared by Sam"));
+      await kim.press("Suggest a command…");
+      await write(hers, "Command to try", `echo fixed > ${ran}`);
+      await write(hers, "Why should it help?", "It worked for me");
+      await rest(500);
+      expect(held.entries()).toHaveLength(1);
+      await kim.press("Share with Studio");
+      const tip = await until("the suggestion", () => held.entries().find((e) => e.id.startsWith("g~")));
+      expect(tip.by).toBe(t.of("Kim").id);
+      expect(tip.value).toEqual({ v: 1, kind: "suggestion", by: "Kim", at: expect.any(Number), share: held.entries().find((e) => e.id.startsWith("s~"))?.id, command: `echo fixed > ${ran}`, note: "It worked for me" });
+      await kim.press("Close");
+      await until("Kim's dialog to go", () => !dialog("Shared by Sam"));
+
+      // Only the sharer's own mark counts: one from Kim's changed app shows nowhere.
+      const mark = `w${String((tip.value as { share: string }).share).slice(1)}`;
+      await changed.update(mark, { v: 1, kind: "worked", by: "Sam", at: 1, pick: tip.id, command: `echo fixed > ${ran}` });
+      await until("the forged mark at the Portal", () => held.entries().some((e) => e.id === mark));
+
+      // Sam has it at his own prompt, where it waits for his Enter. Nothing is typed anywhere else.
+      await sam.press(/^falseYou/);
+      await until("the suggestion for Sam", () => dialog("You shared this")?.textContent?.includes("It worked for me"));
+      expect(sam.root.textContent).not.toContain("Worked:");
+      await sam.press(/^Put at the prompt: echo fixed/);
+      await until("the command at Sam's prompt", async () => (await sam.screen()).includes("echo fixed"));
+      await rest(700);
+      expect(existsSync(ran)).toBe(false);
+      for (const p of [kim, vic]) expect(await p.screen()).not.toContain("echo fixed");
+      await sam.type("\r");
+      await until("it to run", () => existsSync(ran));
+
+      // He marks it, and Vic, who only reads, finds it in the list. Then he takes the mark off.
+      await sam.press(/^falseYou/);
+      await sam.press(/^This worked: echo fixed/);
+      await vic.press(/^Shared by your team/);
+      await until("what worked in Vic's list", () => vic.root.textContent?.includes("Worked: echo fixed"));
+      await sam.press(/^This worked: echo fixed/);
+      await until("the mark to go for Vic", () => vic.root.textContent?.includes("1 suggestion"));
+      await sam.press("Stop sharing");
+      await until("an empty list for Vic", () => vic.root.textContent?.includes("Nothing shared yet"));
+    } finally { for (const p of pages.splice(0)) await p.leave(); for (const r of rooms) r.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
+
   it("Sam shares one of his snippets, and Vic, who may only look, has it at his own prompt without it running", async () => {
     const dir = mkdtempSync(join(tmpdir(), "mini-terminal-snip-")), ran = join(dir, "ran");
     const t = await team({ people: ["Sam", { name: "Vic", role: "viewer" }], apps: [APP] });
@@ -190,6 +253,81 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await vic.press("More");
       await vic.press(/^Snippets…/);
       await until("Vic's empty list", () => vic.root.querySelector(".snippick")?.textContent?.includes("No snippets yet"));
+    } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
+  }, 120_000);
+
+  it("Sam writes a runbook, Kim follows it in her own terminal, and each sees what the other ticked", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mini-terminal-book-")), ran = join(dir, "ran");
+    const t = await team({ people: PEOPLE, apps: [APP] });
+    let watch: { close(): void } | undefined;
+    try {
+      const [ms, mk, mv] = await Promise.all(["Sam", "Kim", "Vic"].map((n) => t.of(n).mini(APP))) as [Mini, Mini, Mini];
+      const held = await rawRoom(mv);
+      watch = held;
+      const names = vi.spyOn(mk.shared, "show"), links = vi.spyOn(mv.shared, "onOpen");
+      const sam = await pageOf(ms), kim = await pageOf(mk), vic = await pageOf(mv);
+      for (const p of [sam, kim, vic]) await p.shell();
+      const steps = (p: Page) => [...p.root.querySelectorAll<HTMLElement>(".bookstep")];
+      const said = (p: Page, n: number) => steps(p)[n - 1]?.querySelector(".mini-check, .bookmark")?.textContent ?? "";
+      const tick = async (p: Page, n: number) => { const box = await until(`a box at step ${n}`, () => steps(p)[n - 1]?.querySelector<HTMLInputElement>("input")); await acting(async () => { box.click(); }); };
+
+      // Nothing leaves Sam's Mini while he writes.
+      await sam.press(/^Shared by your team/);
+      await sam.press("New runbook…");
+      const box = await until("Sam's dialog", () => dialog("New runbook"));
+      const type = async (e: HTMLInputElement | HTMLTextAreaElement | null | undefined, value: string) => acting(async () => { if (!e) throw new Error("no field"); e.value = value; e.dispatchEvent(new Event("input", { bubbles: true })); });
+      const at = (n: number, label: string) => box.querySelector<HTMLTextAreaElement>(`fieldset[aria-label="Step ${n}"] [aria-label="${label}"]`);
+      await type(box.querySelector("input"), "Restart the staging queue");
+      await type(at(1, "What to do"), "Stop the worker");
+      await type(at(1, "Command (optional)"), `echo stopped > ${ran}`);
+      await sam.press("Add a step");
+      await type(at(2, "What to do"), "Tell the channel");
+      await rest(500);
+      expect(held.entries()).toEqual([]);
+      await sam.press("Share with Studio");
+      await until("the runbook", () => held.entries().length === 1);
+      expect(held.entries()[0]?.value).toEqual({ v: 1, kind: "runbook", by: "Sam", at: expect.any(Number), title: "Restart the staging queue", steps: [{ id: expect.any(String), text: "Stop the worker", command: `echo stopped > ${ran}` }, { id: expect.any(String), text: "Tell the channel", command: "" }] });
+
+      // Kim opens it, which names it to Mini, and has the command at her own prompt. It waits for her Enter.
+      await kim.press("Shared by your team, 1 new");
+      await kim.press(/Restart the staging queue/);
+      await until("Kim's steps", () => steps(kim).length === 2);
+      expect(names.mock.lastCall?.[0]).toEqual({ key: held.entries()[0]?.id, title: "Restart the staging queue" });
+      expect(kim.root.textContent).not.toContain("Stop sharing");
+      await acting(async () => { [...kim.root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Put at the prompt: step 1")?.click(); });
+      await until("the command at Kim's prompt", async () => (await kim.screen()).includes("echo stopped"));
+      await rest(700);
+      expect(existsSync(ran)).toBe(false);
+      expect(await sam.screen()).not.toContain("echo stopped");
+      expect(held.entries()).toHaveLength(1);
+      await kim.type("\r");
+      await until("it to run", () => existsSync(ran));
+
+      // Each ticks a step, and all three see who did which.
+      await tick(kim, 1);
+      await until("Kim's tick for Sam", () => said(sam, 1).startsWith("Done: 1. Stop the workerKim, "));
+      await tick(sam, 2);
+      await until("Sam's tick for Kim", () => said(kim, 2).startsWith("Done: 2. Tell the channelSam, "));
+      const key = held.entries().find((e) => e.id.startsWith("b~"))?.id ?? "";
+      await acting(async () => { links.mock.lastCall?.[0](key); });
+      await until("both for Vic", () => vic.root.textContent?.includes("All done, 2 steps") && said(vic, 1).includes("Kim, "));
+      expect(steps(vic).flatMap((s) => [...s.querySelectorAll("input")])).toEqual([]);
+      expect(vic.button("Start over")).toBeUndefined();
+
+      // A changed app cannot tick as somebody else.
+      const changed = await rawRoom(mk), sams = held.entries().find((e) => e.id.startsWith("t~") && e.by === t.of("Sam").id), kims = held.entries().find((e) => e.id.startsWith("t~") && e.by === t.of("Kim").id);
+      if (!sams || !kims) throw new Error("no ticks");
+      const forged = kims.id.replace(t.of("Kim").id, t.of("Sam").id);
+      await changed.update(forged, sams.value);
+      await until("the forged tick at the Portal", () => held.entries().some((e) => e.id === forged));
+      expect(said(vic, 1)).not.toContain("Sam");
+      changed.close();
+
+      await sam.press("Start over");
+      await until("a fresh run-through for Kim", () => kim.root.textContent?.includes("0 of 2 done") && kim.root.textContent.includes("Started over by Sam"));
+      await sam.press("Stop sharing");
+      await until("Vic to be told", () => vic.root.textContent?.includes("This is no longer shared"));
+      await until("the Portal to hold the runbook no more", () => !JSON.stringify(held.entries()).includes("Stop the worker"));
     } finally { for (const p of pages.splice(0)) await p.leave(); watch?.close(); await t.end(); rmSync(dir, { recursive: true, force: true }); }
   }, 120_000);
 });

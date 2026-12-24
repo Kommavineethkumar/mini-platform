@@ -213,8 +213,8 @@ describe("with the switch on", () => {
     await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Copy"]')!.click(); }); await settle();
     expect(copied).toEqual([`> live deliberately.\n\n${CITED}`]);
     expect(rich.at(-1)).toBe('<blockquote><p>live deliberately.</p></blockquote><p>Source: <a href="https://example.com/walden">Where I Lived</a></p>');
-    await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Share…"]')!.click(); }); await settle();
-    expect(sent[0]).toEqual({ intent: "share.text", data: { title: "Where I Lived", text: "live deliberately.", url: article.url, sourceTitle: "Where I Lived", app: "Browser" } });
+    await act(async () => { card.querySelector<HTMLButtonElement>('[aria-label="Send to…"]')!.click(); }); await settle();
+    expect(sent[0]).toEqual({ intent: "share.text", choose: true, data: { title: "Where I Lived", text: "live deliberately.", url: article.url, sourceTitle: "Where I Lived", app: "Browser", back: { view: "main", params: { url: article.url } } } });
     await press("Send all highlights to Notes");
     expect(sent).toHaveLength(1);
     expect(sheets()).toHaveLength(1);

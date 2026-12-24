@@ -9,6 +9,7 @@ import type { RunSummary } from "../core/types";
 import type { UsageTip } from "../core/usage-advice";
 import type { Controller, UiState } from "./controller";
 import { inShell, openRunInPane } from "./common";
+import { firstControl, useKeepFocus } from "./keyFocus";
 import { runErrorShown, runTitleShown } from "./numbersShown";
 import { InterruptedRunActions, StatusPill, dur, kTokens, useCtl } from "./parts";
 import { runControls, type RunControlId } from "./runControls";
@@ -42,11 +43,13 @@ function Group({ title, sub, label, count, tools, children }: { title: string; s
 function Advice({ c, s, onOpenChat }: { c: Controller; s: UiState; onOpenChat: () => void }) {
   const a = s.tasks.advice;
   if (!a) return null;
-  const go = async (t: UsageTip["target"]) => {
+  const go = async ({ id, target: t }: UsageTip) => {
     if (t.kind === "issues") { c.toggleInspector(true, "issues"); onOpenChat(); return; }
     await c.open(t.id);
     if (c.state.conv?.id !== t.id) return; // it could not be opened, or the person moved on; the reason is on screen
     if (t.kind === "bot") c.openBotStudio(t.id);
+    // A long chat opens where its memory and the ways to save in it are.
+    else if (id === "long_chat") c.toggleInspector(true, "context");
     onOpenChat();
   };
   const small = { fontSize: "var(--fs-sm)" };
@@ -64,7 +67,7 @@ function Advice({ c, s, onOpenChat }: { c: Controller; s: UiState; onOpenChat: (
                 <div>{t.title}</div>
                 <div class="muted" style={small}>{t.why}</div>
               </div>
-              <Button size="sm" label={`${t.action}: ${t.title}`} onClick={() => void go(t.target)}>{t.action}</Button>
+              <Button size="sm" label={`${t.action}: ${t.title}`} onClick={() => void go(t)}>{t.action}</Button>
             </li>
           ))}
         </ul>
@@ -81,7 +84,7 @@ function Usage({ c, s, onOpenChat }: { c: Controller; s: UiState; onOpenChat: ()
   // A week with no runs has nothing to draw: a line says so, not an empty chart. A failed read is not a quiet week.
   if (!readError && totals.runs === 0 && totals.input + totals.output === 0 && days.every((d) => d.runs === 0 && d.tokens === 0)) return (
     <Group title="Last 7 days" label="tasks-last-7">
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No runs in this time. Each day's runs and tokens show here.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing ran in this time. What the agent does each day shows here.</div>
     </Group>
   );
   return (
@@ -339,10 +342,25 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
   const removed = (s.queueRemoved ?? []).filter((r) => removals.started.has(r.id) && c.canUndoRemoveWaiting(r.id));
   // A row of this view's own that no longer waits (it started, or was just removed) is a stale copy of the published list.
   const shownQueued = t.queued.filter((q) => !c.ownsWaiting(q) || c.canRemoveWaiting(q));
+  // Remove, Undo, Dismiss, Stop and Resume take their row away or move it. Remove and Undo stay with the task (its other
+  // button); the rest go on to the row that follows, else the one before, else New chat.
+  const page = useRef<HTMLDivElement>(null);
+  useKeepFocus(page, ({ gone, row, at }) => {
+    const name = gone.getAttribute("aria-label") ?? "";
+    const other = /^Remove (.*) from the queue$/.exec(name)?.[1] ?? /^Undo removing (.*)$/.exec(name)?.[1];
+    const want = other === undefined ? "" : name.startsWith("Undo") ? `Remove ${other} from the queue` : `Undo removing ${other}`;
+    const same = want && [...page.current?.querySelectorAll<HTMLElement>("button") ?? []].find((b) => b.getAttribute("aria-label") === want);
+    const rows = [...page.current?.querySelectorAll<HTMLElement>(".trow") ?? []];
+    if (gone.matches(".ag-look-reset")) return page.current?.querySelector<HTMLElement>(".tasks-picks .pick");
+    return same || firstControl([row, ...rows.slice(Math.max(0, at)), rows[at - 1], page.current]);
+  }, { rows: ".trow" });
+  // With nothing going on, the empty page itself offers the one next step, and the head does not say it twice.
+  const idle = t.loaded && !t.readError && !t.queueReadError && !slotsWithoutRow && going.length === 0 && shownQueued.length === 0;
+  const newChat = (kind?: "primary") => <Button {...(kind ? { kind } : { size: "sm" as const })} icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>;
   // Hosted, the shell's top band already reads "Tasks" (Chat sets the title): the heading stays for screen readers only.
   const hosted = inShell();
   return (
-    <div class="ag-scroll" data-mini-region="tasks" data-mini-region-label="Tasks">
+    <div ref={page} class="ag-scroll" data-mini-region="tasks" data-mini-region-label="Tasks">
       <div class="ag-thread" style={{ maxWidth: 820 }}>
         <div class="tasks-head">
           {!hosted && <Icon name="list" size={18} color="var(--agent)" />}
@@ -353,7 +371,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
             </span>
           )}
           <span style={{ flex: 1 }} />
-          <Button size="sm" icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>
+          {!idle && newChat()}
         </div>
         {t.readError && (
           <div class="trow">
@@ -376,7 +394,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
                 ? <p class="muted" role="status">A local run slot is in use. No active run is listed here yet.</p>
                 : going.length === 0 && shownQueued.length === 0 && (
                   t.queueReadError ? <p class="muted">No active runs are listed. {queueChecking ? "Checking the shared queue…" : "The shared queue couldn’t be checked."}</p>
-                    : <Empty icon="agent" title="Nothing is running" sub="Start a task in a chat. Several can run side by side, each in its own tab." />
+                    : <Empty icon="agent" title="Nothing is running" sub="A task is something you ask the agent to do in a chat. It shows here while it works, and several can run side by side." action={newChat("primary")} />
                 ))}
               {going.map(runRow)}
             </Group>

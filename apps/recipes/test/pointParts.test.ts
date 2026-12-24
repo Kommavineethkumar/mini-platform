@@ -32,7 +32,8 @@ describe("Recipes' part map", () => {
       expect(1 + (def.rows?.length ?? 0)).toBeLessThanOrEqual(POINT_PART_ROWS_MAX);
     }
     const named = new Set(Object.values(RECIPES_POINT_PARTS).flatMap((d) => [d.row, ...(d.rows ?? [])]));
-    expect([...keys].filter((k) => !named.has(k))).toEqual([]);
+    // The row of "Recipes for the app you're in" is in Mini's launcher: nothing in this window is shaped by it.
+    expect([...keys].filter((k) => !named.has(k))).toEqual(["labsRecipesHere"]);
   });
 
   it("hands the map to the SDK only for the full app, after it is drawn, and is harmless without pointing", () => {

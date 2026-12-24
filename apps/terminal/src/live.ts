@@ -89,7 +89,13 @@ export interface LiveHooks {
   onLogChange?(): void;
   /** Labs, What to do after a command fails: its Run again and Ask the Agent were pressed in this session. */
   onRunAgain?(id: string): void;
+  /** Run only the tests that failed again: the runner's own command for them, in the folder they ran in. */
+  onRunOnly?(id: string, command: string, cwd: string): void;
   onAskLast?(id: string): void;
+  /** ... and its words, which go to where the command started. */
+  onShowLast?(id: string): void;
+  /** That line came or went. */
+  onAfterLine?(): void;
   /** The chat that waits for the command that ended last here (sameChat.ts). */
   tellOf?(id: string): Tell | null;
   /** Open (or close) the list of the errors of the last command. */
@@ -349,6 +355,8 @@ export class LiveSession {
   /** Where the running or last finished command's output starts (OSC 133 C) and ends (D); they follow scrollback trimming. */
   private outStart: IMarker | null = null;
   private outEnd: IMarker | null = null;
+  /** The column the output ended in: the next prompt is drawn from there. */
+  private outEndCol = 0;
   cwd: string;
   readonly scheduleFit: ReturnType<typeof debounce>;
   /** Labs, Co-pilot terminal: what the overlay shows now (null: nothing), and the overlay itself. */
@@ -487,12 +495,16 @@ export class LiveSession {
       ask: () => h.onAskLast?.(this.id),
       tell: () => h.tellOf?.(this.id) ?? null,
       again: () => h.onRunAgain?.(this.id),
+      only: (command, cwd) => h.onRunOnly?.(this.id, command, cwd),
       list: () => (this.settings.labsOpenErrors && h.onListErrors ? () => h.onListErrors?.() : null),
       moved: () => { this.refreshCopilot(); this.refreshAskPill(); },
-      shown: () => h.onLogChange?.(),
+      start: () => h.onShowLast?.(this.id),
+      shown: () => { h.onLogChange?.(); h.onAfterLine?.(); },
     });
     this.afterFail.schedule();
   }
+  /** The line after a failure is on screen and says that it failed. */
+  get failureInLine(): boolean { return this.afterFail?.saysFailed ?? false; }
   /** The line after a failure offers its errors, so the tab bar does not count them a second time. */
   get errorsInLine(): boolean { return this.afterFail?.offersErrors ?? false; }
 
@@ -528,7 +540,7 @@ export class LiveSession {
         // A replayed screen (reattach) repeats old marks: they say nothing about when a command ran.
         if (!this.settling) h.onCommandStart?.(this.id);
       }
-      if (done && this.outStart && !this.outEnd) this.outEnd = t.registerMarker(0) ?? null;
+      if (done && this.outStart && !this.outEnd) { this.outEnd = t.registerMarker(0) ?? null; this.outEndCol = t.buffer.active.cursorX; }
       if (m.kind === "promptStart") this.promptLine.prompt();
       this.last.mark(m, m.kind === "commandExecuted" ? this.outStart : this.outEnd);
       this.afterFail?.changed();
@@ -649,7 +661,8 @@ export class LiveSession {
     for (let i = a.line; i <= b.line; i++) {
       const l = buf.getLine(i);
       if (!l) continue;
-      const text = l.translateToString(!buf.getLine(i + 1)?.isWrapped); // keep the full width when the line wraps on
+      // Its last row stops where the output did: the prompt after it is no output. Else keep the full width when the line wraps on.
+      const text = i === b.line ? l.translateToString(false, 0, this.outEndCol) : l.translateToString(!buf.getLine(i + 1)?.isWrapped);
       if (l.isWrapped && lines.length) lines[lines.length - 1] += text;
       else lines.push(text);
     }
