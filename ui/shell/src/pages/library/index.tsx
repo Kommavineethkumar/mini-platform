@@ -54,6 +54,7 @@ import { AddsToFoot } from "./AddOnParts";
 import { ThemeShelf } from "./ThemeShelf";
 import { InstalledUseLine } from "./InstalledUseLine";
 import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, kindOf, appHue, noticesOf, scopeFilterOptions, enginePackView, isEnginePack, isShared, isSharedByMe, type EnginePackView, type EngineRowFacts, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { matchesPurpose, purposeChips, type PurposeFilter } from "./purposes";
 import { openLedgerLinkOr } from "../../frame/PaneTouch";
 import { labGroupId } from "../settings/labsGroups";
 
@@ -206,6 +207,11 @@ export function LibraryPage(props: PageProps) {
   };
   const [scope, setScope] = useState("all");
   const [kind, setKind] = useState<KindFilter>("all");
+  // One choice between what an app is for and what kind of thing it is: picking one lets go of the other.
+  const [purpose, setPurposeState] = useState<PurposeFilter>("all");
+  const pickPurpose = (v: PurposeFilter) => { setPurposeState(v); setKind("all"); };
+  const pickKind = (v: KindFilter) => { setKind(v); setPurposeState("all"); };
+  const [moreKinds, setMoreKinds] = useState(false);
   const [query, setQuery] = useState("");
   const [sort, setSortState] = useState<CatalogSort>(readSort);
   const setSort = (v: CatalogSort) => { setSortState(v); saveSort(v); };
@@ -245,7 +251,7 @@ export function LibraryPage(props: PageProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
   // A chip, a scope or another order puts other cards in the same places, so the panel settles for those too; a search never moves it.
-  useSettleSm(panel, tab === "installed" ? tab : [tab, streetMode, kind, scope, sort].join("|"));
+  useSettleSm(panel, tab === "installed" ? tab : [tab, streetMode, kind, purpose, scope, sort].join("|"));
   // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
   // Library › Installed reads them too, for each row's "Opened N× in the last 7 days" (LIB-11).
   useEffect(() => { if (tab === "installed") void loadUsage(); }, [tab]);
@@ -303,7 +309,7 @@ export function LibraryPage(props: PageProps) {
   const unchecked = catalog.data?.uncheckedUpdates ?? [];
   const scopeOptions = scopeFilterOptions(tree.data);
   const scopeUnavailable = !!tree.data && scope.startsWith("org:") && !scopeOptions.some(o => o.value === scope);
-  const filtersActive = !!query.trim() || scope !== "all" || kind !== "all";
+  const filtersActive = !!query.trim() || scope !== "all" || kind !== "all" || purpose !== "all";
   const updates = useMemo(() => entries.filter(e => e.packageId === BROWSER_ID ? !!browserUpdate : e.updateAvailable)
     .map(e => e.packageId === BROWSER_ID && browserUpdate ? browserUpdate : e), [entries, browserUpdate]);
   const counts = useMemo(() => kindCounts(entries), [entries]);
@@ -351,14 +357,18 @@ export function LibraryPage(props: PageProps) {
   }, [addId, entries, catalog.data, catalog.loading, checkingContext, props.params]); // eslint-disable-line react-hooks/exhaustive-deps
   // A kind with nothing in it is not a filter yet: its chip shows once it has apps, or while it is the one pressed.
   const kindChips = KIND_CHIPS.filter((c) => c.value === "all" || counts[c.value] > 0 || kind === c.value);
+  // What an app is for comes first in a long catalogue; its kinds (Services, Packs, Themes) wait behind "More kinds" in the same row.
+  const forChips = useMemo(() => purposeChips(entries), [entries]);
+  const kindRow = !forChips.length ? kindChips : moreKinds || kind !== "all" ? kindChips.filter((c) => c.value !== "all" && c.value !== "app") : [];
+  const hasMoreKinds = forChips.length > 0 && kindChips.some((c) => c.value !== "all" && c.value !== "app");
   const tabEntries = tab === "updates" ? updates : entries;
-  const shown = useMemo(() => filterCatalog(tabEntries, { tab: tab === "installed" ? "apps" : tab, scope, query, kind, tree: tree.data }) as RichEntry[], [tabEntries, tab, scope, query, kind, tree.data]);
+  const shown = useMemo(() => (filterCatalog(tabEntries, { tab: tab === "installed" ? "apps" : tab, scope, query, kind, tree: tree.data }) as RichEntry[]).filter((e) => matchesPurpose(e, purpose)), [tabEntries, tab, scope, query, kind, purpose, tree.data]);
   // Library › Apps: the order the person chose (kept on this device), and how many show out of how many.
   useEffect(() => { if (sort === "used") void loadUsage(); }, [sort]);
   const opens = useMemo(() => new Map((usageInfo.value?.apps ?? []).map((u) => [u.app, u.opens])), [usageInfo.value]); // eslint-disable-line react-hooks/exhaustive-deps
   const listed = useMemo(() => (tab === "apps" ? sortCatalog(shown, sort, opens) : shown), [shown, sort, opens, tab]);
   // Apps people here share that are not added yet: on top of the Apps tab, where someone told about one looks first.
-  const sharedHere = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" ? listed.filter((e) => isShared(e) && !e.installed && !isSharedByMe(e, tree.data)) : []), [listed, tab, query, scope, kind, tree.data]);
+  const sharedHere = useMemo(() => (tab === "apps" && !query.trim() && scope === "all" && kind === "all" && purpose === "all" ? listed.filter((e) => isShared(e) && !e.installed && !isSharedByMe(e, tree.data)) : []), [listed, tab, query, scope, kind, purpose, tree.data]);
   const restListed = sharedHere.length ? listed.filter((e) => !sharedHere.includes(e)) : listed;
   const appsTotal = useMemo(() => filterCatalog(entries, { tab: "apps", scope: "all", query: "", kind: "all", tree: tree.data }).length, [entries, tree.data]);
   // Recently viewed: an app whose details open goes to the front of the row (kept on this device).
@@ -487,10 +497,10 @@ export function LibraryPage(props: PageProps) {
       if (unavailable) return unavailable;
       // One clear next step: with only a search typed, clearing the search; with a scope or kind picked too, clearing them all.
       const q = query.trim();
-      const onlySearch = !!q && scope === "all" && kind === "all";
+      const onlySearch = !!q && scope === "all" && kind === "all" && purpose === "all";
       return <Empty icon="search" title={filtersActive ? (q ? `No apps match “${q.length > 40 ? `${q.slice(0, 39)}…` : q}”` : "Nothing matches") : "The catalogue is empty"}
             sub={filtersActive ? (onlySearch ? "Check the spelling, or try a shorter word." : "Try another search, scope or kind.") : "No apps are available in this context yet."}
-            action={filtersActive ? <Button onClick={() => { setQuery(""); setScope("all"); setKind("all"); searchBox.current?.querySelector("input")?.focus(); }}>{onlySearch ? "Clear search" : "Clear filters"}</Button> : undefined} />;
+            action={filtersActive ? <Button onClick={() => { setQuery(""); setScope("all"); pickKind("all"); searchBox.current?.querySelector("input")?.focus(); }}>{onlySearch ? "Clear search" : "Clear filters"}</Button> : undefined} />;
     }
     if (tab === "updates") {
       const batchContext = !checkingContext && !catalog.loading && !catalog.error ? ctxKey : undefined;
@@ -535,9 +545,9 @@ export function LibraryPage(props: PageProps) {
             listings={() => setListings({})} developer={() => props.navigate("settings", { section: "developer" })} />
         </div></div>
         {/* The chips count the whole catalog, so on Updates ("26 apps" over "Everything is up to date") they only mislead; they stay while a kind is picked, to undo it. */}
-        {tab !== "installed" && (tab !== "updates" || kind !== "all") && (kindChips.length > 2 || kind !== "all") && (
+        {tab !== "installed" && (tab !== "updates" || kind !== "all" || purpose !== "all") && (forChips.length > 0 || kindChips.length > 2 || kind !== "all") && (
           // Left and Right (Home, End) move between the chips, so a keyboard person need not Tab through each one.
-          <div class="kind-chips" role="group" aria-label="Kind" onKeyDown={(ev) => {
+          <div class="kind-chips" role="group" aria-label={forChips.length ? "What the apps are for" : "Kind"} onKeyDown={(ev) => {
             const chips = [...(ev.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>(".kind-chip")];
             const at = chips.indexOf(ev.target as HTMLButtonElement);
             if (at < 0) return;
@@ -549,7 +559,10 @@ export function LibraryPage(props: PageProps) {
             ev.preventDefault();
             chips[next]?.focus();
           }}>
-            {kindChips.map((c) => <button type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => setKind(c.value)}>{c.label}<span class="num"> {counts[c.value]}</span></button>)}
+            {forChips.length > 0 && <button type="button" class="kind-chip" aria-pressed={purpose === "all" && kind === "all"} onClick={() => pickPurpose("all")}>All<span class="num"> {counts.all}</span></button>}
+            {forChips.map((c) => <button key={c.value} type="button" class="kind-chip" aria-pressed={purpose === c.value} onClick={() => pickPurpose(c.value)}>{c.label}<span class="num"> {c.count}</span></button>)}
+            {hasMoreKinds && kind === "all" && <button type="button" class="kind-chip lib-more-kinds" aria-expanded={moreKinds} onClick={() => setMoreKinds(!moreKinds)}>{moreKinds ? "Fewer kinds" : "More kinds"}</button>}
+            {kindRow.map((c) => <button key={c.value} type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => pickKind(c.value)}>{c.label}<span class="num"> {counts[c.value]}</span></button>)}
           </div>
         )}
         {/* A standing notice is part of the page, not news: a note, so it is not read out on every visit. Its button names the app. */}

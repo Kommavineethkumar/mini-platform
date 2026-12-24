@@ -1,0 +1,80 @@
+// @vitest-environment happy-dom
+// Library with a long catalogue: browse by what an app is for, with the kinds one press away.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { LibraryPage } from "../library";
+import type { RichEntry } from "../library/logic";
+import { apps } from "../../state";
+import { api } from "../../api/client";
+
+const entry = (id: string, name: string, o: Partial<RichEntry> = {}): RichEntry => ({
+  packageId: id, version: "1.0.0", name, publisher: "Test", description: `${name} does one thing`, category: "productivity",
+  scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o,
+} as RichEntry);
+const own = (id: string, name: string, o: Partial<RichEntry> = {}) => entry(`dev.mini.${id}`, name, o);
+const MANY: RichEntry[] = [
+  own("notes", "Notes"), own("files", "Files"), own("bills", "Bills"), own("spending", "Spending"), own("trips", "Trips"), own("habits", "Habits"),
+  own("terminal", "Terminal"), own("editor", "Editor"), own("agent", "Agent"), own("voice", "Voice"),
+  own("theme-dusk", "Dusk", { kind: "pack", manifest: { pack: { type: "theme" } } } as never), entry("com.acme.sync", "Sync", { kind: "service" }),
+];
+
+let root: HTMLElement;
+let previous: typeof apps.value;
+beforeEach(() => {
+  vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
+  root = document.createElement("div"); document.body.append(root);
+  localStorage.clear(); previous = apps.peek();
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); apps.value = previous; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+function must<T>(v: T | null | undefined, what = "element"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+const show = async (entries: RichEntry[], tab = "apps") => {
+  vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries, uncheckedUpdates: [] } as never);
+  await act(async () => render(h(LibraryPage, { params: { tab }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root));
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+};
+const names = () => [...root.querySelectorAll(".lib-open-t")].map((n) => n.textContent);
+const chips = () => [...root.querySelectorAll<HTMLButtonElement>(".kind-chip")];
+const press = (text: string) => act(() => { must(chips().find((b) => b.textContent?.startsWith(text)), text).click(); });
+const pressed = () => chips().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+
+describe("browse by what an app is for", () => {
+  it("offers home, money, work and building, each with its count, and shows only those apps", async () => {
+    await show(MANY);
+    expect(chips().map((c) => c.textContent)).toEqual(["All 12", "Home and life 5", "Money 2", "Work 3", "Building 2", "Agent and Mini 2", "More kinds"]);
+    press("Money");
+    expect(names()).toEqual(["Bills", "Spending"]);
+    expect(pressed()).toEqual(["Money 2"]);
+    expect(root.querySelector('[data-testid="lib-count"]')?.textContent).toBe("2 of 12 apps");
+    press("All");
+    expect(names()).toHaveLength(12);
+  });
+
+  it("keeps the kinds one press away, and holds one choice at a time", async () => {
+    await show(MANY);
+    press("Building");
+    press("More kinds");
+    expect(chips().map((c) => c.textContent).slice(6)).toEqual(["Fewer kinds", "Services 1", "Packs 1", "Themes 1"]);
+    press("Services");
+    expect(names()).toEqual(["Sync"]);
+    expect(pressed()).toEqual(["Services 1"]);
+    press("Money");
+    expect(pressed()).toEqual(["Money 2"]);
+  });
+
+  it("Clear filters lets go of it when a search finds nothing there", async () => {
+    await show(MANY);
+    press("Money");
+    const input = must(root.querySelector<HTMLInputElement>(".lib-search input"));
+    act(() => { input.value = "zebra"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => { must([...root.querySelectorAll("button")].find((b) => b.textContent === "Clear filters")).click(); });
+    expect(pressed()).toEqual(["All 12"]);
+    expect(names()).toHaveLength(12);
+  });
+
+  it("a short catalogue is not divided", async () => {
+    await show(MANY.slice(0, 5));
+    expect(chips()).toHaveLength(0);
+  });
+});
