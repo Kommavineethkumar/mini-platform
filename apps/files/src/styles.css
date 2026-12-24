@@ -282,6 +282,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* Focusable so the keyboard can scroll them; the ring sits inside, where their own clipping cannot cut it. */
 .text-preview:focus-visible, .csv-wrap:focus-visible, .diff-panel pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .csv-wrap table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
+/* Centred, the line stood over the middle of the whole table: out of sight when the table is wider than the pane. */
+.csv-wrap caption { padding: 0 var(--sp-2) var(--sp-2); color: var(--muted); text-align: left; }
 .csv-wrap th, .csv-wrap td { border-bottom: 1px solid var(--hair); padding: var(--sp-15) var(--sp-2); text-align: left; vertical-align: top; }
 .csv-wrap th { position: sticky; top: 0; background: var(--wash); color: var(--ink); font-weight: var(--fw-semibold); }
 
