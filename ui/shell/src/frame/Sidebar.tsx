@@ -285,8 +285,8 @@ function SidebarMenuButton({ open, onClick }: { open: boolean; onClick: (e: Mous
   );
 }
 
-/** The footer's free space. The missed notices count sits here when a page covers every other spot on the window's bottom edge
- *  (frame/TideLine.tsx), so it grows to that count's width and the account's name gives way. */
+/** The footer's free space. The missed notices count sits here (frame/TideLine.tsx), so it grows to that count's width and the account's
+ *  name gives way. */
 function FootRoom() {
   return <span class="grow sb-foot-room" style={tideRoom.value ? { minWidth: `${tideRoom.value}px` } : undefined} />;
 }
