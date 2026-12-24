@@ -333,7 +333,7 @@ export function CommentsPanel({ desk, compact }: { desk: Desk; compact: boolean 
       {ask?.what === "clear" && <Dialog title={`Clear ${count(snap.clearable, "old comment")}?`} width={400} onClose={() => setAsk(null)}
         sub={`These were resolved over a month ago. They and their replies go for everyone in ${snap.team}. This can't be undone.`}
         footer={<><Button onClick={() => setAsk(null)}>Cancel</Button><Button kind="danger" onClick={() => { setAsk(null); void desk.clearOld(); }}>Clear them</Button></>} />}
-      {tasking && snap.team && <TaskForm key={tasking} desk={desk} team={snap.team} id={tasking} thread={asked ?? null} canWrite={snap.canWrite} onClose={() => setTasking(null)} />}
+      {tasking && snap.team && <TaskForm key={tasking} desk={desk} team={snap.team} id={tasking} thread={asked ?? null} canWrite={snap.canWrite} onClose={() => { setTasking(null); requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('.ed-cm-thread[data-on="true"] .ed-cm-end .mini-ib')?.focus()); }} />}
     </aside>
   );
 }

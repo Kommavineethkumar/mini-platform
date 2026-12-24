@@ -25,7 +25,8 @@ export function Mentioning({ desk, snap, value, onInput, onPick, to, children }:
   const look = () => {
     const el = field(), next = el ? mentionAt(el.value, el.selectionStart ?? el.value.length) : null;
     setAt((was) => (was?.start === next?.start && was?.query === next?.query ? was : next));
-    if (next) void desk.loadPeople().catch(() => { /* those in the comments are still offered */ });
+    // Once for each "@", not for each letter after it.
+    if (next && next.start !== at?.start) void desk.loadPeople().catch(() => { /* those in the comments are still offered */ });
   };
   const choose = (p: Named) => {
     if (!at) return;
@@ -38,7 +39,6 @@ export function Mentioning({ desk, snap, value, onInput, onPick, to, children }:
   };
   const sees = seesWords(to.map((p) => ({ id: p.id, name: nameOf(p) })));
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: the keys are heard from the text box inside
     <div ref={box} class="ed-cm-naming" onInput={look} onFocusOut={() => setAt(null)} onKeyDownCapture={(e) => {
       if (!open || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") setOn((now + (e.key === "ArrowDown" ? 1 : found.length - 1)) % found.length);

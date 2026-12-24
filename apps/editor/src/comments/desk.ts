@@ -729,12 +729,12 @@ export class Desk {
   openTask(id: string): void {
     const scope = this.scope;
     if (task.MAY_OPEN) { if (!task.openTask(id)) mini.ui.toastError("The Board could not be opened"); return; }
-    this.copyLink(scope && task.taskLink(scope, id));
+    this.copyLink(scope && task.taskLink(scope, id), "Link copied. Paste it in Mini's search to open the task.");
   }
   copyCommentLink(id: string): void { this.copyLink(this.scope && task.commentLink(this.scope, id)); }
-  private copyLink(link: string | null): void {
+  private copyLink(link: string | null, said = "Link copied"): void {
     if (!link) { mini.ui.toastError("Couldn't copy the link"); return; }
-    void copyText(link).then((ok) => { if (ok) mini.ui.toast("Link copied"); else mini.ui.toastError("Couldn't copy the link"); });
+    void copyText(link).then((ok) => { if (ok) mini.ui.toast(said); else mini.ui.toastError("Couldn't copy the link"); });
   }
 
   // ---------------------------------------------------------------- a suggestion, into this copy

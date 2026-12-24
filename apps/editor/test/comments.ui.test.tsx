@@ -954,11 +954,13 @@ describe("a task from a comment", () => {
     expect(tasks).toEqual([]);
     await press(button("Make task"));
     await until(() => expect(dialog()).toBeNull());
+    await until(() => expect(document.activeElement).toBe(button("More for this comment")));
     expect(tasks).toEqual([{ id: "task_1", columnId: "todo", title: "Round this up", notes: `From a comment on plan.txt, line 2.\n\nOpen the comment: mini://open?app=dev.mini.editor&item=comment%3A${id}&ws=ws-a` }]);
     expect(text(threads()[0])).toContain("Task made by you");
     const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     await press(button("Copy link to task"));
     expect(copy).toHaveBeenLastCalledWith("mini://open?app=dev.mini.teamboard&item=task%3Atask_1&ws=ws-a");
+    expect(mocks.toast).toHaveBeenLastCalledWith("Link copied. Paste it in Mini's search to open the task.");
     expect((await menuOf()).map((x) => text(x))).toEqual(["Copy link"]);
   });
   it("sends the lines and the person only when chosen", async () => {
