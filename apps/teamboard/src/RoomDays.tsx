@@ -38,7 +38,7 @@ export function RoomStrip({ name, id, open, days, ahead, shown, stop, panel, onD
         const before = !!cell.away && cells[i - 1]?.cell.away === cell.away, after = !!cell.away && cells[i + 1]?.cell.away === cell.away;
         return (
           <button key={day} type="button" class="whr-day" data-cell tabIndex={stop === day ? 0 : -1} data-week={week ? "" : undefined} data-away={cell.away ? "" : undefined} data-before={before ? "" : undefined} data-after={after ? "" : undefined}
-            aria-label={`${name}, ${dayName(day, days[0]?.day ?? "")}: ${cellWords(cell, !!ahead)}`} aria-expanded={shown === day} aria-controls={shown === day ? panel : undefined}
+            aria-label={`${name}, ${dayName(day, days[0]?.day ?? "")}: ${cellWords(cell, !!ahead && !ahead.notOpened)}`} aria-expanded={shown === day} aria-controls={shown === day ? panel : undefined}
             onFocus={() => onStop(day)} onClick={() => onDay(day)}>
             {cell.minutes > 0 && !cell.away && <i class="whr-taken" style={{ height: `${Math.min(100, (cell.minutes / FULL) * 100)}%` }} />}
             {cell.away ? !before && <span class="whr-off">Away</span> : cell.minutes > 0 && <span>{shortLength(cell.minutes)}</span>}
@@ -71,7 +71,7 @@ export function RoomDayOpen({ panel, name, id, day, today, open, ahead, card }: 
       <p class="whr-open-t">{dayName(day, today)}</p>
       {c.away && <p>{[awayWords(c.away, today), coverWords(c.away)].filter(Boolean).join(". ")}.</p>}
       {c.spans.length > 0 && <p>Busy {lengthWords(c.minutes)}: {busyTimes(c.spans)}.</p>}
-      {!c.away && c.spans.length === 0 && id !== null && <p class="muted">{c.unknown ? "Schedule has too many events to say more this far ahead." : ahead ? "No meetings or busy time shared for this day." : "Schedule has nothing to say here."}</p>}
+      {!c.away && c.spans.length === 0 && id !== null && <p class="muted">{c.unknown ? "Schedule has too many events to say more this far ahead." : ahead?.notOpened ? "Open Schedule here once to see meetings and busy time." : ahead ? "No meetings or busy time shared for this day." : "Schedule has nothing to say here."}</p>}
       {c.due.length === 0 ? <p class="muted">No task due.</p>
         : <ul class="whr-tasks" aria-label={`Due ${dayName(day, today)}`}>{c.due.map((t) => <li key={t.id} class="whr-free">{card(t)}</li>)}</ul>}
     </section>

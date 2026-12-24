@@ -355,6 +355,10 @@
           "incomplete": {
             "type": "boolean"
           },
+          "notOpened": {
+            "type": "boolean",
+            "description": "true when Schedule has not been open in this workspace or project on this computer yet, so shared events and who is busy or away are not known"
+          },
           "private": {
             "type": "boolean"
           },

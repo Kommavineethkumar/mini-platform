@@ -96,6 +96,8 @@ export interface EventList {
   truncated: boolean;
   /** A room held more events than were read, so the list may be missing some. */
   incomplete?: true;
+  /** Schedule has no copy of the shared schedule here yet, so who is busy or away is not known, rather than nobody. */
+  notOpened?: true;
   /** The answer holds details of events only the person can see. */
   private?: true;
   /** Only events the person asked about hosts or is asked to. */
@@ -109,6 +111,8 @@ export interface EventList {
 export interface ListOptions {
   includePrivate: boolean;
   incomplete: boolean;
+  /** This device has no copy of the shared schedule yet. */
+  notOpened?: boolean | undefined;
   /** The person's own ids here, as reminders remember them. None: whose a shared event is stays unsaid. */
   me?: readonly string[];
   /** What people answered on the shared schedule, by event. Left out when it could not all be read: then nothing is said of it. */
@@ -247,6 +251,7 @@ export function listEvents(stored: Stored[], input: unknown, now: number, opts: 
     now: localStamp(now),
     truncated: all.length > limit,
     ...(opts.incomplete ? { incomplete: true as const } : {}),
+    ...(opts.notOpened ? { notOpened: true as const } : {}),
     ...(sharesPrivate ? { private: true as const } : {}),
     ...(person ? { own: true as const } : {}),
     ...(withDetail || out.length > 0 ? { untrusted: { source: "your schedule", notice: UNTRUSTED_NOTICE } } : {}),

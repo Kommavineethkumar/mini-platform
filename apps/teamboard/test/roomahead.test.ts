@@ -38,6 +38,13 @@ describe("readAhead", () => {
   });
 });
 
+describe("before Schedule was open here", () => {
+  it("knows that nothing is known, rather than that nobody is away", () => {
+    expect(read({ notOpened: true })).toMatchObject({ notOpened: true, until: null });
+    expect(read({})?.notOpened).toBe(false);
+  });
+});
+
 describe("the days and the words", () => {
   it("shows weekdays, and a weekend day only when something is on it", () => {
     const plain = daysShown(today, [], null).map((d) => d.day.slice(5));
