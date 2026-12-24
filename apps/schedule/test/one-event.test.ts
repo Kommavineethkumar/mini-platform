@@ -27,6 +27,11 @@ describe("one event in full", () => {
     expect(read([store("e", event({ start: at(5), end: at(8) }))], { id: "e" }).when).toBe("Mon 5 Feb to Wed 7 Feb");
     expect(read([store("e", event({ start: at(5, 22), end: at(6, 1) }))], { id: "e" }).when).toBe("Mon 5 Feb, 22:00 to Tue 6 Feb, 01:00");
   });
+  it("the host of an Only me event is the person, who is not among the others", () => {
+    const mine = store("e", event({ attendees: [sam] }), true);
+    expect(read([mine], { id: "e" }, { includePrivate: true })).toMatchObject({ people: ["Sam"], who: "Sam" });
+    expect(read([store("e", event({ attendees: [sam] }))], { id: "e" }).who).toBe("Nova and Sam");
+  });
   it("a repeating event is the time that was named, or the one that is on or comes next, or the last one", () => {
     const s = store("w", event({ repeat: "weekly", until: "2024-02-20", skipped: ["2024-02-12"] }));
     expect(read([s], { id: "w@2024-02-19" })).toMatchObject({ id: "w@2024-02-19", day: "2024-02-19", noteKey: "w@2024-02-19" });
