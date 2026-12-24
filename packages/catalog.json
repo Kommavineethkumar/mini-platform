@@ -32768,14 +32768,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.7.1",
+    "version": "1.9.0",
     "sha256": "ca9071521ee43d357243620ddd050c1272948222dd1570f35203c1b7ebd09b45",
     "size": 421961,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.7.1",
+      "version": "1.9.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -33792,7 +33792,7 @@
         },
         {
           "id": "shell.views",
-          "reason": "Hand a task card to the Agent to work on, and open Schedule at the time planned for a task"
+          "reason": "Hand a task card to the Agent to work on, open Schedule at the time planned for a task, and open a note, a board or a session linked to a task"
         },
         {
           "id": "collab.messages",
