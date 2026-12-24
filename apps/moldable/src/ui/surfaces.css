@@ -222,6 +222,7 @@ button.sf-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-tree { overflow: auto; border-right: 1px solid var(--hair); }
 .sf-node { display: flex; align-items: center; gap: var(--sp-15); min-height: 28px; padding-right: var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); white-space: nowrap; }
 .sf-node:hover { background: var(--c-row-hov-c, var(--hover)); }
+.sf-node:focus-visible { outline-offset: -2px; }
 .sf-node[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .sf-viewer { min-width: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-2); }
 
@@ -256,5 +257,9 @@ button.sf-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* Forced colours drop the wash every chosen page, example, tool, file and Spotter option is marked with, and the badge's fill. */
 @media (forced-colors: active) {
   :is(.sf-opt, .sf-spot-opt, .sf-node)[aria-selected="true"], .sf-tool-title[aria-current="true"], .sf-pick:is([aria-pressed="true"], [data-on]), .sf-table tr[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
-  .sf-new { border: 1px solid CanvasText; }
+  .sf-new, .sf-tool-start li button, .sf-hunk, .sf-printed, .sf-fence, .sf-error, .sf-talk-missed { border: 1px solid CanvasText; }
 }
+
+/* More contrast: a group that stands on its fill alone gets a drawn edge, since the fill is too close to the ground to show one. */
+@media (prefers-contrast: more) { :root :is(.sf-printed, .sf-fence, .sf-error, .sf-talk-missed, .mo-error, .sf-snip > .mo-editor) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); } }
+:root[data-contrast="more"] :is(.sf-printed, .sf-fence, .sf-error, .sf-talk-missed, .mo-error, .sf-snip > .mo-editor) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }

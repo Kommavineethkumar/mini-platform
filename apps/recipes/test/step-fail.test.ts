@@ -160,8 +160,8 @@ describe("Carry on without it", () => {
     expect(gone.out).toMatchObject({ status: "partial", summary: "Ask it failed, carried on (1/2 steps done)" });
     expect(gone.out.steps[0]?.error).toBe("No installed app provides gone.away.v1.");
     const made = await run(recipe(steps, { actions: ["gone.*", "notes.*"], builtin: true }), {});
-    expect(made.out).toMatchObject({ status: "ok", summary: "1/1 steps done" });
-    expect(made.out.steps[0]).toMatchObject({ status: "skipped", quiet: true, error: "its app is not installed" });
+    expect(made.out).toMatchObject({ status: "ok", summary: "1/1 step done, without gone" });
+    expect(made.out.steps[0]).toMatchObject({ status: "skipped", quiet: true, error: "gone is turned off or not installed" });
     const stops = await run(recipe([{ action: "gone.away.v1" }, MAKE], { actions: ["gone.*", "notes.*"] }), {});
     expect(stops.out.steps).toHaveLength(1);
   });

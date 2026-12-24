@@ -184,10 +184,10 @@ it("saves an SSH host as a profile that shares one connection", async () => {
     if (!runsOn) throw new Error("Missing Runs on");
     await act(() => { runsOn.value = "ssh"; runsOn.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(() => type("Build server", "Build box"));
-    await act(() => type("deploy@build.example.com, or a name from your ssh config", "-oProxyCommand=x"));
+    await act(() => type("deploy@build.example.com", "-oProxyCommand=x"));
     expect(root.textContent).toContain("not starting with a dash");
     expect(button("Keep").hasAttribute("disabled")).toBe(true);
-    await act(() => type("deploy@build.example.com, or a name from your ssh config", "deploy@build.example.com"));
+    await act(() => type("deploy@build.example.com", "deploy@build.example.com"));
     await act(() => button("Keep").click());
     await act(() => button("Save").click());
     const saved = onSave.mock.calls[0]?.[0]?.[0];

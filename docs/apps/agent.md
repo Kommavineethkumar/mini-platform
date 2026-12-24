@@ -31,6 +31,16 @@ Under an answer, `Sources` shows what was read: web pages, PDFs and notes, as ch
 - **A tab dropped on the chat.** Drag a Browser tab over the chat and let go on `Attach to this chat`, or choose `Attach to the open chat` in the tab's menu in the sidebar. It is what picking the tab in the `@` list does: the page is read once and waits as a chip, and nothing is sent. A sleeping or snoozed tab is not woken: its chip holds the title and address only. A private tab offers neither (`src/ui/pageDrop.ts`, `test/page-drop.test.tsx`).
 - **A file dropped on the chat** (Settings › Labs › Drag a file into another app, off by default). Drag one or several files out of Files onto the chat and let go on `Attach to your message`, or choose `Add to an open app…` in the file's `More` menu. It is what giving the file's path in `Attach files…` does: each file is read once, by the same action and under your rules, and waits as a chip. Nothing is sent. Pictures are not taken this way: paste one into the message instead.
 - **A note by its title.** Type `@` and two letters of a note's title, or `@note:` for the recent ones; `Add › Add context › A note…` starts it for you. Only titles are listed. The note is read when you pick it, by the same Notes action as the note beside the chat, under your rules; when Notes does not answer, it is not asked again until you open the list anew.
+- **A task, an event, an app or a file by its name.** Type `@` and two letters, or `@task:`, `@event:`, `@app:` or `@file:` for one kind, which starts with the recent or coming ones; `Add › Add context` has `A task…`, `An event…` and `An app in Builder…` while those apps are there. Each row says what it is and where it stands: `Task · Doing · due Friday`, `Event · today 10:00`, `App · version 2`, `File · src`.
+  - **In the list.** Tasks, events and apps take at most three of the eight rows for a plain `@word`, one of each kind first. Finished tasks show only under `@task:`, after the open ones. Events are those of today and the next 30 days, a repeating one once. The row you moved to stays chosen when a slower app's rows come in.
+  - **What goes along.** The chip holds what the app's own list action says (a task is read again when you pick it), as data, with the thing's id beside it so the Agent can change the right one. Of an app only its name, what it is about and its version: not its code. The chip in your sent message opens the thing again, in its own workspace and project; a file opens in the Editor.
+  - **A file is its text.** The model gets the file as it is written, JSON and HTML too, up to 40,000 characters; a table comes as its rows. When only the start fitted, the last line of the text says how much is there. A picture, a file that is not text or one over 1 MB goes along by its name only, and the message box says so (`src/core/fileText.ts`, `test/file-text.test.ts`).
+  - **An event only you can see.** In your own workspace that is every event. It is offered, with `Private` on its row, only when Schedule already lets Chat read it (`Let Chat read my Only me events` in Schedule's settings, off by default); until then Schedule answers that you are busy, which is not offered. Its chip has a small lock, and the mark (`private` on the attachment) stays with the message when it is saved, sent again, forked, summarised or exported. The run it is given to counts as private, by the same rule as a run that read the event itself (`runWasPrivate`): the chat cannot be shared with your team or brought into another chat, and the answer takes no sources and no way back with it. Another app can hand something over as private, and can never take the mark off (`test/private-attachments.test.ts`).
+  - **What is not offered.** An app that is off, refuses or waits for your answer offers nothing, and is not asked again until you open the list anew.
+
+- **What you have open beside the chat.** With the Agent in a split or in the side panel, `Add › What's beside this` names what the panes next to it show: `Task: Call the plumber`, `Event: Design review`, `PDF: Lease`, `File: plan.md`, `App: Plant diary`, `Note: …`, `Page: …`, three by name and then how many more. One press puts them on the message, each as its `@` pick would be; the same is in the command bar as `Add what's beside this to Chat`. The Agent knows only their names until you press.
+  - **How each is read.** A task and an event by their id, with all their notes; an app by what Builder says of it; a file and a PDF by their path, as `Attach files…` does. What can't be read is said in one sentence (`Could not read “Design review”. It may be gone, or Schedule did not answer.`).
+  - **What is not offered.** An event only you can see, a file that may hold passwords or keys, a PDF from outside the workspace folder (`Add › Add context › PDF in Reader` still reads it), and a Canvas board or a Creative session, whose words the Agent has no way to read. A file named here has no second row under `From your work`, unless you selected lines in it or have edits not saved (`src/ui/besideChips.ts`, `src/ui/besideItems.ts`, `test/beside-chips.test.tsx`).
 
 - **Sources you gathered.** `Ask about these` in a note (`Sources in this note`, or rows ticked in `Your sources`) and `Ask the Agent about this` on board shapes that came from somewhere open a new chat with those sources attached. Each chip says `whole text`, `start of the text` or `quote only`: a PDF of the workspace is read whole on this device, a web page stays the words you kept. The Agent is told to answer from them alone and to say what they do not cover, also in the questions after it, until you attach something else. `Put in the note` or `Put on the board` under the answer takes it back there (`src/core/askSet.ts`, `src/ui/askSetReads.ts`, `src/ui/PutBack.tsx`; `test/ask-set.test.tsx`).
 - **Several sources side by side** (Settings › Labs › Compare sources, off by default). With 2 to 6 sources attached, `Compare these` asks your questions of all of them and answers with a table. Mini looks for every quote in its own source on this device: one that is there opens the source at the words, one that is not says `Not found in the source` ([agent-compare-sources.md](../design/agent-compare-sources.md)).
@@ -40,7 +50,43 @@ Under an answer, `Sources` shows what was read: web pages, PDFs and notes, as ch
 
 The match is `src/core/whereFrom.ts` (pure; figures as in `src/core/figures.ts`, shared with a helper's work), what was read is gathered in `src/ui/whereFromReads.ts`, and the panel is `src/ui/WhereFrom.tsx`; the shell's row is `ui/shell/src/state/whereFrom.ts`. Tests: `test/where-from.test.ts`, `test/where-from-reads.test.ts`, `test/where-from.ui.test.tsx`, `ui/shell/src/frame/Lasso.whereFrom.ui.test.ts`.
 
-The code of the rest is `apps/agent/src/core/sources.ts`, `src/ui/AnswerSources.tsx`, `src/ui/notesFromChat.ts` and `src/ui/noteMentions.ts`; the tests are `test/sources.test.ts`, `test/answer-sources.test.tsx`, `test/note-mentions.test.tsx` and `test/research-report.test.tsx`.
+The code of the rest is `apps/agent/src/core/sources.ts`, `src/ui/AnswerSources.tsx`, `src/ui/notesFromChat.ts`, `src/ui/noteMentions.ts`, `src/ui/appMentions.ts` and `src/core/picked.ts`; the tests are `test/sources.test.ts`, `test/answer-sources.test.tsx`, `test/note-mentions.test.tsx`, `test/app-mentions.test.tsx` and `test/research-report.test.tsx`.
+
+## What a run made, one press away
+
+Under a finished answer, `Made or changed` shows a chip for each thing the run made or changed in an app: a task, a note, an event, a file, an app draft, a recipe, a dish. The chip has the app's own icon and the thing's title (`Call the plumber`); its tooltip says where it opens (`Open in Board`), and a press opens that very thing. Four chips, then `+N more` shows the rest in place. The side panel has the same chips over its cards. A step you open has an `Open in Board` button too.
+
+- **What is on it.** Only what really happened, read from the run's own steps and its sub-agents': nothing that failed, was denied, was only simulated, or whose effect is not known, and nothing the run deleted again. A task made and then changed is one chip, under its newest title. A file is one chip whichever app wrote it; in the side panel, a file the `files changed` card names has no chip as well.
+- **What is left out.** A thing whose app is not installed or is switched off, an app whose view cannot open the thing itself, and an answer too long to be kept whole in the step (a very long note), since its id is then not on record.
+- **A chat tied to another project.** The thing is there, so opening it takes you to that workspace and project, as opening a task from Focus does ([below](#a-chat-tied-to-another-project)).
+
+The code is `apps/agent/src/core/madeThings.ts` (which action opens where) and `src/ui/MadeRow.tsx`; the tests are `test/made-things.test.ts` and `test/made-row.test.tsx`.
+
+## A chat tied to another project
+
+`Move to project…` in a chat's menu makes its tools work in that project, whatever the window shows. While the two differ, the chat's head has the project's name beside its folder, in the full view and in the side panel; its tooltip says that the chat works there and not in the project you have open.
+
+The chat keeps the project's workspace with its account (`acct_1/ws_1`), as Mini's own context has it. By the bare id that the host's list of places gives, the host does not know the place and uses the one that is open instead. Chats moved before December 2026 kept the bare id: each gets the whole one when the chats are listed, where exactly one of your places fits, and either spelling is taken for the same workspace (`src/core/workspaceId.ts`, `test/moved-chat.test.ts`).
+
+- **What an answer names opens there.** Mini goes to that workspace first, then opens the file at its line: a file named in the words, in a step's or a run's changes, in the chat's instructions, or in a passage of `Where does this come from?`, and a note of the run from the sidebar. Sources and `Made or changed` do the same. An answer from before the chat was moved keeps the place it worked in.
+- **Files belong to the workspace.** All projects of a workspace share its folder, so a file of another project in the same workspace opens where you are.
+- **What cannot be known from here.** A file in another workspace is not looked for before it opens; the Editor says when it is not there.
+- **What is not offered.** `Put in Terminal` is left out when the chat works in another workspace, unless it has its own folder copy: the command would wait in this workspace's folder. `See what changed` was left out already.
+- **The changes list** in a chat's details still shows the repository of the window's workspace, and a file pressed there opens from it.
+- **Copy link** names the workspace the chat is kept in, which is the one it was started in, and not its project.
+
+The code is `apps/agent/src/core/worksIn.ts`, `src/ui/openPlace.ts` and `src/ui/WorksIn.tsx`; the tests are `test/works-in.test.tsx`.
+
+## Asking in another project
+
+`Ask in another project…` in the `⋯` menu (or right-click) of a message of your own turns the menu into a list of your other projects and workspaces: the projects of this workspace first, then the workspace itself, then the others with theirs. With more than eight there is a field to find one. A press goes there and opens the Agent with your words in the message box of a new chat, with `New chat in Garden` over it. Nothing is sent: you read it and press Send.
+
+- **What goes along** is your words, up to 20,000 characters, and a web page you had attached, as its title and address only, without anything in the address that signs you in. Notes, tasks, events, files, other chats, memory and what a page said stay, and the list says `Attached items stay here.` Nothing the Agent answered goes, so an answer has no such row.
+- **The chat there** is kept in the project you picked, as `Use this project` keeps one, and has a draft of its own: a message waiting in the new chat's box there is still there. The words arrive once; a reload does not bring them back.
+- **There is no row** when you have no other place, in a bot's, mail's or task's chat, in a Room, for a message you did not send yourself, and in a chat with a run that used a private tab, ran Incognito or was kept in a Room.
+- **A place that is gone** by the time you press: Mini says so for a workspace and nothing opens; for a project it opens the project's workspace, and the chat says that the project is not there any more.
+
+The code is `apps/agent/src/core/askElsewhere.ts` and `src/ui/AskElsewhere.tsx`; the tests are `test/ask-elsewhere.test.ts` and `test/ask-elsewhere.ui.test.tsx`.
 
 ## Skills: saving, using and deciding
 
@@ -74,13 +120,15 @@ In Work mode a small request goes straight ahead. For a big one the Agent looks 
 
 The loop holds the run itself: from the moment a job turns out to be big, the run may only look, and Mini's host refuses a change too. How big is big, what "done" is checked against, and where none of this applies: [A plan before a big job](../design/agent-plan-first.md). The code is `apps/agent/src/core/plan-first.ts`, `src/core/plan-check.ts` and `src/ui/PlanCard.tsx`; the tests are `test/plan-first.test.ts`, `test/plan-first.ui.test.tsx` and `test/plan-card.test.tsx`.
 
+**Many small steps in one go.** For the same thing done to many items the Agent writes one short script (`run_script`) in place of a call for each. The script only looks, and lists what it would change; the list is shown whole before the first change, and each change is then a call like any other, with the same rules, questions, limits and way back: [Many small steps in one go](../design/agent-scripts.md). The code is `apps/agent/src/core/script.ts` and its neighbours; the tests are `test/script.test.ts`, `test/script-thread.test.ts` and `test/ui-script-steps.test.tsx`.
+
 ## "Done" only when the app shows it
 
 Mini holds each change against what the app answered: an app that says nothing was removed, or that saved another day than it was sent, is not reported as done. It costs no extra call, since most apps answer with what they saved; a written file is read back by Mini itself. The agent hears of it at once and can put it right, and what is left is said under the answer. What counts and what cannot be told: ["Done" only when the app shows it](../design/agent-changes-held.md). The code is `apps/agent/src/core/change-held.ts`; the tests are `test/change-held.test.ts`.
 
 ## What is coming up
 
-Ask "What's coming up?" or "What do I have on Friday?" and the agent looks once in every app that holds dates: Schedule, Trips, Reminders, Board, Notes, Bills, Keep in touch, Belongings, Chores, Cookbook and Habits. The answer says what matters most, and a card under it has the whole list by day, with what is late first. Press a row to open it in its app. An app that could not be read is named on the card. How it handles time zones, whole days and things that repeat is in [agent-coming-up.md](../design/agent-coming-up.md).
+Ask "What's coming up?" or "What do I have on Friday?" and the agent looks once in every app that holds dates: Schedule, Trips, Reminders, Board, Notes, Bills, Shared costs, Keep in touch, Belongings, Chores, Cookbook and Habits. Of what a team shares in Chores and Bills it lists what waits for you or for nobody, and counts what is other people's. The answer says what matters most, and a card under it has the whole list by day, with what is late first. Press a row to open it in its app. An app that could not be read is named on the card. How it handles time zones, whole days and things that repeat is in [agent-coming-up.md](../design/agent-coming-up.md).
 
 ## Moving to another model
 
@@ -139,6 +187,18 @@ The card never waits for this: a portal that is slow (5 seconds), refuses or is 
 ## Tests and outside agents
 
 A test changes nothing real: the Test Bench, `mini agent --dry-run` and a trigger's dry run only simulate what Mini's own tools would do. An outside agent (Claude Code, Codex) works with its own tools, which Mini cannot hold back, so no test starts one, neither as the bot's model nor as its fallback or the model its check-in hands over to. The Test Bench says so before you press anything; give the bot another model to test it. If Mini cannot read the list of models, the test does not start. Real runs are unchanged. The code is `apps/agent/src/core/rehearsal.ts`; the tests are `apps/agent/test/rehearsal.test.ts`.
+
+## Your rules
+
+More, then Your rules (or ⌘K), is where a person tells the agent what to keep to everywhere: "Never book before 10", "Ask me before you delete anything", "Never email Sam". It holds in every app, chat, helper, bot and scheduled job, in every workspace.
+
+- **Writing one.** Type it in plain words. Before it is saved, the sheet says what Mini will do ("Mini stops the agent from booking anything that starts before 10 AM"), or that only the agent's reading holds it. **Set what Mini checks** sets the parts by hand, which also works for a rule in another language. A message in a chat that sounds like a rule for good offers **Keep as a rule for every chat**, and so does a note typed in Memory.
+- **What Mini holds by itself.** A time, a day, a person, an app, a website or an amount. The step is stopped, or Mini asks first, whatever the chat's mode is. When the step does not say its time or its person in a way Mini can read, it asks.
+- **What it cannot see.** What a click on a website, a script or a recipe goes on to do, and what an outside assistant such as Claude Code does. There the agent's reading is all that holds a rule. Names are matched as written, so add an address beside a name. An amount is compared as a number, whatever its currency.
+- **When one was used.** The chat says it once, the rule shows how often and when, and the list below links to the chat.
+- **What a rule cannot do.** Allow a step, answer for the person or skip a question. Only the person's own press in this sheet writes, changes, pauses or removes one.
+
+Memory is what the agent knows about the person. A setup is a set of choices for one kind of work, kept with a chat. A project's instruction files hold in that project. The ready-made rules in the same sheet are switches, and hooks for developers sit under its More. The code is `core/person-rules.ts`, `person-rule-words.ts`, `person-rule-check.ts` and `person-rule-run.ts`; the choices are in D174.
 
 ## Memory
 

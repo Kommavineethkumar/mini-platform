@@ -70,7 +70,7 @@ import { stainLab, stainLineOf, type StainMark } from "./stainMarks";
 import { numbersMasked } from "./stainNumber";
 import { useGravityPlace } from "./placePane";
 import { useGravityFront } from "./gravityFront";
-import { useFrontLink } from "./frontLink";
+import { frontNow, useFrontLink } from "./frontLink";
 import { openSiteBeside, useLocalSite } from "./localSite";
 import { kinMoves, madeMoved, movedPath, placesMoved, type KinMove } from "./kinMoves";
 import { moveKeys, moveSet, renameProblem } from "./rename";
@@ -2767,6 +2767,9 @@ export function App() {
   const localSite = useLocalSite();
   // From your work (frontLink.ts): while the Agent's Add menu is open, tell it which file is in front and where, never its text.
   useFrontLink(tab, cursor, sel);
+  // An Agent beside the file can offer it (CONTRACT § 5, `beside.item`), with the same files left out: its path and name, never its text.
+  const front = frontNow(tab, 1, null);
+  useEffect(() => { try { return mini.ui?.besideItem?.(front && { kind: "file", path: front.path, title: front.name }); } catch { return undefined; /* not hosted */ } }, [front?.path, front?.name]);
   // The bar knows the pane: a dry run of a write, an open or the bar's Undo of a write, drawn from what the view already
   // holds and, for the Undo, the copies the Editor keeps for it, read from its own storage (BarDryRun.tsx).
   const keptSource = useMemo<KeptSource>(() => ({
@@ -3241,7 +3244,7 @@ export function App() {
           <Rare n={14}>{showEditor && code.off && <MenuItem icon="code" onClick={() => { setMoreMenu(null); void code.engine?.askAgain(); }}>Turn on code help</MenuItem>}</Rare>
           <Rare n={11}>{showEditor && problems.on && problems.told.now().count > 0 && <MenuItem icon="warn" shortcut={formatShortcut("F8")} onClick={() => { setMoreMenu(null); problems.step(1); }}>Next problem</MenuItem>}</Rare>
           <Rare n={8}>{names.on && <MenuItem icon="code" shortcut={formatShortcut("Mod+T")} onClick={() => names.find()}>Find a name</MenuItem>}</Rare>
-          <Rare n={4}>{names.on && !!renameHost.state().end?.canUndo && <MenuItem icon="rotate-left" onClick={() => { setMoreMenu(null); void renameHost.undo().then(() => { const { end } = renameHost.state(); if (end) mini.ui.toast(end.line); }); }}>Undo the last rename</MenuItem>}</Rare>
+          <Rare n={4}>{names.on && !!renameHost.state().end?.canUndo && <MenuItem icon="undo" onClick={() => { setMoreMenu(null); void renameHost.undo().then(() => { const { end } = renameHost.state(); if (end) mini.ui.toast(end.line); }); }}>Undo the last rename</MenuItem>}</Rare>
           <Rare n={5}>{lines.on && showEditor && isText && <MenuItem icon="sliders" onClick={() => { setMoreMenu(null); lines.show(); }}>Sort and tidy lines</MenuItem>}</Rare>
           {/* The status bar has it too, or the last run's list does ("Run something else…"). */}
           <Rare n={18}>{run.on && <MenuItem icon="play" shortcut={formatShortcut("Shift+F9")} onClick={() => { setMoreMenu(null); run.openPicker(); }}>Run…</MenuItem>}</Rare>

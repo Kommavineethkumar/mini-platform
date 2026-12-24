@@ -45,7 +45,7 @@ import { startPageLinks } from "./pageLinks";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchSiteCards } from "./siteCards";
-import { piecesLabOn, watchPieces } from "./pieces/piecesLab";
+import { watchPieces } from "./pieces/piecesLab";
 import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
 import { watchProjectTabs } from "./projectTabs";

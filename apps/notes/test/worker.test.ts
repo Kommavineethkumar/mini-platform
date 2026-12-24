@@ -14,7 +14,7 @@ describe("manifest and worker agree", () => {
     // Other apps' actions: the three `kept.items` reads (developer/kept-items.md), and, by exact id, running a recipe or
     // notebook note in its engine app, which only the view's Run and Stop buttons call (runs.worker.test.ts), adding a note's to-dos to Board (boardSend.test.ts), publishing a note as a page (orgPage.test.ts),
     // keeping and reading a note's pictures with Files (pictures.ui.test.tsx), asking Reader how the PDFs of a note are cited (references.test.ts), asking which Board tasks a note is on (onTasks.ui.test.tsx), which Canvas boards (onBoards.ui.test.tsx), and whether Terminal takes its commands (stepsThis.ui.test.tsx).
-    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["*.kept.list.v1", "*.kept.about.v1", "*.kept.item.v1", "reader.cite.details.v1",
+    expect(manifest.capabilities.find((c) => c.id === "actions.invoke")).toMatchObject({ actions: ["*.kept.list.v1", "*.kept.about.v1", "*.kept.item.v1", "reader.cite.details.v1", "agent.report.facts.v1",
       "recipes.note.run.v1", "recipes.note.stop.v1", "recipes.note.runs.v1", "moldable.notebook.run.v1", "moldable.notebook.stop.v1", "moldable.notebook.runs.v1",
       "recipes.note.schedule.v1", "teamboard.tasks.list.v1", "teamboard.project.people.v1", "teamboard.fields.list.v1", "teamboard.task.create.v1", "teamboard.task.update.v1", "portal.page.publish.v1", "portal.page.takeDown.v1", "files.picture.keep.v1", "files.picture.read.v1", "teamboard.work.tasks.v1", "canvas.copies.where.v1", "terminal.steps.ready.v1"] });
     expect((manifest as { consumes?: unknown }).consumes).toEqual([{ id: "kept.items", range: "^1.0.0", optional: true }, { id: "work.glance.creative", range: "^1.0.0", optional: true }]);
@@ -54,12 +54,20 @@ describe("notes worker actions", () => {
     expect((await worker["notes.list.v1"](undefined, ctx)).notes.map((n) => n.id)).toEqual([b.id]);
   });
 
+  it("a note in Trash is told from one that is gone by a code", async () => {
+    const { ctx } = fakeCtx();
+    const { id } = await worker["notes.create.v1"]({ text: "Packing" }, ctx);
+    await worker["notes.delete.v1"]({ id }, ctx);
+    for (const act of ["notes.copy.v1", "notes.get.v1", "notes.export.v1", "notes.append.v1"] as const) await expect(worker[act]({ id, text: "x" } as never, ctx)).rejects.toMatchObject({ code: "conflict", detail: { reason: "in_trash" } });
+  });
+
   it("rejects bad input with readable errors and never touches storage", async () => {
     const { ctx, calls } = fakeCtx();
     await expect(worker["notes.create.v1"]({ text: 5 as any }, ctx)).rejects.toThrow('"text" must be a string');
     await expect(worker["notes.create.v1"]({ text: "x".repeat(200_001) }, ctx)).rejects.toThrow(/too long/);
     await expect(worker["notes.update.v1"]({ id: "bad id" }, ctx)).rejects.toThrow(/"id"/);
     await expect(worker["notes.update.v1"]({ id: "n_missing" }, ctx)).rejects.toThrow(/No note with id n_missing/);
+    await expect(worker["notes.copy.v1"]({ id: "n_missing" }, ctx)).rejects.toMatchObject({ code: "not_found" });
     await expect(worker["notes.search.v1"]({ query: 1 as any }, ctx)).rejects.toThrow(/"query"/);
     expect(calls.filter((c) => c.op === "set")).toHaveLength(0);
   });

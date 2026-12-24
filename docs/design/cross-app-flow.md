@@ -21,7 +21,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 **Browser to Agent** (`ask.agent`): `prompt` (string); `attachments[]`, each `{ kind: "page", title, url, text }`. `text` is the page's visible text up to 4000 characters, or the person's selection. Nothing else: no profile, engine, cookie, history, tab id or webview id.
 
-**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`, `from`, where the words came from, read with `parseSource`, `ran` of a `terminal` one, and `reply`, who waits for the answer), `send`, `source`, `chat` (of `ask.agent` only); `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
+**What the Agent keeps** (`Launch`): `prefill`, `attachments[]` (`kind`, `label`, `text`, `url`, `excerpt`, `from`, where the words came from, read with `parseSource`, `ran` of a `terminal` one, and `reply`, who waits for the answer), `send`, `source`, `chat` (of `ask.agent` only), `elsewhere` (of `source: "elsewhere"` only: its once-only id and the project picked); `mode` and `recipe` only when valid. Any other field of the hand-off is dropped.
 
 **Terminal to Agent** (`ask.agent`, "Ask the Agent about it"): one attachment `{ kind: "terminal", title, text, ran? }`. `ran` is exactly `{ command, cwd?, session? }`, sent only for a command that failed by itself, is one line and holds nothing that looks like a secret (`apps/terminal/src/askLast.ts` `ranHere`, `apps/terminal/test/last-command.test.ts`). The Agent checks each field and drops any other (`apps/agent/src/core/launch.ts` `ranOf`, `apps/agent/test/launch.test.ts`), keeps it with the message and leaves it out of the prompt (`apps/agent/test/controller.test.ts`). It is where the command of "Run … again to check the fix" comes from, never a model's words (`apps/agent/src/ui/afterChanges.tsx`, `apps/agent/test/after-changes.ui.test.tsx`).
 
@@ -34,6 +34,29 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 | File in the Editor | the state of `editor.front`: `{ path, name, line, selection?: { from, to }, unsaved? }`, never a word of the file (`apps/editor/src/frontLink.ts`, `apps/editor/test/frontLink.ui.test.tsx`) | `editor.read.v1` with `{ path }`: the saved file |
 
 `@` and two letters ask `editor.files.recent.v1` with `{}` once, git's `status` once and `files.search.v1` with `{ query, byteBudget: 1 }` (names only); a file is read when it is picked (`apps/agent/test/your-work.ui.test.tsx`).
+
+**Things of other apps, to the Agent** (picked with `@`, `apps/agent/src/ui/appMentions.ts`). Asked by the person's own view while the list is open, never by a run; each app is asked by its own read-only action and an app that does not answer is asked once:
+
+| Row | What the list asks | What a pick puts on the message |
+|---|---|---|
+| a Board task | `teamboard.tasks.list.v1` with `{ query?, limit: 200 }` | the same action again with the title as `query`: title, column, due day, assignee's name, labels, what it waits for, notes. `from` is `{ kind: "task", id, title, place }`, and the tag the model sees has `task-id` |
+| a Schedule event | `schedule.events.list.v1` with `{ from, to, limit: 100 }`, today and 30 days on, once for each opening | title, day, times, link, host, people and notes, from that answer. `from` is `{ kind: "event", id, day, title, place }`, the tag has `event-id` and `event-day`. An event marked `busy` is never offered. One marked `private` comes with its words only while the person lets Chat read their Only me events; its chip has `private: true`, and the run counts as private, as one that read it does |
+| an app in Builder | `builder.apps.list.v1` with `{ find? }` | name, about, version, and that its code was not read. `from` is `{ kind: "app", id, title, place }`, `id` the `draftId`; the tag has `app-id` |
+| a file | as above | read with `{ path }` by `files.read.v1`, else `editor.read.v1`: its text from the preview Files answers (`preview.source`, else `content`, else `rows` as a table), at most 40,000 characters with a last line when it was cut (`apps/agent/src/core/fileText.ts`). `from` is `{ kind: "file", path }`, so its chip opens in Files |
+
+What is open beside the chat, by its name (`beside.item`, CONTRACT § 5; `Add › What's beside this`, `apps/agent/src/ui/besideItems.ts`): an app says which one thing its view has open, the shell tells the Agent alone while that view is on screen, and nothing is read before the person's press.
+
+| Exit | What the app says | What the press asks | What does not go |
+|---|---|---|---|
+| Board `apps/teamboard/src/Board.tsx`, the open task | `{ kind: "task", id, title }` | `teamboard.task.get.v1` with `{ id }` | its notes, people and dates, until the press |
+| Schedule `apps/schedule/src/App.tsx`, the open event | `{ kind: "event", id, day, title }`, the day of the occurrence that is open | `schedule.event.get.v1` with `{ id: "<id>@<day>" }` | an Only me event, and any event of a personal workspace: nothing is said |
+| Reader `apps/reader/src/App.tsx`, the open PDF | `{ kind: "document", path, title }` | `reader.text.v1` with `{ path, maxChars }` | a PDF from outside the workspace folder; the page and the selection |
+| Editor `apps/editor/src/App.tsx`, the file in front | `{ kind: "file", path, title }` | the read action `Attach files…` uses, with `{ path }` | a draft, a file from elsewhere, one that is not text or may hold passwords or keys (`frontNow`); edits not saved |
+| Builder `apps/builder/src/ui/App.tsx`, the open app | `{ kind: "app", id, title }`, nothing on Start | `builder.apps.list.v1` with `{}`, and the one with that id | its code |
+
+The chip is the one the "@" pick of the same thing gives, so a thing is on a message once however it was found. Tests: `apps/agent/test/beside-chips.test.tsx`, `ui/shell/src/state/besideViews.test.ts`, one in each app.
+
+Tests: `apps/agent/test/app-mentions.test.tsx` and `private-attachments.test.ts`, which read the answers those apps' own code gives.
 
 **The same chat again** (the fix still fails). Every field is optional and additive:
 
@@ -64,7 +87,7 @@ A proposed change reviewed in the Editor before it is applied is a separate hand
 
 The attachment told again holds this run only: its errors, "(new)" beside one the chat was not told of, and the end of its output, with what looks like a secret covered. A pass sends the command, folder, exit code and time, not the output.
 
-**Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`.
+**Agent to Editor** (open): `{ app: "dev.mini.editor", view: "main", params: { path, line?, column? } }`. `context: { workspace, project? }` goes along only when the run, or the chat, works in another workspace than the window: Mini goes there first and refuses a place that is not the person's. The same `context` goes with a note of such a run (Notes, `{ noteId }`), there also for another project of the same workspace (`apps/agent/src/core/worksIn.ts`, `apps/agent/test/works-in.test.tsx`).
 
 **Any app to the Editor, Files or Terminal** (coding hand-offs, CONTRACT § 3.8; no capability needed, and one app that takes it opens at once):
 
@@ -374,6 +397,27 @@ memory while the PDF is open, stores none of it, and gives it to no action: `rea
 | `apps/agent/src/ui/AnswerSources.tsx` `openSource`, `Chat.tsx` `SentChip` | `sourceView(ref)`: the page's address, a PDF's path, page and quote, or a note's or chat's id | the Browser, the Reader, Notes or the Agent, on the person's press | the same `from`; nothing is built for a private tab | `apps/agent/test/answer-sources.test.tsx` |
 | `apps/agent/src/ui/WhereFrom.tsx` ("Where does this come from?", "Check against its sources") | Open: `sourceView(ref)` with the passage as `quote`. Save to Notes: `{ capture: { title, selection, quoted: true, app, prefer }, kinFrom }`, `selection` the words, the passage as a quote and its source line, card and routing numbers hidden | the Browser, the Reader, Notes, on the person's press; saved only when they press Save in Notes' sheet | neither button is shown, and the places are taken off what was gathered (`gatherReads`) | `apps/agent/test/where-from-reads.test.ts`, `where-from.ui.test.tsx` |
 | `apps/agent/src/ui/CompareCard.tsx` (labs, Compare sources): a quote, Save to Notes | a quote: `sourceView` of its source with the quote and, for a PDF, its page. Save to Notes: `saveToNotesView` as above with the table, `## Quotes` (each found quote and its source line) and `## Sources` | the Browser, the Reader or Notes, on the person's press | only attached sources are compared, so no private tab; a run that used a private tab sends no address and no source line | `apps/agent/test/compare-ui.test.tsx`, `compare.test.ts` |
+| `apps/agent/src/ui/AskElsewhere.tsx` ("Ask in another project…" on a message of the person's own) | the Agent's own view with `context` `{ workspace, account?, org?, project? }` and `{ source: "elsewhere", crossing, prefill, attachments?, data: { project } }`: the words of that message, at most 20,000 characters, and of what it carried only web pages, `{ kind: "page", title, url }`, the address through `sourceUrl`. `crossing` is used once; it is always a draft (`DRAFT_ONLY`), in a saved chat of its own | the Agent in the workspace or project the person presses; Mini goes there first | no row in a chat with a run that used a private tab, ran Incognito or is walled in a Room, in a window in a Room, or in a bot's, mail's or task's chat (`askableMessage`) | `apps/agent/test/ask-elsewhere.test.ts`, `ask-elsewhere.ui.test.tsx` |
+
+## What the Agent opens after a run
+
+A chip under a finished answer, or the button on an opened step, opens what the run made. Only the person's own press opens one. What crosses is
+an id or a path and nothing else: no title, no text, nothing of the chat. The ids come from the answers of the run's own steps and are checked
+(`apps/agent/src/core/madeThings.ts`), and an action counts only when the app that owns the id declares it. `context` goes along only when the
+run worked in another workspace or project than the one in front (for a file, another workspace: its projects share the folder). An app that is not here has no chip. All of it is
+`apps/agent/src/ui/MadeRow.tsx` `openMade`, tested in `apps/agent/test/made-things.test.ts` and `made-row.test.tsx`.
+
+| After | Opens | View params |
+|---|---|---|
+| `notes.create`, `append`, `copy`, `update`, `restore`, `todo.add`, `todo.set`, `meeting.start` | the note in Notes | `{ noteId }` |
+| `teamboard.task.create`, `update` | the task on its board, in the project the call named | `{ task }` |
+| `schedule.event.create`, also when the event was there already | the event on its day in Schedule | `{ eventId, day }` |
+| `builder.draft.create`, `builder.app.change` | the app in Builder | `{ project }` |
+| `recipes.save`; `recipes.routine.create` | the recipe; the routine | `{ recipeId }`; `{ tab: "routines", routineId }` |
+| `files.write`, `create`, `picture.keep`; `folder.create`, `write.many` | the file in Files; the folder | `{ path }`; `{ folder }` |
+| `editor.write` | the file in the Editor | `{ path }` |
+| Flashcards `cards.add`; Trips, Cookbook, Bills, Habits, Chores, Belongings, People and Keep in touch when they add or change one | the deck, trip, dish, bill, habit, chore, thing or person | `{ deck }`, `{ trip }`, `{ dish }`, `{ bill }`, `{ habit }`, `{ chore }`, `{ thing }`, `{ person }` |
+| `spending.add`, `update` | the entry in its month | `{ month, entry }` |
 
 ## Put on a board from research apps
 
@@ -682,6 +726,8 @@ offer is there only while the other app is installed and on, and each app's `act
 | Cookbook (`apps/cookbook/src/neighbours.ts`, `notes.create.v1`) | More › "Put this week in a note", "Put the list in a note" | that week or that list as note text | Notes | dishes not in it | `apps/cookbook/test` |
 | Trips (`schedule.event.create.v1`) | "Add to Schedule…" on a plan item or booking with a time, but not on something the person sits out | its words, date, time and length | Schedule, as an Only me event | the booking code | `apps/trips/test` |
 | Trips (`apps/trips/src/costs.ts`, `mini.ui.openView` with `forTrip`; reads `sharedcosts.groups.list.v1` and `sharedcosts.costs.list.v1`) | the trip's Costs tab: "Start the costs", "Add a cost", "Open in Shared costs"; "Add its cost…" in a booking's menu | the trip's id and name, the names of the teammates who go; for a booking its title, its day once that has come, who booked it, and whom it is for when that is not everyone. It fills in a form there, which the person saves. The group keeps the trip's id, also when it is shared, so everyone on the trip finds the same costs | Shared costs (`apps/sharedcosts/src/trip.ts`) | the booking's code, phone, place and note, the plan and the packing. On a shared trip, a group that its owner has not shared stays with them, and the tab says so | `apps/trips/test/ui.test.tsx`, `ui-team.test.tsx`, `two-people.integration.test.tsx`; `apps/sharedcosts/test/ui.test.tsx` |
+| Trips (`apps/trips/src/browserWatch.ts`: `browser.watch.plan.v1`, `.create.v1`, `.edit.v1`, `.pause.v1`, `.remove.v1`, `.state.v1`) | "Watch its page…" in a booking's menu, once the person gave a public address; after that Trips changes how often it is looked at as the day comes near, and ends it when the booking is over or deleted | the address, the booking's title (its kind when the title holds the code), how often, until when, the booking's id as `ref`. The watch is `quiet`. The Browser runs `trips.pages.keep.v1` when it found something, with the lines that changed; Trips asks only how its own watches stand, never for the list or the results | Browser (`apps/browser/src/watch`) | the booking's code, phone, place, note, times and people, the trip and whether it is shared. An address that itself holds the code is the person's own choice, after a warning | `apps/trips/test/pages.browser.test.ts` (both real workers), `pageStore.test.ts`, `pages.ui.test.tsx` |
+| Trips, what a booking's page says | nothing to press: a time, a gate or a status on the page changed | the old and new line of the page, in quotes, beside the plan and on the booking; Mini's notice says only that the page of a booking changed. It waits for the end of the quiet hours set in the Browser and of Do Not Disturb. For a flight, train or bus with a time, a tick (off until the person sets it) lets one through as `notify/activity` `urgent` in the last 4 hours before the booked time, by this computer's clock. The booking changes only when the person saves its form, with a new time filled in where the page plainly gives one | only the person, on this computer (`page:<booking>` in Trips' storage) | on a shared trip everything: the address, what the page says and that there is one are in no room, file, copy, list, widget or "What changed" line, and agents and other apps are refused | `apps/trips/test/pageStore.test.ts`, `pages.ui.test.tsx` (a team's rooms and a teammate's Mini) |
 | any app, words (`share.text`; Shared costs takes them in `apps/sharedcosts/src/fromText.ts`) | "Add a shared cost" in the shell's chooser | what the cost was for, its amount, currency and day, as far as the text says them plainly; a total before other sums, and no amount when there are several. It fills in the form, in the group that is open or the first one in use, and the person can pick another | Shared costs | the rest of the text; nothing is kept until the person presses Add cost | `apps/sharedcosts/test/fromText.test.ts`, `ui.test.tsx`, `ui-team.test.tsx` |
 | Keep in touch (`schedule.event.create.v1`) | "Plan a time to talk…" in a person's menu | "Talk to <name>", date, time, 30 minutes | Schedule, as an Only me event | phone, email, address, notes | `apps/keepintouch/test` |
 | People (`apps/people/src/keepintouch-client.ts`, `keepintouch.person.add.v1`, `keepintouch.talked.v1`) | "Add them" and "We talked today" on a person's page, not on the person's own card | the name, the birthday and the other yearly days, said beside the button; for a talk, the person's id there | Keep in touch, which the Agent can read | phone, email, address, links, company, About, tags | `apps/people/test/keepintouch.test.ts`, `keepintouch.ui.test.tsx` |
@@ -1135,14 +1181,21 @@ There is no such button for an Only me event, in a personal space, or for a Note
 
 There is one such note for a meeting (one time of a series), however many people press at once. Its id is made from the event's id and
 day (`apps/notes/src/meeting/team.ts` `teamMeetingId`) and it is written only if there is no such note yet, as a team's note for today
-is. Schedule keeps nothing and nothing comes back to it. To-dos left open last time are not moved: that would write two shared notes with
+is. Schedule keeps nothing of the note. To-dos left open last time are not moved: that would write two shared notes with
 no way to do both or neither, and the steps a meeting left open are listed in the event already. Someone who can only read opens the note
 once it is there. Offline a note that is not on this device is not made. After somebody deletes it, the next press starts a new one; a
 window that comes back after a restart opens the note and never makes it (an ask older than two minutes, `at`).
 
+From when the meeting begins, open to-dos of that note that are no next step of it yet stand behind one button beside "Add a next step":
+"Add 2 to-dos from the shared notes", or the words themselves when it is one. The press adds them as the person's own next steps, each for
+the teammate its "@" names or else for the person who presses, with the day it names, and Undo takes back those that nobody has ticked off
+or made a task of. Nothing is added by itself, the note stays as it is, and from then on the two are apart: a tick in one is no tick in the
+other. A step whose words were changed no longer matches its to-do, so the button names it again.
+
 | Exit (file) | Entry points | What is sent (exact keys) | To | Private state left out | Tests |
 |---|---|---|---|---|---|
 | `apps/schedule/src/sharedNotes.ts` `findShared` | an event that others here see opened in Schedule, and Schedule back in view with it open; only when the host lists the action | `notes.meeting.team.v1` `{ key }`, as in `notes.meeting.find.v1`. The answer is `{ team, noteId? }`, from the copy of the team's notes on this device; Schedule keeps only whether there is one | Notes | the title, times, people, notes and link of the event; every word of a note | `apps/schedule/test/shared-notes.ui.test.tsx`; `apps/notes/test/teamMeeting.two-people.integration.test.tsx` |
+| `apps/schedule/src/sharedTodos.ts` `findSharedTodos` | What to talk about on an event that has begun and is not long over, for someone who may write there; again when the window is back in front | the same action with `todos: true`. The answer has `todos: [{ text, due? }]` besides, the first 20 open ones, each cut at 400 characters | Notes answers Schedule, which writes them in the team's schedule room only when the person presses: everyone there can open the note they come from | every other word of the note, who wrote them; the action answers with none unless asked | `apps/schedule/test/shared-todos.test.ts`, `shared-todos.ui.test.tsx`; `apps/notes/test/teamMeeting.two-people.integration.test.tsx` |
 | `sharedNotesView`, the press | "Start shared notes" or "Open shared notes" on the event | `openView` `{ app: "dev.mini.notes", view: "main", params: { teamMeeting: { v, at, workspace, project?, key, series?, title, start, end, dayText, timeText, people?, agenda? } } }`, the event as it is saved; `people` the names of everyone on it, `agenda` the open points under What to talk about, or the event's notes | Notes, which writes them in the team's room: everyone who can open the team's schedule could read each of them there | the join link, people's ids, whether it is live, what is typed in the form, the person's own notes. Notes drops an ask for another workspace or project than the one in front, and one whose key is an Only me event's | the same, and `apps/notes/test/teamMeeting.test.ts`, `teamMeeting.ui.test.tsx` |
 
 ## Board, Check-ins, Schedule and Notes: bring it up in a meeting
@@ -1385,7 +1438,8 @@ backlog is offered beside the Board's tasks. Nothing is written to the Board or 
 
 - **The plan** (`schedule.day.plan.v1`, `dayPlan.ts` `planDay`) changes nothing. Tasks picked for the day or due by then are in it, the
   other open ones are in `more`. Ten minutes stay free around everything, there is a break around noon, and at most four hours of tasks
-  go into a day, less on a full one. What does not fit is in `didNotFit`, with why and the next open time.
+  go into a day, less on a full one. What does not fit is in `didNotFit`, with why and the next open time; a
+  block of an earlier plan that no longer fits is in `remove` too, unless the person had moved it there.
 - **Saving it** (`schedule.day.save.v1`, `daySave.ts` `saveDay`) writes Only me events with `about` naming the task and `plan` on them,
   as one change with one Undo. All or nothing: when something is at one of the times by now, nothing is saved.
 - **Planning again** is the same call. A block that still works stays. One that a meeting landed on, or that passed unfinished, or that
@@ -1750,7 +1804,7 @@ An app that calls `mini.shared.show` (CONTRACT § 5, "Shared items") names the i
 | Exit (file) | Entry points | What is sent | To | Private state left out | Tests |
 |---|---|---|---|---|---|
 | `sdk/js/src/shared.ts` `show`, read in `ui/shell/src/state/sharedItems.ts` `sharedViews` | the item on show, each time it changes | the item's key and title (120 characters each), the app and the view: no content, no view params | the people of the workspace or project the view works in | a view in a personal workspace or a personal copy is not listed; the app says `null` for a private item | `sharedItems.ui.test.ts`, `shared.test.ts` |
-| the heartbeat of "Who is here": `ui/shell/src/state/peopleHere.ts`, built by `peopleHereLogic.ts` `liveOf` | the pane in front, on a change and every 20 s while the window is visible | the app's id and since when; the item's key, title and view when the app shared one | the people of the workspace or project the pane works in (Portal room `core/people`, not stored) | nothing without a team place; no app for Mini's own pages, Vault, Capital, an app installed for one person, or a personal copy; only "online" with "Show teammates what I have open" off | `peopleHereLogic.test.ts`, `peopleHere.ui.test.ts` |
+| the heartbeat of "Who is here": `ui/shell/src/state/peopleHere.ts`, built by `peopleHereLogic.ts` `liveOf` | the pane in front, on a change and every 20 s while the window is visible | the app's id and since when; the item's key, title and view when the app shared one | the people of the workspace or project the pane works in (Portal room `core/people`, not stored) | nothing without a team place; no app for Mini's own pages, Vault, Capital, Spending, Keep in touch, System Monitor, an app installed for one person, or a personal copy; only "online" with "Show teammates what I have open" off | `peopleHereLogic.test.ts`, `peopleHere.ui.test.ts` |
 | an ask in that heartbeat: `ui/shell/src/state/joinMe.ts` `askToJoin`, `acceptAsk`, `declineAsk`, built by `joinMeLogic.ts` `extrasOf` | "Ask", "Ask everyone" in "Here now" and the command bar; "Go there" and "Not now" on the ask | the ask: the item's app, view, key and title, and the ids of the people asked. The answer: the ask's id, and coming or not now | the people of the workspace or project (Portal room `core/people`, for about a minute, not stored); shown only to those named | nothing before a button is pressed; only the one item, also with "Show teammates what I have open" off | `joinMeLogic.test.ts`, `joinMe.ui.test.ts` |
 | Notes: `apps/notes/src/ui/useSharedNote.ts` | a note open in the team's notes | its id in the room and its first line (the title), each time either changes | the people of that workspace or project | the person's own notes, a personal copy, a note the team does not have yet, the note's other words | `apps/notes/test/collab.ui.test.tsx` |
 | the way back: `sharedItems.ts` `openShared` | a teammate's item, opened from Mini's own lists | `{ sharedItem: key }` and nothing beside it | an app of this workspace | never a teammate's view params, address or app outside the workspace | `sharedItems.ui.test.ts` |

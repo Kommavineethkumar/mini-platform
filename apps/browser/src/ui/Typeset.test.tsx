@@ -306,9 +306,9 @@ describe("margin notes", () => {
   });
 
   it("keeps nothing with both switches off", async () => {
-    settings.value = { ...DEFAULT_SETTINGS };
+    settings.value = { ...DEFAULT_SETTINGS, labsGathered: false };
     expect(await S.highlight(page, [{ block: 1, start: 0, end: 8, text: "Our life" }], "yellow")).toBeNull();
-    settings.value = { ...DEFAULT_SETTINGS, labsTypeset: true };
+    settings.value = { ...DEFAULT_SETTINGS, labsGathered: false, labsTypeset: true };
     expect(await S.highlight(page, [{ block: 1, start: 0, end: 8, text: "Our life" }], "yellow")).not.toBeNull();
   });
 });

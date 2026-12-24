@@ -18,7 +18,7 @@ import { FrameMenuButton } from "../FrameMenu";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { appStatusLabel, entryHint, SplitButton, TabCloseButton, useScrollFade } from "../shared";
+import { appStatusLabel, entryHint, RowRun, SplitButton, TabCloseButton, useScrollFade } from "../shared";
 import { useOptimisticCurrent } from "../useCurrent";
 
 /**
@@ -173,6 +173,7 @@ function Strip() {
               <li key={key} class="lamp-tb" data-st={rowState(e)}>
                 <button type="button" class="lamp-hit" title={entryHint(e)} aria-current={key === currentKey ? "true" : undefined} onClick={() => void activate(e)}>
                   <span>{e.title}</span>
+                  <RowRun e={e} />
                 </button>
                 <TabCloseButton entry={e} class="lamp-x" size={11} />
               </li>

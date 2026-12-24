@@ -21,7 +21,7 @@ import { useIndicator } from "../indicator";
 import { frameApps, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import { useNarrow } from "../narrow";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { AGENT_APP, appStatusLabel, entryHint, paneKind, SCROLL_MARGIN, SplitButton, TabCloseButton, useDismissLayer, useFrameLists } from "../shared";
+import { AGENT_APP, appStatusLabel, entryHint, paneKind, SCROLL_MARGIN, RowRun, SplitButton, TabCloseButton, useDismissLayer, useFrameLists } from "../shared";
 import { pairOf, positionOf, twoDigit } from "./pairs";
 import { InboxButton } from "../../Inbox";
 
@@ -66,6 +66,7 @@ function Row({ e, n, current, onPick }: { e: SbEntry; n: number; current: boolea
       <button type="button" class="po-pick" aria-label={hint} title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <b aria-hidden="true">{twoDigit(n)}</b>
         <span>{e.title}</span>
+        <RowRun e={e} />
       </button>
       <TabCloseButton entry={e} class="po-x" size={14} stroke={2.4} />
     </li>
@@ -178,7 +179,7 @@ function Field() {
       <div class="po-head">
         {/* --po-len lets the narrow band fit the name to its box (poster.css): the mock's clamp alone cut "Dashboard" to "Dashb…". */}
         {/* With nothing open there is no name: the box stays (the band's height) but is no heading, so no empty heading is announced. */}
-        <Name class="po-name" style={{ "--po-len": String([...appName].length) }}><span class="po-nm" data-cut-tip="">{appName}</span></Name>
+        <Name class="po-name" style={{ "--po-len": String([...appName].length), "--po-word": String(Math.max(1, ...appName.split(/\s+/).map((w) => [...w].length))) }}><span class="po-nm" data-cut-tip="">{appName}</span></Name>
         <button ref={btn} type="button" class="po-lbtn" aria-expanded={narrow ? open : undefined} aria-controls={bodyId}
           aria-label={open ? "Close the lists" : "Open the lists"} onClick={() => send({ type: "toggle" })}>
           {open ? "Close" : "Lists"}

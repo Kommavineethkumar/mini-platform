@@ -3,6 +3,7 @@
 // opens them, so an answer needs nothing from the app to be drawn, and nothing is looked up until a press.
 import { isWindowsPath, tidyPath } from "@mini/kit/src/nativePath";
 import type { Conversation, ConversationSummary } from "../core/types";
+import { fileElsewhere, type PlacedRun } from "../core/worksIn";
 import { openInEditor, toastError } from "./common";
 import { fileSearchSource } from "./composerAdd";
 import type { Controller } from "./controller";
@@ -10,7 +11,7 @@ import { fileRefOf, refText, type FileRef } from "./fileRefs";
 import { chatKinFrom } from "./sidebar";
 
 type Host = Pick<Controller, "mini" | "state"> & Partial<Pick<Controller, "folderTaken">>;
-type Chat = Pick<Conversation | ConversationSummary, "id" | "archived" | "lastRunId" | "worktree">;
+type Chat = Pick<Conversation | ConversationSummary, "id" | "archived" | "lastRunId" | "worktree" | "projectId" | "projectWorkspace">;
 
 /** The chat on screen: the open one, or the one the run shown on its own (`runId`, the Run view) belongs to. */
 export function chatShown(c: Pick<Controller, "state">, runId?: string): Chat | undefined {
@@ -74,8 +75,33 @@ export const forgetRoots = () => roots.clear();
 
 // ------------------------------------------------------------------ opening
 
-/** Open a file Mini itself listed (a change, a step's diff). An absolute path is first put as the workspace names it. */
-export function openFileAt(c: Host, path: string, line?: number, column?: number, kinFrom?: string): void {
+/**
+ * Open a file Mini itself listed (a change, a step's diff). An absolute path is first put as the workspace names it. `run` is the
+ * one that touched it: a file it touched in another workspace opens there.
+ */
+export function openFileAt(c: Host, path: string, line?: number, column?: number, kinFrom?: string, run?: PlacedRun): void {
+  const there = fileElsewhere(run, c.state.conv, c.mini.context);
+  if (there) { void openThere(c, path, there, { line, column }).then((opened) => { if (!opened) openFileHere(c, path, line, column, kinFrom); }); return; }
+  openFileHere(c, path, line, column, kinFrom);
+}
+
+/**
+ * Open a file in the workspace it is in, which is not this one. No app is told what is in another workspace, so it is not looked for
+ * first: the Editor says there when it is gone. A full path that is in this workspace after all (a chat's own folder copy) is not
+ * opened: false, for the caller to open it here.
+ */
+async function openThere(c: Host, path: string, place: { workspace: string; project?: string }, at: { line?: number; column?: number }): Promise<boolean> {
+  if (isAbsolute(path)) {
+    const from = c.mini.context?.workspace, here = await statOf(c, path);
+    if (c.mini.context?.workspace !== from) return true;
+    if (here?.exists) return false;
+  }
+  if (!openInEditor(c, path, at.line, at.column, undefined, place)) toastError(c, "Could not open that file from here.");
+  return true;
+}
+
+/** The same for a file of this workspace, whatever chat is open: what git lists here. */
+export function openFileHere(c: Host, path: string, line?: number, column?: number, kinFrom?: string): void {
   if (!isAbsolute(path) || typeof c.mini.cap !== "function") { openInEditor(c, path, line, column, kinFrom); return; }
   const at = c.mini.context?.workspace;
   void workspacePath(c, path).then((p) => { if (c.mini.context?.workspace === at) openInEditor(c, p, line, column, kinFrom); });
@@ -112,15 +138,18 @@ export type Opened = "opened" | "missing" | "many" | "left";
 /**
  * Open a place written by a model or a program. It is looked for in the chat's own folder copy when the chat has one, else in the
  * workspace; a name that is not there as written but fits exactly one file opens that file; and one that is nowhere says so and
- * opens nothing. When the host cannot say, the Editor is asked, which explains itself.
+ * opens nothing. When the host cannot say, the Editor is asked, which explains itself. In a chat, or a `run`, that worked in
+ * another workspace it is that workspace's file, and opens there.
  */
-export async function openPlace(c: Host, ref: FileRef, chat?: Chat): Promise<Opened> {
+export async function openPlace(c: Host, ref: FileRef, chat?: Chat, run?: PlacedRun): Promise<Opened> {
   const at = c.mini.context?.workspace;
   const left = () => c.mini.context?.workspace !== at;
   const open = (path: string): Opened => { if (!openTable(c, ref, path)) openInEditor(c, path, ref.line, ref.column, chatKinFrom(chat, c.state.runs)); return "opened"; };
   const copy = chat?.worktree?.path && !ref.path.startsWith(COPIES) ? slashes(chat.worktree.path).replace(/\/+$/, "") : undefined;
   const absolute = isAbsolute(ref.path);
   const path = !absolute && copy ? `${copy}/${ref.path}` : ref.path;
+  const there = fileElsewhere(run, chat, c.mini.context);
+  if (there && await openThere(c, path, there, ref)) return left() ? "left" : "opened";
   const st = await statOf(c, path);
   if (left()) return "left";
   if (!st || st.exists) {
@@ -157,6 +186,13 @@ function placeOf(e: MouseEvent | KeyboardEvent, doc: Document): { el: Element; r
   return ref ? { el, ref } : null;
 }
 
+/** The run whose words a name stands in: the answer it is part of in the thread, or the run shown on its own (`runId`). */
+function runAt(c: Host, el: Element, runId?: string): PlacedRun | undefined {
+  const item = el.closest("[data-item]")?.getAttribute("data-item"), it = item ? c.state.conv?.items.find((x) => x.id === item) : undefined;
+  const id = it?.kind === "run" ? it.runId : runId;
+  return id ? c.state.runs?.[id] : undefined;
+}
+
 /** Listen for presses on file names; returns the function that stops. `runId`: the run a Run view shows. */
 export function installFileOpen(c: Host, runId?: string, doc: Document = document): () => void {
   const opening = new Set<string>();
@@ -167,7 +203,7 @@ export function installFileOpen(c: Host, runId?: string, doc: Document = documen
     const key = refText(hit.ref);
     if (opening.has(key)) return;
     opening.add(key);
-    void openPlace(c, hit.ref, chatShown(c, runId)).finally(() => opening.delete(key));
+    void openPlace(c, hit.ref, chatShown(c, runId), runAt(c, hit.el, runId)).finally(() => opening.delete(key));
   };
   doc.addEventListener("click", press);
   doc.addEventListener("keydown", press);
