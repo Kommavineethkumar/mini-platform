@@ -30,7 +30,12 @@ const NAMESPACES: Record<string, string> = {
   "http://rssnamespace.org/feedburner/ext/1.0": "feedburner",
 };
 
-export interface XmlLimits { nodes?: number; depth?: number }
+export interface XmlLimits {
+  nodes?: number;
+  depth?: number;
+  /** The text is a web page: more elements hold nothing, a new list item ends the last one, and "/>" ends no element, and blank text is one space. */
+  html?: true;
+}
 
 const ATTR = /([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
 
@@ -51,18 +56,31 @@ const SIBLINGS = new Set(["item", "entry"]);
 
 /** HTML elements that hold nothing: a site that writes its HTML straight into the feed does not close them. */
 const EMPTY = new Set(["br", "hr", "img", "wbr"]);
+const EMPTY_HTML = new Set([...EMPTY, "area", "base", "col", "embed", "input", "link", "meta", "param", "source", "track"]);
+
+/** In a web page: elements that a new one of this name ends, and those that it does not look past. */
+const ENDS: Record<string, { these: Set<string>; within: Set<string> }> = {
+  li: { these: new Set(["li"]), within: new Set(["ul", "ol", "menu"]) },
+  tr: { these: new Set(["tr"]), within: new Set(["table"]) },
+  td: { these: new Set(["td", "th"]), within: new Set(["tr", "table"]) },
+  dt: { these: new Set(["dt", "dd"]), within: new Set(["dl"]) },
+  p: { these: new Set(["p"]), within: new Set(["a", "table", "td", "th", "button", "div", "li", "article", "section"]) },
+};
+for (const name of ["th", "dd"]) ENDS[name] = ENDS[name === "th" ? "td" : "dt"] as (typeof ENDS)[string];
+for (const name of ["address", "article", "aside", "blockquote", "div", "dl", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "main", "nav", "ol", "pre", "section", "table", "ul"]) ENDS[name] = ENDS.p as (typeof ENDS)[string];
 
 /** The document as a tree under a node named "#doc". Never throws; what cannot be read is left out. */
 export function parseXml(src: string, limits: XmlLimits = {}): XmlNode {
-  const maxNodes = limits.nodes ?? 200_000, maxDepth = limits.depth ?? 100;
+  const maxNodes = limits.nodes ?? 200_000, maxDepth = limits.depth ?? 100, page = limits.html === true;
   const doc: XmlNode = { name: "#doc", ns: "", attrs: {}, kids: [] };
   const open: { node: XmlNode; raw: string; scope: Record<string, string> }[] = [{ node: doc, raw: "", scope: {} }];
   const top = () => open[open.length - 1] as (typeof open)[number];
-  let nodes = 0, textFrom = 0, at = 0;
+  let nodes = 0, textFrom = 0, at = 0, endTags = 0;
   const flush = (to: number) => {
+    if (page && to > textFrom && !/\S/.test(src.slice(textFrom, to))) { top().node.kids.push(" "); nodes++; return; }
     if (to > textFrom) { top().node.kids.push(decodeEntities(src.slice(textFrom, to))); nodes++; }
   };
-  while (nodes < maxNodes) {
+  while (nodes < maxNodes && !(page && endTags > maxNodes * 3)) {
     const lt = src.indexOf("<", at);
     if (lt < 0) break;
     const c = src.charCodeAt(lt + 1);
@@ -100,6 +118,7 @@ export function parseXml(src: string, limits: XmlLimits = {}): XmlNode {
       const gt = src.indexOf(">", lt);
       if (gt < 0) break;
       flush(lt);
+      endTags++;
       const raw = src.slice(lt + 2, gt).trim().toLowerCase();
       // Closes the nearest one with its name, and with it whatever was left open inside. An end with no start is nothing.
       for (let i = open.length - 1; i > 0; i--) if (open[i]?.raw === raw) { open.length = i; break; }
@@ -110,11 +129,17 @@ export function parseXml(src: string, limits: XmlLimits = {}): XmlNode {
     const gt = tagEnd(src, lt + 1);
     if (gt < 0) break;
     flush(lt);
-    const closed = src.charCodeAt(gt - 1) === 47;
+    const closed = !page && src.charCodeAt(gt - 1) === 47;
     const inside = src.slice(lt + 1, closed ? gt - 1 : gt);
     const raw = (/^[^\s/]+/.exec(inside)?.[0] ?? "").toLowerCase();
     const attrs = attributes(inside.slice(raw.length));
     if (SIBLINGS.has(raw)) for (let i = open.length - 1; i > 0; i--) if (open[i]?.raw === raw) { open.length = i; break; }
+    const ends = page && Object.hasOwn(ENDS, raw) ? ENDS[raw] : undefined;
+    if (ends) for (let i = open.length - 1; i > 0; i--) {
+      const name = open[i]?.raw ?? "";
+      if (ends.these.has(name)) { open.length = i; break; }
+      if (ends.within.has(name)) break;
+    }
     const parent = top();
     let scope = parent.scope;
     for (const key of Object.keys(attrs)) {
@@ -128,7 +153,7 @@ export function parseXml(src: string, limits: XmlLimits = {}): XmlNode {
     parent.node.kids.push(node);
     nodes++;
     // Past the depth cap an element is kept without what is inside it: that lands in the deepest one we hold open.
-    if (!closed && !EMPTY.has(raw) && open.length <= maxDepth) open.push({ node, raw, scope });
+    if (!closed && !(page ? EMPTY_HTML : EMPTY).has(raw) && open.length <= maxDepth) open.push({ node, raw, scope });
     at = textFrom = gt + 1;
   }
   if (nodes < maxNodes) flush(src.length);
