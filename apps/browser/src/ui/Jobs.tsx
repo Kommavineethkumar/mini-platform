@@ -16,6 +16,7 @@ import { activeTab } from "../state";
 import { copyAndToast } from "../tabActions";
 import { SiteTile } from "./common";
 import { focusFell } from "./focusFell";
+import { sentence, whenSaid } from "../watch/core/list";
 import "./Jobs.css";
 
 export const JOB_KEY = "Mod+Shift+Enter";
@@ -151,7 +152,7 @@ function KeepPlace({ within }: { within: { current: HTMLElement | null } }) {
 }
 
 /** "Every day at 08:00, when it is different". */
-const repeats = (r: NonNullable<Job["repeat"]>): string => `${r.when.charAt(0).toUpperCase()}${r.when.slice(1)}${r.speak === "each" ? "" : ", when it is different"}`;
+const repeats = (r: NonNullable<Job["repeat"]>): string => `${sentence(whenSaid(r.when))}${r.speak === "each" ? "" : ", when it is different"}`;
 
 /** mini://answers: every job, newest first, until the person removes it. */
 export function AnswersPage({ onOpen, onShowTab }: { onOpen: OpenPage; onShowTab(id: string): void }) {

@@ -31,16 +31,19 @@ function asked(w: Pick<Watch, "rule" | "ask" | "part">): string {
   if (w.rule.kind === "posts" && !w.part) return sentence(newWords({ n: 2 }, w.ask).replace("2 ", ""));
   if (isShopRule(w.rule)) return shopRuleName(w.rule);
   if (w.rule.kind === "says") return w.rule.not ? `“${w.rule.words}” is gone` : `It says “${w.rule.words}”`;
-  return cut(w.ask, 120);
+  return sentence(cut(w.ask, 120));
 }
 export const sentence = (s: string): string => s.slice(0, 1).toUpperCase() + s.slice(1);
+
+/** "every day at 08:00", as a watch keeps it, with the time the way the person's clock says it. */
+export const whenSaid = (when: string): string => when.replace(/\b(\d\d):(\d\d)$/, (_, h, m) => new Date(2000, 0, 1, Number(h), Number(m)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
 
 /** "Today at 14:05", "Tomorrow", "3 March", "3 March 2027": a day a person can place. */
 export function dayWords(at: number, now: number, time = false): string {
   const d = new Date(at), n = new Date(now), start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((start(d) - start(n)) / DAY);
   const day = days === 0 ? "today" : days === 1 ? "tomorrow" : days === -1 ? "yesterday" : d.toLocaleDateString(undefined, { day: "numeric", month: "long", ...(d.getFullYear() === n.getFullYear() ? {} : { year: "numeric" }) });
-  return time ? `${day} at ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : day;
+  return time ? `${day} at ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : day;
 }
 /** "just now", "12 min ago", "3 hours ago", then the day. */
 export function since(at: number, now: number): string {

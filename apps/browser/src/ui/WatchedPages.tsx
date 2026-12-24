@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Banner, Button, Dialog, Empty, IconButton, MenuItem, MenuSep, PageHead, useDelayed, type IconName } from "@mini/kit";
 import { mini } from "../mini";
 import { hostName } from "../watch/core/page";
-import { GROUPS, endsSoon, groupOf, inOrder, lineOf, sentence, wants, type WatchGroup } from "../watch/core/list";
+import { GROUPS, endsSoon, groupOf, inOrder, lineOf, sentence, wants, whenSaid, type WatchGroup } from "../watch/core/list";
 import { troubleOf, type Fix } from "../watch/core/trouble";
 import { MINUTE } from "../watch/core/types";
 import type { ShownWatch } from "../watch/worker";
@@ -46,15 +46,15 @@ function fixOf(w: ShownWatch, open: (w: ShownWatch) => void): Act | undefined {
   };
   return fix && { label: fix.label, icon: FIX_ICON[fix.do], run: run[fix.do] };
 }
-/** The one thing to do about a row, by how it goes. */
-function actOf(w: ShownWatch, now: number, open: (w: ShownWatch) => void): Act {
+/** The one thing to do about a row, by how it goes. A page that is watched and stands still needs nothing. */
+function actOf(w: ShownWatch, now: number, open: (w: ShownWatch) => void): Act | null {
   const group = groupOf(w);
   if (group === "over") return { label: "Watch again", icon: "refresh", run: () => keepWatch(w) };
   if (group === "paused") return { label: "Resume", icon: "play", run: () => pauseWatch(w, false) };
   if (group === "trouble") return fixOf(w, open) ?? { label: "Check now", icon: "refresh", run: () => checkNow(w) };
   if (w.file?.held && !w.file.held.wait) return { label: "See why", icon: "info", run: () => askWatch({ url: w.url, watch: w }) };
   if (endsSoon(w, now)) return { label: "Keep watching", icon: "clock", run: () => keepWatch(w) };
-  return { label: "Pause", icon: "pause", run: () => pauseWatch(w, true) };
+  return w.lastChangeAt ? { label: "See changes", icon: "history", run: () => { historyShown.value = w.id; } } : null;
 }
 
 export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatch): void; onOpenBackground?(w: ShownWatch): void }) {
@@ -99,7 +99,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
     if (!was || !focusFell()) return;
     moved.current = undefined;
     const row = page.current?.querySelector<HTMLElement>(`[data-watch-act="${was.id}"] button`), left = links();
-    (row ?? left[Math.min(was.at, left.length - 1)] ?? heading.current)?.focus({ preventScroll: true });
+    (row ?? left.find((el) => el.dataset.watch === was.id) ?? left[Math.min(was.at, left.length - 1)] ?? heading.current)?.focus({ preventScroll: true });
   }, [all]);
   const rowKey = (e: KeyboardEvent, w: ShownWatch) => {
     if (e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -143,7 +143,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
           {!menuRow.table && <MenuItem icon="list" onClick={pick(() => setLog(menuRow.id))}>{kept ? "Log…" : "Keep a log…"}</MenuItem>}
           {groupOf(menuRow) !== "over" && <MenuItem icon="bell" check={menuRow.tell === "notice"} onClick={pick(() => void setRightAway(menuRow, menuRow.tell !== "notice"))}>Tell me right away</MenuItem>}
           {groupOf(menuRow) !== "over" && <MenuItem icon="refresh" onClick={pick(() => void act(menuRow, () => checkNow(menuRow)))}>Check now</MenuItem>}
-          {menuRow.status === "on" && actOf(menuRow, now, onOpen).label !== "Pause" && <MenuItem icon="pause" onClick={pick(() => void act(menuRow, () => pauseWatch(menuRow, true)))}>Pause</MenuItem>}
+          {menuRow.status === "on" && <MenuItem icon="pause" onClick={pick(() => void act(menuRow, () => pauseWatch(menuRow, true)))}>Pause</MenuItem>}
           <MenuSep />
           {onOpenBackground && <MenuItem icon="plus" onClick={pick(() => onOpenBackground(menuRow))}>Open in new tab</MenuItem>}
           <MenuItem icon="copy" onClick={pick(() => void copyAddress(menuRow.url))}>Copy address</MenuItem>
@@ -175,7 +175,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
 
 function Row({ w, group, now, words, open, onOpen, onKey, onAct, onMenu }: { w: ShownWatch; group: WatchGroup; now: number; words: readonly string[]; open: boolean; onOpen(): void; onKey(e: KeyboardEvent): void; onAct(run: () => unknown): void; onMenu(x: number, y: number, opener: HTMLElement): void }) {
   const name = w.title || hostName(w.url), line = lineOf(w, now), act = actOf(w, now, onOpen);
-  const about = [wants(w), group === "over" ? "" : w.when, setUpBy(w)].filter(Boolean).join(" · ");
+  const about = [wants(w), group === "over" ? "" : whenSaid(w.when), setUpBy(w)].filter(Boolean).join(" · ");
   return (
     <li class={`hist-row rl-row wp-row${group === "paused" ? " read" : ""}`}>
       <SiteTile url={w.url} title={name} />
@@ -185,10 +185,10 @@ function Row({ w, group, now, words, open, onOpen, onKey, onAct, onMenu }: { w: 
         <span class="ho" dir="auto">{about}</span>
         <span class="wp-line" data-tone={line.tone}>{line.text}{line.quote && <>{": "}<q dir="auto">{line.quote}</q></>}</span>
       </button>
-      <span class="row-acts">
+      {act && <span class="row-acts rl-done" data-watch-act={w.id}><Button size="sm" kind="ghost" icon={act.icon} label={`${act.label}: ${name}`} title={act.label} onClick={() => onAct(act.run)}><span class="rl-word">{act.label}</span></Button></span>}
+      <span class="row-acts rl-done">
         <IconButton icon="more" label={`More for ${name}`} size={13} haspopup="menu" expanded={open} onClick={(e) => { const el = e.currentTarget as HTMLElement, p = anchorBelow(el, ROW_MENU_WIDTH); onMenu(p.x, p.y, el); }} />
       </span>
-      <span class="row-acts rl-done" data-watch-act={w.id}><Button size="sm" kind="ghost" icon={act.icon} label={`${act.label}: ${name}`} title={act.label} onClick={() => onAct(act.run)}><span class="rl-word">{act.label}</span></Button></span>
     </li>
   );
 }
