@@ -213,7 +213,7 @@ describe("when it is ready", () => {
     await dinner("a1", "Dal"); await put(cookKey("a1", "me1"), { name: "Ben" }, "me1"); await open(); const row = (): string => meals()[0] ?? "";
     await press("More for Dal"); await press("Say when it is ready");
     expect(text()).toContain("Everyone in Flat 4 sees this."); expect(has("Give no time")).toBe(false);
-    await press("Save"); expect(text()).toContain("Give a time, like 19:30.");
+    expect((find("About") as HTMLInputElement).value).toBe("19:00"); await write("About", ""); await press("Save"); expect(text()).toContain("Give a time, like 19:30.");
     await press("7:30"); await press("Save");
     expect(row()).toMatch(/^Thursday: Dal, You cook, ready about 7:30\sPM$/); expect(text()).toMatch(/Dal, today: ready about 7:30\sPM\./);
     expect(team.all("dinners").find((e) => e.id === cookKey("a1", "me1"))?.value).toEqual({ name: "Ben", ready: "19:30" });

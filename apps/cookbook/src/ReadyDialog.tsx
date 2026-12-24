@@ -5,11 +5,13 @@ import { words } from "./api";
 import type { Planned } from "./dinners";
 import { clock } from "./remind";
 
-const OFTEN = ["18:00", "18:30", "19:00", "19:30", "20:00", "20:30"];
+/** Where the field starts: an empty time field shows an hour nobody chose. */
+const USUAL = "19:00";
+const OFTEN = ["18:30", "19:00", "19:30", "20:00", "20:30"];
 
 export function ReadyDialog({ meal, place, onSave, onClose }: { meal: Planned; place: string; onSave: (at: string) => Promise<void>; onClose: () => void }) {
   const had = meal.cooks?.ready ?? "";
-  const [at, setAt] = useState(had), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const [at, setAt] = useState(had || USUAL), [busy, setBusy] = useState(false), [error, setError] = useState("");
   async function save(to: string, given = true): Promise<void> {
     if (busy) return;
     if (given && !to) { setError("Give a time, like 19:30."); return; }
