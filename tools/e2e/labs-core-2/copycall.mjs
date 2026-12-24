@@ -4,7 +4,7 @@ import { startRealHost } from "../lib.mjs";
 import { CHROME, setLab, labIsOn, reload, shot, run, assert } from "./lib.mjs";
 
 const FLAG = "copycall";
-const LAB = "Copy as call";
+const LAB = "See the command behind an action";
 // boot() skips onboarding, which hides Quick start, so the host and page are set up here.
 const BINARY = process.env.MINI_E2E_BINARY || join(process.env.HOME, ".cache/mini-labs-verify-bin/mini");
 const host = await startRealHost(BINARY);

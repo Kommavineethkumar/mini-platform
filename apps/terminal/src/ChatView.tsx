@@ -2,7 +2,7 @@
 // scrollback (chatView.ts turns it into messages) and types what the person writes into the same shell, so nothing runs
 // that the terminal would not run. Switching back shows the terminal exactly as it is.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton } from "@mini/kit";
+import { Button, Icon, IconButton, IconSwapButton } from "@mini/kit";
 import type { AgentInfo } from "./agents";
 import { statusText } from "./agents";
 import { copyToClipboard } from "./live";
@@ -34,10 +34,6 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
   const stick = useRef(true);
   // Scrolled up to read: new messages no longer pull the view down, and a button offers the way back.
   const [away, setAway] = useState(false);
-  const [copied, setCopied] = useState(-1);
-  const copy = (i: number, text: string) => {
-    void copyToClipboard(text).then((ok) => { if (!ok) return; setCopied(i); setTimeout(() => setCopied((c) => (c === i ? -1 : c)), 1500); });
-  };
   const toLatest = () => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; stick.current = true; setAway(false); };
   const source = useRef(p.source);
   source.current = p.source;
@@ -116,7 +112,7 @@ export function ChatView(p: { source: ChatSource; agent: AgentInfo | null; ended
                 ? (
                   <div key={i} class="chat-msg assistant">
                     <div class="chat-text"><Markdown text={it.text} /></div>
-                    <span class="chat-copy"><IconButton icon={copied === i ? "check" : "copy"} label={copied === i ? "Copied" : "Copy this reply"} size={14} onClick={() => copy(i, it.text)} /></span>
+                    <span class="chat-copy"><IconSwapButton icon="copy" activeIcon="check" label="Copy this reply" activeLabel="Copied" size={14} onClick={() => copyToClipboard(it.text)} /></span>
                   </div>
                 )
                 : <div key={i} class={`chat-msg ${it.kind}`}><div class="chat-text">{it.text}</div></div>)}

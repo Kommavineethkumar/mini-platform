@@ -4,6 +4,7 @@
 //
 // The pane's `scroll-padding` is the part of it covered by chrome (the floating toolbar, a sidebar's breathing room): the
 // layout sees the pane without it, and `.pages` sits inside it, so page 1 clears the toolbar at the top.
+import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ZOOM_MAX, ZOOM_MIN } from "../core";
 import type { PdfDocument } from "../pdf";
@@ -81,6 +82,8 @@ export interface PageScrollerProps {
   find?: ScrollerFind | null;
   /** Study's marks and their margin dots, or null for none. They never take a press meant for the page's words. */
   study?: ScrollerStudy | null;
+  /** Something more to lay over a page near the view (the Labs tools), placed by its box. */
+  over?: (box: PageBox) => ComponentChildren;
   handle(h: PageScrollerHandle | null): void;
 }
 
@@ -137,7 +140,7 @@ function nearestPages(centre: number, pages: number, count: number): Set<number>
  *  row, and only while that page is still the one reported (`spotFor`). */
 interface Reading extends Spot { axis: "x" | "y"; alt?: AltSpot }
 
-export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, study, handle }: PageScrollerProps) {
+export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, onShownZoom, onLink, find, study, over, handle }: PageScrollerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [pane, setPane] = useState<Pane | null>(null);
   const [sizes, setSizes] = useState<ReadonlyMap<number, Size>>(() => new Map());
@@ -746,6 +749,7 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
             find={litFind && b.page === passage?.page ? litFind : b.page === hitPage ? hitFind : pageFind} />
         : empty(b))}
       {study && study.marks.length > 0 && <StudyLayer layout={layout} near={near} study={study} />}
+      {over && layout.boxes.map((b) => (near.has(b.page) ? over(b) : null))}
       {lit && litBox && (
         <div class="placeLit" aria-hidden="true" data-place-lit={lit.out ? "out" : "on"}
           style={{ left: `${litBox.x + lit.x * litBox.w}px`, top: `${litBox.y + lit.y * litBox.h}px`, width: `${lit.w * litBox.w}px`, height: `${lit.h * litBox.h}px` }} />

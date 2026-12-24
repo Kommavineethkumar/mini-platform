@@ -23,7 +23,7 @@ const loadPanels = async () => {
   panels = { CommandsPanel: a.CommandsPanel, ProblemsPanel: b.ProblemsPanel };
 };
 
-let FilterView: typeof import("./OutputFilter").OutputFilter | null = null;
+let FilterView: typeof import("./OutputFilterPanel").OutputFilter | null = null;
 
 /** Tells whoever shows a log that some session's log changed. */
 class Bus {
@@ -125,7 +125,7 @@ export function useCommandLabs(d: CommandLabsDeps): CommandLabs {
       return;
     }
     now.current.showTerminal(id);
-    void import("./OutputFilter").then((m) => { FilterView = m.OutputFilter; if (now.current.activeId === id) setFiltering({ id, n: e.n }); }, () => mini.ui.toastError("Could not open the filter. Try again."));
+    void import("./OutputFilterPanel").then((m) => { FilterView = m.OutputFilter; if (now.current.activeId === id) setFiltering({ id, n: e.n }); }, () => mini.ui.toastError("Could not open the filter. Try again."));
   };
   const closeFilter = useCallback(() => { setFiltering(null); now.current.session()?.focus(); }, []);
 

@@ -41,12 +41,17 @@ export interface AskBoxProps {
   bot?: string;
   /** While busy, Enter holds the words and they go when the answer is in. `"stopped"` lets go of them instead: they stay in the box. */
   hold?: "going" | "done" | "stopped";
+  /** The words were sent from the box at home while Mini was busy: they wait here, held. */
+  startHeld?: boolean;
+  /** Home only: sent while Mini is busy with its own chat. The words go on in the conversation, held. */
+  onBusy?: () => void;
   inputRef: Ref<HTMLTextAreaElement> & { current: HTMLTextAreaElement | null };
 }
 
-export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, busy, voice, onVoice, hint, recall, onSent, bot, hold, inputRef }: AskBoxProps) {
+export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, busy, voice, onVoice, hint, recall, onSent, bot, hold, startHeld, onBusy, inputRef }: AskBoxProps) {
   const [error, setError] = useState("");
   const [held, setHeld] = useState(false);
+  useEffect(() => { if (startHeld) setHeld(true); }, [startHeld]);
   const sending = useRef(false);
   const m = ASK_MODES[mode];
   const problem = askProblem(text, mode);
@@ -93,6 +98,7 @@ export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, busy
   }, [text, mode]);
   const send = async () => {
     if (busy && hold && text.trim() && !problem) { setHeld(!held); return; }
+    if (busy && onBusy && text.trim() && !problem) { onBusy(); return; }
     if (!can || sending.current) return;
     sending.current = true;
     setError("");
@@ -171,7 +177,7 @@ export function AskBox({ modes, mode, onMode, text, onText, files, onFiles, busy
         {chat && <AddMenu disabled={reading} onCopied={() => { void add(() => attachCopied()); }} />}
         {voice && onVoice && <IconButton icon="mic" label="Start voice" onClick={onVoice} />}
         {held && <><span class="mb-held" role="status">Sends when Mini is done</span>{nowToo && <Button size="sm" kind="ghost" title="Mini takes it into account in what it is doing now" onClick={() => { void sendNow(); }}>Send now</Button>}</>}
-        {busy && hold
+        {busy && (hold || onBusy)
           ? <button type="submit" class="mb-send" disabled={!text.trim() || !!problem} aria-pressed={held} aria-label="Send when Mini is done" title="Send when Mini is done"><Icon name={held ? "clock" : "send"} size={15} /></button>
           : <button type="submit" class="mb-send" disabled={!can} aria-label={bot ? "Send" : m.send} title={bot ? "Send" : m.send}><Icon name="send" size={15} /></button>}
       </div>

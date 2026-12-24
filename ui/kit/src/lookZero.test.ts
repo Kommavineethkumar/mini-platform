@@ -28,6 +28,10 @@ const ADDED_RULES: readonly string[] = [
   ":root[data-motion-off]{--dur-overlay: 1ms;}",
   ".mini-dialog, .mini-sheet, .mini-scrim, .mini-sheet-scrim{animation-duration: var(--dur-overlay);animation-timing-function: var(--ease-settle);}",
   ".mini-menu{animation-duration: var(--dur-layout);animation-timing-function: var(--ease-settle);}",
+  // An error note rises in as a Banner does (motion.css), and its reduced forms.
+  ".mini-error-note{animation: mini-line-in var(--dur-enter) var(--ease) backwards;}",
+  ':root[data-motion="reduced"] .mini-error-note{animation-name: mini-fade;}',
+  '@media (prefers-reduced-motion: reduce){:root:not([data-motion="full"]) .mini-error-note{animation-name: mini-fade;}}',
   // Settling into place (settle.ts, motion.css): the tokens, the two keyframes, the classes and their reduced forms.
   ":root{--dur-settle: 320ms;--ease-settle: cubic-bezier(.22,1,.36,1);--motion-settle: .97;--motion-settle-sm: .985;}",
   ':root[data-motion="reduced"]{--dur-settle: 90ms;}',
