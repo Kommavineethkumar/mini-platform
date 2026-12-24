@@ -424,6 +424,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   otherschedules: "Your own events from every workspace in one schedule, and what clashes. Only you see them.",
   datedone: "Mark a chore or a bill done from Schedule, and undo it there.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
+  nextSteps: "What you said you would do, over all of your meetings, in one list to tick off.",
   during: "Says which point your meeting is at, and takes a line on what came of it.",
   afterwards: "Plans a follow-up with what was left, or sends what came of a meeting to another app.",
   earliertimes: "Shows what earlier dates of a repeating meeting decided and left to do, one press from today’s list.",
