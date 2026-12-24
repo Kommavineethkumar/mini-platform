@@ -58,6 +58,7 @@ import { useStainCopies } from "./useStainCopies";
 import { decidedLedgerAction } from "./decidedLedger";
 import { useStainPlaces } from "./useStainPlaces";
 import { readStainPlaces, rereadStainPlaces } from "../state/stainPlaces";
+import "./toastRow.css";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
 /** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.

@@ -194,3 +194,22 @@ it("opens a new tab when something is typed there, or the session is gone", asyn
   await ask({ cwd: "/w/app", command: "npm test", session: "gone" });
   expect(f.spawned).toEqual([{ cwd: "/w/app" }, { cwd: "/w/app" }]);
 });
+
+it("puts the next command of a block in the terminal the one before it went to, wherever that is by now", async () => {
+  await boot();
+  await ask({ cwd: "/w/docs", command: "cd web", steps: "s1" });
+  await feed(prompt("/w/docs"), "new1");
+  await vi.waitFor(() => expect(socket("new1").typed()).toBe("cd web"));
+  await feed(`cd web\r\n${osc("133;C")}${osc("133;D;0")}${prompt("/w/docs/web")}`, "new1");
+  await ask({ cwd: "/w/docs", command: "npm ci", steps: "s1" });
+  await vi.waitFor(() => expect(socket("new1").typed()).toBe("cd webnpm ci"));
+  expect(f.spawned).toEqual([{ cwd: "/w/docs" }]);
+  // It runs now: the next one does not wait for it, and starts where it was started.
+  await feed(`npm ci\r\n${osc("133;C")}`, "new1");
+  await ask({ cwd: "/w/docs", command: "npm test", steps: "s1" });
+  expect(f.spawned).toEqual([{ cwd: "/w/docs" }, { cwd: "/w/docs/web" }]);
+  // Another block, and another app with the same id, start in the page's own folder.
+  await ask({ cwd: "/w/docs", command: "ls", steps: "s2" });
+  await act(async () => { f.on.get("intent")?.({ intent: "open.terminal", data: { cwd: "/w/else", command: "ls", steps: "s1" }, from: "dev.mini.editor" }); }); await pause(30);
+  expect(f.spawned.slice(2)).toEqual([{ cwd: "/w/docs" }, { cwd: "/w/else" }]);
+});
