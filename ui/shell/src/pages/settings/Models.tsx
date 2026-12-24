@@ -88,7 +88,7 @@ export function Models(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Models" sub="Providers and which model handles what" />
+      <SectionHead title="Models" sub="Providers and which model handles what." />
       <SettingGroup id="providers" title="Providers" sub="Keys are stored in the vault. The agent never sees them.">
         <Setting id="add-provider" title="Add provider" sub="Connect a model so the agent can think."
           help="You can use several providers and route tasks between them. Gateways set by an organisation appear here, locked, when you join one."
