@@ -200,7 +200,7 @@ export function VisualStudio({
       >
         <div>
           <Field
-            label="Describe it in plain English"
+            label="Describe it in your own words"
             width="100%"
             value={prompt}
             onInput={setPrompt}
@@ -321,7 +321,7 @@ export function VisualStudio({
                 onPreview();
               }}
             >
-              Live interactive preview
+              Live preview
             </ToolbarButton>
           </Toolbar>
           {/* biome-ignore lint/a11y/useSemanticElements: a test pins the region role on this div; the label names it */}

@@ -1,5 +1,5 @@
 .visual-studio {
-  padding: var(--sp-4);
+  padding: 0;
   display: flex;
   flex-direction: column;
   gap: var(--sp-35);
@@ -79,15 +79,17 @@
 }
 .studio-panes h3 {
   font-size: var(--fs-sm);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  opacity: 0.65;
-  margin: var(--sp-4) 0 var(--sp-25);
+  font-weight: var(--fw-semibold);
+  color: var(--muted);
+  margin: var(--sp-4) 0 var(--sp-2);
 }
 .studio-panes h4 {
   font-size: var(--fs-sm);
   margin: 18px 0 var(--sp-25);
 }
+/* The inspector's groups are told from the fields in them by a line and more room, not by the same small bold words. */
+.studio-inspector > h4 { margin: var(--sp-5) 0 var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-body); }
+.studio-inspector > h3 + h4 { margin-top: 0; padding-top: 0; border-top: 0; }
 .block-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -104,6 +106,11 @@
   font-size: var(--fs-meta);
   cursor: pointer;
 }
+.studio-panes :is(.studio-left, .studio-inspector) > h3:first-child { margin-top: 0; }
+.intent-start button:hover:not([aria-pressed="true"]),
+.block-grid button:hover,
+.studio-layer:hover,
+.layer-tree button:hover:not([aria-pressed="true"]) { background: var(--hover); }
 .block-grid button {
   border-radius: var(--c-btn-r, 7px);
 }
@@ -130,6 +137,7 @@
   min-width: 0;
 }
 .canvas-toolbar {
+  gap: var(--sp-15);
   padding: var(--sp-25);
   border-bottom: 1px solid var(--hair2);
   flex-wrap: wrap;
@@ -153,6 +161,7 @@
 }
 .artboard {
   width: 440px;
+  margin-inline: auto;
   min-height: 460px;
   background: var(--ground);
   box-shadow: var(--pop-shadow);
@@ -327,11 +336,14 @@
 }
 
 /* ---- Workshop (Prompt 46) ---- */
-.ws { padding: var(--sp-2) var(--sp-4) var(--sp-6); max-width: 880px; }
-.ws-head { display: flex; gap: var(--sp-3); align-items: baseline; flex-wrap: wrap; }
-.ws-block { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ws { padding: 0 0 var(--sp-6); max-width: 880px; }
+.ws-head { padding: 0 var(--sp-1); display: flex; gap: var(--sp-3); align-items: baseline; flex-wrap: wrap; }
+/* Each part of the workshop is a panel of its own, with its title over what it holds. */
+.ws-block { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3) var(--sp-35); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-panel)); background: var(--c-card-c, var(--raised)); }
+.ws-block .cap-t { color: var(--ink); font-size: var(--fs-body); }
+.ws-list:empty { display: none; }
 .ws-list, .ws-steps, .ws-caps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
-.ws-list > li { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-25); background: var(--c-card-c, var(--raised)); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-in)); }
+.ws-list > li { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-25); background: var(--wash); border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-in)); }
 .ws-steps li { display: flex; gap: var(--sp-15); align-items: center; font-size: var(--fs-sm); }
 .ws-steps li.ok { color: var(--ok-ink); }
 .ws-steps li.bad { color: var(--danger-ink); }
