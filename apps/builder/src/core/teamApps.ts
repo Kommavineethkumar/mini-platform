@@ -48,8 +48,8 @@ export interface TeamApp {
   changed?: string;
   /** This is a version that someone suggests for another app shown here, made from a copy of it. */
   of?: TeamBase;
-  /** The maker of that app has used exactly this version: when, and as which version of theirs. */
-  used?: { at: number; number: number; version: string };
+  /** The maker of that app has used exactly this version: when, and as which version of theirs. `both`: together with changes of their own. */
+  used?: { at: number; number: number; version: string; both?: true };
   mark?: AppMark;
   /** Kept on this device until there is a connection. */
   waiting?: true;
@@ -109,7 +109,7 @@ export interface TeamApps {
   /** The versions that teammates suggest for an app, newest first. */
   suggested(key: string): TeamApp[];
   /** The maker has put a suggested version into their app, as version `number`. */
-  setUsed(suggestion: Pick<TeamApp, "key" | "version">, number: number): Promise<void>;
+  setUsed(suggestion: Pick<TeamApp, "key" | "version">, number: number, both?: boolean): Promise<void>;
   onChange(f: () => void): () => void;
   close(): void;
 }
@@ -118,7 +118,7 @@ interface CardValue { v: 1; name: string; about: string; by: string; number: num
 interface CommentValue { v: 1; app: string; text: string; by: string; number: number; version: string; part?: TeamPart; to?: string }
 interface DoneValue { v: 1; app: string }
 interface AnswerValue { v: 1; app: string; good: boolean; by: string; number: number; version: string }
-interface UsedValue { v: 1; app: string; number: number; version: string }
+interface UsedValue { v: 1; app: string; number: number; version: string; both?: true }
 type Value = CardValue | CommentValue | DoneValue | AnswerValue | UsedValue;
 interface Piece { v: 1; t: string }
 
@@ -172,7 +172,7 @@ const readAnswer = (raw: unknown): AnswerValue | undefined =>
   isRecord(raw) && raw.v === 1 && typeof raw.app === "string" && typeof raw.good === "boolean" && typeof raw.version === "string" && SHA.test(raw.version)
     ? { v: 1, app: raw.app, good: raw.good, by: line(raw.by, 60), number: readNumber(raw.number), version: raw.version } : undefined;
 const readUsed = (raw: unknown): UsedValue | undefined =>
-  isRecord(raw) && raw.v === 1 && typeof raw.app === "string" && typeof raw.version === "string" && SHA.test(raw.version) ? { v: 1, app: raw.app, number: readNumber(raw.number), version: raw.version } : undefined;
+  isRecord(raw) && raw.v === 1 && typeof raw.app === "string" && typeof raw.version === "string" && SHA.test(raw.version) ? { v: 1, app: raw.app, number: readNumber(raw.number), version: raw.version, ...(raw.both === true ? { both: true as const } : {}) } : undefined;
 const readAny = (id: string, raw: unknown): Value | undefined =>
   id.startsWith("app~") ? readCard(raw) : id.startsWith("say~") ? readComment(raw) : id.startsWith("done~") ? readDone(raw) : id.startsWith("answer~") ? readAnswer(raw) : id.startsWith("used~") ? readUsed(raw) : undefined;
 
@@ -232,7 +232,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
     // Someone suggests a version for another person's app, never for their own.
     const of = c.of && ownerOf(c.of.app) !== e.by ? c.of : undefined;
     const entry = of && room.get(usedId(e.id, of)), took = own(entry, readUsed);
-    const used = entry && took?.app === e.id && took.version === c.version ? { at: entry.at, number: took.number, version: took.version } : undefined;
+    const used = entry && took?.app === e.id && took.version === c.version ? { at: entry.at, number: took.number, version: took.version, ...(took.both ? { both: true as const } : {}) } : undefined;
     return [{
       key: e.id, name: c.name, about: c.about, by: e.by === me ? "You" : c.by || "A teammate", mine: e.by === me, at: e.at, number: c.number, version: c.version,
       question: c.question ?? "", ...(c.changed ? { changed: c.changed } : {}), ...(of ? { of } : {}), ...(used ? { used } : {}), ...(c.mark ? { mark: c.mark } : {}), ...(e.pending ? { waiting: true as const } : {}),
@@ -330,10 +330,10 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
       await run(() => room.update(answerId(app.key), { v: 1, app: app.key, good, by: called, number: app.number, version: app.version }));
     },
     suggested: (key) => list().filter((a) => a.of?.app === key),
-    async setUsed(suggestion, number) {
+    async setUsed(suggestion, number, both) {
       const of = card(suggestion.key)?.of;
       if (!of || ownerOf(of.app) !== me) return;
-      await run(() => room.update(usedId(suggestion.key, of), { v: 1, app: suggestion.key, number, version: suggestion.version }));
+      await run(() => room.update(usedId(suggestion.key, of), { v: 1, app: suggestion.key, number, version: suggestion.version, ...(both ? { both: true as const } : {}) }));
     },
     onChange(f) { const off = (["change", "access", "status", "replaced"] as const).map((t) => room.subscribe(t, () => f())); return () => { for (const o of off) o(); }; },
     close: () => room.close(),
