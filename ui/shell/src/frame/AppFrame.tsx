@@ -669,6 +669,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "sidebar.shows":
           viewSaid(it.id, msg.id);
           break;
+        case "toolbar.state":
+          // The Browser names its tab here. The band keeps the rest (state/toolbar.ts), but a window of its own has no band to keep it.
+          if (msg.state?.tabId !== undefined) viewSaid(it.id, msg.state.tabId);
+          break;
         case "island":
           islands.value = applyIsland(islands.value, { appId: a.id, state: msg.state, text: msg.text, progress: msg.progress });
           break;

@@ -32,7 +32,7 @@ import { receiveScreenShared } from "./state/glanceSafeStore";
 import { isDesktop, parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { receiveMagnet } from "./state/magnet";
 import { receiveShortcutResult } from "./state/menubarKey";
-import { receiveRuntimeAbsorb, receiveRuntimeSendAll, receiveRuntimeSent } from "./state/runtimeBus";
+import { receiveRuntimeAbsorb, receiveRuntimeSendAll, receiveRuntimeShowTab, receiveRuntimeSent } from "./state/runtimeBus";
 import { desktopLogPost, installConsoleLog } from "./state/consoleLog";
 import { installViewport } from "./frame/viewport";
 import { installTooltips } from "./state/tooltipSetup";
@@ -75,6 +75,7 @@ function bootShell() {
       runtimeAbsorb(m: unknown): boolean;
       runtimeSent(m: unknown): boolean;
       runtimeSendAll(m: unknown): boolean;
+      runtimeShowTab(m: unknown): boolean;
       paletteShown(m: unknown): boolean;
       paletteDispatch(m: unknown): boolean;
       clipboardHistory(m: unknown): boolean;
@@ -133,6 +134,7 @@ function bootShell() {
     runtimeAbsorb: receiveRuntimeAbsorb,
     runtimeSent: receiveRuntimeSent,
     runtimeSendAll: receiveRuntimeSendAll,
+    runtimeShowTab: receiveRuntimeShowTab,
     // Global floating palette, menu bar popover, and native App Menu sync.
     paletteShown: receivePaletteShown,
     paletteDispatch: receivePaletteDispatch,
@@ -194,6 +196,8 @@ function bootShell() {
       void import("./frame/Palette").catch(() => {});
     });
     if (isRuntimeWindow) void import("./frame/PopWindow").catch(() => {}); // the runtime window's panes, one hop sooner
+    // A tab this window holds, pressed in another window's sidebar.
+    whenIdle(() => { void import("./frame/sidebar/tabFromWindow").then((m) => { m.startTabFromWindow(); }, () => {}); });
     // Kin (Labs): another window's ask to bring one of this window's tabs to the front (frame/sidebar/kinShowTab.ts). Its own
     // chunk, once the window is quiet; it reads nothing until asked, and acts only while Kin is on here.
     whenIdle(() => { void import("./frame/sidebar/kinShowTab").then((m) => { m.startShowTab(); }, () => {}); });
