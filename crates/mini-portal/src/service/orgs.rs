@@ -188,6 +188,15 @@ pub fn patch_org(tx: &mut Tx<'_>, user: &User, key: &str, p: OrgPatch) -> MiniRe
 
 use super::people::member_json;
 
+/// A member as `user` may see them. A guest gets everybody's name, and an email only for themself.
+fn member_seen(m: &OrgMember, u: &User, user: &User, full: bool) -> Value {
+    let mut v = member_json(m, u, full);
+    if !full && u.id != user.id {
+        v["email"] = json!("");
+    }
+    v
+}
+
 pub fn get_member(tx: &mut Tx<'_>, user: &User, key: &str, member_id: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
@@ -195,7 +204,7 @@ pub fn get_member(tx: &mut Tx<'_>, user: &User, key: &str, member_id: &str) -> M
     let missing = || MiniError::not_found("Member not found.");
     let m = tx.org_member(&org.id, member_id)?.filter(|m| m.status != MemberStatus::Removed).ok_or_else(missing)?;
     let u = tx.user_by_id(member_id)?.ok_or_else(missing)?;
-    Ok(json!({"member": member_json(&m, &u, full)}))
+    Ok(json!({"member": member_seen(&m, &u, user, full)}))
 }
 
 #[derive(Deserialize, Default)]
@@ -221,7 +230,7 @@ pub fn list_members(tx: &mut Tx<'_>, user: &User, key: &str, query: &MembersQuer
         .map(MemberStatus::parse)
         .transpose()?;
     let q = q.as_deref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
-    // A guest sees who is here, not how the company is organised (titles and reporting lines).
+    // A guest sees who is here, not how to reach them or how the company is organised (titles and reporting lines).
     let full = user.is_operator || tx.org_member(&org.id, &user.id)?.is_some_and(|m| m.role != OrgRole::Guest);
     let now = now_ms();
     // `status=removed` lists only people who can still be restored, each with when that ends.
@@ -239,7 +248,7 @@ pub fn list_members(tx: &mut Tx<'_>, user: &User, key: &str, query: &MembersQuer
             None => m.status != MemberStatus::Removed,
         }) && role.map(|r| m.role == r).unwrap_or(true)
             && q.as_ref()
-                .map(|q| u.name.to_lowercase().contains(q) || u.email.contains(q.as_str()))
+                .map(|q| u.name.to_lowercase().contains(q) || (full && u.email.contains(q.as_str())))
                 .unwrap_or(true)
     };
     // The unpaged form is kept for old clients. Paged requests scan bounded
@@ -268,7 +277,7 @@ pub fn list_members(tx: &mut Tx<'_>, user: &User, key: &str, query: &MembersQuer
     }
     let members: Vec<Value> = selected.into_iter()
         .map(|(m, u)| {
-            let mut v = member_json(&m, &u, full);
+            let mut v = member_seen(&m, &u, user, full);
             if let Some((until, days)) = removed_only.then(|| restore_window(&m, now)).flatten() {
                 v["removedAt"] = json!(m.offboard_at);
                 v["restoreUntil"] = json!(until);
@@ -1327,6 +1336,13 @@ pub fn delete_workspace(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Va
 pub struct MemberIn {
     pub user_id: String,
     pub role: String,
+    /// The role they had when this was chosen, null for somebody who was not here (`still_their_role`).
+    #[serde(default, deserialize_with = "super::double_option")]
+    pub from: Option<Option<String>>,
+}
+#[derive(Debug, Deserialize)]
+pub struct MemberOut {
+    pub from: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 pub struct MembersIn {
@@ -1471,6 +1487,7 @@ pub fn add_scope_member(
     let s = Staffing::open(tx, user, scope, id)?;
     s.check(tx, &input)?;
     let current = tx.scope_member_role(scope, id, &input.user_id)?;
+    super::still_their_role(input.from.as_ref().map(|r| r.as_deref()), current.as_deref())?;
     if current.as_deref() != Some(input.role.as_str()) {
         tx.set_scope_member(scope, id, &input.user_id, &input.role)?;
         s.audit(tx, user, json!({"userId": input.user_id, "role": input.role, "from": current}))?;
@@ -1485,11 +1502,13 @@ pub fn remove_scope_member(
     scope: MemberScope,
     id: &str,
     member_id: &str,
+    from: Option<&str>,
 ) -> MiniResult<Value> {
     let s = Staffing::open(tx, user, scope, id)?;
     let Some(current) = tx.scope_member_role(scope, id, member_id)? else {
         return s.done(tx, user, &[], &[]);
     };
+    super::still_their_role(from.map(Some), Some(&current))?;
     tx.remove_scope_member(scope, id, member_id)?;
     s.audit(tx, user, json!({"userId": member_id, "role": null, "from": current}))?;
     s.done(tx, user, &[member_id.to_string()], &[])

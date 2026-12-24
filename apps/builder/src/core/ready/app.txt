@@ -397,6 +397,11 @@ function drawRecord() {
     select.addEventListener("change", () => change(table, id, { [field]: select.value }));
     return select;
   })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*/);
+  // In a shared app, what teammates say about this one. Mini shows and keeps the comments.
+  const said = mini.comments ? mini.comments(table, id) : null;
+  $("record-said").hidden = !said;
+  $("record-said").textContent = said?.count ? count(said.count, "comment", "comments") : "Comment";
+  $("record-said").onclick = () => said?.open();
   $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
   const facts = keeps(table).lines(r, about.facts);
   const texts = keeps(table).lines(r, about.texts, true);

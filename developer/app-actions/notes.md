@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Markdown notes for each workspace, with checklists, #tags and [[links]]. Search, pin, and let the agent read and write them. Its id is `dev.mini.notes`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Write notes, to-do lists and ideas. Search, pin and link them, and let the agent read and write them. Its id is `dev.mini.notes`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
@@ -12,6 +12,7 @@ Markdown notes for each workspace, with checklists, #tags and [[links]]. Search,
 | [List to-dos with a date](#list-to-dos-with-a-date) | Lists the open checkboxes in notes whose line names a date between from and to (YYYY-MM-DD, both included), earliest first, each with its note. | Reads |
 | [List to-dos ticked lately](#list-to-dos-ticked-lately) | Lists the checkboxes in notes that were still open at or after a moment and are ticked now, going by the earlier versions Notes keeps of each note. | Reads |
 | [Find a meeting's notes](#find-a-meetings-notes) | Says whether an event on a calendar has its own note, and which note the last time of a repeating event has, with how many to-dos are still open in each and how many decisions this meeting's note holds. | Reads |
+| [Find a team's shared notes of a meeting](#find-a-teams-shared-notes-of-a-meeting) | Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. | Reads |
 | [Find the note a decision is from](#find-the-note-a-decision-is-from) | Says which of the person's own notes on this device a decision on Board was added from: the note's id and title, never its words. | Reads |
 | [List open to-dos](#list-open-to-dos) | Lists the unticked checkboxes in all notes, each with its note; the notes changed last come first. | Reads |
 | [List notes left alone for a while](#list-notes-left-alone-for-a-while) | Lists the notes nobody has changed for some days, the longest first, to go through and clear out. | Reads |
@@ -21,6 +22,7 @@ Markdown notes for each workspace, with checklists, #tags and [[links]]. Search,
 | [Search notes](#search-notes-1) | Puts the cursor in the Notes search box. | Reads |
 | [Find what is kept about something](#find-what-is-kept-about-something) | Finds what Notes already keeps about a web page, an Agent chat or a document. | Reads |
 | [List the pages your notes link to](#list-the-pages-your-notes-link-to) | For the Browser's count of what links to the page in front: the notes that name web pages, and which pages. | Reads |
+| [Name notes for a link](#name-notes-for-a-link) | For links between items of different apps: what the notes with these keys are called, or which notes a few words of a title find. | Reads |
 | [Find the note beside a page or PDF](#find-the-note-beside-a-page-or-pdf) | For the Browser and the Reader, when a person takes notes beside what they read: which pages or PDFs have a note chosen for them and, with key, that one's note. | Reads |
 | [Export a note as a file](#export-a-note-as-a-file) | Gives a note as a file to save: Markdown (the note's text under a short header with its title and tags) or a web page that stands alone, with every character of the note escaped. | Reads |
 | [Check notes before importing](#check-notes-before-importing) | Says which of the given texts are already notes here, by a short mark of each text that Notes' import window works out, and what the last import was. | Reads |
@@ -247,6 +249,31 @@ const out = await ctx.invoke("notes.meeting.find.v1", { key: "2026-12-28" });
 | `last.openTodos` | number |  |
 | `last.stays` | boolean | true when its to-dos can't be moved, because the person marked the note read only. |
 | `bring` | number | How many things are to be brought up, in the note or waiting for it. Left out when there are none. |
+
+## Find a team's shared notes of a meeting
+
+`notes.meeting.team.v1`
+
+Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. Never a note's words. The note opens with the view's params, like any other.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("notes.meeting.team.v1", { key: "2026-12-28" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `key` (needed) | string | The event's id, with @YYYY-MM-DD after it for one time of a repeating event. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `team` | boolean |  |
+| `noteId` | string | The shared note. Left out when there is none yet. |
 
 ## Find the note a decision is from
 
@@ -500,6 +527,37 @@ It takes nothing.
 | --- | --- | --- |
 | `items` | list of objects |  |
 | `more` | boolean |  |
+
+## Name notes for a link
+
+`notes.linked.items.v1`
+
+For links between items of different apps: what the notes with these keys are called, or which notes a few words of a title find. Only titles, never the text; notes in Trash are left out. Only Mini's own linking asks this. To find out more, use notes.get.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("notes.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## Find the note beside a page or PDF
 

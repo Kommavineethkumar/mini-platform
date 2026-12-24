@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CrossHit } from "../../state/crossSearch";
 import { must } from "../../testSupport";
-import { OPEN_FREELY, asList, askText, counted, eachOf, groupVerbs, namesOf, noteText, planOpen, taskInputs, wentWords, type GroupContext } from "./groupActions";
+import { OPEN_FREELY, asLines, asList, askText, counted, eachOf, groupVerbs, namesOf, noteText, planOpen, taskInputs, wentWords, type GroupContext } from "./groupActions";
 
 const NOW = new Date(2026, 8, 14, 9).getTime();
 const ACTIONS = ["teamboard.task.update.v1", "teamboard.task.create.v1", "notes.update.v1", "notes.get.v1", "notes.create.v1", "browser.bookmark.add.v1", "browser.open.v1", "editor.open.v1"].map((id) => ({ id }));
@@ -17,15 +17,15 @@ const titles = (hits: CrossHit[], o?: Partial<GroupContext>) => groupVerbs(hits,
 
 describe("what can be done with several", () => {
   it("tasks: marked done and given a day; Return opens them", () => {
-    expect(titles([task("a"), task("b")])).toEqual(["Open all 2", "Mark as done", "Due today", "Due tomorrow", "Copy as a Markdown list", "Put them in one note…", "Ask the agent about these…"]);
+    expect(titles([task("a"), task("b")])).toEqual(["Open all 2", "Mark as done", "Due today", "Due tomorrow", "Copy as a Markdown list", "Copy as plain lines", "Put them in one note…", "Ask the agent about these…"]);
   });
   it("tabs: nothing to open; closing them is last and set apart", () => {
     const v = groupVerbs([tab("a"), tab("b"), tab("c")], c());
-    expect(v.map((x) => x.title)).toEqual(["Copy addresses", "Copy as a Markdown list", "Bookmark them", "Put them in one note…", "Add as board tasks", "Ask the agent about these…", "Close 3 tabs"]);
+    expect(v.map((x) => x.title)).toEqual(["Copy addresses", "Copy as a Markdown list", "Copy as plain lines", "Bookmark them", "Put them in one note…", "Add as board tasks", "Ask the agent about these…", "Close 3 tabs"]);
     expect(v.filter((x) => x.danger).map((x) => x.id)).toEqual(["close"]);
   });
   it("a mix has only what fits every one of them", () => {
-    expect(titles([task("a"), note("b"), page("c")])).toEqual(["Open all 3", "Copy as a Markdown list", "Put them in one note…", "Ask the agent about these…"]);
+    expect(titles([task("a"), note("b"), page("c")])).toEqual(["Open all 3", "Copy as a Markdown list", "Copy as plain lines", "Put them in one note…", "Ask the agent about these…"]);
   });
   it("a thing its app keeps private is never offered to another app", () => {
     const v = groupVerbs([page("a"), hit("bookmark", "b", { url: "https://b.dev/", facts: { private: true } })], c()).map((x) => x.id);
@@ -33,7 +33,7 @@ describe("what can be done with several", () => {
     for (const id of ["note", "tasks", "ask"]) expect(v).not.toContain(id);
   });
   it("goes with the apps that are there", () => {
-    expect(titles([page("a"), page("b")], { actions: [{ id: "browser.open.v1" }], agent: false })).toEqual(["Open all 2", "Copy addresses", "Copy as a Markdown list"]);
+    expect(titles([page("a"), page("b")], { actions: [{ id: "browser.open.v1" }], agent: false })).toEqual(["Open all 2", "Copy addresses", "Copy as a Markdown list", "Copy as plain lines"]);
   });
   it("never gives one key to two rows", () => {
     for (const hits of [[tab("a"), tab("b")], [task("a"), task("b")], [note("a"), note("b", true)], [page("a"), hit("bookmark", "b", { url: "https://b.dev" })]]) {
@@ -88,6 +88,9 @@ describe("as text", () => {
   const things = [page("a", { title: "Plan [v2]", url: "https://a.dev/x(1)" }), hit("file", "budget.md", { ref: "plans/budget.md" }), note("Roadmap"), task("Call Sam")];
   it("is a list with each page as a link, each file with its place and each address once", () => {
     expect(asList([...things, tab("z"), page("z")])).toBe("- [Plan \\[v2\\]](https://a.dev/x%281%29)\n- budget.md (`plans/budget.md`)\n- Roadmap\n- Call Sam\n- [z](https://z.dev/)");
+  });
+  it("as plain lines says where each one is, and nothing in Markdown", () => {
+    expect(asLines(things)).toBe("Plan [v2]: https://a.dev/x(1)\nbudget.md: plans/budget.md\nRoadmap\nCall Sam");
   });
   it("in a note links the other notes by name, under the note's own", () => {
     expect(noteText("Trip\n to Rome", things)).toMatch(/^Trip to Rome\n\n- \[Plan/);
