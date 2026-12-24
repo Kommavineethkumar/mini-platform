@@ -78,6 +78,7 @@ export type LabId =
   | "tidyup"
   | "boardfind"
   | "listnotes"
+  | "outandback"
   | "speakernotes"
   | "porthole"
   | "leash"
@@ -1134,6 +1135,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Paste a list or spreadsheet cells onto the board and each line becomes a sticky note, grouped the way you wrote them.",
     where: "Canvas, the board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsListNotes" },
+  },
+  {
+    id: "outandback",
+    name: "Boards as notes, tables and files",
+    sentence: "Keep a frame or a whole board as a note, a table, a picture or slides, and bring either side up to date later without losing what you changed.",
+    where: "Canvas, the board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsOutAndBack" },
   },
   {
     id: "speakernotes",
