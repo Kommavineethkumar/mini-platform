@@ -39,7 +39,7 @@ describe("a cost from what was typed", () => {
     expect(Object.values(parts(c)).sort()).toEqual([3333, 3333, 3334]);
   });
   it.each<[CostFields, string]>([
-    [{ amount: "" }, "amount: Type the amount as a number, like 12.50."],
+    [{ amount: "" }, "amount: Type the amount as a number, like 600."],
     [{ amount: undefined }, "amount: Type the amount."],
     [{ amount: 0 }, "amount: Type an amount above 0."],
     [{ what: "  " }, "what: Write what it was for, like dinner."],

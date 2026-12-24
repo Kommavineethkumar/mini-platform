@@ -268,7 +268,7 @@ describe("with the keyboard", () => {
     await settle();
     await type(/^Amount \(/, "a lot");
     await press("Save");
-    expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toBe("Type the amount as a number, like 12.50.");
+    expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toBe("Type the amount as a number, like 600.");
     await press("Cancel");
     expect(document.querySelector("[role=dialog]")).toBeNull();
   });

@@ -7,7 +7,7 @@
 // someone in Berlin "3/5" and "2:00 PM". `installHome` (homeBoot.ts) makes that the engine's default, so everything written without naming a
 // locale (`toLocaleTimeString([])`, `new Intl.DateTimeFormat(undefined, …)`) follows by itself. Worker code is not touched: its
 // `Intl` is English only.
-import { currencyIn, guessCurrency } from "./currencies";
+import { currencyIn, currencyOf, guessCurrency, timesUsual } from "./currencies";
 import type { Home } from "./homeBoot";
 
 export type { Home };
@@ -93,4 +93,12 @@ export function homeCurrency(): string {
   let zone: string | undefined;
   try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* the languages have to do */ }
   return guessCurrency(languages, zone);
+}
+
+/** An amount to show as an example, as big and as written as amounts are there: "12.50", "12,50", "600" rupees, "1200" yen. */
+export function exampleAmount(code: string): string {
+  const { digits } = currencyOf(code), times = timesUsual(code);
+  if (times > 1 || digits === 0) return String(12 * (times > 1 ? times : 100));
+  const point = (() => { try { return new Intl.NumberFormat(homeNumbers()).formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? "."; } catch { return "."; } })();
+  return `12${point}5${"0".repeat(digits - 1)}`;
 }

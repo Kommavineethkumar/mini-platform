@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { guessCountry, guessCurrency } from "@mini/types/currencies";
 import { type Home, installHome } from "@mini/types/homeBoot";
-import { homeCurrency, homeOf, homeWeek, parseRegion } from "@mini/types/region";
+import { exampleAmount, homeCurrency, homeOf, homeWeek, parseRegion } from "@mini/types/region";
 import { BOOT_SCRIPT } from "../src/vite";
 
 const at = new Date(2026, 2, 5, 15, 4);
@@ -39,11 +39,11 @@ describe("where the person is", () => {
     expect(parseRegion({ country: "DE", clock: 13, week: 3 })).toEqual({ country: "DE" });
     expect([parseRegion("IN"), parseRegion({ country: "India" }), parseRegion(null)]).toEqual([null, null, null]);
   });
-  it("gives an app its week and its first currency", () => {
+  it("gives an app its week, its first currency and an example of the right size", () => {
     (globalThis as { miniHome?: Home }).miniHome = homeOf({ country: "IN", week: 1 });
-    expect([homeWeek().first, homeWeek("en-US").first, homeCurrency()]).toEqual([1, 7, "INR"]);
+    expect([homeWeek().first, homeWeek("en-US").first, homeCurrency(), exampleAmount("INR"), exampleAmount("JPY")]).toEqual([1, 7, "INR", "600", "1200"]);
     (globalThis as { miniHome?: Home }).miniHome = homeOf({ country: "DE" });
-    expect(homeCurrency()).toBe("EUR");
+    expect([homeCurrency(), exampleAmount("EUR"), exampleAmount("KWD")]).toEqual(["EUR", "12,50", "12,500"]);
   });
 });
 
