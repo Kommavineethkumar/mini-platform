@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.19.0",
+  "version": "1.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -234,6 +234,103 @@
         ]
       },
       "preview": { "kind": "text", "template": "Puts {path} back as it was before your write from the bar, only while the file still holds what that write left there" },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.words.change.v1",
+      "title": "Change words on a page in its code",
+      "description": "Finds the one place in the workspace's files where words that a page shows are written as a whole piece, and writes other words there. Writes nothing when no file has them or it is not sure which one does.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "was": { "type": "string", "maxLength": 2000, "description": "The words as the page shows them" },
+          "now": { "type": "string", "maxLength": 2000, "description": "The words to put there" },
+          "file": { "type": "string", "maxLength": 1000, "description": "The file the page's build names for the part, when it names one" },
+          "line": { "type": "integer", "minimum": 1, "description": "The line in that file" },
+          "exact": { "type": "boolean", "description": "Only in that file, on that line" }
+        },
+        "required": ["was", "now"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["changed", "several", "none"] },
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "count": { "type": "integer" },
+          "places": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string" }, "line": { "type": "integer" } } } }
+        },
+        "required": ["state"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.look.change.v1",
+      "title": "Change how part of a page looks in its style sheet",
+      "description": "Finds the one rule with this selector in the workspace's style sheets and writes new values for its colors, text size, room and corners. Writes nothing when no sheet has it or several do.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "selector": { "type": "string", "maxLength": 1000, "description": "The rule's selector as the page has it" },
+          "media": { "type": "array", "maxItems": 5, "items": { "type": "string" }, "description": "The conditions of the @media rules round it" },
+          "set": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "prop": { "type": "string", "enum": ["color", "background-color", "font-size", "font-weight", "padding", "border-radius", "gap", "opacity", "text-align"] },
+                "value": { "type": ["string", "null"], "description": "Null takes the declaration out" }
+              },
+              "required": ["prop", "value"]
+            }
+          },
+          "file": { "type": "string", "maxLength": 1000, "description": "The style sheet the page names, when it names one" },
+          "exact": { "type": "boolean", "description": "Only in that file" }
+        },
+        "required": ["selector", "set"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["changed", "several", "none"] },
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "count": { "type": "integer" },
+          "was": { "type": "array", "items": { "type": "object" } }
+        },
+        "required": ["state"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.classes.change.v1",
+      "title": "Change the classes of part of a page in its code",
+      "description": "Finds the one place in the workspace's code that has this class list, or these classes on the lines of the element, and puts other classes there. For looks made with Tailwind and the like. Writes nothing when no file has it or several do.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "all": { "type": "string", "maxLength": 4000, "description": "The element's class list as the page has it" },
+          "swap": { "type": "array", "maxItems": 12, "items": { "type": "object", "properties": { "from": { "type": "string" }, "to": { "type": "string" } }, "required": ["from", "to"] } },
+          "file": { "type": "string", "maxLength": 1000, "description": "The file the page's build names for the part, when it names one" },
+          "line": { "type": "integer", "minimum": 1, "description": "The line in that file" },
+          "exact": { "type": "boolean", "description": "Only in that file, on that line" }
+        },
+        "required": ["all", "swap"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["changed", "several", "none"] },
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "count": { "type": "integer" }
+        },
+        "required": ["state"]
+      },
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -695,7 +792,7 @@
         "l"
       ],
       "defaultSize": "m",
-      "refreshSec": 120,
+      "refreshSec": 60,
       "placements": [
         "sidebar",
         "dashboard"
@@ -887,6 +984,10 @@
       "reason": "Show what changed in your workspace's git repository since the last commit, and commit it, put it back or send it when you press the button"
     },
     {
+      "id": "model",
+      "reason": "Labs, off unless you turn it on: Change code by saying so (your words, the lines you chose and some of the lines around them go to the model you chose in Settings › Models, with values that look like passwords or keys taken out and never from a file that may hold them; it answers with lines for you to read). Only when you ask, and nothing in your file changes until you press Keep"
+    },
+    {
       "id": "actions.invoke",
       "reason": "Find in files, rename, move to Trash and compare with checkpoints through the Files app, ask the agent about selected code, and run the commands you pick in Terminal"
     },
@@ -974,6 +1075,20 @@
       "type": "boolean",
       "title": "Labs: Errors from your last run, in the code",
       "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. After a run of tests, each test in a file shows a check or a cross for how it went. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSeeValue",
+      "type": "boolean",
+      "title": "Labs: See a value when it runs",
+      "description": "Put the cursor on a variable, or select a value, and choose Show this value when it runs. The Editor adds one line of code that prints it. Run the program in Terminal and the value stands beside that line, with how often it ran and the last few values. Take the line out again with the same key, or take them all out of the project in one press. Works in JavaScript, TypeScript, Python, Go, Rust, Ruby, PHP and shell scripts. Values are not kept anywhere, and files that may hold secrets are left out. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsYourPage",
+      "type": "boolean",
+      "title": "Labs: Your page, checked as you save",
+      "description": "With a page from this computer open in Browser, the lines its errors come from are marked here, and the page is looked at again after each save. A page that does not take in new code by itself is loaded again, unless you typed something into it. Press the words in the status bar, or F8, to go from one error to the next. Private tabs and pages from other places are never read. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -1080,6 +1195,13 @@
       "title": "Labs: Go to where a name is defined",
       "description": "Press F12, or hold ⌘ or Ctrl and press a name in the code, to go to where it is defined, in this file or another. Shift+F12 lists everywhere it is used, F2 gives it a new name in this file, and in other files where you tick it, and @ in Quick open finds any function, type or heading of the folder. While Code help is on this works too, also with this switch off, and its answers are exact. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsSayEdit",
+      "type": "boolean",
+      "title": "Labs: Change code by saying so",
+      "description": "Select lines, or put the caret in a function, press Ctrl+Shift+I (⌘⇧I on a Mac) and say what should change. The model you chose in Settings › Models answers with new lines, shown next to the old ones. Your file stays as it is until you press Keep, and one Undo takes it back. On an empty line it writes something new. Before the first time you see what is sent. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "extensionPoints": [
@@ -1100,6 +1222,10 @@
     {
       "id": "editor.front",
       "version": "1.0.0"
+    },
+    {
+      "id": "editor.camein",
+      "version": "1.0.0"
     }
   ],
   "consumes": [
@@ -1110,6 +1236,16 @@
     },
     {
       "id": "coding.site",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "coding.values",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "coding.page",
       "range": "^1.0.0",
       "optional": true
     },

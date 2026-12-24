@@ -87,6 +87,7 @@ vi.mock("@mini/sdk", () => ({ mini: m.mini }));
 import { GUARD_MS } from "@mini/kit";
 import { asksToPair, mount } from "../src/ui/App";
 import { PairEntry } from "../src/ui/PairEntry";
+import { KEEP_MS } from "../src/ui/TouchBar";
 import type { LinkSource } from "../src/client";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
@@ -110,6 +111,8 @@ const click = async (el: Element) => { await act(async () => { (el as HTMLElemen
 const guard = () => act(async () => { await new Promise((r) => setTimeout(r, GUARD_MS + 40)); });
 const type = async (el: HTMLInputElement, v: string) => { await act(async () => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const submit = async (form: Element) => { await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await flush(); };
+/** An action the bar has no room for, or that needs an item first: it is in More. */
+const inMore = async (text: string) => { await click(byLabel("More")); await click(btn(text)); };
 const acts = (op: string) => m.state.acts.filter((a) => a.op === op);
 const must = <T extends Element = HTMLElement>(sel: string) => {
   const el = host.querySelector<T>(sel);
@@ -151,7 +154,8 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(host.querySelector(".remote")?.getAttribute("data-layout")).toBe("deck");
     const pill = host.querySelector(".app-pill")!;
     expect(pill.textContent).toContain("Notes");
-    expect(host.querySelector(".follow-toggle")?.getAttribute("aria-pressed")).toBe("true");
+    // It follows the app in use without a word about it.
+    expect(host.querySelector(".follow-toggle")).toBeNull();
     const img = pill.querySelector<HTMLImageElement>("img.app-glyph");
     expect(img?.getAttribute("src")).toMatch(/^data:image\/svg\+xml;utf8,/);
     expect(pill.innerHTML).not.toContain("<path d=\"M4 2h8v12H4z\""); // the app's SVG is never inlined as markup
@@ -207,18 +211,17 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(host.querySelector(".app-pill")?.textContent).toContain("Notes");
   });
 
-  it("toggles following the active app with one tap next to the app pill", async () => {
+  it("stays on an app from More, and one tap beside the app pill follows the active app again", async () => {
     await mountDesktop();
-    const toggle = () => host.querySelector<HTMLButtonElement>(".follow-toggle")!;
-    expect(toggle().getAttribute("aria-pressed")).toBe("true");
-    expect(toggle().textContent).toContain("Following");
-    await click(toggle());
-    expect(toggle().getAttribute("aria-pressed")).toBe("false");
-    expect(toggle().textContent).toContain("Follow");
+    const toggle = () => host.querySelector<HTMLButtonElement>(".follow-toggle");
+    expect(toggle()).toBeNull();
+    await inMore("Stay on Notes");
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
+    expect(toggle()?.textContent).toBe("Follow");
     expect(m.state.kv.get(PREFS_KEY)).toEqual({ appId: "dev.mini.notes", followActive: false });
-    await click(toggle());
-    expect(toggle().getAttribute("aria-pressed")).toBe("true");
-    expect(toggle().textContent).toContain("Following");
+    await click(must(".follow-toggle"));
+    expect(toggle()).toBeNull();
+    expect(m.state.kv.get(PREFS_KEY)).toMatchObject({ followActive: true });
   });
 
   it("sends a prompt that the desktop follows, keeps talking to its chat, and can stop following", async () => {
@@ -258,7 +261,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(acts("invoke_action")).toEqual([{ op: "invoke_action", action: "notes.sync.v1", input: {}, context: { workspace: "local:one" } }]);
     expect(host.querySelector(".fb-ok")).toBeTruthy();
 
-    await click(btn("Search notes…"));
+    await inMore("Search notes…");
     const sheet = byLabel<HTMLFormElement>("Action: Search notes");
     await submit(sheet);
     expect(sheet.textContent).toContain("Query is required");
@@ -272,7 +275,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     const context = { account: "account", org: "org", workspace: "account/team", project: "first" };
     m.state.snap = snapshot({ context });
     await mountDesktop();
-    await click(btn("Search notes…"));
+    await inMore("Search notes…");
     expect(byLabel("Action: Search notes")).toBeTruthy();
 
     const next = snapshot({ context: { ...context, project: "second" } });
@@ -529,7 +532,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(asksToPair(asked.params)).toBe(true);
     expect(asksToPair(asked.params, Date.now() + 60_000)).toBe(false);
     // A control's details replace the strip, Touch Bar style.
-    await click(btn("Search notes…"));
+    await inMore("Search notes…");
     expect(host.querySelector(".tb.sub form.sheet.compact")).toBeTruthy();
   });
 
@@ -1103,19 +1106,102 @@ describe("declutter: moved controls stay reachable", () => {
     expect(panel?.textContent).toContain("Open control deck");
   });
 
-  it("shows six actions in the scrubber and lists the rest in More, all of them one press away", async () => {
+  it("shows four actions in the scrubber and lists the rest in More, all of them one press away", async () => {
     const topbarActions = Array.from({ length: 12 }, (_, i) => ({ id: `t${i + 1}`, title: `Act ${i + 1}`, icon: "plus", action: "notes.sync.v1", input: { n: i + 1 } }));
     m.state.snap = withNotes({ topbarActions });
     await mountDesktop();
     const scrub = byLabel("Notes actions");
-    expect(scrub.textContent).toContain("Act 6");
-    expect(scrub.textContent).not.toContain("Act 7");
+    expect(scrub.textContent).toContain("Act 4");
+    expect(scrub.textContent).not.toContain("Act 5");
     await click(byLabel("More"));
-    expect(btn("Act 7")).toBeTruthy();
+    expect(btn("Act 5")).toBeTruthy();
     expect(buttons().some((b) => b.textContent?.includes("Act 12"))).toBe(false);
     await click(btn("More actions…"));
     await click(btn("Act 12"));
     expect(acts("invoke_action").at(-1)).toMatchObject({ op: "invoke_action", action: "notes.sync.v1", input: { n: 12 } });
+  });
+
+  describe("Keep on the bar", () => {
+    const search = async () => {
+      await inMore("Search notes…");
+      const sheet = byLabel<HTMLFormElement>("Action: Search notes");
+      await type(sheet.querySelector<HTMLInputElement>("input")!, "milk");
+      await submit(sheet);
+    };
+    const offer = () => host.querySelector<HTMLButtonElement>(".keep-offer");
+
+    it.each(["pane", "dock"])("is offered after an action from More went well, and pins it (%s)", async (slot) => {
+      m.mini.view.slot = slot;
+      await mountDesktop();
+      expect(offer()).toBeNull();
+      await search();
+      expect(offer()?.textContent).toBe("Keep on the bar");
+      expect(offer()?.getAttribute("aria-label")).toBe("Keep on the bar: Search notes");
+      expect(host.querySelector(".tb .keep-offer")).toBeTruthy();
+      expect(document.activeElement).not.toBe(offer());
+      offer()!.focus();
+      await click(offer()!);
+      expect(offer()).toBeNull();
+      expect(m.state.kv.get(PINS_KEY)).toEqual({ "dev.mini.notes": ["notes.search.v1"] });
+      expect(byLabel("Notes actions").textContent).toContain("Search notes");
+      expect((document.activeElement as HTMLElement).dataset.opens).toBe("act:act:notes.search.v1");
+    });
+
+    it("is offered once for an action, and goes when another app comes to the front", async () => {
+      await mountDesktop();
+      await search();
+      expect(offer()).toBeTruthy();
+      const to = async (id: string) => { await act(async () => { m.emit("remote.state", { type: "remote.state", snapshot: snapshot({}, { activeAppId: id }) }); }); await flush(); };
+      await to("dev.mini.terminal");
+      expect(offer()).toBeNull();
+      await to("dev.mini.notes");
+      expect(offer()).toBeNull();
+      await search();
+      expect(offer()).toBeNull();
+    });
+
+    it("goes after a few seconds, but not while the keyboard is on it", async () => {
+      await mountDesktop();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      try {
+        await act(async () => { byLabel("More").click(); }); await tick(50);
+        await act(async () => { btn("Search notes…").click(); }); await tick(50);
+        const sheet = byLabel<HTMLFormElement>("Action: Search notes");
+        await type(sheet.querySelector<HTMLInputElement>("input")!, "milk");
+        await act(async () => { sheet.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await tick(50);
+        offer()!.focus();
+        await tick(KEEP_MS + 100);
+        expect(offer()).toBeTruthy();
+        await act(async () => { byLabel("More").focus(); }); await tick(50);
+        expect(offer()).toBeNull();
+      } finally { vi.useRealTimers(); }
+    });
+
+    it.each([
+      ["failed", { ok: false, error: { code: "x", message: "No." } }],
+      ["waits for a yes", { ok: true, status: "pending" }],
+    ])("is not offered for one that %s", async (_n, answer) => {
+      await mountDesktop();
+      const real = m.mini.request.getMockImplementation()!;
+      m.mini.request.mockImplementation(async (method: string, path: string, body?: any) => (path === "/api/v1/remote/act" ? answer : real(method, path, body)) as never);
+      try { await search(); } finally { m.mini.request.mockImplementation(real); }
+      expect(host.querySelector(".notice.show")).toBeTruthy();
+      expect(offer()).toBeNull();
+    });
+
+    it("is not offered where the bar has no place left for a pin", async () => {
+      m.state.snap = withNotes({ topbarActions: Array.from({ length: 4 }, (_, i) => ({ id: `t${i}`, title: `Act ${i}`, icon: "plus", action: "notes.sync.v1", input: { n: i } })) });
+      await mountDesktop();
+      await click(byLabel("More"));
+      if (buttons().some((b) => b.textContent === "More actions…")) await click(btn("More actions…"));
+      await click(btn("Search notes…"));
+      const sheet = byLabel<HTMLFormElement>("Action: Search notes");
+      await type(sheet.querySelector<HTMLInputElement>("input")!, "milk");
+      await submit(sheet);
+      expect(acts("invoke_action")).toHaveLength(1);
+      expect(offer()).toBeNull();
+    });
   });
 
   it("hides the alerts pill when nothing is live, and More opens the top bar with Do Not Disturb first", async () => {
@@ -1188,6 +1274,18 @@ describe("declutter: moved controls stay reachable", () => {
     }
     const tabNames = () => [...host.querySelectorAll(".m-tabs button")].map((b) => b.textContent?.trim());
 
+    it("offers Keep on the bar on a line of its own over the bar", async () => {
+      await phone(snapshot());
+      await inMore("Search notes…");
+      const sheet = byLabel<HTMLFormElement>("Action: Search notes");
+      await type(sheet.querySelector<HTMLInputElement>("input")!, "milk");
+      await submit(sheet);
+      expect(must(".keep-row").textContent).toBe("Search notesKeep on the bar");
+      await click(must(".keep-offer"));
+      expect(host.querySelector(".keep-row")).toBeNull();
+      expect(byLabel("Notes actions").textContent).toContain("Search notes");
+    });
+
     it("has no Topbar tab; its strip More opens the top bar with Presenting", async () => {
       await phone(snapshot());
       expect(tabNames()).not.toContain("Topbar");
@@ -1208,9 +1306,9 @@ describe("declutter: moved controls stay reachable", () => {
 });
 
 it.each([
-  { origin: "relay", hasPeerView: true, status: "1 open view on your other device · 1 running session on the host computer", heading: "Sessions on the host computer" },
+  { origin: "relay", hasPeerView: true, status: "Open on your other device · 1 running session on the host computer", heading: "Sessions on the host computer" },
   { origin: "relay", hasPeerView: false, status: "Not open on your other device · 1 running session on the host computer", heading: "Sessions on the host computer" },
-  { origin: "host", hasPeerView: true, status: "2 open views · 1 running session", heading: "Sessions" },
+  { origin: "host", hasPeerView: true, status: "Open in 2 places · 1 running session", heading: "Sessions" },
 ] as const)("keeps focused views and session sources clear ($origin, view $hasPeerView)", async ({ origin, hasPeerView, status, heading }) => {
   const appId = "dev.mini.terminal";
   m.state.kv.set(RELAY_PREFS_KEY, { appId: null, followActive: true, followSource: origin });

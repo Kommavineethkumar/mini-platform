@@ -20,6 +20,7 @@ import { FieldControl, FieldReadout } from "./fields";
 import { BlockedMoveDialog, DependencyPicker } from "./Blocked";
 import { FinishedNote, WaitingOnThis, holderSays } from "./TaskWaits";
 import { ReadyNote } from "./ReadyNote";
+import { ApprovalWait } from "./Remind";
 import { DecisionRecordPanel, WorkDecisionsPanel } from "./DecisionPanel";
 import { ReviewedTaskEdits } from "./ReviewedTaskEdits";
 import { ReviewCoverage } from "./ReviewCoverage";
@@ -626,6 +627,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
     onSaid: () => { onCommented(task.id); setCommentRefresh((n) => n + 1); },
   });
   const replyBelow = (id: string) => { chooseReply(id); requestAnimationFrame(() => { const box = document.getElementById(COMMENT_BOX); box?.focus(); box?.scrollIntoView?.({ block: "nearest" }); }); };
+  const onRows = (rows: Comment[], sent: boolean) => { for (const c of rows) addToList(c); if (sent) { onCommented(task.id); setCommentRefresh((n) => n + 1); } };
   const hand = useHandOver({
     task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, unsaved: Object.keys(patch).some((k) => k !== "assignee" && k !== "assigneeLabel"),
     picked: patch.assignee !== undefined ? assignedUserId({ assignee: assignee as Task["assignee"], assigneeLabel: null }) : null,
@@ -638,7 +640,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
     },
     onSaid: (c) => { addToList(c); onCommented(task.id); },
     onAsk: replyBelow,
-    onCheck: () => setCommentRefresh((n) => n + 1),
+    onCheck: () => setCommentRefresh((n) => n + 1), onRows,
   });
   const lookOver = useLookOver({
     task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard || hand.open,
@@ -648,9 +650,9 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
     onAsk: replyBelow,
   });
   const how = useHowGoing({
-    task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, handing: patch.assignee !== undefined, dating: patch.due !== undefined, onSaved,
+    task, data, comments, meId, api, isOpen: () => sheet.open, locked: saving || !!discard, handing: patch.assignee !== undefined || hand.waits, dating: patch.due !== undefined, onSaved,
     onRows: (rows, sent) => { for (const c of rows) addToList(c); if (sent) onCommented(task.id); },
-    onCheck: () => setCommentRefresh((n) => n + 1),
+    onCheck: () => setCommentRefresh((n) => n + 1), onReply: replyBelow,
   });
   handWords.current = () => hand.words() || how.words();
   useEffect(() => { if (comments) onHeard?.(task.id, comments); }, [comments]);
@@ -1102,7 +1104,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
           {(hand.must || !lookOver.top) && hand.top}
           {how.top}
           {!lookOver.saysWhat && <FinishedNote task={task} data={data} comments={comments} />}
-          <ReadyNote task={task} data={data} comments={comments} meId={meId} api={api} canSay={canEdit} onSaid={() => { onCommented(task.id); setCommentRefresh((n) => n + 1); }} />
+          <ReadyNote task={task} data={data} comments={comments} meId={meId} api={api} canSay={canEdit} onRows={onRows} onSaid={() => { onCommented(task.id); setCommentRefresh((n) => n + 1); }} />
           {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
           <NotesTaken room={presenceRoom} taskId={task.id} meId={meId} />
           {blockedByServer(task) && <div class="t-labels"><BlockedPill task={task} /></div>}
@@ -1122,6 +1124,7 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
               {unconfirmedApproval === approvalScope && <span class="approval-note" role="alert">Portal did not confirm the approval decision. Refresh the board and reopen this task before trying again.</span>}
               </div>
               <ApprovalSaid task={task} comments={comments} data={data} />
+              <ApprovalWait task={task} data={data} meId={meId} api={api} comments={comments} onRows={onRows} />
               {gate !== "open" && canApprove && <div class="ap-acts">
                 <Button size="sm" icon="check" onClick={() => void decide("approve")} disabled={decisionBlocked || words.busy() || !!discard}>Approve for Agent</Button>
                 {task.approvalStatus !== "rejected" && !words.open && <Button size="sm" onClick={words.ask} disabled={decisionBlocked || !!discard}>Send back</Button>}
@@ -1155,13 +1158,16 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
               {assignee === NEW_AGENT && <input class="inp" aria-label="Agent name" placeholder="Agent name, e.g. Release agent" value={agentName} maxLength={60} ref={focusOnMount} disabled={!canEdit || saving} onInput={(e) => editDraft(() => setAgentName(e.currentTarget.value))} />}
               {/* One line for both, so asking, which waits for the comments to be read, takes a place that is there already. */}
               {(hand.button || how.beside) && <div class="person-acts">{hand.button}{how.beside}</div>}
+              {how.under}
             </div>
             {task.work && (
               <>
                 <span class="k">Bot work</span>
-                <span class="v" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}
-                  {onStartWork && task.work.state === "waiting_owner" && task.work.wait === "start" ? <> <Button size="sm" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button></> : null}
-                  {onDeclineWork && task.work.state === "waiting_owner" && task.work.wait !== "result" ? <> <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button></> : null}
+                <span class="v kv-work" role="status"><Pill kind={workTone(task.work)} icon="agent">{workLabel(task.work)}</Pill>{task.work.error ? <span class="muted"> {task.work.error}</span> : null}
+                  {task.work.state === "waiting_owner" && task.work.wait !== "result" && (onStartWork || onDeclineWork) && <span class="work-acts">
+                    {onStartWork && task.work.wait === "start" && <Button size="sm" onClick={() => onStartWork(task)} title="Read the task first: the bot runs on it as it is">Start</Button>}
+                    {onDeclineWork && <Button size="sm" onClick={() => onDeclineWork(task)}>Turn down</Button>}
+                  </span>}
                 </span>
                 {heldReadError && task.work.state === "waiting_owner" && task.work.wait === "result" && <>
                   <span class="k">Report</span>
@@ -1178,11 +1184,13 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
                         onCompositionStart={() => { composingHeld.current = true; }}
                         onCompositionEnd={e => { composingHeld.current = false; setHeldText(e.currentTarget.value); }} aria-describedby="ts-held-hint" />
                       <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
-                      {onPostReport && <Button size="sm" disabled={!heldText.trim() || !!discard} onClick={() => {
-                        const text = heldInput.current?.value;
-                        if (sheet.open && !currentDiscard.current && heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
-                      }}>Post report</Button>}
-                      {onDeclineWork && heldReview && <Button size="sm" disabled={!!discard} onClick={() => { if (sheet.open && !currentDiscard.current) onDeclineWork(task, heldReview); }}>Turn down</Button>}
+                      <div class="work-acts">
+                        {onPostReport && <Button size="sm" disabled={!heldText.trim() || !!discard} onClick={() => {
+                          const text = heldInput.current?.value;
+                          if (sheet.open && !currentDiscard.current && heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
+                        }}>Post report</Button>}
+                        {onDeclineWork && heldReview && <Button size="sm" disabled={!!discard} onClick={() => { if (sheet.open && !currentDiscard.current) onDeclineWork(task, heldReview); }}>Turn down</Button>}
+                      </div>
                     </div>
                   </>
                 )}
@@ -1299,8 +1307,8 @@ export function TaskSheet({ presenceRoom = null, reads, following = null, onHear
             : deletionHere.phase === "expired" ? <p role="alert">The task or its shared records changed. Nothing was deleted. Close this dialog and review the task again.</p>
             : deletionHere.phase === "unknown" ? <p role="alert">Deletion wasn’t confirmed. Close and refresh the board to check whether the task is still there. Mini won’t send the request again.</p>
             : personal ? <><span class="muted">It is removed from your personal board on this device, with its comments. You can undo this for a moment afterwards.</span>{deleteNote && <p class="muted tb-surface-delete">{deleteNote}</p>}</>
-            : <span class="muted">This removes the task for everyone, including {deletionHere.review?.commentCount ?? 0} {(deletionHere.review?.commentCount ?? 0) === 1 ? "comment" : "comments"}.
-                Links to this task may change. Portal records the deletion in the organisation’s audit log.</span>}
+            : <span class="muted">This removes the task for everyone, including {deletionHere.review?.commentCount ?? 0} {(deletionHere.review?.commentCount ?? 0) === 1 ? "comment" : "comments"}.{" "}
+                {data.can.restore ? "Anyone who can edit the board can bring it back for 30 days. " : ""}Links to this task may change. Portal records the deletion in the organisation’s audit log.</span>}
         </Dialog>
       )}
     </>

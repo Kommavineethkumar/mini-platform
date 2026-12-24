@@ -6,7 +6,7 @@ import { useComputed } from "@preact/signals";
 import { Icon, IconButton, MenuGroup, MenuItem, MenuSep, formatShortcut, isApplePlatform, useListMotion, useMenuGroups, useScrollEdges, useStripRoom } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
-import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, SNOOZE_PICK, tabActions, type SidebarAction } from "../core/sidebar";
+import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, SNOOZE_CHANGE, SNOOZE_PICK, tabActions, type SidebarAction } from "../core/sidebar";
 import { SNOOZE_PRESETS } from "../core/snooze";
 import { findTab, findTabIndex, tabSummary } from "../core/tabs";
 import { tabMenuKey } from "../core/tabMenuKeys";
@@ -28,7 +28,7 @@ import { stripAsking } from "../core/askPulse";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
 import { RenameTabDialog } from "./RenameTabDialog";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
-import { groupTabRows } from "../core/tabMenuGroups";
+import { groupTabRows, tabRowIcon } from "../core/tabMenuGroups";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
 type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElement };
@@ -41,8 +41,8 @@ const TAB_ROOM = 192;
 const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "readLater", "unsnooze"]);
 /** The Browser's own picker of a time comes right after its short choices, only here: the sidebar's menus open the shell's. */
 function withSnoozePick(list: SidebarAction[]): SidebarAction[] {
-  const last = SNOOZE_PRESETS.at(-1)?.id;
-  return list.flatMap((a) => (a.id === `snooze:${last}` ? [a, { id: SNOOZE_PICK, label: "Pick a time or repeat…" }] : [a]));
+  const last = list.some((a) => a.id === SNOOZE_CHANGE) ? SNOOZE_CHANGE : `snooze:${SNOOZE_PRESETS.at(-1)?.id}`;
+  return list.flatMap((a) => (a.id === last ? [a, { id: SNOOZE_PICK, label: "Pick a time or repeat…" }] : [a]));
 }
 /** Mute or Unmute is a daily row only when the tab is making sound or already muted. */
 const dailyTabRow = (id: string, t: Tab, sounding: boolean) =>
@@ -352,7 +352,7 @@ export const TabStrip = memo(function TabStrip() {
               const chord = mt.id === active?.id ? tabMenuKey(id, isApplePlatform()) : undefined;
               return chord ? formatShortcut(chord) : undefined;
             };
-            const row = (a: (typeof all)[number]) => <MenuItem key={a.id} danger={a.destructive} shortcut={keyOf(a.id)} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>;
+            const row = (a: (typeof all)[number]) => <MenuItem key={a.id} icon={tabRowIcon(a.id)} danger={a.destructive} shortcut={keyOf(a.id)} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>;
             const waiting = groupTabRows(rest);
             return <>
               {daily.map(row)}
@@ -363,7 +363,7 @@ export const TabStrip = memo(function TabStrip() {
                   {waiting.groups.map(({ rows, ...g }) => <MenuGroup key={g.id} {...g} groups={menuGroups}>{rows.map(row)}</MenuGroup>)}
                 </div>
                 : <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMenuMore(true); }}>More…</MenuItem>)}
-              {close && <><MenuSep /><MenuItem danger shortcut={keyOf(close.id)} onClick={() => runMenuAction(menu, close.id)}>{close.label}</MenuItem></>}
+              {close && <><MenuSep /><MenuItem icon={tabRowIcon(close.id)} danger shortcut={keyOf(close.id)} onClick={() => runMenuAction(menu, close.id)}>{close.label}</MenuItem></>}
             </>;
           })()}
         </Popup>

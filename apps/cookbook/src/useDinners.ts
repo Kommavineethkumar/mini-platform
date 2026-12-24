@@ -6,7 +6,7 @@ import { type DishOut, dishOut } from "./answers";
 import { call, type Done, type WeekPlan } from "./api";
 import { dayInWords } from "./days";
 import {
-  BRING_MAX, bringKey, cookKey, type CookValue, dayFull, dinnerOf, type Dinner, dinnerKey, haveKey, LEFT_MAX, leftKey, leftOvers, type LeftValue, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type EatValue, GUESTS_MAX, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
+  BRING_MAX, bringKey, cookKey, type CookValue, dayFull, dinnerOf, type Dinner, dinnerKey, haveKey, LEFT_MAX, leftKey, leftOvers, type LeftValue, mayThank, thanksKey, thanksLines, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type EatValue, GUESTS_MAX, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
   readDinners, removeOps, roomFor, shoppedKey, stateOf,
 } from "./dinners";
 import { oneLine } from "./dish";
@@ -225,7 +225,22 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
           const { left } = now(m.id);
           if (on && !had && left && left.have.findIndex((p) => p.id === meId) >= left.portions) { await send(back); throw problem("Someone else has the last of it.", "conflict"); }
           told({ dinners: on ? "has some of what was left over" : "left some of a dinner for others" });
-          return { message: on ? `You have a portion of ${d.name}.` : `The portion of ${d.name} is for someone else.`, undo: () => send(back) };
+          return { message: on ? `You have a portion of ${d.name}.` : `The portion of ${d.name} is for someone else.`, undo: async () => {
+            // Left for others, it may be someone else's by now.
+            const l = now(m.id).left;
+            if (!on && had && l && l.have.length >= l.portions) throw problem("Someone else has the last of it.", "conflict");
+            await send(back);
+          } };
+        },
+      },
+      thanks: {
+        all: thanksLines(dinners, meId, today),
+        async say(m, on) {
+          const d = now(m.id), key = thanksKey(m.id, meId), back = backTo([key]), who = d.cooks.length === 1 ? d.cooks[0]?.name : "everyone who cooked";
+          if (on && !mayThank(d, meId, today)) throw problem("Nobody else is down as the cook of it any more.", "conflict");
+          await send([on ? { op: "set", id: key, value: { name: me.name, date: d.date } } : { op: "del", id: key }]);
+          told({ dinners: on ? "said thanks for a dinner" : "took back a thank you" });
+          return { message: on ? `You thanked ${who} for ${d.name}.` : `Took back your thanks for ${d.name}.`, undo: () => send(back) };
         },
       },
       async needs() {

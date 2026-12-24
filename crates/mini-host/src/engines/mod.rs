@@ -14,7 +14,7 @@
 //!   from. The manifest's `sha256` and `size` are still checked.
 //! * `MINI_ENGINE_LOCAL_<ID>=/usr/bin/google-chrome`: use an engine already on this machine instead
 //!   of a download (the pack then counts as downloaded).
-//! * `MINI_ENGINE_IDLE_MS`: idle time before a browser with no pages stops (default 5 min).
+//! * `MINI_ENGINE_IDLE_MS`: idle time before a browser with no pages stops (default 5 min; a private one after 30 s at most).
 
 pub mod autokeys;
 pub mod autolog;
@@ -94,6 +94,8 @@ const ENGINE_OPS: &[&str] = &[
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay", "watch", "origins", "anchor", "marks", "stored", "docCache",
     "setStorePolicy", "setAppearance", "clearStore", "clearStore.check", "preconnect",
     "setKeepAlive", "data.clear",
+    // What a page loaded in the background has to go by: free memory, a busy processor, the battery, a pause.
+    "conditions",
     // Print: the downloadable Chromium engines save the page as a PDF (`chromium/print.rs`); the built-in engine opens the
     // system print dialog (`crates/mini-desktop`, CR IDE3). An engine's row says `features.page.print` where it works.
     "print",
@@ -109,6 +111,20 @@ fn parse_color_scheme(scheme: &str) -> MiniResult<Option<&'static str>> {
         _ => Err(MiniError::invalid("scheme must be \"light\", \"dark\" or \"system\".")),
     }
 }
+/// The answer of `conditions`. A fact the system does not give is left out: a caller then goes ahead without it.
+fn conditions(sample: cef::ResourceSample, power: Option<crate::power::Power>, paused: bool) -> Value {
+    let mut out = json!({ "paused": paused });
+    if sample.total_mem_bytes > 0 {
+        out["totalMemoryBytes"] = json!(sample.total_mem_bytes);
+        out["availableMemoryBytes"] = json!(sample.available_mem_bytes);
+        out["cpuUsedPct"] = json!((f64::from(sample.cpu_used_pct) * 10.0).round() / 10.0);
+    }
+    if let Some(power) = power {
+        out["power"] = json!(power.as_str());
+    }
+    out
+}
+
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
 /// chosen paths (`{paths}` or `{cancelled: true}`). `Actor::System` only; apps and agents never reach it.
 pub const PICK_FILES_OP: &str = "files.pick";
@@ -537,14 +553,23 @@ fn du(p: &Path) -> u64 {
     }
 }
 
+fn du_sizes() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>> {
+    static SIZES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>>> = std::sync::OnceLock::new();
+    SIZES.get_or_init(Default::default)
+}
+
+/// Forget the size kept for `p`: a download was put there or removed, so the kept one is wrong.
+fn du_forget(p: &Path) {
+    if let Ok(mut g) = du_sizes().lock() {
+        g.remove(p);
+    }
+}
+
 /// Cached `du(p)` with a short TTL so 5s `GET /api/v1/engines` polling does not recursively `stat()`
 /// thousands of Chromium bundle & cache files on every poll.
 fn du_cached(p: &Path) -> u64 {
-    use std::sync::OnceLock;
-    use std::time::{Duration, Instant};
     const TTL: Duration = Duration::from_secs(30);
-    static CACHE: OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, (Instant, u64)>>> = OnceLock::new();
-    let map = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let map = du_sizes();
     let now = Instant::now();
     if let Ok(g) = map.lock() {
         if let Some(&(at, bytes)) = g.get(p) {
@@ -1197,6 +1222,7 @@ impl Engines {
             let progress_update = match result {
                 Ok(()) => {
                     retire_staging(&staging, &id2);
+                    du_forget(&pack_root(&me.profile, &id2));
                     tracing::info!(pack = %id2, %version, "engine downloaded");
                     Progress { phase: "ready", received: total, total, error: None }
                 }
@@ -1294,7 +1320,11 @@ impl Engines {
         self.remove_download_progress(id);
         let root = pack_root(&self.profile, id);
         // A browser build is thousands of files: walk and delete them off the async workers (`_writer` stays held).
-        let freed = tokio::task::spawn_blocking(move || free_download(&root)).await.unwrap_or(0);
+        let freed = tokio::task::spawn_blocking(move || {
+            let freed = free_download(&root);
+            du_forget(&root);
+            freed
+        }).await.unwrap_or(0);
         if current(state) == id {
             set_engine(state, SYSTEM, id);
         }
@@ -2480,6 +2510,11 @@ impl WebviewRouter {
                 }
                 Ok(CapOutput::Json(json!({})))
             }
+            "conditions" => {
+                let sample = cef::sample_system_resources_cached();
+                let power = tokio::task::spawn_blocking(crate::power::now).await.ok().flatten();
+                Ok(CapOutput::Json(conditions(sample, power, crate::background::paused(eng.state()?.as_ref()))))
+            }
             "setAppearance" => {
                 // Mini's theme for every page in the downloadable engines, open now and opened later. The built-in
                 // engine follows the window appearance by itself, so it hears this only if it asks for it.
@@ -2802,6 +2837,17 @@ mod tests {
     /// H9: a private profile or a purged pack was deleted on the async worker, which stalled every task behind it for
     /// the whole deletion. `remove_tree` deletes on the blocking pool; the worker keeps its timers.
     #[test]
+    fn conditions_leave_out_what_the_system_does_not_say() {
+        let calm = cef::ResourceSample { total_mem_bytes: 8 << 30, available_mem_bytes: 3 << 30, mem_used_pct: 62.0, cpu_used_pct: 12.34 };
+        assert_eq!(
+            conditions(calm, Some(crate::power::Power::Saving), true),
+            json!({ "paused": true, "totalMemoryBytes": 8u64 << 30, "availableMemoryBytes": 3u64 << 30, "cpuUsedPct": 12.3, "power": "saving" })
+        );
+        let unknown = cef::ResourceSample { total_mem_bytes: 0, available_mem_bytes: 0, mem_used_pct: 50.0, cpu_used_pct: 0.0 };
+        assert_eq!(conditions(unknown, None, false), json!({ "paused": false }), "no memory reading is not no memory");
+    }
+
+    #[test]
     fn deleting_a_large_tree_leaves_the_async_worker_free() {
         let d = tempfile::tempdir().unwrap();
         let (inline, off) = (d.path().join("inline"), d.path().join("off"));
@@ -3107,7 +3153,7 @@ mod tests {
         assert_eq!(m.id, "dev.mini.engine.chromium");
         let s = EngineSpec::parse(m.engine_block().unwrap()).unwrap();
         assert_eq!((s.channel.as_str(), s.signer.as_deref()), ("developer", Some("google-cft")));
-        assert_eq!(s.min_upstream.as_deref(), Some("2026-11-03"), "the pack says which upstream stable it includes");
+        assert_eq!(s.min_upstream.as_deref(), Some("2026-12-17"), "the pack says which upstream stable it includes");
         for p in ["mac-arm64", "mac-x64", "linux64", "win64"] {
             let a = &s.artifacts[p];
             assert!(a.url.contains(&s.version) && a.url.ends_with(&format!("chrome-{p}.zip")), "{p}");
@@ -3293,6 +3339,7 @@ mod tests {
     #[test]
     fn set_appearance_is_a_local_engine_op_with_three_schemes() {
         assert!(ENGINE_OPS.contains(&"setAppearance"), "Browser can only call ops the engines advertise");
+        assert!(ENGINE_OPS.contains(&"conditions"));
         assert_eq!(parse_color_scheme("light").unwrap(), Some("light"));
         assert_eq!(parse_color_scheme("dark").unwrap(), Some("dark"));
         assert_eq!(parse_color_scheme("system").unwrap(), None);

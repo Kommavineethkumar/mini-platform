@@ -2,7 +2,8 @@
 // the widget's own buttons, its one-line box, and the way into its app. Drawn with the kit's widget parts from what the main shell
 // published (state/glanceUnfold.ts); a press names the button and the main shell finds it again before it runs.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, WidgetActs, type WgAction, type WgData, type WgOpen, WidgetRows } from "@mini/kit";
+import { Button, DaysLine, Icon, WidgetActs, type WgAction, type WgData, type WgOpen, useCountdown, WidgetRows } from "@mini/kit";
+import type { WidgetWhen } from "@mini/types/widgetWhen";
 import { type GlanceAct, type GlanceWidgetButton, widgetKey } from "../../state/glanceModel";
 import type { GlanceUnfoldButton, GlanceUnfolded } from "../../state/glanceUnfold";
 import { glance, GLANCE_ADD_TIMEOUT_MS, sendGlanceAct } from "../../state/glancePresenter";
@@ -72,8 +73,9 @@ export function Unfolded({ u, title, onRow }: { u: GlanceUnfolded; title: string
     const act = presses.get(a);
     if (act) return Date.now() - seen.current.at >= CLICK_GUARD_MS && send(act);
     // Not one of the buttons: the box, with what was typed in it.
-    const { text, day } = (a.input ?? {}) as { text?: string; day?: string };
-    return !!u.add && !!text && send({ kind: "widgetAdd", ...name, id: u.add.id, text, ...(day ? { day } : {}) }, GLANCE_ADD_TIMEOUT_MS);
+    const { text = "", day, when, minutes } = (a.input ?? {}) as { text?: string; day?: string; when?: WidgetWhen; minutes?: number };
+    // A timer may have no name: then its length is all that was typed.
+    return !!u.add && !!(text || minutes) && send({ kind: "widgetAdd", ...name, id: u.add.id, text: text || "Timer", ...(day ? { day } : {}), ...(when ? { when } : {}), ...(minutes ? { minutes } : {}) }, GLANCE_ADD_TIMEOUT_MS);
   };
   const places = new Map<WgOpen, string>();
   const place = (row: string): WgOpen => { const at: WgOpen = { app: u.appId }; places.set(at, row); return at; };
@@ -81,12 +83,12 @@ export function Unfolded({ u, title, onRow }: { u: GlanceUnfolded; title: string
   const box = widgetKey(name);
   // The ten minutes start when the box goes away, not at the last letter.
   useEffect(() => () => { const t = typed.get(box); if (t) keepTyped(box, t.text); }, [box]);
-  const data: WgData = {
+  const data = useCountdown<WgData>({
     kind: u.timeline ? "timeline" : "list",
-    items: u.rows.map((r) => ({ id: r.key, title: r.title, subtitle: r.sub, badge: r.badge, tint: r.tint, icon: r.icon, time: r.at, action: r.button && button(r.button, r.key), open: r.opens && place(r.key) })),
+    items: u.rows.map((r) => ({ id: r.key, title: r.title, subtitle: r.sub, badge: r.badge, tint: r.tint, icon: r.icon, time: r.at, endsAt: r.endsAt, since: r.since, action: r.button && button(r.button, r.key), open: r.opens && place(r.key), days: r.days })),
     actions: u.actions.filter((a) => a.id !== onRow?.id || a.label !== onRow.label).map((a) => button(a)),
-    add: u.add && { ...u.add, field: "text", day: u.add.day && "day" },
-  };
+    add: u.add && { ...u.add, field: "text", day: u.add.day && "day", when: u.add.when && "when", minutes: u.add.minutes && "minutes" },
+  });
   const rest = restLine(u);
   return (
     <section class="mb-unf wv" id={unfoldedId(u)} aria-label={title}
@@ -101,7 +103,8 @@ export function Unfolded({ u, title, onRow }: { u: GlanceUnfolded; title: string
       }}>
       {u.rows.length > 0 && <WidgetRows d={data} act={{ run, open }} max={u.rows.length} now={Date.now()} count={false} />}
       {rest && <div class="mb-unf-rest num">{rest}</div>}
-      {!u.rows.length && !rest && !u.actions.length && !u.add && <div class="mb-unf-rest">Nothing here right now.</div>}
+      {u.days && <DaysLine days={u.days} stop />}
+      {!u.rows.length && !rest && !u.actions.length && !u.add && !u.days && <div class="mb-unf-rest">Nothing here right now.</div>}
       <WidgetActs key={box} d={data} act={{ run, typed: { read: () => typed.get(box)?.text ?? "", write: (t) => keepTyped(box, t) } }} />
       {failed && <div class="mb-err" role="alert">{failed}</div>}
       <Button size="sm" kind="ghost" onClick={() => { void sendGlanceAct({ kind: "open", target: { appId: u.appId } }); }}>Open {u.appName}</Button>

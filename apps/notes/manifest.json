@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.61.0",
+  "version": "1.71.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Markdown notes for each workspace, with checklists, #tags and [[links]]. Search, pin, and let the agent read and write them.",
+  "description": "Write notes, to-do lists and ideas. Search, pin and link them, and let the agent read and write them.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -1172,6 +1172,63 @@
       }
     },
     {
+      "id": "notes.meeting.team.v1",
+      "title": "Find a team's shared notes of a meeting",
+      "description": "Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. No word of the note but its open to-dos, and those only when asked for. The note opens with the view's params, like any other.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The event's id, with @YYYY-MM-DD after it for one time of a repeating event"
+          },
+          "todos": {
+            "type": "boolean",
+            "description": "Also answer with the note's open to-dos, for the event's next steps"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "boolean"
+          },
+          "noteId": {
+            "type": "string",
+            "description": "The shared note. Left out when there is none yet"
+          },
+          "todos": {
+            "type": "array",
+            "description": "Only when asked for: the first 20 open to-dos of that note, in the order written",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "due": {
+                  "type": "string",
+                  "description": "The day the words name, as YYYY-MM-DD"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
+          }
+        },
+        "required": [
+          "team"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.meeting.add.v1",
       "title": "Add something to bring up in a meeting",
       "description": "Puts one line on an event's To bring up list. It goes under that heading in the event's own note, or waits until Take notes makes the note: no note is made early. The same line for the same event is added once. The list is this person's own, on this device, and lines still waiting are dropped a month after the event.",
@@ -1373,6 +1430,10 @@
                 },
                 "text": {
                   "type": "string"
+                },
+                "said": {
+                  "type": "string",
+                  "description": "The same, with a date at its end in words: Pay the deposit, due 25 Dec"
                 },
                 "line": {
                   "type": "number",
@@ -2729,6 +2790,76 @@
       "handler": "worker"
     },
     {
+      "id": "notes.linked.items.v1",
+      "title": "Name notes for a link",
+      "description": "For links between items of different apps: what the notes with these keys are called, or which notes a few words of a title find. Only titles, never the text; notes in Trash are left out. Only Mini's own linking asks this. To find out more, use notes.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.beside.find.v1",
       "title": "Find the note beside a page or PDF",
       "description": "For the Browser and the Reader, when a person takes notes beside what they read: which pages or PDFs have a note chosen for them and, with key, that one's note. Any other app and an agent hear that none is chosen.",
@@ -2748,6 +2879,28 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "tables": {
+            "type": "array",
+            "description": "The pages or PDFs with a row in a reading table. Left out while reading tables are off",
+            "items": {
+              "type": "string"
+            }
+          },
+          "table": {
+            "type": "object",
+            "description": "The reading table with a row for key: its note's id, its title and, when other people read it, the name of the team or project",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "team": {
+                "type": "string"
+              }
             }
           },
           "note": {
@@ -3167,9 +3320,127 @@
       }
     },
     {
+      "id": "notes.highlights.check.v1",
+      "title": "Check highlights before importing",
+      "description": "Says which highlights of the given books and pages are in notes here already, by short marks that Notes' import window works out. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "works": {
+            "type": "array",
+            "maxItems": 50000,
+            "description": "Each book or page by its mark, with the marks of its highlights",
+            "items": {
+              "type": "object"
+            }
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the read if the active workspace has changed"
+          }
+        },
+        "required": [
+          "works"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "works": {
+            "type": "array",
+            "description": "The books and pages that have a note here: the note, and the marks of the highlights it was given"
+          }
+        },
+        "required": [
+          "works"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "notes.highlights.add.v1",
+      "title": "Add imported highlights",
+      "description": "Adds highlights read from a Kindle, Readwise, Instapaper or Hypothesis file, as Notes' import window prepares them: one note for each book or page. A book with a note here gets its new highlights at the end of that note; what is here already is left out, and nothing the person wrote is changed. Taken back as a whole with notes.import.undo.v1. To save a quote yourself, use notes.append.v1 or notes.create.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "works": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Each book or page: its mark, what a new note begins with, and its highlights with their source lines",
+            "items": {
+              "type": "object"
+            }
+          },
+          "from": {
+            "type": "string",
+            "enum": [
+              "kindle",
+              "readwise",
+              "instapaper",
+              "hypothesis",
+              "files"
+            ],
+            "description": "The tool they come from"
+          },
+          "import": {
+            "type": "string",
+            "description": "The import these belong to, from the first call's answer"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "works",
+          "from"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import's id"
+          },
+          "added": {
+            "type": "integer",
+            "description": "Highlights added"
+          },
+          "here": {
+            "type": "integer",
+            "description": "Highlights left out because they are here already"
+          },
+          "made": {
+            "type": "integer",
+            "description": "New notes"
+          },
+          "grown": {
+            "type": "integer",
+            "description": "Notes that got more highlights"
+          }
+        },
+        "required": [
+          "import",
+          "added",
+          "here"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds these highlights, a note for each book. Nothing you wrote is changed"
+      }
+    },
+    {
       "id": "notes.import.undo.v1",
       "title": "Take back the last import",
-      "description": "Moves the notes the last import added to Trash, where they can be restored. Notes changed since the import stay.",
+      "description": "Moves the notes the last import added to Trash, where they can be restored, and takes highlights it put into other notes out again. Notes changed since the import stay.",
       "input": {
         "type": "object",
         "properties": {
@@ -4028,7 +4299,7 @@
         "kinPage": "$.kinPage",
         "kind": "$.kind"
       },
-      "result": { "view": "main", "params": { "noteId": "$.id" } }
+      "result": { "view": "main", "params": { "noteId": "$.id", "made": "app" } }
     }
   ],
   "capabilities": [
@@ -4060,12 +4331,18 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list, and for passages in your PDFs that share words with a sentence, when you press Find support for this. Ask the Agent whether the note you have open is a report it wrote, and for its facts as they are now, only when you press Update facts. Open a note's web pages in the Browser as one tab group, only when you press Open. Ask Articles which of those pages it has a copy of when you open Sources in this note, and keep a copy or read a page again to look for your quotes, only when you press for it: the page's address and the quotes go there. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
         "*.kept.item.v1",
         "reader.cite.details.v1",
+        "reader.passages.find.v1",
+        "agent.report.facts.v1",
+        "browser.tabs.sources.v1",
+        "articles.copies.list.v1",
+        "articles.copies.keep.v1",
+        "articles.copies.check.v1",
         "recipes.note.run.v1",
         "recipes.note.stop.v1",
         "recipes.note.runs.v1",
@@ -4159,7 +4436,7 @@
       "key": "labsConnections",
       "type": "boolean",
       "title": "Labs: How your notes connect",
-      "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Rest on a link in Preview, or press Space on it, to read the note it leads to in a small card without leaving yours; while writing, Alt+Enter (⌥Enter on a Mac) does the same for the link at the caret. Worked out on this device. Off by default; also in Settings › Labs.",
+      "description": "Adds Connections to the notes list once a note links to another, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Rest on a link in Preview, or press Space on it, to read the note it leads to in a small card without leaving yours; while writing, Alt+Enter (⌥Enter on a Mac) does the same for the link at the caret. Worked out on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -4177,6 +4454,13 @@
       "default": false
     },
     {
+      "key": "labsReadingTable",
+      "type": "boolean",
+      "title": "Labs: Compare papers and pages in a table",
+      "description": "Makes a note with a row for each PDF or page and a column for each question, such as Method or Limits. Start one from the Reader's start screen, a Browser collection or Sources in this note. While you read, select words, choose “Add to” with the table's name, then the column. The answer goes in the cell, and your words stay under the table with their source: the number in the cell opens them where you found them. In Preview an empty cell says so, and a press opens the paper to fill it. Save the table as CSV when you need it elsewhere. No model is asked. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
       "key": "labsPrint",
       "type": "boolean",
       "title": "Labs: Print a note",
@@ -4187,7 +4471,7 @@
       "key": "labsAsk",
       "type": "boolean",
       "title": "Labs: Ask your notes",
-      "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask. Off by default; also in Settings › Labs.",
+      "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). When no note has the words, Enter alone asks too. The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
@@ -4320,6 +4604,10 @@
       "id": "page.links",
       "version": "1.0.0",
       "features": []
+    },
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
     }
   ],
   "consumes": [

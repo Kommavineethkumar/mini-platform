@@ -47,6 +47,8 @@ describe(MAKE, () => {
   it("is not there while the switch is off", async () => {
     makeAppSwitch.set(false);
     await show("n_1");
+    // Also not behind "More…".
+    await press(row("More…"));
     expect(names()).toContain("Copy as Markdown");
     expect(names()).not.toContain(MAKE);
   });
@@ -113,5 +115,25 @@ describe("its place in the More menu", () => {
     await mount({ onMakeApp: undefined });
     await press(row("More…"));
     expect(names()).not.toContain(MAKE);
+  });
+});
+
+describe("Make flashcards", () => {
+  const CARDS = "Make flashcards";
+  it("waits behind More…, and hands the Agent the note with the way back to it", async () => {
+    await show("n_1");
+    expect(rows().length).toBeLessThanOrEqual(10);
+    if (!row(CARDS)) await press(row("More…"));
+    await press(row(CARDS));
+    expect(sdk.send).toHaveBeenCalledTimes(1);
+    expect(sent()).toEqual({ intent: "ask.agent", data: { prompt: expect.stringContaining("the note “Plan”"), attachments: [{ kind: "text", title: "Plan", text: "Note id: n_1\n\n# Plan\nfirst words", from: { kind: "note", id: "n_1", title: "Plan" } }] } });
+    expect(rows()).toEqual([]);
+  });
+  it("says so when the Agent did not open", async () => {
+    sdk.send.mockResolvedValue({ ok: false, status: "none" });
+    await show("n_1");
+    if (!row(CARDS)) await press(row("More…"));
+    await press(row(CARDS));
+    expect(sdk.toastError).toHaveBeenCalledExactlyOnceWith("The Agent makes flashcards, and it is not here. Add it from the Library, then try again.");
   });
 });

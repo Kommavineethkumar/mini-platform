@@ -43,6 +43,7 @@ import { installTooltips } from "./state/tooltipSetup";
 import { startAutoLookWhenReady } from "./state/autoLookBoot";
 import { startHostLinks } from "./state/hostLinksBoot";
 import { afterFirstScreen } from "./state/firstScreen";
+import { startLauncherLink } from "./state/launcherLink";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
 import { receiveMenubarFiles } from "./state/pickedFiles";
 import { receiveMenubarPicture, receiveMenubarPictures } from "./state/screenPicture";
@@ -210,6 +211,8 @@ function bootShell() {
     // The palette (Mod+K, frame/FrameOverlays.tsx): the same module, so the same chunk, so the first press does not wait on
     // the network. A press before this has finished waits on the same request; a failure shows when the palette is opened.
     afterFirstScreen(() => import("./frame/Palette").catch(() => {}));
+    // The floating launcher asks this window what waits on the person and what can be taken back.
+    if (!isRuntimeWindow) afterFirstScreen(() => { startLauncherLink(() => import("./frame/palette/linkAnswers")); });
     if (isRuntimeWindow) void import("./frame/PopWindow").catch(() => {}); // the runtime window's panes, one hop sooner
     // A tab this window holds, pressed in another window's sidebar.
     afterFirstScreen(() => import("./frame/sidebar/tabFromWindow").then((m) => { m.startTabFromWindow(); }, () => {}));

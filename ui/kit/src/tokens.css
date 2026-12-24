@@ -764,6 +764,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 /* The empty slot lines a row up with its neighbours' icons. In a menu where no row has one it only looked like an indent. */
 :is(.mini-menu, .mini-menu-rows):not(:has(.mi > .mi-ic:first-child:not(:empty))) .mi > .mi-ic:first-child { display: none; }
 .mi .mi-sub { color: var(--muted); font-size: var(--fs-sm); margin-inline-start: 6px; }
+/* Under a finger a label may take two lines: a short second text goes to the next one whole, never broken in its middle. */
+:root[data-pointer="coarse"] .mi:not(.mi-stack) .mi-sub { display: inline-block; max-width: 100%; }
 /* A sub that is a sentence ("Hide private details while you share your screen") sits on its own line under the title, whole:
    beside it, a menu's width cut it to "Hide private details…". Icon, check and shortcut stay level with the title. */
 .mi.mi-stack { white-space: normal; align-items: flex-start; padding-block: var(--sp-1); }

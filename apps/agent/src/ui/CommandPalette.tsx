@@ -57,6 +57,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "mod+alt+up", label: "Previous chat", group: "Chats" },
   { keys: "mod+alt+down", label: "Next chat", group: "Chats" },
   { keys: "f2", label: "Rename the selected chat in the list (or double-click it)", group: "Chats" },
+  { keys: "delete", label: "Delete the selected chat in the list, after asking", group: "Chats" },
   { keys: "mod+shift+o", label: "New chat", group: "Chats" },
   { keys: "mod+shift+x", label: "New chat with its own branch and folder", group: "Chats" },
   { keys: "mod+shift+d", label: "Show the changed files", group: "Workspace" },
@@ -212,7 +213,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     if (!s.session.running) for (const x of s.setups ?? []) out.push({ id: `setup.${x.id}`, label: `Use setup: ${x.name}`, group: "Setups", icon: "gear", sub: x.id === s.setup?.id ? "Current" : undefined, words: "profile preset harness", run: () => c.setups.choose(x.id) });
     out.push({ id: "setups.open", label: "Setups…", group: "Setups", icon: "gear", sub: "Saved choices for one kind of work", words: "profile preset harness model limits apps save", run: () => c.setups.open() });
   }
-  if (c.hooks) out.push({ id: "hooks.open", label: "Automatic checks…", group: "Workspace", icon: "shield", sub: "Ask before deleting or sending, and more", words: `hooks rules guard safety log automation ${READY_HOOKS.map((h) => h.words).join(" ")}`, run: () => c.hooks.open() });
+  if (c.hooks) out.push({ id: "hooks.open", label: "Your rules…", group: "Workspace", icon: "shield", sub: "What the agent keeps to in every chat", words: `automatic checks ask before deleting sending hooks house rules never always guard safety log automation ${READY_HOOKS.map((h) => h.words).join(" ")}`, run: () => c.hooks.open() });
   if (conv && !conv.bot && conv.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function") out.push({ id: "model.move", label: "Move to another model…", group: "Models", icon: "columns", sub: "Try your last messages on it first", words: "compare check migrate switch upgrade test", run: () => c.openModelCheck() });
   const seen = new Set<string>();
   for (const t of [...(s.templates ?? []), ...BUILTIN_TEMPLATES]) {

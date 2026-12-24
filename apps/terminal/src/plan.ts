@@ -22,6 +22,18 @@ export function readPlan(v: unknown): Plan | null {
 /** One for each person and runbook, so two who plan it never write over each other. */
 export const planKey = (book: string, me: string) => `d~${bookId(book)}~${me}`;
 
+// ---- the list
+
+/** One planned within this long is looked for first. */
+export const PLAN_SOON = DAY;
+/** The plan that comes next. `plans`: the soonest first. */
+export const nextPlan = <P extends { when: number }>(plans: readonly P[], now: number): P | undefined => plans.find((p) => p.when > now);
+/** Those planned within the next day first, the soonest at the top; the others stay in the order they are in. */
+export function soonFirst<B extends { plans: readonly { when: number }[] }>(books: readonly B[], now: number): B[] {
+  const soon = books.flatMap((b) => { const p = nextPlan(b.plans, now); return p && p.when - now <= PLAN_SOON ? [{ b, when: p.when }] : []; }), first = new Set(soon.map((s) => s.b));
+  return [...soon.sort((x, y) => x.when - y.when).map((s) => s.b), ...books.filter((b) => !first.has(b))];
+}
+
 // ---- the two fields, on this device's clock
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -58,6 +70,9 @@ export function wayBack(params: unknown, project: string | undefined): { key: st
   if (!isRec(params) || typeof params.runbook !== "string" || params.runbook.length > 200) return null;
   return isBookKey(params.runbook, params.runbook.split("~").slice(2).join("~")) ? { key: params.runbook, here: params.project === bare(project) } : null;
 }
+
+/** The ways back that were followed, `[pane, runbook]`, the newest first. */
+export const readFollowed = (v: unknown): [string, string][] => (Array.isArray(v) ? v.filter((x): x is [string, string] => Array.isArray(x) && x.length === 2 && x.every((y) => typeof y === "string" && y.length <= 200)) : []);
 
 export interface PlannedEvent { id: string; start: number }
 /** The event for the plan at `when`: the one at that very time, else the next. None is null, and undefined is not known. */

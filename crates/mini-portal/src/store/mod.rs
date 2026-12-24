@@ -11,6 +11,7 @@ pub mod external_review;
 pub mod review_coverage;
 pub mod sqlite;
 pub mod webhook_inbox;
+pub use sqlite::deleted_tasks;
 
 use crate::events::EventHub;
 use crate::model::*;
@@ -447,7 +448,93 @@ impl Drop for DbPool {
     }
 }
 
-type PresenceShard = std::collections::HashMap<(String, String, String, String), CachedCollabPresenceAccess>;
+/// Zero-allocation lookup key for `PresenceShard` (eliminates 4 String allocs per collab presence heartbeat).
+struct PresenceKey {
+    org: Box<str>,
+    scope_kind: Box<str>,
+    scope_id: Box<str>,
+    user_id: Box<str>,
+}
+
+trait PresenceKeyParts {
+    fn parts(&self) -> (&str, &str, &str, &str);
+}
+
+impl PresenceKeyParts for PresenceKey {
+    #[inline]
+    fn parts(&self) -> (&str, &str, &str, &str) {
+        (&self.org, &self.scope_kind, &self.scope_id, &self.user_id)
+    }
+}
+
+impl PresenceKeyParts for (&str, &str, &str, &str) {
+    #[inline]
+    fn parts(&self) -> (&str, &str, &str, &str) {
+        *self
+    }
+}
+
+impl<'a> std::borrow::Borrow<dyn PresenceKeyParts + 'a> for PresenceKey {
+    #[inline]
+    fn borrow(&self) -> &(dyn PresenceKeyParts + 'a) {
+        self
+    }
+}
+
+impl std::hash::Hash for dyn PresenceKeyParts + '_ {
+    #[inline]
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        self.parts().hash(h);
+    }
+}
+
+impl PartialEq for dyn PresenceKeyParts + '_ {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.parts() == other.parts()
+    }
+}
+
+impl Eq for dyn PresenceKeyParts + '_ {}
+
+impl std::hash::Hash for PresenceKey {
+    #[inline]
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        self.parts().hash(h);
+    }
+}
+
+impl PartialEq for PresenceKey {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        self.parts() == other.parts()
+    }
+}
+
+impl Eq for PresenceKey {}
+
+/// Identity hasher for already-uniform 32-byte SHA-256 token digests in `StoreCaches::auth`.
+#[derive(Default)]
+struct DigestIdentityHasher(u64);
+
+impl std::hash::Hasher for DigestIdentityHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        if bytes.len() >= 8 {
+            let off = if bytes.len() >= 16 { 8 } else { 0 };
+            self.0 = u64::from_ne_bytes(bytes[off..off + 8].try_into().unwrap_or([0; 8]));
+        }
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type DigestHashMap<V> =
+    std::collections::HashMap<[u8; 32], V, std::hash::BuildHasherDefault<DigestIdentityHasher>>;
+
+type PresenceShard = std::collections::HashMap<PresenceKey, CachedCollabPresenceAccess>;
 /// One shard of the visibility cache: `(global_perm_ver, user_perm_ver, conv_perm_ver, visible)`.
 type VisShard = std::collections::HashMap<VisKey, (u64, u64, u64, bool)>;
 
@@ -573,7 +660,7 @@ impl VersionState {
 }
 
 struct StoreCaches {
-    auth: Vec<std::sync::RwLock<std::collections::HashMap<[u8; 32], CachedAuth>>>,
+    auth: Vec<std::sync::RwLock<DigestHashMap<CachedAuth>>>,
     vis: Vec<std::sync::RwLock<VisShard>>,
     presence: Vec<std::sync::RwLock<PresenceShard>>,
     touches: Vec<std::sync::Mutex<std::collections::HashMap<String, TouchEntry>>>,
@@ -584,7 +671,7 @@ impl StoreCaches {
     fn new() -> Self {
         Self {
             auth: (0..CACHE_SHARDS)
-                .map(|_| std::sync::RwLock::new(std::collections::HashMap::new()))
+                .map(|_| std::sync::RwLock::new(DigestHashMap::default()))
                 .collect(),
             vis: (0..CACHE_SHARDS)
                 .map(|_| std::sync::RwLock::new(std::collections::HashMap::new()))
@@ -924,7 +1011,7 @@ impl Store {
         }
     }
 
-    /// Cached collab presence access lookup (0 SQLite reads on cursor/drag heartbeats!).
+    /// Cached collab presence access lookup (0 SQLite reads and 0 heap allocations on cursor/drag heartbeats!).
     pub fn get_presence_access(
         &self,
         org: &str,
@@ -934,10 +1021,10 @@ impl Store {
     ) -> Option<CachedCollabPresenceAccess> {
         let pver = self.perm_version();
         let uver = self.user_perm_version(user_id);
-        let key = (org.to_string(), scope_kind.to_string(), scope_id.to_string(), user_id.to_string());
-        let idx = shard_idx(&key);
+        let lookup = (org, scope_kind, scope_id, user_id);
+        let idx = shard_idx(&lookup);
         let g = self.0.caches.presence[idx].read().ok()?;
-        let entry = g.get(&key)?;
+        let entry = g.get(&lookup as &dyn PresenceKeyParts)?;
         (entry.perm_ver == pver && entry.user_perm_ver == uver).then(|| entry.clone())
     }
 
@@ -953,8 +1040,14 @@ impl Store {
         if pver != self.perm_version() || access.user_perm_ver != self.user_perm_version(user_id) {
             return;
         }
-        let key = (org.to_string(), scope_kind.to_string(), scope_id.to_string(), user_id.to_string());
-        let idx = shard_idx(&key);
+        let lookup = (org, scope_kind, scope_id, user_id);
+        let idx = shard_idx(&lookup);
+        let key = PresenceKey {
+            org: org.into(),
+            scope_kind: scope_kind.into(),
+            scope_id: scope_id.into(),
+            user_id: user_id.into(),
+        };
         if let Ok(mut wg) = self.0.caches.presence[idx].write() {
             if wg.len() >= PRESENCE_SHARD_MAX {
                 wg.retain(|_, e| e.perm_ver == pver);

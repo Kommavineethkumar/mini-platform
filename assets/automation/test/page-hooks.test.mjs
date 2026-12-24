@@ -69,6 +69,24 @@ test('an error is posted soon even when nothing is attached', async () => {
   w.happyDOM.abort();
 });
 
+test('an error that is passed on says where it was made, past the libraries, and keeps its own words', async () => {
+  const { w, entries } = page();
+  w.eval(`{
+    const e = new TypeError('no beans');
+    e.stack = 'TypeError: no beans\\n    at render (https://shop.test/node_modules/lib/dom.js:9:1)\\n    at Plans (https://shop.test/src/Plans.jsx?t=1:12:5)';
+    console.error('Caught', e);
+    const f = new Error('late');
+    f.stack = 'load@https://shop.test/src/api.js:3:7\\n@https://shop.test/src/main.js:1:1';
+    window.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: f }));
+  }`);
+  await sleep(250);
+  assert.deepEqual(entries().map(({ t, s, ln }) => ({ t, s, ln })), [
+    { t: 'Caught TypeError: no beans', s: 'https://shop.test/src/Plans.jsx?t=1', ln: 12 },
+    { t: 'Unhandled promise rejection: Error: late', s: 'https://shop.test/src/api.js', ln: 3 },
+  ]);
+  w.happyDOM.abort();
+});
+
 test('the ring keeps the newest entries', async () => {
   const { w, entries } = page();
   for (let i = 0; i < 260; i++) w.console.log(String(i));

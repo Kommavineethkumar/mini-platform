@@ -24,6 +24,8 @@ const ASKED: [string, string[]][] = [
   ["comment on a task", ["teamboard.task.comment.v1"]],
   ["what tasks are due", ["teamboard.tasks.list.v1", "teamboard.today.list.v1", "teamboard.personal.work.v1"]],
   ["put an event in the calendar", ["schedule.event.create.v1"]],
+  ["plan my day around my meetings", ["schedule.day.plan.v1"]],
+  ["save the day plan", ["schedule.day.save.v1"]],
   ["what is on my calendar this week", ["schedule.events.list.v1"]],
   ["list the files in a folder", ["files.list.v1"]],
   ["search for a file by name", ["files.search.v1"]],
@@ -56,6 +58,9 @@ const ASKED: [string, string[]][] = [
   ["add a hotel booking to a trip", ["trips.booking.add.v1"]],
   ["find a person's phone number", ["people.list.v1", "keepintouch.people.search.v1", "keepintouch.person.get.v1"]],
   ["add a flashcard", ["flashcards.cards.add.v1"]],
+  ["make flashcards from a note", ["flashcards.cards.suggest.v1"]],
+  ["turn an article into flashcards", ["flashcards.cards.suggest.v1"]],
+  ["find a time to review flashcards", ["flashcards.review.days.v1", "schedule.time.open.v1"]],
   ["run a saved recipe", ["recipes.run.v1"]],
   ["schedule a recipe to run every morning", ["recipes.routine.create.v1", "recipes.note.schedule.v1"]],
   ["search inside a PDF", ["reader.search.v1"]],
@@ -148,6 +153,14 @@ describe("find_tools", () => {
     expect(ids("I am allergic to peanuts, leave them out")).toContain("cookbook.avoid.change.v1");
   });
 
+  it("keeps what takes a change back out of the way until that is asked for, and brings one tool for its name", () => {
+    const top = (q: string) => findTools(offered, q).map((a) => a.id);
+    expect(top("add a line to a note").filter((id) => /\.(undo|restore)\./.test(id))).toEqual([]);
+    expect(top("undo what was added to a note")).toContain("notes.append.undo.v1");
+    expect(top("restore a deleted note").some((id) => /^notes\..*restore/.test(id))).toBe(true);
+    expect(top("notes.append.v1")).toEqual(["notes.append.v1"]);
+    expect(top("notes__append__v1")).toEqual(["notes.append.v1"]);
+  });
   it("loads only what it found, and says what the model has already", () => {
     const allTools = buildTools(all, { mode: "ask" });
     const { tools, activeActionIds } = initialActiveTools(offered, allTools, [], true);

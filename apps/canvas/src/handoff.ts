@@ -5,7 +5,7 @@
 // about this" (to Creative) for a frame or a selection. Nothing here touches the host: App.tsx reads the board, commits the
 // ops and opens the view. Everything that arrives is untrusted text from another app: only the fields named below are read,
 // each is cut to a length, and anything malformed refuses the whole hand-off with a plain sentence.
-import { parseSource, readWorkScreen, type SourceRef, type WorkScreen } from "@mini/sdk";
+import { boardThing, parseSource, readWorkScreen, type BoardThing, type SourceRef, type WorkScreen } from "@mini/sdk";
 import type { SmallPicture } from "@mini/sdk/picture";
 import { between } from "./fractional";
 import { SOURCE_LINE } from "./fromLine";
@@ -14,6 +14,7 @@ import { edgePos, isBox, type BoxKind, type BoxShape, type Doc, type DocOp, type
 import { SKETCH_NAME, screenSketch, sketchCount, sketchSize } from "./screenSketch";
 import { quoteStickyHeight } from "./seams";
 import { LINE, TEXT_SIZE, wrapLines } from "./textLayout";
+import { THING_CARD, type Thing } from "./things";
 
 export const HANDOFF_KEY = "handoff";
 export const HANDOFF_V = 1;
@@ -92,6 +93,8 @@ export interface BoardArrival {
   groups: { title: string; items: string[]; sources?: (SourceRef | null)[] }[];
   /** A sketch of the screen (Trail, Labs; screenSketch.ts): a Builder app's parts in page order, read only with the lab on. */
   screen?: WorkScreen;
+  /** The one whole thing this is, from a research app only (sdk boardHandoff.ts): a live card where the board takes one (`useThings` `sent`), in place of the groups. */
+  thing?: BoardThing;
   back?: Back;
   /** Creative's selected cards as slides: each note becomes a frame to present, after one with the title. */
   slides?: true;
@@ -136,8 +139,8 @@ export function readBoardArrival(params: unknown, now: number, o: { screen?: boo
   if (total > BOARD_LIMITS.total) return refuse(`Canvas takes at most ${BOARD_LIMITS.total} notes at a time.`);
   const about = typeof h.about === "string" ? cut(lines(h.about), BOARD_LIMITS.about) : "";
   const back = isResearch(from) ? undefined : readBack(from, h.back);
-  const screen = o.screen && from === "builder" ? readWorkScreen(h.screen) : null;
-  return { ok: true, value: { id: h.id, from, title, groups, ...(about ? { about } : {}), ...(screen ? { screen } : {}), ...(back ? { back } : {}), ...(from === "creative" && h.slides === true && total > 0 ? { slides: true as const } : {}) } };
+  const screen = o.screen && from === "builder" ? readWorkScreen(h.screen) : null, thing = isResearch(from) ? boardThing(h.thing) : null;
+  return { ok: true, value: { id: h.id, from, title, groups, ...(about ? { about } : {}), ...(screen ? { screen } : {}), ...(thing ? { thing } : {}), ...(back ? { back } : {}), ...(from === "creative" && h.slides === true && total > 0 ? { slides: true as const } : {}) } };
 }
 
 /** An item from a research app: its words, and where they came from when that reads. Null when it has no words of its own. */
@@ -286,7 +289,14 @@ function slideParts(h: BoardArrival): { parts: ArrivalPart[]; w: number; h: numb
 }
 
 /** One shape of an arrival as it is laid out: its box from the arrival's own top-left corner, or from the frame `in` it. */
-export interface ArrivalPart { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; source?: SourceRef | null; picture?: SmallPicture }
+export interface ArrivalPart { kind: BoxKind; x: number; y: number; w: number; h: number; text: string; in?: number; fill?: Fill; stroke?: Fill; source?: SourceRef | null; picture?: SmallPicture; thing?: Thing }
+
+/** A sent thing as its one card, where any arrival goes. */
+export const arrivalCard = (thing: Thing, t: ArrivalTarget): ArrivalResult =>
+  ({ ...placeParts([{ kind: "rect", x: 0, y: 0, w: THING_CARD.w, h: THING_CARD.h, text: thing.title, fill: "neutral", stroke: "neutral", thing }], THING_CARD, t), frames: 0, notes: 0 });
+/** Said of it, and the button that puts its words down in its place, when some came along. */
+export const CARD_SUB = "It is a card that stays up to date.", AS_NOTES = "Use sticky notes";
+export const hasWords = (h: BoardArrival): boolean => h.groups.some((g) => g.items.some((i) => i !== h.thing?.title));
 
 /**
  * The create ops for laid-out parts, `size` as a whole: to the right of everything on the board and top-aligned with it, or
@@ -315,7 +325,7 @@ export function placeParts(parts: readonly ArrivalPart[], size: { w: number; h: 
     const shape: BoxShape = {
       kind: p.kind, parent: { id: parent, pos: pos(parent) },
       x: inside ? p.x : origin.x + p.x, y: inside ? p.y : origin.y + p.y, w: Math.round(p.w), h: Math.round(p.h), rot: 0,
-      fill: p.fill ?? fills.fill, stroke: p.stroke ?? fills.stroke, text: p.text, ...(p.source ? { source: p.source } : {}), ...(p.picture ? { picture: p.picture } : {}),
+      fill: p.fill ?? fills.fill, stroke: p.stroke ?? fills.stroke, text: p.text, ...(p.source ? { source: p.source } : {}), ...(p.thing ? { thing: p.thing } : {}), ...(p.picture ? { picture: p.picture } : {}),
     };
     const id = ids[i];
     if (id === undefined) continue;
@@ -365,6 +375,8 @@ export function arrivalSentence(frames: number, notes: number, parts?: number, s
 const ABOUT_REACH = 8;
 /** The vote count Creative puts on the last line of a note ("1 vote", "12 votes"): a tally, not part of the idea. */
 const VOTES_LINE = /\n\s*\d+ votes?\s*$/;
+/** How many votes that line says; 0 when there is none, or nothing besides it. */
+export const votesOf = (text: string): number => { const m = VOTES_LINE.exec(text); return m && text.slice(0, m.index).trim() ? Number(/\d+/.exec(m[0])?.[0] ?? 0) : 0; };
 /** A note's words without the vote count on its last line, when there are words besides it. */
 export const withoutVotes = (text: string): string => {
   const rest = text.replace(VOTES_LINE, "");

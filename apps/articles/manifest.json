@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.articles",
   "name": "Articles",
-  "version": "0.5.0",
+  "version": "0.8.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -981,6 +981,157 @@
       "sideEffect": "external",
       "handler": "worker",
       "timeoutMs": 120000
+    },
+    {
+      "id": "articles.copies.list.v1",
+      "title": "List the copies of quoted pages",
+      "description": "Which of these pages have a saved copy, since when, and how many of the quotes are not in it. The text of a copy is not answered. Only for the person and for Notes, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "description": "The page's address"
+                },
+                "quotes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The words quoted from it"
+                }
+              },
+              "required": [
+                "url"
+              ]
+            }
+          }
+        },
+        "required": [
+          "pages"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "copies": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "copies"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 30000
+    },
+    {
+      "id": "articles.copies.keep.v1",
+      "title": "Keep a copy of a quoted page",
+      "description": "Saves the words of one page a note quotes, so that the quote can be checked later. A copy that is there already is left as it is, unless a newer one is asked for. Without cookies, from public addresses only. Only for the person and for Notes, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The page's address"
+          },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The words quoted from it"
+          },
+          "newer": {
+            "type": "boolean",
+            "description": "Put the page as it is now in the place of the copy"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "copy": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "stop": {
+            "type": "string",
+            "description": "Why there is no copy"
+          }
+        },
+        "required": [
+          "copy"
+        ]
+      },
+      "sideEffect": "external",
+      "preview": {
+        "kind": "text",
+        "template": "Gets the page at {url} and keeps its words on this device."
+      },
+      "handler": "worker",
+      "timeoutMs": 60000
+    },
+    {
+      "id": "articles.copies.check.v1",
+      "title": "Check quotes against their page",
+      "description": "Reads the page again and says which of the quotes are still on it. For those that are not, or when it cannot be read, says whether the saved copy has them. Only for the person and for Notes, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The page's address"
+          },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The words quoted from it"
+          }
+        },
+        "required": [
+          "url",
+          "quotes"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "object"
+          },
+          "copy": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "page"
+        ]
+      },
+      "sideEffect": "external",
+      "preview": {
+        "kind": "text",
+        "template": "Reads the page at {url}. Changes nothing."
+      },
+      "handler": "worker",
+      "timeoutMs": 60000
     },
     {
       "id": "articles.saved.list.v1",

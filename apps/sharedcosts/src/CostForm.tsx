@@ -1,10 +1,10 @@
 // A cost, new or to change. While the person types, the line at the bottom says what it comes to: the form runs the same
 // function as the worker, so what it says is what will be kept.
-import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, LinkButton, Segmented, Select, TextArea, useKeepFocus } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, LinkButton, Segmented, Select, TextArea, useKeepFocus, textPx } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type CostFields, costFrom, itemsTotal, type LastSplit, lastSplit, personIn, type Place, shareRest } from "./costs";
 import { dayInWords } from "./days";
-import { CURRENCIES, currencyOf } from "./currencies";
+import { CURRENCIES, currencyOf } from "@mini/types/currencies";
 import { type Cost, effectsOf, NOTE_MAX, type Split, worthOf } from "./group";
 import { ITEMS_MAX } from "./items";
 import { decimalsToShow, digitsOf, example, toDecimal } from "./money";
@@ -168,7 +168,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
                     <legend class="sr-only">{`Item ${n + 1}`}</legend>
                     <div class="share">
                       <div class="item-what"><Field ariaLabel={`Item ${n + 1}, what it was`} value={item.what} placeholder={n ? "Drinks" : "Pizza"} onInput={(what) => inItem(item.key, { what })} {...wrong} /></div>
-                      <Field ariaLabel={`Item ${n + 1}, price (${symbol})`} width={104} value={item.amount} placeholder="0" onInput={(v) => inItem(item.key, { amount: v })} {...wrong} />
+                      <Field ariaLabel={`Item ${n + 1}, price (${symbol})`} width={textPx(104)} value={item.amount} placeholder="0" onInput={(v) => inItem(item.key, { amount: v })} {...wrong} />
                       {items.length > 1 && <IconButton icon="x" label={`Remove ${name}`} onClick={() => change(() => setItems(items.filter((i) => i.key !== item.key)))} />}
                     </div>
                     <ChipGroup>
@@ -235,7 +235,7 @@ function Row({ name, label, value, unit, result, steps, onInput }: { name: strin
     <div class="share" onKeyDown={step}>
       <span class="share-name">{name}</span>
       {result !== undefined && <span class="num muted">{result}</span>}
-      <Field ariaLabel={label} width={104} value={value} placeholder="0" onInput={onInput} />
+      <Field ariaLabel={label} width={textPx(104)} value={value} placeholder="0" onInput={onInput} />
       {unit && <span class="muted" aria-hidden="true">{unit}</span>}
     </div>
   );

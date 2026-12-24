@@ -48,6 +48,21 @@ describe("list", () => {
 });
 
 describe("table", () => {
+  it("sums up the column of numbers it is sorted by, for the rows found", () => {
+    show(table(["Oslo", "Rome", "Bonn", "Oslo", "Rome", "Bonn", "Oslo", "Rome"].map((city, i) => ({ city, sold: i + 1 }))));
+    const foot = () => ui().q(".mo-foot")?.textContent;
+    const head = (name: string) => click(ui().qa("th button").find((b) => b.textContent === name));
+    expect(foot()).toBeUndefined();
+    head("city");
+    expect(foot()).toBeUndefined();
+    head("sold");
+    expect(foot()).toBe("sold: sum 36 · average 4.5 · smallest 1 · largest 8");
+    act(() => { const i = ui().q('input[placeholder="Search rows"]') as HTMLInputElement; i.value = "oslo"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(foot()).toBe("sold: sum 12 · average 4 · smallest 1 · largest 7");
+    head("sold"); head("sold"); // largest first, then not sorted
+    expect(foot()).toBeUndefined();
+  });
+
   it("finds rows by words once it is long, in any column, and keeps the sort", () => {
     const people = [["Ana", "Oslo"], ["Bo", "Rome"], ["Cy", "Oslo"], ["Di", "Bonn"], ["Ed", "Rome"], ["Flo", "Oslo"], ["Gus", "Bonn"], ["Hal", "Rome"]].map(([name, city]) => ({ name, city }));
     show(table(people.slice(0, 7)));
@@ -160,6 +175,15 @@ describe("bars, treemap and graph", () => {
     expect(onInspect).toHaveBeenCalledWith(rows[1], "late");
     click(current!.byText('[role="radio"]', "Chart"));
     expect(current!.q('svg[role="img"]')).not.toBeNull();
+  });
+
+  it("bars: sums read as a person writes them, and a long one has its room", () => {
+    show(bars([{ k: "Oslo", n: 120.1 + 80.2 + 45.3 }, { k: "Rome", n: 1234567.5 }], (r: { n: number }) => r.n, (r: { k: string }) => r.k, "kroner"));
+    const svg = current!.q('svg[role="img"]')!, words = [...svg.querySelectorAll(".mo-num")];
+    expect(words.map((t) => t.textContent)).toEqual(["245.6 kroner", "1,234,567.5 kroner"]);
+    expect(svg.getAttribute("aria-label")).toContain("largest Rome at 1,234,567.5 kroner");
+    const longest = words[1]!, width = Number(svg.getAttribute("viewBox")!.split(" ")[2]);
+    expect(Number(longest.getAttribute("x")) + longest.textContent!.length * 7).toBeLessThanOrEqual(width);
   });
 
   it("treemap: path and size columns", () => {

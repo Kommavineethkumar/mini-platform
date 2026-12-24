@@ -1,6 +1,6 @@
 // "New runbook": the name and the steps in fields, and the button that shares them. What stands in the fields when it is pressed is
 // what goes; nothing has left this device before that.
-import { Button, Dialog, ErrorNote, Field, IconButton, TextArea, useKeepFocus } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, IconButton, TextArea, useKeepFocus, useListMotion } from "@mini/kit";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { NAME_MAX, NOTE_MAX, plainName } from "./commandShare";
 import { STEPS_MAX, bookProblem, command, commandProblem, coverBook, newStep, oneLine, secretsInBook, tidyBook, type BookDraft, type Step } from "./runbook";
@@ -33,6 +33,8 @@ export function RunbookDialog(p: {
   const { busy, error, send } = useSend();
   const box = useRef<HTMLDivElement>(null);
   useKeepFocus(box);
+  const steps = useRef<HTMLOListElement>(null);
+  useListMotion(steps, draft.steps.map((s) => s.id));
   /** Where the keyboard goes once a step was added or moved. */
   const goTo = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -67,12 +69,12 @@ export function RunbookDialog(p: {
     <Dialog width={640} onClose={close} title={draft.key ? "Change this runbook" : "New runbook"}
       sub={`Everyone in ${p.team} can read it, put its commands in their own prompt and tick off the steps. No command runs until they press Enter.`}
       footer={ask
-        || <><Button onClick={close}>Cancel</Button><Button kind="primary" icon={draft.key ? undefined : "users"} busy={busy} disabled={busy || asks} onClick={share}>{draft.key ? "Save for" : "Share with"} {p.team}</Button></>}>
+        || <><Button onClick={close}>Cancel</Button><Button kind="primary" icon={draft.key ? undefined : "share"} busy={busy} disabled={busy || asks} onClick={share}>{draft.key ? "Save for" : "Share with"} {p.team}</Button></>}>
       <div class="sharebody" ref={box}>
         <Field label="Name" value={draft.title} placeholder="Restart the staging queue" onInput={(title) => change({ ...draft, title })} error={long ? `Keep the name under ${NAME_MAX} characters.` : tried && noName ? "Give it a name first." : undefined} />
-        <ol class="bookedit">
+        <ol ref={steps} class="bookedit">
           {draft.steps.map((s, i) => (
-            <li key={s.id} data-step={s.id}>
+            <li key={s.id} data-step={s.id} data-flip-key={s.id}>
               <fieldset aria-label={`Step ${i + 1}`}>
                 <div class="sharehead">
                   <h3>Step {i + 1}</h3>

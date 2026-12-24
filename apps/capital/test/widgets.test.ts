@@ -40,7 +40,7 @@ describe("Next hour", () => {
     const w = nextHourWidget([], [item("long", 90), item("a", 30), item("gone", 10, { status: "completed" })], NOW);
     sound(w);
     expect(w.items?.map((i) => [i.title, i.subtitle, i.action?.label])).toEqual([["Item a", "From your backlog · 30 min", "Plan it"]]);
-    expect(w.items?.[0]?.action?.input).toEqual({ date: DAY, startTime: "14:20", intention: "Item a", category: "Learning", workMode: "human" });
+    expect(w.items?.[0]?.action?.input).toEqual({ date: DAY, startTime: "14:20", intention: "Item a", category: "Learning", workMode: "human", once: true });
     expect(w.items?.[0]?.action?.done).not.toContain("Item a");
     expect(w.items?.[0]?.open).toMatchObject({ params: { backlogId: "a" } });
     const none = nextHourWidget([], [], NOW);
@@ -142,4 +142,42 @@ it("nothing a person reads says \"opportunity\": it is a backlog item, as on the
   expect(read(manifest).filter((s) => /opportunit/i.test(s) && !s.includes("Opportunity Development"))).toEqual([]);
   const w = nextHourWidget([], [item("x", 30, { title: "" })], NOW);
   expect(w.items?.[0]?.title).toBe("Backlog item");
+});
+
+describe("Plan it, pressed twice", () => {
+  const ctx = () => {
+    const kv = new Map<string, unknown>();
+    const cap = async (_c: string, op: string, a: { key: string; prefix: string; value?: unknown }) => {
+      if (op.endsWith("Guarded")) throw new Error(`Unknown capability op storage.kv/${op}`);
+      if (op === "get") return { value: kv.get(a.key) ?? null };
+      if (op === "set") { kv.set(a.key, structuredClone(a.value)); return {}; }
+      if (op === "delete") { kv.delete(a.key); return {}; }
+      return { entries: [...kv].filter(([k]) => k.startsWith(a.prefix)).map(([key, value]) => ({ key, value })) };
+    };
+    return { cap, context: { workspace: "local:one" } } as unknown as WorkerCtx;
+  };
+  const planIt = (at = NOW) => nextHourWidget([], [item("a", 30)], at).items?.[0]?.action?.input as Record<string, unknown>;
+  type Planned = { hour: { id: string }; undo?: { action: string; input: Record<string, unknown> } | null };
+  const plan = (c: WorkerCtx, input: Record<string, unknown>) => worker["capital.hour.plan.v1"](input, c) as Promise<Planned>;
+  const hours = async (c: WorkerCtx) => (await worker["capital.hour.list.v1"]({}, c) as { hours: Row[] }).hours;
+
+  it("plans the hour once, on an old card and on two cards at once", async () => {
+    const c = ctx(), first = await plan(c, planIt());
+    expect(first.undo?.action).toBe("capital.hour.delete.v1");
+    expect(await plan(c, planIt())).toMatchObject({ hour: { id: first.hour.id }, undo: null });
+    // The same card drawn a minute later.
+    expect((await plan(c, planIt(NOW + 60_000))).undo).toBeNull();
+    expect(await hours(c)).toHaveLength(1);
+    const both = ctx();
+    await Promise.all([plan(both, planIt()), plan(both, planIt())]);
+    expect(await hours(both)).toHaveLength(1);
+  });
+  it("plans it again once it was taken back, and another at the same time", async () => {
+    const c = ctx(), first = await plan(c, planIt());
+    await worker["capital.hour.delete.v1"](first.undo?.input ?? {}, c);
+    expect(await hours(c)).toHaveLength(0);
+    await plan(c, planIt());
+    await plan(c, { ...planIt(), intention: "Something else" });
+    expect(await hours(c)).toHaveLength(2);
+  });
 });

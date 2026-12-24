@@ -1,6 +1,6 @@
 // One person: when you last talked, what is worth remembering, their dates, gift ideas, how to reach them, and every talk. Beside
 // the list where there is room (App.tsx), else in a sheet over it.
-import { Button, ErrorNote, Field, Icon, IconButton, ListRow, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, Field, Icon, IconButton, ListRow, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { birthdayText, byText, leapText, otherDateText, talkFacts, type Gift, type Note, type PersonRow, type Promised, type Talk } from "./core";
@@ -10,7 +10,7 @@ import { capital } from "./glances";
 import { useOpensRest, useReadIn } from "./motion";
 import { Dots, Facts, moveRows } from "./PeopleList";
 import { menuAt, type MenuAt } from "./PersonMenu";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import { explain, keep } from "./usePeople";
 import type { Changed, PersonOut } from "./worker";
 
@@ -72,7 +72,7 @@ interface PersonPageProps {
 
 export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu, onChange, onEntry, onSay }: PersonPageProps) {
   const [person, setPerson] = useState<PersonOut | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(""), [tries, setTries] = useState(0);
   const [all, setAll] = useState(false);
   /** The line for the first gift idea: asked for just now, or there because words wait in it. */
   const [gifting, setGifting] = useState<false | "asked" | "kept">(() => unsent.has(`gift ${row.id}`) && "kept"), ask = useRef<HTMLSpanElement>(null);
@@ -83,7 +83,7 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
     let live = true;
     keep.call("keepintouch.person.get.v1", { id: row.id, contact: true, talks: 1000 }).then((r) => { if (live) { setPerson(r.person); setError(""); } }, (e) => { if (live) setError(explain(e)); });
     return () => { live = false; };
-  }, [row.id, version]);
+  }, [row.id, version, tries]);
   const page = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   useRowStops(page);
@@ -106,7 +106,7 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onMenu
         <span class="kt-grow" />
         <IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} />
       </div>
-      {error ? <ErrorNote error={error} /> : !person ? slow && <Skeleton height={120} /> : <>
+      {error ? <EmptyPanel size="compact" kind="error" title={`The rest about ${row.name} could not be read`} body={error} action={{ label: "Try again", onClick: () => setTries((n) => n + 1) }} /> : !person ? slow && <Skeleton height={120} /> : <>
         {person.promises.length > 0 && <Part title="You promised">
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul role="list" class="kt-lines" onKeyDown={moveRows}>{[...person.promises].sort((a, b) => Number(!!a.done) - Number(!!b.done)).map((x) => {

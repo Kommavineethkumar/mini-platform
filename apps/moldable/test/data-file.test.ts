@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseCsv, pastedTable, readData, separatorOf, variableFor } from "../src/core/dataFile";
+import { DATA_MAX_BYTES, parseCsv, pastedTable, readData, separatorOf, variableFor } from "../src/core/dataFile";
 import { Session } from "../src/core/session";
 
 describe("a data file", () => {
@@ -33,6 +33,14 @@ describe("a data file", () => {
   });
 });
 
+describe("a file that holds no text", () => {
+  it("is not opened as one, and a spreadsheet says what to do instead", () => {
+    for (const name of ["Orders.xlsx", "old.XLS", "sheet.ods", "Budget.numbers"]) expect(() => readData(name, "PK\u0003\u0004\u0000"), name).toThrow("Save it as CSV and open that");
+    for (const [name, body] of [["photo.png", "\uFFFDPNG\r\n\u001a\n\u0000\u0000"], ["report.pdf", "%PDF-1.7\n1 0 obj"], ["data.zip", "PK\u0003\u0004abc"], ["notes.txt", "a\u0000b\u0000"]] as const) expect(() => readData(name, body), name).toThrow("It is not a text file.");
+    expect(readData("PK.csv", "PK,n\nx,1")).toEqual([{ PK: "x", n: 1 }]);
+  });
+});
+
 describe("a table pasted from a spreadsheet", () => {
   it("is records named by its headings", () => {
     expect(pastedTable('City\tSold\nOslo\t12\n"New\nYork"\t1,200\n')).toEqual([{ City: "Oslo", Sold: 12 }, { City: "New\nYork", Sold: "1,200" }]);
@@ -43,5 +51,25 @@ describe("a table pasted from a spreadsheet", () => {
   });
   it("leaves scripts and plain text alone", () => {
     for (const text of ["", "one\ttwo", "a\tb\nc", "\tif (x)\n\treturn 1", "const a = 1;\t// one\nconst b = 2;\t// two", "rows.map((r) =>\tr.a)\nx\ty", "a,b\n1,2", "f(\t1)\ng(\t2)"]) expect(pastedTable(text), text).toBeNull();
+  });
+});
+
+describe("JSON pasted in Play", () => {
+  const json = '\uFEFF[\n  {"city": "Oslo", "sold": 12},\n  {"city": "Rome", "tags": ["a"]}\n]\n';
+  const rows = [{ city: "Oslo", sold: 12 }, { city: "Rome", tags: ["a"] }];
+  it("is records when it is a list of them, with tabs in it or not", () => {
+    expect(pastedTable(json)).toEqual(rows);
+    expect(pastedTable('[\n\t{\n\t\t"a": 1\n\t}\n]')).toEqual([{ a: 1 }]);
+    expect(pastedTable(json, "const a = 1;\n")).toEqual(rows);
+    expect(pastedTable(json, "i++\n")).toEqual(rows);
+  });
+  it("stays text where the script waits for a value", () => {
+    for (const before of ["const rows = ", "const rows =\n", "table(", "f(1, ", "return ", "x ? ", "[...a, ", "1 + "]) expect(pastedTable(json, before), before).toBeNull();
+  });
+  it("leaves every other text alone", () => {
+    for (const text of ["[]", "[{}]", "[1, 2]", '{"a": 1}', '[{"a": 1}, 2]', '[{"a": 1}, null]', '[{"a": 1}, [1]]', "[{ a: 1 }]", '[{"a": 1}].length', '[{"a": 1}']) expect(pastedTable(text), text).toBeNull();
+  });
+  it("keeps to the size a file has", () => {
+    expect(pastedTable(`[{"a":"${"x".repeat(DATA_MAX_BYTES)}"}]`)).toBeNull();
   });
 });

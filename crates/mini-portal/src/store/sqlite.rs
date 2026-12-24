@@ -12,6 +12,7 @@ mod p59_escalation;
 mod workspace_access;
 mod project_access_request;
 mod webhook_inbox;
+pub mod deleted_tasks;
 
 use super::{BatchJobOut, Tx, CountTable, DirtyInfo, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, WalkthroughShareReceipt};
 use crate::events::{MembershipDelta, StreamScopes};
@@ -1561,6 +1562,8 @@ CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, reci
     Migration { name: "message_pins", hooks: &[], sql: "CREATE TABLE IF NOT EXISTS message_pins(conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, by_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL, PRIMARY KEY(conversation_id, message_id)) WITHOUT ROWID;" },
     // What somebody asked their teammates to look at, for the inbox's "Waiting on others" (`org_notifications_look`).
     Migration { name: "looks_asked", hooks: &[notifications_shape], sql: "SELECT 1;" },
+    // Tasks a team deleted, kept for 30 days so they can be brought back (docs/design/shared-history.md § Board).
+    Migration { name: "deleted_tasks", hooks: &[], sql: deleted_tasks::SCHEMA },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {
@@ -3039,7 +3042,7 @@ fn webhook_delivery_row(r: &Row) -> rusqlite::Result<WebhookDeliveryRow> {
 }
 fn webhook_event_name(action: &str) -> &str {
     match action {
-        "task.create" => "task.created", "task.update" => "task.updated", "task.move" => "task.moved", "task.assign" => "task.assigned",
+        "task.create" | "task.restore" => "task.created", "task.update" => "task.updated", "task.move" => "task.moved", "task.assign" => "task.assigned",
         "task.delete" => "task.deleted", "task.comment" => "task.commented", "task.approval.request" => "task.approval.requested",
         "task.approval.decide" => "task.approval.decided", "task.dependency.add" => "task.dependency.added",
         "task.dependency.remove" => "task.dependency.removed", "project.update" => "project.updated",
@@ -5187,6 +5190,21 @@ impl SqliteTx<'_> {
             "SELECT u.id, u.email, u.name, u.is_operator, u.created_at \
              FROM json_each(?1) j CROSS JOIN users u ON u.id = j.value",
             [j],
+            user_row,
+        )
+    }
+    /// Those of `people` whose email address `viewer` may not see: `viewer` is a guest somewhere, and shares no org with
+    /// them in which `viewer` is more than a guest. Somebody who is nowhere a guest is answered with nobody.
+    pub fn addresses_hidden_from(&mut self, viewer: &str, people: &[String]) -> MiniResult<Vec<User>> {
+        let j = serde_json::to_string(people).map_err(|e| MiniError::internal(e.to_string()))?;
+        self.many(
+            "SELECT u.id, u.email, u.name, u.is_operator, u.created_at \
+             FROM json_each(?1) j CROSS JOIN users u ON u.id = j.value \
+             WHERE u.id <> ?2 \
+               AND EXISTS (SELECT 1 FROM org_members g WHERE g.user_id = ?2 AND g.role = 'guest') \
+               AND NOT EXISTS (SELECT 1 FROM org_members v JOIN org_members p ON p.org_id = v.org_id AND p.user_id = u.id \
+                               WHERE v.user_id = ?2 AND v.role <> 'guest')",
+            params![j, viewer],
             user_row,
         )
     }
@@ -9786,6 +9804,8 @@ mod tests {
             ("touch_token", (false, false), w(|t| t.touch_token("t2", 5, 9_999_999_999_999).unwrap())),
             ("touch_device", (false, false), w(|t| t.touch_device("d", 5).unwrap())),
             ("conversation_mark_read", (false, false), w(|t| t.conversation_mark_read("c", &Address::user("u").unwrap(), 1).unwrap())),
+            // The caches keep who reads a conversation, not what it is called.
+            ("conversation_rename", (false, false), w(|t| t.conversation_rename("c", "Launch").unwrap())),
             ("message_insert", (false, false), w(|t| {
                 let mut x = t.message_by_id("m").unwrap().unwrap();
                 (x.id, x.seq) = ("m2".into(), 2);

@@ -139,13 +139,20 @@ export async function readPages(ctx: WorkerCtx, ids: readonly string[]): Promise
   }
   return out;
 }
+/** What is about to be written over must have been read: what was not is left as it is, and the person is told. */
+function whole(v: unknown, list: "people" | "notes", what: string): unknown {
+  if (v === undefined || v === null || (isObj(v) && Array.isArray(v[list]))) return v;
+  throw problem(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Keep in touch, or a backup, may bring ${list === "people" ? "them" : "it"} back.`, "conflict");
+}
+const shardToChange = (v: unknown): Card[] => readShard(whole(v, "people", "Some of your people"));
+const pageToChange = (v: unknown, name: string): Page => readPage(whole(v, "notes", `What you wrote about ${name}`));
 const notThere = () => problem("That person is not here any more.", "not_found");
 
 async function open(ctx: WorkerCtx, id: string) {
   const part = partOf(id), page = PAGE + id, values = await getMany(ctx, [part, page]);
-  const cards = readShard(values[part]), card = cards.find((c) => c.id === id);
+  const cards = shardToChange(values[part]), card = cards.find((c) => c.id === id);
   if (!card) throw notThere();
-  return { before: { [part]: values[part], [page]: values[page] }, part, page, cards, card, was: readPage(values[page]) };
+  return { before: { [part]: values[part], [page]: values[page] }, part, page, cards, card, was: pageToChange(values[page], card.name) };
 }
 export async function readPerson(ctx: WorkerCtx, id: string): Promise<Person> { const { card, was } = await open(ctx, id); return personOf(card, was); }
 
@@ -166,7 +173,7 @@ const pageOf = (p: Person, changes: Change[] = []) => ({ v: 1, ...(p.phone ? { p
 /** The parts these people's cards are in, as they are now. */
 async function parts(ctx: WorkerCtx, ids: readonly string[]) {
   const keys = [...new Set(ids.map(partOf))], values = await getMany(ctx, keys);
-  return { before: Object.fromEntries(keys.map((k) => [k, values[k]])) as Values, cards: new Map(keys.map((k) => [k, readShard(values[k])])) };
+  return { before: Object.fromEntries(keys.map((k) => [k, values[k]])) as Values, cards: new Map(keys.map((k) => [k, shardToChange(values[k])])) };
 }
 const written = (cards: ReadonlyMap<string, Card[]>): Values => Object.fromEntries([...cards].map(([k, people]) => [k, shard(people)]));
 function put(cards: Map<string, Card[]>, p: Person): void { const k = partOf(p.id); cards.set(k, [...(cards.get(k) ?? []), cardOf(p)]); }

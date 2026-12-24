@@ -75,7 +75,8 @@ import type { PhonePad } from "./phonePad";
 import type { KnownWord } from "./wordMarks";
 import type { SharedAsk, SharedInfo, SharedItem, ShownItem } from "./sharedItem";
 import type { PickedItem } from "./sharedPick";
-import type { PagesInto } from "./pageDrop";
+import type { PagesInto, RowsInto } from "./pageDrop";
+import type { CarriedFile, FilesInto } from "./fileDrop";
 // `view.params` hand-offs to an open view (CONTRACT § 5).
 import type { ViewParamsCommand } from "./viewParams";
 export * from "./viewParams";
@@ -291,6 +292,15 @@ export interface WidgetAdd {
    * words with a press. An older Mini sends the words as they are.
    */
   day?: string;
+  /**
+   * The field of the action's input that takes a time and how it repeats, as a `WidgetWhen` (`./widgetWhen`), for a box whose lines all have
+   * one ("Call mum at 6", "Water plants every Thursday"). It is read on this device and said in the box before anything is sent; the words
+   * without it go to `field`. Words that say no time get the next full hour, which the box says too. Not with `day`. An older Mini sends the
+   * words as they are.
+   */
+  when?: string;
+  /** The field of the action's input that takes a length in whole minutes, 1 to 1440 ("Pasta 9 min"), read and said the same way. Not with `day` or `when`. */
+  minutes?: string;
   placeholder?: string; input?: Record<string, unknown>; done?: string }
 /**
  * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
@@ -316,6 +326,11 @@ export interface WidgetDays {
   bars?: number[];
   /** Which one is today, counted from 0. Without it the last one is; for days ahead it is 0. */
   today?: number;
+  /**
+   * Beside `bars`: each day's value as you write it ("45 min", "€12.50"), one for each bar. Pointing at a day says it ("Tuesday: 45 min").
+   * "" says only the day, for one that has not come yet. Without it the bare number is said, and marks are always said by Mini.
+   */
+  values?: string[];
 }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
@@ -325,6 +340,13 @@ export interface WidgetItem {
    * first row is a clock its time is also the `value` (where you gave a text) and the glance. Still write them as of now for an older Mini.
    */
   clock?: string;
+  /**
+   * When this row comes or ends (ms). Mini then keeps how long until then in `badge` ("12 min", "2 h 5 min", "3 days", "Now") and says the
+   * time itself before the `subtitle` ("Tomorrow 9:00 AM"), without running your action again. Still write `badge` as of now for an older Mini.
+   */
+  endsAt?: number;
+  /** Since when this row counts up (ms), like a stopwatch: Mini keeps the time passed in `badge` ("3:05"). Leave it out while paused. */
+  since?: number;
   /**
    * Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked
    * `private` loses it when the widget is redacted.
@@ -391,7 +413,7 @@ export interface IntentDataMap {
   "share.text": { text: string; title?: string; back?: IntentBack };
   "share.url": { url: string; title?: string; excerpt?: string; back?: IntentBack };
   "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string; /** What it is called, for a person. */ title?: string; /** The page a picture is on. */ url?: string; back?: IntentBack };
-  "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string; /** Ask for a temporary preview over the page the Browser is showing; only `true` counts. Honoured for a personal profile with a live web page in front; otherwise a normal tab opens. */ peek?: boolean };
+  "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string; /** Ask for a temporary preview over the page the Browser is showing; only `true` counts. Honoured for a personal profile with a live web page in front; otherwise a normal tab opens. */ peek?: boolean; /** Go to the person's own tab that shows this page already, at the words in `quote`; a tab opens only when there is none. Only `true` counts; an older Browser opens a tab. */ again?: boolean; quote?: string };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
   "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string; /** The kind of note asked for (`recipe`, `notebook`, ...); a handler that does not know it ignores it. */ kind?: string; back?: IntentBack };
   "create.task": { title: string; notes?: string; due?: string | number; back?: IntentBack };
@@ -565,7 +587,12 @@ export type InvokeResponse =
   | { status: "pending"; request: string; expiresAt: number; invocation: string }
   | { status: "denied"; error: MiniError; invocation: string };
 
-export interface ActionInfo extends ActionDef { appId: string; appName: string }
+export interface ActionInfo extends ActionDef {
+  appId: string;
+  appName: string;
+  /** What the person lets agents do with this app, when they limited it (Settings › Agent): only read it, or nothing. The host enforces it. */
+  agentUse?: "read" | "off";
+}
 
 export type RuleDecision = "allow" | "ask" | "deny";
 export interface Grant { id: string; appId: string; capability: string; constraints: unknown; scope: Scope; decision: RuleDecision; grantedBy: string; createdAt: number; expiresAt?: number }
@@ -995,6 +1022,14 @@ export interface OverlayRectsMessage { mini: 1; type: "overlay.rects"; rects: Ov
 /** Shell → app: whether a page can stay live under the app's own menus now. `init.liveOverlays` says it at the start; this says it again only when it turns false (a window that cannot lift a page) or true (`mini.ui.onLiveOverlays`, CONTRACT § 5). */
 export interface OverlayLiveMessage { mini: 1; type: "overlay.live"; on: boolean }
 
+/** The one thing a view says it has open (`beside.item`): a source of `@mini/sdk` (source.ts) as its kind, its ids and its title, never its words. */
+export type BesideItem =
+  | { kind: "task" | "app" | "session"; id: string; title?: string }
+  | { kind: "event"; id: string; day: string; title?: string }
+  | { kind: "file"; path: string; line?: number; title?: string }
+  | { kind: "document"; path: string; page?: number; title?: string }
+  | { kind: "board"; id?: string; go?: string; title?: string };
+
 export type BridgeMessage =
   // The layout editor (docs/design/layout-editor/DESIGN.md): `./layoutEdit` has the shapes, both directions.
   | ({ mini: 1 } & LayoutEditToApp)
@@ -1008,11 +1043,13 @@ export type BridgeMessage =
   // desktop window can move the page in step with the shell's own layout; `clear` when no native page is shown. Sent on the desktop only.
   | { mini: 1; type: "webview.bounds"; pageId: string; fillWidth?: boolean; bounds: { x: number; y: number; w: number; h: number }; radius?: number }
   | { mini: 1; type: "webview.bounds.clear"; pageId?: string }
-  // What sits beside the Agent view: app → shell `beside.list` asks which pages and notes are on screen next to it; shell → app
-  // `beside.list.result` answers (ids, titles and a host, no text). A Notes view says its open note with `beside.note` (null when none). Optional.
+  // What sits beside the Agent view: app → shell `beside.list` asks what is on screen next to it; shell → app
+  // `beside.list.result` answers (ids, titles and a host, no text). A Notes view says its open note with `beside.note` (null when none),
+  // any other app the one thing it has open with `beside.item` (a source of `@mini/sdk`: kind, ids and title). Optional.
   | { mini: 1; type: "beside.list"; id: string }
-  | { mini: 1; type: "beside.list.result"; re: string; views: ({ kind: "page"; itemId: string; tabId: string; title: string; host: string } | { kind: "note"; itemId: string; noteId: string; title: string })[] }
+  | { mini: 1; type: "beside.list.result"; re: string; views: ({ kind: "page"; itemId: string; tabId: string; title: string; host: string } | { kind: "note"; itemId: string; noteId: string; title: string } | { kind: "item"; itemId: string; title: string; item: BesideItem })[] }
   | { mini: 1; type: "beside.note"; note: { id: string; title: string } | null }
+  | { mini: 1; type: "beside.item"; item: BesideItem | null }
   // The Browser only (Labs `labs.pieces`, docs/design/live-pieces.md): its live pieces, how many the sidebar has and how tall, an address for a tab, or that a piece's window can close.
   | { mini: 1; type: "pieces"; side?: number; height?: number; open?: { url: string; profile?: string }; close?: true }
   // An app's own shared room in the person's other workspaces and projects (`mini.places`, CONTRACT § 5): app → shell `places.count` asks
@@ -1147,6 +1184,8 @@ export type BridgeMessage =
   | { mini: 1; type: "shared.ask"; act: SharedAsk }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
   | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
+  // app → shell, the item this view shows that can be linked to items of other apps (docs/design/item-links.md), or `null`. An older shell ignores it.
+  | { mini: 1; type: "shared.linkable"; item: SharedItem | null }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
   // `mini.shared.pick` (app → shell, right after a press in that frame): the person chooses one of the team's items in Mini's own list. The
   // answer has the one they chose, or `null`: closed, not asked by a press, or another list is open. An older shell does not answer.
@@ -1154,7 +1193,15 @@ export type BridgeMessage =
   | { mini: 1; type: "shared.picked"; re: string; item: PickedItem | null }
   // Pages dropped on a view (CONTRACT § 5): app → shell, what this view shows takes pages, as a board, a note or a chat (`null`: nothing
   // does). The pages come back as `command pages.take` on the person's drop. `mini.pages`. An older shell ignores it.
-  | { mini: 1; type: "pages.into"; into: PagesInto | null }
+  // `rows` (additive, sent only when it is so): it takes other rows of Mini's sidebar too, any app's or those of the apps named.
+  | { mini: 1; type: "pages.into"; into: PagesInto | null; rows?: RowsInto }
+  // Files dropped on a view (CONTRACT § 5; Labs, `labs.filedrag`): app → shell, what this view shows takes files, and which. From Files
+  // alone: what the person drags now (`null`: they let go), and which open panes would take some files, with a menu of them at `at`.
+  // The files come back as `command files.take` on the person's drop or press. `mini.files`. An older shell ignores all three.
+  | { mini: 1; type: "files.into"; into: FilesInto | null; accept?: string[] }
+  | { mini: 1; type: "files.carry"; files: CarriedFile[] | null }
+  | { mini: 1; type: "files.offer"; id: string; files: CarriedFile[]; at?: { x: number; y: number } }
+  | { mini: 1; type: "files.offer.result"; re: string; any: boolean }
   // A pad on the paired phone (CONTRACT § 5, "A pad on the phone"): app → shell, what the phone shows while this view presents (`null`:
   // nothing); shell → app, the button that was pressed. `mini.phone`. An older shell ignores the first.
   | { mini: 1; type: "phone.show"; pad: PhonePad | null }

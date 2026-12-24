@@ -2,6 +2,7 @@
 // docs/design/page-watch.md is its documentation, and a change here is a change there. Types only, no code but the limits.
 
 import { BACKGROUND_LIMITS } from "../../core/backgroundLimits";
+import type { PageAnswer, Speak } from "../../pageAnswer/core/types";
 import type { PartRef } from "../../core/pagePart";
 import type { Pick, ShopPage } from "../../shop/core/read";
 import type { StockState } from "../../shop/core/stock";
@@ -10,6 +11,8 @@ import type { StockState } from "../../shop/core/stock";
 export type Rule =
   /** Anything worth showing changed. Dates, counters and a paragraph that only moved do not count. */
   | { kind: "change" }
+  /** A time, a place such as a gate, or how things stand changed: what "change" leaves out, for a flight, a train or a venue (core/pageDetails.ts). */
+  | { kind: "details" }
   /** The page says these words; with `not`, it no longer does. */
   | { kind: "says"; words: string; not?: true }
   /**
@@ -20,7 +23,9 @@ export type Rule =
   /** It can be bought, in this size when one is named. */
   | { kind: "stock"; size?: string }
   /** Only a reader can tell: the person's own words go to their model, with the page's lines as data (core/meaning.ts). */
-  | { kind: "meaning" };
+  | { kind: "meaning" }
+  /** Not whether something happened, but what the page says: `ask` is the one thing wanted from it (docs/design/page-answers.md). */
+  | { kind: "answer"; speak: Speak };
 
 /** on: checked on its schedule. paused: by the person. done: it matched, and was to tell once. ended: its last day passed. */
 export type WatchStatus = "on" | "paused" | "done" | "ended";
@@ -45,7 +50,8 @@ export type ProblemCode =
   | "looks_wrong"    // far less on it than usual: perhaps half loaded
   | "part_gone"      // the page is there, the part of it that is watched is not
   | "not_public"     // an address on the person's own network
-  | "blocked"        // the organisation's policy does not let it open
+  | "never_kept"     // it leads to a site whose pages Mini never keeps, or its own site was put on that list
+  | "blocked"        // the organization's policy does not let it open
   | "not_allowed"    // the person or a rule took from the Browser what a check needs
   | "mini_error"     // Mini itself could not finish the check
   | "no_model"       // the words need a model, and none is set up or allowed
@@ -114,9 +120,10 @@ export interface Watch {
   once: boolean;
   /**
    * `summary`: it waits for the person's one summary a day (docs/design/page-updates.md). `notice`: they asked to be told right away.
-   * `quiet`: only the event is kept, for a feature that tells in its own way.
+   * `quiet`: only the event is kept, for a feature that tells in its own way. `off`: not even that, and the watch is in no list; only
+   * for the Browser's own use of a page's checks (snoozeWatch.ts).
    */
-  tell: "summary" | "notice" | "quiet";
+  tell: "summary" | "notice" | "quiet" | "off";
   /** The person agreed that the page's text goes to their model for this watch. */
   allowModel: boolean;
   owner: WatchOwner;
@@ -147,6 +154,8 @@ export interface Watch {
   met?: boolean;
   matches: number;
   lastMatch?: { at: number; quote?: string; price?: PriceNews };
+  /** With the rule `answer`: what the page said at the last good check. Its words are the page's. */
+  answer?: PageAnswer;
   /** What worked last time, so the next check starts there. */
   via?: Via;
   /** A finding that waits for a second look before it counts (core/step.ts). */
@@ -156,6 +165,8 @@ export interface Watch {
   /** With a `price` or `stock` rule. */
   shop?: ShopState;
 }
+/** Whether what this watch finds, or cannot read, is ever said to the person by Mini. */
+export const tellsPerson = (w: { tell: Watch["tell"] }): boolean => w.tell === "summary" || w.tell === "notice";
 
 /** What one check found. The newest `CHECKS_KEPT` of each watch are kept. */
 export interface Check {
@@ -193,6 +204,9 @@ export interface WatchEvent {
   added?: string[];
   gone?: string[];
   problem?: ProblemCode;
+  /** With the rule `answer`: what the page says now, and what it said before when that was something else. Untrusted. */
+  answer?: PageAnswer;
+  was?: PageAnswer;
 }
 
 /** A page as one check read it. */

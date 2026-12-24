@@ -22,6 +22,7 @@ pub mod app_update_install; // "Install and restart": the held download checked 
 pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready
 pub mod app_update_swap; // the swap on disk: install kinds, safe unpacking, the kept old copy, roll back
 pub mod apps;
+pub mod app_limits; // which apps agents may use, only read, or not use: the person's choice, before every rule
 mod app_words; // an app by name in the sentences a person reads, never by its id
 mod assets;
 pub mod bundled;
@@ -58,6 +59,9 @@ pub mod listing;
 pub mod logfile;
 mod logs_api;
 pub mod mcp_client;
+mod mcp_setup;
+mod mcp_tools;
+mod mcp_wire;
 pub mod metrics;
 pub mod net_ask; // `net.fetch`: own-network addresses and saved keys, asked about one by one
 pub mod own_apps; // Labs "Fledge": a Mini app opened as an app of its own, with its own launcher (docs/design/fledge.md)
@@ -81,6 +85,7 @@ pub mod local_portal;
 pub mod orgdata;
 pub mod personscope;
 pub mod policy;
+mod power;
 pub mod portal;
 mod people_here;
 pub mod portal_reads; // a short, opt-in memory of `portal.api` GET answers (CHANGE_REQUESTS portal-kept-PK1)
@@ -116,6 +121,7 @@ pub mod stain_stats; // Trust: Labs "Stain" health check, counts and vouch speed
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
+pub mod together; // one yes for a list of changes in several apps (CONTRACT § 4.3)
 pub mod ask_every; // `asks: "every-time"`: an action the person allows run by run (CONTRACT § 4.2)
 pub mod desktop_gate; // Labs "Hands on the desk": `host.desktop`, what is decided before the provider is called
 pub mod updates;
@@ -417,6 +423,7 @@ impl HostBuilder {
             reviews: Mutex::new(HashMap::new()),
             ended_tasks: Mutex::new(Default::default()),
             moving: Default::default(),
+            together: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             net_asks: Default::default(),
             task_owners: Mutex::new(Default::default()),

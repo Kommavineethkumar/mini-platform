@@ -137,6 +137,8 @@ describe("errors", () => {
     await vi.waitFor(() => expect(must(current).qa(".mo-pane tbody tr").map((r) => r.textContent)).toEqual(["712.5", "83"]));
     await pick("bad.json", "{");
     expect(play()).toContain("Couldn't open bad.json. The file is not valid JSON.");
+    await pick("Orders.xlsx", "PK\u0003\u0004\u0000junk");
+    expect(play()).toContain("Couldn't open Orders.xlsx. It is a spreadsheet, and Play reads text. Save it as CSV"); expect(play()).not.toContain("is open");
   });
 
   it("opens cells pasted from a spreadsheet, and puts them in the script when asked", async () => {
@@ -161,6 +163,45 @@ describe("errors", () => {
     click([...play().querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Paste as text instead"));
     await settle();
     expect(script().value).toBe("1 + 1A\tB\nx\ty");
+    await vi.waitFor(() => expect(document.activeElement).toBe(script()));
+  });
+
+  it("keeps what was typed after a paste when its cells go into the script after all", async () => {
+    await open("1 + 1");
+    const script = () => must(must(current).q("textarea.mo-editor-input")) as HTMLTextAreaElement;
+    const type = async (value: string) => { await act(async () => { script().value = value; script().dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+    const paste = async () => {
+      script().setSelectionRange(5, 5);
+      await act(async () => { script().dispatchEvent(Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => "A\tB\nx\ty" } })); });
+      await settle();
+    };
+    const asText = async () => { click(must(current).qa(".mo-play button").find((b) => b.textContent === "Paste as text instead")); await settle(); };
+    await paste(); await type("1 + 1\npasted.length"); await asText();
+    expect(script().value).toBe("1 + 1A\tB\nx\ty\npasted.length");
+    // Another script altogether: they stand at its end.
+    await type("1 + 1"); await paste(); await type("table(pasted2)\n"); await asText();
+    expect(script().value).toBe("table(pasted2)\nA\tB\nx\ty");
+  });
+
+  it("opens pasted JSON records the same way, but not where the script waits for a value", async () => {
+    await open("1 + 1");
+    const script = () => must(must(current).q("textarea.mo-editor-input")) as HTMLTextAreaElement;
+    const json = '[{"city": "Oslo", "sold": 12}, {"city": "Rome", "sold": 7}]';
+    const paste = async (at: number) => {
+      script().setSelectionRange(at, at);
+      const e = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => json } });
+      await act(async () => { script().dispatchEvent(e); });
+      await settle();
+      return e.defaultPrevented;
+    };
+    expect(await paste(3)).toBe(false); // after "1 +"
+    expect(await paste(5)).toBe(true);
+    const play = () => must(must(current).q(".mo-play"));
+    expect(play().textContent).toContain("Your pasted table is open, 2 rows. Scripts can use it as pasted.");
+    await vi.waitFor(() => expect(must(current).qa(".mo-pane tbody tr").map((r) => r.textContent)).toEqual(["Oslo12", "Rome7"]));
+    click([...play().querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Paste as text instead"));
+    await settle();
+    expect(script().value).toBe(`1 + 1${json}`);
   });
 
   it("Print and Clear live in the toolbar's More", async () => {

@@ -142,6 +142,34 @@ describe("action layout", () => {
     expect(categorizeActions(app, { [app.id]: ["notes.list.v1"] }).pinned.map((a) => a.id)).toEqual(["notes.list.v1"]);
   });
 
+  it("keeps what was written for agents or for tidying up off the bar, and starts with the word people come with", () => {
+    const act = (id: string, title: string) => ({ id, title, sideEffect: "local" as const, handler: "worker" as const, input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } });
+    const app = { ...NOTES, id: "x", topbarActions: [], actions: [act("bot", "Create an agent bot"), act("state", "Read or update bot state"), act("undo", "Take back an import of recipes"), act("ask", "Ask Mini's agent"), act("off", "Delete a dish")] } as unknown as typeof NOTES;
+    const l = categorizeActions(app);
+    expect(l.everyday.map((a) => a.id)).toEqual(["ask", "bot"]);
+    // Still there, in More and in the full list.
+    expect(l.all).toHaveLength(5);
+  });
+
+  it("leads with what a person would start with, and keeps the rest for More", () => {
+    const one = (id: string, title: string, o: object = {}) => ({ id, title, sideEffect: "local" as const, handler: "worker" as const, input: { type: "object", properties: {} }, ...o });
+    const needs = (...keys: string[]) => ({ input: { type: "object", required: keys, properties: Object.fromEntries(keys.map((k) => [k, { type: "string" }])) } });
+    const actions = [
+      one("remind", "Send the morning reminder"), one("see", "See one bill", { sideEffect: "none", ...needs("name") }), one("change", "Change a bill", needs("id")),
+      one("paid", "Mark a bill as paid", needs("name")), one("empty", "Empty the bin", { sideEffect: "destructive" }), one("add", "Add a bill", needs("name", "amount")),
+      one("undo", "Undo a run", needs("runId")), one("many", "Add several bills", { input: { type: "object", required: ["bills"], properties: { bills: { type: "array" } } } }), one("tab", "Open a new tab", { handler: "ui" }),
+    ];
+    const app = { ...NOTES, id: "x", topbarActions: [], widgets: [], actions };
+    const { shown, more } = splitScrub(categorizeActions(app, {}));
+    const ids = (list: typeof shown) => list.map((x) => (x.kind === "topbar" ? x.entry.topbar.id : x.action.id));
+    expect(ids(shown)).toEqual(["add", "tab", "paid", "remind"]);
+    // Nothing is lost: the bar and More hold every one of them, and so does the deck's list, in the same order.
+    expect([...ids(shown), ...ids(more)].sort()).toEqual(actions.map((a) => a.id).sort());
+    expect(categorizeActions(app, {}).all.map((a) => a.id).slice(0, 4)).toEqual(["add", "tab", "paid", "remind"]);
+    // A pin goes before all of it, whatever it does.
+    expect(ids(splitScrub(categorizeActions(app, { x: ["empty"] })).shown)[0]).toBe("empty");
+  });
+
   it("asks before destructive, external and confirm actions", () => {
     expect(needsConfirm({ sideEffect: "destructive" })).toMatch(/can't be undone/);
     expect(needsConfirm({ sideEffect: "external" })).toMatch(/outside Mini/);

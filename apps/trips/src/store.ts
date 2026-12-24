@@ -15,7 +15,7 @@ const GONE_MAX = 30;
 const TRIES = 12;
 
 export type Values = Record<string, unknown>;
-export interface Gone { on: string; trip: Trip; contents: Contents }
+export interface Gone { on: string; trip: Trip; contents: Contents; /** Its days stood on the person's Schedule, and went with it. */ scheduled?: true }
 /** What the open app adds to its own calls for a trip a team shares (teamRooms.ts). The host's worker has none. */
 export interface TeamWriter {
   /** Brings the copy kept here up to what the trip's room holds now. */
@@ -144,7 +144,7 @@ export async function readGone(ctx: WorkerCtx): Promise<Gone[]> {
   const today = localDay(Date.now());
   return (await prefix(ctx, GONE)).flatMap((v) => {
     const g = v as Partial<Gone> | null, trip = readTrip(g?.trip);
-    return trip && isDay(g?.on) && daysBetween(g.on, today) <= GONE_DAYS ? [{ on: g.on, trip, contents: readContents(g.contents) }] : [];
+    return trip && isDay(g?.on) && daysBetween(g.on, today) <= GONE_DAYS ? [{ on: g.on, trip, contents: readContents(g.contents), ...(g.scheduled === true ? { scheduled: true as const } : {}) }] : [];
   }).sort((a, b) => (a.on < b.on ? 1 : a.on > b.on ? -1 : 0));
 }
 export async function deleteTrip(ctx: WorkerCtx, id: string): Promise<Trip> {
@@ -157,11 +157,16 @@ export async function deleteTrip(ctx: WorkerCtx, id: string): Promise<Trip> {
   await write(ctx, { [GONE + id]: entry }, [TRIP + id, IN + id, ...all.keys.filter((k) => !kept.has(k) && k !== GONE + id)]);
   return trip;
 }
-export async function restoreTrip(ctx: WorkerCtx, id: string): Promise<Trip> {
+/** Remembers of a deleted trip that its days were on the person's Schedule, for when it comes back. */
+export async function markScheduled(ctx: WorkerCtx, id: string): Promise<void> {
+  const g = (await readGone(ctx)).find((x) => x.trip.id === id);
+  if (g) await write(ctx, { [GONE + id]: { ...g, scheduled: true } satisfies Gone });
+}
+export async function restoreTrip(ctx: WorkerCtx, id: string): Promise<Trip & { scheduled?: true }> {
   const g = (await readGone(ctx)).find((x) => x.trip.id === id);
   if (!g) throw problem("That trip can no longer be brought back.", "not_found");
   await write(ctx, { [TRIP + id]: g.trip, [IN + id]: g.contents }, [GONE + id]);
-  return g.trip;
+  return { ...g.trip, ...(g.scheduled ? { scheduled: true } : {}) };
 }
 
 export async function readLists(ctx: WorkerCtx): Promise<SavedList[]> {

@@ -1,7 +1,7 @@
 // "Fit my tasks" (Labs) as it is drawn: the panel beside Week and Day (a sheet in a narrow pane), the one line above the grid, and
 // what a task's block offers in the event dialog. What it all means is in useFitTasks.ts.
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Disclosure, Icon, IconButton, LinkButton, MenuItem, Popover, Select, Sheet, Spinner } from "@mini/kit";
+import { Button, Checkbox, Disclosure, Icon, IconButton, LinkButton, MenuItem, Popover, Select, Sheet, Spinner, textPx } from "@mini/kit";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LENGTHS } from "./fitTasks";
 import { shortLength } from "./lengths";
@@ -63,7 +63,7 @@ function TaskRow({ fit, task, now, hour12, last }: Common & { task: PlanTask; la
         <Checkbox checked={fit.ticked(task.id)} disabled={fit.writing} onChange={(v) => fit.tick(task.id, v)}
           label={<span class="fit-title" title={task.title}>{task.title}</span>}
           sub={<span class="fit-sub">{due && <span class="fit-due"><span class={due.startsWith("Was") ? "fit-late" : undefined}>{due}</span>{task.note?.title ? <span title={task.note.title}> · {task.note.title}</span> : null}</span>}{shared && <span class="fit-aside"><Icon name="clock" size={12} />One of {shared.title}</span>}{aside.length > 0 && <span class="fit-aside"><Icon name="clock" size={12} />Set aside {timesSaid(aside, now, hour12)}</span>}</span>} />
-        <Select ariaLabel={`Length of ${task.title}`} width={104} value={String(minutes)} options={options} disabled={fit.writing} onChange={(v) => fit.setLength(task.id, Number(v))} />
+        <Select ariaLabel={`Length of ${task.title}`} width={textPx(104)} value={String(minutes)} options={options} disabled={fit.writing} onChange={(v) => fit.setLength(task.id, Number(v))} />
       </div>
       {mine.length > 0 && <div class="fit-times">
         {mine[0]?.parts === 2 && <p class="fit-split">No open time is long enough, so it is split in two.</p>}
@@ -226,14 +226,14 @@ export function fitLineSays(fit: Fit, now: number, week: Span): FitLineSays | nu
   const thisWeek = isThisWeek(week, now);
   const n = fit.proposals.length;
   if (n > 0) return { said: fit.note ?? `${n} proposed ${n === 1 ? "block is" : "blocks are"} not added yet.`, press: "Review", clear: true };
-  if (fit.noTime > 0) return { said: noTimeSaid(fit.noTime, thisWeek), press: "Fit my tasks" };
+  if (fit.noTime.count > 0) return { said: noTimeSaid(fit.noTime.count, thisWeek, fit.noTime), press: "Fit my tasks" };
   if (fit.slipped.length > 0 && thisWeek) return { said: slippedSaid(fit.slipped.length), press: "Fit my tasks" };
   return null;
 }
 
 export function FitLine({ fit, says }: { fit: Fit; says: FitLineSays }) {
   return (
-    <section class="hold-line fit-line" aria-label="Fit my tasks">
+    <section class="hold-line fit-line" data-fits={says.press === "Fit my tasks" ? "" : undefined} aria-label="Fit my tasks">
       <Icon name="kanban" size={14} />
       <span class="hold-said" role="status">{says.said}</span>
       <Button size="sm" disabled={fit.writing} haspopup="dialog" onClick={() => fit.setOpen(true)}>{says.press}</Button>

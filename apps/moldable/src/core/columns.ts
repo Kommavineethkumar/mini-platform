@@ -11,7 +11,7 @@ export interface ColumnRow { cells: string[]; value: unknown[] }
 interface Words { isWhen(x: unknown): boolean; whenSaid(x: unknown): string; said(x: unknown): string }
 
 const empty = (x: unknown) => x === undefined || x === null || x === "" || (typeof x === "number" && Number.isNaN(x));
-const isId = (name: string) => /^id$|[_-]id$|Id$/.test(name);
+export const isId = (name: string) => /^id$|[_-]id$|Id$/.test(name);
 
 export function median(sorted: readonly number[]): number {
   const mid = sorted.length >> 1;

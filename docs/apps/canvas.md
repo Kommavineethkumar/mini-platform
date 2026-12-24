@@ -193,6 +193,12 @@ A `Sticky note` is an ordinary 160 × 160 shape with a blue fill and no outline.
 
 To write several in a row, press `Tab` while typing: what you typed is kept, and a new note in the same colour opens for typing to the right. A spot that is taken is passed over, and at the edge of a frame the notes go on in a new row. In an empty note `Tab` leaves the note instead. `Add a sticky note beside this one` in the command menu does the same for a selected note.
 
+## Checklists
+
+Start a line in a sticky note with `[]` or `- [ ]` and a space, and it shows a box; a press on the box ticks it. While you type, `Enter` starts the next item with its box, `Enter` on an item with nothing in it ends the list, and `Mod+Enter` ticks the line you are on. A pasted list with boxes stays one note.
+
+A frame that holds checklists says how far they are after its name, such as `2 of 5 done`. It counts the frames in it too, leaves out hidden notes, and is not shown where the name would have too little room.
+
 ## Connectors
 
 A connector is a line between two things on the board. It is drawn with the `Connector` tool and is selected, moved, deleted and undone like any other shape.
@@ -863,6 +869,8 @@ The toolbar button and the `New mind map` command are not offered on a view-only
 
 Canvas treats pasted text as an outline on its own when it has more than one non-blank line and every line after an optional first title line is a bullet (`-`, `*`, `+`, `•`), a number (`1.` or `1)`) or a Markdown heading (`#` to `######`). Text that is only indented, without bullets, is not taken automatically. Use `Paste as mind map` for that.
 
+A pasted list in which every line has a box (`- [ ] Milk`) is not taken for an outline: it becomes one sticky note with boxes to tick, and `Make 5 notes` stands beside it for a while. `Paste as mind map` still makes a map of it.
+
 An outline is read by indentation (a space counts as 1 column and a tab as 4), Markdown bullets and numbers, and headings. Task boxes such as `[ ]` and `[x]` are removed. If there are several top-level lines, they hang from the first one. A pasted outline grows to both sides of the root, the root is a pill with the neutral colour, and every other node is a rectangle. Each top-level branch gets a colour that cycles through blue, green, amber, red and purple (the board colours accent, green, progress, red and purple), and everything below it shares that colour.
 
 The message after a paste is `Added a mind map of N nodes.` When something was lost, it continues with ` Left out:` and a list. If the clipboard cannot be read, `Paste as mind map` shows `Could not read the clipboard here. Click the board and paste with Ctrl+V or Cmd+V instead.` If it holds no text, the message is `Nothing to paste as a mind map: the clipboard holds no lines of text.`
@@ -1180,7 +1188,7 @@ While you move a shape, a quiet line on each side shows how far it is from the n
 - Only shapes level with the one you move count: those that overlap it across the row or column, and are near it on the screen.
 - A neighbour's edge or centre that is nearer still wins, and holding the keys that turn snapping off or to the grid turns this off too.
 - It works when the shapes you move are in one frame, or all on the board itself.
-- To turn it off, use `Distances while moving` in the Canvas's own settings, or `Even gaps` in Settings › Labs.
+- To turn it off, use `Distances while moving` in the Canvas's own settings.
 
 ## Sprout
 
@@ -1205,6 +1213,10 @@ When it is on and one shape is selected, the space just outside each of its corn
 - `Escape` while dragging puts the shape back as it was. One drag is one undo step, and others see the shape turn as you go.
 - It works for one shape at a time, with the select tool, and not on a board you can only read. A finger or a pen reaches the corner from a little further away.
 
+## Copy a look
+
+Select a shape and press `Mod+Alt+C`, or right-click it and choose `More…`, `Copy look`. Then select other shapes and press `Mod+Alt+V`, or choose `Paste look` in the same place. They take its colours, its line and the size of its words, as one undo step. A text box takes only the outline colour, and between a box and a line only the colour carries. Both are in the command menu too.
+
 ## Borrow a look
 
 Borrow a look is a Labs feature and is off by default. Turn it on in Settings › Labs with the switch named `Borrow a look`; the Canvas also lists it under its own settings as `Labs: Borrow a look`.
@@ -1214,7 +1226,6 @@ When it is on, one shape can give its look to others without opening Inspect.
 - Select the shapes to change, then hold `Alt` (`Option` on a Mac) and point at another shape. The selection shows wearing that shape's look, and the shape lending it gets a dashed ring.
 - Click to keep the look; it is one undo step. Let go of `Alt` or move off the shape to leave things as they were.
 - A box lends its fill and outline; a text box takes only the outline colour. A line lends its colour, route, arrowheads and dashes. Between a box and a line only the colour carries.
-- For shapes far apart, select one and choose `Copy look` in the command menu (`Mod+Alt+C`), then select others and choose `Paste look` (`Mod+Alt+V`).
 - It works with the select tool, and not on a board you can only read.
 
 ## Cursor chat
@@ -1470,11 +1481,16 @@ Cards from your other apps is a Labs feature and is off by default. Turn it on i
 When it is on, a task from Board, a note, an event from Schedule or a file can stand on a board as a card that shows how it is now.
 
 - `Add from your apps…` is in the shapes menu (`Pick a shape`), in the menu a right-click opens on the empty board and in the command menu. It lists your open tasks, recent notes, the events of the next seven days and recent files, each under its app's name, and a search looks in all of them. Up and Down move, `Enter` adds, and several can be added one after another; each is its own step of Undo. An app that is not installed is left out.
+- Drag a note, an open task, a file or folder, a PDF, a table, a chat or another board from Mini's sidebar onto the board and let go on `Add to this board`: its card stands where you let go. The row's menu has the same as `Add to the open board`, which finds a free place. A private row is never offered. A chat, a board, a folder or a session is a card that opens it, without how it is now.
+- Paste a link that Mini copied to a team's task, note or board (`Copy link` in a pane's menu) and it becomes the card. A link from another workspace is pasted as text.
+- `Put on a board` in Notes puts the note itself down as one card, and `Use sticky notes` in the notice takes its points instead. On a board other people can open its points land as sticky notes, as before.
 - A card shows the title, one line (who has a task and when it is due, a note's first words, an event's day and time, a file's folder and size) and its state: a task's column or `Done`, how far off an event is, when a note or a file was edited. It is read again when you come back to the board and once a minute while you look at it.
 - Double-click a card, press `Enter` on it, or press the button under it (`Open in Board`) to open the real thing. This works on a board you can only view. The words on a card belong to its app, so they are not edited on the board and the card is not turned into another shape. It can be moved, resized, coloured, copied and deleted like any shape; deleting a card never touches the thing itself.
+- A larger card shows what is inside, so a board can be read without opening anything: a note's words with its headings and to-dos, a table file's first rows (`.csv` and `.tsv`), a picture (PNG, JPEG, WebP or GIF, up to 5 MB), the first lines of a text or Markdown file (up to 256 KB, as for a table), a task's labels and notes, or who is invited to an event and its notes. With one card selected, `Show more` under it gives it a size that fits what it holds and `Show less` the usual one, each one step of Undo; you can also drag its corner. It is there only when there is more to show. A picture starts at a size that shows it.
+- On a selected task's card, press its state (`Doing`) for the columns of its Board and choose one to move the task, `Done` included. The card changes at once, a notice offers `Undo` for a few seconds, and if the Board or one of your rules says no, the card goes back and says why. It works on a board you can only view when you may change the Board, and not where you may only read the Board. A team's Board that wants its tasks finished on the Board itself opens there for that column. The same is in the right-click menu (`Move to…`) and in the command menu (`Move to Doing`).
 - When the thing was deleted the card's edge is dashed and it says so, for example `No longer in Notes`. When its app cannot be asked it says `Notes can't be read now` and keeps the last title.
-- Only the card's title is kept on the board. How the thing is now stays on your screen: it is not saved, and the Agent is not told. A picture you export shows the cards as you see them.
-- On a board other people can open, only tasks from that board's own Board can be added, and a note, event or file pasted there becomes a plain box with its title.
+- Only the card's title is kept on the board. How the thing is now, and what is inside it, stay on your screen: they are not saved, other people on the board do not get them from Canvas, and the Agent is not told. What is inside is read only while a large card is in sight, and again only when the thing changed. A picture you export shows the cards as you see them.
+- On a board other people can open, only tasks from that board's own Board can be added, and anything else pasted there becomes a plain box with its title.
 - With the switch off, cards already on a board show their title and still open, and no other app is asked anything.
 
 ## Keyboard

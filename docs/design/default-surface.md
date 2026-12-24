@@ -48,8 +48,20 @@ by default, so a person who had turned it off stays off.
 * Practice run (`labsPractice`) is **Preview** in Recipes: a second button beside Run, only for a recipe that changes something.
 * Tidy a folder (`labsTidy`) is **Tidy this folder…** in Files: one row behind the folder menu's "More…". The line that offered it under
   a full folder went, and a tidy can be put back for 30 days from the same sheet.
+* Even gaps (`labsGaps`) is **Distances while moving** in Canvas: the space to the nearest shapes, only while a shape is moved.
+  It was on from the start and never one of the ten, so Settings › Labs listed it as if the person had turned it on.
 * Find on the board (`labsFind`) is **Mod+F** in Canvas, and **Find on the board** in the board's right-click menu. Nothing shows until
   it is asked for.
+* Four tools of the Browser, chosen by the owner on 2026-12-24. Mark up a page (`labsMarkup`) is **Take a picture of this page…** and Save
+  what's on this page (`labsCollect`) is **Save what's on this page…**, both behind More…, under Save from this page. A card for
+  finished downloads (`labsDownloads`) shows when a download ends. Gathered highlights (`labsGathered`) shows once words are marked in
+  Reader. A fifth, This site does not allow embedding (`labsFrameRefused`), was chosen too and stays in Labs: Mini's app frames have an
+  origin of their own, so the refusal cannot be read there and the note never shows.
+* What changed on a page (`labsLookAgain`) is **Show what changed since your last visit**, a switch at the end of the Browser's Watched
+  pages, chosen by the owner on 2026-12-24. It is the one that stays off until somebody turns it on: it keeps the text of the pages a
+  person visits. Whoever had it on in Labs keeps it, with everything it kept.
+* Copy look and Paste look, which came with Borrow a look (`labsBorrow`), are **Mod+Alt+C** and **Mod+Alt+V** in Canvas, and rows behind
+  "More…" in the right-click menu. Holding Alt over another shape stays a lab: Alt and a drag already make a copy.
 
 ## Adding to the list
 

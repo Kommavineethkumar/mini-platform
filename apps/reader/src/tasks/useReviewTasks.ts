@@ -22,6 +22,8 @@ export interface ReviewTasks {
   mark(comment: string): Mark | null;
   /** Whether `mark` says what the team has, or had last. */
   known: boolean;
+  /** The room is reached right now. */
+  online: boolean;
   /** The task a comment names was looked for, and is gone. */
   gone(comment: string): boolean;
   /** The task a comment names is in the board's Done column, as last read. */
@@ -94,6 +96,7 @@ export function useReviewTasks(view: ReviewView): ReviewTasks | null {
     where: (scope.label.project || scope.label.workspace || "this project").trim(),
     mayMake: known && !at.readOnly,
     known,
+    online: at.status === "live",
     mark: (comment) => marks.get(comment) ?? null,
     gone: (comment) => { const m = marks.get(comment); return m?.is === "made" && lost.has(m.task); },
     done: (comment) => { const m = marks.get(comment); return m?.is === "made" && !lost.has(m.task) && finished.has(m.task); },

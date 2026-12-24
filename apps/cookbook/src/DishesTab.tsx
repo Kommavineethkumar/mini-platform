@@ -9,7 +9,7 @@ import { type DishRow, findDishes } from "./dish";
 import { useScrolledOn } from "./motion";
 import { Dots, More, type MoreItem, Words } from "./parts";
 import type { Side } from "./PlanDialog";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { counted } from "./sentences";
 import { SideSwitch } from "./SideSwitch";
 import type { TeamRow } from "./teamDishes";
@@ -80,7 +80,7 @@ function TeamList({ rows, mayWrite, acts, onShare }: { rows: readonly TeamRow[];
       <ul ref={list} class="rows" role="list" aria-label="Shared dishes" onKeyDown={moveRows}>
         {found.slice(0, chunk.shown).map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<><Dots text={`${aboutRow(d)} · From ${d.from}`} /><Wished row={d} /></>} data-dish={d.id} data-col="open" onClick={() => acts.open(d)}
+            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<><Dots text={[aboutRow(d), `From ${d.from}`, d.lately].filter(Boolean).join(" · ")} /><Wished row={d} /></>} data-dish={d.id} data-col="open" onClick={() => acts.open(d)}
               actions={<>
                 {mayWrite && !d.planned && <span data-col="wish"><WishButton row={d} acts={acts} /></span>}
                 <span data-col="menu"><More label={`More for ${d.name}`} items={[...(acts.plan && mayWrite ? [{ label: "Plan for a day", icon: "cal" as const, onSelect: () => acts.plan?.(d) }] : []), ...teamMenu(d, acts, mayWrite)]} /></span>

@@ -5,13 +5,14 @@
 // `u:<subscription>~<person>`, which only that person writes. What it cost before is one more, `p:<subscription>`, and
 // how many seats are paid for another, `n:<subscription>`, and that nothing is paid before its first payment a third, `t:<subscription>`. One the team is only asked
 // to pay for is under `s:<id>` too, as a wish (wishes.ts). Whoever looks after one may ask everyone whether they use it: `q:<subscription>`
-// (asking.ts), and whoever can not look after one any more says so in `o:<subscription>` (keeper.ts). The room lets everyone who may write change every entry: that whoever
+// (asking.ts), and whoever can not look after one any more says so in `o:<subscription>` (keeper.ts). What the team may pay in a year is one entry, `l:year` (limit.ts). The room lets everyone who may write change every entry: that whoever
 // looks after a subscription decides about it is the team's agreement, shown and kept to here, not a lock. Mini pays and cancels nothing.
 import { hasCardNumber, perYear } from "./core";
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { addDays, compareDays, dateText, dayOfMonth, daysBetween, isDay, monthsBetween, monthsOn, rhythmText, type Unit, whenText } from "./days";
+import type { Limit } from "./limit";
 import { NEEDS, type Offer, offerIsOver, offerOf } from "./keeper";
-import { type Cash, MAX_WHOLE } from "./money";
+import { type Cash, MAX_WHOLE } from "@mini/sdk/money";
 
 export const ROOM = "subscriptions";
 export const NAME_MAX = 80;
@@ -62,7 +63,7 @@ export interface Seats { kind: "seats"; count: number }
 export interface Trial { kind: "trial"; until: string }
 /** Everyone is asked whether they use it. */
 export interface Question { kind: "question"; by: Person; on: string }
-export type Value = Sub | Wish | Use | Prices | Seats | Trial | Question | Offer;
+export type Value = Sub | Wish | Use | Prices | Seats | Trial | Question | Offer | Limit;
 export interface Entry { id: string; value: Value; seq: number; by: string; at: number; pending?: boolean }
 
 export type Where = "decide" | "cancel" | "running" | "over";
@@ -120,6 +121,7 @@ export function entryProblem(id: string, value: unknown): string | null {
   if (id.startsWith("t:")) return value.kind === "trial" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "until"]) && isDay(value.until) ? null : "Not a free trial";
   if (id.startsWith("q:")) return value.kind === "question" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "by", "on"]) && person(value.by) && isDay(value.on) ? null : "Not a question to everyone";
   if (id.startsWith("o:")) return value.kind === "offer" && id.length > 2 && id.length <= ID_MAX && !id.includes("~") && only(value, ["kind", "id", "name", "on", "of"]) && person(value) && isDay(value.on) && typeof value.of === "string" && value.of !== "" && value.of.length <= ID_MAX ? null : "Not one to look after";
+  if (id.startsWith("l:")) return value.kind === "limit" && id === "l:year" && only(value, ["kind", "amount", "currency", "by", "on"]) && priced(value) && person(value.by) && isDay(value.on) ? null : "Not a limit";
   if (!id.startsWith("s:") || id.length < 3 || id.length > ID_MAX || id.includes("~")) return "Not a subscription";
   if (value.kind === "wish") return only(value, ["kind", "name", "amount", "currency", "every", "unit", "about", "by", "on", "no"]) && line(value.name, NAME_MAX) && maybe(value.about, (v) => line(v, ABOUT_MAX)) && priced(value) && rhythm(value) && person(value.by) && isDay(value.on)
     && maybe(value.no, (v) => isObj(v) && only(v, ["id", "name", "on"]) && person(v) && isDay(v.on)) ? null : "Not what somebody asks for";

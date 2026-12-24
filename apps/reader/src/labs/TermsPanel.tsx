@@ -1,7 +1,8 @@
 // "Terms in this PDF" (Labs, `labsTerms`): every term and short form the document defines, with its own words for each, to
 // search and to go to. It is also the keyboard's way to a definition from the page view.
 import { useState } from "preact/hooks";
-import { Field, Spinner } from "@mini/kit";
+import { Spinner } from "@mini/kit";
+import { SearchField } from "../SearchField";
 import type { DocState } from "../session";
 import { onRowKey, PanelShell, textStatus } from "./PanelShell";
 import { Defined, definitionTarget } from "./TermLayer";
@@ -39,7 +40,7 @@ export function TermsPanel({ api, s, narrow }: { api: LabsApi; s: DocState; narr
     <PanelShell title={title} region="terms" onClose={api.close} folded={small} onUnfold={() => setFolded(false)}
       status={small && at ? <><b>{at.term.term}</b> <span class="labs-page">p. {at.d.label}</span><br />{at.d.text}</>
         : query.trim() ? (found.length ? `${found.length} of ${all.length} terms` : `No terms match “${query.trim()}”.`) : `${all.length} ${all.length === 1 ? "term" : "terms"}`}
-      top={all.length > 5 ? <Field ariaLabel="Search terms" placeholder="Search terms" icon="search" value={query} onInput={setQuery} /> : undefined} foot={small ? undefined : learn?.foot}>
+      top={all.length > 5 ? <SearchField label="Search terms" value={query} onInput={setQuery} /> : undefined} foot={small ? undefined : learn?.foot}>
       {learn?.picking?.(found) ?? <ol class="labs-list" aria-label="Terms" onKeyDown={onRowKey}>
         {found.map((t) => (
           <li key={t.key}>

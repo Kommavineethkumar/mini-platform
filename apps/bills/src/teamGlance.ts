@@ -2,7 +2,8 @@
 // pays for. All of it from the copy on this device (teamCopy.ts), so each says which day that was read. Pure.
 import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
 import { dateText, daysBetween, fullDate, rhythmText } from "./days";
-import { plainMoney } from "./money";
+import { plainMoney } from "@mini/sdk/money";
+import { limitOf, limitText } from "./limit";
 import { capital } from "./outlook";
 import { asksFirst, asksUse, questionOf } from "./asking";
 import { type Copy, TEAM_WORDS } from "./teamCopy";
@@ -36,6 +37,9 @@ export function teamSection(c: TeamCopy, today: string, max: number): LauncherSe
   return { title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: rows.slice(0, max).map((r) => item(r, me, today)) };
 }
 
+/** Whether the team shares a subscription here that still runs. */
+export const teamHas = (c: TeamCopy, today: string): boolean => rowsOf(c.entries, today).some((r) => r.where !== "over");
+
 /** What waits for this person: to be decided about, or to be cancelled. `own`: ids of their own bills, which say it themselves. */
 export function teamWaiting(c: TeamCopy, own: ReadonlySet<string>, today: string): WidgetItem[] {
   const me = meOf(c);
@@ -57,7 +61,7 @@ const LIMIT = 100;
 export function teamList(c: TeamCopy | "none" | null, today: string): TeamSubs {
   if (c === "none") return { summary: "There is no team in a personal workspace, so there are no team subscriptions here.", subscriptions: [], count: 0 };
   if (!c) return { summary: "The team's subscriptions were not opened on this computer lately. Open Bills here once, then ask again.", subscriptions: [], count: 0 };
-  const me = meOf(c), rows = rowsOf(c.entries, today), sums = yearly(rows).map((s) => price(s.amount, s.currency, s.about)), mine = rows.filter((r) => needsMe(r, me)).length;
+  const me = meOf(c), rows = rowsOf(c.entries, today), sums = yearly(rows).map((s) => price(s.amount, s.currency, s.about)), mine = rows.filter((r) => needsMe(r, me)).length, set = limitOf(c.entries);
   const subscriptions = rows.slice(0, LIMIT).map((r): TeamSub => {
     const { sub, where } = r, used = using(r, me), not = using(r, me, false), q = questionOf(r, today), cash = cashOf(sub.currency);
     return {
@@ -71,6 +75,6 @@ export function teamList(c: TeamCopy | "none" | null, today: string): TeamSubs {
     const { wish: v } = w, would = using(w, me), not = using(w, me, false);
     return { key: w.key, name: v.name, cost: v.amount / 10 ** cashOf(v.currency).scale, currency: v.currency, howOften: rhythmText(v.every, v.unit), askedBy: who(v.by, me), askedOn: v.on, ...(v.about ? { whatFor: v.about } : {}), ...(would.length ? { wouldUse: would } : {}), ...(not.length ? { notNeededBy: not } : {}), ...(v.no ? { notNow: v.no.name } : {}) };
   });
-  const told = !rows.length ? `No subscriptions are shared in ${c.name} yet.` : `${countText(rows)}${sums.length ? `, ${sums.length > 1 ? `${sums.slice(0, -1).join(", ")} and ` : ""}${sums.at(-1)} a year` : ""}.${mine ? ` ${capital(mine === 1 ? "1 waits" : `${mine} wait`)} for the person to keep or cancel.` : ""}${asks ? ` The person is asked whether they use ${asks} of them.` : ""}${open ? ` The team is asked to pay for ${open} more.` : ""}`;
+  const told = !rows.length ? `No subscriptions are shared in ${c.name} yet.` : `${countText(rows)}${sums.length ? `, ${sums.length > 1 ? `${sums.slice(0, -1).join(", ")} and ` : ""}${sums.at(-1)} a year` : ""}.${set && rows.length ? ` ${limitText(set.limit, rows, price)}.` : ""}${mine ? ` ${capital(mine === 1 ? "1 waits" : `${mine} wait`)} for the person to keep or cancel.` : ""}${asks ? ` The person is asked whether they use ${asks} of them.` : ""}${open ? ` The team is asked to pay for ${open} more.` : ""}`;
   return { summary: `${told}${c.day === today ? "" : ` This is the list as it was read here on ${fullDate(c.day)}.`}`, place: c.name, readOn: c.day, subscriptions, ...(askedFor.length ? { askedFor } : {}), count: rows.length, untrusted: TEAM_WORDS };
 }

@@ -2,7 +2,7 @@
 // Hyper, or the page's "Hold Hyper" button), every Hyper chord lights up on the part of this window it acts on. Pane
 // chords land on the panes the window has. It takes no pointer and no focus; the same chords are listed on the page.
 import { useEffect, useState } from "preact/hooks";
-import { useOverlayHold } from "@mini/kit";
+import { useOverlayHold, useLeaving } from "@mini/kit";
 import { columnSlots } from "../state/layout";
 import { layout } from "../state/store";
 import { launcherApps } from "../state/launcher";
@@ -37,6 +37,7 @@ const keyOf = (t: MapTarget) => (t.kind === "pane" ? `pane-${t.index}` : t.kind)
 
 export function HyperMap() {
   const lit = hyperMapLit.value;
+  const leaving = useLeaving<HTMLDivElement>();
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(null);
   // The bar's list loads with the command list, which is not on the first frame: fetched the first time the map lights.
   useEffect(() => {
@@ -67,7 +68,7 @@ export function HyperMap() {
   }
   const summary = labels.length ? `Hyper shortcuts: ${labels.map((l) => `${spokenChord(l.chord, shortcutOs)}, ${l.title}`).join("; ")}.` : "No Hyper shortcuts are set.";
   return (
-    <div class="hyper-map" data-testid="hyper-map">
+    <div ref={leaving} class="hyper-map" data-testid="hyper-map">
       <span class="sr-only" role="status" aria-live="polite">{summary}</span>
       {[...groups].map(([k, g]) => (
         <div key={k} class="hm-region" data-region={k} aria-hidden="true" style={{ left: g.box.left, top: g.box.top, width: g.box.width, height: g.box.height }}>

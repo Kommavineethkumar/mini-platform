@@ -321,7 +321,7 @@ describe("the list", () => {
     await act(async () => { if (places) { places.value = "Kitchen"; places.dispatchEvent(new Event("change", { bubbles: true })); } });
     expect(root.querySelectorAll(".ch-card > li")).toHaveLength(1);
     await type("Search chores", "zzz");
-    expect(text()).toContain("No chores fit");
+    expect(text()).toContain("No chores fit “zzz”");
     await press("Show all");
     expect(root.querySelectorAll(".ch-card > li")).toHaveLength(11);
   });
@@ -499,5 +499,31 @@ describe("to a screen reader (a11y)", () => {
     expect(dialog()?.querySelectorAll('ul[role="list"] > li')).toHaveLength(1);
     await press("Bring back Mop");
     expect(statuses()).toEqual(["Brought back: Mop"]);
+  });
+  it("reads the history again when the first try failed", async () => {
+    const real = shell.call;
+    shell.call = (a, i) => (a === "chores.last.v1" ? Promise.reject(new Error("Mini was busy.")) : real(a, i));
+    wide = true;
+    await run("chores.add.v1", { name: "Change the water filter", rhythm: "6 months" });
+    await mount();
+    await press("Change the water filter");
+    expect(text()).toContain("The history could not be read");
+    shell.call = real;
+    await press("Try again");
+    expect(text()).not.toContain("could not be read");
+    expect(root.querySelector(".ch-page")?.textContent).toContain("History");
+  });
+  it("says while it is typed that a name is taken, and brings the keyboard to a missing number", async () => {
+    await run("chores.add.v1", { name: "Change the water filter", rhythm: "6 months" });
+    await mount();
+    await press("Add chore");
+    await type("What needs doing", "change the WATER filter ");
+    expect(dialog()?.textContent).toContain("You have a chore with this name already.");
+    await type("What needs doing", "Change the air filter");
+    expect(dialog()?.textContent).not.toContain("with this name already");
+    await type("Every how many", "");
+    await key(await type("What needs doing", "Change the air filter"), "Enter");
+    expect(dialog()?.textContent).toContain("Say how often");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Every how many");
   });
 });

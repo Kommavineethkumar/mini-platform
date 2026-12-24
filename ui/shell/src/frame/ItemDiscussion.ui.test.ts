@@ -563,6 +563,19 @@ describe("resolving and handing over", () => {
     expect(must(entry()).with).toBeUndefined();
   });
 
+  it("Escape puts the form away as Cancel does, and leaves the sheet", async () => {
+    await show(); await open({ hand: true }); await flush(200);
+    const words = must(sheet().querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]'));
+    await type(words, "the last slide");
+    await press(words, "Escape"); await flush(30);
+    expect(discussionSheet.value).not.toBeNull();
+    expect(sheet().querySelector("h3")).toBeNull();
+    expect(box()).not.toBeNull();
+    expect(document.activeElement).toBe(button("Hand to a teammate…", sheet()));
+    await press(must(document.activeElement), "Escape");
+    expect(discussionSheet.value).toBeNull();
+  });
+
   it("says under the choice what the person says of themselves, and stops nobody", async () => {
     portal.status = { "status:u_priya": { value: { v: 1, text: "Back on Monday", at: 1 }, seq: 1, by: "u_priya", at: 1 }, "status:u_dev": { value: { v: 1, text: "Gone", at: 1 }, seq: 1, by: "u_priya", at: 1 } };
     const hint = () => must(sheet().querySelector(".idisc-says")).textContent;
@@ -753,12 +766,18 @@ describe("what was decided", () => {
     expect(sheet().querySelector(".idisc-more")).toBeNull();
   });
 
+  it("names a comment's menu by its first words, not by all of a long one", async () => {
+    talk("launch", ["The copy for the first screen is ready to read, and the headline has two versions"]);
+    await show(); await open();
+    expect(sheet().querySelector(".idisc-more")?.getAttribute("aria-label")).toBe("Options for Priya's comment: The copy for the first screen is ready…");
+  });
+
   it("has one stop for Tab on the comments, and the arrow keys go to the others", async () => {
     talk("launch", ["a", "b", "c"]);
     await show(); await open();
     const all = [...sheet().querySelectorAll<HTMLButtonElement>(".idisc-more")];
     expect(all.map((b) => b.tabIndex)).toEqual([-1, -1, 0]);
-    expect(all[2].getAttribute("aria-label")).toBe("Options for Priya's comment");
+    expect(all.map((b) => b.getAttribute("aria-label"))).toEqual(["a", "b", "c"].map((said) => `Options for Priya's comment: ${said}`));
     await act(async () => { all[2].focus(); });
     await press(all[2], "ArrowUp");
     expect(document.activeElement).toBe(all[1]);
@@ -835,6 +854,26 @@ describe("a question with answers", () => {
     expect(button("Mark as decided", sheet())).toBeTruthy();
   });
 
+  it("gets another time from whoever asked, and is open again after it closed, without what came too late", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c, "user:u_me");
+    await show(); await open();
+    const choose = async (from: string, words: string) => { await click(button(from, sheet())); await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.startsWith(words))); };
+    await choose("Set a time…", "Close in an hour");
+    const first = portal.picks.get(askId(q.id))?.value as { until: number };
+    expect(first.until).toBeGreaterThan(Date.now() + 3_500_000);
+    expect(sheet().textContent).toMatch(/Closes \w+ at/);
+    await choose("Change the time…", "Close it myself");
+    expect(portal.picks.get(askId(q.id))?.value).not.toHaveProperty("until");
+    await wrote("u_priya", pickId(q.id, "u_priya"), pickValue(q, [1]));
+    await wrote("u_me", askId(q.id), askValue(q as never, { people: 1 }));
+    await wrote("u_dev", pickId(q.id, "u_dev"), pickValue(q, [0]));
+    expect(sheet().textContent).toContain("This question is closed. Green has the most: 1 of 1 person.");
+    await choose("Open again…", "Close in an hour");
+    expect(names()).toEqual(["Blue, no one yet", "Green, 1: Priya"]);
+    expect(portal.picks.has(pickId(q.id, "u_dev"))).toBe(false);
+    expect(button("Close the question", sheet())).toBeTruthy();
+  });
+
   it("is closed at its time without anybody pressing anything", async () => {
     const q = asks(talk("launch", ["Hi"]));
     await show(); await open();
@@ -864,6 +903,20 @@ describe("a question with answers", () => {
     await type(field("Answer 1"), "Blue"); await type(field("Answer 2"), "Green");
     await click(button("Ask", sheet()));
     expect(portal.convs[0].messages.at(-1)).toMatchObject({ body: "@{user:u_priya} Blue or green?\n1. Blue\n2. Green", subject: "question" });
+  });
+
+  it("says beside a name in a question who has the item, as it does beside one in a comment", async () => {
+    portal.status = { "status:u_priya": { value: { v: 1, text: "Back on Monday", at: 1 }, seq: 1, by: "u_priya", at: 1 } };
+    const c = talk("launch", ["Hi"]);
+    note("launch", { conversation: c.id, with: { to: "u_dev", toName: "Dev", by: "u_priya", byName: "Priya", at: 1 } });
+    await show(); await act(async () => { wireStatus(); }); await open(); await flush(200);
+    const hint = () => must(sheet().querySelector(".idisc-says")).textContent;
+    await type(box(), "@pri"); await flush(200); await press(box(), "Tab");
+    const beside = hint();
+    expect(beside).toMatch(/^Priya says: Back on Monday\. Dev has .+\.$/);
+    await askWithAnswers();
+    await type(field("Question"), "@Priy"); await press(field("Question"), "Enter");
+    expect(hint()).toBe(beside);
   });
 
   it("keeps the words when it was not sent, sends them once, and gives a question without answers back as a comment", async () => {
@@ -1071,6 +1124,19 @@ describe("asking for a look", () => {
     expect(portal.convs[0].messages.at(-1)).toMatchObject({ body: "@{user:u_priya} @{user:u_dev} Does this look good?\n1. Looks good\n2. Needs changes" });
     expect(portal.picks.get(askId(q.id))?.value).toMatchObject({ closed: 1 });
     expect(top()).toEqual(["Waiting for Priya and Dev."]);
+  });
+
+  it("Ask again… has the same people ticked, also when the form was open for a new look", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c, "user:u_me");
+    note("launch", { conversation: c.id, count: 2, lastSeq: 2 });
+    portal.picks.set(askId(q.id), { value: askValue(q as never), seq: ++portal.picksHead, by: "u_me", at: Date.now() });
+    await show(); await open();
+    await wrote("u_priya", pickId(q.id, "u_priya"), pickValue(q, [1]));
+    await fromAsk("Ask for a look…"); await flush(200);
+    await click(button("Ask again…", sheet())); await flush(200);
+    expect(sheet().querySelector("h3")?.textContent).toBe("Ask for another look");
+    expect([...sheet().querySelectorAll<HTMLInputElement>(".idisc-pick input")].filter((x) => x.checked).map((x) => x.closest(".mini-check")?.textContent)).toEqual(["Priya", "Dev"]);
+    expect(document.activeElement).toBe(sheet().querySelector('input[type="search"]'));
   });
 
   it("waits first for whoever is asked, who answers with one press and is helped to say what to change", async () => {

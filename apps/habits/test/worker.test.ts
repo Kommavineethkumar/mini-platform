@@ -28,6 +28,13 @@ const refused = (action: keyof Actions & string, input: unknown) => expect(worke
 const back = (days: number) => dateText(localDay() - days);
 const add = async (input: Actions["habits.add.v1"]["input"]) => (await run("habits.add.v1", input)).habit;
 
+it("leaves a year of ticks it cannot read as it is, and says so", async () => {
+  const h = await add({ name: "Read" }), key = `ticks:${h.id}:2026`, year = { v: 2, marks: [["2026-01-05", 1]] };
+  host.kv.set(key, structuredClone(year));
+  await expect(worker["habits.tick.v1"]({ id: h.id }, host.ctx)).rejects.toThrow("The ticks of this year could not be read. Nothing was changed, and what was kept is still there. An update of Habits, or a backup, may bring them back.");
+  expect(host.kv.get(key)).toEqual(year);
+});
+
 describe("adding a habit", () => {
   it("needs only a name, and is due every day from today", async () => {
     expect(await add({ name: "  Read  " })).toMatchObject({ name: "Read", every: "day", from: "2026-12-24", howOften: "Every day", status: "active", today: { due: true, state: "open", amount: 0 }, note: "Every day" });
@@ -81,6 +88,17 @@ describe("ticking", () => {
     const { undo } = await run("habits.tick.v1", { id });
     expect(undo).toEqual({ action: "habits.skip.v1", input: { id, date: "2026-12-24" }, title: "Skip “Read” today again" });
     expect((await run("habits.skip.v1", undo?.input as never)).habit.today.state).toBe("skipped");
+  });
+  it("takes back a tick on a skipped day that had part of an amount, also the one that filled it", async () => {
+    const { id } = await add({ name: "Drink water", amount: 4 });
+    await run("habits.tick.v1", { id, add: 2 });
+    for (const more of [1, 2]) {
+      await run("habits.skip.v1", { id });
+      // The card still shows the day from before the skip.
+      const { undo } = await run("habits.tick.v1", { id, date: "2026-12-24", add: more });
+      expect(undo?.title).toBe("Skip “Drink water” today again");
+      expect((await run("habits.tick.v1", undo?.input as never)).habit.today).toMatchObject({ state: "skipped", amount: 2 });
+    }
   });
   it("marks today done by name, once however often it is asked, and unticks", async () => {
     await add({ name: "Read" });
@@ -154,11 +172,15 @@ describe("changing a habit", () => {
     await add({ name: "D" });
     expect((await run("habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["C", "A", "B", "D"]);
   });
+  it("says how to take back a new habit", async () => {
+    const made = await run("habits.add.v1", { name: "Walk" });
+    expect(made.undo).toEqual({ action: "habits.delete.v1", input: { id: made.habit.id }, title: "Take off “Walk”" });
+  });
   it("deletes and brings back with its history and its place; 30 days later it is gone for good", async () => {
     const a = await add({ name: "A", from: back(3) }); await add({ name: "B" });
     await run("habits.order.v1", { ids: [a.id] });
     await run("habits.tick.v1", { id: a.id, date: back(1) });
-    expect(await run("habits.delete.v1", { name: "A" })).toEqual({ id: a.id, name: "A" });
+    expect(await run("habits.delete.v1", { name: "A" })).toEqual({ id: a.id, name: "A", undo: { action: "habits.restore.v1", input: { id: a.id }, title: "Bring back “A”" } });
     expect((await run("habits.list.v1", {})).habits).toHaveLength(1);
     expect((await run("habits.restore.v1", { id: a.id })).habit.run.count).toBe(1);
     expect((await run("habits.list.v1", {})).habits.map((h) => h.name)).toEqual(["A", "B"]);
@@ -234,6 +256,8 @@ describe("the widget", () => {
     expect(w.items?.[0]?.action?.input).toEqual({ id: water.id, date: "2026-12-24", add: 1 });
     await run("habits.skip.v1", { id: water.id });
     expect((await widget()).items?.map((i) => i.badge)).toEqual(["Done", "Skipped"]);
+    // Nothing is left: the folded card and the menu bar say so, not a count.
+    expect(await widget()).toMatchObject({ progress: { value: 1, max: 1, label: "All done today" }, glance: { text: "All done", tint: "ok" } });
   });
   it("skips today from the row, and takes back a tick or a skip that was a mistake", async () => {
     await add({ name: "Read" }); await add({ name: "Drink water", amount: 2 });
@@ -358,7 +382,7 @@ describe("the launcher", () => {
 
 describe("the manifest", () => {
   it("names every action the worker has, says when to use it, and asks for no more than it needs", () => {
-    expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
     for (const a of manifest.actions) {
       expect(a.description.length, a.id).toBeGreaterThan(20);
       if ("preview" in a) expect(checkActionPreview(a.preview, a.input), a.id).toMatchObject({ ok: true });

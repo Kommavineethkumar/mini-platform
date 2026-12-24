@@ -2,13 +2,14 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a reflow reading view that fits narrow panes and phones. The agent can read, search and cite what you are reading. Its id is `dev.mini.reader`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Read PDFs in light, dark or sepia, or as plain text that fits a small screen. The agent can read, search and quote what you are reading. Its id is `dev.mini.reader`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
 | [Get reading preferences](#get-reading-preferences) |  | Reads |
 | [Pages your PDFs came from](#pages-your-pdfs-came-from) | For the Browser's count of what links to the page in front: the PDFs you saved from the web, and the address each came from. | Reads |
 | [Citation details of PDFs for Notes](#citation-details-of-pdfs-for-notes) | The title, authors, year, publisher, DOI, arXiv id and web address of the PDFs named by path, as the Reader found them in the files or as you corrected them, for a note's reference list. | Reads |
+| [Find passages in your PDFs for Notes](#find-passages-in-your-pdfs-for-notes) | For Find support for this in Notes: the sentences in this workspace's PDFs that share words with a sentence of a note, with each PDF's title and page, and how many PDFs could be looked in. | Reads |
 | [Open a PDF in the Reader](#open-a-pdf-in-the-reader) | Opens a workspace PDF, reads its text and returns its title, page count and whether it has selectable text. | Reads |
 | [About the open PDF](#about-the-open-pdf) | Title, author, page count, current page, reading mode and whether the text could be read (scanned PDFs have none). | Reads |
 | [PDF outline](#pdf-outline) | The PDF's bookmarks with page numbers, or the headings found in the text when it has none. | Reads |
@@ -92,6 +93,33 @@ const out = await ctx.invoke("reader.cite.details.v1", { paths: [] });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `documents` | list |  |
+
+## Find passages in your PDFs for Notes
+
+`reader.passages.find.v1`
+
+For Find support for this in Notes: the sentences in this workspace's PDFs that share words with a sentence of a note, with each PDF's title and page, and how many PDFs could be looked in. Only from the text Reader kept when it looked in them for you, never by opening a file. Answers only the Notes app acting for you; any other caller gets nothing.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("reader.passages.find.v1", { words: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `words` (needed) | string | The words to look for. Small words are left out. At most 400 characters. |
+| `cursor` | string | The next of an earlier answer, to go on from there. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `passages` | list |  |
+| `pdfs` | number |  |
+| `next` | string |  |
 
 ## Open a PDF in the Reader
 

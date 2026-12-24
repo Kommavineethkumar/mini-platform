@@ -9,10 +9,14 @@ export const MINI_APP_NAMES: Readonly<Record<string, string>> = {
   "dev.mini.checkin": "Check-ins",
   "dev.mini.keepintouch": "Keep in touch",
   "dev.mini.platform": "Platform tools",
+  "dev.mini.qrcodes": "QR codes",
+  "dev.mini.texttools": "Text tools",
+  "dev.mini.vehicles": "Car and bike",
   "dev.mini.sharedcosts": "Shared costs",
   "dev.mini.sysmon": "System Monitor",
   "dev.mini.teamboard": "Board",
   "dev.mini.testing": "Tests",
+  "dev.mini.watchread": "Watch and read",
 };
 
 /** Said after the name of an app Mini did not make, wherever its name alone could pass for one of Mini's. */

@@ -6,7 +6,7 @@ import { Amount, sayAmount, useMoney } from "./amounts";
 import { spokenDates } from "./days";
 import { add, type BillOut, byWhen, capital, type Decision, groups, type Overview, type PriceChange, rowAmount } from "./outlook";
 import { newPriceText } from "./PricePagePart";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 
 /** Rows marked paid a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
 export type Held = ReadonlyMap<string, BillOut>;
@@ -57,7 +57,7 @@ function PriceRow({ c, onOpen, onUse, onCancel }: Pick<Acts, "onOpen" | "onUse" 
   );
 }
 
-/** Up and Down go to the same control of the next row, Home and End to the first and last (rowStops.ts has the Tab stops). */
+/** Up and Down go to the same control of the next row, Home and End to the first and last (the kit's rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");

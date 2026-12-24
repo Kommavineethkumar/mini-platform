@@ -16,7 +16,7 @@ import { apps, boot, readSetting } from "../../state/store";
 import { sharedPlace } from "../../state/teamSize";
 import { offerFor, recentUpdates, refreshUpdates, startUpdate, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
-import { useLoad } from "../common/hooks";
+import { useLoad, useSettleBelow } from "../common/hooks";
 import { AppIcon } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { saveSetting } from "./core";
@@ -370,6 +370,8 @@ export function Labs(props: PageProps) {
   // Labs that came with a newer Mini than the last visit, worked out once a visit.
   const [fresh] = useState(() => newLabs(LABS.map((l) => l.id)));
   const [onlyNew, setOnlyNew] = useState(false);
+  // Turned on and New bring other cards under the find field. Typing in it moves nothing.
+  useSettleBelow(bar, `${!!onlyOn}|${onlyNew}`);
   const moved = LABS.filter((l) => now?.[l.id] !== undefined && !labNeeds(l, installed) && (!l.comesWith || load.data?.own.has(l.id)) && isOn(l) !== labCameOn(l));
 
   // The ones the person turned on. Turn all off leaves what Mini came with alone.
@@ -415,7 +417,7 @@ export function Labs(props: PageProps) {
   // A set shows under the find field when its name is typed, over the switches that match.
   const sets = setsFor(!!sharedPlace.value);
   const setsFound = sets.filter((s) => findsSet(s, q));
-  const setsHere = (list: readonly LabSetInfo[]) => list.length > 0 && <SettingGroup id="labs-sets" title="Sets" sub="Switches that work together, turned on at once.">{list.map(labSet)}</SettingGroup>;
+  const setsHere = (list: readonly LabSetInfo[]) => list.length > 0 && <SettingGroup id="labs-sets" title="Sets" sub="Switches that work together, turned on at once. Press a name to see them.">{list.map(labSet)}</SettingGroup>;
 
   const finding = !!q.trim() || !!onlyOn || onlyNew;
   const found = finding ? findLabs([...parts, ...appGroups], q, (l) => (!onlyOn || onlyOn.has(l.id) || isOn(l)) && (!onlyNew || fresh.has(l.id))) : [];

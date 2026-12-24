@@ -113,7 +113,7 @@ it("asks under the usual three; an empty question leaves no trace and an answer 
   ask([learn, help]);
   await mount(App);
   expect(labels()).toEqual([learn.words, help.words]);
-  expect([...root.querySelectorAll(".composer label.lbl")].map(l => l.textContent)).toEqual(["Completed", "Up next", "Blockers", learn.words, help.words, "Health"]);
+  expect([...root.querySelectorAll(".composer label.lbl")].map(l => l.textContent)).toEqual(["Completed", "Up next", "Blockers", learn.words, help.words, "How is it going?"]);
   await type("Completed", "Demo");
   await postIt();
   expect(posted()).toBe("## Completed\nDemo\n\n## Up next\nNone\n\n## Blockers\nNone");
@@ -256,6 +256,17 @@ it("a viewer reads the questions and the answers and has nothing to change or fi
   expect(asks()?.textContent).toContain("Asha changed this last, yesterday.");
   expect([...must(asks(), "asks").querySelectorAll("button, input")].map(b => b.getAttribute("aria-label") ?? b.className)).toEqual(["who-line", "Read 1 answer to “Who helped you?”"]);
   expect(fields()).toHaveLength(0);
+});
+
+it("tells a viewer they cannot post before they write a check-in, and lets them ask for access", async () => {
+  join({ viewer: true });
+  const who = vi.fn();
+  Object.assign(mini.collab as object, { who });
+  await mount(App);
+  expect(root.querySelector(".composer")).toBeNull();
+  expect(root.textContent).toContain("You can read the check-ins here, but not post one.");
+  await click("Ask for access…");
+  expect(who).toHaveBeenCalledWith({ ask: true });
 });
 
 it("a personal workspace has nothing of this and does not open the room", async () => {

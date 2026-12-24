@@ -153,7 +153,6 @@ async fn call_as(
     if cap == "host.git" && state.role == "mobile" {
         return Err(MiniError::new(ErrorCode::UnsupportedRole, "Git is only available where Mini runs on a computer."));
     }
-    let rule_id = format!("cap:{cap}.{op}");
     // Vault use by an app or agent is asked per use (CONTRACT § 3): accepting `vault` at install
     // only lets the app ask. It is silent only under an explicit allow rule or an "always allow"
     // the person gave on an earlier request; a deny rule blocks it.
@@ -219,6 +218,7 @@ async fn call_as(
     // (the dispatcher's own log below runs only for calls that get past this point).
     if cap == "skills.write" && matches!(op, "check" | "save" | "update" | "reset" | "remove") {
         if let Err(e) = crate::skills::check_caller_context(&app, &actor, &ctx, relay_session.is_some()) {
+            let rule_id = format!("cap:{cap}.{op}");
             state.log(&actor, Some(&app.id), "capability.call", Some(&rule_id), format!("Refused skills.write.{op}"), "error", json!({ "error": e }), task_of(&actor), Some(&ctx));
             return Err(e);
         }
@@ -228,6 +228,7 @@ async fn call_as(
     if matches!(cap, "net.fetch" | mini_caps::listen::CAPABILITY) {
         let refused = if cap == "net.fetch" { crate::net_ask::refuse_agents(&actor, &args) } else { refuse_listen(&actor, &app.id, relay_session.is_some(), view.is_some()) };
         if let Err(e) = refused {
+            let rule_id = format!("cap:{cap}.{op}");
             state.log(&actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Refused {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
             return Err(e);
         }
@@ -242,17 +243,19 @@ async fn call_as(
     // asking again for that nested write would double every approval, so it is not gated here.
     let own_storage = matches!(cap, "storage.kv" | "storage.docs");
     let gated = !per_use_vault && !per_use_desktop && !own_storage && matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
+    let mut rule_id_cache: Option<String> = None;
     if gated {
+        let rule_id = rule_id_cache.get_or_insert_with(|| format!("cap:{cap}.{op}")).as_str();
         let target = dispatch::where_target(&args);
-        match dispatch::evaluate(state, &actor, &rule_id, side, target.as_deref(), &ctx)? {
+        match dispatch::evaluate(state, &actor, rule_id, side, target.as_deref(), &ctx)? {
             Verdict::Allow => {}
             Verdict::Deny(e) => {
-                state.log(&actor, Some(&app.id), "capability.denied", Some(&rule_id), format!("Blocked {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
+                state.log(&actor, Some(&app.id), "capability.denied", Some(rule_id), format!("Blocked {cap}.{op}"), "denied", json!({ "error": e }), task_of(&actor), Some(&ctx));
                 return Err(e);
             }
             Verdict::Ask => {
                 let hash = dispatch::input_hash(&args);
-                if !dispatch::has_allowance(state, &actor, &rule_id, task_of(&actor), Some(&hash))? {
+                if !dispatch::has_allowance(state, &actor, rule_id, task_of(&actor), Some(&hash))? {
                     ask_for_capability(state, &actor, &app, cap, op, &args, RequestKind::Capability).await?;
                 }
             }
@@ -287,7 +290,7 @@ async fn call_as(
         "portal.api" => portal::cap_request(state, call).await,
         "vault" if call.op == "fill" && call.args.get("requestId").is_some() => vault_answer_auth(state, &app, call).await,
         "notify" if call.op == "sessions" => notify_sessions(state, &app, call),
-        "notify" if call.op == "dnd" => notify_dnd(state),
+        "notify" if call.op == "dnd" => notify_dnd(state, &app),
         "skills.write" => skills_write(state, &app, call).await,
         crate::launcher::CAPABILITY => crate::launcher::call(state, &app, &call, relay_session),
         "browser.data" => Err(MiniError::new(
@@ -316,6 +319,7 @@ async fn call_as(
     if actor.is_agentic() {
         // SQLite's writer can block. Await the audit write to keep it and its event ahead of the reply.
         let state = state.clone();
+        let rule_id = rule_id_cache.unwrap_or_else(|| format!("cap:{cap}.{op}"));
         let summary = format!("{} used {cap}.{op}", actor.label());
         let (status, detail) = match &result {
             Ok(_) => ("ok", json!({})),
@@ -669,6 +673,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view:
                 wait_ms: call.args.get("waitMs").and_then(|v| v.as_u64()).unwrap_or(0),
                 // Trust (TRUST-HOST.md Part 2): checked by the dispatcher; a stained call is never covered by a rule or a task yes.
                 stain: call.args.get("stain").filter(|v| !v.is_null()).cloned(),
+                private: call.args.get("private").filter(|v| !v.is_null()).cloned(),
                 claim: None,
                 idempotency_key,
                 attended: from_view && call.args.get("attended") == Some(&Value::Bool(true)),
@@ -688,7 +693,7 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view:
             } else {
                 crate::env::list_actions(state, &call.context)?
             };
-            Ok(CapOutput::Json(json!({ "actions": actions })))
+            Ok(CapOutput::Json(json!({ "actions": crate::app_limits::marked(state, &actions)? })))
         }
         "wait" => {
             // Same as GET /api/v1/requests/{id}/wait, for workers (no HTTP).
@@ -738,6 +743,13 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall, from_view:
             let actor = dispatch::effective_actor(state, call.actor.clone(), Some(task), Some(app))?;
             let r = dispatch::ask_question(state, &actor, &call.args)?;
             Ok(CapOutput::Json(json!({ "request": r.id, "expiresAt": r.expires_at })))
+        }
+        // Several changes shown as one list, with one yes for all of them (CONTRACT § 4.3, together.rs): agent runs only.
+        "together" => {
+            let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
+            let actor = dispatch::effective_actor(state, call.actor.clone(), Some(task), Some(app))?;
+            let named: Option<Context> = call.args.get("context").filter(|c| !c.is_null()).map(|c| serde_json::from_value(c.clone())).transpose().map_err(|_| MiniError::invalid("context must name a workspace"))?;
+            Ok(CapOutput::Json(crate::together::propose(state, &actor, app, &call.args, named.as_ref().or(Some(&call.context)))?))
         }
         "endTask" => {
             let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
@@ -1151,15 +1163,17 @@ async fn vault_answer_auth(state: &S, app: &mini_contract::InstalledApp, call: C
 /// `notify/dnd {}` → `{on, until}`: whether Mini's Do Not Disturb is on now, and when it ends if it was set to end (CR RH4).
 /// The same reader as the top-bar alerts and native notifications ([`crate::proactive::dnd_active`]), so an app that holds its
 /// own alerts back while the person is not to be disturbed agrees with Mini. `until` is null when Do Not Disturb is off, or on
-/// with no end. Nothing else about the person's settings is read.
-fn notify_dnd(state: &S) -> MiniResult<CapOutput> {
+/// with no end. `outside` says whether this app's notices show outside Mini's window at all (Settings > Notifications, for this
+/// app), so an app that promises to tell the person something can say where; null where there is no desktop to show them on.
+/// Nothing else about the person's settings is read.
+fn notify_dnd(state: &S, app: &mini_contract::InstalledApp) -> MiniResult<CapOutput> {
     let now = now_ms();
     let on = crate::proactive::dnd_active(state, now);
     let until = state.store.setting_get(crate::proactive::SETTING_DND_UNTIL).ok().flatten().and_then(|v| v.as_i64()).filter(|t| on && *t > now);
     let enabled = state.store.setting_get(crate::proactive::SETTING_DND).ok().flatten().and_then(|v| v.as_bool()) == Some(true);
     // Switched on with no end: `dnd.enabled` wins over an older `dnd.until`, so there is no end to report.
     let until = if enabled { None } else { until };
-    Ok(CapOutput::Json(json!({ "on": on, "until": until })))
+    Ok(CapOutput::Json(json!({ "on": on, "until": until, "outside": crate::delivery::shows_outside(state, &app.id) })))
 }
 
 fn notify_sessions(state: &S, app: &mini_contract::InstalledApp, call: CapCall) -> MiniResult<CapOutput> {

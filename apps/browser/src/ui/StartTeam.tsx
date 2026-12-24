@@ -9,6 +9,8 @@ import { teamPageName } from "../core/teamPages";
 import { newTeamGroups, teamGroupUntold } from "../teamGroups";
 import { teamWalks } from "../teamPages";
 import { teamNews } from "../teamPassages";
+import { wantNewsWords } from "../core/teamWants";
+import { teamWantNews } from "../teamWants";
 import { walksNow, watchCalls } from "../walkthroughCall";
 import { joinWalkthrough, walkthroughOn } from "./walkthroughState";
 
@@ -20,7 +22,7 @@ function words({ pages, passages }: typeof teamNews.value, groups: readonly { na
   // What somebody waits for comes before all other news.
   if (due) {
     const more = pages.length - 1 + passages.length + groups.length + late, day = neededWords(due.needed, now);
-    return `“${cut(teamPageName(due))}” from ${due.by.name || "a teammate"}, ${day[0]!.toLowerCase()}${day.slice(1)}${more ? `, and ${more} more from the team` : ""}`;
+    return `“${cut(teamPageName(due))}” from ${due.by.name || "a teammate"}, ${day.charAt(0).toLowerCase()}${day.slice(1)}${more ? `, and ${more} more from the team` : ""}`;
   }
   const [g] = groups, [p] = passages;
   if (!g && !pages.length && !passages.length) return addedToWords(added);
@@ -51,5 +53,9 @@ export function StartWalks() {
 
 export function teamNewsLine(): string | null {
   const news = teamNews.value, groups = newTeamGroups.value, added = teamGroupUntold.value;
-  return news.pages.length || news.passages.length || groups.length || added.length ? words(news, groups, added) : null;
+  const rest = news.pages.length || news.passages.length || groups.length || added.length ? words(news, groups, added) : null;
+  const { finds, wants } = teamWantNews.value, asked = wantNewsWords(finds, wants);
+  // A page somebody found for the person is an answer to them, so it is said first; what others look for comes after the rest.
+  if (!rest || !asked) return rest ?? asked;
+  return finds.length ? `${asked}, and there is more from the team` : `${rest}. ${asked}`;
 }

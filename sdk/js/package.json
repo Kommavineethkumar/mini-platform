@@ -76,6 +76,10 @@
       "types": "./src/pages.ts",
       "default": "./src/pages.ts"
     },
+    "./fileDrop": {
+      "types": "./src/fileDrop.ts",
+      "default": "./src/fileDrop.ts"
+    },
     "./routineEvents": {
       "types": "./src/routineEvents.ts",
       "default": "./src/routineEvents.ts"
@@ -104,6 +108,14 @@
       "types": "./src/kept.ts",
       "default": "./src/kept.ts"
     },
+    "./makeCards": {
+      "types": "./src/makeCards.ts",
+      "default": "./src/makeCards.ts"
+    },
+    "./quoteCheck": {
+      "types": "./src/quoteCheck.ts",
+      "default": "./src/quoteCheck.ts"
+    },
     "./cite": {
       "types": "./src/cite.ts",
       "default": "./src/cite.ts"
@@ -111,6 +123,14 @@
     "./dates": {
       "types": "./src/dates.ts",
       "default": "./src/dates.ts"
+    },
+    "./besideItem": {
+      "types": "./src/besideItem.ts",
+      "default": "./src/besideItem.ts"
+    },
+    "./linked": {
+      "types": "./src/linked.ts",
+      "default": "./src/linked.ts"
     },
     "./page-links": {
       "types": "./src/pageLinks.ts",
@@ -148,6 +168,10 @@
       "types": "./src/voiceSession.ts",
       "default": "./src/voiceSession.ts"
     },
+    "./shown-values": {
+      "types": "./src/shownValues.ts",
+      "default": "./src/shownValues.ts"
+    },
     "./last-run": {
       "types": "./src/lastRun.ts",
       "default": "./src/lastRun.ts"
@@ -160,6 +184,10 @@
       "types": "./src/editorSaved.ts",
       "default": "./src/editorSaved.ts"
     },
+    "./came-in": {
+      "types": "./src/cameIn.ts",
+      "default": "./src/cameIn.ts"
+    },
     "./coding-site": {
       "types": "./src/codingSite.ts",
       "default": "./src/codingSite.ts"
@@ -168,9 +196,21 @@
       "types": "./src/agentChanges.ts",
       "default": "./src/agentChanges.ts"
     },
+    "./since-pass": {
+      "types": "./src/sincePass.ts",
+      "default": "./src/sincePass.ts"
+    },
     "./coding-checks": {
       "types": "./src/codingChecks.ts",
       "default": "./src/codingChecks.ts"
+    },
+    "./page-look": {
+      "types": "./src/pageLook.ts",
+      "default": "./src/pageLook.ts"
+    },
+    "./site": {
+      "types": "./src/site.ts",
+      "default": "./src/site.ts"
     },
     "./relay-rpc": {
       "types": "./src/relayRpc.ts",
@@ -222,6 +262,10 @@
       "types": "./src/portalRefresh.ts",
       "default": "./src/portalRefresh.ts"
     },
+    "./readingTable": {
+      "types": "./src/readingTable.ts",
+      "default": "./src/readingTable.ts"
+    },
     "./readingNote": {
       "types": "./src/readingNote.ts",
       "default": "./src/readingNote.ts"
@@ -234,6 +278,10 @@
       "types": "./src/source.ts",
       "default": "./src/source.ts"
     },
+    "./passages": {
+      "types": "./src/passages.ts",
+      "default": "./src/passages.ts"
+    },
     "./onBoards": {
       "types": "./src/onBoards.ts",
       "default": "./src/onBoards.ts"
@@ -245,6 +293,18 @@
     "./showItem": {
       "types": "./src/showItem.ts",
       "default": "./src/showItem.ts"
+    },
+    "./money": {
+      "types": "./src/money.ts",
+      "default": "./src/money.ts"
+    },
+    "./view-money": {
+      "types": "./src/viewMoney.ts",
+      "default": "./src/viewMoney.ts"
+    },
+    "./days": {
+      "types": "./src/days.ts",
+      "default": "./src/days.ts"
     }
   },
   "description": "Mini app SDK: bridge, typed host client, worker typings, Vite preset.",

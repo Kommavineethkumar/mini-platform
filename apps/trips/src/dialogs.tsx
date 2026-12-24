@@ -1,5 +1,5 @@
 // The dialogs about a whole trip: its name and dates, another one like it, its plan as text, a packing list to keep, deleted trips.
-import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Segmented, TextArea } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, Segmented, TextArea, textPx } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { plural, type TripRow } from "./core";
 import { addDays, addYears, dayTitle, daysBetween, isDay } from "./days";
@@ -15,9 +15,9 @@ export function movesText(planned: number, due: number, by: number): string {
   const said = planned ? `${plural(planned, "thing")} on the plan ${planned === 1 ? "goes" : "go"} ${far}${due ? `, and so ${due === 1 ? "does" : "do"} ${days}` : ""}` : `T${days.slice(1)} ${due === 1 ? "goes" : "go"} ${far}`;
   return `${said}. Bookings keep their dates.`;
 }
-export interface TripValues { /** Everything on the plan moves with the first day. */ movePlan?: boolean; name: string; from: string; to: string; when: string; places: string; note: string }
+export interface TripValues { /** What has a day and is not booked moves with the first day. */ movePlan?: boolean; name: string; from: string; to: string; when: string; places: string; note: string }
 
-/** `planned`: how many things on the plan have a day. `due`: how many things to do before it still have one. */
+/** `planned`: how many things on the plan or still to book have a day. `due`: how many things to do before it still have one. */
 export function TripForm({ trip, planned = 0, due = 0, name: start = "", sub, onSave, onClose }: { trip?: TripRow; planned?: number; due?: number; name?: string; sub?: string; onSave: (v: TripValues) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(trip?.name ?? start);
   const [dated, setDated] = useState<"yes" | "no">(trip && !trip.from ? "no" : "yes");
@@ -73,7 +73,7 @@ export function DuplicateForm({ trip, today, onSave, onClose }: { trip: TripRow;
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
         <Field label="Name" {...wrong(name)} value={name} onInput={setName} onEnter={save} autoFocus />
-        <div class="tr-field"><DateField label="First day" value={from} onInput={setFrom} width={170} />
+        <div class="tr-field"><DateField label="First day" value={from} onInput={setFrom} width={textPx(170)} />
           <p class="hint">{from ? (trip.days && trip.days > 1 ? `${trip.days} days, like this one. The plan moves along.` : "The plan moves along.") : "Without a first day, everything on the plan waits under Ideas."}</p></div>
         <ErrorNote id={errorId} error={error} />
       </div>

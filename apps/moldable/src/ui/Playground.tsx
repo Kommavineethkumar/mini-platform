@@ -12,6 +12,7 @@ import { namedValues } from "./BasicViews";
 import { Coach } from "./Coach";
 import { Debugger } from "./Debugger";
 import { Editor, type RunMode } from "./Editor";
+import { useFocusAfter } from "./hooks";
 import { MenuButton } from "./MenuButton";
 import { ResultStrip } from "./ResultStrip";
 import { Room, useResultRoom } from "./Room";
@@ -92,7 +93,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
   const picker = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [data, setData] = useState<{ said?: string; name?: string; error?: string; asText?: () => void }>({});
-  const pasted = useRef(0);
+  const pasted = useRef(0), root = useRef<HTMLElement>(null), toScript = useFocusAfter();
   const openData = async (file: File | null | undefined) => {
     if (!file) return;
     if (file.size > DATA_MAX_BYTES) return setData({ error: `${file.name} is too big. Play opens files up to ${DATA_MAX_BYTES / 1024 / 1024} MB.` });
@@ -103,15 +104,21 @@ export function Playground({ services, inspect, active = true, incoming, announc
       inspect(value, name);
     } catch (e) { setData({ error: `Couldn't open ${file.name}. ${e instanceof Error ? e.message : ""}`.trim() }); }
   };
-  /** Cells from a spreadsheet are data, not a script: they open like a file, and one press puts them in the script after all. */
+  /** Cells from a spreadsheet and JSON records are data, not a script: they open like a file, and one press puts them in the script after all. */
   const pasteTable = (cells: string, from: number, to: number): boolean => {
-    const rows = pastedTable(cells);
+    const was = text.current ?? "", rows = pastedTable(cells, was.slice(0, from));
     if (!rows) return false;
     pasted.current += 1;
-    const name = session.addData(pasted.current > 1 ? `pasted${pasted.current}` : "pasted", rows), was = text.current ?? "";
+    const name = session.addData(pasted.current > 1 ? `pasted${pasted.current}` : "pasted", rows);
     setData({
       said: `Your pasted table is open, ${rows.length} ${rows.length === 1 ? "row" : "rows"}. Scripts can use it as`, name,
-      asText: () => { edit(was.slice(0, from) + cells + was.slice(to)); setData({}); },
+      asText: () => {
+        // What was typed since stays: the cells go in where they were pasted, or at the end once the script before that is another one.
+        const now = text.current ?? "", at = now.startsWith(was.slice(0, from)) ? from : -1;
+        toScript(() => root.current?.querySelector<HTMLTextAreaElement>(".mo-editor-input"));
+        edit(now === was ? was.slice(0, from) + cells + was.slice(to) : at < 0 ? `${now.trimEnd()}\n${cells}` : now.slice(0, at) + cells + now.slice(at));
+        setData({});
+      },
     });
     inspect(rows, name);
     return true;
@@ -147,7 +154,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
   const vars = session.variables();
   const varCount = Object.keys(vars).length;
   return (
-    <section class="mo-play" aria-label="Play" data-drop={over ? "" : undefined}
+    <section ref={root} class="mo-play" aria-label="Play" data-drop={over ? "" : undefined}
       onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); setOver(true); } }}
       onDragLeave={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setOver(false); }}
       onDrop={(e) => { if (!hasFiles(e)) return; e.preventDefault(); setOver(false); void openData(e.dataTransfer?.files[0]); }}>
@@ -160,7 +167,7 @@ export function Playground({ services, inspect, active = true, incoming, announc
         <MenuButton iconOnly icon="more" label="More" width={280}>
           {(close) => (
             <>
-              <MenuItem shortcut={formatShortcut("Mod+P")} disabled={running} onClick={() => { close(); void run("print"); }}>Run and print</MenuItem>
+              <MenuItem icon="play" shortcut={formatShortcut("Mod+P")} disabled={running} onClick={() => { close(); void run("print"); }}>Run and print</MenuItem>
               {result.state !== "idle" && !running && <MenuItem icon="x" onClick={() => { close(); setResult({ state: "idle" }); }}>Clear result</MenuItem>}
               <MenuItem icon="upload" onClick={() => { close(); picker.current?.click(); }}>Open a data file…</MenuItem>
               <MenuItem icon="book" disabled={!source?.trim()} onClick={() => { close(); void saveAsPage(); }}>Save as a notebook page</MenuItem>

@@ -3,7 +3,8 @@
 import { MAKE_APP_LABEL } from "@mini/sdk";
 import { TOOLBAR_LIMITS } from "@mini/types/toolbar";
 import type { ToolbarItem, ToolbarMenuEntry, ToolbarState, ToolbarSuggestion } from "@mini/types/toolbar";
-import { SNOOZE_PICK, SNOOZE_STOP } from "./sidebar";
+import { SNOOZE_CHANGE, SNOOZE_PICK, SNOOZE_STOP } from "./sidebar";
+import { WHEN_CHANGED } from "./snoozeChange";
 import type { Suggestion } from "./suggest";
 import { completion } from "./suggest";
 import { fieldText, securityOf } from "./url";
@@ -14,8 +15,6 @@ import { LOOK_AGAIN_LABEL, lookAgainTitle } from "./lookAgain";
 export const LOOK_AGAIN_ITEM = "lookAgain";
 /** The `toolbar.item` id the band's change chip sends: open (or close) the diff panel, as the Browser's own chip does. */
 export const LOOK_AGAIN_CHANGES_ITEM = "lookAgainChanges";
-/** The `toolbar.item` id of the extension-shaped hole (Labs): the band's piece on a store listing; a press opens its panel. */
-export const EXT_HOLE_ITEM = "exthole";
 /** The `toolbar.item` id of the saved-login offer (flow BRW-31): shown while a sign-in field has focus; a press lists the Vault's logins. */
 export const LOGIN_OFFER_ITEM = "vaultLogin";
 /** The `toolbar.item` id of the offer to save a login (core/loginSave.ts): shown after a sign-in form is sent; a press opens the question. */
@@ -53,6 +52,9 @@ export const COLLECT_ITEM = "menu:addToCollection";
 export const COLLECTIONS_ITEM = "menu:collections";
 export const COLLECT_LABEL = "Add to collection…";
 export const TABLES_LABEL = "Get a table from this page…";
+/** Get one thing from this page (pageAnswer/ask.ts): the same row in the band's menu and the Browser's own. */
+export const ANSWER_ITEM = "menu:pageAnswer";
+export const ANSWER_LABEL = "Get one thing from this page…";
 /** Add dates from this page (pageDates.ts), to look at in Schedule: the same row in both menus. */
 export const DATES_ITEM = "menu:dates";
 export const DATES_LABEL = "Add dates from this page…";
@@ -71,7 +73,7 @@ export const MENU_GROUPS = {
   agent: { id: "g:agent", label: "Agent and recipes", icon: "agent" },
   save: { id: "g:save", label: "Save from this page", icon: "folder" },
   read: { id: "g:read", label: "Read and listen", icon: "speaker" },
-  share: { id: "g:share", label: "Share with others", icon: "users" },
+  share: { id: "g:share", label: "Share with others", icon: "share" },
   page: { id: "g:page", label: "More for this page", icon: "globe" },
   selected: { id: "g:selected", label: SELECTED_TITLE, icon: "cursor" },
   snooze: { id: "g:snooze", label: "Snooze this tab", icon: "clock" },
@@ -81,12 +83,17 @@ export const MENU_GROUPS = {
 type MenuGroupKey = keyof typeof MENU_GROUPS;
 /** Add this site's search, or change the one it has (siteSearches.ts): the same row in the band's menu and the Browser's own. */
 export const SITE_SEARCH_ITEM = "menu:siteSearch";
+/** Page watches (watchPages.ts): the form for the page in front, and the list of them all. */
+export const WATCH_PAGE_ITEM = "menu:watchPage";
+export const WATCHED_ITEM = "menu:watched";
 /** Send a pack of pages, look at one that was sent, and change this site's layout: the same rows in the band's menu and the Browser's own. */
 export const PACK_ITEM = "menu:pack";
 export const PACK_CHECKS_ITEM = "menu:packChecks";
 export const LAYOUT_ITEM = "menu:layout";
 /** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
 export const PLACE_ITEM = "pinPlace";
+/** Open the code for this part (Labs): the bar's button, only on a page served from this computer. */
+export const PART_CODE_ITEM = "partCode";
 
 export interface ToolbarInput {
   tabId?: string | null;
@@ -133,6 +140,12 @@ export interface ToolbarInput {
   walkthroughOn: boolean;
   /** Point it out to the Agent (Labs) is on and this tab may be read: not private, not held by an agent. */
   designPick?: boolean;
+  /** Labs, Open the code for this part: this tab's page is served from this computer (partcode/door.ts). */
+  partCode?: boolean;
+  /** Labs, Change the words on your page: this page is one of theirs. */
+  pageWords?: boolean;
+  /** Labs, Change how it looks: the same. */
+  pageLook?: boolean;
   /** Labs, Live cards for websites: this page can have a card (siteCards.ts `mayHaveCard`). */
   liveCard?: boolean;
   /** Labs, Live pieces: the row that takes a part of the page offers every place for it, not only a window. */
@@ -176,12 +189,18 @@ export interface ToolbarInput {
   collect?: boolean;
   /** The tab's page can be read for its tables (pageTables.ts `canTakeTables`): the menu offers Get a table from this page. */
   tables?: boolean;
+  /** The page is the person's own and on the web (pageAnswer/ask.ts `canAsk`): the menu offers Get one thing from this page. */
+  pageAnswer?: boolean;
   /** The tab's page can be read for its dates and Schedule is here (pageDates.ts `canTakeDates`): the menu offers Add dates from this page. */
   dates?: boolean;
   /** The page may go on a collection (collectCard.ts `canAddCard`): never a private tab's or an agent's. */
   addCard?: boolean;
   /** Its files can be listed and saved together (pageFiles.ts `canTakeFiles`). */
   files?: boolean;
+  /** This page can be watched, or is (watchPages.ts `watchLabel`): the words of the menu row. */
+  watchPage?: string;
+  /** Some page is watched, so there is a list to open. */
+  watchedPages?: boolean;
   /** One part of the tab's page can be watched (watchPart.ts): the menu offers it. */
   watchPart?: boolean;
   /** This page's site can be searched from the address field, or already is (siteSearches.ts `siteMenuLabel`): the words of the menu row. */
@@ -190,14 +209,20 @@ export interface ToolbarInput {
   layout?: string;
   /** Snooze: offered for a tab the person owns. */
   canSnooze: boolean;
+  /** Snooze until the page changes: offered for a page Mini may look at by itself. */
+  canWait?: boolean;
   /** When the tab in front comes back again and again: its rule in words ("every weekday at 9:00 AM"). */
   repeats?: string;
   snoozed: { id: string; title: string; until: string }[];
+  /** The sets of pages that open by themselves (core/pageSets.ts), and when each does next. */
+  sets?: { id: string; name: string; next: string }[];
   hasPrivateTabs: boolean;
   /** Two or more unpinned tabs would close (tabActions.ts `canCloseUnpinned`): the menu offers Close unpinned tabs. */
   canCloseUnpinned?: boolean;
   /** At least one tab on a page another tab already shows could close (tabActions.ts `canCloseDuplicateTabs`): the menu offers Close duplicate tabs. */
   canCloseDuplicates?: boolean;
+  /** The person gave Mini a job from the address field at least once, and kept it: the menu has its page. */
+  answers?: boolean;
   /** The shell carries this view's bar (and tab strip): reported back so the shell can tell whether it was heard. */
   hosted: boolean;
   hostedTabs: boolean;
@@ -207,9 +232,6 @@ export interface ToolbarInput {
   /** Look again (Labs) found changes the person has not looked at (src/lookAgain.ts `noteFor`): the chip's sentence, how many, and
    *  whether its panel is open. The band draws the chip by the address pill while it carries the bar. */
   changes?: { label: string; count: number; open: boolean };
-  /** The extension-shaped hole (Labs) is on and this tab shows a store listing (src/extHole.ts `holeLink`): the piece's sentence, and
-   *  the name of what fills it once "Use this" was pressed. The band shows it as a page item; a press opens the Browser's panel. */
-  extHole?: { label: string; filled?: string };
   /** Flow BRW-31: a sign-in field has focus on this page (src/loginOffer.ts): the band shows "Use saved login" for the site. */
   loginOffer?: { host: string };
   /** A sign-in form was sent on this tab (src/loginSave.ts): the band shows "Save login" or "Update saved login" for the site. */
@@ -233,6 +255,9 @@ const MENU_REOPEN_DISABLED: ToolbarMenuEntry = { id: "menu:reopen", label: "Reop
 const MENU_HISTORY: ToolbarMenuEntry = { id: "menu:history", label: "History", icon: "history" };
 const MENU_BOOKMARKS: ToolbarMenuEntry = { id: "menu:bookmarks", label: "Bookmarks", icon: "bookmark" };
 const MENU_READ_LATER: ToolbarMenuEntry = { id: "menu:readLater", label: "Read later", icon: "book" };
+const MENU_WATCHED: ToolbarMenuEntry = { id: WATCHED_ITEM, label: "Watched pages", icon: "eye" };
+/** What the person asked Mini to do from the address field (core/jobs.ts). Only once there is one. */
+const MENU_ANSWERS: ToolbarMenuEntry = { id: "menu:answers", label: "Answers", icon: "agent" };
 /** Only while a page is watched (docs/design/page-updates.md). */
 const MENU_UPDATES: ToolbarMenuEntry = { id: "menu:updates", label: "Page updates", icon: "eye" };
 const MENU_SEP_2: ToolbarMenuEntry = { id: "s2", kind: "sep" };
@@ -241,13 +266,13 @@ const MENU_TEAM_PAGE: ToolbarMenuEntry = { id: "menu:teamPage", label: "Add to t
 const MENU_SITE_NOTE: ToolbarMenuEntry = { id: "menu:siteNote", label: "Note about this site…", icon: "edit" };
 const MENU_TEAM_WATCH: ToolbarMenuEntry = { id: "menu:teamWatch", label: "Watch with the team…", icon: "eye" };
 const MENU_TEAM_LINK: ToolbarMenuEntry = { id: "menu:teamLink", label: "Short link for this page…", icon: "link" };
-const MENU_SEND_PAGE: ToolbarMenuEntry = { id: "menu:sendPage", label: "Send to a teammate…", icon: "users" };
+const MENU_SEND_PAGE: ToolbarMenuEntry = { id: "menu:sendPage", label: "Send to a teammate…", icon: "send" };
 const MENU_PACK: ToolbarMenuEntry = { id: PACK_ITEM, label: "Send a pack of pages…", icon: "send" };
 const MENU_PACK_CHECKS: ToolbarMenuEntry = { id: PACK_CHECKS_ITEM, label: "Check a sent pack…", icon: "clock" };
 const MENU_WT_ON: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users" };
 const MENU_WT_OFF: ToolbarMenuEntry = { id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: true };
 const MENU_OPEN_SYSTEM: ToolbarMenuEntry = { id: "menu:openSystem", label: "Open in system browser", icon: "popout" };
-const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Pop out part of page…", icon: "pip" };
+const MENU_POP_ELEMENT: ToolbarMenuEntry = { id: "menu:popElement", label: "Open part of the page in a window…", icon: "pip" };
 const MENU_USE_PART: ToolbarMenuEntry = { ...MENU_POP_ELEMENT, label: "Use part of this page…" };
 const MENU_COMPARE: ToolbarMenuEntry = { id: "menu:compare", label: "Compare pages…", icon: "columns" };
 const MENU_WATCH_PART: ToolbarMenuEntry = { id: "menu:watchPart", label: "Watch a part of this page…", icon: "eye" };
@@ -258,6 +283,9 @@ const MENU_PRACTICE: ToolbarMenuEntry = { id: "menu:practice", label: "Practice 
 const MENU_PAGE_CHECKS: ToolbarMenuEntry = { id: "menu:pageChecks", label: "Page checks", icon: "list" };
 const MENU_PAGE_CALLS: ToolbarMenuEntry = { id: "menu:pageCalls", label: "Calls this page makes", icon: "server" };
 const MENU_RECORD_CHECK: ToolbarMenuEntry = { id: "menu:recordCheck", label: "Record a page check", icon: "play" };
+const MENU_PART_CODE: ToolbarMenuEntry = { id: "menu:partCode", label: "Open the code for a part…", icon: "code" };
+const MENU_PAGE_WORDS: ToolbarMenuEntry = { id: "menu:pageWords", label: "Change words on this page…", icon: "edit" };
+const MENU_PAGE_LOOK: ToolbarMenuEntry = { id: "menu:pageLook", label: "Change how a part looks…", icon: "sliders" };
 const MENU_DESIGN_PICK: ToolbarMenuEntry = { id: "menu:designPick", label: "Point out part of the page to the agent…", icon: "hand" };
 const MENU_LASSO_REGION: ToolbarMenuEntry = { id: "menu:lassoRegion", label: "Select part of the page…", icon: "window" };
 const MENU_TRANSLATE: ToolbarMenuEntry = { id: "menu:translate", label: "Translate page", icon: "globe" };
@@ -265,6 +293,7 @@ const MENU_MARK_PAGE: ToolbarMenuEntry = { id: "menu:markPage", label: "Take a p
 const MENU_MAKE_GUIDE: ToolbarMenuEntry = { id: "menu:makeGuide", label: "Make a how-to guide…", icon: "list" };
 const MENU_COLLECT: ToolbarMenuEntry = { id: "menu:collect", label: "Save what’s on this page…", icon: "folder" };
 const MENU_TABLES: ToolbarMenuEntry = { id: TABLES_ITEM, label: TABLES_LABEL, icon: "grid" };
+const MENU_PAGE_ANSWER: ToolbarMenuEntry = { id: ANSWER_ITEM, label: ANSWER_LABEL, icon: "eye" };
 const MENU_DATES: ToolbarMenuEntry = { id: DATES_ITEM, label: DATES_LABEL, icon: "cal" };
 const MENU_ADD_CARD: ToolbarMenuEntry = { id: COLLECT_ITEM, label: COLLECT_LABEL, icon: "layers" };
 const MENU_COLLECTIONS: ToolbarMenuEntry = { id: COLLECTIONS_ITEM, label: "Collections", icon: "layers" };
@@ -295,12 +324,15 @@ const MENU_FOLLOW_SITE: ToolbarMenuEntry = { id: FOLLOW_SITE_ITEM, label: "Follo
 const MENU_INSPECT: ToolbarMenuEntry = { id: "menu:inspect", label: "Developer tools", icon: "code", shortcut: "Mod+Alt+I" };
 const MENU_INSPECT_PICK: ToolbarMenuEntry = { id: "menu:inspectPick", label: "Inspect element…", icon: "cursor", shortcut: "Mod+Shift+C" };
 const MENU_AGENT_STORAGE: ToolbarMenuEntry = { id: "menu:agentStorage", label: "Agent storage", icon: "db" };
+const MENU_SNOOZE_CHANGE: ToolbarMenuEntry = { id: SNOOZE_CHANGE, label: WHEN_CHANGED, icon: "eye" };
+const MENU_SNOOZE_PICK: ToolbarMenuEntry = { id: SNOOZE_PICK, label: "Pick a time or repeat…", icon: "cal" };
 const MENU_SNOOZE: readonly ToolbarMenuEntry[] = [
   { id: "snooze:tonight", label: "Tonight", icon: "clock" },
   { id: "snooze:tomorrow", label: "Tomorrow", icon: "clock" },
   { id: "snooze:nextweek", label: "Next week", icon: "clock" },
-  { id: SNOOZE_PICK, label: "Pick a time or repeat…", icon: "cal" },
 ];
+/** Ask for a time at which pages open by themselves; `pageSet:<id>` opens the same dialog for a set there is. */
+const MENU_PAGE_SET: ToolbarMenuEntry = { id: "pageSet:new", label: "Open pages at a set time…", icon: "cal" };
 const MENU_SEP_4: ToolbarMenuEntry = { id: "s4", kind: "sep" };
 const MENU_SEP_5: ToolbarMenuEntry = { id: "s5", kind: "sep" };
 const MENU_SEP_6: ToolbarMenuEntry = { id: "s6", kind: "sep" };
@@ -333,6 +365,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
     if (i.place.active) placeItem.active = true;
     list.push(placeItem);
   }
+  if (i.partCode && i.web && !i.standalone) list.push({ id: PART_CODE_ITEM, name: "Code for a part", title: "Open the code for a part of this page", icon: "code", default: "band" });
   const bookmark: ToolbarItem = { id: "bookmark", name: "Bookmark", title: i.bookmarked ? "Edit bookmark" : "Bookmark this page", icon: "star", default: "band", shortcut: "Mod+D" };
   if (i.bookmarked) bookmark.active = true;
   if (!i.web) bookmark.disabled = true;
@@ -377,22 +410,20 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   if (i.pageLinks) {
     list.push({ id: PAGE_LINKS_ITEM, name: "Links to this page", title: i.pageLinks.sentence.slice(0, 120), icon: "link", default: "band", text: i.pageLinks.label });
   }
-  if (i.extHole) {
-    const ext: ToolbarItem = { id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16) };
-    if (!i.extHole.filled) ext.hollow = true;
-    list.push(ext);
-  }
   return list;
 }
 
 /**
  * The shell takes a set number of rows and cuts the rest off the end. With nearly every Lab on, the last snoozed tabs give way: they
- * come back by themselves, and the sidebar lists them too.
+ * come back by themselves, and the sidebar lists them too. Then the rows for pages that open at a set time, which the command bar has.
  */
 function fitMenu(m: ToolbarMenuEntry[]): ToolbarMenuEntry[] {
-  for (let k = m.length - 1; k >= 0 && m.length > TOOLBAR_LIMITS.menu; k--) if (m[k]?.id.startsWith("unsnooze:")) m.splice(k, 1);
-  // With none of them left, their name has nothing under it.
-  return m.some((e) => e.id.startsWith("unsnooze:")) ? m : m.filter((e) => e.id !== "g:snoozed");
+  for (const [rows, name] of [["unsnooze:", "g:snoozed"], ["pageSet:", "g:sets"]] as const) {
+    for (let k = m.length - 1; k >= 0 && m.length > TOOLBAR_LIMITS.menu; k--) if (m[k]?.id.startsWith(rows)) m.splice(k, 1);
+    // With none of them left, their name has nothing under it.
+    if (!m.some((e) => e.id.startsWith(rows))) m = m.filter((e) => e.id !== name);
+  }
+  return m;
 }
 
 /** The tools of each group that apply to this tab now, in the order the group lists them. */
@@ -406,7 +437,7 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
     ],
     save: [
       ...when(i.web, MENU_NOTE_PAGE), ...when(i.web && i.addCard, MENU_ADD_CARD), ...when(own && i.markPage, MENU_MARK_PAGE), ...when(own && i.collect, MENU_COLLECT),
-      ...when(i.web && i.tables, MENU_TABLES), ...when(i.web && i.files, MENU_FILES), ...when(i.web && i.dates, MENU_DATES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
+      ...when(own && i.pageAnswer, MENU_PAGE_ANSWER), ...when(i.web && i.tables, MENU_TABLES), ...when(i.web && i.files, MENU_FILES), ...when(i.web && i.dates, MENU_DATES), ...when(own && i.makeGuide, MENU_MAKE_GUIDE),
     ],
     read: [
       ...when(i.web && !i.isPrivate, MENU_READ_ALOUD), ...when(i.web && i.translate, MENU_TRANSLATE),
@@ -427,9 +458,10 @@ function groupRows(i: ToolbarInput): Record<MenuGroupKey, ToolbarMenuEntry[]> {
       ...when(i.web, MENU_TAKE_NOTES, MENU_KEPT_ABOUT), ...when(i.web && i.layout, { id: LAYOUT_ITEM, label: i.layout, icon: "layers" }),
     ],
     selected: when(i.web, ...MENU_SELECTION),
-    snooze: [...when(i.canSnooze, ...MENU_SNOOZE), ...when(i.canSnooze && i.repeats, { id: SNOOZE_STOP, label: "Stop repeating", icon: "refresh", sub: i.repeats })],
+    snooze: when(i.canSnooze, ...MENU_SNOOZE, ...when(i.canWait, MENU_SNOOZE_CHANGE), MENU_SNOOZE_PICK, ...when(i.repeats, { id: SNOOZE_STOP, label: "Stop repeating", icon: "refresh", sub: i.repeats }), ...when(!i.sets?.length, MENU_PAGE_SET)),
     tabs: [MENU_FIND_TABS, ...when(i.comparePages, MENU_COMPARE), ...when(i.canCloseUnpinned, MENU_CLOSE_UNPINNED), ...when(i.canCloseDuplicates, MENU_CLOSE_DUPLICATES)],
     dev: [
+      ...when(own && i.partCode, MENU_PART_CODE), ...when(own && i.pageWords, MENU_PAGE_WORDS), ...when(own && i.pageLook, MENU_PAGE_LOOK),
       ...when(i.inspectable, MENU_INSPECT, MENU_INSPECT_PICK), ...when(!i.standalone && i.pageChecks, MENU_PAGE_CHECKS),
       ...when(own && i.pageChecks === "record", MENU_RECORD_CHECK), ...when(own && i.pageCalls, MENU_PAGE_CALLS),
     ],
@@ -445,8 +477,10 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web) m.push({ id: "zoom", kind: "zoom", label: "Zoom", sub: `${Math.round(i.zoom * 100)}%` });
   m.push(MENU_FIND);
   if (i.web && i.openPdf) m.push(MENU_OPEN_PDF);
-  m.push(MENU_SEP_4, MENU_READ_LATER, MENU_COLLECTIONS, ...(i.watchesPages ? [MENU_UPDATES] : []));
+  m.push(MENU_SEP_4, MENU_READ_LATER, MENU_COLLECTIONS, ...(i.answers ? [MENU_ANSWERS] : []), ...(i.watchesPages ? [MENU_UPDATES] : []));
+  if (i.watchedPages) m.push(MENU_WATCHED);
   // A blank tab or a built-in page has no address to copy.
+  if (i.web && i.watchPage) m.push({ id: WATCH_PAGE_ITEM, label: i.watchPage, icon: "eye" });
   if (i.web) m.push(MENU_COPY_LINK);
   m.push(i.closedCount === 0 ? MENU_REOPEN_DISABLED : MENU_REOPEN_ENABLED);
   if (i.web && i.print) m.push({ id: "menu:print", label: i.print, icon: "doc", shortcut: "Mod+P" });
@@ -459,8 +493,13 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   }
   if (groups.length) m.push(MENU_SEP_5, ...groups);
   if (i.snoozed.length) {
-    m.push({ id: "g:snoozed", kind: "title", fold: true, label: `Snoozed (${i.snoozed.length})`, icon: "history" });
+    m.push({ id: "g:snoozed", kind: "title", fold: true, label: `Snoozed (${i.snoozed.length})`, icon: "clock" });
     for (const t of i.snoozed.slice(0, 6)) m.push({ id: `unsnooze:${t.id}`, label: t.title.slice(0, 26), icon: "clock", sub: t.until });
+  }
+  if (i.sets?.length) {
+    m.push({ id: "g:sets", kind: "title", fold: true, label: `Opens by itself (${i.sets.length})`, icon: "clock" });
+    for (const set of i.sets) m.push({ id: `pageSet:${set.id}`, label: set.name.slice(0, 26), icon: "clock", sub: set.next });
+    m.push(MENU_PAGE_SET);
   }
   // It cannot be undone, so it never waits inside a group.
   if (i.hasPrivateTabs) m.push(MENU_SEP_6, MENU_CLOSE_PRIVATE);

@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, layout, paletteOpen, toasts } from "../state/store";
+import { presenting } from "../state/audience";
 import { usageInfo } from "../state/usage";
 import { dispatchPalettePayload, paletteSession } from "../state/desktopBridge";
+import { readingAt } from "../state/byTime";
 import { Palette } from "./Palette";
 import { must } from "../testSupport";
 
@@ -22,11 +24,12 @@ const ACTIONS = [
   A("notes.search.v1", "dev.mini.notes", "Notes", "Search notes"),
 ];
 let listed = ACTIONS;
+let settings: Record<string, unknown> = {};
 let answers: Record<string, unknown> = {};
 const calls: { action: string; input: Record<string, unknown> }[] = [];
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
-  return { ...m, api: { ...m.api, actions: async () => listed, coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
+  return { ...m, api: { ...m.api, actions: async () => listed, coreSettings: async () => settings, saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
     invoke: async (r: { action: string; input: Record<string, unknown> }) => {
       calls.push(r);
       const out = answers[r.action];
@@ -77,6 +80,13 @@ describe("a day", () => {
     // Each is in the list once, though the search finds tomorrow's events too.
     expect([...root.querySelectorAll('[role="option"]')].filter((o) => title(o) === "Demo")).toHaveLength(1);
     expect([...root.querySelectorAll(".pal-glance li")].map((l) => l.querySelector(".pal-glance-when")?.textContent)).toEqual(["Due", "10:00 AM", "5:00 PM"]);
+  });
+  it("next week starts on the day this person's week starts, as when finding by time", async () => {
+    const start = readingAt(Date.now()).weekStart;
+    // The tests' own device starts it on a Sunday, which is what tells this from always Monday.
+    expect(start).toBe(0);
+    await open("next week");
+    expect(did("schedule.events.list.v1").map((c) => c.input.from)).toContain("2026-12-27");
   });
   it("Return on the line opens Schedule on that day, and on a thing the thing", async () => {
     await open("tomorrow"); await key("Enter");
@@ -150,5 +160,27 @@ describe("staying out of the way", () => {
   it("the floating launcher hands the opening to the main window", async () => {
     await open("tomorrow", { standalone: true }); await key("Enter");
     expect(vi.mocked(dispatchPalettePayload).mock.calls.at(-1)?.[0]).toMatchObject({ kind: "view", appId: "dev.mini.schedule", params: { day: "2026-12-25" } });
+  });
+});
+
+describe("while others may see the screen", () => {
+  beforeEach(() => { answers["schedule.events.list.v1"] = { events: [{ id: "d", title: "Doctor", start: "2026-12-25T10:00", end: "2026-12-25T10:30", day: "2026-12-25", private: true }] }; answers["teamboard.tasks.list.v1"] = {}; answers["platform.reminder.list.v1"] = {}; });
+  afterEach(() => { presenting.value = false; });
+  it("what only the person can see is in no list, by its words, by its day or by when", async () => {
+    presenting.value = true;
+    await open("doctor"); await flush(100);
+    expect(root.textContent).not.toContain("Doctor");
+    for (const typed of ["tomorrow", "meetings tomorrow", "open doctor"]) { await type(typed); await flush(300); expect(root.textContent).not.toContain("Doctor"); }
+    await type("doctor"); await flush(300);
+    act(() => { presenting.value = false; }); await flush(20);
+    expect([...root.querySelectorAll('[role="option"]')].map(title)).toContain("Doctor");
+  });
+  it("the floating launcher, which hears no change of the switch, reads it as it is shown", async () => {
+    settings = { "privacy.presenting": true };
+    await open("doctor", { standalone: true }); await flush(100);
+    expect(root.textContent).not.toContain("Doctor");
+    act(() => render(null, root)); settings = {};
+    await open("doctor", { standalone: true }); await flush(100);
+    expect(root.textContent).toContain("Doctor");
   });
 });

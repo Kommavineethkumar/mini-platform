@@ -5,6 +5,7 @@ import { problemWords, seenWords, troubleNotice, troubleOf, worthNotice } from "
 import { DAY, HOUR, MINUTE, type Memory, type ProblemCode, type Reading, type Watch } from "./core/types";
 import { WATCH_KV } from "./store";
 import { TICK_ACTION, watchActions, type Ctx } from "./worker";
+import { NEVER_KV_KEY } from "../core/lookAgain";
 
 const T0 = new Date(2026, 11, 24, 9, 0, 0).getTime();
 const watch = (more: Partial<Watch> = {}): Watch => ({
@@ -43,7 +44,7 @@ describe("what stands in the way", () => {
 });
 
 describe("the words", () => {
-  const codes: ProblemCode[] = ["no_connection", "offline", "no_site", "unsafe", "slow", "site_error", "gone", "moved", "refused", "human_check", "slow_down", "sign_in", "not_a_page", "too_large", "empty", "looks_wrong", "part_gone", "not_public", "blocked", "not_allowed", "mini_error", "no_model", "model_failed"];
+  const codes: ProblemCode[] = ["no_connection", "offline", "no_site", "unsafe", "slow", "site_error", "gone", "moved", "refused", "human_check", "slow_down", "sign_in", "not_a_page", "too_large", "empty", "looks_wrong", "part_gone", "not_public", "never_kept", "blocked", "not_allowed", "mini_error", "no_model", "model_failed"];
   it("say for every reason what happened and what to do, short and without a code", () => {
     for (const code of codes) {
       const t = troubleOf({ code }, "https://www.shop.example/tickets");
@@ -88,7 +89,7 @@ describe("when it is worth a notice", () => {
     expect(worthNotice(once, once.lastAt as number)).toBe(false);
     expect(worthNotice(twice, twice.lastAt as number)).toBe(true);
     expect((twice.lastAt as number) - (once.lastAt as number)).toBeLessThanOrEqual(HOUR);
-    expect(worthNotice(failing(["blocked"]), T0 + HOUR)).toBe(true); // the organisation's word needs no second look
+    expect(worthNotice(failing(["blocked"]), T0 + HOUR)).toBe(true); // the organization's word needs no second look
   });
   it("after a few hours for what may pass, whatever the reason was each time", () => {
     const w = failing(["offline", "site_error", "slow"]), first = w.problem?.first as number;
@@ -96,11 +97,11 @@ describe("when it is worth a notice", () => {
     expect(worthNotice(w, first + 4 * HOUR)).toBe(true);
     expect(worthNotice(failing(["offline", "offline", "offline"], watch({ every: 10080 })), T0 + HOUR + DAY)).toBe(true); // a weekly one within a day
   });
-  it("never for a lost connection, a quiet watch or a paused one", () => {
+  it("never for a lost connection, a watch that tells nobody or a paused one", () => {
     const lost = failing(Array<ProblemCode>(20).fill("no_connection"));
     expect(lost.fails).toBe(0);
     expect(worthNotice(lost, T0 + 5 * DAY)).toBe(false);
-    for (const more of [{ tell: "quiet" }, { status: "paused" }] as Partial<Watch>[]) expect(worthNotice({ ...failing(["gone", "gone"]), ...more }, T0 + 5 * DAY)).toBe(false);
+    for (const more of [{ tell: "quiet" }, { tell: "off" }, { status: "paused" }] as Partial<Watch>[]) expect(worthNotice({ ...failing(["gone", "gone"]), ...more }, T0 + 5 * DAY)).toBe(false);
   });
   it("once, once more a week later, and then no more", () => {
     let w = failing(["gone", "gone"]);
@@ -168,6 +169,18 @@ describe("a bad day", () => {
     await m.run(24);
     expect(m.toasts).toHaveLength(1);
     expect(m.toasts[0].text).toBe("Mini can’t check 10 pages you watch: “Page”, “Page”, “Page” and more.");
+  });
+  it("a site put on the list Mini never keeps is not asked again or spoken of, and one a page leads to is said once", async () => {
+    const m = mini(hosts(2, good));
+    await m.watchAll();
+    m.kv.set(NEVER_KV_KEY, { v: 1, hosts: ["s0.example", "diary.example"] });
+    m.sites["s1.example"] = { status: 302, url: "https://s1.example/page", headers: { location: "https://diary.example/x" }, body: "" } as Site;
+    m.sites["diary.example"] = good();
+    m.asked.length = 0;
+    await m.run(24);
+    expect(m.code()).toEqual(["never_kept", "never_kept"]);
+    expect(m.asked).not.toContain("https://s0.example/page");
+    expect(m.toasts.map((t) => t.text)).toEqual(["Mini can’t check “Page”. This page leads to a site Mini never keeps."]);
   });
   it("a night without a connection is no notice, no mark against any page, and no lost change", async () => {
     const m = mini(hosts(5, good));
@@ -240,7 +253,7 @@ describe("a bad day", () => {
     expect(m.asked.length).toBeLessThanOrEqual(4);
     expect(m.toasts).toHaveLength(1);
   });
-  it("a page the organisation blocks is never asked for, and is back when it allows it", async () => {
+  it("a page the organization blocks is never asked for, and is back when it allows it", async () => {
     const m = mini({ "a.example": good() });
     await m.watchAll();
     m.asked.length = 0;
@@ -248,7 +261,7 @@ describe("a bad day", () => {
     await m.run(6);
     expect(m.code()).toEqual(["blocked"]);
     expect(m.asked).toEqual([]);
-    expect(m.toasts.map((t) => t.text)).toEqual(["Mini can’t check “Page”. Your organisation does not allow this page."]);
+    expect(m.toasts.map((t) => t.text)).toEqual(["Mini can’t check “Page”. Your organization does not allow this page."]);
     m.ctx.policy = {};
     await m.run(2);
     expect(m.code()).toEqual([undefined]);

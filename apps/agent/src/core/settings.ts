@@ -74,6 +74,8 @@ export interface AgentSettings {
   labsWakeLater: boolean;
   /** Labs: Live board (off by default). The Agent thinks on a Canvas board while it works (core/liveboard/). */
   labsLiveBoard: boolean;
+  /** Labs: Your page after a change (off by default). Under a run that changed files: the page being built, before and now (ui/pageafter/). */
+  labsPageAfter: boolean;
   /** When a task gets a board (with the lab on): automatic, always, or only when asked. */
   liveBoard: BoardMode;
   /** Labs: Replay (off by default). "Rewind to here" on a message takes the chat and the files back to it, with Undo. */
@@ -115,6 +117,12 @@ function backgroundBudget(v: unknown): number {
   return Math.max(n, 0); // 0 or less: off
 }
 
+/** The backup model of a run: the bot's own, else the person's for every chat. */
+export const backupOptions = (own: string | undefined, setting: string | undefined): { fallbackModel?: string } => {
+  const model = own?.trim() || setting?.trim();
+  return model ? { fallbackModel: model } : {};
+};
+
 export function readSettings(raw: Record<string, unknown> | undefined | null): AgentSettings {
   const s = raw ?? {};
   const steps = num(s.maxSteps);
@@ -153,6 +161,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsStain: s.labsStain === true,
     labsWakeLater: s.labsWakeLater === true,
     labsLiveBoard: s.labsLiveBoard === true,
+    labsPageAfter: s.labsPageAfter === true,
     liveBoard: BOARD_MODES.includes(s.liveBoard as BoardMode) ? (s.liveBoard as BoardMode) : "ask",
     labsReplay: s.labsReplay === true,
     labsStream: streamOn(s),

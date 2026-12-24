@@ -1,7 +1,8 @@
 import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MAKE_APP_LABEL, makeAppRequest, mini, sourceView } from "@mini/sdk";
-import { onBroughtFile } from "@mini/sdk/broughtFile";
+import { askForCards, MAKE_CARDS_LABEL } from "@mini/sdk/makeCards";
+import { onBroughtFiles, type BroughtFile } from "@mini/sdk/broughtFile";
 import { kinSourceOf } from "@mini/types";
 import { progressLine, readFraction, timeLeft, wordsLeftByPage } from "./readingProgress";
 import { Button, Dialog, EmptyState, Icon, inProjectFirst, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useMakeApp, useProjectHere, ADD_TO_PROJECT, addToProject, useCanAddToProject } from "@mini/kit";
@@ -13,11 +14,13 @@ import { makeHandlers } from "./handlers";
 import { useKeepFocus } from "./keepFocus";
 import { basename, isPdfPath, openTarget, placeTarget, requirePdfPath } from "./policy";
 import { TAKE_NOTES } from "@mini/sdk/readingNote";
+import { CompareRow } from "./notebook/readingTable";
 import { useReadingNote } from "./notebook/useReadingNote";
 import { PICTURE_SENT, pictureRequest, smallPicture } from "@mini/sdk/picture";
 import { pagePicture } from "./view/pagePicture";
 import { documentCapture, keptAboutView, passageSource, shareText, textWithWeb } from "./notesHandoff";
 import { passageSeed, pdfSeed } from "./makeAppFrom";
+import { cardsFromPassage, cardsFromPdf } from "./makeCardsFrom";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { RecentList, useRemoveRecent } from "./RecentList";
 import { FindAll } from "./findall/FindAll";
@@ -99,7 +102,7 @@ import { DATES_OFF, type DatesApi } from "./dates/switch";
 import { useTeamScope, withTeam, type TeamApi } from "./team/seam";
 import { openSitting, useReadToLab, withStop, type SittingApi } from "./sitting/seam";
 import { useCutOutLab, withCut, type CutApi } from "./cutout/seam";
-import { forgetToastActions, toastPressed } from "./toastActions";
+import { forgetToastActions, offerAction, toastPressed } from "./toastActions";
 import { slipSelected, useEchoesLab, withEchoes, type EchoesApi } from "./echoes/switch";
 import { useSaveCopy } from "./view/useSaveCopy";
 import { orderNotices } from "./notices";
@@ -118,6 +121,7 @@ const Properties = lazyPanel(() => import("./Properties").then((m) => m.Properti
 const Shortcuts = lazyPanel(() => import("./Shortcuts").then((m) => m.Shortcuts));
 const LabPanels = lazyPanel(() => import("./labs/LabPanels").then((m) => m.LabPanels));
 const RefsPanel = lazyPanel(() => import("./refs/RefsPanel").then((m) => m.RefsPanel));
+const ImportRefs = lazyPanel(() => import("./refsfile/ImportRefs").then((m) => m.ImportRefs));
 const PageTables = lazyPanel(() => import("./labs/PageTables").then((m) => m.PageTables));
 const TableDialog = lazyPanel(() => import("./labs/TableDialog").then((m) => m.TableDialog));
 const PageMarks = lazyPanel(() => import("./reviewMarks/PageMarks").then((m) => m.PageMarks));
@@ -505,8 +509,10 @@ export function App() {
   // from here comes from (`seam.cite { place }`), so it lands as "Deep-sea vents, p. 12" rather than "From Reader". Only
   // the shell sends it, only with the lab on; the answer is read from the PDF open here and nothing changes.
   // A PDF the person brought into Mini and chose Reader for (the shell's "Bring something in"): the same as picking it here.
-  const takeBrought = useRef<(file: File) => void>(() => {});
-  useEffect(() => onBroughtFile(mini, (file) => takeBrought.current(file)), []);
+  // References from Zotero and the like (refsfile/) open their own window, over whatever PDF is open.
+  const takeBrought = useRef<(files: BroughtFile[]) => void>(() => {});
+  useEffect(() => onBroughtFiles(mini, (files) => takeBrought.current(files)), []);
+  const [refsFiles, setRefsFiles] = useState<BroughtFile[] | null>(null), [refsCame, setRefsCame] = useState(0);
   useEffect(() => mini.handle(SEAM_CITE, (input: unknown) => readerCite(input, docRefs.current, activeContext(), sameWorkspace, session.state)), []);
   useEffect(() => {
     let live = true;
@@ -718,6 +724,8 @@ export function App() {
     };
   }, [flushPrefs]);
   useEffect(() => { try { mini.ui?.setTitle?.(...readerTitle(ready, s.title, s.page, s.pages)); } catch { /* not hosted */ } }, [ready, s.title, s.page, s.pages]);
+  // An Agent beside the PDF can offer it (CONTRACT § 5, `beside.item`): its path and title, never its words. One from outside the workspace has no path.
+  useEffect(() => { try { return mini.ui?.besideItem?.(ready && s.path ? { kind: "document", path: s.path, title: s.title || s.name } : null); } catch { return undefined; /* not hosted */ } }, [ready, s.path, s.title, s.name]);
   const announceTimer = useRef<{ timer: ReturnType<typeof setTimeout>; actionGeneration?: number }>();
   const say = useCallback((text: string, position?: PageCue) => {
     clearTimeout(announceTimer.current?.timer);
@@ -856,7 +864,7 @@ export function App() {
   // What is known of the PDF apart from its pages: where on the web it came from, and the paths it had before (home/useHome.ts).
   const home = useHome({ session, study: useStudyLab(), tell: (t) => mini.ui.toast(t), left: (from) => void dropLeftRow(from).catch(() => { /* the sidebar is a view */ }), pinsChanged: () => void places.reread() }, s);
   homeRef.current = home;
-  const cite = useCite(session, s, home.web?.url, home.moves);
+  const cite = useCite(session, s, home.web?.url, home.moves + refsCame);
   // A PDF from the web (home/webPdf.ts): saved in the workspace by the host, then opened like any other.
   const webPdf = useWebPdf({
     open: async (path) => { setNotice(""); const st = await session.openPath(path); return st.path === path && (st.status === "ready" || st.status === "password"); },
@@ -1455,10 +1463,11 @@ export function App() {
 
   const openFromInput = async (file?: File | null) => {
     if (!file) return;
+    if (!isPdfPath(file.name) && file.type !== "application/pdf" && await (await import("./refsfile/plan")).isRefsFile(file)) { setRefsFiles([{ file, path: file.name }]); return; }
     if (!isPdfPath(file.name) && file.type !== "application/pdf") { setNotice(`${file.name} is not a PDF.`); return; }
     setNotice(""); setFindText(""); await session.openFile(file);
   };
-  takeBrought.current = (file) => { void openFromInput(file); };
+  takeBrought.current = (files) => { if (files.length > 1 && files.every((f) => !isPdfPath(f.file.name))) setRefsFiles(files); else void openFromInput(files[0]?.file); };
   /** The document that comes with the Reader. Shown already, it stays as it is; another PDF here is never put away for it. */
   const sampleOpening = useRef(false);
   async function openSample() {
@@ -1658,6 +1667,15 @@ export function App() {
     if (!seed) return;
     const failed = () => { if (s.generation === session.state.generation) setNotice("Could not make an app from this PDF. Try again."); };
     try { mini.intents.send(makeAppRequest(seed)).catch(failed); } catch { failed(); }
+  };
+  // "Make flashcards": the Agent opens with the selected words, or with the PDF's text (makeCardsFrom.ts).
+  const makeCards = () => {
+    if (!model || !currentMenuPage()) return;
+    const picked = selectionOn(scroller.current, s.page), at = { title: s.title, path: s.path, page: picked?.from ?? s.page };
+    const ask = picked ? cardsFromPassage(at, (paragraphsOn() && selectedParagraphs(scroller.current, model)) || picked.text) : cardsFromPdf(at, model.pages);
+    setPopover("");
+    setNotice("");
+    if (ask) void askForCards(mini, ask).then((problem) => { if (problem && s.generation === session.state.generation) setNotice(problem); });
   };
   // Mini itself says when no app takes it: only a send that broke is said here.
   const addToTask = () => {
@@ -1953,7 +1971,7 @@ export function App() {
     <div ref={rootRef} class="reader" data-status={s.status} data-reading={reading} data-view={view} data-hdr={prefs.hdr ? "on" : "off"} data-chrome={barHidden ? "away" : "shown"}
       onPointerMove={(e) => { if (ready && e.clientY - (rootRef.current?.getBoundingClientRect().top ?? 0) < 90) reveal(); }}
       onDragOver={onDragOver} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
-      <input ref={fileInput} type="file" accept="application/pdf,.pdf" class="sr" tabIndex={-1} aria-hidden="true" onChange={(e) => { const i = e.currentTarget as HTMLInputElement; void openFromInput(i.files?.[0]); i.value = ""; }} />
+      <input ref={fileInput} type="file" accept="application/pdf,.pdf,.bib,.ris" class="sr" tabIndex={-1} aria-hidden="true" onChange={(e) => { const i = e.currentTarget as HTMLInputElement; void openFromInput(i.files?.[0]); i.value = ""; }} />
       {ready && !presenting && <div class="reveal" onPointerEnter={() => reveal()} aria-hidden="true" />}
       {ready && !presenting && (
         <Bar hidden={barHidden} onReveal={() => reveal()} page={s.page} pages={s.pages} view={view} prefs={prefs} sidebar={sidebar} findOpen={findOpen} appearanceOpen={popover === "appearance"} moreOpen={popover === "more"}
@@ -2012,9 +2030,11 @@ export function App() {
       {ready && !presenting && popover === "more" && (
         <Menu name="more" label="More" opener='button[aria-label="More"]'>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
-          <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
+          {/* These two need the page's words: a scan has none, so they are not offered. */}
+          {!s.textless && <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>}
           {passage && readingNote.add && <button type="button" role="menuitem" onClick={() => { if (!currentMenuPage()) return; setPopover(""); readingNote.add?.run(); }}><Icon name="note" size={14} />{readingNote.add.words}</button>}
-          <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>
+          {passage && readingNote.table && <button type="button" role="menuitem" onClick={() => { if (!currentMenuPage()) return; setPopover(""); readingNote.table?.run(); }}><Icon name="grid" size={14} />{readingNote.table.words}</button>}
+          {!s.textless && <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {notesHasSelection ? "selection" : "page"} to Notes</button>}
           {aloudChapter && <button type="button" role="menuitem" onClick={() => readInVoice(aloudChapter)}><Icon name="speaker" size={14} />Read this chapter aloud</button>}
           {!aloud.on && !s.textless && <button type="button" role="menuitem" disabled={!model || model.partial} onClick={() => readInVoice(null)}><Icon name="speaker" size={14} />Read aloud from {passage ? "the selection" : s.page > 1 ? "this page" : "the start"}</button>}
           {passage && model && <button type="button" role="menuitem" onClick={sendPassage}><Icon name="send" size={14} />{SEND_TO}</button>}
@@ -2073,6 +2093,7 @@ export function App() {
               {s.path && <button type="button" role="menuitem" onClick={addToTask}><Icon name={TASK_LINK_ICON} size={14} />{TASK_LINK_LABEL}</button>}
               {home.web && <button type="button" role="menuitem" onClick={openWebPage}><Icon name="globe" size={14} />Open the web page</button>}
               {s.path && <button type="button" role="menuitem" onClick={() => void copyPath()}><Icon name="copy" size={14} />Copy file path</button>}
+              {s.path && !!model?.text.trim() && <button type="button" role="menuitem" onClick={makeCards}><Icon name="layers" size={14} />{MAKE_CARDS_LABEL}{notesHasSelection ? " from the selection" : ""}</button>}
               {/* With words selected the row is above, by Save selection to Notes. A scan has no text to make anything from. */}
               {makeApp && !notesHasSelection && !!model?.text.trim() && <button type="button" role="menuitem" onClick={makeAppFromThis}><Icon name="puzzle" size={14} />{MAKE_APP_LABEL}</button>}
               <hr />
@@ -2142,6 +2163,12 @@ export function App() {
         onLoadFailed={() => { labs.close(); setNotice("Couldn’t open this panel. Your PDF is still open."); }} />}
       {!presenting && refs.open && <RefsPanel api={refs} style={cite.style} onStyle={cite.setStyle} label={(n) => pageLabels?.[n - 1] || String(n)} narrow={width > 0 && width <= 760}
         onLoadFailed={() => { refs.close(); setNotice("Couldn’t open the references. Your PDF is still open."); }} />}
+      {refsFiles && <ImportRefs brought={refsFiles} style={cite.style} onClose={() => setRefsFiles(null)} onProblem={setNotice}
+        onDone={(said, undo) => {
+          setRefsCame((n) => n + 1);
+          if (undo) offerAction(said, "Undo", () => { void undo().then((t) => { setRefsCame((n) => n + 1); mini.ui.toast(t); }, (e) => setNotice(explain(e))); }); else if (said) mini.ui.toast(said);
+        }}
+        onLoadFailed={() => { setRefsFiles(null); setNotice("Couldn’t open the import. Try again."); }} />}
       {!presenting && labs.tables.shown && <TableDialog api={labs} table={labs.tables.shown} name={s.name} label={pageLabels?.[labs.tables.shown.page - 1] || String(labs.tables.shown.page)} tell={(t) => mini.ui.toast(t)} onClose={labs.tables.close}
         onLoadFailed={() => { labs.tables.close(); setNotice("Couldn’t open this table. Your PDF is still open."); }} />}
       {ready && !presenting && !cover.on && fill.layer}
@@ -2319,6 +2346,7 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
           <ul class="recent">{inFolder.map((file) => <li key={file}><button type="button" class="ropen" title={file} onClick={() => onOpen(file)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={16} /></span><span class="rbody"><span class="rt">{basename(file).replace(/\.pdf$/i, "")}</span>{file.includes("/") && <span class="rm">{file.slice(0, file.lastIndexOf("/"))}</span>}</span></button></li>)}</ul>
         </section>
       )}
+      {!finding && <CompareRow docs={[...recent, ...inFolder.map((path) => ({ path, title: basename(path).replace(/\.pdf$/i, "") }))]} />}
       {!finding && <details class="more-opts" open={moreOpen.current || undefined}>
         <summary>More options</summary>
         <div class="more-opts-body">
@@ -2333,7 +2361,7 @@ export function Empty({ recent, recentLoading, initialPath = "", focusInitialPat
             <Icon name="doc" size={14} />
             <input ref={pathField} class="inp" value={path} onInput={(e) => setPath(e.currentTarget.value)}
               onCompositionStart={() => { composingPath.current = true; }} onCompositionEnd={() => { composingPath.current = false; }}
-              placeholder={onGet ? "Workspace path or web address" : "Workspace path, like notes/a.pdf"} aria-label="Workspace PDF path" aria-description={onGet ? "A web address of a PDF works too." : undefined} spellcheck={false} />
+              placeholder={onGet ? "A PDF in your folder, or a web address" : "A PDF in your folder, like notes/a.pdf"} aria-label="Workspace PDF path" aria-description={onGet ? "A web address of a PDF works too." : undefined} spellcheck={false} />
           </form>
           {web && <Button class="get-web" size="sm" icon="download" onClick={() => { onGet?.(web); setPath(""); }}>Get this PDF</Button>}
           {onSample && recent.length > 0 && <button type="button" class="shortcuts-open" onClick={onSample}>Open the sample document</button>}

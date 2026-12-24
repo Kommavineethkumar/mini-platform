@@ -27,7 +27,7 @@ import { eventsNow, resurfaceOfEvents } from "../../state/gravitySoon";
 import { frameById } from "../bridge";
 import { labGravity, labKin } from "../../state/labs";
 import { isOtherItem } from "../../state/otherWorkspaceModel";
-import { pageTitle } from "../../state/pages";
+import { pageIcon, pageTitle } from "../../state/pages";
 import { filterLens } from "../../state/tabFilter";
 import { kinGraph, kinLabel, kinMarkLabel, kinRelLabel, kinThreadListed, type KinGraph } from "../../state/rooms";
 import { currentRoom, hiddenKinKeys, hideKin, kinSeenNames, kinShowsAll, kinShown, rooms, toggleKin } from "../../state/roomsStore";
@@ -92,6 +92,10 @@ const isOpen = (id: string, defaultOpen: boolean) => (defaultOpen ? !folded.valu
 const flip = (id: string, defaultOpen: boolean) => toggleFold(defaultOpen ? id : `open:${id}`);
 /** Below this sidebar width (px) a tab row leaves out its group name so the tab title keeps room: the title needs about 90 px. */
 const GROUP_NAME_MIN_SIDEBAR = 240;
+/** The three views and the way back to the app's own need about 184 px of the sidebar; each quick action beside them needs 28. */
+const LENS_ROOM = 184, ACT_ROOM = 28;
+/** How many quick actions fit beside the views, three at most. The top bar has all of them at every width. */
+export const actsThatFit = (width: number) => Math.max(0, Math.min(3, Math.floor((width - LENS_ROOM) / ACT_ROOM)));
 
 // ---------------------------------------------------------------- header: app, lens, pane map
 
@@ -132,6 +136,8 @@ function LensControl({ appId }: { appId: string | null }) {
 function CellButton({ c, span }: { c: PaneCell; span: PaneMap["span"] }) {
   const [over, setOver] = useState(false);
   const name = c.appId === CORE ? c.title : appName(c.appId);
+  // A page of Mini has no app picture: its mark is the page's own, as in the pane's bar.
+  const page = c.appId === CORE ? layout.value.items.find((i) => i.id === c.id)?.viewId ?? "" : "";
   const label = [c.dock ? "Dock" : name, c.title !== name ? c.title : "", PANE_LABEL[c.pane]].filter(Boolean).join(", ");
   const drop = (ev: DragEvent) => {
     const src = sbDrag.value;
@@ -150,7 +156,7 @@ function CellButton({ c, span }: { c: PaneCell; span: PaneMap["span"] }) {
       onDragOver={(ev: DragEvent) => { if (!sbDrag.value) return; ev.preventDefault(); if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move"; if (!over) setOver(true); }}
       onDragLeave={(ev: DragEvent) => { if (!(ev.relatedTarget instanceof Node && ev.currentTarget instanceof Node && ev.currentTarget.contains(ev.relatedTarget))) setOver(false); }}
       onDrop={drop}>
-      <AppIcon src={api.iconUrl(c.appId)} size={13} fallback="box" />
+      {page ? <Icon name={pageIcon(page.split("/")[0] ?? "")} size={13} /> : <AppIcon src={api.iconUrl(c.appId)} size={13} fallback="box" />}
       <span class="t">{c.dock ? "Dock" : c.title}</span>
     </button>
   );
@@ -167,15 +173,15 @@ function PaneMapView({ map }: { map: PaneMap }) {
 }
 
 /**
- * Goes under the search pill: the lens control with, on its right, up to three of the focused app's own quick actions (the top-bar
- * actions it declares, `topbar.actions`; shown on hover or focus, docs/dev/SIMPLE_FIRST.md), and with two or more panes the pane
- * map. The app's name is in the top bar, so it is not repeated here. In the Browser's tab sidebar (`compact`) the tab actions take
+ * Goes under the search pill: the lens control with, on its right, up to three of the focused app's own quick actions, as many as
+ * fit beside the views (the top-bar actions it declares, `topbar.actions`; shown on hover or focus, docs/dev/SIMPLE_FIRST.md), and
+ * with two or more panes the pane map. The app's name is in the top bar, so it is not repeated here. In the Browser's tab sidebar (`compact`) the tab actions take
  * the lens's place.
  */
 export function ThreadHeader({ compact = false, children }: RenderableProps<{ compact?: boolean }>) {
   const v = viewOf();
   const s = strip.value;
-  const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, 3) : [];
+  const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, sidebarSheet.value ? 3 : actsThatFit(sidebarWidth.value)) : [];
   const name = v.appId ? appById.value.get(v.appId)?.manifest.name ?? appName(v.appId) : "";
   const f = sidebarFocused.value;
   const toolbar = compact && f ? toolbarStates.value[f.id] : undefined;
@@ -401,6 +407,9 @@ export function ThreadList({ onMenu, tabScope, search }: {
   // person lead. With the lab off (or locked, or presenting) the entries are the sidebar's own and every row is idle, so
   // each lift below hands its input back. Day is a timeline and keeps its order.
   const list = tabScope ? attendedEntries.value.filter((e) => e.appId === tabScope && e.kind === "tab") : attendedEntries.value;
+  // With one app's tabs alone, what is new in that app stays in sight over them (the Browser's watched pages that changed).
+  const fresh = tabScope ? attendedEntries.value.filter((e) => e.appId === tabScope && e.kind === "item" && e.state?.unread).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [];
+  const freshTitle = fresh[0]?.group?.title;
   const att = attentionLookup.value;
   // The open stack follows the selected row. A stack the person opened or folded by hand holds only until the selection moves on.
   const selected = list.find((e) => e.selected);
@@ -636,7 +645,8 @@ export function ThreadList({ onMenu, tabScope, search }: {
         </div>
         <TidyReview />
         <KinLooseOffers loose={loose} />
-        {open && loose.map((e) => rowOf(e, "thread:loose"))}
+        {/* Folded, a tab with something new stays in sight, as in every other fold. */}
+        {(open ? loose : loose.filter((e) => e.state?.unread)).map((e) => rowOf(e, "thread:loose"))}
       </div>
     );
   };
@@ -946,6 +956,13 @@ export function ThreadList({ onMenu, tabScope, search }: {
   return (
     <div class="th-list" ref={root} data-lens={lens} data-kin={shownKey ? "" : undefined} style={{ "--th-accent": accentVar(v.appId) }}>
       {away && <KinThread entry={away} list={kinThread} more={kinMore} all={kinAll} here={here} />}
+      {!tabQuery.trim() && fresh.length > 0 && (
+        <>
+          {freshTitle && <div class="sb-sechead">{freshTitle}</div>}
+          {fresh.map((e) => rowOf(e, "thread:fresh"))}
+          <div class="sb-sechead">Tabs</div>
+        </>
+      )}
       {body}
     </div>
   );

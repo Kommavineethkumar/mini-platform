@@ -16,6 +16,7 @@ import { buildBriefing, type AppSource, type BriefingInput, type SectionState } 
 import { audience, redact, showsAll } from "./Redacted";
 import { Capture, Composer, Lately } from "./Capture";
 import { Countdown } from "./Countdown";
+import { useLazy } from "./lazy";
 import { NextLine } from "./NextLine";
 import { PinTile } from "./PinTiles";
 import { Resume } from "./Resume";
@@ -89,6 +90,7 @@ function Today({ state }: { state: WState }) {
   );
 }
 
+const loadDay = () => import("./DayLine");
 const SUGGESTIONS = ["What needs my attention today?", "Summarise what changed since yesterday", "Plan my day from my notes and tasks"];
 /** For a new Mini with nothing in it yet: each works from an empty start, with the question itself as all there is to go on. */
 const FIRST_SUGGESTIONS = ["What can you do for me?", "Help me plan my week", "Help me write a first draft"];
@@ -98,6 +100,8 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const c = clock(store.minute.value);
   const name = typeof inst.input?.name === "string" ? inst.input.name.trim() : "";
   const flags = store.setup.value;
+  // The day in one line needs Schedule, and the room of a greeting across the grid.
+  const day = useLazy(loadDay, !preview && inst.size !== "m" && inst.input?.day !== false && store.decls.value.some((d) => d.appId === "dev.mini.schedule"));
   const fresh = !!flags && !flags.dismissed && !agentTried({ flags, runs: store.pulse.value?.runs ?? null, activity: store.pulse.value?.activity ?? null });
   return (
     <div class="greet">
@@ -109,6 +113,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
         </div>
         {!preview && <NextLine id={inst.id} />}
       </div>
+      {day && !preview && inst.size !== "m" && inst.input?.day !== false && <day.DayLine id={inst.id} />}
       <Composer inst={inst} preview={preview} first="ask" label="Ask the Agent, or write something down" placeholder="Ask the Agent, or write something down…"
         idle={(ask, busy) => (
           <>
@@ -124,6 +129,8 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
     </div>
   );
 }
+
+const sentence = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
 interface InboxRun { id: string; conversationId: string; title: string; status: string; startedAt: number }
 interface InboxData { runs?: InboxRun[]; conversations?: { id: string; title: string; bot?: boolean }[] }
@@ -199,10 +206,10 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
       onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setKeysHint(false); }}><ul class="list ny" role="list">
       {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(i)}>
         <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : "var(--agent)" }} aria-hidden="true" />
-        <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, r.kind.replace("_", " "), ago(r.createdAt)].filter(Boolean).join(" · ")}{r.agentId && <>
+        <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, sentence(r.kind.replace("_", " ")), ago(r.createdAt)].filter(Boolean).join(" · ")}{r.agentId && <>
           <span aria-hidden="true"> · </span><span class="ny-agent" data-outside={r.agentId.outside ? "" : undefined} title={r.agentId.text}><span class="sr-only">. Agent ID: </span>{r.agentId.short}</span>
         </>}</span></span>
-        {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{r.risk} risk</Pill>}
+        {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{sentence(r.risk)} risk</Pill>}
         <span class="ny-btns">{needsYouOffers(r.risk, inline.on).map((o) => (
           <Button key={o} size="sm" kind={o === "deny" ? "danger" : o === "once" ? "primary" : undefined} label={`${NEEDS_YOU_LABEL[o]}: ${r.summary}`}
             onClick={() => openRequests(r.id, o === "deny" ? "deny" : o === "once" ? "approve" : undefined)}>{NEEDS_YOU_LABEL[o]}</Button>

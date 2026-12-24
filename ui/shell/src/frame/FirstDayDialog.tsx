@@ -2,7 +2,7 @@
 // words. Nothing is chosen for the person, and nothing is written until they press; the button says what it will do. All of it
 // can be taken back from the notice.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Radio, Select, Skeleton, TextArea, ago } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Radio, Select, Skeleton, TextArea } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { WORDS_MAX, cleanWords, doneWord, freeTasks, helloSaid, mayTake, pressWord, tasksOf } from "../state/firstDay";
 import { aboutOf, lookAbout } from "../state/aboutStore";
@@ -15,6 +15,7 @@ import { STARTER_APPS } from "../state/starterApps";
 import { placeName, placeWord, starterAppHere } from "../state/starters";
 import { dayFromKey } from "../state/starterSets";
 import { appById, toast } from "../state/store";
+import { since } from "./KickOffCard";
 import "./firstDay.css";
 
 /** Where a meeting can be held in Mini itself. */
@@ -91,8 +92,8 @@ function Help({ scope, to, next }: { scope: CollabScope; to: string; next: boole
         {(!to || news > 1) && others.length > 1 && <Select label="Teammate" value={them?.userId ?? ""} disabled={busy} onChange={choose} options={[...(them ? [] : [{ value: "", label: "Choose a teammate" }]), ...others.map((m) => ({ value: m.userId, label: m.name }))]} />}
         {them && <>
           {(!!said.length || (n > 0 && !!begun)) && <ul class="first-day-said" aria-label="Done already">
-            {said.map((h) => <li key={h.id}>{helloSaid(h, them.name, me)} {ago(h.at)}.</li>)}
-            {n > 0 && begun && <li>First steps: {doneWords(n, list.length).toLowerCase()}, the last one {ago(begun.at)}.</li>}
+            {said.map((h) => <li key={h.id}>{helloSaid(h, them.name, me)} {since(h.at)}.</li>)}
+            {n > 0 && begun && <li>First steps: {doneWords(n, list.length).toLowerCase()}, the last one {since(begun.at)}.</li>}
           </ul>}
           {board && (
             <fieldset class="first-day-pick" disabled={busy}>

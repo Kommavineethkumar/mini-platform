@@ -34,8 +34,8 @@ export interface Listing {
 
 /** A Browser Labs switch an offer depends on: the manifest key, the lab's id in Settings › Labs and its name. */
 export interface LabRef {
-  key: "labsXray" | "labsDownloads" | "labsLookAgain" | "labsGathered" | "labsRewrite";
-  id: "xray" | "downloads" | "lookagain" | "gathered" | "rewrite";
+  key: "labsXray" | "labsDownloads" | "labsGathered" | "labsRewrite";
+  id: "xray" | "downloads" | "gathered" | "rewrite";
   name: string;
 }
 
@@ -82,7 +82,6 @@ export interface Kind {
 const LAB = {
   xray: { key: "labsXray", id: "xray", name: "X-ray" },
   downloads: { key: "labsDownloads", id: "downloads", name: "Downloads land" },
-  lookagain: { key: "labsLookAgain", id: "lookagain", name: "What changed on a page" },
   gathered: { key: "labsGathered", id: "gathered", name: "Gathered highlights" },
   rewrite: { key: "labsRewrite", id: "rewrite", name: "The web, rewritten for you" },
 } as const satisfies Record<string, LabRef>;
@@ -168,7 +167,8 @@ export const KINDS: readonly Kind[] = [
     does: "tells you when a web page changes",
     words: ["page monitor", "website monitor", "change detection", "page changes", "website changes", "distill", "visualping", "monitor changes", "watch a page"],
     offers: [
-      { via: "lab", name: "What changed", how: "Mini keeps the text of pages you visit on this device and shows what changed since you last looked.", target: { kind: "lab", lab: LAB.lookagain } },
+      { via: "builtin", name: "Watch this page", how: "Mini looks at the page for you, also with the Browser closed, and tells you when it says what you wait for or anything new.", target: { kind: "menu", label: "Watch this page is in More." } },
+      { via: "builtin", name: "Watched pages", how: "Mini checks a page by itself and tells you, or shows what changed since your last visit.", target: { kind: "menu", label: "Watched pages" } },
       { via: "recipe", name: "Watch a web page", how: "A recipe that compares a page's text on a schedule while the Browser is open.", target: { kind: "recipe", id: "watch-page" } },
     ],
   },

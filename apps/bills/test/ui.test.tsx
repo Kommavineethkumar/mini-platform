@@ -13,11 +13,13 @@ const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as { id: string; enabled?: boolean }[],
+  linkable: [] as unknown[], shown: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, app: { id: "dev.mini.bills" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle, selectionFrom: () => () => {} },
+    shared: { show: (i: unknown) => { shell.shown.push(i); }, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
     typed: () => ({ call }), call, request: () => Promise.resolve(shell.apps),
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
@@ -293,6 +295,26 @@ describe("the list", () => {
     await press("Newspaper5 Jan");
     expect(dialog()?.textContent).toContain("Next payment in 12 days, 5 Jan");
   });
+  it("tries again when the months, or a bill's past, could not be read", async () => {
+    await mount();
+    const works = shell.call;
+    const broken = (name: string) => { shell.call = (action, input) => (action === name ? Promise.reject(new Error("Mini is locked.")) : works(action, input)); };
+    broken("bills.year.v1");
+    await press("By month");
+    expect(text()).toContain("The months could not be read");
+    expect(text()).toContain("Mini is locked.");
+    shell.call = works;
+    await press("Try again");
+    expect(text()).toContain("January 2027 costs the most");
+    await press("Coming up");
+    broken("bills.bill.v1");
+    await press("Rent, ₹25,000");
+    expect(dialog()?.textContent).toContain("Prices and past payments could not be read");
+    shell.call = works;
+    await press("Try again");
+    expect(dialog()?.textContent).not.toContain("could not be read");
+    expect(dialog()?.textContent).toContain("So far this year");
+  });
   it("shows what each bill and each kind costs in a year", async () => {
     await mount();
     await press("Costs");
@@ -548,5 +570,27 @@ describe("to a screen reader (a11y)", () => {
     expect(field?.getAttribute("aria-label")).toBe("Every how many");
     expect(field?.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(field?.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^Say how often/);
+  });
+});
+
+describe("linked to something in another app", () => {
+  it("opens a bill from its link, tells Mini that it can be linked, and tells the team nothing", async () => {
+    shell.linkable.length = 0; shell.shown.length = 0;
+    const { bill } = await add("Rent", 25000);
+    wide = true;
+    await mount();
+    expect(shell.linkable).toEqual([null]);
+    await act(async () => { shell.open?.(`mine:${bill.id}`); }); await settle();
+    expect(document.querySelector("aside h2")?.textContent).toBe("Rent");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${bill.id}`, title: "Rent" });
+    expect(shell.shown.filter(Boolean)).toEqual([]);
+    await press("Close");
+    expect(shell.linkable.at(-1)).toBeNull();
+  });
+  it("says so when the bill is gone", async () => {
+    await add("Rent", 25000);
+    await mount();
+    await act(async () => { shell.open?.("mine:nope"); }); await settle();
+    expect(document.body.textContent).toContain("That bill is not there any more.");
   });
 });

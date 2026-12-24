@@ -76,6 +76,19 @@
 .tk-say { min-width: 0; overflow-wrap: anywhere; color: var(--ink2); }
 .tk-say b { font-weight: var(--fw-semibold); color: var(--ink); }
 .tg-new { flex: none; color: var(--accent-text); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
+/* What somebody on the team looks for (TeamWants.tsx): words and not a link, so the row takes no press, with the pages given for it under it. */
+.tn-tools > button { margin-inline-start: auto; }
+.hist-row.tn-row .lnk { cursor: default; }
+.hist-row.tn-row .ti { white-space: normal; overflow-wrap: anywhere; }
+.tn-icon { width: 16px; flex: none; display: inline-flex; justify-content: center; color: var(--muted); }
+.tn-finds { padding: 0 var(--sp-2) var(--sp-2) calc(16px + var(--sp-25) + var(--sp-2)); } /* style-ok: lines up with the words above, past their 16px icon */
+.tn-finds, .tn-tabs { list-style-type: ""; margin: 0; }
+.tn-tabs { padding: var(--sp-1) 0; }
+.tn-finds li, .tn-tabs li { display: flex; align-items: center; gap: var(--sp-1); }
+.tn-finds .ti, .tn-tabs .ti { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tn-finds .ho, .tn-tabs .ho { flex: 0 9 auto; min-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.tn-tabs .tg-lnk[aria-pressed="true"] { background: var(--sel); }
+@media (forced-colors: active) { .tn-tabs .tg-lnk[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 /* A page before it is watched for the team (TeamWatchDialog.tsx): what anybody sees there, or why it can not be. */
 .tw-seen { overflow-wrap: anywhere; }
 .tw-seen:empty { display: none; }

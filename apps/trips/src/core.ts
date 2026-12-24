@@ -218,12 +218,18 @@ const CLEAR = "\\d{1,2}:[0-5]\\d(?:\\s*[ap]\\.?m\\b\\.?)?|\\d{1,2}\\s*[ap]\\.?m\
 const INSIDE = new RegExp(`\\s(?:(?:at|from)\\s+|@\\s*)?(${CLEAR})(?:\\s*(?:-|–|—|to|until)\\s*(${CLEAR}))?(?=[\\s,;]|$)`, "gi");
 /** After these a time is no start ("check out by 11:00"), and before those it is a length ("2:30 hours"). */
 const NO_START = /\b(?:by|before|until|till|after|to|around|about|and|or)\s*$/i, LENGTH = /^\s*(?:h|hrs?|hours?|min(?:ute)?s?)\b/i;
+/** The start in "1:00-3pm" is in the afternoon as well: an "am" or "pm" at the end is meant for both, unless the start would then come after the end. */
+function startBefore(start: string, end: string): { time: string; rest: string } | null {
+  const own = leadingTime(start), last = leadingTime(end), half = /^\d{1,2}(?::\d\d)?\s*([ap])\.?m\b/i.exec(end)?.[1];
+  const both = half && /^[1-9]\d?:\d\d(?!\s*[ap]\.?m)/i.test(start) ? leadingTime(start.replace(/^\d{1,2}:\d\d/, `$&${half}m`)) : null;
+  return both && last && both.time < last.time ? both : own;
+}
 /** The one time among the words: "lunch 13:00 at Mario", "Uffizi, 9:00 to 11:00". Null when there is none, or more than one. */
 function timeInside(s: string): { time: string; end?: string; words: string } | null {
   const [m, more] = [...s.matchAll(INSIDE)];
   if (!m || more) return null;
   const before = s.slice(0, m.index), after = s.slice(m.index + m[0].length);
-  const start = leadingTime(m[1] ?? ""), end = m[2] ? leadingTime(m[2]) : null;
+  const start = startBefore(m[1] ?? "", m[2] ?? ""), end = m[2] ? leadingTime(m[2]) : null;
   if (!start || (m[2] && !end) || NO_START.test(before) || LENGTH.test(after)) return null;
   return { time: start.time, ...(end ? { end: end.time } : {}), words: `${before.replace(/[\s,;:–—-]+$/, "")}${/^[\s]*[,;]/.test(after) ? "" : " "}${after.trim()}`.trim() };
 }
@@ -240,7 +246,7 @@ export function parsePlanLine(typed: string): { text: string; time?: string } {
   const end = dash ? leadingTime(start.rest.slice(dash[0].length)) : null;
   const words = (end ?? start).rest.replace(/^[\s,:;–—-]+/, "");
   if (!words) return { text: s };
-  return { time: start.time, text: end ? `${written(words)}, until ${end.time}` : written(words) };
+  return { time: end && dash ? startBefore(s, start.rest.slice(dash[0].length))?.time ?? start.time : start.time, text: end ? `${written(words)}, until ${end.time}` : written(words) };
 }
 
 /** One typed line as something to pack: "3 socks", "socks x3", "socks (3)". */
@@ -403,6 +409,27 @@ export function full(c: Contents): Contents {
   if (c.dates.length > DATES_MAX) throw problem(`There can be at most ${DATES_MAX} suggested dates. Delete some first.`, "conflict");
   if (c.todo.length > TODO_MAX) throw problem(`There can be at most ${TODO_MAX} things to do. Delete some first.`, "conflict");
   return c;
+}
+
+/** What goes along when a trip moves by `days`: what is on the plan, what is still to book, and what to do before it by a day. What is
+ *  booked has its dates from somebody else, and what is done keeps the day it was due. `only`: the ids of the only things to move. */
+export function movedAlong(c: Contents, days: number, only?: readonly string[]): { contents: Contents; moved: string[] } {
+  const moved: string[] = [];
+  const goes = (id: string): boolean => {
+    if (only && !only.includes(id)) return false;
+    moved.push(id);
+    return true;
+  };
+  if (!days) return { contents: c, moved };
+  return {
+    contents: {
+      ...c,
+      plan: c.plan.map((p) => (p.day && goes(p.id) ? { ...p, day: addDays(p.day, days) } : p)),
+      bookings: c.bookings.map((b) => (b.open && b.from && goes(b.id) ? { ...b, from: addDays(b.from, days), ...(b.to ? { to: addDays(b.to, days) } : {}) } : b)),
+      todo: c.todo.map((t) => (t.day && (only || !t.done) && goes(t.id) ? { ...t, day: addDays(t.day, days) } : t)),
+    },
+    moved,
+  };
 }
 
 /** The trip once more, from `from` on: its plan day for day, its packing list and what to do before it with nothing ticked, and of its bookings only what was still to book. Nobody is on any of it. */

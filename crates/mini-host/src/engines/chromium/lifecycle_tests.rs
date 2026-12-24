@@ -524,6 +524,72 @@ async fn initial_navigation_error_keeps_target_and_emits_load_error() {
     f.lifecycle("close",&id,None).await.unwrap();
 }
 
+/// The next `kind` event of page `id`.
+async fn next_of(events: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<Event>>, id: &str, kind: &str) -> Value {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let ev=events.recv().await.unwrap();
+            if ev.payload["id"]==id && ev.payload["event"]==kind {return Value::Object(ev.payload.clone());}
+        }
+    }).await.unwrap_or_else(|_| panic!("no {kind} event"))
+}
+
+#[tokio::test]
+async fn a_slow_site_is_not_waited_for_and_its_late_failure_is_still_told() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let mut events=f.host.state.events.subscribe();
+    let started=page_ev(&tab.session,"Page.frameStartedLoading",json!({"frameId":"main"}));
+    let go=|url: &'static str| { let (cr,id)=(f.cr.clone(),id.clone()); tokio::spawn(async move { cr.navigate(&id,"app",None,url).await }) };
+    let asked=|n: usize| { let f=&f; async move { while f.commands.lock().unwrap().iter().filter(|c|c["method"]=="Page.navigate").count()<n {tokio::time::sleep(Duration::from_millis(5)).await;} } };
+
+    // The page is loading and the site says nothing: the caller goes on.
+    f.held.lock().unwrap().push("Page.navigate");
+    let nav=go("https://slow.example/");
+    asked(1).await;
+    let at=Instant::now();
+    f.cr.auto_event("test-engine",Store::Personal,&started);
+    assert!(nav.await.unwrap().unwrap());
+    assert!(at.elapsed()<Duration::from_secs(2),"waited for the site: {:?}",at.elapsed());
+    assert!(f.cr.tab_of(&id,"app").unwrap().loading);
+    // It turns out that nobody answers there.
+    f.release("Page.navigate");
+    let told=next_of(&mut events,&id,"loadError").await;
+    assert_eq!(told["url"],"https://slow.example/");
+    assert!(told["error"].as_str().unwrap().contains("ERR_CONNECTION_REFUSED"),"{told}");
+    assert!(!f.cr.tab_of(&id,"app").unwrap().loading);
+
+    // A late failure of an address the page has since left for another says nothing.
+    f.held.lock().unwrap().push("Page.navigate");
+    let first=go("https://first.example/");
+    asked(2).await;
+    f.cr.auto_event("test-engine",Store::Personal,&started);
+    first.await.unwrap().unwrap();
+    let second=go("https://second.example/");
+    asked(3).await;
+    f.cr.auto_event("test-engine",Store::Personal,&started);
+    second.await.unwrap().unwrap();
+    f.release("Page.navigate");
+    assert_eq!(next_of(&mut events,&id,"loadError").await["url"],"https://second.example/");
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_address_that_fails_at_once_reaches_the_caller_although_the_page_said_it_was_loading() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    f.held.lock().unwrap().push("Page.navigate");
+    let (cr,page)=(f.cr.clone(),id.clone());
+    let nav=tokio::spawn(async move { cr.navigate(&page,"app",None,"http://127.0.0.1:1/").await });
+    while !f.commands.lock().unwrap().iter().any(|c|c["method"]=="Page.navigate") {tokio::time::sleep(Duration::from_millis(5)).await;}
+    f.cr.auto_event("test-engine",Store::Personal,&page_ev(&tab.session,"Page.frameStartedLoading",json!({"frameId":"main"})));
+    f.release("Page.navigate");
+    let error=nav.await.unwrap().unwrap_err();
+    assert!(error.message.contains("ERR_CONNECTION_REFUSED"),"{error:?}");
+}
+
 #[test]
 fn a_navigation_that_became_a_download_is_not_a_failure() {
     assert!(super::navigation_stayed(&json!({"frameId":"f","errorText":"net::ERR_ABORTED"})));
@@ -1774,6 +1840,26 @@ async fn reap_idle_keeps_the_personal_browser_only_while_in_the_foreground() {
     let reaped = tokio::time::timeout(Duration::from_secs(5), f.cr.reap_idle()).await.expect("the personal stop ends on exit");
     assert_eq!(reaped, 1, "the personal browser is reaped once the app is in the background");
     assert!(a.stopping());
+}
+
+/// A private browser has nothing to keep warm: it goes half a minute after its last page, while the others wait out the idle time.
+#[tokio::test]
+async fn reap_idle_stops_a_private_browser_sooner() {
+    let f = Fixture::new().await;
+    *f.cr.idle.lock().unwrap() = Some(IDLE_DEFAULT);
+    let (private, private_done) = controlled_browser(&f, Store::Private, false);
+    let (agent, _agent_done) = controlled_browser(&f, Store::Agent, false);
+    private_done.send(true).unwrap();
+    let used = |ago: Duration| {
+        for b in [&private, &agent] {
+            *b.last_used.lock().unwrap() = Instant::now().checked_sub(ago).expect("a clock that has run for a minute");
+        }
+    };
+    used(IDLE_PRIVATE / 2);
+    assert_eq!(f.cr.reap_idle().await, 0, "a page closed a moment ago may be followed by another");
+    used(IDLE_PRIVATE);
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), f.cr.reap_idle()).await.expect("the private stop ends on exit"), 1);
+    assert!(private.stopping() && !agent.stopping());
 }
 
 #[tokio::test]

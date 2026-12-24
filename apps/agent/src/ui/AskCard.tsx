@@ -12,6 +12,7 @@ import { DiffView } from "./DiffView";
 import { keptWords } from "./keptWords";
 import { messageBox, useKeepFocus } from "./keyFocus";
 import { StainValues } from "./StainValues";
+import { landWords } from "./motion";
 import { type AskPart, useAskHere } from "./team/askHere";
 import { fetchThreadCard, type HostReader, type ThreadCard } from "./threadCard";
 
@@ -120,11 +121,26 @@ function fieldWord(key: string): string {
   const words = key.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().toLowerCase();
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
 }
-/** A field's value as words: text as it is written, a list of texts parted by commas, yes and no; anything else as data. */
+/** One thing of a list in a line: its name first, then what else is said of it, and last the ids, which say nothing to a person. */
+function recordWords(o: Record<string, unknown>): string | null {
+  const fields = Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "" && v !== false);
+  if (!fields.length || fields.some(([, v]) => typeof v === "object")) return null;
+  const rank = (k: string) => (/^(?:title|name|text)$/.test(k) ? 0 : /^id$|Id$/.test(k) ? 2 : 1);
+  return fields.sort(([a], [b]) => rank(a) - rank(b)).map(([k, v]) => (rank(k) === 0 ? oneLine(v) : v === true ? fieldWord(k).toLowerCase() : said(k, v))).join(", ");
+}
+/** One small field of a thing in a list: "at 09:30", "60 min", any other by its name. */
+const said = (k: string, v: unknown): string => (k === "start" ? `at ${oneLine(v)}` : k === "minutes" ? `${oneLine(v)} min` : `${fieldWord(k).toLowerCase()} ${oneLine(v)}`);
+const oneLine = (v: unknown): string => String(v).replace(/\s+/g, " ").trim();
+/** A field's value as words: text as it is written, a list of texts parted by commas, a list of things with a line each, yes and no; anything else as data. */
 function valueWords(v: unknown): string {
   if (typeof v === "string") return v.replace(/\r\n?/g, "\n").trim();
   if (typeof v === "boolean") return v ? "yes" : "no";
+  if (Array.isArray(v) && !v.length) return "none";
   if (Array.isArray(v) && v.length && v.every((x) => typeof x === "string")) return v.join(", ");
+  if (Array.isArray(v) && v.length && v.every((x) => typeof x === "object" && x !== null && !Array.isArray(x))) {
+    const lines = v.map((x) => recordWords(x as Record<string, unknown>));
+    if (lines.every((l) => l !== null)) return lines.map((l) => `• ${l}`).join("\n");
+  }
   try {
     return JSON.stringify(v) ?? String(v);
   } catch {
@@ -333,7 +349,8 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   };
   // "Always say no in this chat": a deny rule for this action in this chat (it only ever narrows what the agent may do), then the run
   // stops; allowing stays with the shell's review.
-  const canBlock = canSteer && !!step.action && typeof (c as Partial<Controller>).addPermissionRule === "function";
+  // Not for a list of changes: a rule against lists would only make Mini ask about each change by itself.
+  const canBlock = canSteer && !!step.action && !step.together && typeof (c as Partial<Controller>).addPermissionRule === "function";
   const block = async () => {
     const actionPattern = step.action;
     if (!canBlock || !session || !actionPattern || said || !claim()) return;
@@ -696,12 +713,13 @@ function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Contr
     const picked = (reply.picks ?? []).flatMap((i) => part.choices[i] ?? []), ids = picked.map((x) => x.id);
     if (part.id === undefined) {
       // A choice with a remark goes in as words, whole: the remark alone would lose what they chose.
-      if (reply.text) { writeText([...picked.map((x) => x.label), reply.text].join(". ")); root.current?.querySelector<HTMLInputElement>(".ask-text input")?.focus(); }
+      if (reply.text) { writeText([...picked.map((x) => x.label), reply.text].join(". ")); const box = root.current?.querySelector<HTMLInputElement>(".ask-text input"); box?.focus(); landWords(box); }
       return;
     }
     const q = parts.find((x) => x.id === part.id);
     if (!q) return;
     if (ids.length) setPicked(q, ids);
+    landWords(root.current?.querySelectorAll<HTMLElement>(".ask-part")[parts.indexOf(q)]);
     if (part.text && reply.text) writePart(q.id, reply.text.replace(/\s+/g, " ").slice(0, PART_TEXT_MAX));
   });
   const typed = multi ? Object.values(texts).join("\n") : text;

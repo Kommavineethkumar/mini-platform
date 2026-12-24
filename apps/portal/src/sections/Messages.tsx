@@ -26,7 +26,7 @@ import {
   MAX_ITEMS, itemsWords, mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, outsideHosts, previewText, readSeqOf, resolveRecipient, rowKey, splitItems, suggest,
   unreadOf, upsert, viaWords, whoText, withItems, type KindFilter, type Names, type Person,
 } from "@mini/sdk/conversations";
-import { Rows, useArrive, useShown } from "../moves";
+import { Reveal, Rows, useArrive, useShown } from "../moves";
 import { useFold } from "../fold";
 import { aboutWords, named, openItem, openLinked, titleRefusal, useItemDiscussions, type About, type ItemNames } from "../itemDiscussions";
 import { SlashHint, usePageSearch } from "../pageSearch";
@@ -47,6 +47,7 @@ import { useMarks } from "../useMarks";
 import { usePins } from "../usePins";
 import { NOTHING, unsentBook, unsentWords, useUnsent, type UnsentBook, type Written } from "../unsent";
 import { PinnedMessages } from "./PinnedMessages";
+import { useLinkedMessage } from "./LinkedMessage";
 import { EveryoneHere, groupOf } from "./EveryoneHere";
 import { RenameChannel, mayRename } from "./RenameChannel";
 import { newestOf } from "../fromMessage";
@@ -181,7 +182,7 @@ export function Messages() {
 
   const [openId, setOpenId] = useState<string | null>(s.nav.params.conversation || null);
   const itemNames = useItemDiscussions(s, stored, openId), { describe } = itemNames;
-  const drawLink = useCallback((link: ItemLink) => <LinkedItem link={link} names={itemNames} />, [itemNames]);
+  const drawLink = useCallback((link: ItemLink) => <LinkedItem link={link} names={itemNames} people={names} me={me} />, [itemNames, names, me]);
   const { convs, abouts } = useMemo(() => {
     const abouts = new Map<string, About>();
     const convs = stored.map((c) => {
@@ -632,7 +633,7 @@ export function Messages() {
     const sent = message && !message.pending ? message : undefined;
     // Unsent words come before what was last said, unless somebody has written something new.
     const mine = c.id !== openId && !unread ? unsentHere.get(c.id) : undefined;
-    const line = mine ? unsentWords(mine) : c.head !== head ? "" : brief && sent ? lastLine(lastWords(sent), names, me) : mail ? `${whoText(mail.from, names, me)}: ${previewText(mail.preview, names)}` : lastLine(message, names, me);
+    const line = mine ? unsentWords(mine) : c.head !== head ? "" : brief && sent ? lastLine(asRead(lastWords(sent)), names, me) : mail ? `${whoText(mail.from, names, me)}: ${previewText(mail.preview, names)}` : lastLine(message && asRead(message), names, me);
     const remote = c.members.some((a) => addressParts(a)?.host);
     const place = distinctPlaces.get(c.id);
     // The app goes before the last words, so the item's own name has the line above to itself.
@@ -1380,10 +1381,10 @@ function Row({ m, conversationId, me, names, kind, failed, highlight, onDm, sent
   );
 }
 
-/** A link to a shared item in a message, as the item: its name where this workspace's list has it, and a press opens it. */
-function LinkedItem({ link, names }: { link: ItemLink; names: ItemNames }) {
-  const s = useSession();
-  const { words, label } = names.words(link);
+/** A link to a shared item in a message, as the item: its name where this workspace's list has it, or a message's own words where the reader may read it. A press opens it. */
+function LinkedItem({ link, names, people, me }: { link: ItemLink; names: ItemNames; people: Names; me: Address }) {
+  const s = useSession(), said = useLinkedMessage(link, people, me);
+  const { words, label } = said ? { words: <><b>{said.who}</b> {said.words}</>, label: `Open the message from ${said.who}: ${said.words}` } : names.words(link);
   useEffect(() => { names.want(link); }, [names.want, link.app, link.key, link.workspace, link.project]);
   return <button type="button" class="msg-item-link" aria-label={label} onClick={() => { const why = openLinked(s, link); if (why) toast(why, "error"); }}><Icon name="link" size={14} /><span class="ell">{words}</span></button>;
 }
@@ -1571,8 +1572,8 @@ function Composer({ kind, subject: thread, people, canAdd, onSend, receiptScope,
           const doc = e.currentTarget.ownerDocument;
           if (!e.repeat && doc.hasFocus() && doc.activeElement === e.currentTarget) input.current?.focus();
         }} />}
-      {answering}
-      <DraftItems items={items} onRemove={(i) => { edit({ items: currentDraft.current.items.filter((x) => !sameItem(x, i)) }); input.current?.focus(); }} />
+      <Reveal shows={replying?.id ?? ""}>{answering}</Reveal>
+      <Reveal shows={items.length ? "items" : ""}><DraftItems items={items} onRemove={(i) => { edit({ items: currentDraft.current.items.filter((x) => !sameItem(x, i)) }); input.current?.focus(); }} /></Reveal>
       <div class="msg-compose-row">
         <div class="msg-input">
           <textarea ref={input} class="inp" rows={brief ? 1 : 2} aria-label="Message" aria-describedby="msg-compose-keys" placeholder="Message, @ to mention" value={draft}

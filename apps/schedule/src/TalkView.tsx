@@ -9,7 +9,7 @@
 // decision of its own, and the next steps. Afterwards it opens on those, with the rest of the points behind one button.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, CollabError, isCollabPermissionError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Button, Checkbox, ErrorNote, Icon, TextArea, useCollabRoom, useListMotion } from "@mini/kit";
+import { Button, Checkbox, ErrorNote, Icon, TextArea, useCollabRoom, useListMotion, actionsHere } from "@mini/kit";
 import type { EventKind, Person, ScheduleEvent, Stored } from "./model";
 import { useParts } from "./partsMotion";
 import {
@@ -24,6 +24,8 @@ import { stepsOf, type StepOf } from "./nextSteps";
 import { PointSets } from "./StartFrom";
 import { allSaid, type Said } from "./saidFound";
 import { useStands } from "./stepStands";
+import { addSharedSaid, addSharedTip, stepsFrom } from "./sharedTodos";
+import { useSharedTodos } from "./useSharedTodos";
 import { LIST_TASKS, MAKE_TASK, makeTask, taskInput, type Made, type StepRoom } from "./stepTask";
 import {
   AGENDA_MAX, BATCH_MAX, DAY, KEEP_LEFT_DAYS, NAME_MAX, PASTE_MAX, POINT_MAX, TALK_ROOM, addOps, cut, homesOf, lastTime, linesOf, linesProblem, linkId, moveOps, newsOf, oneLine, placeId, pointsSaid, readTalk,
@@ -91,6 +93,8 @@ export interface TalkRoomView {
   /** Answers what puts it back. */
   undecide: (d: Decided) => Promise<() => Promise<void>>;
   addStep: (m: Meeting, step: StepDraft) => Promise<void>;
+  /** Adds several in one go. `fresh` picks them from what the meeting lists right then. Answers how many, and what takes them back. */
+  addSteps: (m: Meeting, fresh: (has: readonly string[], room: number) => readonly StepDraft[]) => Promise<{ count: number; undo: () => Promise<void> }>;
   editStep: (s: NextStep, step: StepDraft) => Promise<void>;
   /** Says that a step is done, or not after all. */
   finishStep: (s: NextStep, done: boolean) => Promise<void>;
@@ -297,6 +301,18 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
       const value: Step = { ...placeOf(m), text: step.text, who: step.who, ...(step.due ? { due: step.due } : {}), at: Date.now(), name: cut(at.self.name, NAME_MAX) };
       await write(at.mine, [{ op: "set", id: stepId(crypto.randomUUID(), at.self.id), value }]);
     },
+    addSteps: async (m, fresh) => {
+      const at = here(), has = at.left(m.event, m.day).steps, now = Date.now(), name = cut(at.self.name, NAME_MAX), place = placeOf(m);
+      const ops = fresh(has.map((s) => s.text), Math.max(0, STEPS_MAX - has.length)).slice(0, BATCH_MAX).map((step, i) => ({ op: "set" as const, id: stepId(crypto.randomUUID(), at.self.id),
+        value: { ...place, text: step.text, who: step.who, ...(step.due ? { due: step.due } : {}), at: now + i, name } satisfies Step }));
+      await write(at.mine, ops);
+      return { count: ops.length, undo: async () => {
+        const back = current.current();
+        if (back.mine !== at.mine) throw new Error(CHANGED);
+        // One that has a task or was ticked off since is somebody's work by now.
+        await write(back.mine, ops.filter((o) => back.mine.get(o.id) && !back.mine.get(taskId(o.id)) && !back.mine.get(doneId(o.id))).map((o) => ({ op: "del", id: o.id })));
+      } };
+    },
     editStep: async (s, step) => {
       const at = here(), entry = at.mine.get(s.id);
       if (!entry) throw new Error("That step was removed a moment ago.");
@@ -322,7 +338,7 @@ export function useTalk({ room, read, stored, known, now, owns, shown }: {
       if (!room || looking.current === room) return;
       looking.current = room;
       const seen = (here: boolean) => { if (looking.current === room) setBoard({ of: room, here }); };
-      mini.cap<{ actions?: { id?: string }[] } | null>("actions.invoke", "list", {})
+      actionsHere<{ actions?: { id?: string }[] } | null>(mini)
         .then((list) => seen(!!list?.actions?.some((a) => a.id === MAKE_TASK)), () => { looking.current = null; });
     },
     makeTask: async (s, meeting) => {
@@ -381,6 +397,8 @@ export interface TalkAboutProps {
   known: readonly Person[];
   now: number;
   openTask: (task: string) => void;
+  /** The meeting as Notes knows it: open to-dos of its shared notes are offered as next steps (sharedTodos.ts). */
+  notesKey?: string | undefined;
   /** Next steps can be ticked off here (Labs, nextSteps.ts). */
   ticksSteps?: boolean | undefined;
   /** Offers points to start from, for this kind of event (Labs, pointSets.ts). */
@@ -397,7 +415,7 @@ const CARRIED_SHOWN = 3;
 /** What is being written about the outcome of a point (`about`), or a decision (`was`, or neither for a new one). */
 interface Deciding { about: TalkPoint | null; was: Decided | null; text: string; again?: true | undefined }
 
-export function TalkAbout({ talk, meeting, day, over, hosts, title, people, known, now, openTask, ticksSteps, startsFrom, start, onStart }: TalkAboutProps) {
+export function TalkAbout({ talk, meeting, day, over, hosts, title, people, known, now, openTask, notesKey, ticksSteps, startsFrom, start, onStart }: TalkAboutProps) {
   const heading = useId();
   const root = useRef<HTMLElement>(null);
   const draftKey = `${meeting.event}@${meeting.day}`;
@@ -442,6 +460,10 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
     const all = [...(talk.me ? [talk.me] : []), ...people, ...known.filter((p) => !p.id.startsWith("name:"))].map((p) => ({ id: p.id, name: cut(p.name, NAME_MAX) }));
     return all.filter((p, i) => p.name && p.id.length <= 200 && all.findIndex((q) => q.id === p.id) === i);
   }, [talk.me?.id, people, known]);
+  // Open to-dos of the notes this team shares for it, that are no step here yet.
+  const todos = useSharedTodos(canKeep && notesKey ? notesKey : null), self = talk.me;
+  const freshSteps = (has: readonly string[], room: number) => (self ? stepsFrom(todos, { people: doers, me: { id: self.id, name: cut(self.name, NAME_MAX) }, has: [...has, ...carried.map((c) => c.step.text)], room }) : []);
+  const offered = freshSteps(left.steps.map((s) => s.text), STEPS_MAX - left.steps.length);
   useEffect(() => { if (canWrite && [...left.steps, ...carried.map((c) => c.step)].some((s) => !s.task)) talk.lookForBoard(); });
   // Lines that did not fit stay in sight, full or not.
   const field = adding && (canAdd || (canWrite && full && !!draft));
@@ -595,6 +617,13 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
     }, change ? "Your change was not saved." : "The next step was not added.");
     return kept;
   };
+  const addShared = () => void run(async () => {
+    const { count, undo } = await talk.addSteps(meeting, freshSteps);
+    if (!alive.current || count === 0) return;
+    // The button goes with what it offered.
+    wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-next");
+    setSaid({ text: count === 1 ? "Added a next step from the shared notes." : `Added ${count} next steps from the shared notes.`, shown: true, undo });
+  }, "The next steps were not added.");
   const closeStep = () => {
     const change = stepping?.step;
     wanted.current = () => (change ? boxOf(rowOf(change.id)) : root.current?.querySelector<HTMLElement>(".talk-next"));
@@ -762,6 +791,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
             onUse={startFrom} onSaid={(s) => { if (alive.current) setSaid({ ...s, shown: true }); }} onProblem={(why) => { if (alive.current) setProblem(why); }} />}
           {ownDecision && <Button size="sm" kind="ghost" icon="plus" class="talk-decide" onClick={() => setDeciding({ about: null, was: null, text: "" })}>Add a decision</Button>}
           {canKeep && !stepping && left.steps.length < STEPS_MAX && <Button size="sm" kind="ghost" icon="plus" class="talk-next" onClick={() => setStepping({ step: null })}>Add a next step</Button>}
+          {canKeep && !stepping && offered.length > 0 && <Button size="sm" kind="ghost" icon="note" class="talk-shared" title={addSharedTip(offered, me)} onClick={addShared}>{addSharedSaid(offered)}</Button>}
           {!isEmpty(left) && <Button size="sm" kind="ghost" icon="copy" onClick={copy}>Copy as text</Button>}
         </div>
       )}

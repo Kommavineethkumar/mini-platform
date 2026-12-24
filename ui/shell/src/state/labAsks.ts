@@ -7,7 +7,7 @@ import type { LabId } from "./labs";
 export interface LabAsk { id: string; /** What the ones under it do. */ name: string; labs: readonly LabId[] }
 
 export const LAB_ASKS: readonly LabAsk[] = [
-  { id: "record", name: "Keep a record", labs: ["lookagain", "recall", "tape", "journal", "cairn", "wentto", "grow", "dashwrite", "recipeideas", "filestory", "pocket", "hostnotes", "workspacehistory", "runtime", "stain"] },
+  { id: "record", name: "Keep a record", labs: ["recall", "tape", "journal", "cairn", "wentto", "grow", "dashwrite", "recipeideas", "filestory", "pocket", "hostnotes", "workspacehistory", "typedkept", "pagewords", "runtime", "stain", "termatwork"] },
   { id: "share", name: "Show or send something to others", labs: ["pointers", "faces", "activity", "reveal", "sorttogether", "overdays", "linecomments", "sharedfiles", "closedtabs", "phonetoday", "runcard", "sayland", "stepnarrate"] },
   { id: "reach", name: "Let an agent, an app or a phone do more", labs: ["desktop", "wakelater", "outsideboards", "testagent", "projects", "remotehand", "cookienotices"] },
 ];
