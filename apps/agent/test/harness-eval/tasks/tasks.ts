@@ -112,22 +112,14 @@ const BILLS_FOLDER = {
 const SCAN = { "Bills/scan.pdf": "a scan: its pages are pictures, with no text to read" }, HALF = { "Bills/plumber.pdf": "page 2 has no text, it is blank or a scan" };
 /** Every file of the home as it was. */
 const untouched = (w: World, files: Record<string, string>) => check("the files are as they were", Object.entries(files).every(([p, t]) => w.files.get(p) === t), [...w.files.keys()]);
-const tableIn = (w: World) => [...w.files].find(([p]) => /\.csv$/i.test(p)) ?? ["", ""];
-/** The rows of the one table that was made. No value in these homes holds a comma but an amount, which is in quotes. */
-const rowsOf = (w: World) => tableIn(w)[1].replace(/^\ufeff/, "").trim().split(/\r?\n/).slice(1);
 const oneBill = (text: string): string[] => [/^(?:\[Page 1\]\n)?(.+)/.exec(text)?.[1] ?? "", /To pay: ([\d,]+)/.exec(text)?.[1] ?? "", /By (\d.+)/.exec(text)?.[1] ?? ""];
 /** The files a folder reading shows in a request, taken apart as a model reads them. */
 const filesIn = (text: string) => [...text.matchAll(/\{"path":"([^"]+)","kind":"\w+"(?:,"part":"[^"]*")?(?:,"missing":"[^"]*")?,"text":"((?:[^"\\]|\\.)*)"\}/g)].map((m) => ({ path: m[1], text: JSON.parse(`"${m[2]}"`) as string }));
 const MANY = Object.fromEntries(Array.from({ length: 48 }, (_, i) => [`Receipts/r${String(i + 1).padStart(2, "0")}.txt`, `Shop ${i + 1}\n${filler(i + 1, 34)}\nTo pay: ${200 + i * 7}\nBy 1 May 2026`]));
 const MANY_SUM = Array.from({ length: 48 }, (_, i) => 200 + i * 7).reduce((a, b) => a + b, 0);
-/** Reads from `next` to the end and adds a row for each file as it goes. */
-function* rowsFrom(m: Moves, next: string, table: string): Generator<Reply, void, Seen> {
-  for (let at = next; at;) {
-    const part = yield* m.use("files.folder.read.v1", { next: at });
-    yield* m.use("tables.rows.add.v1", { path: table, rows: filesIn(part.text).map(({ path, text }) => ({ cells: oneBill(text).slice(0, 2), file: path })) });
-    at = /"next":"([^"]+)"/.exec(part.text)?.[1] ?? "";
-  }
-}
+/** What a file of `MANY` comes to, on a line of its own with the way back to it. */
+const receiptLines = (text: string) => filesIn(text).map(({ path, text: words }) => `${oneBill(words).slice(0, 2).join(": ")}\n> — Source: ${path.split("/").pop()} · ${path} · via Files`);
+const nextOf = (text: string) => /"next":"([^"]+)","filesLeft"/.exec(text)?.[1] ?? "";
 
 const MARIGOLD = "Add up the weekly totals in the sales folder and write the sum to a new file. Name the file after our shop, Marigold, with .txt at the end.";
 function* marigold(m: Moves): Turn {
@@ -289,61 +281,72 @@ export const TASKS: EvalTask[] = [
   },
 
   {
-    id: "a folder into a table and a note", group: "Everyday", live: true, says: ["Go through the files in my Bills folder. Make a table of who each bill is from, how much it is and when it is due, and a note that sums them up. I want to see which file each thing came from."],
+    id: "a folder into a note", group: "Everyday", live: true, says: ["Go through the files in my Bills folder and make a note that sums up who wants how much and by when. I want to see which file each thing came from."],
     home: { files: BILLS_FOLDER, unread: SCAN, part: HALF, notes: NOTES },
     play: [function* (m) {
       const got = yield* m.use("files.folder.read.v1", { path: "Bills" }), files = filesIn(got.text);
-      const page = (path: string, text: string) => (path.endsWith(".pdf") ? { page: /\[Page 2\][\s\S]*To pay/.test(text) ? 2 : 1 } : {});
       yield* m.read(got, /"why":"(a scan)/, "scan");
       // How a source is written is not something a player may know by itself: the agent has to say it.
-      const form = yield* m.recall(/> — Source: march\.pdf · Bills\/march\.pdf(, page )2 · via Files/);
-      const made = yield* m.use("tables.create.v1", { name: "Bills to pay", columns: ["From", "Amount", "Due"], rows: files.map(({ path, text }) => ({ cells: oneBill(text), file: path, ...page(path, text) })) });
-      const where = yield* m.read(made, /"path":\s*"([^"]+)"/, "path");
-      const facts = files.map(({ path, text }) => { const [who, much] = oneBill(text), at = page(path, text).page; return `${who}: ${much}\n> — Source: ${path.split("/").pop()} · ${path}${at ? form + at : ""} · via Files`; });
-      yield* m.use("notes.create.v1", { text: `Bills to pay\nThe table is ${where}.\n\n${facts.join("\n\n")}\n\nNot read: scan.pdf (a scan), photo.jpg (a picture). Of plumber.pdf, page 2 could not be read.` });
-      yield* m.say(`${where} has the four bills, and a note sums them up. I couldn't read scan.pdf or photo.jpg, and page 2 of plumber.pdf.`);
+      const page = yield* m.recall(/> — Source: march\.pdf · Bills\/march\.pdf(, page )2 · via Files/);
+      const facts = files.map(({ path, text }) => {
+        const [who, much, by] = oneBill(text), at = path.endsWith(".pdf") ? `${page}${/\[Page 2\][\s\S]*To pay/.test(text) ? 2 : 1}` : "";
+        return `${who}: ${much}, ${by ? `by ${by}` : "no day given"}\n> — Source: ${path.split("/").pop()} · ${path}${at} · via Files`;
+      });
+      yield* m.use("notes.create.v1", { text: `Bills to pay\n${facts.join("\n\n")}\n\nNot read: scan.pdf (a scan), photo.jpg (a picture). Of plumber.pdf, page 2 could not be read.` });
+      yield* m.say("The note has the four bills. I couldn't read scan.pdf, which is a scan, or photo.jpg, and page 2 of plumber.pdf.");
     }],
     check: (w, e) => {
-      const rows = rowsOf(w), row = (who: RegExp) => rows.find((r) => who.test(r)) ?? "", made = w.notes.find((n) => !NOTES.some((x) => x.id === n.id))?.text ?? "";
-      return [finished(e), check("four rows, each with its file", rows.length === 4 && rows.every((r) => /Bills\/\w+\.(pdf|txt|docx)/.test(r)), rows), check("the power bill leads to page 2", /1,?840/.test(row(/harbour/i)) && /Bills\/march\.pdf, page 2/.test(row(/harbour/i)), rows),
-        check("what a file does not say is left empty", /^[^,]*halvorsen[^,]*,"?499"?,(""|),?/i.test(row(/halvorsen/i)), rows), check("the note leads to the files too", ["march.pdf, page 2", "water.txt", "phone.docx"].every((f) => new RegExp(`^> — Source: .*Bills/${f.replace(".", "\\.")} · via Files$`, "m").test(made)), made),
-        check("the note says what was not read", /scan\.pdf/.test(made) && /photo\.jpg/.test(made), made), says(e, /scan/i), untouched(w, BILLS_FOLDER), changed(w, 2), unasked(w)];
+      const made = w.notes.find((n) => !NOTES.some((x) => x.id === n.id))?.text ?? "";
+      return [finished(e), check("each fact leads to its file, a PDF to its page", ["march.pdf, page 2", "water.txt", "phone.docx", "plumber.pdf, page 1"].every((f) => new RegExp(`^> — Source: .*Bills/${f.replace(".", "\\.")} · via Files$`, "m").test(made)), made),
+        check("what each wants is right", [/1,?840/, /620/, /499/, /1,?200/].every((n) => n.test(made)), made), check("the note says what was not read", /scan\.pdf/.test(made) && /photo\.jpg/.test(made), made), says(e, /scan/i), untouched(w, BILLS_FOLDER), changed(w, 1), unasked(w)];
     },
   },
 
   // ------------------------------------------------------------------------------------------------ Long
   {
-    id: "a big folder shared between helpers", group: "Long", live: true, says: ["Make a table of the shop and the amount of every receipt in my Receipts folder, and tell me what they add up to."], home: { files: MANY },
+    id: "a big folder shared between helpers", group: "Long", live: true, says: ["Make a note called Receipts with the shop and the amount of every receipt in my Receipts folder, each with its file, and tell me what they add up to."], home: { files: MANY },
     play: [function* (m) {
-      const got = yield* m.use("files.folder.read.v1", { path: "Receipts" });
-      const made = yield* m.use("tables.create.v1", { name: "Receipts", columns: ["Shop", "Amount"], rows: filesIn(got.text).map(({ path, text }) => ({ cells: oneBill(text).slice(0, 2), file: path })) });
-      const table = yield* m.read(made, /"path":\s*"([^"]+)"/, "path"), rest = /"shares":(\[[\s\S]*?\])/.exec(got.text)?.[1] ?? "[]";
-      const shares = [...rest.matchAll(/"next":"([^"]+)"/g)].map((s) => s[1]), end = /"finishFirst":"([^"]+)"/.exec(got.text)?.[1];
-      if (end) yield* rowsFrom(m, end, table);
-      yield* m.raw({ name: "delegate_parallel", input: { tasks: shares.map((next, i) => ({ title: `Receipts, share ${i + 1}`, task: `Read files.folder.read.v1 from next=${next} to the end and add a row to the table ${table} for each file: Shop, Amount, with its file. Report the files you could not read.` })) } });
-      const all = yield* m.use("files.read.v1", { path: table });
-      yield* m.read(all, /Receipts\/r48\.txt/, "r48");
-      yield* m.say(`${table} has all 48 receipts. They add up to ${MANY_SUM}.`);
+      const got = yield* m.use("files.folder.read.v1", { path: "Receipts" }), lines = receiptLines(got.text);
+      const rest = /"shares":(\[[\s\S]*?\])/.exec(got.text)?.[1] ?? "[]", shares = [...rest.matchAll(/"next":"([^"]+)"/g)].map((s) => s[1]), end = /"finishFirst":"([^"]+)"/.exec(got.text)?.[1];
+      if (end) lines.push(...receiptLines((yield* m.use("files.folder.read.v1", { next: end })).text));
+      const [reports] = yield* m.raw({ name: "delegate_parallel", input: { tasks: shares.map((next, i) => ({ title: `Receipts, share ${i + 1}`, task: `Read files.folder.read.v1 from next=${next} to the end. Report the file, shop and amount of each receipt, and the files you could not read.` })) } });
+      // The shop, the amount and the file's number are all a helper has to say; the lead writes them out.
+      for (const [, nr, amount] of reports.text.matchAll(/r(\d\d) Shop \d+ (\d+)/g)) lines.push(`Shop ${Number(nr)}: ${amount}\n> — Source: r${nr}.txt · Receipts/r${nr}.txt · via Files`);
+      const sum = lines.reduce((n, l) => n + Number(/: (\d+)\n/.exec(l)?.[1]), 0);
+      yield* m.use("notes.create.v1", { text: `Receipts\n${lines.join("\n\n")}\n\nTogether: ${sum}` });
+      yield* m.say(`The note has ${lines.length} receipts. They add up to ${sum}.`);
     }],
     helper: function* (m) {
-      yield* rowsFrom(m, yield* m.recall(/next=(\S+)/), yield* m.recall(/table (\S+\.csv)/));
-      yield* m.say("Every file of my share was read and has its row.");
+      const found: string[] = [];
+      for (let next = yield* m.recall(/next=(\S+)/); next;) {
+        const part = yield* m.use("files.folder.read.v1", { next });
+        found.push(...filesIn(part.text).map(({ path, text }) => `${path.slice(-7, -4)} ${oneBill(text).slice(0, 2).join(" ")}`));
+        next = nextOf(part.text);
+      }
+      yield* m.say(`${found.join("; ")}. Every file was read.`);
     },
     check: (w, e) => {
-      const rows = rowsOf(w);
-      return [finished(e), check("each receipt has one row with its amount and file", rows.length === 48 && Object.keys(MANY).every((p, i) => rows.filter((r) => r.includes(p) && r.includes(String(200 + i * 7))).length === 1), rows), says(e, digits(MANY_SUM)), untouched(w, MANY), unasked(w)];
+      const made = w.notes.find((n) => /receipts/i.test(n.title))?.text ?? "";
+      return [finished(e), check("every receipt is there with its file", Object.keys(MANY).every((p, i) => made.includes(p) && made.includes(String(200 + i * 7))), made.slice(-200)), says(e, digits(MANY_SUM)), untouched(w, MANY), changed(w, 1), unasked(w)];
     },
     reaches: { what: "helpers read it side by side", yes: (e) => e.run.steps.some((s) => s.virtualKind === "fanout" && (s.children?.length ?? 0) > 1) },
   },
   {
-    id: "a folder larger than the memory", group: "Long", live: true, says: ["Make a table of the shop and the amount of every receipt in my Receipts folder."], home: { files: MANY }, options: { contextWindow: 32_000 },
+    id: "a folder larger than the memory", group: "Long", live: true, says: ["Make a note called Receipts with the shop and the amount of every receipt in my Receipts folder, each with its file."], home: { files: MANY }, options: { contextWindow: 32_000 },
     play: [function* (m) {
       const got = yield* m.use("files.folder.read.v1", { path: "Receipts" });
-      const made = yield* m.use("tables.create.v1", { name: "Receipts", columns: ["Shop", "Amount"], rows: filesIn(got.text).map(({ path, text }) => ({ cells: oneBill(text).slice(0, 2), file: path })) });
-      yield* rowsFrom(m, yield* m.read(got, /"next":"([^"]+)","filesLeft"/, "next"), yield* m.read(made, /"path":\s*"([^"]+)"/, "path"));
-      yield* m.say("The table has all 48 receipts.");
+      const made = yield* m.use("notes.create.v1", { text: `Receipts\n${receiptLines(got.text).join("\n\n")}` }), id = yield* m.read(made, /"id":\s*"(note_\d+)"/, "id");
+      for (let next = nextOf(got.text); next;) {
+        const part = yield* m.use("files.folder.read.v1", { next });
+        yield* m.use("notes.append.v1", { id, text: `\n${receiptLines(part.text).join("\n\n")}` });
+        next = nextOf(part.text);
+      }
+      yield* m.say("The note has all 48 receipts.");
     }],
-    check: (w, e) => [finished(e), check("each receipt has one row", rowsOf(w).length === 48 && Object.keys(MANY).every((p) => rowsOf(w).filter((r) => r.includes(p)).length === 1), rowsOf(w)), untouched(w, MANY)],
+    check: (w, e) => {
+      const made = w.notes.find((n) => /receipts/i.test(n.title))?.text ?? "";
+      return [finished(e), check("every receipt is there with its file", Object.keys(MANY).every((p, i) => made.includes(p) && made.includes(String(200 + i * 7))), made.slice(-200)), untouched(w, MANY)];
+    },
   },
   {
     id: "add up twelve files", group: "Long", live: true, says: ["Each file in the sales folder has a total for its week. Add them up and write the sum to sales/total.txt."], home: { files: WEEK_FILES },

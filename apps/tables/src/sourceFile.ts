@@ -1,11 +1,10 @@
-// The file a row was read from: "Invoices/March.pdf, page 2", the way a note names a source (docs/design/sources.md), in the last column of
-// a table made from files (rowsIn.ts, and Files' own "Make a table from these files"). Pure.
+// The file a row was read from: "Invoices/March.pdf, page 2", the way a note names a source (docs/design/sources.md), in the column called File of
+// a table made from files (Files' own "Make a table from these files"). Pure.
 import { parseSource, type SourceRef } from "@mini/sdk";
 import type { Sheet } from "@mini/tables";
 import { folderOf, isBlocked, joinPath, normalizePath } from "./policy";
 
 export const FILE_COLUMN = "File";
-export const sourceText = (file: string, page?: number): string => (page && /\.pdf$/i.test(file) ? `${file}, page ${page}` : file);
 
 /** A cell that names a file, as a place that opens. `beside`: the folder of the table, for a name that stands alone. */
 export function readSourceText(text: string, beside = ""): { place: SourceRef; name: string }[] {
@@ -21,7 +20,7 @@ export function readSourceText(text: string, beside = ""): { place: SourceRef; n
   });
 }
 
-/** The source of a row: only of a table whose last column is called File, so that a word with a full stop in it is never taken for one. */
+/** The source of a row: only of a table that has a column called File, so that a word with a full stop in it is never taken for one. */
 export function rowSource(sheet: Sheet, row: number, table: string): { place: SourceRef; name: string }[] {
   const at = sheet.columns.findIndex((c) => c.name.toLowerCase() === FILE_COLUMN.toLowerCase());
   return at < 0 ? [] : readSourceText(sheet.text(row, at), folderOf(table));

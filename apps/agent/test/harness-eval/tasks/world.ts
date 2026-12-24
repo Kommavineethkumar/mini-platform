@@ -10,7 +10,6 @@ import { DEFAULT_MEMORY_CONFIG, MemoryEngine } from "../../../src/core/memory";
 import { remember, type RememberInput } from "../../../src/core/memory/actions";
 import type { ActionInfo, AskQuestion, AskResult, InvokeResponse, Mode } from "../../../src/core/types";
 import { cutAt, EACH, endingOf, grouped, notOpened, PART, placeText, readPlace, sharesOf } from "../../../../files/src/readfolder/plan";
-import { addRows, createTable, type RowsDisk } from "../../../../tables/src/rowsIn";
 import { FakePlatform } from "../../fake";
 
 /** Thursday 12 March 2026, 09:00 UTC. Every task happens on this morning. */
@@ -178,28 +177,10 @@ export class World extends FakePlatform {
     };
   }
 
-  /** Tables' own code on these files. */
-  private get disk(): RowsDisk {
-    const has = (path: string) => this.files.get(path) ?? refuse("not_found", `There is no file at ${path}.`);
-    return {
-      stat: async (path) => { const text = this.files.get(path); return text === undefined ? { exists: this.folders.has(path) || [...this.files.keys()].some((p) => p.startsWith(`${path}/`)), kind: "dir", size: 0 } : { exists: true, kind: "file", size: text.length }; },
-      read: async (path) => has(path), create: async (path, text) => { this.files.set(path, text); }, append: async (path, text) => { this.files.set(path, has(path) + text); },
-      replace: async (path, text) => { this.files.set(path, text); }, remove: async (path) => { this.files.delete(path); },
-    };
-  }
-
   private async app(action: string, input: Obj): Promise<unknown> {
     switch (action) {
       case "files.folder.read.v1":
         return this.readFolder(input);
-      case "tables.create.v1": {
-        const { path, name, rows } = await createTable(input as unknown as Parameters<typeof createTable>[0], this.disk);
-        return { path, name, rows };
-      }
-      case "tables.rows.add.v1": {
-        const { path, name, rows } = await addRows(input, this.disk);
-        return { path, name, rows };
-      }
       case "notes.search.v1":
         return { notes: this.notes.filter((n) => matches(n.text, str(input.query))).map((n) => ({ ...n, kind: "note", pinned: false, createdAt: n.updatedAt, snippet: n.text.slice(0, 120) })) };
       case "notes.list.v1":
