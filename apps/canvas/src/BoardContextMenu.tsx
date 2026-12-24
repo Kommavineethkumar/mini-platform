@@ -202,7 +202,16 @@ export function BoardContextMenu({ x, y, label, menu, onClose }: { x: number; y:
       {row.unlocks ? <span class="shape-pick"><OpenLock />{row.label}</span> : row.shape ? <span class="shape-pick"><ToolIcon tool={row.shape} />{row.label}</span> : row.label}
     </MenuItem>
   );
-  if (choices) return <Popover x={x} y={y} width={240} onClose={onClose} label={label}>{back(opened.label, () => setOpened(null))}{choices.map(item)}</Popover>;
+  if (choices) {
+    // What is being chosen, in the words of the row that opened it.
+    const what = opened.label.replace(/…$/, "");
+    return (
+      <Popover x={x} y={y} width={240} onClose={onClose} label={label}>
+        {back(opened.label, () => setOpened(null))}
+        <div role="group" aria-label={what}><div class="sec" aria-hidden="true">{what}</div>{choices.map(item)}</div>
+      </Popover>
+    );
+  }
   if (showAll) {
     const parts = [...new Set(menu.more.map((r) => r.part))];
     return (
