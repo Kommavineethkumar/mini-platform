@@ -6,7 +6,7 @@ import { type DishOut, dishOut } from "./answers";
 import { call, type Done, type WeekPlan } from "./api";
 import { dayInWords } from "./days";
 import {
-  cookKey, dayFull, type Dinner, dinnerKey, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
+  cookKey, dayFull, type Dinner, dinnerKey, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
   readDinners, removeOps, roomFor, shoppedKey, stateOf,
 } from "./dinners";
 import { oneLine } from "./dish";
@@ -15,7 +15,7 @@ import { counted, neededText } from "./sentences";
 import { myName, type Person, same } from "./shared";
 import { needsOf } from "./shopping";
 import type { SharedShopping } from "./useSharedList";
-import { problem, roomError, useTeamRoom } from "./useTeamRoom";
+import { placeName, problem, roomError, useTeamRoom } from "./useTeamRoom";
 import { keepDish, ownDish, type TeamDishes, wholeDish } from "./useTeamDishes";
 
 export interface SharedDinners {
@@ -60,12 +60,12 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
     if (!old) throw problem(`The shared week holds up to ${DINNERS_MAX} dinners. Take some off first.`, "conflict");
     for (const date of new Set(fresh.map((d) => d.date))) if (dayFull(have, date, fresh.filter((d) => d.date === date).length)) throw problem(`A day holds up to ${DAY_MAX} entries.`, "conflict");
     const made = fresh.map((d) => ({ id: newId(), d }));
-    await send([...lostOps(all()), ...removeOps(all(), old), ...made.flatMap(({ id, d }) => planOps(id, d))]);
+    await send([...lostOps(all(), today), ...removeOps(all(), old), ...made.flatMap(({ id, d }) => planOps(id, d))]);
     return { ids: made.map((m) => m.id), back: () => send(removeOps(all(), new Set(made.map((m) => m.id)))) };
   };
 
   return {
-    place: team.label.project ?? team.label.workspace, all: dinners, live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
+    place: placeName(team), all: dinners, live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
     dish(id, servings) {
       const d = dinners.find((x) => x.id === id);
       return d?.dish ? { dish: dishOut(wholeDish(id, d.dish), servings ?? d.serves), date: d.date, short: !!d.dish.short } : null;
@@ -116,6 +116,12 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         const d = now(m.id), key = cookKey(m.id, meId), say = (yes: boolean): Promise<void> => send([yes ? { op: "set", id: key, value: { name: me.name } } : { op: "del", id: key }]);
         if (mine(d, meId) !== on) await say(on);
         return { message: on ? `You cook ${d.name}, ${dayInWords(d.date, today)}.` : `You do not cook ${d.name} any more.`, undo: () => say(!on) };
+      },
+      async eat(m, yes) {
+        const d = now(m.id), key = eatKey(m.id, meId), before = valueAt(key);
+        await send([yes === null ? { op: "del", id: key } : { op: "set", id: key, value: { name: me.name, date: d.date, in: yes } }]);
+        const what = `for ${d.name}, ${dayInWords(d.date, today)}`;
+        return { message: yes ? `You are in ${what}.` : yes === false ? `You are not in ${what}.` : `Took back your word ${what}.`, undo: () => send([before ? { op: "set", id: key, value: before } : { op: "del", id: key }]) };
       },
       async needs() {
         const { items } = await call("cookbook.basics.get.v1", {}), days = dinners.filter((d) => d.date >= week.from && d.date <= week.to && d.dish).sort((a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? -1 : 1));

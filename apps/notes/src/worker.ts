@@ -2,7 +2,7 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
-import { APP_ID, KEY_PREFIX, LISTED, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
+import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoRestore, undoText, undoTrash } from "./core";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { sentKey } from "./board/send";
@@ -21,6 +21,7 @@ import { appendAsk, appendText, foldName, foldedTitle, newRunningNote } from "./
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
+import { exportAll, importAdd, importCheck, importUndo, type BringStore } from "./bring/serve";
 import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -500,6 +501,20 @@ const meetingStore = (ctx: WorkerCtx): MeetingStore => ({
   publish: () => publishSidebar(ctx),
 });
 
+/** What bringing notes in and taking all of them out reads and writes through (bring/serve.ts). */
+const bringStore = (ctx: WorkerCtx): BringStore => ({
+  each: async (look) => eachWindow(manyReader(ctx), await opening(ctx), (rows) => look(rows.map((row) => row.value).filter(isNote))),
+  after: async (id, take) => {
+    const read = manyReader(ctx), keys = (await listKeys(ctx)).filter((key) => key > KEY_PREFIX + (id ?? "")).sort();
+    for (let i = 0; i < keys.length; i += SEARCH_WINDOW) {
+      const window = keys.slice(i, i + SEARCH_WINDOW), got = await read(window);
+      for (const n of liveIn(window.map((key) => ({ key, value: got.get(key) })))) if (!take(n)) return;
+    }
+  },
+  read: (keys) => readMany(ctx, keys),
+  publish: () => publishSidebar(ctx),
+});
+
 /** The most dated to-dos one answer holds. */
 const DATED_MOST = 500;
 /** The most ticked to-dos one answer holds. */
@@ -582,15 +597,21 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
   // endregion
 
   async "notes.list.v1"(input, ctx) {
-    const limit = clampLimit(input?.limit, LISTED, 500);
+    const limit = clampLimit(input?.limit, LISTED, LISTED_MOST);
     const by = ctx.settings?.sort === "title" ? "title" : "recent";
     const pinnedOnly = input?.pinned === true;
     const kind = optionalKind(input?.kind);
     // The index orders by recency only, so a title sort ranks the library itself. It can narrow to a kind, so that
     // `limit` counts the notes of that kind and not the newest notes of any kind; where it cannot (an older host),
     // `indexedLive` says so and the library is ranked here, to the same answer.
-    const indexed = by === "recent" ? await indexedLive(ctx, pinnedOnly ? "pinnedOnly" : "pinnedFirst", limit, true, kind) : undefined;
-    return { notes: (indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly, kind))).map(view) };
+    // The index answers at most 500 rows; a longer list is ranked here too.
+    const order = pinnedOnly ? "pinnedOnly" : "pinnedFirst";
+    const indexed = by === "recent" && limit <= 500 ? await indexedLive(ctx, order, limit, true, kind) : undefined;
+    const notes = indexed?.notes ?? (await listNotes(ctx, by, limit, pinnedOnly, kind));
+    if (input?.total !== true) return { notes: notes.map(view) };
+    // How many there are in all, so that a list can say it is not all of them.
+    const total = indexed?.total ?? (notes.length < limit ? notes.length : (await indexedLive(ctx, order, 1, false, kind))?.total ?? (kind ? undefined : (await newestLive(ctx, 1, pinnedOnly)).total));
+    return { notes: notes.map(view), ...(total === undefined ? {} : { total }) };
   },
 
   async "notes.search.v1"(input, ctx) {
@@ -922,6 +943,12 @@ const worker: WorkerActions<NotesActions> = defineWorker<NotesActions>({
     }
     return page.answer();
   },
+
+  // Notes from other tools, read from their files by the window (bring/), and every note out in a form that comes back the same.
+  "notes.import.check.v1": (input, ctx) => importCheck(input, ctx, bringStore(ctx)),
+  "notes.import.add.v1": (input, ctx) => importAdd(input, ctx, bringStore(ctx)),
+  "notes.import.undo.v1": (input, ctx) => importUndo(input, ctx, bringStore(ctx)),
+  "notes.export.all.v1": (input, ctx) => exportAll(input, bringStore(ctx)),
 
   // `.md` files as new plain notes (portable.ts). Every file ends as a note or in `skipped` with a reason; no note is
   // ever written over. A file whose text is already a note here is skipped and named, unless `duplicates` is "keep".

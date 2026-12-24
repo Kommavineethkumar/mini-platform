@@ -68,6 +68,8 @@ export interface Task extends TaskAssignee {
   writtenBy?: string[];
   /** A personal board's task only: who gave it its assignee, the same way (`me`, or the app or agent whose action did). */
   assignedVia?: string;
+  /** A personal board's task only: the import that made it, and which task of that file it is (bringBoard.ts). */
+  brought?: { by: string; key: string };
   /** Who gave the task its assignee: a person, or a lead bot. */
   assignedBy?: Address | null;
   /** The task a lead bot split this one from. */
@@ -500,6 +502,8 @@ export function explain(e: unknown): string {
     return `The portal did not accept this because it contains what looks like a secret${paths.length ? ` (${paths.join(", ")})` : ""}. Remove it and try again.`;
   }
   const msg = ((e as { message?: string })?.message ?? String(e)).trim();
+  // Mini itself did not answer (it is starting again): said as such, on a personal board too, which has no portal.
+  if (code === "network_error" && msg.startsWith("Could not reach the Mini host")) return "Mini did not answer. Wait a moment and try again.";
   switch (code) {
     case "capability_not_granted":
     case "capability_not_declared":

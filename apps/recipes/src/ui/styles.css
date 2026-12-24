@@ -637,3 +637,8 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 .rc-fail.waits .rc-fail-t { color: var(--warn-ink); }
 .rc-step-t { align-self: end; padding-bottom: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-medium); }
 @media (forced-colors: active) { .rq-opt[data-on] { outline: 1px solid Highlight; outline-offset: -1px; } .rq-ask { border: 1px solid CanvasText; } }
+
+/* What a run made, shared with the team (ui/Results.tsx). */
+.rs-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.rs-text { font-size: var(--fs-body); line-height: var(--lh-loose); color: var(--ink); }
+.rs-start { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

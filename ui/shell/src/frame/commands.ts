@@ -76,6 +76,7 @@ import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView, focusHome } from "./focusReturn";
 import { madeNotice, readQuickMade, type QuickMade } from "./palette/quickAddMade";
+import { showForAction } from "./showForAction";
 import { workspaceMenuHost } from "./sidebar/workspaceMenuHost";
 import { canSplitWorkspaces, openOtherWorkspace } from "../state/otherWorkspace";
 import { goToWorkspace, orderedWorkspaces, stepWorkspace } from "../state/workspaceStep";
@@ -106,6 +107,7 @@ import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPale
 import { LANES_ADD, LANES_LIST, LANES_PANES, LANES_PANES_OFF, LANES_PREFIX, LANES_SHOW, LANES_ZIP, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
 import { DISCUSSION_COMMANDS, DISCUSSION_NAMES, DISCUSSION_PALETTE_COMMANDS, discussionPaletteCommands, runDiscussionCommand } from "./discussionCommands";
 import { STARTER_COMMANDS, STARTER_PALETTE_COMMANDS, STARTER_PREFIX, runStarterCommand, starterPaletteCommands } from "./starterCommands";
+import { ACTIVITY_COMMANDS, ACTIVITY_PALETTE_COMMANDS } from "./activityCommands";
 import { SHELF_COMMANDS, SHELF_PALETTE_COMMANDS, SHELF_PREFIX, runShelfCommand, shelfPaletteCommands } from "./shelfCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
 
@@ -299,6 +301,7 @@ export const COMMANDS: Record<string, () => void> = {
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
   ...DISCUSSION_COMMANDS,
   ...SHELF_COMMANDS,
+  ...ACTIVITY_COMMANDS,
   ...STARTER_COMMANDS,
   ...RESUME_FOCUS_COMMANDS,
   ...TOOLS_COMMANDS,
@@ -444,6 +447,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...RESUME_FOCUS_PALETTE_COMMANDS,
   ...DISCUSSION_PALETTE_COMMANDS,
   ...SHELF_PALETTE_COMMANDS,
+  ...ACTIVITY_PALETTE_COMMANDS,
   ...STARTER_PALETTE_COMMANDS,
   ...TOOLS_PALETTE_COMMANDS,
   ...LASSO_PALETTE_COMMANDS,
@@ -708,6 +712,8 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
     void import("./palette/hitRun").then((m) => m.runHitPayload(payload), failToast);
     return;
   }
+  // A command of the person's own that does several things (picker/steps.ts).
+  if (kind === "steps") { void import("./picker/stepsRun").then((m) => m.runStepsPayload(payload), failToast); return; }
   // Something new to make (palette/make.ts), picked in the floating launcher.
   if (kind === "make") { void import("./palette/makeRun").then((m) => m.runMakePayload(payload), failToast); return; }
   // The same for several picked at once (palette/groupActions.ts).
@@ -731,6 +737,8 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
  */
 export async function runDispatchedAction(actionId: string, input: Record<string, unknown>, title: string, opts: { asked?: boolean; made?: QuickMade | null } = {}): Promise<InvokeResponse | null> {
   let r: InvokeResponse;
+  const owner = apps.peek().find((x) => x.manifest.actions?.some((a) => a.id === actionId));
+  if (owner) showForAction({ appId: owner.id, id: actionId });
   try { r = await api.invoke({ action: actionId, input }); } catch (e) { failToast(e); return null; }
   // Recipes by doing (labs.recdo): kept only while the person is recording (state/recdoStore.ts looks the action up).
   void noteRecdoAction({ id: actionId, title }, input, r.status, !!opts.asked);

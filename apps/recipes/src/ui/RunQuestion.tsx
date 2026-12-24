@@ -188,8 +188,8 @@ export function useWaitingRun(recipeId: string, routines: readonly RoutineRow[],
 }
 
 /** A run's question in a sheet of its own. `onChanged`: a run went on or ended, so what is listed has changed. */
-export function AnswerSheet({ at, title, actions, onClose, onChanged, onHeld }: {
-  at: { runId: string; routineId?: string }; /** What runs: the routine, else the recipe. */ title: (run: RunRecord | null) => string; actions: readonly ActionInfo[];
+export function AnswerSheet({ at, title, actions, share, onClose, onChanged, onHeld }: {
+  at: { runId: string; routineId?: string }; /** What runs: the routine, else the recipe. */ title: (run: RunRecord | null) => string; actions: readonly ActionInfo[]; /** The button that shares what the run made. */ share?: (run: RunRecord) => ComponentChildren;
   onClose: () => void; onChanged: () => unknown; onHeld?: (held: boolean) => void;
 }) {
   const [run, setRun] = useState<RunRecord | null | undefined>(undefined);
@@ -212,7 +212,7 @@ export function AnswerSheet({ at, title, actions, onClose, onChanged, onHeld }: 
       <div ref={body} tabIndex={-1} class="rq">
         {run === undefined ? <div aria-busy="true"><Skeleton width="60%" height={12} /></div>
           : run && waits ? <RunQuestion key={`${run.id} ${run.waiting?.step}`} run={run} onTyped={onHeld} onRun={(next) => { setRun(next); void onChanged(); }} />
-          : run ? <RunResult run={run} actions={actions} onUndone={onChanged} />
+          : run ? <RunResult run={run} actions={actions} onUndone={onChanged} share={share?.(run)} />
           : <div class="rc-sub" role="status">This run is not kept any more, so there is nothing to answer.</div>}
       </div>
     </Sheet>

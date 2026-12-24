@@ -41,6 +41,7 @@ import { TestBench, type BenchSeed } from "./bots/TestBench";
 import { TriggerPrecheck } from "./bots/TriggerPrecheck";
 import { useBot } from "./bots/useBot";
 import { useDraft, useUnsavedMark } from "./bots/useDraft";
+import { SuggestedFixNote, useSuggestedFix } from "./bots/SuggestedFix";
 import { type ListEdit, editList, listChanged, listToWrite, shownList } from "./bots/listDraft";
 import { EMPTY_CONDITIONS, HandoffConditions, NextRuns, TimeZoneSelect, TriggerSnippet, conditionsOf, handoffConditionWords, type HandoffConditionDraft } from "./bots/Workflow";
 
@@ -287,6 +288,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
   const idPrefix = `set-${conv.id}`;
   const onChange = (p: BotPatch) => change((x) => ({ ...x, ...p }));
   const fields = { s, cfg, onChange, idPrefix };
+  const fix = useSuggestedFix(c, s, conv.id, cfg.instructions, (instructions) => onChange({ instructions }));
   const save = async () => {
     if (busy || !dirty || running) return;
     await write(async (changes) => {
@@ -313,8 +315,9 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
         <div class="bot-preview-info"><b>{conv.title}</b><div class="muted">{cfg.role.trim() || "Assistant"}</div><div class="muted bs-access">{accessLine(cfg)}</div></div>
       </div>
       <div class="bs-grid">
-        <section class="bs-card" aria-label="Role and instructions">
+        <section ref={fix.area} class="bs-card" aria-label="Role and instructions">
           <div class="bs-card-title">Role &amp; instructions</div>
+          <SuggestedFixNote placed={fix.placed} waiting={dirty} />
           <IdentityFields {...fields} editing />
           <div>
             <div class="lbl">Tone preset</div>
