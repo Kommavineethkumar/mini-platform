@@ -35,11 +35,11 @@ describe("Capital Today, decluttered", () => {
     const disc = plan.querySelector<HTMLDetailsElement>("details.set-disc");
     if (!disc) throw new Error("Expected the More options fold");
     expect(disc.open).toBe(false);
-    for (const name of ["Expected output", "Category", "Work mode"]) expect(disc.contains(labelled(plan, name) ?? null)).toBe(true);
+    for (const name of ["What will be done by the end?", "Category", "Who does it?"]) expect(disc.contains(labelled(plan, name) ?? null)).toBe(true);
     expect(disc.textContent).toContain("Date");
-    // The visible form is Intention, Start time, More options, Plan hour.
+    // The visible form is What will you do?, Start time, More options, Plan hour.
     expect(disc.contains(plan.querySelector("#intention"))).toBe(false);
-    expect(labelled(plan, "Intention")?.textContent).toBe("Intention");
+    expect(labelled(plan, "What will you do?")?.textContent).toBe("What will you do?");
     expect(plan.querySelector("#intention")?.getAttribute("title")).toBe(`Shortcut: ${formatShortcut("Mod+Shift+K")}`);
     expect(plan.querySelector("#intention")?.getAttribute("aria-keyshortcuts")).toBe("Control+Shift+K Meta+Shift+K");
     const summary = disc.querySelector("summary");
