@@ -220,7 +220,7 @@ function Activity({ state }: { state: WState }) {
       <ul class="list" role="list">
         {rows.map((r) => (
           <li class="li" key={r.id}>
-            <button type="button" class="li-main" onClick={() => store.open({ app: "core", view: "activity" })} title="Open Activity">
+            <button type="button" class="li-main" onClick={() => store.open({ app: "core", view: "activity", params: { id: r.id } })} title="Open this in Activity">
               <span class="li-ic" style={{ color: r.result === "denied" || r.result === "error" ? "var(--danger)" : undefined }}><Icon name={ACTOR_ICON[r.actorKind] ?? "box"} size={14} /></span>
               <span class="li-tx"><span class="li-t">{activityTitle(r)}</span><span class="li-s">{r.actorKind === "agent" ? "Agent" : r.actorKind === "user" ? "You" : r.appId?.replace(/^dev\.mini\./, "") ?? r.actorKind}{r.result !== "ok" ? ` · ${r.result}` : ""}</span></span>
               <span class="li-time num">{ago(r.at)}</span>

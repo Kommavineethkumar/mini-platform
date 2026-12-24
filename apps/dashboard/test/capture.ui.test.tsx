@@ -18,9 +18,9 @@ beforeEach(() => { vi.stubGlobal("ResizeObserver", class { observe() {} unobserv
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.innerHTML = ""; vi.unstubAllGlobals(); });
 
 const TILE = { id: "cap", ref: { t: "builtin" as const, id: "capture" }, size: "m" as const };
-const box = () => root.querySelector<HTMLTextAreaElement>(".cap-in")!;
+const box = (): HTMLTextAreaElement => { const b = root.querySelector<HTMLTextAreaElement>(".cap-in"); if (!b) throw new Error("no box"); return b; };
 const type = async (v: string) => { await act(async () => { box().value = v; box().setSelectionRange(v.length, v.length); box().dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
-const said = () => root.querySelector(".cap-said")!.textContent;
+const said = () => root.querySelector(".cap-said")?.textContent;
 const places = () => [...root.querySelectorAll<HTMLButtonElement>(".cap-to button")].map((b) => b.getAttribute("aria-label"));
 /** `app`: a name of its own per test, since what no app took is remembered for the apps that are there. */
 async function mount(app: string, answer: (intent: string, data: Record<string, unknown>) => Promise<SentIntent> | SentIntent, mem = new Map<string, unknown>(), items = [TILE]) {
@@ -109,7 +109,7 @@ it("sends once for a double press, and does not clear what was written meanwhile
   let finish!: (r: SentIntent) => void;
   const m = await mount("t.five", () => new Promise<SentIntent>((r) => { finish = r; }));
   await type("First");
-  await act(async () => { button(/^Note/)!.click(); button(/^Note/)!.click(); });
+  await act(async () => { button(/^Note/)?.click(); button(/^Note/)?.click(); });
   expect(m.calls).toHaveLength(1);
   expect(box().value).toBe("First"); // still here until the answer
   await type("Second");

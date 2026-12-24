@@ -107,7 +107,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   const menu = (e: MouseEvent) => { if ((!canEdit && !hasMenu) || (e.target as HTMLElement).closest("input,textarea,select,a,[contenteditable]")) return; e.preventDefault(); if (hasMenu) openTileMenu(inst.id, { x: e.clientX, y: e.clientY }); else openEdit(inst.id, { x: e.clientX, y: e.clientY }); };
   return (
     <section
-      class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => ctl.register(inst.id, el)} data-id={inst.id} data-look={look ? "" : undefined} data-calm={calm} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
+      class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => ctl.register(inst.id, el)} data-id={inst.id} data-look={look ? "" : undefined} data-menu={hasMenu && !still ? "" : undefined} data-calm={calm} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
       {...(inst.ref.t === "builtin" && inst.ref.id === "needs-you" ? NEEDS_YOU_REGION : {})}
       aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : undefined}
       onPointerDown={(e) => {

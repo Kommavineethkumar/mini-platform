@@ -42,7 +42,8 @@ export class Pins {
   loaded(): void { const now = this.waiting; this.waiting = []; for (const fn of now) fn(); }
 
   private take(pin: Pin | null): void {
-    const s = this.store, doc = s.doc.peek()!;
+    const s = this.store, doc = s.doc.peek();
+    if (!doc) return;
     if (!pin) { s.say("There was nothing in that the Dashboard can keep. It takes words and web pages.", "warn"); return; }
     if (s.fixed.peek()) { this.asking.value = { pin, why: "fixed" }; return; }
     const same = samePin(doc, pin);

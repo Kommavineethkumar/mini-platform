@@ -32,7 +32,7 @@ export function widgetText(d: WidgetData): string {
     }
     case "table": {
       if (!d.rows?.length) return "";
-      const cols = d.columns ?? d.rows[0]!.map(() => "");
+      const cols = d.columns ?? d.rows[0].map(() => "");
       lines.push(`| ${cols.map(cell).join(" | ")} |`, `|${cols.map(() => " --- ").join("|")}|`, ...d.rows.map((r) => `| ${cols.map((_, i) => cell(r[i])).join(" | ")} |`));
       break;
     }

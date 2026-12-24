@@ -74,6 +74,7 @@ function PageTile({ inst, pin, store }: { inst: Instance; pin: PagePin; store: S
       <button type="button" class="pin-open" title={pin.url} aria-label={`Open ${title}, ${site}`} onClick={() => void openLink(store, { id: inst.id, title, url: pin.url })}>
         {/* The card's own header already carries the title: here it is the address and what the page says. */}
         <span class="pin-site"><Icon name="globe" size={13} /><span>{site}</span></span>
+        <span class="pin-name" aria-hidden="true">{title}</span>
         {pin.excerpt ? <span class="pin-ex">{pin.excerpt}</span> : <span class="pin-ex muted">Open the page</span>}
       </button>
       <From store={store} pin={pin} />

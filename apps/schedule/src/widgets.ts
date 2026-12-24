@@ -23,7 +23,7 @@ export interface ScheduleWidget {
   kind: "timeline" | "empty";
   title: string;
   updatedAt: number;
-  items?: { id: string; title: string; subtitle: string; time: number; icon: string; private: boolean; open: { app: string; view: string }; action?: { id: string; label: string; input: { id: string } } }[];
+  items?: { id: string; title: string; subtitle: string; time: number; icon: string; private: boolean; open: { app: string; view: string; params?: { event: string; day?: string } }; action?: { id: string; label: string; input: { id: string } } }[];
   footer?: { text: string; open: { app: string; view: string } };
   empty?: { text: string };
   glance: { text: string; icon: string };
@@ -94,6 +94,9 @@ const JOIN_LABEL = "Join";
 const joinRow = (rows: Occurrence[], now: number): number => rows.findIndex((o) => "occ" in pickJoinable([o], o.eventId, now));
 const joinAction = (o: Occurrence) => ({ id: JOIN_ACTION, label: JOIN_LABEL, input: { id: o.eventId } });
 
+/** Where a row opens: that event, and for a series the day the row is about. Ids only. */
+const openEvent = (o: Occurrence) => ({ app: APP_ID, view: "main", params: { event: o.eventId, ...(o.repeating ? { day: o.day } : {}) } });
+
 /**
  * The next few events from every room read, soonest first. An "Only me" event (or any event of a personal workspace) is
  * marked `private`, so the host draws a bar instead of its title when Mini is locked, shared or presenting. The glance
@@ -110,7 +113,7 @@ export function nextWidget(events: Stored[], now = Date.now()): ScheduleWidget {
     items: next.map((o, i) => ({
       id: o.id, title: o.value.title,
       subtitle: [statusOf(o.value, now) === "live" ? "Live now" : null, o.value.live ? "Live in Mini" : null, KIND_LABEL[o.value.kind], o.repeating ? "Repeats" : null].filter(Boolean).join(" · "),
-      time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open,
+      time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open: openEvent(o),
       ...(i === join ? { action: joinAction(o) } : {}),
     })),
     footer: { text: "Open Schedule", open },
@@ -137,7 +140,7 @@ export function islandsWidget(events: Stored[], now = Date.now()): ScheduleWidge
     items: ahead.islands.map((o, i) => ({
       id: o.id, title: o.value.title,
       subtitle: i === 0 ? words.now : words.gap ?? "",
-      time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open,
+      time: o.value.start, icon: KIND_ICON[o.value.kind], private: o.private, open: openEvent(o),
       ...(i === join ? { action: joinAction(o) } : {}),
     })),
     footer: { text: ahead.islands.length === 1 ? words.gap ?? "Open Schedule" : "Open Schedule", open },

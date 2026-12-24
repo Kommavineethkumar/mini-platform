@@ -52,7 +52,7 @@ describe("whenIn", () => {
 describe("what each place is given", () => {
   const text = "Call the printer tomorrow at 10\nAsk about the blue paper\n- bring the sample";
   it("gives the first line as the title and the rest as notes, and never changes the words", () => {
-    const when = whenIn(text.split("\n")[0]!, now);
+    const when = whenIn(text.split("\n")[0], now);
     expect(dataFor("event", text, when)).toEqual({ title: "Call the printer tomorrow at 10", notes: "Ask about the blue paper\n- bring the sample", start: "2026-12-25T10:00" });
     expect(dataFor("task", text, when)).toEqual({ title: "Call the printer tomorrow at 10", notes: "Ask about the blue paper\n- bring the sample", due: "2026-12-25" });
     expect(dataFor("note", `  ${text}\n`)).toEqual({ text });

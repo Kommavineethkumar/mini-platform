@@ -16,7 +16,7 @@ export const DEST: Record<Dest, { label: string; icon: string; intent: string; /
 export const isDest = (v: unknown): v is Dest => typeof v === "string" && (DESTS as readonly string[]).includes(v);
 
 const QUESTION = /^(?:who|what|when|where|why|how|which|can|could|should|is|are|was|does|did)\b(?!\s*:)/i;
-export const firstLine = (text: string): string => text.trim().split("\n")[0]!.trim();
+export const firstLine = (text: string): string => text.trim().split("\n")[0].trim();
 
 /** Where Enter sends this. `out`: places no app here took, which are never suggested. */
 export function suggest(text: string, now: number, last: Dest, out: ReadonlySet<Dest> = new Set()): { to: Dest } {
@@ -39,12 +39,12 @@ const real = (y: number, m: number, d: number): Date | null => { const x = new D
 function timeIn(s: string): number | null {
   if (/\bnoon\b/i.test(s)) return 720;
   const half = /\b(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\b/i.exec(s);
-  if (half) { const h = Number(half[1]), m = Number(half[2] ?? 0); return h >= 1 && h <= 12 && m < 60 ? ((h % 12) + (half[3]!.toLowerCase() === "p" ? 12 : 0)) * 60 + m : null; }
+  if (half) { const h = Number(half[1]), m = Number(half[2] ?? 0); return h >= 1 && h <= 12 && m < 60 ? ((h % 12) + (half[3].toLowerCase() === "p" ? 12 : 0)) * 60 + m : null; }
   const clock = /(?:^|[^\d:.])(\d{1,2}):(\d{2})(?![\d:])/.exec(s) ?? /\bat\s+(\d{1,2})(?![\d:.%])\b/i.exec(s);
   if (!clock) return null;
   const h = Number(clock[1]), m = Number(clock[2] ?? 0);
   if (h > 23 || m > 59) return null;
-  return (h >= 1 && h < 7 && clock[1]!.length === 1 ? h + 12 : h) * 60 + m;
+  return (h >= 1 && h < 7 && clock[1].length === 1 ? h + 12 : h) * 60 + m;
 }
 
 function dayIn(s: string, now: Date): Date | null {
@@ -55,14 +55,14 @@ function dayIn(s: string, now: Date): Date | null {
   if (/\btomorrow\b/i.test(s)) return plus(1);
   if (/\b(?:today|tonight)\b/i.test(s)) return today;
   const dm = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+of)?\\s+${MONTH}\\b`, "i").exec(s), md = new RegExp(`\\b${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?![\\d:])\\b`, "i").exec(s);
-  const date = dm ? { d: Number(dm[1]), m: dm[2]! } : md ? { d: Number(md[2]), m: md[1]! } : null;
+  const date = dm ? { d: Number(dm[1]), m: dm[2] } : md ? { d: Number(md[2]), m: md[1] } : null;
   if (date) {
     const m = MONTHS.indexOf(date.m.slice(0, 3).toLowerCase());
     const here = real(today.getFullYear(), m, date.d);
     return here && here >= today ? here : real(today.getFullYear() + 1, m, date.d);
   }
   const wd = new RegExp(`\\b(${DAYS.join("|")})\\b(?!['’]s)`, "i").exec(s);
-  if (wd) { const n = (DAYS.indexOf(wd[1]!.toLowerCase()) - today.getDay() + 7) % 7; return plus(n || 7); }
+  if (wd) { const n = (DAYS.indexOf(wd[1].toLowerCase()) - today.getDay() + 7) % 7; return plus(n || 7); }
   return null;
 }
 

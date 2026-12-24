@@ -129,7 +129,7 @@ describe("Dashboard Ask the Agent", () => {
     const ask = vi.fn(async () => "intent" as const);
     const s = await mountAsk(ask);
     try {
-      await act(() => button(/^What needs my attention today/)!.click());
+      await act(() => button(/^What needs my attention today/)?.click());
       expect(ask.mock.calls).toEqual([["What needs my attention today?"]]);
       await type("Leave this draft here");
       expect(button(/^What needs my attention today/)).toBeUndefined();

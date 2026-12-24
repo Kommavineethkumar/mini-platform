@@ -33,13 +33,13 @@ export function sendable(store: Store, inst: Instance): TileSend | null {
 
 /** Mini's chooser says where it went, that nobody takes it, or that it failed; only no answer at all is left for us to say. */
 export async function sendOn(store: Store, s: TileSend): Promise<void> {
-  try { await store.host.sendIntent!(s.intent, s.data, true); }
+  try { await store.host.sendIntent?.(s.intent, s.data, true); }
   catch (e) { store.say(`Couldn't send that: ${asDashError(e).message}`, "warn"); }
 }
 
 /** Take a tile off, with a way back in the notice. */
 function takeOff(store: Store, inst: Instance): void {
-  const doc = store.doc.value!, index = doc.items.findIndex((i) => i.id === inst.id), custom = store.custom(inst), title = store.titleOf(inst);
+  const index = store.doc.value?.items.findIndex((i) => i.id === inst.id) ?? 0, custom = store.custom(inst), title = store.titleOf(inst);
   store.remove(inst.id);
   store.say(`${title} removed.`);
   store.toastAction.value = { label: "Undo", run: () => { if (store.restore(inst, index, custom)) store.say(`${title} is back.`); } };

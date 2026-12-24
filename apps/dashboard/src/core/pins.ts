@@ -93,7 +93,7 @@ export function pinTile(p: Pin): Omit<Instance, "id"> {
 function pinSize(p: Pin): Size {
   if (p.kind === "page") return "m";
   const rows = noteLines(noteBody(p)).flatMap((b) => b.text.split("\n")).reduce((n, t) => n + (t.trim() ? Math.ceil(t.length / 48) : 0), 0);
-  return rows > 5 ? "l" : "m";
+  return rows > 3 ? "l" : "m";
 }
 
 /** What the tile is called: the title it came with, else the page's site or the note's first words. */
@@ -142,8 +142,8 @@ export function noteLines(text: string): NoteLine[] {
     const code = fence || raw.trimStart().startsWith("```");
     if (raw.trimStart().startsWith("```")) fence = !fence;
     const c = code ? null : CHECK.exec(raw), i = code || c ? null : ITEM.exec(raw);
-    if (c) { out.push({ t: "check", at, depth: depthOf(c[1]!), done: c[2] !== " ", text: c[3]!.trim() }); return; }
-    if (i) { out.push({ t: "item", at, depth: depthOf(i[1]!), mark: /\d/.test(i[2]!) ? i[2]! : "•", text: i[3]!.trim() }); return; }
+    if (c) { out.push({ t: "check", at, depth: depthOf(c[1]), done: c[2] !== " ", text: c[3].trim() }); return; }
+    if (i) { out.push({ t: "item", at, depth: depthOf(i[1]), mark: /\d/.test(i[2]) ? i[2] : "•", text: i[3].trim() }); return; }
     const last = out[out.length - 1];
     if (last?.t === "md") last.text += `\n${raw}`;
     else if (raw.trim()) out.push({ t: "md", at, text: raw });
@@ -157,7 +157,7 @@ export function setCheck(text: string, nth: number, done: boolean): string {
   const row = checks[nth];
   if (!row) return text;
   const lines = text.split("\n");
-  lines[row.at] = lines[row.at]!.replace(/\[[ xX]\]/, done ? "[x]" : "[ ]");
+  lines[row.at] = lines[row.at].replace(/\[[ xX]\]/, done ? "[x]" : "[ ]");
   return lines.join("\n");
 }
 /** "2 of 5 done", or nothing for a note without boxes. */

@@ -151,7 +151,7 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
       const el = e.currentTarget as HTMLTextAreaElement;
       if (el.selectionStart !== el.value.length || el.selectionEnd !== el.value.length) return;
       e.preventDefault();
-      setPicked(DESTS[(DESTS.indexOf(to) + 1) % DESTS.length]!);
+      setPicked(DESTS[(DESTS.indexOf(to) + 1) % DESTS.length]);
     }
   };
   const hintId = `cap-${inst.id}`;
@@ -164,15 +164,15 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
         onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey} />
       <div class="c-bar">
         {blank ? idle((t) => void send("ask", t, false), busy) : (
-          <div class="cap-to" role="group" aria-label="Where it goes">
+          <fieldset class="cap-to" aria-label="Where it goes">
             {DESTS.map((d) => (
               <Button key={d} size="sm" icon={DEST[d].icon} kind={d === to ? "primary" : undefined} label={d === to ? `${DEST[d].label}, what Enter does` : DEST[d].label} onClick={() => void send(d, now(), true)}>
                 {DEST[d].label}{d === to && <span class="cap-enter" aria-hidden="true">↵</span>}
               </Button>
             ))}
-          </div>
+          </fieldset>
         )}
-        <span class={`g-status cap-said${said?.tone === "bad" ? " is-bad" : ""}`} id={hintId} role="status" aria-live="polite">{said ? said.text : blank ? null : <><span>{hint}</span><span class="cap-key" title="With the cursor at the end, the Down key goes to the next place"> · ↓ for another</span></>}</span>
+        <span class={`g-status cap-said${said?.tone === "bad" ? " is-bad" : ""}`} id={hintId} {...(preview ? {} : { role: "status", "aria-live": "polite" as const })}>{said ? said.text : blank ? null : <><span>{hint}</span><span class="cap-key" title="With the cursor at the end, the Down key goes to the next place"> · ↓ for another</span></>}</span>
         {said?.clear && <Button size="sm" kind="ghost" onClick={clear}>Clear</Button>}
       </div>
     </form>

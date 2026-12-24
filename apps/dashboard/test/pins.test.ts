@@ -9,13 +9,14 @@ import type { Doc, Instance } from "../src/core/types";
 
 const text = (t: string, more: Record<string, unknown> = {}, from = "dev.mini.notes") => pinFromIntent({ intent: "share.text", data: { text: t, ...more }, from });
 const page = (url: unknown, more: Record<string, unknown> = {}) => pinFromIntent({ intent: "share.url", data: { url, ...more }, from: "dev.mini.browser" });
+const need = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("nothing there"); return v; };
 const LIST = "# Shopping\n\n- [ ] milk\n- [x] eggs\n  - [ ] brown ones\n\nBefore noon.";
 
 describe("reading what was sent", () => {
   it("keeps a page's title, site and excerpt, and only a web address", () => {
     expect(page("https://example.com/a?b=1", { title: " A  page ", excerpt: "Words", extra: { x: 1 } })).toEqual({ kind: "page", url: "https://example.com/a?b=1", title: "A page", excerpt: "Words", from: "dev.mini.browser" });
     for (const bad of ["javascript:alert(1)", "file:///etc/passwd", "https://me:secret@example.com/", "nope", 4, null]) expect(page(bad)).toBeNull();
-    expect(pinTitle(page("https://www.example.com/a")!)).toBe("example.com");
+    expect(pinTitle(need(page("https://www.example.com/a")))).toBe("example.com");
   });
   it("takes the app from Mini, never from the data, and a way back only as a view and its params", () => {
     const p = text("hello", { from: "dev.evil", app: "dev.evil", back: { view: "main", params: { noteId: "n1" }, app: "dev.evil" } });
@@ -35,9 +36,9 @@ describe("reading what was sent", () => {
     expect(p.text.split("\n").at(-1)).toMatch(/^- \[ \] row number \d+$/);
   });
   it("comes back the same from storage, and a broken tile reads as none", () => {
-    const p = text(LIST, { title: "Shopping", back: { view: "main", params: { noteId: "n1" } } })!;
-    const doc = sanitizeDoc(JSON.parse(JSON.stringify({ items: [{ id: "a", ...pinTile(p) }], customs: {} })))!;
-    expect(pinOf(doc.items[0]!)).toEqual(p);
+    const p = need(text(LIST, { title: "Shopping", back: { view: "main", params: { noteId: "n1" } } }));
+    const doc = need(sanitizeDoc(JSON.parse(JSON.stringify({ items: [{ id: "a", ...pinTile(p) }], customs: {} }))));
+    expect(pinOf(doc.items[0])).toEqual(p);
     expect(pinOf({ ref: { t: "builtin", id: "page" }, input: { url: "javascript:1" } })).toBeNull();
     expect(pinOf({ ref: { t: "builtin", id: "clock" }, input: {} })).toBeNull();
   });
@@ -69,11 +70,11 @@ describe("a note's rows", () => {
 describe("the tile", () => {
   const doc = (items: Instance[]): Doc => ({ v: 1, items, customs: {}, edited: true, seeded: [] });
   it("is larger for a long list, and knows the same thing when it comes again, ticked or not", () => {
-    expect(pinTile(text("one line")!).size).toBe("m");
-    expect(pinTile(text(Array.from({ length: 9 }, (_, i) => `- [ ] ${i}`).join("\n"))!).size).toBe("l");
-    const p = text(LIST)!, d = doc([{ id: "a", ...pinTile({ ...p, text: setCheck(LIST, 0, true) } as NotePin) }]);
+    expect(pinTile(need(text("- [ ] a\n- [ ] b\n- [ ] c"))).size).toBe("m");
+    expect(pinTile(need(text(Array.from({ length: 9 }, (_, i) => `- [ ] ${i}`).join("\n")))).size).toBe("l");
+    const p = need(text(LIST)), d = doc([{ id: "a", ...pinTile({ ...p, text: setCheck(LIST, 0, true) } as NotePin) }]);
     expect(samePin(d, p)?.id).toBe("a");
-    expect(samePin(d, text(LIST, {}, "dev.mini.agent")!)).toBeUndefined();
+    expect(samePin(d, need(text(LIST, {}, "dev.mini.agent")))).toBeUndefined();
   });
   it("tells a hand-off given again from a new one", () => {
     const a = { intent: "share.text", data: { text: "x" }, from: "a.b" };
@@ -82,14 +83,14 @@ describe("the tile", () => {
     expect(arrivalMark(a, "p1")).not.toBe(arrivalMark({ ...a, data: { text: "y" } }, "p1"));
   });
   it("never travels in a shared layout or a team's, and stays when a shared layout is applied", () => {
-    const mine = doc([{ id: "c", ref: { t: "builtin", id: "clock" }, size: "s" }, { id: "a", ...pinTile(text("private words")!) }]);
+    const mine = doc([{ id: "c", ref: { t: "builtin", id: "clock" }, size: "s" }, { id: "a", ...pinTile(need(text("private words"))) }]);
     const { part, left } = dashboardPartOf(mine);
     expect(JSON.stringify(part)).not.toContain("private words");
     expect(part).toEqual({ items: [{ widget: "builtin:clock", size: "s" }] });
     expect(left).toBe(1);
     expect(parseWidgetKey("builtin:note")).toBeNull();
     expect(parseWidgetKey("builtin:capture")).toEqual({ t: "builtin", id: "capture" });
-    expect(docFromPart({ items: [{ widget: "builtin:links" }] }, [], mine)!.doc.items.map((i) => i.ref.t === "builtin" && i.ref.id)).toEqual(["links", "note"]);
+    expect(need(docFromPart({ items: [{ widget: "builtin:links" }] }, [], mine)).doc.items.map((i) => i.ref.t === "builtin" && i.ref.id)).toEqual(["links", "note"]);
     expect(MAX_ITEMS).toBeGreaterThan(2);
   });
 });
@@ -97,9 +98,9 @@ describe("the tile", () => {
 describe("sending a tile on", () => {
   const app: Instance = { id: "t1", ref: { t: "app", app: "dev.mini.teamboard", widget: "due" }, size: "m" };
   it("sends a page as a page and a note as its words, with a way back to the tile and nothing about where it came from", () => {
-    const p = page("https://example.com/", { title: "Ex", excerpt: "Words", back: { view: "main", params: { tab: "t9" } } })!;
+    const p = need(page("https://example.com/", { title: "Ex", excerpt: "Words", back: { view: "main", params: { tab: "t9" } } }));
     expect(tileSend({ id: "a", ...pinTile(p) }, undefined, "Ex")).toEqual({ intent: "share.url", data: { url: "https://example.com/", title: "Ex", excerpt: "Words", back: { view: "main", params: { tile: "a" } } } });
-    expect(tileSend({ id: "b", ...pinTile(text(LIST, { title: "Shopping" })!) }, undefined, "Shopping")).toEqual({ intent: "share.text", data: { text: LIST, title: "Shopping", back: { view: "main", params: { tile: "b" } } } });
+    expect(tileSend({ id: "b", ...pinTile(need(text(LIST, { title: "Shopping" }))) }, undefined, "Shopping")).toEqual({ intent: "share.text", data: { text: LIST, title: "Shopping", back: { view: "main", params: { tile: "b" } } } });
   });
   it("sends a list's rows as text, without the private ones", () => {
     const t = widgetText({ kind: "list", items: [{ title: "Ship the SDK", subtitle: "To do", badge: "Fri" }, { title: "Secret", private: true }, { title: "Write  tests" }] });

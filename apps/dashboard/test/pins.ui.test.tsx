@@ -28,21 +28,24 @@ const DECLS = [decl("dev.mini.notes", "pinned", { appName: "Notes" }), decl("dev
 const CLOCK = { id: "clock1", ref: { t: "builtin" as const, id: "clock" }, size: "s" as const };
 const host = (over = {}) => { const intents: { intent: string; data: Record<string, unknown>; choose?: boolean }[] = []; return Object.assign(labHost(DECLS, { sendIntent: async (intent: string, data: Record<string, unknown>, choose?: boolean) => { intents.push({ intent, data, choose }); return { ok: true, status: "ok" }; }, ...over }), { intents }); };
 const receive = async (s: { pins: { receive(a: Arrival, opened?: boolean): Promise<void> } }, a: Arrival, opened?: boolean) => { await act(async () => { await s.pins.receive(a, opened); }); await settle(); };
-const tile = (kind: string) => root.querySelector<HTMLElement>(`section.w[data-kind="${kind}"]`);
+const found = (kind: string) => root.querySelector<HTMLElement>(`section.w[data-kind="${kind}"]`);
+const tile = (kind: string): HTMLElement => { const t = found(kind); if (!t) throw new Error(`no ${kind} tile`); return t; };
+const dialogText = () => document.querySelector('[role="dialog"]')?.textContent;
+const items = (s: { doc: { value: { items: { id: string; size: string }[] } | null } }) => s.doc.value?.items ?? [];
 const TEAM = (mode: string) => ({ orgConfig: async () => ({ values: { layout: { items: [{ widget: "builtin:clock" }] }, layoutMode: mode } }) });
 
 describe("what lands", () => {
   it("puts a note on the Dashboard, brings it into sight with the focus on it, and says where it came from", async () => {
     const h = host(), { store } = await mountLab(root, { host: h, items: [CLOCK] });
     await receive(store, NOTE);
-    const t = tile("note")!;
+    const t = tile("note");
     expect(t.dataset.arrived).toBe("1");
     expect(document.activeElement).toBe(t);
     expect(t.getAttribute("aria-label")).toMatch(/^Shopping, medium, 2 of 2/);
     expect(root.querySelector(".mini-toast")?.textContent).toContain("“Shopping” is on your Dashboard.");
     expect(t.textContent).toContain("1 of 3 done");
     // The title is in the tile's header once, not again as the note's first line.
-    expect(t.textContent!.match(/Shopping/g)).toHaveLength(1);
+    expect(t.textContent?.match(/Shopping/g)).toHaveLength(1);
     await press(/^From Notes/);
     expect(h.opened).toEqual([{ app: "dev.mini.notes", view: "main", params: { noteId: "n1" } }]);
     store.dispose();
@@ -51,11 +54,11 @@ describe("what lands", () => {
   it("ticks a row on the tile, keeps it, and says the ticks stay there", async () => {
     const { store, mem } = await mountLab(root, { host: host(), items: [] });
     await receive(store, NOTE);
-    const box = tile("note")!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1]!;
+    const box = tile("note").querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1];
     await act(async () => { box.click(); });
     await settle();
-    expect(tile("note")!.textContent).toContain("2 of 3 done");
-    expect(tile("note")!.textContent).toContain("Ticks stay on this tile");
+    expect(tile("note").textContent).toContain("2 of 3 done");
+    expect(tile("note").textContent).toContain("Ticks stay on this tile");
     await act(async () => { await store.flush(); });
     expect(JSON.stringify(mem.get(DOC_KEY))).toContain("- [x] eggs");
     store.dispose();
@@ -64,9 +67,9 @@ describe("what lands", () => {
   it("opens a pinned page in the browser of the person's choice, and shows its site and words", async () => {
     const { store } = await mountLab(root, { host: host(), items: [] });
     await receive(store, PAGE);
-    expect(tile("page")!.textContent).toContain("example.com");
-    expect(tile("page")!.textContent).toContain("What it says");
-    expect(tile("page")!.textContent).toContain("From Browser");
+    expect(tile("page").textContent).toContain("example.com");
+    expect(tile("page").textContent).toContain("What it says");
+    expect(tile("page").textContent).toContain("From Browser");
     expect(button(/^From Browser/)).toBeUndefined(); // no way back was sent: words, not a button
     await press("Open A page, example.com");
     expect(sent).toEqual([{ intent: "open.url", data: { url: "https://www.example.com/a" } }]);
@@ -79,11 +82,11 @@ describe("what lands", () => {
     await receive(store, NOTE);
     await press("Undo");
     expect(store.doc.value).toEqual(before);
-    expect(tile("note")).toBeNull();
+    expect(found("note")).toBeNull();
     await receive(store, PAGE);
     await act(async () => { store.resize("clock1", "m"); });
     await press("Undo");
-    expect(store.doc.value!.items.map((i) => [i.id, i.size])).toEqual([["clock1", "m"]]);
+    expect(items(store).map((i) => [i.id, i.size])).toEqual([["clock1", "m"]]);
     store.dispose();
   });
 
@@ -91,7 +94,7 @@ describe("what lands", () => {
     const { store } = await mountLab(root, { host: host(), items: [] });
     await receive(store, PAGE);
     await receive(store, { ...PAGE, data: { url: "https://www.example.com/a", title: "Another title" } });
-    expect(store.doc.value!.items).toHaveLength(1);
+    expect(items(store)).toHaveLength(1);
     expect(store.toastText.value).toBe("“Another title” is already on your Dashboard.");
     expect(store.toastAction.value).toBeUndefined();
     store.dispose();
@@ -102,20 +105,20 @@ describe("what lands", () => {
     const wires: { intent?: (a: Arrival) => void; params?: (p: unknown) => void } = {};
     const wire = (initial: Arrival | null, params?: unknown) => wirePins({ view: { instance: "p1", params }, initial: () => initial, onIntent: (f) => { wires.intent = f; }, onParams: (f) => { wires.params = f; }, store });
     wire(NOTE);
-    await act(async () => { wires.intent!(NOTE); }); await settle();
-    expect(store.doc.value!.items).toHaveLength(2);
+    await act(async () => { wires.intent?.(NOTE); }); await settle();
+    expect(items(store)).toHaveLength(2);
     await press("Undo");
     // The page starts again with the same params: the pin the person undid does not come back.
     wire(NOTE);
-    await act(async () => { wires.intent!(NOTE); }); await settle();
-    expect(store.doc.value!.items).toHaveLength(1);
+    await act(async () => { wires.intent?.(NOTE); }); await settle();
+    expect(items(store)).toHaveLength(1);
     // Sent again by hand while it is open: that is a new one.
-    await act(async () => { wires.intent!(NOTE); }); await settle();
-    expect(store.doc.value!.items).toHaveLength(2);
+    await act(async () => { wires.intent?.(NOTE); }); await settle();
+    expect(items(store)).toHaveLength(2);
     expect(mem.has(PIN_MARK_KEY)).toBe(true);
-    await act(async () => { wires.params!({ tile: "clock1" }); }); await settle();
-    expect(tile("clock")!.dataset.arrived).toBe("1");
-    await act(async () => { wires.params!({ tile: "gone" }); }); await settle();
+    await act(async () => { wires.params?.({ tile: "clock1" }); }); await settle();
+    expect(tile("clock").dataset.arrived).toBe("1");
+    await act(async () => { wires.params?.({ tile: "gone" }); }); await settle();
     expect(store.toastText.value).toBe("That tile is no longer on your Dashboard.");
     store.dispose();
   });
@@ -123,7 +126,7 @@ describe("what lands", () => {
   it("says so when there is nothing it can keep", async () => {
     const { store } = await mountLab(root, { host: host(), items: [] });
     await receive(store, { intent: "share.url", data: { url: "file:///etc/hosts" }, from: "dev.mini.files" });
-    expect(store.doc.value!.items).toHaveLength(0);
+    expect(items(store)).toHaveLength(0);
     expect(store.toastText.value).toContain("It takes words and web pages.");
     store.dispose();
   });
@@ -133,7 +136,7 @@ describe("what lands", () => {
     await receive(store, NOTE);
     await act(async () => { store.toastText.value = undefined; store.announce.value = ""; aud = { presenting: true }; audience.value = aud as never; });
     await settle();
-    const t = tile("note")!;
+    const t = tile("note");
     for (const secret of ["Shopping", "milk", "1 of 3"]) { expect(t.textContent).not.toContain(secret); expect(t.getAttribute("aria-label")).not.toContain(secret); }
     expect(button("More for Note")).toBeDefined();
     store.dispose();
@@ -146,17 +149,16 @@ describe("a dashboard that is not only theirs", () => {
     const { store } = await mountLab(root, { host: h, mem });
     expect(store.followsTeam()).toBe(true);
     await receive(store, NOTE);
-    expect(tile("note")).toBeNull();
-    const dlg = document.querySelector('[role="dialog"]')!;
-    expect(dlg.textContent).toContain("Only you will see it.");
-    expect(dlg.textContent).toContain("Shopping");
+    expect(found("note")).toBeNull();
+    expect(dialogText()).toContain("Only you will see it.");
+    expect(dialogText()).toContain("Shopping");
     await press("Pin it");
-    expect(tile("note")).not.toBeNull();
+    expect(found("note")).not.toBeNull();
     expect(store.followsTeam()).toBe(false);
     await press("Undo");
     await settle();
     expect(store.followsTeam()).toBe(true);
-    expect(tile("note")).toBeNull();
+    expect(found("note")).toBeNull();
     store.dispose();
   });
 
@@ -164,10 +166,9 @@ describe("a dashboard that is not only theirs", () => {
     const h = host(TEAM("fixed"));
     const { store } = await mountLab(root, { host: h });
     await receive(store, NOTE);
-    expect(store.doc.value!.items).toHaveLength(1);
-    const dlg = document.querySelector('[role="dialog"]')!;
-    expect(dlg.textContent).toContain("Your organization sets this dashboard");
-    expect(dlg.textContent).toContain("This is still in Notes");
+    expect(items(store)).toHaveLength(1);
+    expect(dialogText()).toContain("Your organization sets this dashboard");
+    expect(dialogText()).toContain("This is still in Notes");
     await press("Send to…");
     expect(h.intents).toEqual([{ intent: "share.text", data: { text: LIST, title: "Shopping" }, choose: true }]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -183,22 +184,22 @@ describe("a tile's own menu", () => {
     const { store } = await mountLab(root, { host: h, items: [due] });
     await press("More for Due soon");
     expect([...document.querySelectorAll('[role="menuitem"]')].map((r) => r.textContent)).toEqual(["Send to…", "Edit widget…", "Remove"]);
-    await act(async () => { row("Send to…")!.click(); }); await settle();
+    await act(async () => { row("Send to…")?.click(); }); await settle();
     expect(h.intents).toEqual([{ intent: "share.text", data: { text: "- Ship the SDK · Fri", title: "Due soon", back: { view: "main", params: { tile: "due" } } }, choose: true }]);
     store.dispose();
   });
   it("opens with a right click too, closes with Escape, and takes a tile off with an Undo", async () => {
     const { store } = await mountLab(root, { host: host(), items: [] });
     await receive(store, NOTE);
-    await act(async () => { tile("note")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 })); }); await settle();
+    await act(async () => { tile("note").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 })); }); await settle();
     expect(row("Send to…")).toBeDefined();
     await key(document.activeElement ?? document.body, "Escape");
     expect(row("Send to…")).toBeUndefined();
     await press("More for Shopping");
-    await act(async () => { row("Remove")!.click(); }); await settle();
-    expect(tile("note")).toBeNull();
+    await act(async () => { row("Remove")?.click(); }); await settle();
+    expect(found("note")).toBeNull();
     await press("Undo");
-    expect(tile("note")).not.toBeNull();
+    expect(found("note")).not.toBeNull();
     store.dispose();
   });
   it("is not offered on a tile with nothing to send, and a fixed dashboard's only sends", async () => {
