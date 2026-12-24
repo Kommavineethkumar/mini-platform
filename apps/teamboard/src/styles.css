@@ -12,6 +12,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-head-row { display: flex; align-items: center; gap: var(--sp-25); min-height: 30px; }
 .tb-head-sub { flex: 1; min-width: 0; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-head-count { flex: none; font-size: var(--fs-meta); white-space: nowrap; }
+.tb-viewonly { flex: none; display: inline-flex; }
+/* On a phone the lock alone says it (its words stay for a screen reader), so Ask for access keeps its place in the line. */
+@media (max-width: 480px) {
+  .tb-viewonly > span > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tb-head-row:has(> .tb-viewonly) > .tb-head-count { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
 .tb-head-done { flex: none; font-size: var(--fs-meta); white-space: nowrap; }
 /* "2 of 9 done" says how many there are too; "9 tasks" stands in for it in a narrow pane. */
 @media (min-width: 481px) { .tb-head-count:has(~ .tb-head-done) { display: none; } }
@@ -475,7 +481,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 /* A heading that is not the sort yet shows, on hover or focus, the arrow a press would give it. */
 .tv-sort:not(.on) .tv-arrow { opacity: 0; }
 .tv-sort:not(.on):is(:hover, :focus-visible) .tv-arrow { opacity: .55; }
-.tv-c-title { width: 40%; min-width: 180px; }
+.tv-c-title { width: 40%; min-width: 240px; }
 .tv-open { display: block; max-width: 100%; padding: var(--sp-05) 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: var(--fw-medium); text-align: left; overflow-wrap: anywhere; border-radius: var(--c-btn-r, var(--r-xs)); }
 .tv-open:hover { text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: 3px; }
 /* What it holds never widens the column (a long blocker ends in an ellipsis instead). */
@@ -740,6 +746,7 @@ section.dr-work, div.dr-work { padding: 0; }
   .tb-bar > .tb-count ~ .ib { margin-left: 0; }
   .tb-head-row ~ .tb-bar > .mini-seg svg { display: none; } /* the words alone leave room for the count and More beside them */
 }
+@media (min-width: 481px) and (max-width: 560px) { .tb-bar > .tb-find { flex-basis: 52%; } } /* at 45% the views do fit here, and More stands alone under them */
 @media (max-width: 520px) {
   /* Delete keeps its icon and its name for a screen reader, so Save stays on the same line as Close. */
   .ts-delete { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -753,7 +760,7 @@ section.dr-work, div.dr-work { padding: 0; }
 }
 /* For a finger the buttons are larger, so the agent's has its own line sooner and Save stays beside Close. */
 @media (max-width: 440px) { :root[data-pointer="coarse"] .df:has(.ts-delete) > .ts-run { order: -1; flex: 1 0 100%; } }
-@media (max-width: 350px) { .tb-bar > .tb-find { flex-basis: 96px; } .tb-bar { column-gap: var(--sp-1); } .tb-bar > .tb-count { display: none; } .df:has(.ts-delete) > .ts-run { order: -1; flex: 1 0 100%; } }
+@media (max-width: 350px) { .tb-bar > .tb-find { flex-basis: 96px; } .tb-bar { column-gap: var(--sp-1); } .tb-bar > .tb-count { display: none; } .tb-bar > .tb-count ~ .ib { margin-left: auto; } .df:has(.ts-delete) > .ts-run { order: -1; flex: 1 0 100%; } }
 @media (pointer: coarse) {
   .tb-undo-btn, .tv-sort { min-height: 44px; }
   .tv-open { min-height: 44px; display: flex; align-items: center; }
