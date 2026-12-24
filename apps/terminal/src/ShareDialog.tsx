@@ -72,7 +72,7 @@ export function ShareDialog(p: {
   return (
     <Dialog width={640} onClose={p.onClose} title={draft.command === null ? "Share this text" : "Share this command"}
       sub={`Everyone in ${p.team} can read it. They get a copy of what is below, and nothing more: nobody can type in your terminal.`}
-      footer={<><Button onClick={p.onClose}>Cancel</Button><Button kind="primary" icon="share" busy={busy} disabled={busy || asks || !!wrong} onClick={share}>Share with {p.team}</Button></>}>
+      footer={<><Button onClick={p.onClose}>Cancel</Button><Button kind="primary" icon="users" busy={busy} disabled={busy || asks || !!wrong} onClick={share}>Share with {p.team}</Button></>}>
       <TextArea label="What should they look at? (optional)" value={note} rows={1} maxLength={NOTE_MAX} onInput={setNote} />
       {draft.command !== null && <TextArea label="Command" mono value={command} onInput={setCommand} rows={Math.min(4, command.split("\n").length)} hint={draft.untold ? WHY[draft.untold] : undefined} />}
       <div class="sharebody" ref={box}>
@@ -120,7 +120,7 @@ export function ShareSnippetDialog(p: {
     <Dialog width={560} onClose={p.onClose} title={draft.key ? "Change this snippet" : "Share this snippet"}
       sub={`Everyone in ${p.team} finds it in their snippets and can put it at their own prompt. It does not run until they press Enter.`}
       footer={<><Button onClick={p.onClose}>Cancel</Button>
-        <Button kind="primary" icon={draft.key ? undefined : "share"} busy={busy} disabled={busy || asks || long || !!wrong || !plainName(name) || !text.trim()} onClick={share}>{draft.key ? "Save for" : "Share with"} {p.team}</Button></>}>
+        <Button kind="primary" icon={draft.key ? undefined : "users"} busy={busy} disabled={busy || asks || long || !!wrong || !plainName(name) || !text.trim()} onClick={share}>{draft.key ? "Save for" : "Share with"} {p.team}</Button></>}>
       <Field label="Name" value={name} onInput={setName} error={long ? `Keep the name under ${NAME_MAX} characters.` : undefined} />
       <div class="sharebody" ref={box}>
         <TextArea label="Command" mono value={text} onInput={setText} rows={Math.min(8, Math.max(2, text.split("\n").length))} hint="{{name}} is a part that each person fills in." />

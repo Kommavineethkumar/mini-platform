@@ -25,7 +25,7 @@ import { ComponentChildren, JSX } from "preact";
 import { useRef } from "preact/hooks";
 import { Icon } from "../components";
 import { focusPlace, giveBack } from "../focusPlace";
-import { IconName } from "../icons";
+import type { IconOf } from "../icons";
 import { RollingTally } from "../roll";
 import "./chip.css";
 
@@ -64,7 +64,7 @@ function textOf(node: ComponentChildren): string {
  * button it is `aria-label`; on a static chip it is read from a visually hidden span and the visible body is hidden from
  * the accessibility tree, so the chip is read once, by its label. `class` adds classes after the kit's own.
  */
-export function Chip(props: { children?: ComponentChildren; tone?: ChipTone; size?: ChipSize; icon?: IconName | string; lead?: ComponentChildren; count?: ComponentChildren; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; onClick?: (e: MouseEvent) => void; onRemove?: () => void; removeLabel?: string; label?: string; title?: string; disabled?: boolean; describedBy?: string; id?: string; class?: string; style?: JSX.CSSProperties; tabIndex?: number }) {
+export function Chip<N extends string>(props: { children?: ComponentChildren; tone?: ChipTone; size?: ChipSize; icon?: IconOf<N>; lead?: ComponentChildren; count?: ComponentChildren; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; onClick?: (e: MouseEvent) => void; onRemove?: () => void; removeLabel?: string; label?: string; title?: string; disabled?: boolean; describedBy?: string; id?: string; class?: string; style?: JSX.CSSProperties; tabIndex?: number }) {
   const { children, tone = "neutral", size = "md", icon, lead, count, pressed, onClick, onRemove, disabled } = props;
   const ref = useRef<HTMLElement>(null);
   const interactive = onClick !== undefined || pressed !== undefined;

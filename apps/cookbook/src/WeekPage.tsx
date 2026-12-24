@@ -61,7 +61,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
   const menu = (m: Planned): MoreItem[] => [
     ...(m.dish ? [{ label: "Cook", icon: "play" as const, onSelect: () => plan.cook(m) }] : []),
     ...(!mayWrite ? [] : [
-      ...(takeOn && m.date >= desk.today && (m.cooks?.mine || m.cooks?.people.length) ? [m.cooks.mine ? { label: "Let someone else cook", icon: "undo" as const, onSelect: () => void say(m, false) } : { label: "Cook together", icon: "users" as const, onSelect: () => void say(m, true) }] : []),
+      ...(takeOn && m.date >= desk.today && (m.cooks?.mine || m.cooks?.people.length) ? [m.cooks.mine ? { label: "Let someone else cook", icon: "rotate-left" as const, onSelect: () => void say(m, false) } : { label: "Cook together", icon: "users" as const, onSelect: () => void say(m, true) }] : []),
       ...(eat && ahead(m) && !m.cooks?.mine ? [...(asksCook(m) && !m.eats?.mine ? [{ label: "I’m in", icon: "check" as const, onSelect: () => void eats(m, true) }] : []), ...(m.eats?.mine !== false ? [{ label: "Not this time", icon: "minus" as const, onSelect: () => void eats(m, false) }] : [])] : []),
       ...(m.dish ? [{ label: "Change servings", icon: "users" as const, sub: `${m.servings ?? ""}`, onSelect: () => setServing(m) }] : []),
       { label: "Move to…", icon: "move" as const, shortcut: "Alt+Down", onSelect: () => {}, rows: week.days.filter((d) => d.date !== m.date).map((d) => ({ label: d.when === "today" || d.when === "tomorrow" ? capital(d.when) : d.weekday, sub: dayAndMonth(d.date, desk.today), onSelect: () => void move(m, d.date) })) },

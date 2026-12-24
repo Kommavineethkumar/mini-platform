@@ -2271,7 +2271,7 @@ function TerminalMenu(p: {
         {p.tell && <MenuItem icon="chat" onClick={p.tell.askNew}>Ask in a new chat</MenuItem>}
         {send}
       </>}
-      {!p.selected && p.share && <MenuItem icon="share" onClick={p.share}>Share the last command…</MenuItem>}
+      {!p.selected && p.share && <MenuItem icon="users" onClick={p.share}>Share the last command…</MenuItem>}
       <MenuItem icon="doc" onClick={p.paste} shortcut={OS === "mac" ? "⌘V" : OS === "win" ? "Ctrl+V" : "Ctrl+Shift+V"}>Paste</MenuItem>
       <MenuItem icon="search" onClick={p.find} shortcut={`${MOD}F`}>Find…</MenuItem>
       {p.findFiles && <MenuItem icon="filter" onClick={p.findFiles}>Find in files</MenuItem>}
@@ -2279,7 +2279,7 @@ function TerminalMenu(p: {
         <MenuItem icon="agent" agent onClick={p.ask} shortcut={sk("askAgent")} sub={p.agentNote}>Ask the agent</MenuItem>
         {!snippetLater && <MenuItem icon="plus" onClick={p.saveSnippet}>Save selection as snippet…</MenuItem>}
         {send}
-        {p.share && <MenuItem icon="share" onClick={p.share}>Share selection…</MenuItem>}
+        {p.share && <MenuItem icon="users" onClick={p.share}>Share selection…</MenuItem>}
       </>}
       {!p.selected && !p.runAgain && send}
       {p.openCall && <MenuItem icon="term" onClick={p.openCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}

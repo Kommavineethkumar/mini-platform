@@ -3,7 +3,7 @@
 import type { ComponentChildren, JSX, RefObject, VNode } from "preact";
 import { h, Fragment, isValidElement, render, toChildArray } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { ICONS, type IconName } from "./icons";
+import { ICONS, type IconName, type IconOf } from "./icons";
 import { iconKnown, loadIcon } from "./iconLoad";
 import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
@@ -69,7 +69,7 @@ function iconNodes(markup: string): ComponentChildren | null {
  * 16-unit space (the line is stroke x 1.5 units on the grid, so a given stroke renders as the same pixels as before) and
  * is floored at 1.25 rendered pixels.
  */
-export function Icon({ name, size = 16, color = "currentColor", stroke = DEFAULT_STROKE, style }: { name: IconName | string; size?: number; color?: string; stroke?: number; style?: JSX.CSSProperties }) {
+export function Icon<N extends string>({ name, size = 16, color = "currentColor", stroke = DEFAULT_STROKE, style }: { name: IconOf<N>; size?: number; color?: string; stroke?: number; style?: JSX.CSSProperties }) {
   const d = ICONS[name as IconName] ?? ICONS["box"];
   const width = Math.round(Math.max(stroke * 1.5, (MIN_STROKE_PX * 24) / size) * 100) / 100;
   const nodes = iconNodes(d);
@@ -98,7 +98,7 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
  * roving grid's inactive cell, grid.ts). `busy` says its work is running (`aria-busy`) and changes nothing else:
  * `BusyButton` (pending.tsx) adds the look, by how long the work has run.
  */
-export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean; /** The key that presses it or brings the keyboard to it ("⇧⌘P", "Ctrl+Shift+P"), told to a screen reader. */ shortcut?: string }) {
+export function Button<N extends string>(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconOf<N>; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean; /** The key that presses it or brings the keyboard to it ("⇧⌘P", "Ctrl+Shift+P"), told to a screen reader. */ shortcut?: string }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
     <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
@@ -109,7 +109,7 @@ export function Button(props: { children?: ComponentChildren; kind?: BtnKind; si
   );
 }
 
-type IconButtonProps = { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string };
+type IconButtonProps<N extends string = string> = { icon: IconOf<N>; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string };
 
 function KitIconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut }: IconButtonProps) {
   const { anchor, tip } = useTooltip({ label: title ?? label, shortcut, disabled });
@@ -129,8 +129,8 @@ function KitIconButton({ icon, label, onClick, active, color, size = 16, disable
 /** An icon-only button: `label` is its accessible name and tooltip. `pressed` makes it a toggle; `active` only shows it selected.
  *  `shortcut` ("Mod+K") is shown after the label as keycaps. The tooltip is the kit's (tooltip.tsx) where the page has switched
  *  it on, else the OS `title`; a disabled button always keeps the `title`. */
-export function IconButton(props: IconButtonProps) {
-  if (getTooltipMode() === "kit") return <KitIconButton {...props} />;
+export function IconButton<N extends string>(props: IconButtonProps<N>) {
+  if (getTooltipMode() === "kit") return <KitIconButton {...(props as unknown as IconButtonProps)} />;
   const { icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut } = props;
   const tipTitle = shortcut ? shortcutTitle(title ?? label, shortcut) : (title ?? label);
   return (
@@ -141,7 +141,7 @@ export function IconButton(props: IconButtonProps) {
   );
 }
 
-export function Pill({ children, kind = "neutral", dot, icon }: { children?: ComponentChildren; kind?: Kind; dot?: boolean; icon?: IconName | string }) {
+export function Pill<N extends string>({ children, kind = "neutral", dot, icon }: { children?: ComponentChildren; kind?: Kind; dot?: boolean; icon?: IconOf<N> }) {
   const [bg, fg] = KIND[kind];
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "var(--fs-meta)", lineHeight: 1, padding: "var(--sp-1) var(--sp-2)", borderRadius: "var(--r-pill)", background: bg, color: fg, boxShadow: kind === "neutral" ? "inset 0 0 0 var(--bw) var(--hair)" : undefined, whiteSpace: "nowrap", flex: "none", fontWeight: "var(--fw-semibold)" }}>
@@ -349,7 +349,7 @@ export function fieldSpellcheck(type?: string, mono?: boolean): boolean {
   return !mono && !NON_PROSE_TYPES.has((type ?? "text").toLowerCase());
 }
 
-export function Field(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; onCompositionStart?: () => void; onCompositionEnd?: (v: string) => void; placeholder?: string; icon?: IconName | string; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string; /** Said as "required"; the form's own check still decides. */ required?: boolean }) {
+export function Field<N extends string>(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; onCompositionStart?: () => void; onCompositionEnd?: (v: string) => void; placeholder?: string; icon?: IconOf<N>; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string; /** Said as "required"; the form's own check still decides. */ required?: boolean }) {
   const id = useFieldId();
   return (
     <div style={{ width: props.width }}>
@@ -492,11 +492,11 @@ export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChi
   return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
-export function Tile({ icon, size = 28, color, bg, radius, svg, tone }: { icon?: IconName | string; size?: number; color?: string; bg?: string; radius?: number; svg?: string; tone?: "accent" }) {
+export function Tile<N extends string>({ icon, size = 28, color, bg, radius, svg, tone }: { icon?: IconOf<N>; size?: number; color?: string; bg?: string; radius?: number; svg?: string; tone?: "accent" }) {
   // color, bg and radius are the caller's choice and inline only when given; otherwise the class (and the look) draws the tile.
   return (
     <span class="mini-tile" data-tone={tone} style={{ width: size, height: size, flex: "none", borderRadius: radius, background: bg, color }}>
-      {svg ? <SvgIcon svg={svg} size={Math.round(size * 0.52)} /> : <Icon name={icon ?? "box"} size={Math.round(size * 0.52)} />}
+      {svg ? <SvgIcon svg={svg} size={Math.round(size * 0.52)} /> : <Icon name={(icon ?? "box") as string} size={Math.round(size * 0.52)} />}
     </span>
   );
 }
@@ -627,7 +627,7 @@ export function SettingRow({ title, sub, control, first }: { title: ComponentChi
 
 /** A page's title row. In a narrow pane `right` (its buttons) wraps under the title instead of squeezing the title and
  *  subtitle to a word per line: the title block asks for at least about 16 characters' room before it shares the row. */
-export function PageHead({ title, sub, right, icon, count }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; icon?: IconName | string; count?: ComponentChildren }) {
+export function PageHead<N extends string>({ title, sub, right, icon, count }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; icon?: IconOf<N>; count?: ComponentChildren }) {
   return (
     <div class="mini-pagehead" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-3)" }}>
       {icon && <Tile icon={icon} size={34} radius={10} />}
@@ -805,7 +805,7 @@ export function Table<T>({ columns, rows, rowKey, onRowClick, selected, compact,
 }
 
 /** `level` makes the title a heading that looks the same: for an empty state that is the whole page, so there is a heading to jump to. */
-export function Empty({ icon, title, sub, action, level }: { icon: IconName | string; title: ComponentChildren; sub?: ComponentChildren; action?: ComponentChildren; level?: 1 | 2 | 3 }) {
+export function Empty<N extends string>({ icon, title, sub, action, level }: { icon: IconOf<N>; title: ComponentChildren; sub?: ComponentChildren; action?: ComponentChildren; level?: 1 | 2 | 3 }) {
   const Title = level ? (`h${level}` as "h1" | "h2" | "h3") : "div";
   return (
     <div class="mini-empty">
@@ -1408,7 +1408,7 @@ export function longTip(text: string | undefined | null, from = 24): string | un
  * "Ctrl+Shift+P", "K") is drawn at the end as before and told to assistive technology as `aria-keyshortcuts` ("Meta+K"),
  * not read into the name; a hint that is not a key (a time, a count, "50%") stays words, after a comma, as `sub` does.
  */
-export function MenuItem({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconName | string; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
+export function MenuItem<N extends string>({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconOf<N>; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
   const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
   // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
   const tip = longTip(plainLabel(children));
@@ -1429,10 +1429,10 @@ export function MenuItem({ icon, children, shortcut, onClick, danger, agent, sel
 export const MenuSep = () => <div role="separator" class="mi-sep" />;
 
 /** One toast (the stack lives in toasts.tsx). */
-export function Toast({ text, action, onAction, icon = "check", sub, onDismiss }: { text: ComponentChildren; action?: string; onAction?: () => void; icon?: IconName | string; sub?: ComponentChildren; onDismiss?: () => void }) {
+export function Toast<N extends string>({ text, action, onAction, icon, sub, onDismiss }: { text: ComponentChildren; action?: string; onAction?: () => void; icon?: IconOf<N>; sub?: ComponentChildren; onDismiss?: () => void }) {
   return (
     <div role="status" class="mini-toast" style={{ minWidth: 300, maxWidth: 480 }}>
-      <span class="ti"><Icon name={icon} size={15} /></span>
+      <span class="ti"><Icon name={(icon ?? "check") as string} size={15} /></span>
       <span class="tt">{text}{sub && <span class="ts">{sub}</span>}</span>
       {action && <span class="ta"><Button size="sm" onClick={onAction}>{action}</Button></span>}
       {onDismiss && <button type="button" class="ib tx" aria-label="Dismiss" onClick={onDismiss}><Icon name="x" size={13} /></button>}

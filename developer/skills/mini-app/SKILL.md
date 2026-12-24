@@ -37,7 +37,7 @@ Use this to build for Mini with the `mini` command. Mini's own scaffold, check a
 - One primary action per view, at most about 6 controls in a toolbar and 5 tabs; put the rest in a "More" menu or a "More options" section.
 - Plain words in labels: no ids, JSON, setting keys or command syntax. Show actions only when they apply (a selection, a non-zero count).
 - Say what is there when nothing is: an empty screen names the first thing to do. A failure is a sentence, never a code.
-- Colours, type and spacing come from the kit's tokens, never written out. Icon names are the kit's own (the list is in the UI guidelines); an unknown name draws a plain box.
+- Colours, type and spacing come from the kit's tokens, never written out. Icon names are the kit's own (the list is in the UI guidelines); a wrong one is a type error.
 - The full rule is the "Simple first" section of the UI guidelines (`developer/ui-guidelines.md`).
 
 ## Declare only what you need

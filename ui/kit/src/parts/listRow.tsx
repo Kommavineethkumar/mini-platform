@@ -11,7 +11,7 @@
 // rendered beside the interactive element, never inside it.
 import type { ComponentChildren, JSX, Ref } from "preact";
 import { Icon } from "../components";
-import type { IconName } from "../icons";
+import type { IconOf } from "../icons";
 import "./listRow.css";
 
 export type ListRowSize = "sm" | "md" | "lg";
@@ -25,7 +25,7 @@ const ACTION_ROLES = new Set(["option", "menuitem", "menuitemradio", "menuitemch
 /** Roles an <a href> may carry (ARIA in HTML). With one of these, `href` renders a link that carries the role. */
 const LINK_ROLES = new Set(["link", "menuitem", "menuitemradio", "menuitemcheckbox", "option", "radio", "checkbox", "switch", "tab", "treeitem"]);
 
-interface ListRowOwnProps {
+interface ListRowOwnProps<N extends string = string> {
   /** The row's name. Truncates on one line unless `wrap`. */
   title: ComponentChildren;
   /** A second, muted line under the title. */
@@ -33,7 +33,7 @@ interface ListRowOwnProps {
   /** Leading slot (avatar, tile, checkbox mark). Wins over `icon`. */
   lead?: ComponentChildren;
   /** Shorthand for a leading kit Icon. */
-  icon?: IconName;
+  icon?: IconOf<N>;
   /** Trailing muted text: a count, a time, a shortcut. */
   meta?: ComponentChildren;
   /** Trailing slot after `meta` (badge, chevron). It sits inside the row's button or link: no buttons here, use `actions`. */
@@ -79,7 +79,7 @@ interface ListRowOwnProps {
   onMouseDown?: (e: JSX.TargetedMouseEvent<HTMLElement>) => void;
 }
 
-export type ListRowProps = ListRowOwnProps & Omit<JSX.HTMLAttributes<HTMLElement>, keyof ListRowOwnProps | "ref" | "children" | "checked">;
+export type ListRowProps<N extends string = string> = ListRowOwnProps<N> & Omit<JSX.HTMLAttributes<HTMLElement>, keyof ListRowOwnProps | "ref" | "children" | "checked">;
 
 /** What the row is rendered as, from its props: a link, a native button, or a div with a role (or none). */
 export function listRowKind(p: Pick<ListRowProps, "href" | "role" | "onClick" | "disabled">): "a" | "button" | "div" {
@@ -90,7 +90,7 @@ export function listRowKind(p: Pick<ListRowProps, "href" | "role" | "onClick" | 
 
 const present = (v: ComponentChildren) => v !== undefined && v !== null && v !== false;
 
-export function ListRow(props: ListRowProps) {
+export function ListRow<N extends string>(props: ListRowProps<N>) {
   const { title, sub, lead, icon, meta, trail, actions, href, target, rel, onClick, role, selected, current, active, disabled, danger,
     size = "md", wrap, level, tip, class: extraClass, style, tabIndex, rowRef, onKeyDown, onMouseDown, ...rest } = props;
   const kind = listRowKind(props);

@@ -71,7 +71,7 @@ export function RunbookDialog(p: {
       sub={`Everyone in ${p.team} can read it, put its commands in their own prompt and tick off the steps. No command runs until they press Enter.`}
       footer={leaving
         ? <><span class="sharehint" role="alert">What you wrote is not shared yet.</span><Button kind="danger" onClick={p.onClose}>Throw it away</Button><Button kind="primary" onClick={() => setLeaving(false)}>Keep writing</Button></>
-        : <><Button onClick={close}>Cancel</Button><Button kind="primary" icon={draft.key ? undefined : "share"} busy={busy} disabled={busy || asks} onClick={share}>{draft.key ? "Save for" : "Share with"} {p.team}</Button></>}>
+        : <><Button onClick={close}>Cancel</Button><Button kind="primary" icon={draft.key ? undefined : "users"} busy={busy} disabled={busy || asks} onClick={share}>{draft.key ? "Save for" : "Share with"} {p.team}</Button></>}>
       <div class="sharebody" ref={box}>
         <Field label="Name" value={draft.title} placeholder="Restart the staging queue" onInput={(title) => change({ ...draft, title })} error={draft.title.trim().length > NAME_MAX ? `Keep the name under ${NAME_MAX} characters.` : undefined} />
         <ol class="bookedit">
