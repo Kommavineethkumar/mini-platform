@@ -1,4 +1,4 @@
-// "Ask about these" (core/askSet.ts): the sources arrive with the words the person kept. A PDF of the workspace, or a note, is then
+// "Ask about these" (core/askSet.ts): the sources arrive with the words the person kept. A PDF or a file of the workspace, or a note, is then
 // read whole on this device, through the action the Agent reads it with anyway, and its chip takes the text after those words. A page
 // stays the quote it is: it is not open in an agent's tab, and the pages a person saved are for them alone. Nothing goes to a
 // model: the text waits on the message until the person sends it.
@@ -19,15 +19,23 @@ export function withWhole(a: ContextAttachment, output: unknown): ContextAttachm
     const text = pdfAttachText(output, room);
     return text ? { ...a, text: kept + text, part: /\nThe PDF goes on: the text stops on page \d+ of \d+[^\n]*$/.test(text) ? "start" : "whole" } : null;
   }
-  const raw = (output as { text?: unknown } | null)?.text, text = typeof raw === "string" ? raw.trim() : "";
+  const raw = a.from?.kind === "file" ? fileText(output) : (output as { text?: unknown } | null)?.text, text = typeof raw === "string" ? raw.trim() : "";
   if (!text) return null;
-  return text.length > room ? { ...a, text: `${kept}${text.slice(0, room).trimEnd()}\n\nThe note goes on: only its start is here.`, part: "start" } : { ...a, text: kept + text, part: "whole" };
+  return text.length > room ? { ...a, text: `${kept}${text.slice(0, room).trimEnd()}\n\nThe text goes on: only its start is here.`, part: "start" } : { ...a, text: kept + text, part: "whole" };
+}
+
+/** The text of a file as Files reads it; a picture has none. */
+function fileText(output: unknown): string {
+  const p = (output as { preview?: { content?: unknown; source?: unknown; rows?: unknown } } | null)?.preview;
+  if (Array.isArray(p?.rows)) return p.rows.map((r) => (Array.isArray(r) ? r.map(String).join("\t") : "")).join("\n");
+  return typeof p?.source === "string" ? p.source : typeof p?.content === "string" ? p.content : "";
 }
 
 /** The action that reads it, or nothing for a source the Agent has no reader for. */
 const readerOf = (a: ContextAttachment): { action: string; input: Record<string, unknown> } | null =>
   a.from?.kind === "document" ? { action: "reader.text.v1", input: { path: a.from.path, maxChars: MOST - 4 * SPARE } }
-    : a.from?.kind === "note" ? { action: "notes.get.v1", input: { id: a.from.id } } : null;
+    : a.from?.kind === "note" ? { action: "notes.get.v1", input: { id: a.from.id } }
+      : a.from?.kind === "file" ? { action: "files.read.v1", input: { path: a.from.path, trackRecent: false } } : null;
 
 /** `p`, or a refusal when it takes too long: the question is not held up by an app that never answers. */
 const inTime = <T>(p: Promise<T>): Promise<T> => new Promise((ok, no) => { const t = setTimeout(() => no(new Error("late")), WAIT_MS); p.then(ok, no).finally(() => clearTimeout(t)); });

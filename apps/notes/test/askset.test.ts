@@ -57,6 +57,8 @@ describe("an answer coming back", () => {
     expect(own).toBe("Both agree.\n\n> — Source: [Ring buffers](https://docs.example/ring) · via Browser\n>\n> — Source: Attention · papers/attention.pdf, page 3 · via Reader");
     expect(citesOf(own).map((c) => c.place)).toEqual([PAGE, PDF]);
     expect(answerBlock({ text: "x", sources: [PDF] }, true)).toBe("x\n\n> — Source: Attention, page 3 · via Reader");
+    const file: SourceRef = { kind: "file", path: "data/costs.csv", title: "Costs" };
+    expect([false, true].map((shared) => answerBlock({ text: "x", sources: [file] }, shared).split("\n").at(-1))).toEqual(["> — Source: Costs · data/costs.csv · via Files", "> — Source: Costs · via Files"]);
   });
   it("goes after the paragraph the caret is in, never between a quote and its source, else before the closing source list", () => {
     const at = (words: string) => NOTE.indexOf(words) + 1;

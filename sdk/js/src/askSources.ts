@@ -76,7 +76,7 @@ const many = (n: number, one: string, more: string): string => `${n} ${n === 1 ?
 
 /**
  * The hand-off for these sources, or null when there is nothing in them to ask about. Each place goes once with all its quotes, in
- * the order given. A page with no words kept from it is left out: the Agent opens no page for this. A PDF or a note goes without
+ * the order given. A page with no words kept from it is left out: the Agent opens no page for this. A PDF, a file or a note goes without
  * words, since the Agent can read it.
  */
 export function askSources({ askedIn, sources, own }: AskSourcesInput): Ask | null {
@@ -89,7 +89,7 @@ export function askSources({ askedIn, sources, own }: AskSourcesInput): Ask | nu
     const said = new Set(had.quotes.map((q) => oneLine(q.text)));
     had.quotes.push(...quotes.filter((q) => !said.has(oneLine(q.text))));
   });
-  const usable = [...by.values()].filter((s) => s.quotes.length || s.from?.kind === "document" || s.from?.kind === "note");
+  const usable = [...by.values()].filter((s) => s.quotes.length || s.from?.kind === "document" || s.from?.kind === "note" || s.from?.kind === "file");
   const bare = by.size - usable.length, room = ASK_LIMITS.sources - (own?.text.trim() ? 1 : 0);
   const kept = usable.slice(0, room), over = usable.length - kept.length;
   if (!kept.length) return null;
@@ -102,7 +102,7 @@ export function askSources({ askedIn, sources, own }: AskSourcesInput): Ask | nu
     const place = from && parseSource({ ...from, ...(title ? { title } : {}), ...(page ? { page } : {}), ...(quotes[0] ? { quote: quotes[0].text } : {}) });
     const name = title || (from ? sourceLabel(from.kind === "document" ? { ...from, page: undefined } : from) : "Something you kept");
     return {
-      kind: from?.kind === "page" ? "page" : from?.kind === "document" ? "file" : "text", title: name,
+      kind: from?.kind === "page" ? "page" : from?.kind === "document" || from?.kind === "file" ? "file" : "text", title: name,
       text: said.text || name, ...(place ? { from: place } : {}), part: said.count > 1 ? "quotes" : said.count ? "quote" : "bare",
     };
   });

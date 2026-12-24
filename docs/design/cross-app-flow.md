@@ -332,7 +332,7 @@ each page, PDF or note with all the words kept from it. Two fields make them a s
 source it holds (`quote`, `quotes`, or `bare` when no words were kept).
 
 * **Nothing is sent.** They wait on a new chat's message; `send` is ignored. What did not fit is said where the person pressed.
-* **The rest is read on this device.** The Agent reads a workspace PDF (`reader.text.v1`) or a personal note (`notes.get.v1`) whole and puts
+* **The rest is read on this device.** The Agent reads a PDF (`reader.text.v1`) or a file (`files.read.v1`) of the workspace, or a personal note (`notes.get.v1`), whole and puts
   the text after the kept words (`ui/askSetReads.ts`). Each chip says what it has: "whole text", "start of the text" or "quote only". A web
   page stays its quote: the pages a person saved are for them alone (Articles and the Browser refuse the Agent). A page with no words kept is left out.
 * **The answer stays with them** (`core/askSet.ts`). The model is told to answer from the attached text alone, to name the source after each

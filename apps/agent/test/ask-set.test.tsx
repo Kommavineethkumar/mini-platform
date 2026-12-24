@@ -48,6 +48,10 @@ describe("reading what can be read", () => {
     expect(long.part).toBe("start");
     expect(long.text).toContain("The PDF goes on: the text stops on page 2 of 90");
     expect(withWhole(pdf(), { pages: [] })).toBeNull();
+    // A file of the workspace, as Files previews it: rows as lines, a picture as nothing.
+    const file = { ...pdf(), part: "bare" as const, text: "costs.csv", from: { kind: "file" as const, path: "costs.csv" } };
+    expect(withWhole(file, { preview: { kind: "csv", size: 9, rows: [["Wall", "2.3"], ["Crane", "1"]] } })).toMatchObject({ part: "whole", text: "Wall\t2.3\nCrane\t1" });
+    expect(withWhole(file, { preview: { kind: "image", size: 9 } })).toBeNull();
     expect(withWhole({ ...pdf(), part: "bare", text: "Tides" }, pages)?.text.startsWith("[Page 1]")).toBe(true);
   });
 
