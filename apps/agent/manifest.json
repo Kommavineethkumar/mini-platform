@@ -4839,6 +4839,11 @@
       "features": [
         "calls"
       ]
+    },
+    {
+      "id": "coding.checks",
+      "range": "^1.0.0",
+      "optional": true
     }
   ],
   "provides": [

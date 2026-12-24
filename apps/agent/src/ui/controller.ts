@@ -46,7 +46,7 @@ import { playbookRunOptions } from "../core/playbook-run";
 import { pageFrom, pdfFrom } from "../core/sources";
 import { ATTACHMENT_RETRY_REVIEW, attachmentRetryNeedsReview } from "../core/resilience";
 import type { PreparedPlaybookRun } from "../core/playbooks";
-import { MAX_ATTACHMENTS, MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { MAX_ATTACHMENTS, MAX_PREFILL, NEW_CHAT, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { bookmarkPicksFrom, fileMatchesFrom, historyPicksFrom, linkChipText, pageMatches, fileNameOf, fileSearchQuery, fileSearchSource, currentPage, openTabsFrom, openPdfError, openPdfName, pdfAttachText, pdfSource, tabReadError, tabReadErrors, tabReadRetryable, tabText, videoChipText, videoReadError, PAGE_SUMMARY_PROMPT, VIDEO_SUMMARY_PROMPT, type FileMatch, type OpenTab, type TabFailure, type PagePick } from "./composerAdd";
 import { answerIcons, iconSourceOf } from "./answerIcons";
 import { keptMemoryParam, notesMemoryView } from "../core/kept";
@@ -2262,6 +2262,34 @@ export class Controller {
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
   }
 
+  /** The chat a hand-off names (`Launch.chat`), when it is on this device and still in use; else undefined, and it starts a new one. */
+  async chatOfLaunch(l: Launch): Promise<string | undefined> {
+    if (!l.chat || l.chat === NEW_CHAT) return undefined;
+    const conv = await this.store.getConversation(l.chat).catch(() => undefined);
+    return conv && !conv.archived ? conv.id : undefined;
+  }
+
+  /** What is said when the chat a hand-off names can no longer take it. */
+  sayNewChat(l: Launch) {
+    if (l.chat && l.chat !== NEW_CHAT) this.set({ info: "The chat that worked on this is archived or gone, so this is a new one." });
+  }
+
+  /** A hand-off for one chat (`ask.agent` with `chat`): opens that chat with the draft after what is typed there, or starts a new one. */
+  private async launchInChat(l: Launch): Promise<void> {
+    const id = await this.chatOfLaunch(l);
+    if (!id) {
+      this.enterNewChat(false);
+      void this.loadTemplates();
+      void this.restoreReview(undefined);
+      this.applyLaunch(l);
+      this.sayNewChat(l);
+      return;
+    }
+    const shown = this.state.conv?.id === id || (await this.open(id, undefined, { fresh: true }).catch(() => false));
+    if (shown && this.state.conv?.id === id) this.applyLaunch(l);
+    else this.set({ error: "The chat this was for could not be opened, so nothing was added." });
+  }
+
   /**
    * Customs (labs), round fifty-nine: a crossing is used once. A hand-off whose crossing was already used here (the Room's
    * saved arrangement reopened with the Agent pane's old params) is no hand-off: the chat list opens as it would, and the
@@ -2489,7 +2517,8 @@ export class Controller {
           };
           if (launch.crossing) void this.claimArrival(launch).then(take);
           else take(launch);
-        } else this.applyLaunch(launch);
+        } else if (launch.chat) void this.launchInChat(launch);
+        else this.applyLaunch(launch);
       }
     });
   }

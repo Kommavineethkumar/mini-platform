@@ -105,6 +105,10 @@
       "types": "./src/lastRun.ts",
       "default": "./src/lastRun.ts"
     },
+    "./coding-checks": {
+      "types": "./src/codingChecks.ts",
+      "default": "./src/codingChecks.ts"
+    },
     "./relay-rpc": {
       "types": "./src/relayRpc.ts",
       "default": "./src/relayRpc.ts"
