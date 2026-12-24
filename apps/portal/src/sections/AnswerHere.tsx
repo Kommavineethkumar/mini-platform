@@ -7,7 +7,7 @@ import { Button } from "@mini/kit";
 import { canWrite } from "@mini/sdk/conversations";
 import { addressParts, userAddress, type OrgNotification } from "@mini/types";
 import { clip } from "@mini/briefs/answer";
-import { asksHow, outcomeNote } from "@mini/briefs/handover";
+import { asksHow, outcomeNote, requestNote } from "@mini/briefs/handover";
 import * as api from "../portal";
 import { mini, toPortalError } from "../host";
 import { useResource } from "../kitx";
@@ -18,6 +18,7 @@ import { handed, handedWords, mayDecideTask, mayWriteMessages, mayWriteTasks, me
 import { begin, checkAnswer, finish, sendAnswer, setAnswer, takeTask, useAnswer } from "@mini/briefs/answer-store";
 import { Actions, Done, SayBox, answerKey, busy, holds, meOf, useFollow, useKeep, useMarkRead, type Draw } from "./answerParts";
 import { commentPorts, namesOf } from "./answerPorts";
+import { LookGood } from "./LookGood";
 import { LookOver } from "./LookOver";
 import { SayHow } from "./SayHow";
 import { TaskApproval } from "./TaskApproval";
@@ -44,6 +45,9 @@ export function AnswerHere(p: RowProps): ComponentChildren {
   if (n.kind === "task" && mayWriteTasks(me, n.workspaceId, n.projectId)) {
     if (asksHow(n.body) === bare(s.me.user.id)) return <SayHow {...p} n={n} s={s} />;
     const reply = (children: Draw) => <CommentReply {...p} n={n} s={s}>{children}</CommentReply>;
+    // A teammate asks for a look: "Looks good" is one press, and what should change is a reply.
+    if (requestNote(n.body, bare(s.me.user.id))?.asks === "review")
+      return <LookGood {...p} n={n} s={s} reply={(children, quiet) => <CommentReply {...p} n={n} s={s} asks="What should change?" quiet={quiet}>{children}</CommentReply>}>{p.children}</LookGood>;
     // Finished work waits for a word from whoever gave it; anybody else it was told to answers as to any comment.
     return outcomeNote(n.body, bare(s.me.user.id))?.came === "finished"
       ? <LookOver it={p.it} n={n} mark={p.mark} keep={p.keep} reply={reply}>{p.children}</LookOver> : reply(p.children);
@@ -62,7 +66,7 @@ const REPLIED = "Your reply was sent, but Mini could not mark this item as read.
 
 // ---------------------------------------------------------------- a mention in a task comment
 
-function CommentReply({ it, n, s, mark, keep, children }: RowProps & { n: Extract<OrgNotification, { kind: "task" }>; s: Session }) {
+function CommentReply({ it, n, s, mark, keep, asks, quiet, children }: RowProps & { n: Extract<OrgNotification, { kind: "task" }>; s: Session; /** What the box asks for, when it is not just a reply. */ asks?: string; /** Another answer comes first. */ quiet?: boolean }) {
   const id = answerKey(s, `reply:${n.taskId}:${n.commentId}`), me = s.me.user.id;
   const a = useAnswer(id, n.createdAt), { at, pressed } = useFollow(a);
   const ports = commentPorts(s.account, n.taskId);
@@ -80,8 +84,8 @@ function CommentReply({ it, n, s, mark, keep, children }: RowProps & { n: Extrac
     void sendAnswer(id, ports, me, { body, parentId: n.commentId, known: here.known });
   };
   return <>{children({
-    actions: isWaiting(it) || holds(a) ? <Actions at={at}>{!a.open && <Button size="sm" label={replyLabel(n)} onClick={open}>Reply</Button>}</Actions> : undefined,
-    panel: a.open === "reply" && <SayBox id={id} a={a} title={`Reply to ${n.sender}`} label={`Reply to ${to?.name ?? n.sender}`} send="Send reply"
+    actions: isWaiting(it) || holds(a) ? <Actions at={at}>{!a.open && <Button size="sm" kind={quiet ? "ghost" : undefined} label={replyLabel(n)} onClick={open}>Reply</Button>}</Actions> : undefined,
+    panel: a.open === "reply" && <SayBox id={id} a={a} title={`Reply to ${n.sender}`} label={asks ?? `Reply to ${to?.name ?? n.sender}`} send="Send reply"
       wait={!here} problem={replyProblem(body)} onSend={send} onCheck={() => { pressed(); void checkAnswer(id, ports, me); }} onClose={close}
       tells={here ? `${to ? `${to.name} is told.` : "Nobody is told: Mini cannot tell who wrote this."} Everyone on the board can read it.`
         : found ? "This comment is no longer on the task, so it cannot be answered here. Open it on the board."

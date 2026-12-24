@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OrgNotification } from "@mini/types";
-import { askHowBody, handoverBody, movedBody, readyBody, remindBody, stuckBody, takeBody, trackBody } from "@mini/briefs/handover";
+import { askHowBody, handoverBody, looksGoodBody, movedBody, readyBody, remindBody, stuckBody, takeBody, trackBody } from "@mini/briefs/handover";
 import { CollaborationInbox } from "./sections/CollaborationInbox";
 import { ProjectHome } from "./sections/ProjectHome";
 import { SessionProvider, type Session } from "./session";
@@ -534,6 +534,102 @@ it("lists an ask and its reminder once, and one answer reads both", async () => 
   await type("The second one is wrong");
   await press("Send reply");
   expect(comments.at(-1)).toMatchObject({ body: "@{ana} The second one is wrong", thread: { parentId: ask.id } });
+  expect(notices.map(n => !!n.readAt)).toEqual([true, true]);
+});
+
+it("says that a teammate asks for a look and at what, and “Looks good” tells them once for two presses, then read", async () => {
+  const ask = mentioned(readyBody("ben", "Only the prices on the second page"));
+  await mount();
+  expect(text()).toContain("Ana Ruiz asks you to look at Launch page");
+  expect(text()).toContain("Only the prices on the second page");
+  expect(text()).not.toContain("Ready for review");
+  expect(text()).toContain("Your answer tells Ana Ruiz.");
+  expect(names()).toEqual(["Looks good, tell Ana Ruiz about Launch page", "Reply to Ana Ruiz in Launch page", "Open thread"]);
+  await press("Looks good", 2);
+  expect(comments.slice(1)).toMatchObject([{ body: looksGoodBody("ana"), thread: { parentId: ask.id } }]);
+  expect(posts()).toHaveLength(1);
+  expect(text()).toContain("Told Ana Ruiz");
+  expect(document.activeElement?.textContent).toBe("Told Ana Ruiz");
+  expect(calls).toContain("POST /orgs/one/notifications/n1/read");
+  await vi.waitFor(() => expect(text()).not.toContain("Told Ana Ruiz"), { timeout: 4000 });
+  expect(names()).toEqual(["Open thread"]);
+});
+
+it("asks what should change when a look is answered with a reply, and steps back while it is written", async () => {
+  mentioned(readyBody("ben"));
+  await mount();
+  await press("Reply");
+  expect(root.querySelector(".pt-answer")?.textContent).toContain("What should change?");
+  expect(has("Looks good")).toBe(false);
+  await press("Close");
+  expect(has("Looks good")).toBe(true);
+  await press("Reply"); await type("The date"); await press("Send reply");
+  expect(comments.at(-1)?.body).toBe("@{ana} The date");
+  expect(text()).toContain("Replied");
+  expect(has("Looks good")).toBe(false);
+});
+
+it("does not say “Looks good” again when it was said before the row was drawn, or between the look and the press", async () => {
+  const ask = mentioned(readyBody("ben", "The prices"));
+  await mount();
+  say({ id: "ben", name: "Ben Oduya" }, looksGoodBody("ana"), ask.id);
+  await press("Looks good");
+  expect(posts()).toEqual([]);
+  expect(text()).toContain("You already said that it looks good.");
+  await act(() => render(null, root));
+  forgetAnswers();
+  await mount();
+  expect(text()).toContain("You already said that it looks good.");
+  expect(has("Looks good")).toBe(false);
+  await press("Mark as read");
+  expect(notices[0]?.readAt).toBeTruthy();
+});
+
+it("says that a newer request took the place of this one instead of answering it", async () => {
+  mentioned(readyBody("ben", "The prices"));
+  await mount();
+  say(ANA, readyBody("cleo", "The whole page"));
+  await press("Looks good");
+  expect(posts()).toEqual([]);
+  expect(text()).toContain("There is a newer request for a look at this task.");
+  expect(has("Looks good")).toBe(false);
+});
+
+it("keeps the row and says why when “Looks good” is refused, and checks a lost one before it may go again", async () => {
+  mentioned(readyBody("ben", "The prices"));
+  let fault: unknown = { code: "forbidden", status: 403, message: "You can only read this project now." }, cut = false;
+  on = (method, path) => { if (path.endsWith("/comments") && ((fault && method === "POST") || cut)) { cut = fault === down; throw fault; } return undefined; };
+  await mount();
+  await press("Looks good");
+  expect(root.querySelector("[role=alert]")?.textContent).toBe("Not sent. You can only read this project now.");
+  expect(notices[0]?.readAt).toBeNull();
+  fault = down;
+  await press("Looks good");
+  expect(text()).toContain("could not confirm that this arrived");
+  expect(has("Looks good")).toBe(false);
+  cut = false; fault = undefined;
+  await press("Check again");
+  expect(text()).toContain("did not arrive. You can send it again.");
+  await press("Looks good");
+  expect(comments.filter(c => c.author.id === "ben")).toHaveLength(1);
+  expect(text()).toContain("Told Ana Ruiz");
+});
+
+it("tells a viewer what they are asked and offers only to open it", async () => {
+  mentioned(readyBody("ben", "The prices"));
+  await mount(session("member", "member", "viewer"));
+  expect(text()).toContain("Ana Ruiz asks you to look at Launch page");
+  expect(names()).toEqual(["Open thread"]);
+});
+
+it("keeps the reminder on a request for a look, and “Looks good” reads both", async () => {
+  const ask = mentioned(readyBody("ben", "The prices")), again = say(ANA, remindBody("ben", "look"), ask.id);
+  notices.push(notice({ id: "n2", kind: "task", commentId: again.id, body: again.body, createdAt: again.createdAt }));
+  await mount();
+  expect(root.querySelectorAll("[data-need]")).toHaveLength(1);
+  expect(text()).toContain("Reminded ");
+  await press("Looks good");
+  expect(comments.at(-1)).toMatchObject({ body: looksGoodBody("ana"), thread: { parentId: ask.id } });
   expect(notices.map(n => !!n.readAt)).toEqual([true, true]);
 });
 
