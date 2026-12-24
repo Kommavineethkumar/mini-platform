@@ -270,7 +270,7 @@ describe("asking the same question again", () => {
     await tick(30);
     expect([...both].sort()).toEqual(["changed", "told"]);
     expect([...asha.sent, ...cleo.sent].map((s) => s.body)).toEqual(["@{user:u_ben} Question on the Design board, about Pricing: is 12 right?"]);
-    const ask = (ben.room.get(T)?.value as { ask: { note: string; on?: number; earlier: string[] } }).ask;
+    const ask = (ben.room.get(T) as unknown as { value: { ask: { note: string; on?: number; earlier: string[] } } }).value.ask;
     expect(ask.on).toBeUndefined();
     expect(ask.earlier).toEqual(["note-0001"]);
     expect(ben.asks?.opener("note-0001")).not.toBeNull();
@@ -283,7 +283,7 @@ describe("asking the same question again", () => {
     const net = relay(), asha = await person(net, ASHA, { chat: { send: async () => undefined } as Partial<CanvasChat> }), vic = await person(net, { id: "u_vic", name: "Vic" }, { role: "viewer", chat: { canWrite: false } });
     await start(asha);
     expect(await again(vic)).toBe("offline");
-    expect((vic.room.get(T)?.value as { ask: { note: string } }).ask.note).toBe("note-0001");
+    expect((vic.room.get(T) as unknown as { value: { ask: { note: string } } }).value.ask.note).toBe("note-0001");
     expect(await again(asha)).toBe("not");
     expect(asha.text()).toContain("Ben has not been told yet");
 
@@ -299,6 +299,6 @@ describe("asking the same question again", () => {
     const net = relay(), asha = await person(net, ASHA), ben = await person(net, BEN, { focus: null });
     await start(asha);
     await act(async () => { ben.asks?.open(T, true); }); await tick(30);
-    expect(ben.host.querySelector("form[aria-label^=Reply]")).not.toBeNull();
+    expect(document.activeElement?.closest("form[aria-label^=Reply]")).not.toBeNull();
   });
 });

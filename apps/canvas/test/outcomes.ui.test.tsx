@@ -201,6 +201,7 @@ it("gives a task nobody has to the person who was picked, once for two presses, 
   expect(props.say).toHaveBeenCalledWith("Ben has the task now and will be told.", true);
   expect(button("Give “Write” to someone")).toBeUndefined();
   expect(button("Open “Write” on the Board")).toBeDefined();
+  expect(document.activeElement?.textContent).toContain("Write");
 });
 
 it("leaves a task with whoever took it meanwhile, and says who that is", async () => {

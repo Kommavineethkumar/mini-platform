@@ -213,7 +213,8 @@ export function useAsks(o: {
         const receipt = chat.conversation && chat.me ? await chat.readSendReceipt(a.note, chat.conversation.id, chat.me) : undefined;
         if (receipt) { settle(a.note, "told"); return; }
         // An id is sent once: a new try is a new id, which the thread has to know first.
-        const note = uuid(), saved = await write(id, (now) => (now.ask?.note === a.note ? { ...now.ask, note } : null));
+        // They hear of it only now, so a working day until it may be asked again starts now too.
+        const note = uuid(), saved = await write(id, (now) => (now.ask?.note === a.note ? { ...now.ask, at: Date.now(), note } : null));
         settle(a.note, "not");
         if (saved) await send(id, saved, wordsOf(id, saved.ask ?? a));
         else setProblem("This thread changed meanwhile. Look at it again.");

@@ -125,7 +125,8 @@ export function OutcomesPanel(p: OutcomesProps) {
   const now = useRef(p);
   now.current = p;
   // The button that was pressed goes with what it did: the keyboard stays with its row, or with the list.
-  const at = useRef<string | null>(null);
+  const at = useRef<string | null>(null), [, settle] = useState(0);
+  const stay = (row: string) => { at.current = row; settle((n) => n + 1); };
   useLayoutEffect(() => {
     if (!at.current || document.activeElement !== document.body || !panel.current) return;
     const row = panel.current.querySelector<HTMLElement>(`[data-row="${CSS.escape(at.current)}"] button`);
@@ -137,7 +138,7 @@ export function OutcomesPanel(p: OutcomesProps) {
   const given = tasks.find((t) => t.task === giving);
   const late = (t: TaskRow): string | null => { const s = t.standing; return s.is === "gone" ? "This task is no longer on the Board." : s.is !== "known" ? null : s.state.done ? "This task is done now." : s.state.holder ? `${s.state.holder} has this task now.` : null; };
 
-  const loose = useLooseEnds(p.leads, p.makeOne, ({ text, problem }) => { at.current = "made"; if (text) p.say(text, true); setProblem(problem); if (problem && !panel.current) p.say(problem, false); });
+  const loose = useLooseEnds(p.leads, p.makeOne, ({ text, problem }) => { stay("made"); if (text) p.say(text, true); setProblem(problem); if (problem && !panel.current) p.say(problem, false); });
 
   const [asking, setAsking] = useState<ThreadId | null>(null), sending = useRef(false);
   const tellThem = async (q: Question, again: boolean) => {
@@ -147,7 +148,7 @@ export function OutcomesPanel(p: OutcomesProps) {
     setAsking(q.thread); setProblem(null);
     const out = again ? await ask.again(q.thread).catch(() => "offline" as const) : await ask.tell(q.thread).then(() => null, () => null);
     sending.current = false;
-    at.current = q.thread;
+    stay(q.thread);
     setAsking(null);
     if (out === "told") p.say(`${who} was asked again.`, true);
     else if (out === "changed") setProblem(`Somebody answered, closed or asked this again meanwhile, so ${who} was not told now.`);
@@ -237,7 +238,7 @@ export function OutcomesPanel(p: OutcomesProps) {
       </div>
     </aside>
     {given && p.give && <GiveTaskDialog key={given.task} to={p.give} task={given.task} title={given.title} me={p.me} now={late(given)} onClose={() => setGiving(null)}
-      onGiven={(who) => { at.current = given.task; setGiving((was) => (was === given.task ? null : was)); reads.again(); p.say(who.id === p.me ? "The task is yours now." : `${who.name} has the task now and will be told.`, true); }}
+      onGiven={(who) => { stay(given.task); setGiving((was) => (was === given.task ? null : was)); reads.again(); p.say(who.id === p.me ? "The task is yours now." : `${who.name} has the task now and will be told.`, true); }}
       onChanged={reads.again} onLate={p.say} />}
     {/* Beside the panel and not in it: a panel holds what is laid over it to its own size. */}
     {sharing && p.share && <ShareOutcomes to={p.share} now={text()} draft={p.draft} onClose={() => setSharing(false)} onShared={() => { setSharing(false); setShared(true); }}
