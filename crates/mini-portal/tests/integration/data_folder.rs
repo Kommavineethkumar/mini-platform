@@ -26,7 +26,7 @@ fn a_new_data_folder_and_its_database_are_for_the_portals_user_only() {
 }
 
 #[test]
-fn starting_again_closes_a_data_folder_that_was_open_to_others() {
+fn starting_again_sets_the_folders_permissions() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("portal");
     drop(start_at(&data, false, vec![]));
