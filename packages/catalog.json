@@ -9237,14 +9237,14 @@
   },
   {
     "packageId": "dev.mini.builder",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "sha256": "35d5be851e5a4cc087c8b3d54c93777a72bad24598e11b339c5efd1f00ac547b",
     "size": 634962,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
       "name": "Builder",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -9295,6 +9295,11 @@
         {
           "id": "shell.views",
           "reason": "Open Creative or Canvas when you choose Get feedback in a session or Put on a board, with your app's name and outline, and open the board or session an idea came from."
+        },
+        {
+          "id": "shell.sidebar",
+          "create": "New app",
+          "reason": "List your apps in Mini's sidebar, so you can go from one to another and see which one is building."
         }
       ],
       "actions": [
@@ -9323,14 +9328,14 @@
         {
           "id": "builder.draft.create.v1",
           "title": "Start an app draft",
-          "description": "Use this when the person asks for a new small app, tool, tracker, widget or bot to be made for them. It starts a draft in Builder from one sentence that describes the app, or from a name and a list of interface blocks, and says which words it made something from and which it could not make. It only writes a draft: nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder to look at the draft; installing it is their own press of Install and the install review. Do not use it to change an app or a draft that already exists.",
+          "description": "Use this when the person asks for an app, tool, tracker, widget or new ability for Mini to be made for them. Put everything they said they need in \"sentence\": who uses it, the lists and what each entry holds, the views, what it should do by itself, and what Mini should be able to ask it. It keeps an app draft in Builder and builds nothing yet: when the person opens the draft in Builder, their words are in the box, and pressing Make it builds the whole app. Nothing is installed, shared or published, and it works while Builder is closed. Tell the person to open Builder, choose the app under Your apps and press Make it; adding it to Mini is their own press after that. Do not use it to change an app that already exists. The answer also says which words a plain template made something from, for a Mini with no AI model.",
           "input": {
             "type": "object",
             "properties": {
               "sentence": {
                 "type": "string",
-                "maxLength": 600,
-                "description": "What the app should do, in the person's own words. Builder picks the blueprint, the name and the surfaces from it."
+                "maxLength": 2000,
+                "description": "What the app should do, in the person's own words, as fully as they said it. One line per part is fine."
               },
               "name": {
                 "type": "string",
@@ -9379,6 +9384,10 @@
               "name": {
                 "type": "string"
               },
+              "next": {
+                "type": "string",
+                "description": "What the person does next. Pass it on in your own words."
+              },
               "understood": {
                 "type": "array",
                 "description": "The words Builder made something from, and what each made.",
@@ -9424,6 +9433,7 @@
             "required": [
               "draftId",
               "name",
+              "next",
               "understood",
               "notMade"
             ]
@@ -9515,6 +9525,13 @@
           "type": "boolean",
           "title": "Labs: Set up by talking",
           "description": "Start a new app with a short conversation: Builder asks one thing at a time and a card beside it fills in as you answer, every field changeable by hand, and nothing changes until you press Create app. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsNoCode",
+          "type": "boolean",
+          "title": "Labs: No-code view",
+          "description": "Make an app by describing it, with the chat beside the live app. Brings the ways to change it by hand (select a part, edit text, style), comparing versions, ideas from your app, lining up changes and asking without changing.",
           "default": false
         },
         {
@@ -9688,8 +9705,6 @@
       ],
       "roles": [
         "desktop",
-        "server",
-        "desktop",
         "server"
       ],
       "minHost": "0.1.0",
@@ -9730,14 +9745,14 @@
   },
   {
     "packageId": "dev.mini.canvas",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "sha256": "a1c13abb06d9dab231e92fc0521aa23704e2ff5f1e595caac8d945de5c2a7859",
     "size": 520034,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
       "name": "Canvas",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -9789,7 +9804,8 @@
         },
         {
           "id": "shell.sidebar",
-          "reason": "Show the boards you pin in Mini's sidebar"
+          "create": "New board",
+          "reason": "Show your boards in Mini's sidebar, so you can go from one to another"
         }
       ],
       "actions": [
@@ -10305,83 +10321,6 @@
           "default": false
         },
         {
-          "key": "labsTurn",
-          "type": "boolean",
-          "title": "Labs: Turn by a corner",
-          "description": "Just outside each corner of one selected shape, the pointer shows a small curved arrow: drag there to turn the shape about its centre. The angle shows beside the pointer, the shape settles on upright or a quarter turn when it comes within a few degrees, and holding Shift turns it in 15 degree steps. Escape puts it back. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsSprout",
-          "type": "boolean",
-          "title": "Labs: Sprout",
-          "description": "With one shape selected, a small round + sits just outside each of its sides. Point at one to see, faintly, the shape that would grow there; click it to add that shape, joined by an arrow, and selected so you can type into it or click again. It is the same as quick-add with Alt and an arrow key. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsGaps",
-          "type": "boolean",
-          "title": "Labs: Even gaps",
-          "description": "While you move a shape among others in a row or a column, it also snaps where the space beside it matches a space already there: halfway between two neighbours, or one more step along an evenly spaced row. The equal spaces are marked with their size while you hold it. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsTallies",
-          "type": "boolean",
-          "title": "Labs: Frame tallies",
-          "description": "Each frame on the board shows, after its name, how many things it holds, and when they are coloured in more than one way, a thin bar with each colour's share, so a column of done and doing notes reads as a progress bar. The count pulses when it changes, by you or by someone else. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsLoops",
-          "type": "boolean",
-          "title": "Labs: Loops",
-          "description": "In a diagram, the line that goes back to an earlier step (a retry, a review that sends work back, a feedback loop) is drawn dashed, a little quieter, with soft corners and a small turning arrow, so the forward path reads first and every way back is easy to find. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsPorts",
-          "type": "boolean",
-          "title": "Labs: Side dots",
-          "description": "While you draw a line, or drag one of its ends, the shapes near your pointer show a small dot on each side. Aim at a dot and the line lands on that side and stays there; a dot also catches the line from just outside its shape. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsLantern",
-          "type": "boolean",
-          "title": "Labs: Lit grid",
-          "description": "The board's dots brighten softly around your pointer, and in each collaborator's colour around where they are pointing or what they have selected, so you can see where everyone is working. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsFlow",
-          "type": "boolean",
-          "title": "Labs: Follow the flow",
-          "description": "Select a shape in a diagram to see where it leads: dots travel down its arrows for a few seconds, each shape it reaches shows how many steps away it is, and the lines that lead in show quieter dots. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsDiagram",
-          "type": "boolean",
-          "title": "Labs: Describe a diagram",
-          "description": "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it for you to preview and insert. Your description and the selected shapes' labels are sent to that model. Off by default.",
-          "default": false
-        },
-        {
-          "key": "labsDroplet",
-          "type": "boolean",
-          "title": "Labs: Liquid selection bar",
-          "description": "The bar above a selection becomes liquid glass: it arrives as a drop that names what you picked, splits into its colour, the commands you use most for it, More and Done, and a drop swells into a menu when pressed. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsTrail",
-          "type": "boolean",
-          "title": "Labs: Where work has been",
-          "description": "What another app puts on a board keeps the path it came by: the notice shows every app it passed through as a line of chips, each opening that stop again, and Make an app from this or Start a session about this from those shapes carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
           "key": "labsSpotlight",
           "type": "boolean",
           "title": "Labs: Spotlight",
@@ -10478,11 +10417,86 @@
           "title": "Labs: Speaker notes",
           "description": "Write what to say over each slide. Speaker notes in the command menu opens a small panel for the frame in hand and says how long the notes take to say. While you present, the notes show above your controls with the next slide and the pace, to you alone; people following along never see them. Copy speaker notes copies the whole talk in slide order. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsTurn",
+          "type": "boolean",
+          "title": "Labs: Turn by a corner",
+          "description": "Just outside each corner of one selected shape, the pointer shows a small curved arrow: drag there to turn the shape about its centre. The angle shows beside the pointer, the shape settles on upright or a quarter turn when it comes within a few degrees, and holding Shift turns it in 15 degree steps. Escape puts it back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSprout",
+          "type": "boolean",
+          "title": "Labs: Sprout",
+          "description": "With one shape selected, a small round + sits just outside each of its sides. Point at one to see, faintly, the shape that would grow there; click it to add that shape, joined by an arrow, and selected so you can type into it or click again. It is the same as quick-add with Alt and an arrow key. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsGaps",
+          "type": "boolean",
+          "title": "Labs: Even gaps",
+          "description": "While you move a shape among others in a row or a column, it also snaps where the space beside it matches a space already there: halfway between two neighbours, or one more step along an evenly spaced row. The equal spaces are marked with their size while you hold it. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTallies",
+          "type": "boolean",
+          "title": "Labs: Frame tallies",
+          "description": "Each frame on the board shows, after its name, how many things it holds, and when they are coloured in more than one way, a thin bar with each colour's share, so a column of done and doing notes reads as a progress bar. The count pulses when it changes, by you or by someone else. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLoops",
+          "type": "boolean",
+          "title": "Labs: Loops",
+          "description": "In a diagram, the line that goes back to an earlier step (a retry, a review that sends work back, a feedback loop) is drawn dashed, a little quieter, with soft corners and a small turning arrow, so the forward path reads first and every way back is easy to find. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPorts",
+          "type": "boolean",
+          "title": "Labs: Side dots",
+          "description": "While you draw a line, or drag one of its ends, the shapes near your pointer show a small dot on each side. Aim at a dot and the line lands on that side and stays there; a dot also catches the line from just outside its shape. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLantern",
+          "type": "boolean",
+          "title": "Labs: Lit grid",
+          "description": "The board's dots brighten softly around your pointer, and in each collaborator's colour around where they are pointing or what they have selected, so you can see where everyone is working. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsFlow",
+          "type": "boolean",
+          "title": "Labs: Follow the flow",
+          "description": "Select a shape in a diagram to see where it leads: dots travel down its arrows for a few seconds, each shape it reaches shows how many steps away it is, and the lines that lead in show quieter dots. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsDiagram",
+          "type": "boolean",
+          "title": "Labs: Describe a diagram",
+          "description": "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it for you to preview and insert. Your description and the selected shapes' labels are sent to that model. Off by default.",
+          "default": false
+        },
+        {
+          "key": "labsDroplet",
+          "type": "boolean",
+          "title": "Labs: Liquid selection bar",
+          "description": "The bar above a selection becomes liquid glass: it arrives as a drop that names what you picked, splits into its colour, the commands you use most for it, More and Done, and a drop swells into a menu when pressed. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTrail",
+          "type": "boolean",
+          "title": "Labs: Where work has been",
+          "description": "What another app puts on a board keeps the path it came by: the notice shows every app it passed through as a line of chips, each opening that stop again, and Make an app from this or Start a session about this from those shapes carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],
@@ -11785,14 +11799,14 @@
   },
   {
     "packageId": "dev.mini.creative",
-    "version": "0.2.0",
+    "version": "0.4.0",
     "sha256": "7432035364836f370a51d78bbcac53e779ffa7a4f7a9ec83786b0ea645319d0f",
     "size": 242054,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
       "name": "Creative",
-      "version": "0.2.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11823,6 +11837,18 @@
         {
           "id": "shell.views",
           "reason": "Open Canvas or Builder when you choose Put on a board or Make an app from this, with the cards you chose, and open the board or app a new session came from"
+        },
+        {
+          "id": "shell.sidebar",
+          "create": "New session",
+          "reason": "List your sessions in Mini's sidebar, so you can go from one to another"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Read only.",
+          "actions": [
+            "schedule.live.upcoming.v1"
+          ]
         }
       ],
       "settings": [
@@ -11887,13 +11913,6 @@
           "type": "boolean",
           "title": "Labs: Card stacks",
           "description": "Similar cards can sit in a pile under one card, so a crowded lane reads as a few themes. Drag a card onto the middle of another, or use the card's menu › Stack onto. The top card says how many more are under it and their votes together; press that to look through the pile. Take a card back out, or spread the whole stack, from the menu. Name a stack from its top card's menu; the recap and the copied summary list the stacks as themes. Off by default; also in Settings › Labs.",
-          "default": false
-        },
-        {
-          "key": "labsTrail",
-          "type": "boolean",
-          "title": "Labs: Where work has been",
-          "description": "A session started from Canvas or Builder keeps the path it came by: under its title a line of chips shows every app the work passed through, each opening that stop again, and Put on a board or Make an app from this carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
           "default": false
         },
         {
@@ -11983,8 +12002,6 @@
       ],
       "roles": [
         "desktop",
-        "server",
-        "desktop",
         "server"
       ],
       "minHost": "0.1.0",
@@ -12026,6 +12043,11 @@
         },
         {
           "id": "work.feedback.canvas",
+          "range": "^1.0.0",
+          "optional": true
+        },
+        {
+          "id": "live.events",
           "range": "^1.0.0",
           "optional": true
         },
@@ -13254,14 +13276,14 @@
   },
   {
     "packageId": "dev.mini.files",
-    "version": "1.1.0",
+    "version": "1.3.0",
     "sha256": "9c3e04a23289dea346a14d157cfabc3189bed2dda9ae3c6c8258c4e8c417f354",
     "size": 202995,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
       "name": "Files",
-      "version": "1.1.0",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13954,7 +13976,43 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Keep your recent files and bounded file checkpoints on this device"
+          "reason": "Keep your recent files, edits you have not saved yet and bounded file checkpoints on this device"
+        },
+        {
+          "id": "shell.sidebar",
+          "create": "Open another folder",
+          "reason": "List the folders and files you have open in Mini's sidebar",
+          "privacy": "private"
+        }
+      ],
+      "settings": [
+        {
+          "key": "labsPreviews",
+          "type": "boolean",
+          "title": "Labs: See files, not just names",
+          "description": "Pictures show as pictures in the preview, Markdown is laid out as a page with its raw text one press away, and a folder that holds pictures can show them as a grid. Nothing in your files changes. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTables",
+          "type": "boolean",
+          "title": "Labs: Sort and add up a table",
+          "description": "A CSV or TSV file opens as a table you can work with: press a heading to sort, type to keep only the rows you want, and read the total, average, lowest and highest of each number column under it. The file itself never changes. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsPick",
+          "type": "boolean",
+          "title": "Labs: Pick several files",
+          "description": "Pick several files and folders at once, with the tick box on a row, with ⌘ or Ctrl, Shift or Space, then move, copy, rename or move them all to Trash. It shows how far it is, can be stopped, and one Undo takes the whole job back. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSpace",
+          "type": "boolean",
+          "title": "Labs: Where the space goes",
+          "description": "Adds “What takes up space” to the More menu in Files. It looks through the folder on screen and shows its folders and files by size, the biggest files, and files kept more than once, each of which you can open or move to Trash. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ]
     }
@@ -14558,14 +14616,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.3.2",
+    "version": "0.4.0",
     "sha256": "c47bb110dbdc7f984562624683cdf6f3e8172fd181c020debd44490546fb1f52",
     "size": 371578,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.3.2",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15089,6 +15147,12 @@
           ],
           "mode": "r",
           "reason": "Let scripts and the Code view read files in your workspace folder"
+        },
+        {
+          "id": "shell.sidebar",
+          "create": "New page",
+          "reason": "Show the notebook pages you have open in Mini's sidebar",
+          "privacy": "private"
         }
       ],
       "widgets": [
@@ -15178,8 +15242,6 @@
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],
@@ -18577,14 +18639,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "sha256": "c813b47f503d291e3c56b436cfffdca072057c6f6d8b16af00d35f5d9b68a69a",
     "size": 224276,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -18647,7 +18709,24 @@
               "recipes": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string"
+                    },
+                    "prompt": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             },
@@ -19803,7 +19882,8 @@
         },
         {
           "id": "shell.sidebar",
-          "reason": "Show your running and recently run recipes in Mini's sidebar",
+          "create": "New recipe",
+          "reason": "Show your running and recently run recipes, and the ones you have not saved yet, in Mini's sidebar",
           "privacy": "private"
         }
       ],
@@ -19822,8 +19902,6 @@
         }
       ],
       "roles": [
-        "desktop",
-        "server",
         "desktop",
         "server"
       ],
@@ -21014,14 +21092,14 @@
   },
   {
     "packageId": "dev.mini.teamboard",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "sha256": "bf48b49682dfc33cac50650b561be7ada4788d47c73c5ebfb2a7ce1165e40f55",
     "size": 569243,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
       "name": "Board",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -21037,6 +21115,7 @@
         {
           "id": "main",
           "title": "Board",
+          "keepAlive": true,
           "slots": [
             "full-page",
             "pane"
@@ -21114,7 +21193,49 @@
               "tasks": {
                 "type": "array",
                 "items": {
-                  "type": "object"
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "notes": {
+                      "type": "string"
+                    },
+                    "column": {
+                      "type": "string",
+                      "description": "the column's name"
+                    },
+                    "columnId": {
+                      "type": "string"
+                    },
+                    "assignee": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "a name, or null"
+                    },
+                    "due": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "YYYY-MM-DD, or null"
+                    },
+                    "labels": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "updatedAt": {
+                      "type": "number",
+                      "description": "ms time"
+                    }
+                  }
                 }
               }
             },
@@ -21828,6 +21949,8 @@
         },
         {
           "id": "shell.sidebar",
+          "privacy": "private",
+          "create": "New task",
           "reason": "Show your open tasks in the sidebar"
         },
         {
