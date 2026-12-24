@@ -104,6 +104,7 @@
 }
 
 /* One number alone is a tile, not a banner across the page. */
+.portal-stats:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); } /* three stay in one row on a phone too, not two and one */
 .portal-stats > :only-child { width: min(100%, 220px); box-sizing: border-box; }
 /* The panel under a tab or a switch (moves.tsx, Panel): a column with the gap of the page or sheet around it. */
 .portal-view { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
@@ -145,6 +146,9 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 /* A sheet with more below fades its foot with a mask, and a mask cuts off a dialog opened from inside the sheet: its title was gone
    on a phone. While a dialog is open over the sheet, there is no fade. */
 .mini-sheet > .db:has(.mini-dialog) { -webkit-mask-image: none; mask-image: none; }
+/* A section's long explanation goes under its heading when the two do not fit on one line, instead of standing in a thin column beside it. */
+.portal-page section > div:first-child:has(> h3:first-child):not(:has(> :nth-child(4))) { flex-wrap: wrap; row-gap: var(--sp-05); }
+
 
 .portal-toolbar {
   display: flex;
@@ -152,6 +156,13 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
   align-items: center;
   flex-wrap: wrap;
   min-width: 0;
+}
+.portal-searchbox { position: relative; flex: 1; min-width: 160px; max-width: 320px; }
+/* In a narrow pane the search field takes the whole row, so its words are not cut and its edge is the page's. */
+@container (max-width: 560px) {
+  .portal-toolbar > .portal-searchbox:not(.mini-seg + *) { flex-basis: 100%; max-width: none; }
+  .portal-toolbar > .mini-seg + .portal-searchbox { max-width: none; }
+  .portal-toolbar > .portal-searchbox ~ div:has(> select) { flex: 1 1 140px; } /* the choices under it share its width */
 }
 
 /* A choice written as a sentence: "In every workspace, next date first". The select lies unseen over its words. */
