@@ -468,6 +468,7 @@ export class TeamGroups {
     if (!list) throw this.plain(offline());
     const was = await open(this.ctx(), id), { name } = was.group;
     if (was.group.team) throw refuse(`“${name}” is shared already.`, "conflict");
+    was.mustBeWhole();
     if (was.entries.length > TEAM_ENTRIES_MAX) throw refuse(`“${name}” has ${was.entries.length} entries. Up to ${TEAM_ENTRIES_MAX} can be shared. Settle it and start a new group to share.`, "conflict");
     const next = toShare({ group: was.group, entries: was.entries }, self, newId()), rows = rowsFor(next, self);
     await this.within(id, async (r) => {

@@ -82,7 +82,7 @@ const SPENT = new RegExp(`^(?:(?:i|we)(?:['’]ve|\\s+have)?\\s+)?(?:just\\s+)?(
 const PAID_FOR = new RegExp(`^(?:(?:i|we)\\s+)?(?:just\\s+)?paid\\s+(?:for\\s+)?(\\S.*?)[,:]?\\s+(${AMOUNT})$`, "i");
 const MONEY_FOR = new RegExp(`^(${AMOUNT})\\s+(?:on|for)\\s+(\\S.*)$`, "i");
 /** "Spent 3 hours on the report", "paid 2 people". */
-const NOT_MONEY = /^(?:hours?|hrs?|minutes?|mins?|days?|nights?|weeks?|months?|years?|times?|people|persons?|percent|k|thousand|lakhs?|crores?|million)\b|^%/i;
+const NOT_MONEY = /^(?:hours?|hrs?|minutes?|mins?|days?|nights?|weeks?|months?|years?|times?|people|persons?|percent|k|thousand|lakhs?|lacs?|crores?|cr|million)\b|^%/i;
 const OWED = /\b(?:owes?|back|deposit|will|should|going\s+to)\b/i;
 
 function spendingOf(s: string): Pick<SortPart, "title" | "money"> | null {
