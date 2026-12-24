@@ -208,7 +208,7 @@ export function App() {
   const then = (r: SharedRow) => { const b = booked(r.item, today).find((x) => x.id !== me.id); return b ? `. ${b.name} has booked it from ${dateText(b.from, today)}.` : ""; };
   const onShared = {
     onOpen: (r: SharedRow, keyboard: boolean) => openTeams(r.key, keyboard),
-    onAdd: () => setDialog({ kind: "tell" }),
+    onAdd: () => setDialog({ kind: "tell" }), onRemind: () => setDialog({ kind: "morning" }),
     onTake: (r: SharedRow) => quick(() => shared.take(r), `You have it: ${named(r)}${then(r)}`),
     onUnbook: (r: SharedRow, b: Booking) => quick(() => shared.unbook(r, b), `No longer booked ${spanText(b, today)}: ${named(r)}`),
     onBack: (r: SharedRow) => quick(() => shared.returned(r), `Back: ${named(r)}`),

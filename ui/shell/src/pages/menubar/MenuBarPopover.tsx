@@ -11,6 +11,7 @@ import type { GlanceAskTo, GlanceBot } from "../../state/glanceChat";
 import { type GlanceModel, menubarActivities } from "../../state/glanceModel";
 import { glance, sendGlanceAct } from "../../state/glancePresenter";
 import { formatChord, osOf } from "../../state/shortcutsModel";
+import { filesPending, forgetPickedFiles } from "../../state/pickedFiles";
 import { forgetPicture, picturePending } from "../../state/screenPicture";
 import type { Attachment } from "./attach";
 import { AskBox } from "./AskBox";
@@ -164,7 +165,7 @@ export function MenuBarPopover() {
   const [mode, setMode] = useState<GlanceAskTo>("agent");
   // What is typed and not sent stays while the window is hidden: a click outside closes it, and must not lose the words.
   const [text, setText] = useState("");
-  // Copied things wait in this window only, so while there are any the desktop holds on to it when it closes. It still lets go when
+  // Copied things and files wait in this window only, so while there are any the desktop holds on to it when it closes. It still lets go when
   // memory is critical, and the next window then says that they are gone.
   const [files, setFiles] = useState<readonly Attachment[]>([]);
   const [gone, setGone] = useState(false);
@@ -178,7 +179,7 @@ export function MenuBarPopover() {
   const model = glance.value && (!snap.locked || glance.value.audience === "locked") ? glance.value : null;
   const locked = snap.locked || model?.audience === "locked";
   // What was copied may be private: a lock puts it away, as it does what was asked.
-  useEffect(() => { if (locked) { setFiles([]); forgetPicture(); } }, [locked]);
+  useEffect(() => { if (locked) { setFiles([]); forgetPicture(); forgetPickedFiles(); } }, [locked]);
   const chat = !locked ? model?.chat : undefined;
   const modes = (!locked && model?.ask) || [];
   // Who the conversation is with: Mini, or a bot. The one held may be with someone else than the one picked just now.
@@ -331,8 +332,8 @@ export function MenuBarPopover() {
   // else in the box.
   const aside = useRef(false);
   useEffect(() => {
-    // Only stepping aside for a picture for the box: it comes back to the view the person left, whatever that was.
-    if (!shown) { aside.current = picturePending.peek(); return; }
+    // Only stepping aside for a picture or files for the box: it comes back to the view the person left, whatever that was.
+    if (!shown) { aside.current = picturePending.peek() || filesPending.peek(); return; }
     const c = glance.peek()?.chat;
     if (aside.current) aside.current = false;
     else if (c && (c.busy || Date.now() - c.at < CHAT_FRESH_MS)) { setWho(c.with ?? null); setView("chat"); } else { setWho(null); setView(rest.current); }
