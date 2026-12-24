@@ -5496,14 +5496,14 @@
   },
   {
     "packageId": "dev.mini.browser",
-    "version": "1.20.0",
-    "sha256": "bccd8379d87e40d245e65ee9bb182c89428488ca6c50c62a3689efb34e0b0caa",
-    "size": 1275698,
+    "version": "1.21.0",
+    "sha256": "68e7c3206eac4f708ecd0a50eb3985a76bfbd0b06bd7bf20770e4a36f7fe4bb7",
+    "size": 1283693,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
       "name": "Browser",
-      "version": "1.20.0",
+      "version": "1.21.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -9363,7 +9363,7 @@
       "capabilities": [
         {
           "id": "actions.invoke",
-          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, and save an action you built on a practice copy to Recipes when you press Save as recipe."
+          "reason": "Read selected page text aloud with Voice when you ask, show a few of your Dashboard widgets on the new tab page, save a login you typed to Vault when you press Save login, save an action you built on a practice copy to Recipes when you press Save as recipe, and, only if you turn it on for live cards (Labs), ask the Agent which parts of a page to put on a card Mini suggests."
         },
         {
           "id": "host.webview",

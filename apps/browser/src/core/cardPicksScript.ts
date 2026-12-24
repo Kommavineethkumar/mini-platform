@@ -1,13 +1,17 @@
 // The page script behind a card Mini suggests (Labs, `labs.sitecards`; core/cardOffer.ts): which parts of this page are likely what
 // somebody comes back to check. It looks for what stands out as an answer, a large number, a state, progress, and takes the panel
-// around it. It only reads, and it answers with places, weights and a number that changes when the words do, never with the words.
+// around it. It only reads, and it answers with places, weights and a number that changes when the words do. The words themselves are in
+// the answer only with `words`, for the agent to choose by when the person switched that on (core/cardOffer.ts `chooseAsk`).
 import { PATH_FN, validSelector } from "../elementView";
 import { COMMON } from "./siteCardScript";
-import type { Pick } from "./cardOffer";
+import { ASK_PARTS, ASK_TEXT, type Pick } from "./cardOffer";
+import { line } from "./siteCards";
 
 export const MAX_PICKS = 12;
 
-export function cardPicksScript(): string {
+export function cardPicksScript(words = false): string {
+  // The agent gets more to choose from, also what stands out less.
+  const most = words ? ASK_PARTS : MAX_PICKS, least = words ? 2 : 3;
   return `(function(){
   try {${COMMON}
   ${PATH_FN}
@@ -38,7 +42,7 @@ export function cardPicksScript(): string {
     var score = (progress ? 5 : 0) + (status ? 3 : 0) + (state ? 3 : 0) + (number ? 2 : 0) + (big >= 1.8 ? 3 : big >= 1.25 ? 2 : 0) + (Number(st.fontWeight) >= 600 ? 1 : 0) + (words.length <= 24 ? 1 : 0);
     // High on the page weighs more: it is there without scrolling.
     if (r.top + window.scrollY < window.innerHeight) score += 1;
-    if (score < 3) continue;
+    if (score < ${least}) continue;
     // The panel around it, so that the card says what the number is: the first box up that reads as one thing, while it stays small.
     var part = n;
     for (var up = n.parentElement, k = 0; up && up !== root && up !== document.body && k < 5; up = up.parentElement, k++) {
@@ -62,7 +66,7 @@ export function cardPicksScript(): string {
   out.sort(function(a, b){ return b.score - a.score; });
   // A panel in another one, or around it, is not a second thing to show: the heavier one stays.
   out = out.filter(function(p, i){ for (var j = 0; j < i; j++) if (out[j].el.contains(p.el) || p.el.contains(out[j].el)) return false; return true; });
-  return { signIn: false, picks: out.slice(0, ${MAX_PICKS}).map(function(p){ return { path: path(p.el), words: p.words, score: p.score }; }) };
+  return { signIn: false, picks: out.slice(0, ${most}).map(function(p){ return { path: path(p.el), words: p.words, score: p.score${words ? `, text: textOf(p.el, ${ASK_TEXT * 2})` : ""} }; }) };
   } catch (e) { return null; }
 })()`;
 }
@@ -72,8 +76,8 @@ export function parsePicks(raw: unknown): Pick[] | null {
   const r = raw as { signIn?: unknown; picks?: unknown } | null;
   if (!r || typeof r !== "object" || r.signIn !== false || !Array.isArray(r.picks)) return null;
   const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
-  return r.picks.slice(0, MAX_PICKS).flatMap((p: unknown): Pick[] => {
+  return r.picks.slice(0, ASK_PARTS).flatMap((p: unknown): Pick[] => {
     const x = p as Partial<Pick> | null;
-    return x && typeof x === "object" && validSelector(x.path) && num(x.words) && num(x.score) ? [{ path: x.path, words: x.words, score: Math.min(x.score, 20) }] : [];
+    return x && typeof x === "object" && validSelector(x.path) && num(x.words) && num(x.score) ? [{ path: x.path, words: x.words, score: Math.min(x.score, 20), ...(line(x.text, ASK_TEXT) ? { text: line(x.text, ASK_TEXT) } : {}) }] : [];
   });
 }
