@@ -9,11 +9,14 @@ import { Durations } from "./Durations";
 import { WeekBars, weekBars, type FocusDay } from "./WeekBars";
 import { FocusTasks, OpenTaskButton, useTaskLink } from "./FocusTasksView";
 import { BEST_HOURS_LAB, BLOCK_PLAN_LAB, FOCUS_TASKS_LAB, NEXT_STEP_LAB, PARK_LAB, QUIET_DIAL_LAB } from "./labs";
+import { JOIN_MIN, peopleWords, type FocusRow } from "./inFocus";
+import { InFocusView } from "./InFocusView";
 import { NextStepCard, NextStepField, useNextStep } from "./NextStep";
 import { ParkedList, ParkField } from "./ParkThought";
 import { extendProblem, MORE_MIN } from "./moreTime";
 import { quietTitle, stepped } from "./quietDial";
 import { FaceChoice, QuietFaceView, usePeek, useTimerFace, type TimerFace } from "./QuietDialView";
+import { useInFocus } from "./useInFocus";
 import { useLabs } from "./useLab";
 import { useParked } from "./useParked";
 
@@ -440,6 +443,7 @@ export function App() {
   const intentionInput = useRef<HTMLInputElement>(null);
   const plan = useBlockPlan(planLab, draftWorkspace, state?.session);
   const timerFace = useTimerFace(quietLab, draftWorkspace);
+  const inFocus = useInFocus(draftWorkspace);
   const [addingBlock, setAddingBlock] = useState(false);
   useEffect(() => { setAddingBlock(false); }, [state?.session?.startedAt, plan.planning]);
   /** The intention, changed by the person: typed, "Again", a task or a next step. */
@@ -495,12 +499,20 @@ export function App() {
       if (alive.current && generation.current === version) setStartingAt(undefined);
     });
   };
-  const start = () => {
+  /** What stands in the setup fields; `other` gives the length, and the name when the person wrote none. */
+  const start = (other?: { title: string; minutes: number }) => {
     const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
-    const selectedPreset = presets[indexFor(current.chosen)];
+    const block = other ?? presets[indexFor(current.chosen)];
     const fromTask = taskLink.fromPick(current.title.trim());
     const step = nextStep.taking(current.title);
-    begin({ title: current.title.trim() || selectedPreset?.title || "", minutes: selectedPreset?.minutes ?? 25 }, answer => { taskLink.started(answer, fromTask); nextStep.started(answer, step); });
+    begin({ title: current.title.trim() || block?.title || "", minutes: block?.minutes ?? 25 }, answer => { taskLink.started(answer, fromTask); nextStep.started(answer, step); });
+  };
+  /** A block of the person's own that ends in the same minute as theirs. The end may have come closer since the line was drawn. */
+  const joinIn = (row: FocusRow) => {
+    const left = Math.floor(row.until / 60_000) - Math.floor(Date.now() / 60_000);
+    if (left < JOIN_MIN) { setAnnouncement("That block ends too soon to join."); inFocus?.look(); return; }
+    had.current = card.current; // the timer takes the keyboard once it runs
+    start({ title: `Focus with ${peopleWords({ me: false, names: row.names })}`, minutes: left });
   };
   /** Plan a few blocks (labs): the setup fields fill the plan instead of starting. */
   const addToPlan = () => {
@@ -621,7 +633,7 @@ export function App() {
   // The bars say the week's total themselves, so the line above them leaves it out.
   const showWeek = !active && !hoursLab && weekBars(week).length > 0;
   const hasStats = today > 0 || dayStats.streak > 1, hasRecent = recent.length > 0 || problem === "history";
-  useListMotion(page, [...(hasStats ? ["stats"] : []), ...(hasRecent ? ["recent"] : [])], { selector: ":scope > .stats, :scope > .recent", layout: `${showing}/${planning}/${composing}/${plan.blocks.length}` });
+  useListMotion(page, [...(inFocus?.mayShare || inFocus?.rows.length ? ["in-focus"] : []), ...(hasStats ? ["stats"] : []), ...(hasRecent ? ["recent"] : [])], { selector: ":scope > .in-focus, :scope > .stats, :scope > .recent", layout: `${showing}/${planning}/${composing}/${plan.blocks.length}/${inFocus?.rows.length ?? 0}` });
   const blocks = useRef<HTMLUListElement>(null);
   useListMotion(blocks, recent.map(d => d.id));
 
@@ -680,7 +692,7 @@ export function App() {
       {composing && presets.length > 0 && <Durations presets={presets} index={index} disabled={starting} onChoose={p => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }} />}
       {planning
         ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} stroke={1.6} />Add to plan</button>
-        : <button type="button" class="btn primary cta" onClick={start} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
+        : <button type="button" class="btn primary cta" onClick={() => start()} disabled={starting || timerUnavailable}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : completed ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
       {plan.ready && state && !planning && <BlockPlanStart lab={plan} disabled={starting} onOpen={() => { plan.open(); toIntention(); setAnnouncement("Planning a few blocks. Add each one with its length."); }} onUndo={toIntention} />}
       {planning && <>
         {afterBlock}
@@ -719,6 +731,7 @@ export function App() {
       {!planning && afterBlock}
     </section>}
     {parkLab && !active && state && draftWorkspace && <ParkedList key={draftWorkspace} parked={parked} workspace={draftWorkspace} project={mini.context?.project} shared={!!mini.context?.org} />}
+    {inFocus && <InFocusView key={draftWorkspace} focus={inFocus} canJoin={!!state && !active} onJoin={joinIn} onLost={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
     {hasStats && <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       {today > 0 && <span class="stat"><b><RollingNumber value={today} /></b> {today === 1 ? "block" : "blocks"} completed today</span>}
       {today > 0 && dayStats.minutesToday > 0 && <span class="stat"><b>{minutesShort(dayStats.minutesToday)}</b> focused</span>}
