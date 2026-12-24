@@ -283,6 +283,7 @@ h1, h2, h3, p { margin: 0; }
   font-size: var(--fs-title);
   font-weight: var(--fw-semibold);
   overflow-wrap: anywhere; /* the whole name: the list beside it already cuts it short */
+  text-wrap: wrap; /* fills its line: balanced, a long name took three narrow lines */
 }
 .detail-title p {
   display: flex;
