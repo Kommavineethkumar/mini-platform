@@ -766,12 +766,18 @@ describe("what was decided", () => {
     expect(sheet().querySelector(".idisc-more")).toBeNull();
   });
 
+  it("names a comment's menu by its first words, not by all of a long one", async () => {
+    talk("launch", ["The copy for the first screen is ready to read, and the headline has two versions"]);
+    await show(); await open();
+    expect(sheet().querySelector(".idisc-more")?.getAttribute("aria-label")).toBe("Options for Priya's comment: The copy for the first screen is ready…");
+  });
+
   it("has one stop for Tab on the comments, and the arrow keys go to the others", async () => {
     talk("launch", ["a", "b", "c"]);
     await show(); await open();
     const all = [...sheet().querySelectorAll<HTMLButtonElement>(".idisc-more")];
     expect(all.map((b) => b.tabIndex)).toEqual([-1, -1, 0]);
-    expect(all[2].getAttribute("aria-label")).toBe("Options for Priya's comment");
+    expect(all.map((b) => b.getAttribute("aria-label"))).toEqual(["a", "b", "c"].map((said) => `Options for Priya's comment: ${said}`));
     await act(async () => { all[2].focus(); });
     await press(all[2], "ArrowUp");
     expect(document.activeElement).toBe(all[1]);
