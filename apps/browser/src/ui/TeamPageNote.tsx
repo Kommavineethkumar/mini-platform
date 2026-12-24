@@ -8,6 +8,8 @@ import { isNew, type TeamRow } from "../core/teamPages";
 import { shortQuote } from "../core/teamPassages";
 import { mini } from "../mini";
 import { discussTeamPage, teamPlace } from "../teamPages";
+import { quietToast } from "../live";
+import { askTake, myTake } from "../teamTakes";
 import { goToPassage, hideTeamLine, lineAt, newPassages, readTeamPage, setLineAt, theirPassages } from "../teamPassages";
 import "./TeamPages.css";
 
@@ -25,7 +27,13 @@ export function TeamPageNote({ row, tabId, onDone }: { row: TeamRow; tabId: stri
   if (!n) return null;
   const today = Date.now();
   const by = now?.by ?? row.by, who = by.name || "A teammate";
-  const read = async () => { const r = await readTeamPage(row); if (typeof r === "string") mini.ui.toastError(r); else onDone(); };
+  const read = async () => {
+    const r = await readTeamPage(row);
+    if (typeof r === "string") { mini.ui.toastError(r); return; }
+    onDone();
+    // Now is when somebody knows what the page was worth: once, and never for a page they said it of already.
+    if (!myTake(row.id)) quietToast("Marked as read.", { label: "Add a takeaway…", run: () => askTake(row) }, 10_000);
+  };
   return (
     <section class="prompt-bar tp-note" aria-label={`From ${who}, on the team reading list`}>
       <Avatar name={who} size={22} />

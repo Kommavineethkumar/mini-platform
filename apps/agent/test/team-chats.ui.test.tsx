@@ -536,6 +536,31 @@ describe("how far a team can read in the owner's own chat", () => {
   });
 });
 
+describe("one answer in a shared chat", () => {
+  const box = () => document.querySelector<HTMLTextAreaElement>("#ag-input");
+  const answer = () => pane()?.querySelector<HTMLElement>(".tc-turn.agent") ?? null;
+  const opens = async () => { await pickMore("Shared chats"); await until(() => names().length === 1); await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); }); await until(() => pane()?.querySelectorAll(".tc-turn").length === 4); };
+
+  it("goes in Ben's own new chat as a quote, with the shared chat, and nothing is sent", async () => {
+    await (await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS))).hide();
+    const { c } = await agent(team.person("usr_ben", "Ben")), send = vi.spyOn(c, "send");
+    await opens();
+    await press("Ask about this", answer());
+    await until(() => box()?.value.startsWith("> "));
+    expect(box()?.value.endsWith("\n\n")).toBe(true);
+    expect(c.state.attachments).toMatchObject([{ kind: "chat", label: "Launch plan", untrusted: true }]);
+    expect(c.state.conv).toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("can be copied by the one who shared it, who has the chat itself to ask in", async () => {
+    await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
+    await opens();
+    expect(button("Copy", answer())).toBeDefined();
+    expect(button("Ask about this", pane())).toBeUndefined();
+  });
+});
+
 describe("typing what a teammate already shared a chat about", () => {
   const box = () => document.querySelector<HTMLTextAreaElement>("#ag-input");
   const line = () => document.querySelector<HTMLElement>("[aria-label='A chat your team shared']");
