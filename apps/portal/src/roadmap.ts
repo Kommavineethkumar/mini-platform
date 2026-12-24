@@ -96,7 +96,7 @@ export function buildRoadmap(rows: ProjectRow[], milestones: Map<string, Milesto
     const bar = row.targetDate ? { from: Math.min(dayNum(today), dayNum(marks[0].day)), to: dayNum(row.targetDate) } : null;
     lanes.push({ row, tone, marks, bar, undated });
   }
-  let startDay = monthStart(dayOf(lo - 14));
+  const startDay = monthStart(dayOf(lo - 14));
   let endDay = nextMonth(nextMonth(monthStart(dayOf(hi))));
   while (dayNum(endDay) - dayNum(startDay) < 90) endDay = nextMonth(endDay);
   const start = dayNum(startDay), end = dayNum(endDay);

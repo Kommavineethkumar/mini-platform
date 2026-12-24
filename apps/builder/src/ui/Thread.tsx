@@ -788,7 +788,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
         </button>
       )}
       {going && <p class="bd-going muted small" role="status">{going}</p>}
-      <div class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined} onKeyDown={onBoxKey}>
+      <div role="group" aria-label="Message the Builder" class="bd-thread-composer" ref={boxRef} aria-busy={running ? "true" : undefined} onKeyDown={onBoxKey}>
         {/* What was pointed at and its quick changes sit in the box's own frame: the next words are about them. */}
         {pinned.length > 0 && (
           <div ref={pinBox} class="bd-pins">

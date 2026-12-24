@@ -6,8 +6,8 @@ const passes = (item: Item, filter: Filter): boolean => filter === "all" || (fil
 const matchesQuery = (item: Item, q: string): boolean => {
   if (!q) return true;
   if (item.name.toLocaleLowerCase().includes(q)) return true;
-  if (item.site && item.site.toLocaleLowerCase().includes(q)) return true;
-  if (item.username && item.username.toLocaleLowerCase().includes(q)) return true;
+  if (item.site?.toLocaleLowerCase().includes(q)) return true;
+  if (item.username?.toLocaleLowerCase().includes(q)) return true;
   return false;
 };
 export function filterItems(items: Item[], query: string, filter: Filter): Item[] {
