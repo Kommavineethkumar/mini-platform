@@ -3,15 +3,17 @@
 // sandboxed frame may be refused the Clipboard API; a copy is also remembered here, so shapes come back whole on this
 // Canvas (another board included) even where the clipboard keeps only their words.
 //
-// Shapes are looked for before Mermaid, outlines and lists get their turn at a paste, and nothing else is taken from them.
+// Shapes are looked for before Mermaid, outlines and lists get their turn at a paste, and words only after them: what none
+// of those reads becomes a text box.
 // A paste into a field, a shape's words being edited or a dialog is left alone, and a view-only board can be copied from.
 import { useEffect, useRef } from "preact/hooks";
 import { hintText } from "./CommandMenu";
-import { copiedWords, pasteOps, pastePoint, readShapes, sameWords, SHAPES_TYPE, takeShapes, wordsOf, writeShapes, type CopiedShapes } from "./boardClipboard";
+import { copiedWords, pasteOps, pastePoint, readShapes, sameWords, SHAPES_TYPE, takeShapes, wordsBox, wordsOf, writeShapes, type CopiedShapes } from "./boardClipboard";
 import { commands, needsEditable, needsEditableSelection, needsSelection, type CommandContext } from "./commands";
-import type { DocOp, ShapeId } from "./model";
+import { MAX_TEXT, type DocOp, type ShapeId } from "./model";
 import { copyText, isTyping } from "./navigation";
 import type { Layout } from "./spatial";
+import type { Measure } from "./textFit";
 import type { Pt, Viewport } from "./tools";
 
 export interface BoardClipboardHost {
@@ -31,6 +33,10 @@ export interface BoardClipboardHost {
   fits: (more: number) => boolean;
   commit: (ops: DocOp[]) => boolean;
   setSelection: (ids: ShapeId[]) => void;
+  /** Puts a text box holding `words` on the board with its middle at `at`; says so itself when the board is full. */
+  addWords: (words: string, size: { w: number; h: number }, at: Pt) => void;
+  /** The width of a piece of text on the board. */
+  measure: Measure;
   /** Takes the selection off the board, with the notice that offers Undo. */
   remove: () => void;
   /** Where a clipboard read or write may still land when it settles; null when there is no board. */
@@ -60,6 +66,8 @@ export function useBoardClipboard(host: BoardClipboardHost): BoardClipboard {
   live.current = host;
   const pointer = useRef<Pt | null>(null);
   const seq = useRef(0);
+  /** Where the paste a menu asked for goes, while it is handed round (`paste` below). */
+  const aimed = useRef<Pt | null>(null);
 
   const take = (): { words: string; shapes: CopiedShapes } | null => {
     const h = live.current;
@@ -115,7 +123,9 @@ export function useBoardClipboard(host: BoardClipboardHost): BoardClipboard {
         const data = new DataTransfer();
         data.setData("text/plain", text);
         const e = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+        aimed.current = to;
         document.body.dispatchEvent(e);
+        aimed.current = null;
         if (!e.defaultPrevented) live.current.say("There is nothing on the clipboard that can go on the board.", false);
       }, refused);
     },
@@ -146,17 +156,29 @@ export function useBoardClipboard(host: BoardClipboardHost): BoardClipboard {
       seq.current++;
       place(shapes, spot(true));
     };
+    // The last to be asked (App.tsx calls this hook after the ones that read Mermaid, outlines and lists).
+    const onWords = (e: ClipboardEvent) => {
+      const h = live.current, t = e.target as HTMLElement | null;
+      if (e.defaultPrevented || !h.ready || h.readOnly || !h.idle() || isTyping(t) || inDialog(t)) return;
+      const box = wordsBox(e.clipboardData?.getData("text/plain") ?? "", h.measure);
+      if (!box) return;
+      e.preventDefault();
+      if (box === "long") h.say(`Text is at most ${MAX_TEXT} characters. Paste it in parts.`, false);
+      else h.addWords(box.words, box, aimed.current ?? spot(true));
+    };
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("copy", onCopy);
     window.addEventListener("cut", onCopy);
     // In the capture phase: the words beside the shapes may read as an outline, which has a paste of its own.
     window.addEventListener("paste", onPaste, true);
+    window.addEventListener("paste", onWords);
     return () => {
       seq.current++;
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("copy", onCopy);
       window.removeEventListener("cut", onCopy);
       window.removeEventListener("paste", onPaste, true);
+      window.removeEventListener("paste", onWords);
     };
   }, []);
 

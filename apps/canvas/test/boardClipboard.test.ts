@@ -1,8 +1,8 @@
 // Copy and paste of shapes with nothing on screen (boardClipboard.ts): what a copy takes, that it survives the clipboard and
 // refuses what is not one, the words beside it, and where and how a paste lands.
 import { describe, expect, it } from "vitest";
-import { copiedWords, PASTE_STEP, pasteOps, pastePoint, readShapes, sameWords, takeShapes, wordsOf, writeShapes, type CopiedShapes } from "../src/boardClipboard";
-import { isConnector, transact, type BoxShape, type Connector, type Doc, type Shape, type ShapeId } from "../src/model";
+import { copiedWords, PASTE_STEP, pasteOps, pastePoint, readShapes, sameWords, takeShapes, WORDS_WIDTH, wordsBox, wordsOf, writeShapes, type CopiedShapes } from "../src/boardClipboard";
+import { isConnector, MAX_TEXT, transact, type BoxShape, type Connector, type Doc, type Shape, type ShapeId } from "../src/model";
 import { Layout } from "../src/spatial";
 import { connector, rect } from "./fixtures/boards";
 
@@ -53,6 +53,28 @@ describe("copying", () => {
   it("puts the words beside the shapes in reading order, or their kinds when they have none", () => {
     expect(wordsOf(must(takeShapes(board(), [F, B, A])))).toBe("First\nSecond\nPlan\nInside");
     expect(wordsOf(must(takeShapes(new Map([[A, rect()]]), [A])))).toBe("Rectangle");
+  });
+});
+
+describe("words from elsewhere", () => {
+  const measure = (t: string) => t.length * 10;
+
+  it("fit a box as wide as the longest line and as tall as them all", () => {
+    expect(wordsBox("Hello", measure)).toEqual({ words: "Hello", w: 200, h: 40 });
+    expect(wordsBox("a line of thirty letters or so\nsecond", measure)).toEqual({ words: "a line of thirty letters or so\nsecond", w: 308, h: 50 });
+    const long = wordsBox("word ".repeat(40), measure);
+    expect(long).toMatchObject({ w: WORDS_WIDTH });
+    // 200 letters of 10 in 480: five lines of nine words.
+    expect(long && long !== "long" && long.h).toBe(Math.ceil(5 * 16 * 1.3) + 8);
+  });
+
+  it("lose the blank lines around them and nothing inside", () => {
+    expect(wordsBox("\r\n  \r\n  indented\r\n\r\nend  \r\n", measure)).toMatchObject({ words: "  indented\n\nend" });
+  });
+
+  it("make no box when there are none, or more than a shape holds", () => {
+    expect(wordsBox(" \n\t", measure)).toBeNull();
+    expect(wordsBox("x".repeat(MAX_TEXT + 1), measure)).toBe("long");
   });
 });
 

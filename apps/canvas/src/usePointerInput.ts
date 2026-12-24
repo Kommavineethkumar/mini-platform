@@ -9,6 +9,7 @@ import { aimPort } from "./ports";
 import { setFinger, setHover, setShapeUnder } from "./handleHover";
 import type { useMindMap } from "./mindmap";
 import { TEXT_SIZE } from "./render";
+import { LINE } from "./textLayout";
 import type { PresentState } from "./slides";
 import { snapModeFor, type createSnapper } from "./snap";
 import { sproutAt, sproutFor } from "./sprout";
@@ -23,7 +24,7 @@ import { LASER_FADE_MS, boxOf, closesLoop, ringed, sendOf, strokeAdd, type LiveL
 import type { Dir } from "./connectorOps";
 import { boxAtPoint, endAt, handleAt, hitTest, ownBox, within, type Layout } from "./spatial";
 import type { SnapKeys } from "./Tidy";
-import { handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
+import { DEFAULT_SIZE, handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
 import { turnOf } from "./transform";
 import { aimCaret, fontOf, grownFor, heightFor, measureFor } from "./textFit";
 import type { EditHistoryApi } from "./useEditHistory";
@@ -865,7 +866,11 @@ export function usePointerInput(host: PointerHost): PointerApi {
     // Text is typed into anything but a frame: a text shape's words, a shape's or a connector's label. A kind this
     // build does not know has no text it can vouch for, so nothing opens on it.
     const s = hit ? layout.doc.get(hit) : undefined;
-    if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); }
+    if (hit && isKnown(s) && s.kind !== "frame") { aimCaret(hit, at); dispatch({ type: "edit", id: hit }); return; }
+    // On empty ground, a frame's included: a text box with its first line where the press was, open for typing.
+    const { toolRef, mode, annotating, laserRef, voteRef, create } = hostRef.current;
+    if ((hit && s?.kind !== "frame") || toolRef.current !== "select" || mode.current.kind !== "idle" || annotating.current.picking || laserRef?.current || voteRef?.current) return;
+    create("text", { x: at.x, y: at.y - (TEXT_SIZE * LINE) / 2, ...DEFAULT_SIZE.text });
   };
 
   return { dispatch, finishText, keepRemovedText, local, under, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };

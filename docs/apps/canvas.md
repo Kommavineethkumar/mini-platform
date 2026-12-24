@@ -71,7 +71,7 @@ Sizes are in canvas units, which are the pixels at 100% zoom. The colour names a
 
 To draw a shape, pick its tool and drag on the board; the box you drag out becomes the shape. A click without a drag (one that moves less than 3 screen pixels in each direction) places a shape of the default size with its top-left corner at the click. The tool then goes back to `Select`, so each tool press draws one shape. A new shape is put in front of the others, and if its centre lies over a frame it is created inside that frame.
 
-A new `Text` shape or sticky note opens for typing straight away. Every other kind takes text only when you double-click it; its text is then a label, centred in the shape and wrapped to the shape's width. Text that does not fit starts at the top and ends in `…` on the board (an exported SVG cuts it off at the edge of the shape). A `Text` shape wraps at its own width and starts at its top-left corner, and when you finish typing it grows taller to fit the lines you typed (each Enter counts as a line). Text that only wraps because the shape is narrow does not make it taller. Emptying a `Text` shape's text deletes the shape. A frame's text is its name: see Frames and what they hold. Inspect shows no text field for it.
+A double-click on empty ground, with the `Select` tool, puts a `Text` shape there without picking a tool. A new `Text` shape or sticky note opens for typing straight away. Every other kind takes text only when you double-click it; its text is then a label, centred in the shape and wrapped to the shape's width. Text that does not fit starts at the top and ends in `…` on the board (an exported SVG cuts it off at the edge of the shape). A `Text` shape wraps at its own width and starts at its top-left corner, and when you finish typing it grows taller to fit the lines you typed (each Enter counts as a line). Text that only wraps because the shape is narrow does not make it taller. Emptying a `Text` shape's text deletes the shape. A frame's text is its name: see Frames and what they hold. Inspect shows no text field for it.
 
 Text in a shape or on a connector is at most 4000 characters. Inspect refuses longer text with the message `Text is at most 4000 characters.`
 
@@ -112,6 +112,7 @@ New shapes go in front. `Bring to front` (`]`) and `Send to back` (`[`) move the
 - A copied frame brings everything it holds, and the lines between two copied shapes come along even if you did not select them. A line to a shape that stays behind is not copied, so a line copied on its own says `Select the shapes a line joins to copy it with them.`
 - A paste goes under the pointer while it is over the board, and otherwise in the middle of the view. Each shape goes into the frame under its middle, as if you had dropped it there. Pasting again at the same place steps 24 canvas units aside, so no copy hides another. The new shapes are selected, and one `Undo` takes them all off.
 - The words of the shapes go on the clipboard too, top to bottom, so the same copy can be pasted into a note or a message.
+- Words copied anywhere else become a `Text` box, as wide as their longest line (up to 480 canvas units, then they wrap). Mermaid text, an outline and, with its Labs setting on, a list are still read as a diagram, a mind map and sticky notes. More than 4000 characters is refused with `Text is at most 4000 characters. Paste it in parts.`
 - A cut takes the shapes off the board with the same notice as a delete, so `Undo` is one press away.
 - `Mod+C` with words picked in a panel copies those words, and in a text field all three keys act on the text.
 
@@ -533,7 +534,7 @@ Mermaid is a text format for diagrams. Canvas reads two kinds of Mermaid text: f
 
 There are two ways in. Both add the diagram as ordinary shapes and connectors in one undo step, and both are switched off while presenting and on a view-only board.
 
-To paste, copy the Mermaid text and press `Mod+V` on the board (Mod is Cmd on Mac and Ctrl elsewhere). Canvas takes the paste only when the text starts as a flowchart or a mind map. Any other paste is handled as usual. The diagram lands under the pointer if the pointer is over the board, otherwise in the middle of the view. If you drop it over a frame and all of it fits there, it goes inside that frame; a bigger one lands on the board, in front of the frames. The new shapes are selected afterwards.
+To paste, copy the Mermaid text and press `Mod+V` on the board (Mod is Cmd on Mac and Ctrl elsewhere). Canvas reads the paste as Mermaid only when the text starts as a flowchart or a mind map. Any other words become a text box. The diagram lands under the pointer if the pointer is over the board, otherwise in the middle of the view. If you drop it over a frame and all of it fits there, it goes inside that frame; a bigger one lands on the board, in front of the frames. The new shapes are selected afterwards.
 
 To use the dialog, open the command menu (the `Command menu` button on the toolbar, `Mod+J`, or `/` when you are not typing) and run `Import Mermaid`. The dialog is titled `Import Mermaid` and has these parts:
 
@@ -1315,7 +1316,7 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | `Mod+A` | Select every shape and connector. Works on a view-only canvas. |
 | `Mod+C` | Copy the selected shapes, and their words. Works on a view-only canvas. |
 | `Mod+X` | Cut the selected shapes. Does nothing on a view-only canvas. |
-| `Mod+V` | Paste shapes under the pointer, or in the middle of the view. Does nothing on a view-only canvas. |
+| `Mod+V` | Paste shapes or words under the pointer, or in the middle of the view. Does nothing on a view-only canvas. |
 | `Mod+D` | Duplicate the selection. Does nothing on a view-only canvas. |
 | `Alt+Arrow` | With exactly one shape selected (not a frame or a connector): add a copy of it in that direction and join the two with a connector. |
 | `Arrow` | Move the selection by 1 canvas unit. Each press is one undo step. A nudge never moves a shape into or out of a frame. |
@@ -1375,7 +1376,7 @@ Other behaviour of editing: a new `Text` shape opens for typing immediately; any
 | Double-click a frame's name | Edit the name. |
 | Press or drag a frame's name | Select the frame, or move it. |
 | Double-click a connector | Edit its label. |
-| Double-click empty ground | Nothing. |
+| Double-click empty ground, inside a frame too | Put a text box there, open for typing. Left empty, it goes away again. |
 | Right-click a shape, or empty ground | Open the menu for it. See The right-click menu. |
 | Middle-button drag, or `Space` + left-drag | Pan. Works on a view-only canvas. |
 | Mouse wheel or two-finger scroll | Pan. |

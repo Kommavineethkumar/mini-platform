@@ -1,15 +1,18 @@
-// Copy, cut and paste of shapes, with nothing on screen: what a copy holds (the picked shapes, what picked frames hold and
+// Copy, cut and paste on the board, with nothing on screen: what a copy holds (the picked shapes, what picked frames hold and
 // the lines between them, freed from the board they came from), how it is written on the clipboard and read back, and the
 // one edit a paste makes. useBoardClipboard.ts listens for the keys and the menus.
 //
 // A copy goes on the clipboard twice: as shapes under Canvas's own type, and as plain words, so the same Mod+C also puts the
-// words of the shapes in a message or a note. What comes back is checked shape by shape, as a teammate's write is.
+// words of the shapes in a message or a note. What comes back is checked shape by shape, as a teammate's write is. Words
+// from anywhere else become a text box.
 import { ROOM_MAX } from "./collab";
+import { DEFAULT_SIZE } from "./kinds";
 import { boundsOfAll } from "./fit";
 import { copyOps } from "./history";
-import { isConnector, isShapeId, moveOps, textOf, transact, validShape, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
+import { isConnector, isShapeId, MAX_TEXT, moveOps, textOf, transact, validShape, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
 import { layerName } from "./review";
 import { Layout } from "./spatial";
+import { heightFor, type Measure } from "./textFit";
 import type { Pt, Viewport } from "./tools";
 
 /** The clipboard type Canvas writes shapes under; every other program reads the plain words beside it. */
@@ -87,6 +90,23 @@ export function pasteOps(layout: Layout, copied: CopiedShapes, at: Pt, newId: ()
   const ops = made.ops.map((op): DocOp => (op.op === "create" ? { ...op, shape: doc.get(op.id) ?? op.shape } : op));
   const boxes = made.ids.filter((id) => !isConnector(doc.get(id)));
   return { ops, ids: boxes.length ? boxes : made.ids };
+}
+
+/** The widest a pasted text box is made; longer lines wrap. */
+export const WORDS_WIDTH = 480;
+
+/**
+ * The text box that holds pasted words: as wide as its longest line within reason, and tall enough for every line. Null for
+ * blank text, and `"long"` for more than a shape holds.
+ */
+export function wordsBox(pasted: string, measure: Measure): { words: string; w: number; h: number } | "long" | null {
+  const words = pasted.replace(/\r\n?/g, "\n").replace(/^(?:[^\S\n]*\n)+/, "").trimEnd();
+  if (!words.trim()) return null;
+  if (words.length > MAX_TEXT) return "long";
+  const widest = Math.max(...words.split("\n").map(measure));
+  // A little to spare, so a line measured to the last unit does not wrap its last word.
+  const w = Math.min(WORDS_WIDTH, Math.max(DEFAULT_SIZE.text.w, Math.ceil(widest) + 8));
+  return { words, w, h: heightFor("text", words, w, DEFAULT_SIZE.text.h, measure) };
 }
 
 /** Where a paste goes: the board point under the pointer while it is over the stage, else the middle of the view. */

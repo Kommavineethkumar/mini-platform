@@ -155,6 +155,17 @@ describe("copy, cut and paste on the board", () => {
     expect((await shapes()).size).toBe(2);
   });
 
+  it("puts plain words down as a text box, selected and not left open", async () => {
+    await mount();
+    stage().focus();
+    expect(await clipboard("paste", new Map([["text/plain", "Ask the team\r\nabout Friday\n"]]))).toBe(true);
+    const [box] = await made();
+    expect(box).toMatchObject({ kind: "text", text: "Ask the team\nabout Friday", fill: "none" });
+    expect(label()).toBe("Canvas with 3 shapes, 1 selected");
+    expect(el.querySelector("textarea.text-edit")).toBeNull();
+    expect(await clipboard("paste", new Map([["text/plain", "  \n"]]))).toBe(false);
+  });
+
   it("offers the three as commands: copy and cut with a selection, paste always", async () => {
     await mount();
     const offered = (selection: string[], readOnly = false) => commands.available({ selection: selection as ShapeId[], readOnly, doc: new Map(), presenting: false }).map((c) => c.id).filter((id) => /^edit\.(copy|cut|paste)$/.test(id));
