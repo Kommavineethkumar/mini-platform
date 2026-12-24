@@ -14,6 +14,9 @@ import { UndoNotice, useUndo } from "./undo";
 import { useKeepFocus } from "./keepFocus";
 import { markWhen, rememberedCards } from "./marks";
 import { SessionMark, useMarksLab } from "./SessionMark";
+import { landOn } from "./landing";
+import { useWaitingFor } from "./WaitingLine";
+import type { Waiting } from "./waitingFor";
 
 /** A second plain sentence under "Could not start. Try again." for the causes a person can do something about; null
  *  for anything else, so an unknown cause shows only the first sentence. Never a code or the technical message. */
@@ -171,12 +174,14 @@ function revealRow(el: HTMLElement) {
 
 /** One session in the list. When the session leaves the list (it was removed, here or by someone else), a still
  *  picture of the row fades where it was; the rows below move up into its place (useFlip in Home). */
-function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, gone, onOpen, onForget }: {
+function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, waiting, gone, onOpen, onForget }: {
   row: Listed; flip: string; on: boolean; now: number; arrive: boolean; readOnly: boolean;
   /** Session marks (Labs): the row leads with the session's mark, as full as it was when this person last looked. */
   marks: boolean;
   /** A card this person was writing in the session is not finished: new words, or an edit. */
   unfinished: boolean;
+  /** Waiting for you (waitingFor.ts): what is new or waits in the session, when something does. */
+  waiting?: Waiting | null;
   /** The sessions that have just left the list, as Home last rendered it. */
   gone: { current: ReadonlySet<string> };
   onOpen: (row: Listed) => void; onForget: (row: Listed) => void;
@@ -187,7 +192,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, g
   const seen = useMemo(() => (marks ? rememberedCards(session) : undefined), [marks, session]);
   return (
     <li ref={el} data-session={session} data-flip-key={flip} class={`session-row ${row.kind}${arrive ? " arrive" : ""}${marks ? " marked" : ""}`}>
-      <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => { hopFrom(el.current); onOpen(row); }}>
+      <button type="button" class="session-open" title={`Started by ${row.by.name}`} onClick={() => { hopFrom(el.current); landOn(session, waiting?.to); onOpen(row); }}>
         {marks && <SessionMark session={session} kind={row.kind} cards={seen} when={markWhen(row, now, on)} />}
         <span class="session-title">
           <span class="t">{row.title}</span>
@@ -205,6 +210,7 @@ function SessionRow({ row, flip, on, now, arrive, readOnly, marks, unfinished, g
             : <span class={`when${row.starts !== undefined && startsSoon(row.starts, now) ? " soon" : ""}`} title={exactText(row)}>{whenText(row, now)}</span>}
           {unfinished && <span class="unfinished" title="What you were writing here is kept until you close Creative"><Icon name="edit" size={12} /><span class="ell">Unfinished card</span></span>}
         </span>
+        {waiting && <span class="session-waiting">{waiting.text}</span>}
       </button>
       {!readOnly && <span class="row-tools"><IconButton icon="x" label={`Remove ${row.title} from this list`} onClick={() => onForget(row)} /></span>}
     </li>
@@ -260,6 +266,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
 
   const all = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
   const count = sessionCount(all);
+  const waiting = useWaitingFor(room, all, now);
   const [query, setQuery] = useState("");
   /** The one kind the list is narrowed to by its chips, or null for every kind. */
   const [only, setOnly] = useState<Kind | null>(null);
@@ -549,7 +556,7 @@ export function Home({ room, state: rs, error, now, onOpen, refused, problem, on
         <ul>
           {shown.map((row) => (
             <SessionRow key={row.session} row={row} flip={flipFor(row.session)} on={on} now={now} arrive={arriving(row.session)} readOnly={rs.readOnly}
-              marks={marks} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} gone={gone} onOpen={onOpen} onForget={forget} />
+              marks={marks} unfinished={!rs.readOnly && !!unfinished?.has(row.session)} waiting={waiting.get(row.session)} gone={gone} onOpen={onOpen} onForget={forget} />
           ))}
         </ul>
         {hidden > 0 && <Button kind="ghost" size="sm" class="more-rows" onClick={(e) => showAll(label, e.currentTarget as HTMLElement, rows[shown.length])}>Show {hidden} more</Button>}
