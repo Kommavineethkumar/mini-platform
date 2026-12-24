@@ -1,15 +1,11 @@
 // "How is this going?" in My tasks: under a task that somebody else has, when it last had news, and one press that asks. The open
 // task and the cards have their own (AskProgress.tsx); the lines that are written and read are the same (@mini/briefs/handover).
-import { useLayoutEffect, useMemo, useRef, type MutableRef } from "preact/hooks";
-import type { ComponentChildren } from "preact";
-import { Avatar, Icon, LinkButton } from "@mini/kit";
-import { forget, setAnswer, useAnswer } from "@mini/briefs/answer-store";
+import { useMemo, } from "preact/hooks";
+import { LinkButton } from "@mini/kit";
 import type { GoingPorts, GoingRead } from "@mini/briefs/going";
-import { askedOf, saidDay, toldBy } from "@mini/briefs/handover";
-import { HowAnswer } from "@mini/briefs/how-answer";
 import { useAskHow, type AskState } from "@mini/briefs/use-ask-how";
-import { boardDoneColumn, explain, type BoardData, type Comment, type Task } from "./core";
-import { standing, type Standing } from "./handing";
+import { explain, type Comment, type Task } from "./core";
+import { type Standing } from "./handing";
 import type { BoardApi } from "./portal";
 import "./handOver.css";
 
