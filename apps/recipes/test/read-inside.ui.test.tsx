@@ -59,11 +59,16 @@ it("a recipe that has them keeps them in its editor when the switch goes off aga
 it("the ready-made ones are there with the switch on, and how this device writes days is kept for the worker", async () => {
   settings = { labsWhen: true };
   await show();
+  const all = [...document.querySelectorAll("button")].find((b) => /^Show \d+ more$/.test(b.textContent ?? ""));
+  if (all) await act(async () => { all.click(); });
   for (const s of DOCUMENT_STARTS) expect(document.body.textContent).not.toContain(s.title);
   expect(kv.get(KEY.device)).not.toHaveProperty("dayOrder");
   await act(() => render(null, root));
   settings = { labsWhen: true, labsReadInside: true };
   await show();
+  // The rest of the ready-made ones are one press away.
+  const more = [...document.querySelectorAll("button")].find((b) => /^Show \d+ more$/.test(b.textContent ?? ""));
+  if (more) await act(async () => { more.click(); });
   for (const s of DOCUMENT_STARTS) expect(document.body.textContent).toContain(s.title);
   expect(["dmy", "mdy"]).toContain((kv.get(KEY.device) as { dayOrder?: string }).dayOrder);
 });
